@@ -2,6 +2,8 @@
 resolver = "3"
 members = [
   "apps/desktop",
+  "crates/datalith-ai",
+  "crates/datalith-cli",
   "crates/datalith-core",
   "crates/datalith-server",
   "crates/datalith-ui",
@@ -18,6 +20,7 @@ repository = "https://github.com/mycelium-build/datalith-app"
 publish = false
 
 [workspace.dependencies]
+datalith-ai = { path = "crates/datalith-ai" }
 datalith-core = { path = "crates/datalith-core" }
 datalith-server = { path = "crates/datalith-server" }
 datalith-ui = { path = "crates/datalith-ui" }
@@ -60,6 +63,9 @@ embed-resource = "3.0.9"
 criterion = { version = "0.8.2", features = ["html_reports"] }
 minisign = "0.10"
 base64 = "0.23"
+ureq = { version = "3.5", features = ["json"] }
+toml = "1.2"
+clap = { version = "4.6", features = ["derive"] }
 
 [workspace.lints.clippy]
 pedantic = { level = "deny", priority = -1 }
