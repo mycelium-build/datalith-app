@@ -1,4 +1,4 @@
-//! OpenAI client
+//! `OpenAI` client
 //!
 //! - [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions)
 //! - LM Studio `/v1/decisions`
