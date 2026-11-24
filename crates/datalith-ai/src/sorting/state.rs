@@ -1,11 +1,11 @@
 //! State assembly:
 //! what the decision model sees at one branch point.
 
-use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use askama::Template;
 
 use rand::SeedableRng;
 use rand::rngs::StdRng;
@@ -14,6 +14,7 @@ use rand::seq::IteratorRandom;
 use datalith_core::file_types::FileKind;
 
 use crate::common::decision::{ChoiceOption, Question};
+use crate::common::prompt::{FolderView, NoteView};
 use crate::sorting::purposes::Purposes;
 use crate::sorting::walk::SortSettings;
 
@@ -29,21 +30,20 @@ const SAMPLE_LINES: usize = 5;
 /// Longest displayed line, in characters.
 const LINE_CHARS: usize = 200;
 
-/// The instruction every branch point carries: the model's role, how to weigh
-/// the evidence, and the shape of a legal answer.
-pub const INSTRUCTIONS: &str = "You are filing a note into a vault's folder tree. You are given the note \
-(<note>) and the folders in play: the current folder and each of its direct \
-child folders (<folder>). Each folder shows the purpose the user declared, \
-when present, and samples of the notes already inside.\n\
-\nChoose the single best answer from the listed options: keep the note in the \
-current folder, or move it into exactly one child folder. Judge by what the \
-note is about, not by its file name. A declared <purpose> says what belongs \
-in a folder. The samples show what actually lives there. When they disagree, \
-favor the purpose. An empty folder is a fresh folder the user made for \
-something new.\n\
-\nAnswer with exactly one option id. Never invent options. If no option is a \
-good fit, still pick the least-bad one. The caller checks your confidence and \
-will discard a weak answer rather than move the note.";
+/// The instruction every branch point carries:
+/// the model's role, how to weigh the evidence, and the shape of a legal answer.
+#[derive(Template)]
+#[template(path = "sorting/instructions.md")]
+struct SortingInstructions;
+
+/// The state of one branch point:
+/// the note to sort, then the current folder and each direct child folder.
+#[derive(Template)]
+#[template(path = "sorting/state.xml")]
+struct SortingState {
+    note: NoteView,
+    folders: Vec<FolderView>,
+}
 
 /// Build the question for the branch point at `current`.
 ///
@@ -52,7 +52,7 @@ will discard a weak answer rather than move the note.";
 ///
 /// # Errors
 ///
-/// Returns an error when a folder listing fails.
+/// Returns an error when a folder listing or a template rendering fails.
 pub fn assemble(
     root: &Path,
     current: &Path,
@@ -79,85 +79,72 @@ pub fn assemble(
         });
     }
 
-    let mut state = String::new();
-    let _ = writeln!(
-        &mut state,
-        "<note path=\"{}\">",
-        escape_attr(&folder_display(note, vault_root))
-    );
-    for line in meaningful_lines(note, NOTE_LINES) {
-        let _ = writeln!(&mut state, "{}", escape_text(&line));
-    }
-    state.push_str("</note>\n\n");
+    let note_view = NoteView {
+        path: folder_display(note, vault_root),
+        lines: meaningful_lines(note, NOTE_LINES),
+    };
 
-    state.push_str(&folder_section(
+    let mut folders = Vec::with_capacity(children.len().saturating_add(1));
+    folders.push(folder_view(
         current,
         vault_root,
         purposes,
         settings.sample_current,
         seed,
         Some(note),
-        Some(&children),
+        children.clone(),
     ));
-
     for child in &children {
-        state.push('\n');
-        state.push_str(&folder_section(
+        folders.push(folder_view(
             &current.join(child),
             vault_root,
             purposes,
             settings.sample_child,
             seed,
             Some(note),
-            None,
+            Vec::new(),
         ));
     }
 
+    let state = SortingState {
+        note: note_view,
+        folders,
+    }
+    .render()
+    .context("Failed to render the sorting state")?;
+    let instructions = SortingInstructions
+        .render()
+        .context("Failed to render the sorting instructions")?;
+
     Ok(Question {
         id: QUESTION_ID.to_string(),
-        instructions: INSTRUCTIONS.to_string(),
+        instructions,
         state,
         options,
     })
 }
 
-/// One folder's element of the state text:
-/// purpose, direct children, sampled notes.
-/// Empty parts are omitted.
+/// One folder of the state: purpose, direct children, sampled notes.
 /// Only the current folder lists its children, so the model sees direct folders and nothing deeper.
-fn folder_section(
+fn folder_view(
     folder: &Path,
     vault_root: &Path,
     purposes: &Purposes,
     sample_count: usize,
     seed: u64,
     note: Option<&Path>,
-    children: Option<&[String]>,
-) -> String {
-    let relative = folder_display(folder, vault_root);
-    let mut section = String::new();
-    let _ = writeln!(&mut section, "<folder path=\"{}\">", escape_attr(&relative));
-    if let Some(purpose) = purposes.text(&relative) {
-        let _ = writeln!(&mut section, "<purpose>{}</purpose>", escape_text(purpose));
+    children: Vec<String>,
+) -> FolderView {
+    let path = folder_display(folder, vault_root);
+    FolderView {
+        purpose: purposes.text(&path).map(str::to_string),
+        children,
+        samples: sampled_notes(folder, sample_count, seed, note)
+            .into_iter()
+            .map(|(name, lines)| NoteView { path: name, lines })
+            .collect(),
+        path,
     }
-    if let Some(children) = children
-        && !children.is_empty()
-    {
-        let _ = writeln!(
-            &mut section,
-            "<child_folders>{}</child_folders>",
-            children.join(", ")
-        );
-    }
-    for (name, lines) in sampled_notes(folder, sample_count, seed, note) {
-        let _ = writeln!(&mut section, "<sample path=\"{}\">", escape_attr(&name));
-        for line in lines {
-            let _ = writeln!(&mut section, "{}", escape_text(&line));
-        }
-        section.push_str("</sample>\n");
-    }
-    section.push_str("</folder>\n");
-    section
 }
 
 /// The folder's direct child folder names, sorted; hidden folders are skipped.
@@ -266,18 +253,6 @@ fn meaningful_lines(path: &Path, max_lines: usize) -> Vec<String> {
         .collect()
 }
 
-/// Escape text content so note bodies cannot forge tags.
-fn escape_text(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-}
-
-/// Escape an attribute value, quotes included.
-fn escape_attr(text: &str) -> String {
-    escape_text(text).replace('"', "&quot;")
-}
-
 /// A stable sampling seed derived from the walk root and the note path.
 fn sampling_seed(root: &Path, note: &Path) -> u64 {
     let mut seed = fnv1a(root.to_string_lossy().as_bytes());
@@ -382,23 +357,6 @@ mod tests {
         samples
     }
 
-    /// The content lines of the first element between `open` and `close`.
-    fn element_lines(state: &str, open: &str, close: &str) -> Vec<String> {
-        let Some((_, after_open)) = state.split_once(open) else {
-            return Vec::new();
-        };
-        let Some((content, _)) = after_open.split_once(close) else {
-            return Vec::new();
-        };
-        // The first line is the tail of the open tag, not content.
-        let body = content.split_once('\n').map_or("", |(_, body)| body);
-        body.lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .map(str::to_string)
-            .collect()
-    }
-
     #[test]
     fn the_state_is_deterministic_for_the_same_walk() {
         let root = state_vault("deterministic");
@@ -501,8 +459,55 @@ mod tests {
         )
         .unwrap();
 
-        assert!(question.state.contains("plain &lt;tag&gt; &amp; more"));
+        assert!(question.state.contains("plain &#60;tag&#62; &#38; more"));
         assert!(!question.state.contains("plain <tag>"));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_state_template_renders_the_approved_shape() {
+        let state = SortingState {
+            note: NoteView {
+                path: "Orphan.md".to_string(),
+                lines: vec!["Orphan body line".to_string()],
+            },
+            folders: vec![
+                FolderView {
+                    path: ".".to_string(),
+                    purpose: Some("Loose notes".to_string()),
+                    children: vec!["journal".to_string(), "projects".to_string()],
+                    samples: vec![NoteView {
+                        path: "A.md".to_string(),
+                        lines: vec!["A content".to_string()],
+                    }],
+                },
+                FolderView {
+                    path: "journal".to_string(),
+                    purpose: None,
+                    children: Vec::new(),
+                    samples: Vec::new(),
+                },
+            ],
+        }
+        .render()
+        .unwrap();
+
+        assert_eq!(
+            state,
+            "<note path=\"Orphan.md\">\n\
+             Orphan body line\n\
+             </note>\n\
+             \n\
+             <folder path=\".\">\n\
+             <purpose>Loose notes</purpose>\n\
+             <child_folders>journal, projects</child_folders>\n\
+             <sample path=\"A.md\">\n\
+             A content\n\
+             </sample>\n\
+             </folder>\n\
+             \n\
+             <folder path=\"journal\">\n\
+             </folder>\n"
+        );
     }
 }

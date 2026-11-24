@@ -1,0 +1,13 @@
+<note path="{{ note.path }}">
+{% for line in note.lines %}{{ line }}
+{% endfor %}</note>
+
+{% for folder in folders %}<folder path="{{ folder.path }}">
+{% match folder.purpose %}{% when Some(purpose) %}<purpose>{{ purpose }}</purpose>
+{% when None %}{% endmatch %}{% if !folder.children.is_empty() %}<child_folders>{{ folder.children|join(", ") }}</child_folders>
+{% endif %}{% for sample in folder.samples %}<sample path="{{ sample.path }}">
+{% for line in sample.lines %}{{ line }}
+{% endfor %}</sample>
+{% endfor %}</folder>
+{% if !loop.last %}
+{% endif %}{% endfor %}
