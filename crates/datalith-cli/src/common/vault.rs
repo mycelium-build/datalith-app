@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 
+use datalith_ai::SortPlan;
 use datalith_ai::apply as apply_in_vault;
-use datalith_ai::walk::SortPlan;
 
 /// How long to wait for the vault catalog before applying a movement.
 const CATALOG_READY_TIMEOUT: Duration = Duration::from_secs(10);

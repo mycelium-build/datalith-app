@@ -8,12 +8,9 @@ use anyhow::{Context, Result, bail};
 
 use clap::Args;
 
-use datalith_ai::client::RemoteModel;
-use datalith_ai::config::{AiConfig, Overrides};
-use datalith_ai::purposes::Purposes;
-use datalith_ai::walk::{
-    SortOutcome, SortPlan, SortRequest, TraceOutcome, TraceStep, Undecided, UndecidedReason,
-    sort_walk,
+use datalith_ai::{
+    AiConfig, Overrides, Purposes, RemoteModel, SortOutcome, SortPlan, SortRequest, TraceOutcome,
+    TraceStep, Undecided, UndecidedReason, sort_walk,
 };
 
 use crate::common::vault;
