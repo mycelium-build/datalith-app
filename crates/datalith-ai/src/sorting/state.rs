@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use rand::seq::IteratorRandom;
@@ -16,18 +17,33 @@ use crate::common::decision::{ChoiceOption, Question};
 use crate::sorting::purposes::Purposes;
 use crate::sorting::walk::SortSettings;
 
-/// Deepest folder level rendered in the tree section of the state text.
-const TREE_DEPTH: usize = 2;
-
 /// The id of the sorting question, matched against the model's answer.
 pub const QUESTION_ID: &str = "sort";
 
-/// Longest displayed summary, in characters.
-const SUMMARY_CHARS: usize = 200;
+/// Lines of the note to sort shown to the model.
+const NOTE_LINES: usize = 10;
 
-/// The instruction every branch point carries.
-pub const INSTRUCTIONS: &str = "The note must either stay in the current folder or move into \
-exactly one of the listed child folders. Pick the single best answer.";
+/// Lines of each sampled note shown to the model.
+const SAMPLE_LINES: usize = 5;
+
+/// Longest displayed line, in characters.
+const LINE_CHARS: usize = 200;
+
+/// The instruction every branch point carries: the model's role, how to weigh
+/// the evidence, and the shape of a legal answer.
+pub const INSTRUCTIONS: &str = "You are filing a note into a vault's folder tree. You are given the note \
+(<note>) and the folders in play: the current folder and each of its direct \
+child folders (<folder>). Each folder shows the purpose the user declared, \
+when present, and samples of the notes already inside.\n\
+\nChoose the single best answer from the listed options: keep the note in the \
+current folder, or move it into exactly one child folder. Judge by what the \
+note is about, not by its file name. A declared <purpose> says what belongs \
+in a folder. The samples show what actually lives there. When they disagree, \
+favor the purpose. An empty folder is a fresh folder the user made for \
+something new.\n\
+\nAnswer with exactly one option id. Never invent options. If no option is a \
+good fit, still pick the least-bad one. The caller checks your confidence and \
+will discard a weak answer rather than move the note.";
 
 /// Build the question for the branch point at `current`.
 ///
@@ -66,17 +82,13 @@ pub fn assemble(
     let mut state = String::new();
     let _ = writeln!(
         &mut state,
-        "Vault folders under {}:",
-        folder_display(root, vault_root)
+        "<note path=\"{}\">",
+        escape_attr(&folder_display(note, vault_root))
     );
-    state.push_str(&render_tree(root, TREE_DEPTH));
-    let _ = writeln!(
-        &mut state,
-        "Note to sort: {}",
-        folder_display(note, vault_root)
-    );
-    let _ = writeln!(&mut state, "Summary: {}", summarize(note));
-    state.push('\n');
+    for line in meaningful_lines(note, NOTE_LINES) {
+        let _ = writeln!(&mut state, "{}", escape_text(&line));
+    }
+    state.push_str("</note>\n\n");
 
     state.push_str(&folder_section(
         current,
@@ -85,8 +97,8 @@ pub fn assemble(
         settings.sample_current,
         seed,
         Some(note),
-        &children.join(", "),
-    )?);
+        Some(&children),
+    ));
 
     for child in &children {
         state.push('\n');
@@ -97,8 +109,8 @@ pub fn assemble(
             settings.sample_child,
             seed,
             Some(note),
-            "",
-        )?);
+            None,
+        ));
     }
 
     Ok(Question {
@@ -109,8 +121,10 @@ pub fn assemble(
     })
 }
 
-/// One folder's contribution to the state text:
-/// identity, purpose, children, sampled file summaries.
+/// One folder's element of the state text:
+/// purpose, direct children, sampled notes.
+/// Empty parts are omitted.
+/// Only the current folder lists its children, so the model sees direct folders and nothing deeper.
 fn folder_section(
     folder: &Path,
     vault_root: &Path,
@@ -118,30 +132,35 @@ fn folder_section(
     sample_count: usize,
     seed: u64,
     note: Option<&Path>,
-    children: &str,
-) -> Result<String> {
+    children: Option<&[String]>,
+) -> String {
     let relative = folder_display(folder, vault_root);
     let mut section = String::new();
-    let _ = writeln!(&mut section, "Folder: {relative}");
+    let _ = writeln!(&mut section, "<folder path=\"{}\">", escape_attr(&relative));
     if let Some(purpose) = purposes.text(&relative) {
-        let _ = writeln!(&mut section, "Purpose: {purpose}");
+        let _ = writeln!(&mut section, "<purpose>{}</purpose>", escape_text(purpose));
     }
-    let child_folders = if children.is_empty() {
-        child_folders(folder)?.join(", ")
-    } else {
-        children.to_string()
-    };
-    let _ = writeln!(&mut section, "Child folders: {child_folders}");
-    let samples = sampled_summaries(folder, sample_count, seed, note);
-    if samples.is_empty() {
-        section.push_str("Sampled notes: none\n");
-    } else {
-        let _ = writeln!(&mut section, "Sampled notes:\n{}", samples.join("\n"));
+    if let Some(children) = children
+        && !children.is_empty()
+    {
+        let _ = writeln!(
+            &mut section,
+            "<child_folders>{}</child_folders>",
+            children.join(", ")
+        );
     }
-    Ok(section)
+    for (name, lines) in sampled_notes(folder, sample_count, seed, note) {
+        let _ = writeln!(&mut section, "<sample path=\"{}\">", escape_attr(&name));
+        for line in lines {
+            let _ = writeln!(&mut section, "{}", escape_text(&line));
+        }
+        section.push_str("</sample>\n");
+    }
+    section.push_str("</folder>\n");
+    section
 }
 
-/// The folder's child folder names, sorted; hidden folders are skipped.
+/// The folder's direct child folder names, sorted; hidden folders are skipped.
 ///
 /// # Errors
 ///
@@ -180,7 +199,7 @@ fn note_files(folder: &Path, exclude: Option<&Path>) -> Vec<PathBuf> {
     files
 }
 
-/// Whether the path is a note kind with text worth summarizing.
+/// Whether the path is a note kind with text worth sampling.
 fn is_text_note(path: &Path) -> bool {
     path.file_name().is_some_and(|name| {
         FileKind::for_path(Path::new(name))
@@ -188,13 +207,14 @@ fn is_text_note(path: &Path) -> bool {
     })
 }
 
-/// Sampled note summaries of one folder, picked deterministically from the seeded RNG.
-fn sampled_summaries(
+/// The sampled notes of one folder:
+/// file name plus first lines, picked deterministically from the seeded RNG.
+fn sampled_notes(
     folder: &Path,
     count: usize,
     seed: u64,
     exclude: Option<&Path>,
-) -> Vec<String> {
+) -> Vec<(String, Vec<String>)> {
     if count == 0 {
         return Vec::new();
     }
@@ -203,74 +223,59 @@ fn sampled_summaries(
         return Vec::new();
     }
     let mut rng = StdRng::seed_from_u64(seed);
-    let picked: Vec<PathBuf> = files.into_iter().sample(&mut rng, count);
-    picked
-        .iter()
+    files
+        .into_iter()
+        .sample(&mut rng, count)
+        .into_iter()
         .map(|path| {
-            format!(
-                "- {}: {}",
-                path.file_name().map_or_else(
-                    || path.display().to_string(),
-                    |name| name.to_string_lossy().into_owned()
-                ),
-                summarize(path)
-            )
+            let name = path.file_name().map_or_else(
+                || path.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+            (name, meaningful_lines(&path, SAMPLE_LINES))
         })
         .collect()
 }
 
-/// A one-line local summary of the note:
-/// the first meaningful line, with YAML frontmatter skipped.
+/// First meaningful lines of a note:
+/// YAML frontmatter skipped, empty lines dropped, each line capped.
 /// Never model-generated, never a network call.
-fn summarize(path: &Path) -> String {
+fn meaningful_lines(path: &Path, max_lines: usize) -> Vec<String> {
     let Ok(content) = fs::read_to_string(path) else {
-        return String::new();
+        return Vec::new();
     };
-    let mut lines = content.lines();
-    if lines.next().is_some_and(|first| first.trim() == "---") {
-        loop {
-            match lines.next() {
-                Some(line) => {
-                    if line.trim() == "---" {
-                        break;
-                    }
-                }
-                None => return String::new(),
+    let mut lines = content.lines().peekable();
+    if lines.peek().is_some_and(|first| first.trim() == "---") {
+        lines.next();
+        let mut closed = false;
+        for line in lines.by_ref() {
+            if line.trim() == "---" {
+                closed = true;
+                break;
             }
         }
+        if !closed {
+            return Vec::new();
+        }
     }
-    let summary = lines
-        .find_map(|line: &str| {
-            let trimmed = line.trim();
-            (!trimmed.is_empty()).then_some(trimmed)
-        })
-        .unwrap_or("");
-    summary.chars().take(SUMMARY_CHARS).collect()
+    lines
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(|line| line.chars().take(LINE_CHARS).collect())
+        .take(max_lines)
+        .collect()
 }
 
-/// The names-only subtree of folders under `root`, indented per level.
-fn render_tree(root: &Path, max_depth: usize) -> String {
-    let mut out = String::new();
-    render_tree_level(root, 0, max_depth, &mut out);
-    out
+/// Escape text content so note bodies cannot forge tags.
+fn escape_text(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
-fn render_tree_level(folder: &Path, depth: usize, max_depth: usize, out: &mut String) {
-    if depth >= max_depth {
-        return;
-    }
-    for child in child_folders(folder).unwrap_or_default() {
-        out.push_str(&"  ".repeat(depth));
-        out.push_str("- ");
-        out.push_str(&child);
-        out.push('\n');
-        render_tree_level(
-            &folder.join(&child),
-            depth.saturating_add(1),
-            max_depth,
-            out,
-        );
-    }
+/// Escape an attribute value, quotes included.
+fn escape_attr(text: &str) -> String {
+    escape_text(text).replace('"', "&quot;")
 }
 
 /// A stable sampling seed derived from the walk root and the note path.
@@ -363,18 +368,35 @@ mod tests {
         }
     }
 
-    /// The sample lines of one folder's section of the state text.
+    /// The sample names of one folder's element of the state text.
     fn samples_of(state: &str, folder: &str) -> Vec<String> {
         let mut in_section = false;
         let mut samples: Vec<String> = Vec::new();
         for line in state.lines() {
-            if let Some(name) = line.strip_prefix("Folder: ") {
-                in_section = name == folder;
-            } else if in_section && let Some(sample) = line.strip_prefix("- ") {
-                samples.push(sample.to_string());
+            if let Some(rest) = line.strip_prefix("<folder path=\"") {
+                in_section = rest.strip_suffix("\">") == Some(folder);
+            } else if in_section && let Some(rest) = line.strip_prefix("<sample path=\"") {
+                samples.push(rest.strip_suffix("\">").unwrap_or(rest).to_string());
             }
         }
         samples
+    }
+
+    /// The content lines of the first element between `open` and `close`.
+    fn element_lines(state: &str, open: &str, close: &str) -> Vec<String> {
+        let Some((_, after_open)) = state.split_once(open) else {
+            return Vec::new();
+        };
+        let Some((content, _)) = after_open.split_once(close) else {
+            return Vec::new();
+        };
+        // The first line is the tail of the open tag, not content.
+        let body = content.split_once('\n').map_or("", |(_, body)| body);
+        body.lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_string)
+            .collect()
     }
 
     #[test]
@@ -420,9 +442,9 @@ mod tests {
         assert!(
             question
                 .state
-                .contains("Purpose: Sharpening files for projects")
+                .contains("<purpose>Sharpening files for projects</purpose>")
         );
-        assert!(question.state.contains("Summary: Orphan body line"));
+        assert!(question.state.contains("Orphan body line"));
         assert!(!question.state.contains("title: orphan"));
         fs::remove_dir_all(root).unwrap();
     }
@@ -441,6 +463,46 @@ mod tests {
             .collect();
         assert_eq!(ids, ["stay", "enter:journal", "enter:projects"]);
         assert!(!question.state.contains(".git"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_engine_authored_prompt_text_avoids_banned_characters() {
+        let root = state_vault("banned");
+        let note = root.join("Orphan.md");
+        let store = Purposes::load(&root).unwrap();
+        let question = assemble(&root, &root, &root, &store, &note, &sampled_settings()).unwrap();
+
+        assert!(!question.instructions.contains('—'));
+        assert!(!question.instructions.contains(';'));
+        for option in &question.options {
+            assert!(!option.description.contains('—'), "{}", option.description);
+            assert!(!option.description.contains(';'), "{}", option.description);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn note_content_is_escaped_so_it_cannot_forge_tags() {
+        let root = std::env::temp_dir().join(format!(
+            "datalith-ai-state-escape-{:032x}",
+            rand::random::<u128>()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("Orphan.md"), "plain <tag> & more\n").unwrap();
+
+        let question = assemble(
+            &root,
+            &root,
+            &root,
+            &Purposes::default(),
+            &root.join("Orphan.md"),
+            &SortSettings::default(),
+        )
+        .unwrap();
+
+        assert!(question.state.contains("plain &lt;tag&gt; &amp; more"));
+        assert!(!question.state.contains("plain <tag>"));
         fs::remove_dir_all(root).unwrap();
     }
 }

@@ -18,7 +18,7 @@ pub enum ApiKind {
     /// System One decisions API shape: `state` plus keyed questions with `criteria` maps.
     #[default]
     SystemOne,
-    /// OpenAI decisions API shape: `input` plus a questions array with `choices`.
+    /// `OpenAI` decisions API shape: `input` plus a questions array with `choices`.
     OpenAi,
 }
 
