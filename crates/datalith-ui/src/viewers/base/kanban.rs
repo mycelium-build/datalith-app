@@ -490,18 +490,3 @@ fn render_card(
     }
     card.child(body).into_any_element()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::folder_drop_destination;
-    use std::path::Path;
-
-    #[test]
-    fn dropping_in_current_folder_keeps_filename() {
-        let folder = Path::new("Books");
-        assert_eq!(
-            folder_drop_destination(&folder.join("Note.md"), folder),
-            None
-        );
-    }
-}

@@ -130,11 +130,6 @@ impl ThemeLibrary {
         self.families.iter().find(|family| family.id == id)
     }
 
-    #[cfg(test)]
-    pub fn family_named(&self, name: &str) -> Option<&ThemeFamily> {
-        self.families.iter().find(|family| family.name == name)
-    }
-
     pub fn variant(&self, name: &str) -> Option<&ThemeVariant> {
         self.families
             .iter()

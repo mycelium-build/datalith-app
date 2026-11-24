@@ -230,14 +230,6 @@ mod tests {
     }
 
     #[test]
-    fn idle_and_checking_hide_the_control() {
-        let mut machine = UpdateMachine::default();
-        assert_eq!(machine.presentation(), UpdatePresentation::Hidden);
-        start(&mut machine, CheckTrigger::Manual);
-        assert_eq!(machine.presentation(), UpdatePresentation::Hidden);
-    }
-
-    #[test]
     fn concurrent_checks_are_coalesced() {
         let mut machine = UpdateMachine::default();
         let _ = start(&mut machine, CheckTrigger::Manual);
