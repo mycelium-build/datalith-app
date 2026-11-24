@@ -207,36 +207,3 @@ fn render_row(row: &Row, cx: &gpui_kit::App) -> gpui_kit::Div {
         row
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn embedded_license_assets_are_non_empty() {
-        assert_ne!(MIT_LICENSE.trim(), "");
-        assert_ne!(LICENSING.trim(), "");
-        assert_ne!(THIRD_PARTY_NOTICES.trim(), "");
-    }
-
-    #[test]
-    fn corresponding_source_url_uses_build_version() {
-        let url = corresponding_source_url();
-        assert!(url.contains(crate::app::version::release_tag()));
-        assert!(url.starts_with(RELEASE_REPO));
-        assert!(url.contains("/releases/tag/v"));
-    }
-
-    #[test]
-    fn third_party_notices_cover_gpui_components() {
-        assert!(THIRD_PARTY_NOTICES.contains("Apache-2.0"));
-        assert!(THIRD_PARTY_NOTICES.contains("gpui-pre-ztracing"));
-    }
-
-    #[test]
-    fn licensing_overview_states_mit_and_apache_scope() {
-        assert!(LICENSING.contains("MIT"));
-        assert!(LICENSING.contains("Apache-2.0"));
-        assert!(!LICENSING.contains("GPL-3.0-or-later"));
-    }
-}

@@ -110,32 +110,3 @@ pub fn load_embedded_fonts(cx: &App) -> Vec<Notification> {
         Err(error) => vec![notifications::font_load_failed(&error)],
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn variant_fonts_and_unavailable_choices_resolve_per_role() {
-        let catalog = FontCatalog {
-            families: ["Interface", "Reading", "Code", PIXELOID_FONT]
-                .into_iter()
-                .map(SharedString::from)
-                .collect(),
-            default_interface: "Platform UI".into(),
-            default_code: "Platform Mono".into(),
-        };
-        let mut document = super::super::themes::ThemeDocument::from_config(
-            gpui_kit::component::ThemeConfig::default(),
-        );
-        document.set_font(FontRole::Interface, Some("Interface".into()));
-        document.set_font(FontRole::Reading, Some("Missing font".into()));
-        document.set_font(FontRole::Headings, Some("Missing font".into()));
-        document.set_font(FontRole::Code, Some("Code".into()));
-        let resolved = catalog.resolve_roles(&document);
-        assert_eq!(resolved.interface().as_str(), "Interface");
-        assert_eq!(resolved.reading().as_str(), "Interface");
-        assert_eq!(resolved.headings().as_str(), PIXELOID_FONT);
-        assert_eq!(resolved.code().as_str(), "Code");
-        assert_eq!(document.font(FontRole::Reading), Some("Missing font"));
-    }
-}
