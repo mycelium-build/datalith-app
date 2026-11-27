@@ -26,9 +26,9 @@ pub struct Purposes {
     entries: BTreeMap<String, PurposeEntry>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, Serialize)]
 struct PurposesFile {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     purpose: Vec<PurposeEntry>,
 }
 
@@ -74,6 +74,86 @@ impl Purposes {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    /// Write the purpose of one folder, given relative to the vault root.
+    /// Blank text removes the entry instead of storing an empty purpose.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the store exists but cannot be parsed,
+    /// or cannot be written.
+    pub fn set(vault_root: &Path, folder: &str, text: &str) -> Result<()> {
+        let mut purposes = Self::load(vault_root)?;
+        let key = normalize(folder);
+        let text = text.trim();
+        if text.is_empty() {
+            purposes.entries.remove(&key);
+        } else {
+            purposes.entries.insert(
+                key.clone(),
+                PurposeEntry {
+                    path: key,
+                    text: text.to_string(),
+                },
+            );
+        }
+        purposes.save(vault_root)
+    }
+
+    /// Remove the purpose of one folder, given relative to the vault root.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the store exists but cannot be parsed,
+    /// or cannot be written.
+    pub fn remove(vault_root: &Path, folder: &str) -> Result<()> {
+        let mut purposes = Self::load(vault_root)?;
+        purposes.entries.remove(&normalize(folder));
+        purposes.save(vault_root)
+    }
+
+    /// Write the store to `<root>/.datalith/folders.toml`, preserving the
+    /// parts of the file the entries do not cover.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file cannot be written.
+    fn save(&self, vault_root: &Path) -> Result<()> {
+        let path = Self::store_path(vault_root);
+        let mut document = match fs::read_to_string(&path) {
+            Ok(content) => content
+                .parse::<toml_edit::DocumentMut>()
+                .with_context(|| format!("Failed to parse {}", path.display()))?,
+            Err(_) => toml_edit::DocumentMut::new(),
+        };
+        let table = document.as_table_mut();
+        if self.entries.is_empty() {
+            table.remove("purpose");
+        } else {
+            let rendered = toml_edit::ser::to_document(&PurposesFile {
+                purpose: self.entries.values().cloned().collect(),
+            })
+            .with_context(|| format!("Failed to render {}", path.display()))?;
+            let Some(purpose) = rendered.as_table().get("purpose").cloned() else {
+                anyhow::bail!("The rendered purposes are missing");
+            };
+            table.insert("purpose", purpose);
+        }
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .with_context(|| format!("Failed to create {}", parent.display()))?;
+        }
+        fs::write(&path, document.to_string())
+            .with_context(|| format!("Failed to write {}", path.display()))?;
+        Ok(())
+    }
+
+    /// The store file of the vault rooted at `vault_root`.
+    fn store_path(vault_root: &Path) -> std::path::PathBuf {
+        vault_root
+            .join(datalith_vault::DATALITH_DIR_NAME)
+            .join(PURPOSES_FILE)
     }
 }
 
@@ -133,6 +213,63 @@ mod tests {
         fs::write(root.join(DATALITH_DIR).join(PURPOSES_FILE), "purpose = (").unwrap();
 
         assert!(Purposes::load(&root).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn set_writes_trims_and_round_trips() {
+        let root = vault("set");
+
+        Purposes::set(&root, "projects", "  Sharpening files  ").unwrap();
+        Purposes::set(&root, "projects/deep", "Deep work").unwrap();
+
+        let store = Purposes::load(&root).unwrap();
+        assert_eq!(store.text("projects"), Some("Sharpening files"));
+        assert_eq!(store.text("projects/deep"), Some("Deep work"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn set_replaces_an_existing_purpose_and_blank_text_removes_it() {
+        let root = vault("replace");
+
+        Purposes::set(&root, "projects", "first").unwrap();
+        Purposes::set(&root, "projects", "second").unwrap();
+        assert_eq!(
+            Purposes::load(&root).unwrap().text("projects"),
+            Some("second")
+        );
+
+        Purposes::set(&root, "projects", "   ").unwrap();
+        assert_eq!(Purposes::load(&root).unwrap().text("projects"), None);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn remove_deletes_one_entry_and_keeps_the_rest() {
+        let root = vault("remove");
+        Purposes::set(&root, "projects", "Sharpening files").unwrap();
+        Purposes::set(&root, "journal", "Daily logs").unwrap();
+
+        Purposes::remove(&root, "projects").unwrap();
+
+        let store = Purposes::load(&root).unwrap();
+        assert_eq!(store.text("projects"), None);
+        assert_eq!(store.text("journal"), Some("Daily logs"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn saving_preserves_comments_outside_the_entries() {
+        let root = vault("preserve");
+        let file = root.join(DATALITH_DIR).join(PURPOSES_FILE);
+        fs::write(&file, "# what belongs where\n").unwrap();
+
+        Purposes::set(&root, "projects", "Sharpening files").unwrap();
+
+        let content = fs::read_to_string(&file).unwrap();
+        assert!(content.contains("# what belongs where"));
+        assert!(content.contains("Sharpening files"));
         fs::remove_dir_all(root).unwrap();
     }
 }

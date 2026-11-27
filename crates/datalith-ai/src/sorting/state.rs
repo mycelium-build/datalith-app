@@ -22,7 +22,7 @@ use crate::sorting::walk::SortSettings;
 pub const QUESTION_ID: &str = "sort";
 
 /// Lines of the note to sort shown to the model.
-const NOTE_LINES: usize = 10;
+const NOTE_LINES: usize = 100;
 
 /// Lines of each sampled note shown to the model.
 const SAMPLE_LINES: usize = 5;
@@ -68,7 +68,7 @@ pub fn assemble(
     options.push(ChoiceOption {
         id: "stay".to_string(),
         description: format!(
-            "The note belongs in {}.",
+            "The note belongs directly at this level, in {}, and in none of its child folders.",
             folder_display(current, vault_root)
         ),
     });

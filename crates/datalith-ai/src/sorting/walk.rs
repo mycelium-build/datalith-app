@@ -61,7 +61,7 @@ pub struct TraceStep {
 }
 
 /// The outcome recorded in a [`TraceStep`].
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TraceOutcome {
     /// The note stays in the step's folder.
@@ -103,6 +103,10 @@ pub struct Undecided {
     pub reason: UndecidedReason,
     /// The folder the walk stopped at, relative to the vault root.
     pub stopped_at: PathBuf,
+    /// The option the model leaned toward when the walk stopped.
+    pub preferred: String,
+    /// The score of that option, when the provider returned one.
+    pub confidence: Option<f64>,
     /// The steps taken before the stop, in walk order.
     pub trace: Vec<TraceStep>,
 }
@@ -177,12 +181,16 @@ pub fn sort_walk(
             &note,
             settings,
         )?;
-        let choice = model.choose(&question)?;
+        let mut choice = model.choose(&question)?;
+        break_stay_tie(&mut choice);
         let Some(decision) = resolve(&choice, &question.options, settings)? else {
             return Ok(SortOutcome::Undecided(Undecided {
                 note,
                 reason: UndecidedReason::LowConfidence,
                 stopped_at: display_path(&current, request.vault_root),
+                preferred: preferred(&choice)
+                    .context("Internal: an undecided answer names no option")?,
+                confidence: gate_score(&choice),
                 trace,
             }));
         };
@@ -222,6 +230,8 @@ pub fn sort_walk(
                         note,
                         reason: UndecidedReason::DepthExceeded,
                         stopped_at: display_path(&current, request.vault_root),
+                        preferred: format!("enter:{folder}"),
+                        confidence: gate_score(&choice),
                         trace,
                     }));
                 }
@@ -231,6 +241,8 @@ pub fn sort_walk(
                         note,
                         reason: UndecidedReason::Cycle,
                         stopped_at: display_path(&current, request.vault_root),
+                        preferred: format!("enter:{folder}"),
+                        confidence: gate_score(&choice),
                         trace,
                     }));
                 }
@@ -253,11 +265,8 @@ fn resolve(
     options: &[ChoiceOption],
     settings: &SortSettings,
 ) -> Result<Option<Decision>> {
-    let selected = choice
-        .selected
-        .clone()
-        .or_else(|| top_option(choice.probabilities.as_ref()))
-        .context("The model returned neither a choice nor probabilities")?;
+    let selected =
+        preferred(choice).context("The model returned neither a choice nor probabilities")?;
     let option = options
         .iter()
         .find(|candidate| candidate.id == selected)
@@ -265,12 +274,7 @@ fn resolve(
             format!("The model chose {selected}, which is not one of the listed options")
         })?;
 
-    let top_probability = choice
-        .probabilities
-        .as_ref()
-        .and_then(|map| map.get(&selected))
-        .copied();
-    if let Some(score) = choice.confidence.or(top_probability)
+    if let Some(score) = gate_score(choice)
         && score < settings.min_confidence
     {
         return Ok(None);
@@ -285,6 +289,57 @@ fn resolve(
                 .to_string(),
         },
     }))
+}
+
+/// A near-tie between staying and entering resolves downward.
+/// most of the times enter means more precise placement.
+const STAY_TIE_MARGIN: f64 = 0.01;
+
+fn break_stay_tie(choice: &mut Choice) {
+    let Some(probabilities) = choice.probabilities.as_ref() else {
+        return;
+    };
+    let selected = choice
+        .selected
+        .clone()
+        .or_else(|| top_option(Some(probabilities)));
+    if selected.as_deref() != Some("stay") {
+        return;
+    }
+    let Some(stay) = probabilities.get("stay").copied() else {
+        return;
+    };
+    let Some((id, enter)) = probabilities
+        .iter()
+        .filter(|(id, _)| id.starts_with("enter:"))
+        .max_by(|(_, left), (_, right)| left.total_cmp(right))
+        .map(|(id, score)| (id.clone(), *score))
+    else {
+        return;
+    };
+    if (stay - enter).abs() < STAY_TIE_MARGIN {
+        choice.selected = Some(id);
+    }
+}
+
+/// The option the model leaned toward.
+fn preferred(choice: &Choice) -> Option<String> {
+    choice
+        .selected
+        .clone()
+        .or_else(|| top_option(choice.probabilities.as_ref()))
+}
+
+/// The score the confidence gate compares.
+fn gate_score(choice: &Choice) -> Option<f64> {
+    choice.confidence.or_else(|| {
+        let probabilities = choice.probabilities.as_ref()?;
+        let selected = choice
+            .selected
+            .clone()
+            .or_else(|| top_option(Some(probabilities)))?;
+        probabilities.get(&selected).copied()
+    })
 }
 
 /// The highest-probability option, when probabilities were returned.
@@ -417,6 +472,69 @@ mod tests {
     }
 
     #[test]
+    fn a_near_tie_between_stay_and_enter_resolves_downward() {
+        let root = test_vault("stay-tie");
+        let note = root.join("Orphan.md");
+        let near_tie = Choice {
+            selected: None,
+            probabilities: Some(BTreeMap::from([
+                ("stay".to_string(), 0.30),
+                ("enter:projects".to_string(), 0.295),
+            ])),
+            confidence: None,
+        };
+        let outcome = sort_walk(
+            &request(&root, &note),
+            &SortSettings {
+                min_confidence: 0.25,
+                ..SortSettings::default()
+            },
+            &ScriptedModel::new(vec![near_tie, choice("stay")]),
+        )
+        .unwrap();
+
+        let SortOutcome::Plan(plan) = outcome else {
+            panic!("a near tie must resolve downward, not end the walk");
+        };
+        assert_eq!(plan.destination, root.join("projects").join("Orphan.md"));
+        assert_eq!(plan.trace.len(), 2);
+        assert_eq!(
+            plan.trace[0].outcome,
+            TraceOutcome::Enter("projects".to_string())
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_clear_stay_is_not_broken_by_a_distant_enter() {
+        let root = test_vault("stay-clear");
+        let note = root.join("Orphan.md");
+        let clear_stay = Choice {
+            selected: None,
+            probabilities: Some(BTreeMap::from([
+                ("stay".to_string(), 0.30),
+                ("enter:projects".to_string(), 0.20),
+            ])),
+            confidence: None,
+        };
+        let outcome = sort_walk(
+            &request(&root, &note),
+            &SortSettings {
+                min_confidence: 0.25,
+                ..SortSettings::default()
+            },
+            &ScriptedModel::new(vec![clear_stay]),
+        )
+        .unwrap();
+
+        let SortOutcome::Plan(plan) = outcome else {
+            panic!("a clear stay must produce a plan");
+        };
+        assert_eq!(plan.destination, root.join("Orphan.md"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn entering_then_staying_places_the_note_two_levels_deep_in_the_trace() {
         let root = test_vault("enter-stay");
         let note = root.join("Orphan.md");
@@ -482,6 +600,8 @@ mod tests {
         };
         assert_eq!(undecided.reason, UndecidedReason::LowConfidence);
         assert_eq!(undecided.stopped_at, Path::new("."));
+        assert_eq!(undecided.preferred, "stay");
+        assert_eq!(undecided.confidence, Some(0.4));
         assert!(undecided.trace.is_empty());
         fs::remove_dir_all(root).unwrap();
     }
@@ -509,6 +629,8 @@ mod tests {
             panic!("a below-threshold top probability must be undecided");
         };
         assert_eq!(undecided.reason, UndecidedReason::LowConfidence);
+        assert_eq!(undecided.preferred, "enter:projects");
+        assert_eq!(undecided.confidence, Some(0.5));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -532,6 +654,7 @@ mod tests {
         };
         assert_eq!(undecided.reason, UndecidedReason::DepthExceeded);
         assert_eq!(undecided.stopped_at, Path::new("projects"));
+        assert_eq!(undecided.preferred, "enter:nested");
         assert_eq!(undecided.trace.len(), 1);
         fs::remove_dir_all(root).unwrap();
     }
