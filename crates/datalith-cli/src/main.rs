@@ -33,6 +33,8 @@ struct Cli {
 enum Command {
     /// Sort one note into the vault's folder tree with a decision model.
     Sort(commands::SortArgs),
+    /// Set, print, or remove a folder's purpose for the sorter.
+    Purpose(commands::PurposeArgs),
 }
 
 fn main() -> ExitCode {
@@ -52,5 +54,6 @@ fn main() -> ExitCode {
 fn dispatch(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Command::Sort(args) => commands::sort::run(args),
+        Command::Purpose(args) => commands::purpose::run(args),
     }
 }
