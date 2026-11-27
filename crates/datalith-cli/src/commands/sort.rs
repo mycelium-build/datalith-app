@@ -151,7 +151,7 @@ fn print_undecided(undecided: &Undecided) {
     println!(
         "undecided: the model could not settle at {} ({})",
         undecided.stopped_at.display(),
-        reason_text(undecided.reason)
+        reason_text(undecided.reason, &undecided.preferred, undecided.confidence)
     );
     println!("  note: {}", undecided.note.display());
 }
@@ -161,7 +161,7 @@ fn print_step(step: &TraceStep) {
         "{} -> {}{}",
         step.folder.display(),
         outcome_text(&step.outcome),
-        distribution(step)
+        confidence(step.confidence)
     );
 }
 
@@ -172,31 +172,26 @@ fn outcome_text(outcome: &TraceOutcome) -> String {
     }
 }
 
-const fn reason_text(reason: UndecidedReason) -> &'static str {
-    match reason {
-        UndecidedReason::LowConfidence => "low confidence",
-        UndecidedReason::Cycle => "cycle between visited folders",
-        UndecidedReason::DepthExceeded => "depth cap reached",
-    }
-}
-
-/// The short distribution suffix of a trace line:
-/// the top options and the model's confidence, or nothing when the provider
-/// sent neither.
-fn distribution(step: &TraceStep) -> String {
-    let Some(probabilities) = &step.probabilities else {
-        return String::new();
-    };
-    let mut ranked: Vec<(&String, &f64)> = probabilities.iter().collect();
-    ranked.sort_by(|left, right| right.1.total_cmp(left.1));
-    let tops: Vec<String> = ranked
-        .iter()
-        .take(3)
-        .map(|(id, probability)| format!("{id} {:.2}", *probability))
-        .collect();
-    let confidence = step.confidence.map_or_else(
+fn confidence(confidence: Option<f64>) -> String {
+    let score = confidence.map_or_else(
         || "none".to_string(),
         |confidence| format!("{confidence:.2}"),
     );
-    format!(" ({}; confidence {})", tops.join("; "), confidence)
+    format!(" (confidence {score})")
+}
+
+fn reason_text(reason: UndecidedReason, preferred: &str, confidence: Option<f64>) -> String {
+    let score = confidence.map_or_else(
+        || "none".to_string(),
+        |confidence| format!("{confidence:.2}"),
+    );
+    match reason {
+        UndecidedReason::LowConfidence => format!("low confidence: {preferred} at {score}"),
+        UndecidedReason::Cycle => {
+            format!("cycle between visited folders: {preferred} (confidence {score})")
+        }
+        UndecidedReason::DepthExceeded => {
+            format!("depth cap reached: {preferred} (confidence {score})")
+        }
+    }
 }
