@@ -3,6 +3,7 @@
 mod global;
 mod vault;
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -50,21 +51,30 @@ pub struct AiConfig {
 
 /// One config file's `[sorting]` table, every field is optional.
 /// Both layers parse this same shape, what differs is what each layer may apply.
-#[derive(Default, Deserialize)]
-struct SortingTable {
-    kind: Option<ApiKind>,
-    endpoint: Option<String>,
-    model: Option<String>,
-    api_key_env: Option<String>,
-    min_confidence: Option<f64>,
-    max_depth: Option<usize>,
-    sample_current: Option<usize>,
-    sample_child: Option<usize>,
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GlobalSorting {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ApiKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub api_key_env: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_confidence: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_depth: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sample_current: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sample_child: Option<usize>,
 }
 
 #[derive(Default, Deserialize)]
 struct ConfigFile {
-    sorting: Option<SortingTable>,
+    sorting: Option<GlobalSorting>,
 }
 
 /// Read and parse one config file's `[sorting]` table.
@@ -72,7 +82,7 @@ struct ConfigFile {
 /// # Errors
 ///
 /// Returns an error when the file exists but cannot be read or parsed.
-fn read_sorting_table(path: &Path) -> Result<Option<SortingTable>> {
+fn read_sorting_table(path: &Path) -> Result<Option<GlobalSorting>> {
     if !path.is_file() {
         return Ok(None);
     }
@@ -174,6 +184,72 @@ impl Default for AiConfig {
             api_key_env: "DATALITH_AI_API_KEY".to_string(),
             settings: SortSettings::default(),
         }
+    }
+}
+
+/// The wrapper that nests a [`GlobalSorting`] under the `[sorting]` key.
+#[derive(Serialize)]
+struct SortingFile<'a> {
+    sorting: &'a GlobalSorting,
+}
+
+impl GlobalSorting {
+    /// Read the global config file. A missing file is an empty table.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file exists but cannot be read or parsed,
+    /// or no config directory exists on this platform.
+    pub fn load() -> Result<Self> {
+        let path = global::file().context("No config directory on this platform")?;
+        Self::load_from(&path)
+    }
+
+    /// Write the global config file, creating it when absent.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file exists but cannot be parsed,
+    /// or cannot be written, or no config directory exists on this platform.
+    pub fn save(&self) -> Result<()> {
+        let path = global::file().context("No config directory on this platform")?;
+        self.save_to(&path)
+    }
+
+    /// [`Self::load`] with an explicit file, for tests and embedders.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file exists but cannot be read or parsed.
+    pub fn load_from(path: &Path) -> Result<Self> {
+        Ok(read_sorting_table(path)?.unwrap_or_default())
+    }
+
+    /// [`Self::save`] with an explicit file, for tests and embedders.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file exists but cannot be parsed, or cannot be written.
+    pub fn save_to(&self, path: &Path) -> Result<()> {
+        let rendered = toml_edit::ser::to_document(&SortingFile { sorting: self })
+            .with_context(|| format!("Failed to render {}", path.display()))?;
+        let Some(sorting) = rendered.as_table().get("sorting").cloned() else {
+            bail!("The rendered [sorting] table is missing");
+        };
+        let mut document = match fs::read_to_string(path) {
+            Ok(content) => content
+                .parse::<toml_edit::DocumentMut>()
+                .with_context(|| format!("Failed to parse {}", path.display()))?,
+            Err(_) => toml_edit::DocumentMut::new(),
+        };
+        document.as_table_mut().insert("sorting", sorting);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .with_context(|| format!("Failed to create {}", parent.display()))?;
+        }
+        fs::write(path, document.to_string())
+            .with_context(|| format!("Failed to write {}", path.display()))?;
+        Ok(())
     }
 }
 
@@ -344,5 +420,81 @@ mod tests {
         };
 
         assert_eq!(config.api_key(), None);
+    }
+
+    #[test]
+    fn the_global_table_round_trips_through_save_and_load() {
+        let dir = temp_config_dir("round-trip");
+        let path = dir.join(global::GLOBAL_FILE);
+
+        let saved = GlobalSorting {
+            kind: Some(ApiKind::OpenAi),
+            endpoint: Some("http://localhost/v1/decisions".to_string()),
+            model: Some("m".to_string()),
+            api_key_env: None,
+            min_confidence: Some(0.5),
+            max_depth: Some(3),
+            sample_current: None,
+            sample_child: None,
+        };
+        saved.save_to(&path).unwrap();
+        assert_eq!(GlobalSorting::load_from(&path).unwrap(), saved);
+
+        // A cleared field leaves the file, it does not write an empty value.
+        let cleared = GlobalSorting {
+            kind: None,
+            endpoint: None,
+            model: None,
+            ..saved
+        };
+        cleared.save_to(&path).unwrap();
+        assert_eq!(GlobalSorting::load_from(&path).unwrap(), cleared);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn saving_preserves_the_rest_of_the_file() {
+        let dir = temp_config_dir("preserve");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(global::GLOBAL_FILE);
+        fs::write(
+            &path,
+            "# provider setup\n[other]\nvalue = 1\n\n[sorting]\nmodel = \"old\"\n",
+        )
+        .unwrap();
+
+        GlobalSorting {
+            model: Some("new".to_string()),
+            ..GlobalSorting::default()
+        }
+        .save_to(&path)
+        .unwrap();
+
+        let content = fs::read_to_string(&path).unwrap();
+        assert!(content.contains("# provider setup"));
+        assert!(content.contains("value = 1"));
+        assert!(content.contains("model = \"new\""));
+        assert!(!content.contains("old"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_missing_file_loads_as_an_empty_table_and_save_creates_it() {
+        let dir = temp_config_dir("missing");
+        let path = dir.join("nested").join(global::GLOBAL_FILE);
+
+        assert_eq!(
+            GlobalSorting::load_from(&path).unwrap(),
+            GlobalSorting::default()
+        );
+
+        GlobalSorting {
+            endpoint: Some("http://localhost/v1/systemone".to_string()),
+            ..GlobalSorting::default()
+        }
+        .save_to(&path)
+        .unwrap();
+        assert!(path.is_file());
+        let _ = fs::remove_dir_all(dir);
     }
 }

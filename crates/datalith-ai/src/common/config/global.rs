@@ -42,7 +42,7 @@ pub(super) fn merge(config: &mut AiConfig, path: &Path) -> Result<()> {
 
 /// Apply the behavior fields of the `[sorting]` table,
 /// shared with the vault layer, which may set these and nothing else.
-pub(super) const fn apply_behavior(config: &mut AiConfig, sorting: &super::SortingTable) {
+pub(super) const fn apply_behavior(config: &mut AiConfig, sorting: &super::GlobalSorting) {
     if let Some(min_confidence) = sorting.min_confidence {
         config.settings.min_confidence = min_confidence;
     }
