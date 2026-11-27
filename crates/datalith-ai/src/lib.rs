@@ -23,7 +23,7 @@ pub mod common;
 pub mod sorting;
 
 pub use common::client::RemoteModel;
-pub use common::config::{AiConfig, ApiKind, Overrides};
+pub use common::config::{AiConfig, ApiKind, GlobalSorting, Overrides};
 pub use common::decision::{Choice, ChoiceOption, DecisionModel, Question};
 pub use sorting::apply::apply;
 pub use sorting::purposes::Purposes;
