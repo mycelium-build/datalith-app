@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod ai;
 pub mod assets;
 mod atomic_file;
 pub mod deeplink;
