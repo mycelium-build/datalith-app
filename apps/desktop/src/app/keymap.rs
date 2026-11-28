@@ -128,8 +128,8 @@ use super::actions::{
     CloseTab, CopyPath, Delete, Duplicate, FocusSidebar, GoBack, GoForward, NewBase, NewFile,
     NewFolder, NewTab, NewTodoList, NextTab, OpenInExplorer, OpenLink, OpenSettings, OpenShortcuts,
     PreviousTab, Quit, Rename, SelectLastTab, SelectTab1, SelectTab2, SelectTab3, SelectTab4,
-    SelectTab5, SelectTab6, SelectTab7, SelectTab8, ToggleEditorMode, ToggleQuickSwitcher,
-    ToggleSearch, ToggleTheme,
+    SelectTab5, SelectTab6, SelectTab7, SelectTab8, SortNote, ToggleEditorMode,
+    ToggleQuickSwitcher, ToggleSearch, ToggleTheme,
 };
 use super::actions::{
     CollapseTask, EditTaskDate, ExpandTask, LowerPriority, NewTask, RaisePriority,
@@ -519,6 +519,14 @@ shortcuts!(
         [Sidebar, Global],
         "Duplicate",
         Duplicate
+    ),
+    (
+        "sort-note",
+        "File",
+        "secondary-shift-s",
+        [Sidebar, Global],
+        "Sort with AI",
+        SortNote
     ),
     (
         "open-in-explorer",
