@@ -34,6 +34,8 @@ actions!(
         Rename,
         Delete,
         Duplicate,
+        SortNote,
+        SetPurpose,
         OpenInExplorer,
         CopyPath,
         CloseTab,
@@ -105,6 +107,8 @@ pub fn register(cx: &mut App) {
     cx.on_action(on_selection(handle_rename));
     cx.on_action(on_selection(handle_delete));
     cx.on_action(on_selection(handle_duplicate));
+    cx.on_action(on_selection(handle_sort_note));
+    cx.on_action(on_selection(handle_set_purpose));
     cx.on_action(on_selection(handle_open_in_explorer));
     cx.on_action(on_selection(handle_copy_path));
     cx.on_action(handle_close_tab);
@@ -333,6 +337,56 @@ pub fn handle_duplicate(_: &Duplicate, target: Option<PathBuf>, cx: &mut App) {
             }
             view.refresh_tree(cx);
         }
+        cx.notify();
+    });
+}
+
+/// Whether a path is a note the decision model can sort:
+/// a registered file type whose capabilities include text search.
+pub fn is_sortable_note(path: &std::path::Path) -> bool {
+    path.is_file()
+        && datalith_core::file_types::registered_file_types()
+            .capabilities(path)
+            .is_some_and(|capabilities| capabilities.text_search)
+}
+
+pub fn handle_sort_note(_: &SortNote, target: Option<PathBuf>, cx: &mut App) {
+    with_writable_view!(cx, |view, cx| {
+        let Some(target) = target.or_else(|| view.resolve_target(cx)) else {
+            return;
+        };
+        if !is_sortable_note(&target) {
+            return;
+        }
+        if view
+            .vault_catalog
+            .as_ref()
+            .is_none_or(|catalog| catalog.state() != CatalogState::Ready)
+        {
+            view.pending_notifications
+                .push(notifications::sort_while_loading());
+            cx.notify();
+            return;
+        }
+        let Some(root) = view.root_path.clone() else {
+            return;
+        };
+        let Ok(note) = target.canonicalize() else {
+            return;
+        };
+        crate::app::ai::sort_note(note, root, cx);
+    });
+}
+
+pub fn handle_set_purpose(_: &SetPurpose, target: Option<PathBuf>, cx: &mut App) {
+    with_writable_view!(cx, |view, cx| {
+        let Some(target) = target.or_else(|| view.resolve_target(cx)) else {
+            return;
+        };
+        if !target.is_dir() {
+            return;
+        }
+        view.purpose_target = Some(target);
         cx.notify();
     });
 }
