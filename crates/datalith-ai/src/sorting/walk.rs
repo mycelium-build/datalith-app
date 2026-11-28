@@ -1,7 +1,7 @@
 //! The folder walk:
 //! one model call per branch point, guarded at every step.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -88,8 +88,6 @@ pub struct SortPlan {
 pub enum UndecidedReason {
     /// The model's best answer scored below the confidence threshold.
     LowConfidence,
-    /// The walk entered a folder it had already visited.
-    Cycle,
     /// The walk ran out of model calls before settling.
     DepthExceeded,
 }
@@ -168,9 +166,7 @@ pub fn sort_walk(
     ensure!(note.is_file(), "The note {} is not a file", note.display());
 
     let mut current = root.clone();
-    let mut visited: BTreeSet<PathBuf> = BTreeSet::new();
     let mut trace: Vec<TraceStep> = Vec::new();
-    visited.insert(current.clone());
 
     loop {
         let question = state::assemble(
@@ -236,16 +232,6 @@ pub fn sort_walk(
                     }));
                 }
                 let next = current.join(&folder);
-                if !visited.insert(next.clone()) {
-                    return Ok(SortOutcome::Undecided(Undecided {
-                        note,
-                        reason: UndecidedReason::Cycle,
-                        stopped_at: display_path(&current, request.vault_root),
-                        preferred: format!("enter:{folder}"),
-                        confidence: gate_score(&choice),
-                        trace,
-                    }));
-                }
                 trace.push(step);
                 current = next;
             }
