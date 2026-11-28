@@ -2,21 +2,17 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
 use clap::Args;
 
 use datalith_ai::{
-    AiConfig, Overrides, Purposes, RemoteModel, SortOutcome, SortPlan, SortRequest, TraceOutcome,
-    TraceStep, Undecided, UndecidedReason, sort_walk,
+    AiConfig, DECISION_TIMEOUT, Overrides, Purposes, RemoteModel, SortOutcome, SortPlan,
+    SortRequest, TraceOutcome, TraceStep, Undecided, UndecidedReason, sort_walk,
 };
 
 use crate::common::vault;
-
-/// How long any single decision-model call may take.
-const DECISION_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The arguments of `datalith-cli sort`.
 #[derive(Args)]
@@ -31,7 +27,7 @@ pub struct SortArgs {
     /// Print the plan or undecided verdict as JSON, for programs.
     #[arg(long)]
     pub(crate) json: bool,
-    /// Override the configured model for this run.
+    /// The model alias to use, overriding the configured choice.
     #[arg(long)]
     pub(crate) model: Option<String>,
     /// Override the configured minimum confidence for this run.
