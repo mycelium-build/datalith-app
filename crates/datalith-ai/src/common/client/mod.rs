@@ -10,8 +10,23 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 
-use crate::common::config::{AiConfig, ApiKind};
+use crate::common::config::{AiConfig, ApiKind, Provider};
 use crate::common::decision::{Choice, DecisionModel, Question};
+
+/// How long any single decision-model call may take.
+pub const DECISION_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The decisions endpoint of a provider:
+/// the base URL plus the path its API shape defines.
+/// The base URL carries everything up to the version segment,
+/// so no per-provider path logic exists anywhere else.
+fn decision_url(provider: &Provider) -> String {
+    let base = provider.base_url.trim_end_matches('/');
+    match provider.kind {
+        ApiKind::SystemOne => format!("{base}/systemone"),
+        ApiKind::OpenAi => format!("{base}/decisions"),
+    }
+}
 
 /// A decision-model endpoint reached over either API shape.
 pub struct RemoteModel {
@@ -23,24 +38,24 @@ pub struct RemoteModel {
 }
 
 impl RemoteModel {
-    /// Build the client for the merged configuration.
+    /// Build the client for the resolved configuration:
+    /// the provider's inferred endpoint, the model's id, the provider's keychain key.
     ///
     /// # Errors
     ///
-    /// Returns an error when the configuration names no endpoint or model.
+    /// Returns an error when the keychain fails.
     pub fn new(config: &AiConfig, timeout: Duration) -> Result<Self> {
-        config.ensure_provider()?;
         let agent = ureq::Agent::new_with_config(
             ureq::config::Config::builder()
                 .timeout_global(Some(timeout))
                 .build(),
         );
         Ok(Self {
-            kind: config.kind,
+            kind: config.provider.kind,
             agent,
-            endpoint: config.endpoint.clone(),
-            model: config.model.clone(),
-            api_key: config.api_key(),
+            endpoint: decision_url(&config.provider),
+            model: config.model_id.clone(),
+            api_key: config.provider_key()?,
         })
     }
 

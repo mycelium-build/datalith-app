@@ -1,9 +1,11 @@
-//! Configuration: the merged [`AiConfig`] and the layers feeding it.
+//! Configuration: the provider and model registry, the feature tables,
+//! and the merged [`AiConfig`] a feature runs on.
 
 mod global;
+pub mod keys;
 mod vault;
 
-use std::fs;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -12,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::sorting::walk::SortSettings;
 
-/// Which decision-API serialization the endpoint speaks.
+/// Which decision-API serialization a provider speaks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ApiKind {
@@ -23,45 +25,57 @@ pub enum ApiKind {
     OpenAi,
 }
 
-/// Per-run overrides from the command line; the highest precedence layer.
-#[derive(Clone, Debug, Default)]
-pub struct Overrides {
-    /// Replaces the configured model for this run.
-    pub model: Option<String>,
-    /// Replaces the configured minimum confidence for this run.
-    pub min_confidence: Option<f64>,
+/// What a model can do for a feature.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Capability {
+    /// Answer a choice among options.
+    Decision,
+    /// Turn text into vectors, for semantic search.
+    Embedding,
+    /// Read and write text, for agents and chat.
+    Llm,
 }
 
-/// Everything needed to reach a decision model and honor the user's sorting
-/// preferences, merged from all layers.
-#[derive(Clone, Debug)]
-pub struct AiConfig {
-    /// The API serialization of [`Self::endpoint`].
+impl Capability {
+    /// Whether a provider of `kind` serves this capability.
+    #[must_use]
+    pub const fn served_by(self, kind: ApiKind) -> bool {
+        match (self, kind) {
+            (Self::Decision, _) | (Self::Embedding | Self::Llm, ApiKind::OpenAi) => true,
+            (Self::Embedding | Self::Llm, ApiKind::SystemOne) => false,
+        }
+    }
+}
+
+/// One AI service: an API shape, a base URL, and its own key in the keychain.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Provider {
+    /// The API serialization the service speaks.
     pub kind: ApiKind,
-    /// The full URL of the decisions endpoint.
-    pub endpoint: String,
-    /// The provider's model id.
-    pub model: String,
-    /// Name of the environment variable holding the API key; unset means the
-    /// request carries no `Authorization` header.
-    pub api_key_env: String,
-    /// The sorting behavior after the merge.
-    pub settings: SortSettings,
+    pub base_url: String,
 }
 
-/// One config file's `[sorting]` table, every field is optional.
-/// Both layers parse this same shape, what differs is what each layer may apply.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct GlobalSorting {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub kind: Option<ApiKind>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub endpoint: Option<String>,
+/// One named model of one provider, with a single capability.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Model {
+    /// The provider entry this model runs on.
+    pub provider: String,
+    /// The id the service knows the model by.
+    pub model_id: String,
+    /// What the model can do for a feature.
+    #[serde(rename = "type")]
+    pub capability: Capability,
+}
+
+/// One AI feature's table, the same shape in the global and the vault file.
+/// The vault may repoint the model and override behavior.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SortingTable {
+    /// The alias of the model the feature uses.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub api_key_env: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_confidence: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -72,25 +86,180 @@ pub struct GlobalSorting {
     pub sample_child: Option<usize>,
 }
 
-#[derive(Default, Deserialize)]
-struct ConfigFile {
-    sorting: Option<GlobalSorting>,
+/// The whole global config file: the registry plus the feature defaults.
+/// This is the editor surface of the settings UI.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GlobalConfig {
+    /// The providers, keyed by name.
+    pub providers: BTreeMap<String, Provider>,
+    /// The models, keyed by alias.
+    pub models: BTreeMap<String, Model>,
+    /// The sorting feature's defaults.
+    pub sorting: SortingTable,
 }
 
-/// Read and parse one config file's `[sorting]` table.
-///
-/// # Errors
-///
-/// Returns an error when the file exists but cannot be read or parsed.
-fn read_sorting_table(path: &Path) -> Result<Option<GlobalSorting>> {
-    if !path.is_file() {
-        return Ok(None);
+/// Per-run overrides, the highest precedence layer.
+#[derive(Clone, Debug, Default)]
+pub struct Overrides {
+    /// Replaces the chosen model alias for this run.
+    pub model: Option<String>,
+    /// Replaces the configured minimum confidence for this run.
+    pub min_confidence: Option<f64>,
+}
+
+/// A feature's provider and model, resolved and validated, with the merged behavior settings.
+/// What the client and the walk run on.
+#[derive(Clone, Debug)]
+pub struct AiConfig {
+    /// The provider entry's name, the keychain account of its key.
+    pub provider_name: String,
+    /// The provider the resolved model runs on.
+    pub provider: Provider,
+    /// The chosen model's alias.
+    pub model_alias: String,
+    /// The id the service knows the model by.
+    pub model_id: String,
+    /// The sorting behavior after the merge.
+    pub settings: SortSettings,
+}
+
+/// The global file's whole content, for parsing.
+#[derive(Default, Deserialize)]
+struct GlobalFile {
+    #[serde(default)]
+    providers: BTreeMap<String, Provider>,
+    #[serde(default)]
+    models: BTreeMap<String, Model>,
+    #[serde(default)]
+    sorting: SortingTable,
+}
+
+/// The wrapper that nests a [`GlobalConfig`] back into the file shape,
+/// for saving through `toml_edit` so the rest of the file survives.
+#[derive(Serialize)]
+struct GlobalFileOut<'a> {
+    providers: &'a BTreeMap<String, Provider>,
+    models: &'a BTreeMap<String, Model>,
+    sorting: &'a SortingTable,
+}
+
+impl GlobalConfig {
+    /// Read the global config file. A missing file is an empty registry.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file exists but cannot be read or parsed,
+    /// or no config directory exists on this platform.
+    pub fn load() -> Result<Self> {
+        let path = global::file().context("No config directory on this platform")?;
+        Self::load_from(&path)
     }
-    let content = std::fs::read_to_string(path)
-        .with_context(|| format!("Failed to read {}", path.display()))?;
-    let parsed: ConfigFile =
-        toml::from_str(&content).with_context(|| format!("Failed to parse {}", path.display()))?;
-    Ok(parsed.sorting)
+
+    /// Write the global config file, creating it when absent.
+    /// The rest of the file is kept.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file exists but cannot be parsed, or cannot
+    /// be written, or no config directory exists on this platform.
+    pub fn save(&self) -> Result<()> {
+        let path = global::file().context("No config directory on this platform")?;
+        self.save_to(&path)
+    }
+
+    /// [`Self::load`] with an explicit file, for tests and embedders.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file exists but cannot be read or parsed.
+    pub fn load_from(path: &Path) -> Result<Self> {
+        if !path.is_file() {
+            return Ok(Self::default());
+        }
+        let content = std::fs::read_to_string(path)
+            .with_context(|| format!("Failed to read {}", path.display()))?;
+        let parsed: GlobalFile = toml::from_str(&content)
+            .with_context(|| format!("Failed to parse {}", path.display()))?;
+        Ok(Self {
+            providers: parsed.providers,
+            models: parsed.models,
+            sorting: parsed.sorting,
+        })
+    }
+
+    /// [`Self::save`] with an explicit file, for tests and embedders.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file exists but cannot be parsed,
+    /// or cannot be written.
+    pub fn save_to(&self, path: &Path) -> Result<()> {
+        let rendered = toml_edit::ser::to_document(&GlobalFileOut {
+            providers: &self.providers,
+            models: &self.models,
+            sorting: &self.sorting,
+        })
+        .with_context(|| format!("Failed to render {}", path.display()))?;
+        let mut document = match std::fs::read_to_string(path) {
+            Ok(content) => content
+                .parse::<toml_edit::DocumentMut>()
+                .with_context(|| format!("Failed to parse {}", path.display()))?,
+            Err(_) => toml_edit::DocumentMut::new(),
+        };
+        for key in ["providers", "models", "sorting"] {
+            if let Some(table) = rendered.as_table().get(key).cloned() {
+                document.as_table_mut().insert(key, table);
+            }
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("Failed to create {}", parent.display()))?;
+        }
+        std::fs::write(path, document.to_string())
+            .with_context(|| format!("Failed to write {}", path.display()))?;
+        Ok(())
+    }
+
+    /// Check the registry: every model names a defined provider its kind can serve,
+    /// and every provider names a base URL.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the file when an entry is invalid.
+    pub fn validate(&self, path: &Path) -> Result<()> {
+        for (name, provider) in &self.providers {
+            if provider.base_url.trim().is_empty() {
+                bail!("{}: provider {name} has no base_url", path.display());
+            }
+        }
+        for (alias, model) in &self.models {
+            let Some(provider) = self.providers.get(&model.provider) else {
+                bail!(
+                    "{}: model {alias} names provider {}, which is not defined",
+                    path.display(),
+                    model.provider
+                );
+            };
+            if !model.capability.served_by(provider.kind) {
+                bail!(
+                    "{}: provider {} cannot serve {} models",
+                    path.display(),
+                    model.provider,
+                    capability_name(model.capability)
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The lowercase name of a capability, for messages.
+const fn capability_name(capability: Capability) -> &'static str {
+    match capability {
+        Capability::Decision => "decision",
+        Capability::Embedding => "embedding",
+        Capability::Llm => "llm",
+    }
 }
 
 impl AiConfig {
@@ -107,14 +276,16 @@ impl AiConfig {
     }
 
     /// Load the configuration:
-    /// defaults, then the global file, then the vault's behavioral overrides, then the command line.
+    /// the global registry, then the vault's behavioral overrides, then the command line.
     ///
     /// A missing file at any layer is fine, defaults apply.
     /// A present file that cannot be parsed is an error.
     ///
     /// # Errors
     ///
-    /// Returns an error when an existing config file cannot be read or parsed, or the vault file names provider fields.
+    /// Returns an error when an existing config file cannot be read or parsed,
+    /// the vault file defines providers or models,
+    /// or the merged choice does not resolve to a decision model.
     pub fn load(vault_root: Option<&Path>, overrides: &Overrides) -> Result<Self> {
         Self::load_with_global(global::file().as_deref(), vault_root, overrides)
     }
@@ -124,132 +295,75 @@ impl AiConfig {
     ///
     /// # Errors
     ///
-    /// Returns an error when an existing config file cannot be read or parsed, or the vault file names provider fields.
+    /// Returns an error when an existing config file cannot be read or parsed,
+    /// the vault file defines providers or models,
+    /// or the merged choice does not resolve to a decision model.
     pub fn load_with_global(
         global: Option<&Path>,
         vault_root: Option<&Path>,
         overrides: &Overrides,
     ) -> Result<Self> {
-        let mut config = Self::default();
+        let global_path = global.map_or_else(
+            || global::GLOBAL_FILE.to_string(),
+            |path| path.display().to_string(),
+        );
+        let mut config = GlobalConfig::default();
         if let Some(global) = global {
-            global::merge(&mut config, global)?;
+            config = GlobalConfig::load_from(global)?;
+            config.validate(global)?;
         }
+        let mut sorting = config.sorting.clone();
         if let Some(vault_root) = vault_root {
-            vault::merge(&mut config, &vault::file(vault_root))?;
+            vault::merge(&mut sorting, &vault::file(vault_root))?;
         }
         if let Some(model) = &overrides.model {
-            config.model.clone_from(model);
+            sorting.model = Some(model.clone());
         }
         if let Some(min_confidence) = overrides.min_confidence {
-            config.settings.min_confidence = min_confidence;
+            sorting.min_confidence = Some(min_confidence);
         }
-        Ok(config)
-    }
 
-    /// The API key, read from the environment variable named by [`Self::api_key_env`],
-    /// absent or empty means none.
-    #[must_use]
-    pub fn api_key(&self) -> Option<String> {
-        std::env::var(&self.api_key_env)
-            .ok()
-            .filter(|key| !key.is_empty())
-    }
-
-    /// Check that the config names a reachable endpoint and model.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the endpoint or model is empty.
-    pub fn ensure_provider(&self) -> Result<()> {
-        if self.endpoint.is_empty() {
-            let global = global::file().map_or_else(
-                || global::GLOBAL_FILE.to_string(),
-                |path| path.display().to_string(),
+        let Some(model_alias) = sorting.model.clone() else {
+            bail!(
+                "No model chosen for sorting. Pick one in the AI settings or set model in [sorting] of {global_path}"
             );
-            bail!("No decision model configured. Add kind, endpoint and model to {global}");
-        }
-        if self.model.is_empty() {
-            bail!("No model configured. Add model to the [sorting] table of the config");
-        }
-        Ok(())
-    }
-}
-
-impl Default for AiConfig {
-    fn default() -> Self {
-        Self {
-            kind: ApiKind::default(),
-            endpoint: String::new(),
-            model: String::new(),
-            api_key_env: "DATALITH_AI_API_KEY".to_string(),
-            settings: SortSettings::default(),
-        }
-    }
-}
-
-/// The wrapper that nests a [`GlobalSorting`] under the `[sorting]` key.
-#[derive(Serialize)]
-struct SortingFile<'a> {
-    sorting: &'a GlobalSorting,
-}
-
-impl GlobalSorting {
-    /// Read the global config file. A missing file is an empty table.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the file exists but cannot be read or parsed,
-    /// or no config directory exists on this platform.
-    pub fn load() -> Result<Self> {
-        let path = global::file().context("No config directory on this platform")?;
-        Self::load_from(&path)
-    }
-
-    /// Write the global config file, creating it when absent.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the file exists but cannot be parsed,
-    /// or cannot be written, or no config directory exists on this platform.
-    pub fn save(&self) -> Result<()> {
-        let path = global::file().context("No config directory on this platform")?;
-        self.save_to(&path)
-    }
-
-    /// [`Self::load`] with an explicit file, for tests and embedders.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the file exists but cannot be read or parsed.
-    pub fn load_from(path: &Path) -> Result<Self> {
-        Ok(read_sorting_table(path)?.unwrap_or_default())
-    }
-
-    /// [`Self::save`] with an explicit file, for tests and embedders.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the file exists but cannot be parsed, or cannot be written.
-    pub fn save_to(&self, path: &Path) -> Result<()> {
-        let rendered = toml_edit::ser::to_document(&SortingFile { sorting: self })
-            .with_context(|| format!("Failed to render {}", path.display()))?;
-        let Some(sorting) = rendered.as_table().get("sorting").cloned() else {
-            bail!("The rendered [sorting] table is missing");
         };
-        let mut document = match fs::read_to_string(path) {
-            Ok(content) => content
-                .parse::<toml_edit::DocumentMut>()
-                .with_context(|| format!("Failed to parse {}", path.display()))?,
-            Err(_) => toml_edit::DocumentMut::new(),
+        let Some(model) = config.models.get(&model_alias).cloned() else {
+            bail!("Sorting names model {model_alias}, which {global_path} does not define");
         };
-        document.as_table_mut().insert("sorting", sorting);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("Failed to create {}", parent.display()))?;
+        if model.capability != Capability::Decision {
+            bail!(
+                "Sorting needs a decision model, but {model_alias} is a {} model",
+                capability_name(model.capability)
+            );
         }
-        fs::write(path, document.to_string())
-            .with_context(|| format!("Failed to write {}", path.display()))?;
-        Ok(())
+        let Some(provider) = config.providers.get(&model.provider).cloned() else {
+            bail!(
+                "Model {model_alias} names provider {}, which {global_path} does not define",
+                model.provider
+            );
+        };
+        Ok(Self {
+            provider_name: model.provider.clone(),
+            provider,
+            model_alias,
+            model_id: model.model_id,
+            settings: SortSettings {
+                min_confidence: sorting.min_confidence.unwrap_or(0.6),
+                max_depth: sorting.max_depth.unwrap_or(6),
+                sample_current: sorting.sample_current.unwrap_or(5),
+                sample_child: sorting.sample_child.unwrap_or(3),
+            },
+        })
+    }
+
+    /// The provider's API key from the OS keychain, absent means none.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the keychain itself fails, not when the key is absent.
+    pub fn provider_key(&self) -> Result<Option<String>> {
+        keys::get(&self.provider_name)
     }
 }
 
@@ -281,174 +395,252 @@ mod tests {
         dir
     }
 
+    fn global_path(root: &Path) -> PathBuf {
+        root.join(global::GLOBAL_FILE)
+    }
+
     #[test]
-    fn without_files_the_defaults_apply() {
+    fn without_files_no_model_is_chosen() {
         let global = config_file("no-file", "", false);
         let vault_root = config_file("no-vault-file", "", true);
 
-        let config = AiConfig::load_with_global(
-            Some(&global.join(global::GLOBAL_FILE)),
+        let error = AiConfig::load_with_global(
+            Some(&global_path(&global)),
             Some(&vault_root),
             &Overrides::default(),
-        )
-        .unwrap();
+        );
 
-        assert_eq!(config.kind, ApiKind::SystemOne);
-        assert_eq!(config.endpoint, "");
-        assert_eq!(config.settings.min_confidence, 0.6);
-        assert_eq!(config.settings.max_depth, 6);
-        assert_eq!(config.settings.sample_current, 5);
-        assert_eq!(config.settings.sample_child, 3);
+        let message = error.unwrap_err().to_string();
+        assert!(message.contains("No model chosen"), "{message}");
         let _ = fs::remove_dir_all(global);
         let _ = fs::remove_dir_all(vault_root);
     }
 
     #[test]
-    fn the_global_file_sets_the_provider_and_the_behavior() {
+    fn a_resolving_config_loads_provider_model_and_behavior() {
         let global = config_file(
-            "global",
-            "[sorting]\nkind = \"openai\"\nendpoint = \"http://localhost/v1/decisions\"\n\
-             model = \"m\"\nmax_depth = 3\nmin_confidence = 0.5\n",
+            "resolve",
+            "[providers.lmstudio]\nkind = \"systemone\"\n\
+             base_url = \"http://localhost:1234/v1\"\n\n\
+             [models.d1]\nprovider = \"lmstudio\"\nmodel_id = \"d1-2b\"\ntype = \"decision\"\n\n\
+             [sorting]\nmodel = \"d1\"\nmin_confidence = 0.25\nmax_depth = 3\n",
             false,
         );
 
-        let config = AiConfig::load_with_global(
-            Some(&global.join(global::GLOBAL_FILE)),
-            None,
-            &Overrides::default(),
-        )
-        .unwrap();
+        let config =
+            AiConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default())
+                .unwrap();
 
-        assert_eq!(config.kind, ApiKind::OpenAi);
-        assert_eq!(config.endpoint, "http://localhost/v1/decisions");
-        assert_eq!(config.model, "m");
+        assert_eq!(config.provider_name, "lmstudio");
+        assert_eq!(config.provider.kind, ApiKind::SystemOne);
+        assert_eq!(config.provider.base_url, "http://localhost:1234/v1");
+        assert_eq!(config.model_alias, "d1");
+        assert_eq!(config.model_id, "d1-2b");
+        assert_eq!(config.settings.min_confidence, 0.25);
         assert_eq!(config.settings.max_depth, 3);
-        assert_eq!(config.settings.min_confidence, 0.5);
-        fs::remove_dir_all(global).unwrap();
+        let _ = fs::remove_dir_all(global);
     }
 
     #[test]
-    fn the_vault_file_overrides_behavior_but_never_the_provider() {
+    fn the_vault_file_repoints_the_model_and_overrides_behavior() {
         let global = config_file(
-            "vault-global",
-            "[sorting]\nendpoint = \"http://localhost/v1/decisions\"\nmodel = \"m\"\nmax_depth = 3\n",
+            "vault-repoint",
+            "[providers.lmstudio]\nkind = \"systemone\"\n\
+             base_url = \"http://localhost:1234/v1\"\n\n\
+             [models.d1]\nprovider = \"lmstudio\"\nmodel_id = \"d1-2b\"\ntype = \"decision\"\n\n\
+             [models.other]\nprovider = \"lmstudio\"\nmodel_id = \"other\"\ntype = \"decision\"\n\n\
+             [sorting]\nmodel = \"d1\"\nmax_depth = 6\n",
             false,
         );
         let vault_root = config_file(
-            "vault",
-            "[sorting]\nmax_depth = 2\nsample_child = 1\n",
+            "vault-repoint-vault",
+            "[sorting]\nmodel = \"other\"\nmax_depth = 2\n",
             true,
         );
 
         let config = AiConfig::load_with_global(
-            Some(&global.join(global::GLOBAL_FILE)),
+            Some(&global_path(&global)),
             Some(&vault_root),
             &Overrides::default(),
         )
         .unwrap();
-        assert_eq!(config.settings.max_depth, 2);
-        assert_eq!(config.settings.sample_child, 1);
-        assert_eq!(config.endpoint, "http://localhost/v1/decisions");
 
-        fs::write(
-            AiConfig::vault_file(&vault_root),
-            "[sorting]\nmodel = \"other\"\nmax_depth = 1\n",
-        )
-        .unwrap();
-        let rejected = AiConfig::load_with_global(
-            Some(&global.join(global::GLOBAL_FILE)),
-            Some(&vault_root),
-            &Overrides::default(),
-        );
-        assert!(rejected.is_err());
-        fs::remove_dir_all(global).unwrap();
-        fs::remove_dir_all(vault_root).unwrap();
+        assert_eq!(config.model_alias, "other");
+        assert_eq!(config.model_id, "other");
+        assert_eq!(config.settings.max_depth, 2);
+        let _ = fs::remove_dir_all(global);
+        let _ = fs::remove_dir_all(vault_root);
     }
 
     #[test]
     fn the_command_line_wins_over_both_files() {
         let global = config_file(
-            "cli-global",
-            "[sorting]\nmodel = \"m\"\nmin_confidence = 0.5\n",
+            "cli-wins",
+            "[providers.lmstudio]\nkind = \"systemone\"\n\
+             base_url = \"http://localhost:1234/v1\"\n\n\
+             [models.d1]\nprovider = \"lmstudio\"\nmodel_id = \"d1-2b\"\ntype = \"decision\"\n\n\
+             [models.cli]\nprovider = \"lmstudio\"\nmodel_id = \"cli-model\"\ntype = \"decision\"\n\n\
+             [sorting]\nmodel = \"d1\"\nmin_confidence = 0.5\n",
             false,
         );
-        let vault_root = config_file("cli-vault", "[sorting]\nmax_depth = 2\n", true);
+        let vault_root = config_file("cli-wins-vault", "[sorting]\nmax_depth = 2\n", true);
 
         let config = AiConfig::load_with_global(
-            Some(&global.join(global::GLOBAL_FILE)),
+            Some(&global_path(&global)),
             Some(&vault_root),
             &Overrides {
-                model: Some("cli-model".to_string()),
+                model: Some("cli".to_string()),
                 min_confidence: Some(0.4),
             },
         )
         .unwrap();
 
-        assert_eq!(config.model, "cli-model");
+        assert_eq!(config.model_alias, "cli");
+        assert_eq!(config.model_id, "cli-model");
         assert_eq!(config.settings.min_confidence, 0.4);
         assert_eq!(config.settings.max_depth, 2);
-        fs::remove_dir_all(global).unwrap();
-        fs::remove_dir_all(vault_root).unwrap();
+        let _ = fs::remove_dir_all(global);
+        let _ = fs::remove_dir_all(vault_root);
     }
 
     #[test]
-    fn an_unparseable_file_is_an_error() {
-        let global = config_file("malformed", "[sorting\n", false);
+    fn a_feature_naming_a_missing_model_is_an_error() {
+        let global = config_file("missing-model", "[sorting]\nmodel = \"ghost\"\n", false);
+
+        let error =
+            AiConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
+
+        let message = error.unwrap_err().to_string();
+        assert!(message.contains("ghost"), "{message}");
+        let _ = fs::remove_dir_all(global);
+    }
+
+    #[test]
+    fn a_model_naming_a_missing_provider_is_an_error() {
+        let global = config_file(
+            "missing-provider",
+            "[models.d1]\nprovider = \"ghost\"\nmodel_id = \"d1-2b\"\ntype = \"decision\"\n\n\
+             [sorting]\nmodel = \"d1\"\n",
+            false,
+        );
+
+        let error =
+            AiConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
+
+        let message = error.unwrap_err().to_string();
+        assert!(message.contains("ghost"), "{message}");
+        let _ = fs::remove_dir_all(global);
+    }
+
+    #[test]
+    fn a_wrongly_capable_model_is_an_error() {
+        let global = config_file(
+            "wrong-capability",
+            "[providers.lmstudio]\nkind = \"openai\"\nbase_url = \"http://localhost:1234/v1\"\n\n\
+             [models.embed]\nprovider = \"lmstudio\"\nmodel_id = \"e\"\ntype = \"embedding\"\n\n\
+             [sorting]\nmodel = \"embed\"\n",
+            false,
+        );
+
+        let error =
+            AiConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
+
+        let message = error.unwrap_err().to_string();
+        assert!(message.contains("decision model"), "{message}");
+        let _ = fs::remove_dir_all(global);
+    }
+
+    #[test]
+    fn an_unsupported_kind_capability_pair_is_an_error() {
+        let global = config_file(
+            "unsupported-pair",
+            "[providers.local]\nkind = \"systemone\"\nbase_url = \"http://localhost:1234/v1\"\n\n\
+             [models.embed]\nprovider = \"local\"\nmodel_id = \"e\"\ntype = \"embedding\"\n\n\
+             [models.d1]\nprovider = \"local\"\nmodel_id = \"d1-2b\"\ntype = \"decision\"\n\n\
+             [sorting]\nmodel = \"d1\"\n",
+            false,
+        );
+
+        let error =
+            AiConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
+
+        let message = error.unwrap_err().to_string();
+        assert!(message.contains("cannot serve"), "{message}");
+        let _ = fs::remove_dir_all(global);
+    }
+
+    #[test]
+    fn a_vault_file_defining_providers_is_an_error() {
+        let global = config_file(
+            "vault-defines",
+            "[providers.lmstudio]\nkind = \"systemone\"\n\
+             base_url = \"http://localhost:1234/v1\"\n\n\
+             [models.d1]\nprovider = \"lmstudio\"\nmodel_id = \"d1-2b\"\ntype = \"decision\"\n\n\
+             [sorting]\nmodel = \"d1\"\n",
+            false,
+        );
+        let vault_root = config_file(
+            "vault-defines-vault",
+            "[providers.rogue]\nkind = \"openai\"\nbase_url = \"http://localhost/v1\"\n",
+            true,
+        );
 
         let error = AiConfig::load_with_global(
-            Some(&global.join(global::GLOBAL_FILE)),
-            None,
+            Some(&global_path(&global)),
+            Some(&vault_root),
             &Overrides::default(),
         );
 
         assert!(error.is_err());
-        fs::remove_dir_all(global).unwrap();
+        let _ = fs::remove_dir_all(global);
+        let _ = fs::remove_dir_all(vault_root);
     }
 
     #[test]
-    fn a_missing_endpoint_fails_the_provider_check() {
-        let config = AiConfig::default();
+    fn an_old_flat_config_file_fails_to_parse() {
+        let global = config_file(
+            "old-format",
+            "[sorting]\nkind = \"systemone\"\nendpoint = \"http://localhost:1234/v1/systemone\"\n\
+             model = \"d1-2b\"\napi_key_env = \"DATALITH_AI_API_KEY\"\n",
+            false,
+        );
 
-        assert!(config.ensure_provider().is_err());
+        let error =
+            AiConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
+
+        assert!(error.is_err());
+        let _ = fs::remove_dir_all(global);
     }
 
     #[test]
-    fn an_unset_environment_variable_means_no_api_key() {
-        let config = AiConfig {
-            api_key_env: "DATALITH_AI_TEST_KEY_UNSET_FOR_SURE".to_string(),
-            ..AiConfig::default()
-        };
-
-        assert_eq!(config.api_key(), None);
-    }
-
-    #[test]
-    fn the_global_table_round_trips_through_save_and_load() {
+    fn the_global_registry_round_trips_through_save_and_load() {
         let dir = temp_config_dir("round-trip");
         let path = dir.join(global::GLOBAL_FILE);
 
-        let saved = GlobalSorting {
-            kind: Some(ApiKind::OpenAi),
-            endpoint: Some("http://localhost/v1/decisions".to_string()),
-            model: Some("m".to_string()),
-            api_key_env: None,
-            min_confidence: Some(0.5),
-            max_depth: Some(3),
-            sample_current: None,
-            sample_child: None,
+        let saved = GlobalConfig {
+            providers: BTreeMap::from([(
+                "lmstudio".to_string(),
+                Provider {
+                    kind: ApiKind::SystemOne,
+                    base_url: "http://localhost:1234/v1".to_string(),
+                },
+            )]),
+            models: BTreeMap::from([(
+                "d1".to_string(),
+                Model {
+                    provider: "lmstudio".to_string(),
+                    model_id: "d1-2b".to_string(),
+                    capability: Capability::Decision,
+                },
+            )]),
+            sorting: SortingTable {
+                model: Some("d1".to_string()),
+                min_confidence: Some(0.25),
+                ..SortingTable::default()
+            },
         };
         saved.save_to(&path).unwrap();
-        assert_eq!(GlobalSorting::load_from(&path).unwrap(), saved);
-
-        // A cleared field leaves the file, it does not write an empty value.
-        let cleared = GlobalSorting {
-            kind: None,
-            endpoint: None,
-            model: None,
-            ..saved
-        };
-        cleared.save_to(&path).unwrap();
-        assert_eq!(GlobalSorting::load_from(&path).unwrap(), cleared);
+        assert_eq!(GlobalConfig::load_from(&path).unwrap(), saved);
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -463,9 +655,12 @@ mod tests {
         )
         .unwrap();
 
-        GlobalSorting {
-            model: Some("new".to_string()),
-            ..GlobalSorting::default()
+        GlobalConfig {
+            sorting: SortingTable {
+                model: Some("new".to_string()),
+                ..SortingTable::default()
+            },
+            ..GlobalConfig::default()
         }
         .save_to(&path)
         .unwrap();
@@ -479,21 +674,16 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_file_loads_as_an_empty_table_and_save_creates_it() {
+    fn a_missing_file_loads_as_an_empty_registry_and_save_creates_it() {
         let dir = temp_config_dir("missing");
         let path = dir.join("nested").join(global::GLOBAL_FILE);
 
         assert_eq!(
-            GlobalSorting::load_from(&path).unwrap(),
-            GlobalSorting::default()
+            GlobalConfig::load_from(&path).unwrap(),
+            GlobalConfig::default()
         );
 
-        GlobalSorting {
-            endpoint: Some("http://localhost/v1/systemone".to_string()),
-            ..GlobalSorting::default()
-        }
-        .save_to(&path)
-        .unwrap();
+        GlobalConfig::default().save_to(&path).unwrap();
         assert!(path.is_file());
         let _ = fs::remove_dir_all(dir);
     }
