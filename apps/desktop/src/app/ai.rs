@@ -1,36 +1,33 @@
 //! AI features wiring
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use gpui_kit::App;
 
 use datalith_ai::{
-    AiConfig, GlobalSorting, Overrides, Purposes, RemoteModel, SortOutcome, SortRequest, sort_walk,
+    AiConfig, DECISION_TIMEOUT, GlobalConfig, Overrides, Purposes, RemoteModel, SortOutcome,
+    SortRequest, sort_walk,
 };
 
 use crate::app::state::AppState;
 use crate::ui::notifications;
 
-/// How long any single decision-model call may take, like the CLI.
-const DECISION_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// The decision-model settings of the global config file.
+/// The provider and model registry of the global config file.
 ///
 /// # Errors
 ///
 /// Returns an error when the file exists but cannot be read or parsed.
-pub fn load_sorting() -> anyhow::Result<GlobalSorting> {
-    GlobalSorting::load()
+pub fn load_config() -> anyhow::Result<GlobalConfig> {
+    GlobalConfig::load()
 }
 
-/// Save the decision-model settings back to the global config file.
+/// Save the registry back to the global config file.
 ///
 /// # Errors
 ///
 /// Returns an error when the file cannot be written.
-pub fn save_sorting(sorting: &GlobalSorting) -> anyhow::Result<()> {
-    sorting.save()
+pub fn save_config(config: &GlobalConfig) -> anyhow::Result<()> {
+    config.save()
 }
 
 /// Sort one note into the vault's folder tree and move it when the model settles.
@@ -44,10 +41,6 @@ pub fn sort_note(note: PathBuf, vault_root: PathBuf, cx: &mut App) {
             return;
         }
     };
-    if let Err(error) = config.ensure_provider() {
-        notifications::push_window_notification(cx, notifications::sort_failed(&note, &error));
-        return;
-    }
 
     let notification_id = rand::random::<u64>();
     notifications::push_window_notification(
