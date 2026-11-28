@@ -187,9 +187,6 @@ fn reason_text(reason: UndecidedReason, preferred: &str, confidence: Option<f64>
     );
     match reason {
         UndecidedReason::LowConfidence => format!("low confidence: {preferred} at {score}"),
-        UndecidedReason::Cycle => {
-            format!("cycle between visited folders: {preferred} (confidence {score})")
-        }
         UndecidedReason::DepthExceeded => {
             format!("depth cap reached: {preferred} (confidence {score})")
         }
