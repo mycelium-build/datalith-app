@@ -93,6 +93,8 @@ impl Render for DatalithView {
             }
         }
 
+        self.ensure_purpose_edit(window, cx);
+
         let mut layout = h_flex().flex_1().min_h_0().relative();
 
         layout = layout.child(
@@ -117,6 +119,10 @@ impl Render for DatalithView {
 
         if self.licenses.is_open() {
             layout = layout.child(self.licenses.render_overlay(cx));
+        }
+
+        if self.purpose_edit.is_some() {
+            layout = layout.child(self.render_purpose_overlay(cx));
         }
 
         let vault_selector = self.vault_selector_focus_handle.clone();

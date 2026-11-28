@@ -5,6 +5,7 @@ mod modal;
 pub mod monolith;
 pub mod notifications;
 pub mod palette;
+pub mod purpose;
 pub mod render;
 pub mod settings;
 mod shortcuts;
@@ -87,6 +88,8 @@ pub struct DatalithView {
     pub(crate) rename_target: Option<PathBuf>,
     pub(crate) rename_state: Option<Entity<InputState>>,
     rename_sub: Option<Subscription>,
+    pub(crate) purpose_target: Option<PathBuf>,
+    pub(crate) purpose_edit: Option<purpose::PurposeEdit>,
     pub(crate) drag_drop_target: Option<sidebar::DragDropTarget>,
     pub(crate) expanded_tree_ids: Vec<SharedString>,
     pub(crate) focus_sidebar_requested: bool,
@@ -168,6 +171,8 @@ impl DatalithView {
             _tree_state_sub: tree_state_sub,
             rename_target: None,
             rename_state: None,
+            purpose_target: None,
+            purpose_edit: None,
             drag_drop_target: None,
             expanded_tree_ids: Vec::new(),
             focus_sidebar_requested: false,
