@@ -34,7 +34,9 @@ impl SettingsView {
         if self.provider_edit.is_some() {
             return;
         }
-        let config = load_config();
+        let Some(config) = load_config(window, cx) else {
+            return;
+        };
         let (original, name_value, kind, base_url_value) = match &target {
             ProviderTarget::Edit(name) => {
                 let Some(provider) = config.providers.get(name) else {
@@ -98,7 +100,17 @@ impl SettingsView {
             report(window, cx, "the provider needs a base URL");
             return;
         }
-        let mut config = load_config();
+        let Some(mut config) = load_config(window, cx) else {
+            return;
+        };
+        if config.providers.contains_key(&name) && edit.original.as_deref() != Some(name.as_str()) {
+            report(
+                window,
+                cx,
+                &format!("a provider named {name} already exists"),
+            );
+            return;
+        }
         if let Some(original) = &edit.original
             && original != &name
         {
@@ -164,7 +176,9 @@ impl SettingsView {
 
     /// Delete a provider, refusing while any model runs on it.
     pub(super) fn delete_provider(name: &str, window: &mut Window, cx: &mut Context<DatalithView>) {
-        let mut config = load_config();
+        let Some(mut config) = load_config(window, cx) else {
+            return;
+        };
         if let Some(alias) = config
             .models
             .iter()
