@@ -1,7 +1,6 @@
 pub use datalith_ui::icons;
 mod document_keys;
 pub mod licenses;
-mod modal;
 pub mod monolith;
 pub mod notifications;
 pub mod palette;
@@ -49,7 +48,7 @@ pub enum PendingOpen {
 pub fn bind_keys(cx: &mut gpui_kit::App) {
     sidebar::bind_keys(cx);
     palette::bind_keys(cx);
-    modal::bind_keys(cx);
+    datalith_ui::modal::bind_keys(cx);
     document_keys::bind_scroll_keys(cx);
     document_keys::bind_todo_keys(cx);
     document_keys::bind_base_keys(cx);
