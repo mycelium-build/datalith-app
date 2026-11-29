@@ -4,7 +4,7 @@ category: guide
 
 # Sort with AI
 
-**Sort** places one note into your vault's folder tree with a local decision model. The model walks one branch point at a time, choosing to keep the note where it is or move down into a listed child folder, until it settles. It runs entirely on your machine, your notes never leave it.
+**Sort** places one note into your vault's folder tree with a decision model. The model walks one branch point at a time, choosing to keep the note where it is or move down into a listed child folder, until it settles. With a local provider such as LM Studio, note excerpts are only sent to `127.0.0.1` and never leave your machine. Any provider you configure (including OpenRouter/OpenAI) receives the note excerpt and the folder state at its base URL, so only use a cloud provider for notes you are comfortable sharing.
 
 # Recommended setup
 
