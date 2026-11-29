@@ -1,9 +1,8 @@
 //! Custom GPUI element drawing the animated startup monolith and wave.
 
 use gpui_kit::{
-    App, BorderStyle, Bounds, Corners, Edges, Element, ElementId, Hsla, LayoutId,
-    Length, Pixels, Size, Style, Window, point, px, quad, size, solid_background,
-    transparent_black,
+    App, BorderStyle, Bounds, Corners, Edges, Element, ElementId, Hsla, LayoutId, Length, Pixels,
+    Size, Style, Window, point, px, quad, size, solid_background, transparent_black,
 };
 
 use super::{GRID_MIN_CELL_PX, Phase, WAVES_PER_IGNITE, ease_in, ease_in_out, ease_out, lerp_hsla};

@@ -1,8 +1,7 @@
 use conv::{ConvUtil, UnwrapOrInf};
 use gpui_kit::{
-    App, BorderStyle, Bounds, Corners, Edges, Element, ElementId, Hsla, LayoutId,
-    Length, Pixels, Size, Style, Window, point, px, quad, size, solid_background,
-    transparent_black,
+    App, BorderStyle, Bounds, Corners, Edges, Element, ElementId, Hsla, LayoutId, Length, Pixels,
+    Size, Style, Window, point, px, quad, size, solid_background, transparent_black,
 };
 
 /// The monolith mark source art, in the tier color encoding
