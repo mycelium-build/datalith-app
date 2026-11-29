@@ -26,11 +26,11 @@ datalith-server = { path = "crates/datalith-server" }
 datalith-ui = { path = "crates/datalith-ui" }
 datalith-vault = { path = "crates/datalith-vault" }
 
-gpui-kit = { version = "0.9.0", features = [
+gpui-kit = { version = "0.11.0", features = [
   "tree-sitter-markdown",
   "tree-sitter-yaml",
 ] }
-reqwest_client = { package = "gpui-pre-reqwest-client", version = "0.3.4" }
+reqwest_client = { package = "gpui-pre-reqwest-client", version = "0.3.14" }
 cargo-packager-updater = "0.2.3"
 anyhow = "1.0"
 futures = "0.3"
@@ -46,7 +46,7 @@ pulldown-cmark = "0.13"
 percent-encoding = "2.3.2"
 txtodo = "1.0.2"
 time = "0.3.53"
-notify = "8.2.0"
+notify = "9"
 yaml_serde = "0.10.4"
 rand = "0.10.2"
 pollster = "1.0.1"
@@ -65,8 +65,8 @@ minisign = "0.10"
 base64 = "0.23"
 ureq = { version = "3.5", features = ["json"] }
 toml = "1.2"
-toml_edit = { version = "0.22", features = ["serde"] }
-keyring = "3"
+toml_edit = { version = "0.25", features = ["serde"] }
+keyring = "4"
 askama = "0.16.1"
 clap = { version = "4.6", features = ["derive"] }
 

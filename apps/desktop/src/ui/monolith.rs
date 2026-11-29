@@ -1,6 +1,6 @@
 use conv::{ConvUtil, UnwrapOrInf};
 use gpui_kit::{
-    App, BorderStyle, Bounds, Corners, Edges, Element, ElementId, Hsla, IntoElement, LayoutId,
+    App, BorderStyle, Bounds, Corners, Edges, Element, ElementId, Hsla, LayoutId,
     Length, Pixels, Size, Style, Window, point, px, quad, size, solid_background,
     transparent_black,
 };
@@ -120,14 +120,6 @@ impl MonolithMark {
     /// Use one ink color with translucent faces and distinct inscriptions.
     pub(crate) const fn monochrome(mut self) -> Self {
         self.monochrome = true;
-        self
-    }
-}
-
-impl IntoElement for MonolithMark {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
         self
     }
 }

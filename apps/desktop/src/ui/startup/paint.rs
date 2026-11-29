@@ -1,7 +1,7 @@
 //! Custom GPUI element drawing the animated startup monolith and wave.
 
 use gpui_kit::{
-    App, BorderStyle, Bounds, Corners, Edges, Element, ElementId, Hsla, IntoElement, LayoutId,
+    App, BorderStyle, Bounds, Corners, Edges, Element, ElementId, Hsla, LayoutId,
     Length, Pixels, Size, Style, Window, point, px, quad, size, solid_background,
     transparent_black,
 };
@@ -25,14 +25,6 @@ pub(super) struct MonolithElement {
 }
 
 use super::wave::Wave;
-
-impl IntoElement for MonolithElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
 
 impl Element for MonolithElement {
     type RequestLayoutState = ();

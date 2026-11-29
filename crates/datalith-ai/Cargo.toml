@@ -21,14 +21,6 @@ rand.workspace = true
 dirs.workspace = true
 keyring.workspace = true
 
-# The keychain backend of each platform
-[target.'cfg(target_os = "macos")'.dependencies]
-keyring = { workspace = true, features = ["apple-native"] }
-[target.'cfg(target_os = "windows")'.dependencies]
-keyring = { workspace = true, features = ["windows-native"] }
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
-keyring = { workspace = true, features = ["sync-secret-service"] }
-
 [dev-dependencies]
 datalith-vault = { workspace = true, features = ["test-support"] }
 
