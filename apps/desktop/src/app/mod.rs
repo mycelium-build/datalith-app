@@ -1,7 +1,6 @@
 pub mod actions;
 pub mod ai;
 pub mod assets;
-mod atomic_file;
 pub mod deeplink;
 #[cfg(all(target_os = "macos", datalith_dev))]
 pub mod dock_icon;

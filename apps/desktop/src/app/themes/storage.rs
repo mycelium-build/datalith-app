@@ -341,7 +341,7 @@ impl ThemeLibrary {
 }
 
 pub(super) fn write(path: &Path, set: &StoredThemeSet) -> Result<()> {
-    crate::app::atomic_file::write(path, &serde_json::to_vec_pretty(set)?)
+    datalith_vault::file_ops::write_atomic(path, &serde_json::to_vec_pretty(set)?)
 }
 
 /// Keep a same-filesystem copy of the old bytes until both the new theme and
