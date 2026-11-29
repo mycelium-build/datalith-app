@@ -13,8 +13,13 @@ use crate::common::decision::Choice;
 use crate::common::decision::Question;
 
 /// The request body for one question.
-pub(super) fn request(model: &str, question: &Question) -> serde_json::Value {
-    serde_json::to_value(SystemOneRequest::build(model, question)).unwrap_or_default()
+///
+/// # Errors
+///
+/// Returns an error when the request cannot be serialized.
+pub(super) fn request(model: &str, question: &Question) -> Result<serde_json::Value> {
+    serde_json::to_value(SystemOneRequest::build(model, question))
+        .context("Failed to serialize the decision request")
 }
 
 /// Read the model's answer for the question `id` out of the response envelope.
@@ -23,8 +28,8 @@ pub(super) fn request(model: &str, question: &Question) -> serde_json::Value {
 ///
 /// Returns an error when the body does not match the shape
 /// or holds no answer for the question.
-pub(super) fn choice(id: &str, body: &serde_json::Value) -> Result<Choice> {
-    let envelopes: SystemOneResponse = serde_json::from_value(body.clone())
+pub(super) fn choice(id: &str, body: serde_json::Value) -> Result<Choice> {
+    let envelopes: SystemOneResponse = serde_json::from_value(body)
         .context("The decision response does not match the System One shape")?;
     let answer = envelopes
         .answers
@@ -113,7 +118,7 @@ mod tests {
 
     #[test]
     fn the_system_one_request_carries_state_and_criteria() {
-        let request = request("test-model", &question());
+        let request = request("test-model", &question()).unwrap();
 
         assert_eq!(request["model"], "test-model");
         assert_eq!(request["state"], "the state text");
@@ -136,7 +141,7 @@ mod tests {
     fn the_system_one_answer_is_read_as_a_choice() {
         let choice = choice(
             "sort",
-            &serde_json::json!({
+            serde_json::json!({
                 "answers": {
                     "sort": {
                         "choice": "enter:projects",
@@ -163,7 +168,7 @@ mod tests {
     fn a_response_without_the_sort_answer_is_an_error() {
         let missing = choice(
             "sort",
-            &serde_json::json!({
+            serde_json::json!({
                 "answers": {"other": {"choice": "stay"}}
             }),
         );

@@ -60,8 +60,11 @@ impl RemoteModel {
     }
 
     /// The request body as JSON, in the configured shape.
-    #[must_use]
-    pub fn request_json(&self, question: &Question) -> serde_json::Value {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the request cannot be serialized.
+    pub fn request_json(&self, question: &Question) -> Result<serde_json::Value> {
         match self.kind {
             ApiKind::SystemOne => systemone::request(&self.model, question),
             ApiKind::OpenAi => openai::request(&self.model, question),
@@ -69,7 +72,7 @@ impl RemoteModel {
     }
 
     /// Read the answer of `question` out of the response envelope.
-    fn choice_from(&self, question: &Question, body: &serde_json::Value) -> Result<Choice> {
+    fn choice_from(&self, question: &Question, body: serde_json::Value) -> Result<Choice> {
         match self.kind {
             ApiKind::SystemOne => systemone::choice(&question.id, body),
             ApiKind::OpenAi => openai::choice(&question.id, body),
@@ -79,7 +82,7 @@ impl RemoteModel {
 
 impl DecisionModel for RemoteModel {
     fn choose(&self, question: &Question) -> Result<Choice> {
-        let request = self.request_json(question);
+        let request = self.request_json(question)?;
         let mut call = self.agent.post(&self.endpoint);
         if let Some(key) = &self.api_key {
             call = call.header("Authorization", format!("Bearer {key}"));
@@ -98,6 +101,6 @@ impl DecisionModel for RemoteModel {
             .body_mut()
             .read_json::<serde_json::Value>()
             .context("The decision endpoint returned unreadable JSON")?;
-        self.choice_from(question, &body)
+        self.choice_from(question, body)
     }
 }
