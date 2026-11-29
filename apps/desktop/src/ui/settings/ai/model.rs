@@ -15,7 +15,9 @@ use datalith_ai::{ApiKind, Capability, GlobalConfig, Model};
 use datalith_ui::modal::Dialog;
 
 use super::dialog::field;
-use super::{ModelEdit, ModelTarget, capability_label, kind_label, load_config, report};
+use super::{
+    ModelEdit, ModelTarget, cached_config, capability_label, kind_label, load_config, report,
+};
 use crate::app::ai;
 use crate::ui::DatalithView;
 use crate::ui::settings::SettingsView;
@@ -34,7 +36,9 @@ impl SettingsView {
         if self.model_edit.is_some() {
             return;
         }
-        let config = load_config();
+        let Some(config) = load_config(window, cx) else {
+            return;
+        };
         let (original, alias_value, provider, capability, model_id_value) = match &target {
             ModelTarget::Edit(alias) => {
                 let Some(model) = config.models.get(alias) else {
@@ -98,7 +102,13 @@ impl SettingsView {
             report(window, cx, "the model needs a model id");
             return;
         }
-        let mut config = load_config();
+        let Some(mut config) = load_config(window, cx) else {
+            return;
+        };
+        if config.models.contains_key(&alias) && edit.original.as_deref() != Some(alias.as_str()) {
+            report(window, cx, &format!("a model named {alias} already exists"));
+            return;
+        }
         let Some(provider) = config.providers.get(&edit.provider).cloned() else {
             report(window, cx, "the model needs a provider");
             return;
@@ -149,7 +159,9 @@ impl SettingsView {
 
     /// Delete a model, refusing while a feature uses it.
     pub(super) fn delete_model(alias: &str, window: &mut Window, cx: &mut Context<DatalithView>) {
-        let mut config = load_config();
+        let Some(mut config) = load_config(window, cx) else {
+            return;
+        };
         if config.sorting.model.as_deref() == Some(alias) {
             report(window, cx, &format!("model {alias} is used by sorting"));
             return;
@@ -168,7 +180,7 @@ impl SettingsView {
 
 /// The model edit dialog.
 pub(super) fn render_model_edit(edit: &ModelEdit, cx: &Context<DatalithView>) -> AnyElement {
-    let config = load_config();
+    let config = cached_config();
     let provider_kind = config
         .providers
         .get(&edit.provider)
