@@ -166,6 +166,7 @@ const DEFAULTS_OVER_FIELDS: &[&str] = &[
     "add-subtask",
     "delete-task",
     "search-tasks",
+    "search-files",
     "new-task",
     "raise-priority",
     "lower-priority",
