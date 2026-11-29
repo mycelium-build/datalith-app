@@ -15,6 +15,7 @@ Start with the [[Tour.todotxt]] checklist, or read what you need:
 - [[formats/Markdown]]: the Markdown flavour used here
 - [[formats/bases/Overview]]: data-driven views; see [[formats/bases/Graph|graphs]] in particular
 - [[formats/TodoTxt]]: manage tasks in todo.txt format
+- [[ai/Sort]]: file notes into folders with a local AI model
 
 Open [[Overview.base]] to see a graph of this Vault colored by category, and [[Tour.todotxt]] for a checklist of things to explore.
 
