@@ -13,10 +13,12 @@ use gpui_kit::{
     Subscription, Window, div, px, size,
 };
 
-use crate::ui::{DatalithView, modal};
+use datalith_ui::modal::Dialog;
 use datalith_vault::VaultCatalog;
 use datalith_vault::path::display_name;
 use datalith_vault::search::{SearchHit, picker};
+
+use crate::ui::DatalithView;
 
 const PALETTE_CONTEXT: &str = "Palette";
 const BORDER_WIDTH: f32 = 2.0;
@@ -341,36 +343,40 @@ impl Palette {
 
     pub(crate) fn render_overlay(&self, cx: &Context<DatalithView>) -> impl IntoElement + use<> {
         let input = self.input.clone();
+        let focus_handle = input.read(cx).focus_handle(cx);
 
-        modal::backdrop("palette-backdrop", cx, DatalithView::dismiss_palette).child(
-            modal::panel("palette-panel", cx)
-                .w(px(PALETTE_WIDTH))
-                .border(px(BORDER_WIDTH))
-                .child(
-                    v_flex()
-                        .overflow_hidden()
-                        .key_context(PALETTE_CONTEXT)
-                        .on_action(cx.listener(|view, _: &SelectUp, _, cx| {
-                            view.palette.move_selection(false);
-                            cx.notify();
-                        }))
-                        .on_action(cx.listener(|view, _: &SelectDown, _, cx| {
-                            view.palette.move_selection(true);
-                            cx.notify();
-                        }))
-                        .on_action(cx.listener(|view, _: &Cancel, window, cx| {
-                            view.dismiss_palette(window, cx);
-                            cx.notify();
-                        }))
-                        .child(
-                            div()
-                                .border_b(px(BORDER_WIDTH))
-                                .border_color(cx.theme().border)
-                                .child(Input::new(&input).appearance(false)),
-                        )
-                        .child(self.render_palette_body(cx)),
-                ),
+        Dialog::new(
+            "palette",
+            &focus_handle,
+            |view: &mut DatalithView, window, cx| view.dismiss_palette(window, cx),
         )
+        .w(px(PALETTE_WIDTH))
+        .padded(false)
+        .child(
+            v_flex()
+                .overflow_hidden()
+                .key_context(PALETTE_CONTEXT)
+                .on_action(cx.listener(|view, _: &SelectUp, _, cx| {
+                    view.palette.move_selection(false);
+                    cx.notify();
+                }))
+                .on_action(cx.listener(|view, _: &SelectDown, _, cx| {
+                    view.palette.move_selection(true);
+                    cx.notify();
+                }))
+                .on_action(cx.listener(|view, _: &Cancel, window, cx| {
+                    view.dismiss_palette(window, cx);
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .border_b(px(BORDER_WIDTH))
+                        .border_color(cx.theme().border)
+                        .child(Input::new(&input).appearance(false)),
+                )
+                .child(self.render_palette_body(cx)),
+        )
+        .render(cx)
     }
 
     fn render_palette_body(&self, cx: &Context<DatalithView>) -> AnyElement {

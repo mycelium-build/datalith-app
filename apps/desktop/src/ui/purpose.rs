@@ -2,22 +2,19 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::base::{FocusTrapElement as _, actions::Cancel};
 use gpui_kit::component::{
-    ActiveTheme, IconName, Sizable, WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
+    ActiveTheme, WindowExt as _,
     input::{Textarea, TextareaState},
-    v_flex,
 };
 use gpui_kit::{
-    AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window, div, px, rems,
+    AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
+    Styled, Window, div, rems,
 };
 
 use datalith_ai::Purposes;
+use datalith_ui::modal::Dialog;
 
-use super::{DatalithView, modal, notifications};
+use super::{DatalithView, notifications};
 
 /// The open purpose dialog.
 pub struct PurposeEdit {
@@ -96,96 +93,23 @@ impl DatalithView {
         let Some(edit) = &self.purpose_edit else {
             return div().into_any_element();
         };
-        let focus_handle = edit.focus_handle.clone();
-        modal::backdrop("purpose-backdrop", cx, Self::close_purpose_edit)
-            .p(px(32.))
-            .bg(cx.theme().overlay)
-            .on_click(cx.listener(|view: &mut Self, _, window, cx| {
-                view.close_purpose_edit(window, cx);
-                cx.notify();
-            }))
-            .child(
-                modal::panel("purpose-panel", cx)
-                    .w(rems(40.))
-                    .max_w_full()
-                    .track_focus(&focus_handle)
-                    .on_action(cx.listener(|view: &mut Self, _: &Cancel, window, cx| {
-                        view.close_purpose_edit(window, cx);
-                        cx.notify();
-                    }))
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .p_4()
-                            .gap_3()
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .justify_between()
-                                    .items_center()
-                                    .child(div().text_sm().child("Set purpose"))
-                                    .child(
-                                        Button::new("close-purpose")
-                                            .ghost()
-                                            .small()
-                                            .icon(IconName::Close)
-                                            .accessibility_label("Close")
-                                            .on_click(cx.listener(
-                                                |view: &mut Self, _, window, cx| {
-                                                    view.close_purpose_edit(window, cx);
-                                                    cx.notify();
-                                                },
-                                            )),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(folder_label(&edit.folder)),
-                            )
-                            .child(Textarea::new(&edit.textarea).h(rems(8.)))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(
-                                        "What belongs in this folder. Leave empty to remove it.",
-                                    ),
-                            )
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .justify_end()
-                                    .gap_2()
-                                    .child(
-                                        Button::new("cancel-purpose")
-                                            .ghost()
-                                            .small()
-                                            .label("Cancel")
-                                            .on_click(cx.listener(
-                                                |view: &mut Self, _, window, cx| {
-                                                    view.close_purpose_edit(window, cx);
-                                                    cx.notify();
-                                                },
-                                            )),
-                                    )
-                                    .child(
-                                        Button::new("save-purpose")
-                                            .primary()
-                                            .small()
-                                            .label("Save")
-                                            .on_click(cx.listener(
-                                                |view: &mut Self, _, window, cx| {
-                                                    view.save_purpose(window, cx);
-                                                },
-                                            )),
-                                    ),
-                            ),
-                    )
-                    .focus_trap("purpose-focus", &focus_handle),
-            )
-            .into_any_element()
+        Dialog::new(
+            "purpose",
+            &edit.focus_handle,
+            |view: &mut Self, window, cx| view.close_purpose_edit(window, cx),
+        )
+        .title("Set purpose")
+        .subtitle(folder_label(&edit.folder))
+        .w(rems(40.))
+        .child(Textarea::new(&edit.textarea).h(rems(8.)))
+        .child(
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child("What belongs in this folder. Leave empty to remove it."),
+        )
+        .save(|view: &mut Self, window, cx| view.save_purpose(window, cx))
+        .render(cx)
     }
 }
 

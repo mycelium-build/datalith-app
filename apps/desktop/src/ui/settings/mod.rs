@@ -1,21 +1,18 @@
-use gpui_kit::base::FocusTrapElement as _;
-use gpui_kit::base::actions::Cancel;
 use gpui_kit::component::{
-    ActiveTheme, IconName, Sizable, Size,
-    button::{Button, ButtonVariants as _},
-    h_flex,
+    Sizable, Size,
     setting::{SelectIndex, SettingPage, Settings},
     slider::SliderState,
-    v_flex,
 };
 use gpui_kit::{
-    App, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px, rems,
+    AnyElement, App, AppContext, Context, Entity, FocusHandle, IntoElement, ParentElement, Styled,
+    Window, div, prelude::FluentBuilder as _, rems,
 };
 
 use conv::{ConvUtil, UnwrapOrInf};
 
-use super::{DatalithView, modal};
+use datalith_ui::modal::{Dialog, TitleMode};
+
+use super::DatalithView;
 use crate::app::settings;
 
 pub const DOCS_URL: &str = "https://datalith.work/docs/";
@@ -147,87 +144,45 @@ impl SettingsView {
             .absolute()
             .inset_0()
             .child(
-                modal::backdrop("settings-backdrop", cx, |view, _, _| view.settings.close())
-                    .p(px(32.))
-                    .bg(cx.theme().overlay)
-                    .on_click(cx.listener(|view: &mut DatalithView, _, window, cx| {
-                        view.settings.dismiss(window, cx);
-                        cx.notify();
-                    }))
-                    .child(
-                        modal::panel("settings-panel", cx)
-                            .w(rems(60.))
-                            .max_w_full()
-                            .h(rems(42.))
-                            .max_h_full()
-                            .track_focus(&self.focus_handle)
-                            .on_action(cx.listener(
-                                |view: &mut DatalithView, _: &Cancel, window, cx| {
-                                    view.settings.dismiss(window, cx);
-                                    cx.notify();
-                                },
-                            ))
-                            .child(
-                                v_flex()
-                                    .size_full()
-                                    .overflow_hidden()
-                                    .child(
-                                        h_flex()
-                                            .w_full()
-                                            .px_2()
-                                            .py_1()
-                                            .justify_between()
-                                            .border_b(px(1.))
-                                            .border_color(cx.theme().border)
-                                            .child(div().text_sm().child(if self.theme_open {
-                                                "Theme"
-                                            } else {
-                                                "Settings"
-                                            }))
-                                            .child(
-                                                Button::new("close-settings")
-                                                    .ghost()
-                                                    .small()
-                                                    .icon(IconName::Close)
-                                                    .accessibility_label(if self.theme_open {
-                                                        "Close themes"
-                                                    } else {
-                                                        "Close preferences"
-                                                    })
-                                                    .tooltip("Close")
-                                                    .on_click(cx.listener(
-                                                        |view, _, window, cx| {
-                                                            view.settings.dismiss(window, cx);
-                                                            cx.notify();
-                                                        },
-                                                    )),
-                                            ),
-                                    )
-                                    .child(if self.theme_open {
-                                        div()
-                                            .size_full()
-                                            .min_h_0()
-                                            .p_4()
-                                            .child(self.theme_page.clone())
-                                            .into_any_element()
-                                    } else {
-                                        Settings::new(("app-settings", self.navigation_revision))
-                                            .with_size(Size::Small)
-                                            .default_selected_index(SelectIndex {
-                                                page_ix: self.page_index,
-                                                group_ix: None,
-                                            })
-                                            .pages(self.settings_pages(cx))
-                                            .into_any_element()
-                                    }),
-                            )
-                            .focus_trap("preferences-focus", &self.focus_handle),
-                    ),
+                Dialog::new(
+                    "settings",
+                    &self.focus_handle,
+                    |view: &mut DatalithView, window, cx| view.settings.dismiss(window, cx),
+                )
+                .title(if self.theme_open { "Theme" } else { "Settings" })
+                .title_mode(TitleMode::Window)
+                .padded(false)
+                .w(rems(60.))
+                .h(rems(42.))
+                .child(self.settings_body(cx))
+                .render(cx),
             )
             .when(
                 self.provider_edit.is_some() || self.model_edit.is_some(),
                 |overlay| overlay.child(self.render_ai_edit_overlay(cx)),
             )
+    }
+
+    /// The page the settings panel shows: the theme editor or the pages.
+    fn settings_body(&self, cx: &Context<DatalithView>) -> AnyElement {
+        let page = if self.theme_open {
+            div()
+                .size_full()
+                .min_h_0()
+                .p_4()
+                .child(self.theme_page.clone())
+                .into_any_element()
+        } else {
+            Settings::new(("app-settings", self.navigation_revision))
+                .with_size(Size::Small)
+                .default_selected_index(SelectIndex {
+                    page_ix: self.page_index,
+                    group_ix: None,
+                })
+                .pages(self.settings_pages(cx))
+                .into_any_element()
+        };
+        div().flex_1().min_h_0().child(page).into_any_element()
     }
 
     fn settings_pages(&self, cx: &Context<DatalithView>) -> Vec<SettingPage> {

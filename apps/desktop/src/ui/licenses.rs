@@ -1,19 +1,17 @@
 use std::sync::LazyLock;
 
-use gpui_kit::base::{FocusTrapElement as _, actions::Cancel};
 use gpui_kit::component::{
-    ActiveTheme, IconName, Sizable,
-    button::{Button, ButtonVariants as _},
-    h_flex,
+    ActiveTheme,
     scroll::{Scrollbar, ScrollbarMode},
-    v_flex,
 };
 use gpui_kit::{
-    App, Context, FocusHandle, InteractiveElement, IntoElement, ParentElement, Styled,
-    UniformListScrollHandle, Window, div, px, uniform_list,
+    App, Context, FocusHandle, IntoElement, ParentElement, Styled, UniformListScrollHandle, Window,
+    div, px, uniform_list,
 };
 
-use super::{DatalithView, modal};
+use datalith_ui::modal::{Dialog, TitleMode};
+
+use super::DatalithView;
 
 const MIT_LICENSE: &str = include_str!("../../../../LICENSE");
 const LICENSING: &str = include_str!("../../../../LICENSING.md");
@@ -119,71 +117,39 @@ impl LicensesView {
     }
 
     pub fn render_overlay(&self, cx: &Context<DatalithView>) -> impl IntoElement {
-        let focus_handle = self.focus_handle.clone();
-        modal::backdrop("licenses-backdrop", cx, |view, window, cx| {
-            view.licenses.close(window, cx);
-        })
+        Dialog::new(
+            "licenses",
+            &self.focus_handle,
+            |view: &mut DatalithView, window, cx| view.licenses.close(window, cx),
+        )
+        .title("Licenses")
+        .title_mode(TitleMode::Window)
+        .padded(false)
+        .w(px(760.))
+        .h(px(620.))
         .child(
-            modal::panel("licenses-panel", cx)
-                .w(px(760.))
-                .h(px(620.))
-                .on_action(
-                    cx.listener(|view: &mut DatalithView, _: &Cancel, window, cx| {
-                        view.licenses.close(window, cx);
-                        cx.notify();
-                    }),
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    uniform_list("licenses-scroll", ROWS.len(), |range, _, cx| {
+                        range
+                            .filter_map(|ix| ROWS.get(ix).map(|row| render_row(row, cx)))
+                            .collect()
+                    })
+                    .track_scroll(&self.scroll_handle)
+                    .size_full()
+                    .px_4()
+                    .py_2(),
                 )
                 .child(
-                    v_flex()
-                        .size_full()
-                        .overflow_hidden()
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .px_2()
-                                .py_1()
-                                .justify_between()
-                                .border_b(px(1.))
-                                .border_color(cx.theme().border)
-                                .child(div().text_sm().child("Licenses"))
-                                .child(
-                                    Button::new("close-licenses")
-                                        .ghost()
-                                        .small()
-                                        .icon(IconName::Close)
-                                        .on_click(cx.listener(|view, _, window, cx| {
-                                            view.licenses.close(window, cx);
-                                            cx.notify();
-                                        })),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .relative()
-                                .flex_1()
-                                .child(
-                                    uniform_list("licenses-scroll", ROWS.len(), |range, _, cx| {
-                                        range
-                                            .filter_map(|ix| {
-                                                ROWS.get(ix).map(|row| render_row(row, cx))
-                                            })
-                                            .collect()
-                                    })
-                                    .track_scroll(&self.scroll_handle)
-                                    .size_full()
-                                    .px_4()
-                                    .py_2(),
-                                )
-                                .child(
-                                    div().absolute().inset_0().child(
-                                        Scrollbar::vertical(&self.scroll_handle)
-                                            .mode(ScrollbarMode::Always),
-                                    ),
-                                ),
-                        ),
-                )
-                .focus_trap("licenses-focus", &focus_handle),
+                    div().absolute().inset_0().child(
+                        Scrollbar::vertical(&self.scroll_handle).mode(ScrollbarMode::Always),
+                    ),
+                ),
         )
+        .render(cx)
     }
 }
 

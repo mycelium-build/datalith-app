@@ -1,27 +1,23 @@
 //! The provider edit dialog: create, edit and delete a provider, and keep its API key in the OS keychain.
 
-use gpui_kit::base::FocusTrapElement as _;
-use gpui_kit::base::actions::Cancel;
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable,
+    Sizable,
     button::{Button, ButtonVariants as _},
     input::{Input, InputState},
     menu::{DropdownMenu as _, PopupMenuItem},
-    v_flex,
 };
 use gpui_kit::{
-    Anchor, AnyElement, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement,
-    ParentElement, StatefulInteractiveElement, Styled, Window, prelude::FluentBuilder as _, px,
-    rems,
+    Anchor, AnyElement, AppContext, Context, Entity, Focusable, IntoElement, Styled, Window, rems,
 };
 
 use datalith_ai::{ApiKind, Provider, keys};
+use datalith_ui::modal::Dialog;
 
-use super::dialog::{dialog_footer, dialog_header, field, hint};
+use super::dialog::{field, hint};
 use super::{ProviderEdit, ProviderTarget, kind_label, load_config, report};
 use crate::app::ai;
+use crate::ui::DatalithView;
 use crate::ui::settings::SettingsView;
-use crate::ui::{DatalithView, modal};
 
 impl SettingsView {
     /// Build the pending provider dialog, like the rename and purpose flows:
@@ -199,74 +195,49 @@ impl SettingsView {
 
 /// The provider edit dialog.
 pub(super) fn render_provider_edit(edit: &ProviderEdit, cx: &Context<DatalithView>) -> AnyElement {
-    let focus_handle = edit.focus_handle.clone();
     let title = if edit.original.is_some() {
         "Edit provider"
     } else {
         "Add provider"
     };
-    modal::backdrop(
-        "provider-backdrop",
+    let dialog = Dialog::new(
+        "provider",
+        &edit.focus_handle,
+        |view: &mut DatalithView, window, cx| view.settings.close_provider_edit(window, cx),
+    )
+    .title(title)
+    .w(rems(40.))
+    .child(field("Name"))
+    .child(Input::new(&edit.name))
+    .child(field("API shape"))
+    .child(provider_kind_button(edit.kind, cx))
+    .child(field("Base URL"))
+    .child(Input::new(&edit.base_url))
+    .child(field("API key"))
+    .child(Input::new(&edit.key))
+    .child(hint(
+        "Stored in the OS keychain. Leave empty to keep the stored key.",
         cx,
-        DatalithView::close_provider_edit_proxy,
-    )
-    .p(px(32.))
-    .bg(cx.theme().overlay)
-    .on_click(cx.listener(|view: &mut DatalithView, _, window, cx| {
-        view.settings.close_provider_edit(window, cx);
-    }))
-    .child(
-        modal::panel("provider-panel", cx)
-            .w(rems(40.))
-            .max_w_full()
-            .track_focus(&focus_handle)
-            .on_action(
-                cx.listener(|view: &mut DatalithView, _: &Cancel, window, cx| {
-                    view.settings.close_provider_edit(window, cx);
-                }),
-            )
-            .child(
-                v_flex()
-                    .w_full()
-                    .p_4()
-                    .gap_3()
-                    .child(dialog_header(
-                        title,
-                        DatalithView::close_provider_edit_proxy,
-                        cx,
-                    ))
-                    .child(field("Name"))
-                    .child(Input::new(&edit.name))
-                    .child(field("API shape"))
-                    .child(provider_kind_button(edit.kind, cx))
-                    .child(field("Base URL"))
-                    .child(Input::new(&edit.base_url))
-                    .child(field("API key"))
-                    .child(Input::new(&edit.key))
-                    .child(hint(
-                        "Stored in the OS keychain. Leave empty to keep the stored key.",
-                        cx,
-                    ))
-                    .when(edit.original.is_some(), |this| {
-                        this.child(
-                            Button::new("clear-provider-key")
-                                .ghost()
-                                .small()
-                                .label("Clear stored key")
-                                .on_click(cx.listener(|view: &mut DatalithView, _, window, cx| {
-                                    view.settings.clear_provider_key(window, cx);
-                                })),
-                        )
-                    })
-                    .child(dialog_footer(
-                        DatalithView::close_provider_edit_proxy,
-                        DatalithView::save_provider_edit_proxy,
-                        cx,
-                    )),
-            )
-            .focus_trap("provider-edit-focus", &focus_handle),
-    )
-    .into_any_element()
+    ));
+    // Only an existing provider can drop its stored key.
+    let dialog = if edit.original.is_some() {
+        dialog.child(
+            Button::new("clear-provider-key")
+                .ghost()
+                .small()
+                .label("Clear stored key")
+                .on_click(cx.listener(|view: &mut DatalithView, _, window, cx| {
+                    view.settings.clear_provider_key(window, cx);
+                })),
+        )
+    } else {
+        dialog
+    };
+    dialog
+        .save(|view: &mut DatalithView, window, cx| {
+            view.settings.save_provider_edit(window, cx);
+        })
+        .render(cx)
 }
 
 /// The API shape picker of the provider dialog.
@@ -307,20 +278,4 @@ fn set_provider_kind(view: &Entity<DatalithView>, kind: ApiKind, cx: &mut gpui_k
         }
         cx.notify();
     });
-}
-
-impl DatalithView {
-    /// Close the provider dialog, as a fn pointer for the modal backdrop.
-    pub(crate) fn close_provider_edit_proxy(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.settings.close_provider_edit(window, cx);
-    }
-
-    /// Save the provider dialog, as a fn pointer for the dialog footer.
-    pub(crate) fn save_provider_edit_proxy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings.save_provider_edit(window, cx);
-    }
 }

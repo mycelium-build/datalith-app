@@ -1,27 +1,24 @@
 //! The model edit dialog: create, edit and delete a model, linking it to a provider and a capability.
 
-use gpui_kit::base::FocusTrapElement as _;
-use gpui_kit::base::actions::Cancel;
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable,
+    Sizable,
     button::Button,
     input::{Input, InputState},
     menu::{DropdownMenu as _, PopupMenuItem},
-    v_flex,
 };
 use gpui_kit::{
-    Anchor, AnyElement, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement,
-    ParentElement, StatefulInteractiveElement, Styled, Window, prelude::FluentBuilder as _, px,
-    rems,
+    Anchor, AnyElement, AppContext, Context, Entity, Focusable, IntoElement, Styled, Window,
+    prelude::FluentBuilder as _, rems,
 };
 
 use datalith_ai::{ApiKind, Capability, GlobalConfig, Model};
+use datalith_ui::modal::Dialog;
 
-use super::dialog::{dialog_footer, dialog_header, field};
+use super::dialog::field;
 use super::{ModelEdit, ModelTarget, capability_label, kind_label, load_config, report};
 use crate::app::ai;
+use crate::ui::DatalithView;
 use crate::ui::settings::SettingsView;
-use crate::ui::{DatalithView, modal};
 
 impl SettingsView {
     /// Build the pending model dialog.
@@ -171,7 +168,6 @@ impl SettingsView {
 
 /// The model edit dialog.
 pub(super) fn render_model_edit(edit: &ModelEdit, cx: &Context<DatalithView>) -> AnyElement {
-    let focus_handle = edit.focus_handle.clone();
     let config = load_config();
     let provider_kind = config
         .providers
@@ -182,49 +178,25 @@ pub(super) fn render_model_edit(edit: &ModelEdit, cx: &Context<DatalithView>) ->
     } else {
         "Add model"
     };
-    modal::backdrop("model-backdrop", cx, DatalithView::close_model_edit_proxy)
-        .p(px(32.))
-        .bg(cx.theme().overlay)
-        .on_click(cx.listener(|view: &mut DatalithView, _, window, cx| {
-            view.settings.close_model_edit(window, cx);
-        }))
-        .child(
-            modal::panel("model-panel", cx)
-                .w(rems(40.))
-                .max_w_full()
-                .track_focus(&focus_handle)
-                .on_action(
-                    cx.listener(|view: &mut DatalithView, _: &Cancel, window, cx| {
-                        view.settings.close_model_edit(window, cx);
-                    }),
-                )
-                .child(
-                    v_flex()
-                        .w_full()
-                        .p_4()
-                        .gap_3()
-                        .child(dialog_header(
-                            title,
-                            DatalithView::close_model_edit_proxy,
-                            cx,
-                        ))
-                        .child(field("Alias"))
-                        .child(Input::new(&edit.alias))
-                        .child(field("Provider"))
-                        .child(model_provider_button(edit, &config, cx))
-                        .child(field("Capability"))
-                        .child(model_capability_button(edit, provider_kind, cx))
-                        .child(field("Model id"))
-                        .child(Input::new(&edit.model_id))
-                        .child(dialog_footer(
-                            DatalithView::close_model_edit_proxy,
-                            DatalithView::save_model_edit_proxy,
-                            cx,
-                        )),
-                )
-                .focus_trap("model-edit-focus", &focus_handle),
-        )
-        .into_any_element()
+    Dialog::new(
+        "model",
+        &edit.focus_handle,
+        |view: &mut DatalithView, window, cx| view.settings.close_model_edit(window, cx),
+    )
+    .title(title)
+    .w(rems(40.))
+    .child(field("Alias"))
+    .child(Input::new(&edit.alias))
+    .child(field("Provider"))
+    .child(model_provider_button(edit, &config, cx))
+    .child(field("Capability"))
+    .child(model_capability_button(edit, provider_kind, cx))
+    .child(field("Model id"))
+    .child(Input::new(&edit.model_id))
+    .save(|view: &mut DatalithView, window, cx| {
+        view.settings.save_model_edit(window, cx);
+    })
+    .render(cx)
 }
 
 /// The provider picker of the model dialog, listing every registry provider.
@@ -341,16 +313,4 @@ fn set_model_capability(
         }
         cx.notify();
     });
-}
-
-impl DatalithView {
-    /// Close the model dialog, as a fn pointer for the modal backdrop.
-    pub(crate) fn close_model_edit_proxy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings.close_model_edit(window, cx);
-    }
-
-    /// Save the model dialog, as a fn pointer for the dialog footer.
-    pub(crate) fn save_model_edit_proxy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings.save_model_edit(window, cx);
-    }
 }

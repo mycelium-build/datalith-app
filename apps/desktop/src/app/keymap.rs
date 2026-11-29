@@ -4,6 +4,7 @@ use std::rc::Rc;
 use datalith_ui::contexts::{
     BASE_CONTEXT, BASE_GRAPH_CONTEXT, BASE_VIEWER_CONTEXT, NOTE_CONTEXT, TODO_LIST_CONTEXT,
 };
+use datalith_ui::modal::MODAL_CONTEXT;
 use gpui_kit::{
     App, InvalidKeystrokeError, KeyBinding, KeyBindingContextPredicate, KeyContext, Keystroke,
     Modifiers, OperatingSystem,
@@ -25,8 +26,6 @@ pub const fn host_os() -> OperatingSystem {
 pub const WORKSPACE_CONTEXT: &str = "Workspace";
 /// Key context of the file tree in the sidebar.
 pub const FILE_TREE_CONTEXT: &str = "FileTree";
-/// Key context of the modal panels (settings, licenses, palette).
-pub const MODAL_CONTEXT: &str = "Modal";
 
 /// Where a shortcut applies.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
