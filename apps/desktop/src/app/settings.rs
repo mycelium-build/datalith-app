@@ -464,7 +464,7 @@ impl SettingsStore {
 
     fn persist(&self, settings: &ApplicationSettings) -> Result<()> {
         let json = serde_json::to_vec(&StoredSettings::from_settings(settings))?;
-        super::atomic_file::write(&self.file, &json)
+        datalith_vault::file_ops::write_atomic(&self.file, &json)
             .with_context(|| format!("Failed to write settings: {}", self.file.display()))
     }
 }

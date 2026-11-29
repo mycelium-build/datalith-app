@@ -172,7 +172,7 @@ impl Workspace {
         };
         let file = workspace_file_path(vault_root, machine_id)?;
         let json = serde_json::to_vec_pretty(&stored).context("Failed to serialize workspace")?;
-        super::atomic_file::write(&file, &json).context("Failed to write workspace")
+        datalith_vault::file_ops::write_atomic(&file, &json).context("Failed to write workspace")
     }
 
     fn validate_tab_ids(&self) -> Result<()> {
