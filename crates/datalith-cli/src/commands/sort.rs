@@ -90,15 +90,26 @@ Open the folder in Datalith once, or sort from inside an existing vault",
         &model,
     )? {
         SortOutcome::Plan(plan) => match (wants_apply, json) {
-            (true, _) => {
+            (true, true) => {
                 let result = vault::apply_through_catalog(&vault_base, &plan)?;
-                if !json {
-                    println!(
-                        "sorted: {} ({} backlink source(s) updated)",
-                        plan.destination.display(),
-                        result.updated_sources
-                    );
-                }
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "outcome": "plan",
+                        "applied": true,
+                        "updated_sources": result.updated_sources,
+                        "plan": plan,
+                    })
+                );
+                ExitCode::SUCCESS
+            }
+            (true, false) => {
+                let result = vault::apply_through_catalog(&vault_base, &plan)?;
+                println!(
+                    "sorted: {} ({} backlink source(s) updated)",
+                    plan.destination.display(),
+                    result.updated_sources
+                );
                 ExitCode::SUCCESS
             }
             (false, true) => {

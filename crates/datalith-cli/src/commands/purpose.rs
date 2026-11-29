@@ -1,13 +1,13 @@
 //! Purpose: describe what belongs in a folder, for the sorter to read.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 
 use clap::Args;
 
-use datalith_ai::Purposes;
+use datalith_ai::{Purposes, folder_key};
 
 use crate::common::vault;
 
@@ -72,35 +72,4 @@ pub fn run(args: PurposeArgs) -> Result<ExitCode> {
     Purposes::set(&vault_root, &key, &text.join(" "))?;
     println!("purpose set for {key}");
     Ok(ExitCode::SUCCESS)
-}
-
-/// The folder's key in the store: relative to the vault root, `.` for the root.
-fn folder_key(folder: &Path, vault_root: &Path) -> String {
-    folder.strip_prefix(vault_root).map_or_else(
-        |_| folder.display().to_string(),
-        |relative| {
-            let text = relative.display().to_string();
-            if text.is_empty() {
-                ".".to_string()
-            } else {
-                text
-            }
-        },
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_key_is_vault_relative_and_the_root_is_a_dot() {
-        let vault = Path::new("/vault");
-        assert_eq!(folder_key(&vault.join("projects"), vault), "projects");
-        assert_eq!(
-            folder_key(&vault.join("projects").join("deep"), vault),
-            "projects/deep"
-        );
-        assert_eq!(folder_key(vault, vault), ".");
-    }
 }
