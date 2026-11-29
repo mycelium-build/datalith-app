@@ -11,7 +11,7 @@ use gpui_kit::{
     Styled, Window, div, rems,
 };
 
-use datalith_ai::Purposes;
+use datalith_ai::{Purposes, folder_key};
 use datalith_ui::modal::Dialog;
 
 use super::{DatalithView, notifications};
@@ -43,7 +43,7 @@ impl DatalithView {
         };
         let current = Purposes::load(&root).ok().and_then(|purposes| {
             purposes
-                .text(&purpose_key(&folder, &root))
+                .text(&folder_key(&folder, &root))
                 .map(str::to_string)
         });
         let textarea = cx.new(|cx| {
@@ -72,7 +72,7 @@ impl DatalithView {
         let Some(root) = self.root_path.clone() else {
             return;
         };
-        let key = purpose_key(&edit.folder, &root);
+        let key = folder_key(&edit.folder, &root);
         let text = edit.textarea.read(cx).value().to_string();
         let notification = match Purposes::set(&root, &key, &text) {
             Ok(()) => notifications::purpose_saved(&edit.folder),
@@ -111,27 +111,6 @@ impl DatalithView {
         .save(|view: &mut Self, window, cx| view.save_purpose(window, cx))
         .render(cx)
     }
-}
-
-/// The folder's key in the purposes store, relative to the vault root.
-fn purpose_key(folder: &Path, vault_root: &Path) -> String {
-    let folder = folder
-        .canonicalize()
-        .unwrap_or_else(|_| folder.to_path_buf());
-    let root = vault_root
-        .canonicalize()
-        .unwrap_or_else(|_| vault_root.to_path_buf());
-    folder.strip_prefix(&root).map_or_else(
-        |_| folder.display().to_string(),
-        |relative| {
-            let text = relative.display().to_string();
-            if text.is_empty() {
-                ".".to_string()
-            } else {
-                text
-            }
-        },
-    )
 }
 
 /// The folder's name, for the dialog subtitle.
