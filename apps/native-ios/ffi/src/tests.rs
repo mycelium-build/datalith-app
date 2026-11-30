@@ -172,7 +172,8 @@ fn file_actions_update_links_and_restore_exact_bytes() -> Result<()> {
     let dir = tempfile::tempdir()?;
     std::fs::write(dir.path().join("Source.md"), "[[Note#Heading|label]]")?;
     std::fs::write(dir.path().join("Note.md"), "é\r\n")?;
-    let vault = Vault::open(dir.path().to_str().context("temp")?, ".")?;
+    let root = dir.path().to_str().context("temp")?;
+    let vault = Vault::open(root, root)?;
     ensure!(vault.relocate("Note.md", "", "Target.md")? == "Target.md");
     ensure!(vault.read("Source.md")? == "[[Target#Heading|label]]");
     ensure!(vault.duplicate("Target.md")? == "Target 1.md");

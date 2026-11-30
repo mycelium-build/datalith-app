@@ -7,6 +7,7 @@ use crate::{NodeKind, Vault, VaultError, relative};
 
 #[derive(uniffi::Object)]
 pub struct DeletedItem {
+    vault_root: PathBuf,
     deleted: file_ops::Deleted,
 }
 
@@ -131,6 +132,11 @@ impl Vault {
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
+        if self.catalog.state() != datalith_vault::CatalogState::Ready {
+            return Err(failure(
+                "Cannot rewrite links while the index is unavailable",
+            ));
+        }
         file_ops::rename(&self.catalog, &old, &target).map_err(failure)?;
         self.catalog.refresh_paths(vec![old]);
         self.record_path(target)
@@ -148,7 +154,10 @@ impl Vault {
         let path = self.entry(key)?;
         let deleted = file_ops::delete(&self.root, &path).map_err(failure)?;
         self.catalog.refresh_paths(vec![path]);
-        Ok(Arc::new(DeletedItem { deleted }))
+        Ok(Arc::new(DeletedItem {
+            vault_root: self.root.clone(),
+            deleted,
+        }))
     }
 
     /// # Errors
@@ -156,7 +165,7 @@ impl Vault {
     pub fn restore(&self, item: &DeletedItem) -> Result<(), VaultError> {
         self.ensure_writable()?;
         let path = &item.deleted.original;
-        if !path.starts_with(&self.root)
+        if item.vault_root != self.root
             || !path::normalized_path(path.parent().ok_or(VaultError::InvalidPath)?)
                 .starts_with(&self.root)
         {

@@ -146,9 +146,11 @@ impl Vault {
 
     #[must_use]
     pub fn writable(&self) -> bool {
-        self.root
-            .metadata()
-            .is_ok_and(|meta| !meta.permissions().readonly())
+        !source::is_read_only(&self.root)
+            && self
+                .root
+                .metadata()
+                .is_ok_and(|meta| !meta.permissions().readonly())
     }
 
     /// # Errors
