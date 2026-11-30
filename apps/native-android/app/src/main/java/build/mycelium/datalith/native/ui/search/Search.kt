@@ -5,11 +5,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
@@ -19,8 +21,10 @@ import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
 import build.mycelium.datalith.native.shell.*
 import build.mycelium.datalith.native.theme.*
+import build.mycelium.datalith.native.ui.files.entryIcon
 import build.mycelium.datalith.native.workspace.*
 import java.util.Locale
+import uniffi.datalith_android_ffi.EntryKind
 
 @Composable
 fun SearchField(s: WorkspaceState, vm: Workspace, active: Boolean) {
@@ -55,6 +59,7 @@ fun SearchField(s: WorkspaceState, vm: Workspace, active: Boolean) {
         )
         if (s.query.isNotEmpty()) Tool(R.drawable.close, "Clear") { vm.query("") }
     }
+    HorizontalDivider(thickness = .5.dp, color = colors.hairline)
     LaunchedEffect(active) {
         if (active) {
             focus.requestFocus()
@@ -67,6 +72,47 @@ fun SearchField(s: WorkspaceState, vm: Workspace, active: Boolean) {
 fun Results(s: WorkspaceState, vm: Workspace) {
     val scheme = colors
     val best = s.hits.maxOfOrNull { it.score } ?: 0f
+    fun icon(path: String) =
+        entryIcon(
+            when (path.substringAfterLast('.').lowercase()) {
+                "md" -> EntryKind.NOTE
+                "todotxt",
+                "txt" ->
+                    if (path.endsWith(".todotxt", true) || path.endsWith("todo.txt", true))
+                        EntryKind.TODO
+                    else EntryKind.OTHER
+                "base" -> EntryKind.BASE
+                else -> EntryKind.OTHER
+            }
+        )
+    if (s.query.isBlank() && s.recentFiles.isNotEmpty()) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 64.dp)) {
+            item {
+                Text(
+                    "Recent",
+                    Modifier.padding(16.dp),
+                    fontFamily = pixel,
+                    color = scheme.muted,
+                    fontSize = 12.sp,
+                )
+            }
+            items(s.recentFiles, key = { it }) { path ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable { vm.open(path) }
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Glyph(icon(path))
+                    Text(path.substringAfterLast('/'), color = scheme.fg, fontSize = 16.sp)
+                }
+            }
+        }
+        return
+    }
+    val counts = remember(s.hits) { s.hits.groupingBy { it.name.lowercase() }.eachCount() }
     if (s.hits.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
             val hint =
@@ -86,35 +132,57 @@ fun Results(s: WorkspaceState, vm: Workspace) {
                         .clickable { vm.open(hit.path) }
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
+                    val ratio = if (best > 0) hit.score / best else 0f
+                    val tint =
+                        when {
+                            ratio >= .66f -> scheme.success
+                            ratio >= .33f -> scheme.warning
+                            else -> scheme.info
+                        }
+                    val large = LocalDensity.current.fontScale >= 1.5f
+                    val badge =
+                        @Composable {
+                            Text(
+                                String.format(Locale.ROOT, "%.2f", hit.score),
+                                Modifier.background(
+                                        tint.copy(alpha = .18f),
+                                        RoundedCornerShape(8.dp),
+                                    )
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                color = tint,
+                                fontSize = 13.sp,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(hit.name, Modifier.weight(1f), color = scheme.fg, fontSize = 16.sp)
-                        val ratio = if (best > 0) hit.score / best else 0f
-                        val tint =
-                            when {
-                                ratio >= .66f -> scheme.success
-                                ratio >= .33f -> scheme.warning
-                                else -> scheme.info
-                            }
+                        Glyph(icon(hit.path))
                         Text(
-                            String.format(Locale.ROOT, "%.2f", hit.score),
-                            Modifier.background(tint.copy(alpha = .12f), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                            color = tint,
-                            fontSize = 13.sp,
-                            fontFamily = FontFamily.Monospace,
+                            buildAnnotatedString {
+                                append(hit.name)
+                                if ((counts[hit.name.lowercase()] ?: 0) > 1)
+                                    withStyle(SpanStyle(color = scheme.muted, fontSize = 13.sp)) {
+                                        append("  " + hit.path.substringBeforeLast('/', "/"))
+                                    }
+                            },
+                            Modifier.weight(1f),
+                            color = scheme.fg,
+                            fontSize = 16.sp,
                         )
+                        if (!large) badge()
                     }
-                    val folder = hit.path.substringBeforeLast('/', "")
-                    if (folder.isNotEmpty()) Text(folder, fontSize = 13.sp, color = scheme.muted)
+                    if (large) badge()
                     Text(
                         buildAnnotatedString {
                             append(hit.excerpt)
                             hit.highlights.forEach {
                                 addStyle(
-                                    SpanStyle(color = scheme.accent, fontWeight = FontWeight.Bold),
+                                    SpanStyle(
+                                        color = scheme.fg,
+                                        background = scheme.warning.copy(alpha = .30f),
+                                    ),
                                     it.start,
                                     it.end,
                                 )
