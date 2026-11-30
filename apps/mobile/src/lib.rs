@@ -114,6 +114,9 @@ fn launch(app: Application, documents: PathBuf) {
     });
     app.with_assets(DatalithAssets).run(move |cx| {
         gpui_kit::init(cx);
+        // Android reports it from its Activity, through `commands`.
+        #[cfg(target_os = "ios")]
+        cx.set_reduce_motion(ios::reduce_motion());
         let theme = include_str!("../../../assets/themes/datalith.json");
         match serde_json::from_str::<ThemeSet>(theme) {
             Ok(set) => {

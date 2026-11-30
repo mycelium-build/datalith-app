@@ -22,6 +22,10 @@ enum Event {
     /// The font size setting changed. iOS has its own `text-size` host event.
     #[cfg(target_os = "android")]
     TextSize,
+    /// Whether the person turned animations off. iOS has its own
+    /// `reduce-motion` host event.
+    #[cfg(target_os = "android")]
+    ReduceMotion(bool),
 }
 static EVENTS: LazyLock<(async_channel::Sender<Event>, async_channel::Receiver<Event>)> =
     LazyLock::new(async_channel::unbounded);
@@ -48,6 +52,10 @@ pub fn toast_action(id: u64) {
 pub fn text_size_changed() {
     let _ = EVENTS.0.try_send(Event::TextSize);
 }
+#[cfg(target_os = "android")]
+pub fn reduce_motion(reduce: bool) {
+    let _ = EVENTS.0.try_send(Event::ReduceMotion(reduce));
+}
 
 pub fn attach(view: &Entity<Workspace>, w: &Window, cx: &gpui_kit::App) {
     let view = view.downgrade();
@@ -61,6 +69,8 @@ pub fn attach(view: &Entity<Workspace>, w: &Window, cx: &gpui_kit::App) {
                     Event::Toast(id) => state.toast_answered(id, w, cx),
                     #[cfg(target_os = "android")]
                     Event::TextSize => Workspace::system_text_size_changed(cx),
+                    #[cfg(target_os = "android")]
+                    Event::ReduceMotion(reduce) => cx.set_reduce_motion(reduce),
                 })
                 .is_err()
             {

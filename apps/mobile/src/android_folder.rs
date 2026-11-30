@@ -385,6 +385,16 @@ extern "system" fn Java_build_mycelium_datalith_DatalithActivity_toastAction(
 ) {
     crate::commands::toast_action(u64::try_from(id).unwrap_or_default());
 }
+/// Whether animations are off: the Activity reports it when it starts and
+/// whenever the setting changes.
+#[unsafe(no_mangle)]
+extern "system" fn Java_build_mycelium_datalith_DatalithActivity_motionChanged(
+    _: JNIEnv<'_>,
+    _: JClass<'_>,
+    reduce: jni::sys::jboolean,
+) {
+    crate::commands::reduce_motion(reduce != 0);
+}
 /// The font size setting changed while the app runs: the Activity handles the
 /// configuration change itself, so nothing else tells the app.
 #[unsafe(no_mangle)]

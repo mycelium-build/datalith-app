@@ -14,11 +14,15 @@ public final class DatalithActivity extends GpuiInputActivity {
     private static native void choseOption(int index);
     /** Tells Rust the font size setting changed: the app reads {@link #preferredTextSize} again. */
     private static native void textSizeChanged();
+    /** Tells Rust whether animations are off, as iOS does on its Reduce Motion notification. */
+    private static native void motionChanged(boolean reduce);
     /** Gives Rust this Activity: the JNI context GPUI exposes is the Application. */
     private static native void attach(DatalithActivity activity);
 
     /** The last font scale sent to Rust, so other configuration changes send nothing. */
     private float fontScale;
+    /** Follows the animation settings, which change no configuration. */
+    private android.database.ContentObserver motion;
     /** GPUI drew its first frame: the splash screen may go. */
     private volatile boolean drawn;
 
@@ -27,7 +31,20 @@ public final class DatalithActivity extends GpuiInputActivity {
         attach(this);
         fontScale = getResources().getConfiguration().fontScale;
         keepSplashUntilDrawn();
+        motion = new android.database.ContentObserver(new android.os.Handler(getMainLooper())) {
+            @Override public void onChange(boolean self) { motionChanged(reduceMotion()); }
+        };
+        for (String setting : new String[] {android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE}) {
+            getContentResolver().registerContentObserver(
+                android.provider.Settings.Global.getUriFor(setting), false, motion);
+        }
+        motionChanged(reduceMotion());
         if (state == null) deliverLink(getIntent());
+    }
+    @Override protected void onDestroy() {
+        getContentResolver().unregisterContentObserver(motion);
+        super.onDestroy();
     }
     /**
      * The splash screen stays until GPUI has drawn, in place of the black of a surface not yet
@@ -51,6 +68,14 @@ public final class DatalithActivity extends GpuiInputActivity {
     public void contentDrawn() {
         drawn = true;
         runOnUiThread(() -> findViewById(android.R.id.content).invalidate());
+    }
+    /** Remove animations (Accessibility) sets both animation scales to 0. */
+    private boolean reduceMotion() {
+        android.content.ContentResolver resolver = getContentResolver();
+        return android.provider.Settings.Global.getFloat(resolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+            || android.provider.Settings.Global.getFloat(resolver,
+                android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) == 0f;
     }
     /**
      * The manifest lists {@code fontScale} in {@code configChanges}: GPUI cannot build its App

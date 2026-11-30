@@ -325,6 +325,8 @@ void datalith_install_controls(void *pointer, uint32_t background) {
 #endif
         [[NSNotificationCenter defaultCenter] addObserverForName:UIContentSizeCategoryDidChangeNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { send(@"text-size"); }];
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceMotionStatusDidChangeNotification
+            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { send(@"reduce-motion"); }];
         // The window follows the app's theme, so only its scene still says
         // when the system turns light or dark.
         [window.windowScene registerForTraitChanges:@[UITraitUserInterfaceStyle.class]

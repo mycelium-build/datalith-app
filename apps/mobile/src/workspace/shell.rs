@@ -245,11 +245,9 @@ impl Shell {
     }
 }
 
+/// The system's Reduce Motion, which the hosts keep in GPUI's flag.
 pub fn reduce_motion(cx: &gpui_kit::App) -> bool {
-    let reduce = cx.reduce_motion();
-    #[cfg(target_os = "ios")]
-    let reduce = reduce || crate::ios::reduce_motion();
-    reduce
+    cx.reduce_motion()
 }
 
 /// How the sidebar comes in on a screen, if it is not already on it.

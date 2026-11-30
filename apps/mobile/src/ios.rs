@@ -22,6 +22,8 @@ pub const LAYOUT: &str = "layout";
 pub const FOLDER_PICKED: &str = "folder-picked";
 pub const TEXT_SIZE: &str = "text-size";
 pub const APPEARANCE: &str = "appearance";
+/// Reduce Motion turned on or off.
+pub const REDUCE_MOTION: &str = "reduce-motion";
 /// A step of a two-finger pinch: `pinch:<phase>:<factor>:<x>:<y>`, where the
 /// phase is `began`, `changed` or `ended`, the factor is the change in scale
 /// since the previous step and the point is between the fingers.
@@ -46,6 +48,10 @@ pub fn attach(view: &Entity<Workspace>, window: &Window, cx: &App) {
     ACTION.with_borrow_mut(|slot| {
         *slot = Some(Box::new(move |id| {
             let _ = handle.update(&mut app, |_, window, cx| {
+                if id == REDUCE_MOTION {
+                    cx.set_reduce_motion(reduce_motion());
+                    return;
+                }
                 // GPUI delivers it as a trackpad's pinch, to what is under the
                 // fingers, like any other pointer event.
                 if let Some(pinch) = id.strip_prefix(PINCH).and_then(pinch_event) {

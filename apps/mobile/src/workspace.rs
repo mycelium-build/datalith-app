@@ -897,10 +897,7 @@ impl Workspace {
         wide: bool,
         cx: &Context<Self>,
     ) -> gpui_kit::AnyElement {
-        let reduce_motion = cx.reduce_motion();
-        #[cfg(target_os = "ios")]
-        let reduce_motion = reduce_motion || super::ios::reduce_motion();
-        if !wide && self.navigation_step > 0 && !reduce_motion {
+        if !wide && self.navigation_step > 0 && !cx.reduce_motion() {
             use gpui_kit::{Animation, AnimationExt as _};
             let offset = if self.returning { -24.0 } else { 24.0 };
             let transition = Animation::new(std::time::Duration::from_millis(190))
