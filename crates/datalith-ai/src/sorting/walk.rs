@@ -649,7 +649,10 @@ mod tests {
         let note = root.join("Orphan.md");
         let outcome = sort_walk(
             &request(&root, &note),
-            &SortSettings::default(),
+            &SortSettings {
+                min_confidence: 0.6,
+                ..SortSettings::default()
+            },
             &ScriptedModel::new(vec![choose_probability("stay", 0.4)]),
         )
         .unwrap();
@@ -679,7 +682,10 @@ mod tests {
         };
         let outcome = sort_walk(
             &request(&root, &note),
-            &SortSettings::default(),
+            &SortSettings {
+                min_confidence: 0.6,
+                ..SortSettings::default()
+            },
             &ScriptedModel::new(vec![with_probabilities]),
         )
         .unwrap();
