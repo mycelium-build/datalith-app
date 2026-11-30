@@ -6,7 +6,8 @@ val generatedRust = layout.buildDirectory.dir("generated/rust")
 val rust = tasks.register<Exec>("buildRust") {
     workingDir(rootDir)
     commandLine("bash", "scripts/build-rust.sh")
-    inputs.files(fileTree(rootDir.resolve("ffi")), fileTree(rootDir.resolve("../../crates/datalith-core")),
+    inputs.files(fileTree(rootDir.resolve("ffi")), fileTree(rootDir.resolve("../../docs/vault")),
+        rootDir.resolve("../../scripts/bundle_docs.rs"), fileTree(rootDir.resolve("../../crates/datalith-core")),
         fileTree(rootDir.resolve("../../crates/datalith-vault")), rootDir.resolve("../../Cargo.lock"),
         rootDir.resolve("../../Cargo.toml"), rootDir.resolve("scripts/build-rust.sh"))
     outputs.dir(generatedRust)

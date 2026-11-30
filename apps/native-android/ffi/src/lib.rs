@@ -4,7 +4,7 @@ mod provider;
 
 use datalith_core::file_types::{FileKind, registered_file_types};
 use datalith_vault::{
-    VaultCatalog, environment, path,
+    VaultCatalog, environment, file_ops, path,
     source::{self, provider::Mount},
 };
 pub use edit::{Edit, continue_list};
@@ -67,10 +67,40 @@ pub trait ChangeListener: Send + Sync {
 #[derive(uniffi::Object)]
 pub struct Vault {
     catalog: VaultCatalog,
-    _mount: Mount,
+    _mount: Option<Mount>,
 }
 static CACHE: OnceLock<PathBuf> = OnceLock::new();
+include!(concat!(env!("OUT_DIR"), "/docs_vault.rs"));
+const DOCS: source::EmbeddedVault =
+    source::EmbeddedVault::new("documentation", "Datalith Documentation", DOCS_FILES);
+fn init(cache_dir: String) {
+    CACHE.get_or_init(|| PathBuf::from(cache_dir));
+    environment::init(environment::VaultEnvironment {
+        embedded_vaults: &[DOCS],
+        channel_directory: None,
+        app_data_dir: || CACHE.get().cloned().unwrap_or_default(),
+    });
+}
+
+#[derive(uniffi::Object)]
+pub struct DeletedItem(file_ops::Deleted);
 impl Vault {
+    fn open_root(root: PathBuf, mount: Option<Mount>) -> Result<Arc<Self>> {
+        std::thread::Builder::new()
+            .name("android-vault-open".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || {
+                let catalog = VaultCatalog::open(&root, registered_file_types())
+                    .map_err(FfiError::from_error)?;
+                Ok(Arc::new(Self {
+                    catalog,
+                    _mount: mount,
+                }))
+            })
+            .map_err(FfiError::from_error)?
+            .join()
+            .map_err(|_| FfiError::from_error("Catalog initialization failed"))?
+    }
     fn path(&self, relative: &str) -> Result<PathBuf> {
         let root = self.catalog.root();
         Ok(path::path_from_vault_relative(relative, &root)
@@ -89,30 +119,17 @@ impl Vault {
         provider: Box<dyn DocumentProvider>,
         cache_dir: String,
     ) -> Result<Arc<Self>> {
-        CACHE.get_or_init(|| PathBuf::from(cache_dir));
-        environment::init(environment::VaultEnvironment {
-            embedded_vaults: &[],
-            channel_directory: None,
-            app_data_dir: || CACHE.get().cloned().unwrap_or_default(),
-        });
+        init(cache_dir);
         let key = datalith_vault::draft::storage_key(grant_id.as_bytes());
         let mount = Mount::new(&key, Arc::new(Adapter(provider))).map_err(FfiError::from_error)?;
-        std::thread::Builder::new()
-            .name("android-vault-open".into())
-            .stack_size(16 * 1024 * 1024)
-            .spawn(move || {
-                let catalog = VaultCatalog::open(mount.root(), registered_file_types())
-                    .map_err(FfiError::from_error)?;
-                Ok(Arc::new(Self {
-                    catalog,
-                    _mount: mount,
-                }))
-            })
-            .map_err(FfiError::from_error)?
-            .join()
-            .map_err(|_| FfiError::from_error("Catalog initialization failed"))?
+        Self::open_root(mount.root().to_owned(), Some(mount))
     }
 
+    #[uniffi::constructor]
+    pub fn documentation(cache_dir: String) -> Result<Arc<Self>> {
+        init(cache_dir);
+        Self::open_root(DOCS.root(), None)
+    }
     pub fn tree(&self, folder: &str) -> Result<Vec<Entry>> {
         fn visible(path: &Path) -> bool {
             !path::display_name(path).starts_with('.')
@@ -164,7 +181,12 @@ impl Vault {
     }
     pub fn create_note(&self, path: &str) -> Result<()> {
         let path = self.path(path)?;
-        source::save_version(&path, None, b"").map_err(FfiError::from_error)?;
+        let content = if FileKind::for_path(&path) == Some(FileKind::Base) {
+            file_ops::NEW_BASE_CONTENT
+        } else {
+            ""
+        };
+        source::save_version(&path, None, content.as_bytes()).map_err(FfiError::from_error)?;
         self.catalog.refresh_paths(vec![path]);
         Ok(())
     }
@@ -173,6 +195,43 @@ impl Vault {
         source::create_dir(&path).map_err(FfiError::from_error)?;
         self.catalog.refresh_paths(vec![path]);
         Ok(())
+    }
+    pub fn rename(&self, from: &str, to: &str) -> Result<bool> {
+        let old = self.path(from)?;
+        let new = self.path(to)?;
+        if from.is_empty() || to.is_empty() || new.starts_with(&old) || source::exists(&new) {
+            return Err(FfiError::from_error("Choose a different destination"));
+        }
+        let result = file_ops::rename(&self.catalog, &old, &new).map_err(FfiError::from_error)?;
+        self.catalog.refresh_paths(vec![self.catalog.root()]);
+        Ok(result.total_sources == result.updated_sources)
+    }
+    pub fn duplicate(&self, path: &str) -> Result<String> {
+        let new = file_ops::duplicate(&self.path(path)?).map_err(FfiError::from_error)?;
+        self.catalog.refresh_paths(vec![new.clone()]);
+        Ok(self.relative(&new))
+    }
+    pub fn delete(&self, path: &str) -> Result<Arc<DeletedItem>> {
+        if path.is_empty() {
+            return Err(FfiError::from_error("Select a file or folder"));
+        }
+        let target = self.path(path)?;
+        let item = file_ops::delete(&self.catalog.root(), &target).map_err(FfiError::from_error)?;
+        self.catalog.refresh_paths(vec![target]);
+        Ok(Arc::new(DeletedItem(item)))
+    }
+    pub fn restore(&self, item: Arc<DeletedItem>) -> Result<()> {
+        if !item.0.original.starts_with(self.catalog.root()) {
+            return Err(FfiError::from_error("Vault changed"));
+        }
+        file_ops::restore(&item.0).map_err(FfiError::from_error)?;
+        self.catalog.refresh_paths(vec![item.0.original.clone()]);
+        Ok(())
+    }
+    pub fn read_bytes(&self, path: &str) -> Result<Vec<u8>> {
+        source::read(&self.path(path)?)
+            .map(std::borrow::Cow::into_owned)
+            .map_err(FfiError::from_error)
     }
     pub fn search(&self, query: &str) -> Vec<Hit> {
         hits(&self.catalog, query)

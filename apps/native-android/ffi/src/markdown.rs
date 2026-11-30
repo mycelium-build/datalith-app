@@ -39,6 +39,8 @@ pub enum BlockKind {
     Table,
     Rule,
     Image,
+    Properties,
+    InvalidProperties,
 }
 #[derive(Clone, uniffi::Record)]
 pub struct Span {
@@ -62,6 +64,8 @@ pub struct Block {
     pub checked: Option<bool>,
     pub checkbox_offset: Option<i32>,
     pub language: Option<String>,
+    pub rows: Vec<Vec<i32>>,
+    pub image_path: Option<String>,
     pub spans: Vec<Span>,
 }
 impl Block {
@@ -74,6 +78,8 @@ impl Block {
             checked: None,
             checkbox_offset: None,
             language: None,
+            rows: vec![],
+            image_path: None,
             spans: vec![],
         }
     }
@@ -113,11 +119,39 @@ pub fn render(source: &str) -> Vec<Block> {
         | Options::ENABLE_WIKILINKS;
     let mut blocks: Vec<Block> = Vec::new();
     let mut style = Style::default();
+    if base > 0 {
+        use datalith_core::markdown::{FrontmatterValue, parse_markdown};
+        let raw = &source[..base];
+        if let Some(properties) = parse_markdown(raw).frontmatter {
+            let range = offsets.range(0..base);
+            let mut block = Block::new(BlockKind::Properties, range);
+            if properties.error.is_some() {
+                block.kind = BlockKind::InvalidProperties;
+                block.spans.push(style.span(raw, range, true, false));
+            } else {
+                for property in properties.properties {
+                    let values = property
+                        .values
+                        .into_iter()
+                        .map(|value| match value {
+                            FrontmatterValue::Boolean(v) => v.to_string(),
+                            FrontmatterValue::Link { label, .. } => label,
+                            FrontmatterValue::Text(v) => v,
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    block
+                        .spans
+                        .push(style.span(&property.key, range, false, false));
+                    block.spans.push(style.span(&values, range, false, false));
+                }
+            }
+            blocks.push(block);
+        }
+    }
     let mut lists = Vec::new();
     let mut quotes = 0;
     let mut table = false;
-    let mut cell = 0;
-    let mut row = 0;
     for (event, bytes) in Parser::new_ext(&source[base..], options).into_offset_iter() {
         let bytes = base + bytes.start..base + bytes.end;
         let range = offsets.range(bytes.clone());
@@ -174,33 +208,19 @@ pub fn render(source: &str) -> Vec<Block> {
             }
             Event::Start(Tag::Table(_)) => {
                 table = true;
-                row = 0;
                 blocks.push(Block::new(BlockKind::Table, range));
             }
             Event::End(TagEnd::Table) => table = false,
             Event::Start(Tag::TableRow | Tag::TableHead) => {
-                cell = 0;
-                row += 1;
+                if let Some(block) = blocks.last_mut() {
+                    block.rows.push(Vec::new());
+                }
             }
             Event::Start(Tag::TableCell) if table => {
-                let separator = if cell > 0 {
-                    "  │  "
-                } else if row > 1 {
-                    "\n"
-                } else {
-                    ""
-                };
-                cell += 1;
-                if let Some(block) = blocks.last_mut() {
-                    block.spans.push(style.span(
-                        separator,
-                        SourceRange {
-                            end: range.start,
-                            ..range
-                        },
-                        false,
-                        false,
-                    ));
+                if let Some(block) = blocks.last_mut()
+                    && let Some(row) = block.rows.last_mut()
+                {
+                    row.push(block.spans.len() as i32);
                 }
             }
             Event::Start(Tag::Image { dest_url, .. }) => {
@@ -210,7 +230,9 @@ pub fn render(source: &str) -> Vec<Block> {
                 {
                     blocks.pop();
                 }
-                blocks.push(Block::new(BlockKind::Image, range));
+                let mut image = Block::new(BlockKind::Image, range);
+                image.image_path = Some(dest_url.to_string());
+                blocks.push(image);
                 style.url = Some(dest_url.into_string());
             }
             Event::Start(Tag::Strong) => style.bold += 1,
@@ -285,7 +307,9 @@ mod tests {
     #[test]
     fn source_offsets_include_frontmatter_and_surrogates() {
         let source = "---\na: b\n---\n# 🦀 **bold** [[Search|find]]\n\n- [ ] hi";
-        let blocks = render(source);
+        let rendered = render(source);
+        assert_eq!(rendered[0].spans[0].text, "a");
+        let blocks = &rendered[1..];
         let units: Vec<_> = source.encode_utf16().collect();
         let extract =
             |r: SourceRange| String::from_utf16(&units[r.start as usize..r.end as usize]).unwrap();
