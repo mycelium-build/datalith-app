@@ -3,15 +3,19 @@ package build.mycelium.datalith.native.ui.note
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
@@ -19,6 +23,7 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.native.theme.*
+import build.mycelium.datalith.native.ui.files.ReadOnlyChip
 import build.mycelium.datalith.native.workspace.*
 import kotlinx.coroutines.launch
 import uniffi.datalith_android_ffi.*
@@ -38,7 +43,7 @@ fun Title(text: String) {
 }
 
 @Composable
-fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState) {
+fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (Int, Rect?) -> Unit) {
     val doc = s.document ?: return
     val editing = s.editor
     val scheme = colors
@@ -48,6 +53,7 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState) {
     var editorWindowY by remember { mutableFloatStateOf(0f) }
     var caretAligned by remember(editing != null) { mutableStateOf(false) }
     fun edit(offset: Int, y: Float) {
+        if (s.readOnly) return
         readingOffset = scroll.value
         tapWindowY = y
         vm.startEdit(offset)
@@ -57,7 +63,27 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
-            Title(doc.path.substringAfterLast('/').removeSuffix(".md"))
+            val filename = doc.path.substringAfterLast('/')
+            Row(
+                Modifier.fillMaxWidth().padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(filename, fontSize = 13.sp, color = scheme.muted)
+                if (s.readOnly) ReadOnlyChip()
+            }
+            if (
+                editing == null && doc.blocks.none { it.kind == BlockKind.HEADING && it.level == 1 }
+            ) {
+                Text(
+                    filename.substringBeforeLast('.'),
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    color = scheme.fg,
+                    fontFamily = pixel,
+                    fontSize = 24.sp,
+                    lineHeight = 32.sp,
+                )
+            }
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -65,15 +91,47 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState) {
                 if (editing != null) {
                     val focus = remember { FocusRequester() }
                     val ime = LocalSoftwareKeyboardController.current
+                    var liveBlocks by remember(doc.path) { mutableStateOf(doc.blocks) }
+                    LaunchedEffect(editing.text) { liveBlocks = vm.render(editing.text) }
                     val tint =
-                        remember(doc.blocks, scheme) {
+                        remember(liveBlocks, scheme) {
                             VisualTransformation { original ->
                                 val result = AnnotatedString.Builder(original)
                                 fun mark(style: SpanStyle, start: Int, end: Int) {
                                     if (start in 0 until end && end <= original.length)
                                         result.addStyle(style, start, end)
                                 }
-                                for (block in doc.blocks) {
+                                for (block in liveBlocks) {
+                                    if (
+                                        block.kind == BlockKind.PROPERTIES ||
+                                            block.kind == BlockKind.INVALID_PROPERTIES
+                                    ) {
+                                        var pos = 0
+                                        for (line in
+                                            original.text
+                                                .take(block.range.end.coerceAtMost(original.length))
+                                                .split('\n')) {
+                                            val colon = line.indexOf(':')
+                                            val end = pos + line.length
+                                            if (line.trim() == "---")
+                                                mark(SpanStyle(color = scheme.muted), pos, end)
+                                            else if (colon >= 0)
+                                                mark(
+                                                    SpanStyle(color = scheme.success),
+                                                    pos + colon + 1,
+                                                    end,
+                                                )
+                                            else mark(SpanStyle(color = scheme.success), pos, end)
+                                            pos = end + 1
+                                        }
+                                        continue
+                                    }
+                                    for (span in block.spans) if (span.bold)
+                                        mark(
+                                            SpanStyle(fontWeight = FontWeight.Bold),
+                                            span.range.start,
+                                            span.range.end,
+                                        )
                                     if (block.kind == BlockKind.HEADING)
                                         mark(
                                             SpanStyle(fontWeight = FontWeight.Bold),
@@ -110,7 +168,12 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState) {
                                 .onGloballyPositioned { editorWindowY = it.positionInWindow().y }
                                 .semantics { contentDescription = "Markdown editor" },
                         textStyle =
-                            TextStyle(color = scheme.fg, fontSize = 16.sp, lineHeight = 24.sp),
+                            TextStyle(
+                                color = scheme.fg,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 15.sp,
+                                lineHeight = 23.sp,
+                            ),
                         cursorBrush = SolidColor(scheme.accent),
                         visualTransformation = tint,
                         onTextLayout = { layout ->
@@ -137,14 +200,149 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState) {
                     }
                 } else if (doc.blocks.isEmpty()) {
                     Text(
-                        doc.source.ifBlank { "Tap to write" },
-                        Modifier.fillMaxWidth().clickable { edit(0, 0f) }.padding(vertical = 12.dp),
+                        doc.source.ifBlank { if (s.readOnly) "" else "Tap to write" },
+                        Modifier.fillMaxWidth()
+                            .clickable(enabled = !s.readOnly) { edit(0, 0f) }
+                            .padding(vertical = 24.dp),
                         fontSize = 16.sp,
                         lineHeight = 24.sp,
+                        textAlign = if (doc.source.isBlank()) TextAlign.Center else TextAlign.Start,
                         color = if (doc.source.isBlank()) scheme.muted else scheme.fg,
                     )
                 } else {
-                    doc.blocks.forEach { block -> BlockView(block, ::edit, vm::follow, vm::toggle) }
+                    val uri = LocalUriHandler.current
+                    fun open(target: String, wiki: Boolean) {
+                        if (wiki) vm.follow(target)
+                        else
+                            runCatching { uri.openUri(target) }
+                                .onFailure { vm.showError(Exception(it)) }
+                    }
+                    @Composable
+                    fun body(block: Block) =
+                        BlockView(block, ::edit, ::open, vm::link, vm::toggle, s.readOnly)
+                    for (block in doc.blocks) when (block.kind) {
+                        BlockKind.PROPERTIES,
+                        BlockKind.INVALID_PROPERTIES ->
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .background(
+                                        scheme.fg.copy(alpha = .05f),
+                                        RoundedCornerShape(8.dp),
+                                    )
+                                    .clickable(enabled = !s.readOnly) {
+                                        edit(block.range.start, 0f)
+                                    }
+                                    .padding(10.dp)
+                            ) {
+                                if (block.kind == BlockKind.INVALID_PROPERTIES) {
+                                    Text(
+                                        "Invalid properties",
+                                        fontSize = 13.sp,
+                                        color = scheme.muted,
+                                    )
+                                    Text(
+                                        block.spans.first().text,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = scheme.fg,
+                                        fontSize = 14.sp,
+                                    )
+                                } else
+                                    for (pair in block.spans.chunked(2)) Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            pair.first().text,
+                                            Modifier.weight(.38f),
+                                            color = scheme.fg,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                        )
+                                        Text(
+                                            pair.last().text,
+                                            Modifier.weight(.62f),
+                                            color = scheme.muted,
+                                            fontSize = 14.sp,
+                                        )
+                                    }
+                            }
+                        BlockKind.TABLE -> {
+                            val starts = block.rows.flatten() + block.spans.size
+                            DisposableEffect(block) {
+                                onDispose { tableBounds(block.range.start, null) }
+                            }
+                            BoxWithConstraints(
+                                Modifier.fillMaxWidth().onGloballyPositioned {
+                                    tableBounds(block.range.start, it.boundsInRoot())
+                                }
+                            ) {
+                                val cellWidth =
+                                    maxOf(
+                                        136.dp,
+                                        maxWidth /
+                                            (block.rows.maxOfOrNull { it.size } ?: 1).coerceAtLeast(
+                                                1
+                                            ),
+                                    )
+                                Column(Modifier.horizontalScroll(rememberScrollState())) {
+                                    var index = 0
+                                    block.rows.forEachIndexed { rowIndex, row ->
+                                        Row {
+                                            for (cell in row) {
+                                                val spans =
+                                                    block.spans.subList(cell, starts[++index])
+                                                Box(
+                                                    Modifier.width(cellWidth)
+                                                        .border(.5.dp, scheme.hairline)
+                                                        .padding(6.dp)
+                                                ) {
+                                                    body(
+                                                        block.copy(
+                                                            kind = BlockKind.PARAGRAPH,
+                                                            spans =
+                                                                if (rowIndex == 0)
+                                                                    spans.map {
+                                                                        it.copy(bold = true)
+                                                                    }
+                                                                else spans,
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        BlockKind.IMAGE -> {
+                            val path = block.imagePath.orEmpty()
+                            val bitmap by
+                                produceState<android.graphics.Bitmap?>(
+                                    null,
+                                    doc.path,
+                                    path,
+                                    s.vault,
+                                ) {
+                                    val folder =
+                                        java.nio.file.Paths.get(doc.path).parent
+                                            ?: java.nio.file.Paths.get("")
+                                    val resolved = folder.resolve(path).normalize()
+                                    if (!resolved.isAbsolute && !resolved.startsWith(".."))
+                                        value =
+                                            runCatching { vm.image(resolved.toString()) }
+                                                .getOrNull()
+                                }
+                            if (bitmap == null)
+                                Text(block.spans.joinToString("") { it.text }, color = scheme.muted)
+                            else
+                                Image(
+                                    bitmap!!.asImageBitmap(),
+                                    block.spans.joinToString("") { it.text },
+                                    modifier = Modifier.widthIn(max = 680.dp),
+                                )
+                        }
+                        else -> body(block)
+                    }
                 }
                 Spacer(Modifier.height(64.dp))
             }
@@ -156,8 +354,10 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState) {
 private fun BlockView(
     block: Block,
     edit: (Int, Float) -> Unit,
-    follow: (String) -> Unit,
+    open: (String, Boolean) -> Unit,
+    linkSheet: (String, Boolean) -> Unit,
     toggle: (Block) -> Unit,
+    readOnly: Boolean,
 ) {
     if (block.kind == BlockKind.RULE) {
         HorizontalDivider(color = colors.hairline)
@@ -184,7 +384,7 @@ private fun BlockView(
                             textDecoration =
                                 when {
                                     span.strike -> TextDecoration.LineThrough
-                                    linked && !span.resolved -> TextDecoration.Underline
+                                    linked -> TextDecoration.Underline
                                     else -> null
                                 },
                         )
@@ -203,7 +403,12 @@ private fun BlockView(
     ) {
         if (block.kind == BlockKind.LIST_ITEM) {
             if (block.checked != null)
-                Checkbox(block.checked == true, { toggle(block) }, Modifier.size(32.dp))
+                Checkbox(
+                    block.checked == true,
+                    if (readOnly) null else ({ toggle(block) }),
+                    Modifier.sizeIn(minWidth = 40.dp, minHeight = 40.dp),
+                    enabled = !readOnly,
+                )
             else
                 Text(
                     block.ordinal?.let { "$it. " } ?: "•  ",
@@ -219,8 +424,8 @@ private fun BlockView(
             when (block.kind) {
                 BlockKind.HEADING ->
                     when (block.level) {
-                        1 -> 24
-                        2 -> 20
+                        1 -> 28
+                        2 -> 22
                         else -> 18
                     }
                 BlockKind.CODE -> 14
@@ -231,30 +436,34 @@ private fun BlockView(
             Modifier.fillMaxWidth()
                 .onGloballyPositioned { y = it.positionInWindow().y }
                 .semantics {
-                    onClick(label = "Edit") {
-                        edit(block.range.start, y)
-                        true
-                    }
+                    if (!readOnly)
+                        onClick(label = "Edit") {
+                            edit(block.range.start, y)
+                            true
+                        }
                     customActions =
                         block.spans.mapNotNull { span ->
                             span.wikiTarget
                                 ?.takeIf { span.resolved }
                                 ?.let {
                                     CustomAccessibilityAction("Open " + span.text) {
-                                        follow(it)
+                                        open(it, true)
                                         true
                                     }
                                 }
                         }
                 }
-                .pointerInput(block) {
-                    detectTapGestures { point ->
+                .pointerInput(block, readOnly) {
+                    fun tap(point: androidx.compose.ui.geometry.Offset, held: Boolean) {
                         var column = layout?.getOffsetForPosition(point) ?: 0
                         for ((index, span) in block.spans.withIndex()) {
                             if (column < span.text.length || index == block.spans.lastIndex) {
                                 val target = span.wikiTarget
-                                if (target != null && span.resolved) follow(target)
-                                else
+                                val url = target ?: span.url
+                                if (url != null && held) linkSheet(url, target != null)
+                                else if (url != null && (target == null || span.resolved))
+                                    open(url, target != null)
+                                else if (!held && !readOnly)
                                     edit(
                                         (span.range.start + column).coerceIn(
                                             span.range.start,
@@ -262,13 +471,15 @@ private fun BlockView(
                                         ),
                                         y + point.y,
                                     )
-                                return@detectTapGestures
+                                return
                             }
                             column -= span.text.length
                         }
-                        edit(block.range.start, y)
+                        if (!held && !readOnly) edit(block.range.start, y)
                     }
+                    detectTapGestures(onLongPress = { tap(it, true) }, onTap = { tap(it, false) })
                 },
+            fontFamily = if (block.kind == BlockKind.HEADING && block.level <= 2) pixel else null,
             fontSize = size.sp,
             lineHeight = (size * 1.5).sp,
             color = scheme.fg,

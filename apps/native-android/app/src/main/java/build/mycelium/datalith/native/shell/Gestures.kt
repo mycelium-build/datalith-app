@@ -32,6 +32,8 @@ fun Modifier.workspaceGestures(
     enabled: Boolean,
     width: Float,
     docked: Boolean,
+    onTable: (Offset) -> Boolean,
+    onDock: (Offset) -> Boolean,
     atTop: () -> Boolean,
     slide: (Float?) -> Unit,
     pull: (Float?) -> Unit,
@@ -44,6 +46,10 @@ fun Modifier.workspaceGestures(
     val left = gestures.getLeft(density, direction)
     val right = gestures.getRight(density, direction)
     val topNow by rememberUpdatedState(atTop)
+    val tableNow by rememberUpdatedState(onTable)
+    val dockNow by rememberUpdatedState(onDock)
+    val handoff = remember { floatArrayOf(0f) }
+    var tablePan by remember { mutableStateOf(false) }
     val scroll =
         remember(drawer, searching, enabled, docked, width) {
             object : NestedScrollConnection {
@@ -58,11 +64,12 @@ fun Modifier.workspaceGestures(
                             !drawer &&
                             !searching &&
                             !docked &&
-                            consumed.x > 0 &&
+                            tablePan &&
                             available.x > 0 &&
                             available.y == 0f
                     ) {
-                        slide((available.x / width).coerceIn(0f, 1f))
+                        handoff[0] = (handoff[0] + available.x).coerceAtMost(width)
+                        slide(handoff[0] / width)
                         return Offset(available.x, 0f)
                     }
                     return Offset.Zero
@@ -78,6 +85,10 @@ fun Modifier.workspaceGestures(
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             if (down.position.x < left || down.position.x > size.width - right)
                 return@awaitEachGesture
+            if (dockNow(down.position)) return@awaitEachGesture
+            val table = !drawer && tableNow(down.position)
+            tablePan = false
+            handoff[0] = 0f
             val top = topNow()
             val velocity = VelocityTracker()
             velocity.addPosition(down.uptimeMillis, down.position)
@@ -116,6 +127,16 @@ fun Modifier.workspaceGestures(
                         break
                 }
                 if (axis == null) continue
+                if (table && !docked && axis == Orientation.Horizontal) {
+                    tablePan = p.pressed
+                    if (!p.pressed && handoff[0] > 0f) {
+                        commitDrawer(
+                            handoff[0] / width > .4f || velocity.calculateVelocity().x > fling
+                        )
+                        slide(null)
+                    }
+                    continue
+                }
                 p.consume()
                 progress =
                     if (axis == Orientation.Horizontal) {

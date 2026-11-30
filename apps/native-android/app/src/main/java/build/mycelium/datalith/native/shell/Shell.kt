@@ -7,8 +7,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
@@ -39,6 +43,24 @@ fun Shell(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
     ) {
         when {
             s.settings -> Title("Settings")
+            s.failedVault != null ->
+                Column(Modifier.fillMaxSize().background(colors.drawer).padding(16.dp)) {
+                    Text(
+                        "Can't open ${s.failedVault.name}",
+                        fontFamily = pixel,
+                        color = colors.fg,
+                        fontSize = 18.sp,
+                    )
+                    TextButton(onClick = picker) { Text("Choose again") }
+                    TextButton(
+                        onClick = {
+                            vm.sheet(Sheet.Remove, s.failedVault.uri)
+                            vm.remove()
+                        }
+                    ) {
+                        Text("Remove")
+                    }
+                }
             s.vault == null ->
                 if (!s.loading)
                     Column(
@@ -58,7 +80,24 @@ fun Shell(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
             else -> Content(s, vm)
         }
         if (s.sheet != null) VaultSheet(s, vm, picker)
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        SnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 48.dp),
+        )
+        s.undo?.let { toast ->
+            Snackbar(
+                Modifier.align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = 8.dp, end = 8.dp, bottom = 52.dp),
+                action = { TextButton(onClick = { vm.finishUndo(toast, true) }) { Text("Undo") } },
+            ) {
+                Text("Deleted ${toast.path.substringAfterLast('/')}")
+            }
+            LaunchedEffect(toast) {
+                kotlinx.coroutines.delay(5000)
+                vm.finishUndo(toast, false)
+            }
+        }
     }
 }
 
@@ -69,16 +108,23 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
     var horizontal by remember { mutableStateOf<Float?>(null) }
     var vertical by remember { mutableStateOf<Float?>(null) }
     var dock by rememberSaveable { mutableStateOf(true) }
+    val tables = remember(s.document?.path) { mutableMapOf<Int, Rect>() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var barHeight by remember { mutableIntStateOf(0) }
     val drawerProgress = motion(s.drawer, horizontal)
     val searchProgress = motion(s.search, vertical)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 720.dp
-        val dockWidth = minOf(300.dp, maxWidth * .4f)
+        val wide = maxWidth >= 600.dp
+        val dockWidth = 320.dp
         val width = minOf(maxWidth * .85f, 360.dp)
         Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier.fillMaxSize()
-                    .then(if (s.editor == null) Modifier else Modifier.padding(bottom = 48.dp))
+                    .then(
+                        if (s.editor == null) Modifier
+                        else Modifier.padding(bottom = with(density) { barHeight.toDp() })
+                    )
+                    .onGloballyPositioned { origin = it.positionInRoot() }
                     .clipToBounds()
                     .workspaceGestures(
                         s.drawer,
@@ -86,6 +132,8 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                         s.editor == null && s.sheet == null,
                         with(density) { width.toPx() },
                         wide,
+                        { point -> tables.values.any { it.contains(point + origin) } },
+                        { point -> wide && dock && point.x < with(density) { dockWidth.toPx() } },
                         { scroll.value == 0 },
                         { horizontal = it },
                         { vertical = it },
@@ -109,7 +157,10 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                 Results(s, vm)
                             }
                         else {
-                            if (s.document != null) Note(s, vm, scroll)
+                            if (s.document != null)
+                                Note(s, vm, scroll) { id, rect ->
+                                    if (rect == null) tables.remove(id) else tables[id] = rect
+                                }
                             else if (s.hint)
                                 Text(
                                     "Swipe right for your files",
@@ -153,7 +204,11 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                     )
                 }
             }
-            Box(Modifier.align(Alignment.BottomCenter)) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).onGloballyPositioned {
+                    barHeight = it.size.height
+                }
+            ) {
                 if (s.editor == null) BottomBar(s, vm, wide) { dock = !dock }
                 else KeyboardBar(s, vm)
             }
