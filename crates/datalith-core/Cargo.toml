@@ -12,6 +12,7 @@ txtodo.workspace = true
 time.workspace = true
 anyhow.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 pulldown-cmark.workspace = true
 percent-encoding.workspace = true
 yaml_serde.workspace = true

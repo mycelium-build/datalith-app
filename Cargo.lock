@@ -1842,6 +1842,7 @@ dependencies = [
  "percent-encoding",
  "pulldown-cmark",
  "serde",
+ "serde_json",
  "time",
  "txtodo",
  "yaml_serde",

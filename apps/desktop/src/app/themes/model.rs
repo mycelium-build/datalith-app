@@ -15,28 +15,7 @@ pub(super) fn next_id() -> u64 {
     ID.fetch_add(1, Ordering::Relaxed)
 }
 
-pub(super) fn free_variant_name(family: &str, multi: bool, taken: impl Fn(&str) -> bool) -> String {
-    let mut n = 1u64;
-    loop {
-        let candidate = if multi || n > 1 {
-            format!("{family} Variant {n}")
-        } else {
-            family.to_owned()
-        };
-        if !taken(&candidate) {
-            return candidate;
-        }
-        n = n.saturating_add(1);
-    }
-}
-
-pub(super) fn valid_variant_name(family: &str, variant: &str, multi: bool) -> bool {
-    (!multi && variant == family)
-        || variant
-            .strip_prefix(family)
-            .and_then(|tail| tail.strip_prefix(' '))
-            .is_some_and(|suffix| !suffix.trim().is_empty())
-}
+pub(super) use datalith_core::theme::{free_variant_name, valid_variant_name};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct ThemeModes<T> {

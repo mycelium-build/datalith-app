@@ -25,4 +25,5 @@ pub mod links;
 pub mod markdown;
 
 pub mod deeplink;
+pub mod theme;
 pub mod todo_txt;
