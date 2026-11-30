@@ -10,7 +10,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::setting::SettingGroup;
 use gpui_kit::{AnyElement, Context, Entity, FocusHandle, IntoElement, Window, div};
 
-use datalith_ai::{ApiKind, Capability, GlobalConfig};
+use datalith_ai::{AiConfig, ApiKind, Capability, GlobalConfig};
 
 use super::SettingsView;
 use crate::app::ai;
@@ -87,9 +87,113 @@ impl SettingsView {
     }
 }
 
-/// The saved registry, or defaults when the file cannot be read.
-fn load_config() -> GlobalConfig {
-    ai::load_config().unwrap_or_default()
+/// The parsed registry cached by file stamp:
+/// render paths read this instead of re-parsing `ai.toml` on every frame.
+/// Only the stamp (mtime and length) is read per call,
+/// the file is parsed again only when the stamp changes.
+struct CachedConfig {
+    stamp: Option<(std::time::SystemTime, u64)>,
+    config: Option<GlobalConfig>,
+    error: Option<String>,
+    reported: bool,
+}
+
+thread_local! {
+    static CONFIG_CACHE: std::cell::RefCell<Option<CachedConfig>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// `(mtime, len)` of `ai.toml`, `None` when the file is absent or unstatable.
+fn config_stamp() -> Option<(std::time::SystemTime, u64)> {
+    let path = AiConfig::global_file()?;
+    let metadata = std::fs::metadata(&path).ok()?;
+    let modified = metadata.modified().ok()?;
+    Some((modified, metadata.len()))
+}
+
+/// The cached registry, refreshing only when `ai.toml` changed on disk.
+/// On a load error the registry is `None` and the error is kept for reporting.
+fn refresh_config() -> (Option<GlobalConfig>, Option<String>) {
+    let stamp = config_stamp();
+    CONFIG_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let stale = cache.as_ref().is_none_or(|cached| cached.stamp != stamp);
+        if stale {
+            let (config, error) = match ai::load_config() {
+                Ok(config) => (Some(config), None),
+                Err(error) => (None, Some(error.to_string())),
+            };
+            *cache = Some(CachedConfig {
+                stamp,
+                config,
+                error,
+                reported: false,
+            });
+        }
+        cache.as_ref().map_or((None, None), |cached| {
+            (cached.config.clone(), cached.error.clone())
+        })
+    })
+}
+
+/// The cached registry for render paths: defaults on a load error, never a save.
+/// Errors are surfaced by [`load_config`] on the next edit.
+fn cached_config() -> GlobalConfig {
+    refresh_config().0.unwrap_or_default()
+}
+
+/// The saved registry for edits, or `None` on a load error:
+/// a malformed `ai.toml` is reported through a notification
+/// and never replaced by defaults,
+/// so a later save cannot wipe the registry.
+/// Each distinct broken file is reported once, not once per frame.
+fn load_config(window: &mut Window, cx: &mut Context<DatalithView>) -> Option<GlobalConfig> {
+    let (config, error) = refresh_config();
+    if let Some(error) = error {
+        let unreported = CONFIG_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            cache.as_mut().is_some_and(|cached| {
+                let unreported = !cached.reported;
+                cached.reported = true;
+                unreported
+            })
+        });
+        if unreported {
+            report(
+                window,
+                cx,
+                &format!("could not read the AI config: {error}"),
+            );
+        }
+        return None;
+    }
+    config
+}
+
+/// [`load_config`] for handlers that only have an `App` context.
+fn load_config_app(cx: &mut gpui_kit::App) -> Option<GlobalConfig> {
+    let (config, error) = refresh_config();
+    if let Some(error) = error {
+        let unreported = CONFIG_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            cache.as_mut().is_some_and(|cached| {
+                let unreported = !cached.reported;
+                cached.reported = true;
+                unreported
+            })
+        });
+        if unreported {
+            notifications::push_window_notification(
+                cx,
+                notifications::settings_save_failed(
+                    "AI settings",
+                    &anyhow::anyhow!("could not read the AI config: {error}"),
+                ),
+            );
+        }
+        return None;
+    }
+    config
 }
 
 /// Report a failed AI settings change.
