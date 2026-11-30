@@ -253,7 +253,6 @@ impl Workspace {
         }
         self.active = None;
         self.close_pages();
-        self.file_form = None;
         self.deleted_document = None;
         if let Some(p) = doc {
             self.open(p, w, cx);

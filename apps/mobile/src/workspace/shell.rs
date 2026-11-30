@@ -245,7 +245,7 @@ impl Shell {
     }
 }
 
-fn reduce_motion(cx: &gpui_kit::App) -> bool {
+pub fn reduce_motion(cx: &gpui_kit::App) -> bool {
     let reduce = cx.reduce_motion();
     #[cfg(target_os = "ios")]
     let reduce = reduce || crate::ios::reduce_motion();
@@ -310,7 +310,7 @@ impl Workspace {
                 && self.root.is_some()
                 && !keyboard
                 && !editing,
-            menu: matches!(surface, Surface::Page | Surface::Form),
+            menu: surface == Surface::Page,
         }
     }
 
@@ -398,12 +398,7 @@ impl Workspace {
 
     /// What a page swiped back reveals as it moves.
     pub(super) fn beneath_page(&self, cx: &Context<Self>) -> AnyElement {
-        if self.file_form.is_some()
-            && let Some(page) = self.page
-        {
-            return self.render_page(page, cx);
-        }
-        if let Some(page) = self.page_trail.last().filter(|_| self.file_form.is_none()) {
+        if let Some(page) = self.page_trail.last() {
             return self.render_page(*page, cx);
         }
         if self.deleted_document.is_some() || self.current().is_some() {
@@ -456,7 +451,7 @@ impl Workspace {
             && let Some(tree) = self.folders.first_mut()
         {
             tree.expand_to(&path);
-            tree.scroll_to(&path);
+            tree.reveal(&path);
         }
         self.shell.sidebar.grab();
         self.shell.follow = Follow::Sidebar;

@@ -1,4 +1,3 @@
-use datalith_ui::touch::TouchSize as _;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 #[cfg(not(target_os = "ios"))]
@@ -10,12 +9,14 @@ mod navigation;
 mod panels;
 pub mod search;
 mod session;
+pub mod sheet;
 mod shell;
-pub use controls::{Command, Item, ScreenControls};
+pub use controls::{Command, ScreenControls};
 use datalith_vault::source;
 use navigation::{Fold, Panes, Surface};
 pub use panels::{Choice, FontCatalog};
 use panels::{Page, Preferences};
+pub use shell::reduce_motion;
 
 mod files;
 use datalith_ui::handler::{FileHandler, FileHandlerEvent, TouchCommand, TouchContext, ViewMode};
@@ -52,7 +53,20 @@ pub struct Workspace {
     page_trail: Vec<Page>,
     preferences: Preferences,
     choice: Option<(Choice, Vec<String>)>,
-    file_form: Option<files::FileForm>,
+    /// The native sheet on screen, and what its answer needs.
+    sheet: Option<sheet::Open>,
+    /// The id of the latest sheet shown.
+    sheet_id: u64,
+    /// A file a name sheet created, opened once the sheet has gone (in
+    /// Edit when true).
+    after_sheet: Option<(PathBuf, bool)>,
+    /// The id of the latest toast, and of the one that can undo a delete.
+    toast_id: u64,
+    toast_undo: Option<u64>,
+    /// The row a finger is on, which shows it is pressed.
+    pub(super) press: Option<Press>,
+    /// A row just created, moved or restored, which flashes once.
+    pub(super) flash: Option<(PathBuf, std::time::Instant)>,
     local_root: Option<PathBuf>,
     #[cfg(any(target_os = "ios", target_os = "android"))]
     external: Option<crate::external_folder::Folder>,
@@ -114,7 +128,13 @@ impl Workspace {
             documents: BTreeMap::new(),
             page: None,
             page_trail: Vec::new(),
-            file_form: None,
+            sheet: None,
+            sheet_id: 0,
+            after_sheet: None,
+            toast_id: 0,
+            toast_undo: None,
+            press: None,
+            flash: None,
             preferences: Preferences::load(),
             choice: None,
             local_root: None,
@@ -245,16 +265,40 @@ impl Workspace {
         self.open_with(path, true, window, cx);
     }
 
-    /// Opens or closes a folder of the tree.
+    /// Opens or closes a folder of the tree: its rows unfold, or fold away
+    /// before it closes.
     pub(crate) fn toggle_folder(&mut self, dir: &Path, cx: &mut Context<Self>) {
+        let animate = !reduce_motion(cx);
         let Some(tree) = self.folders.first_mut() else {
             return;
         };
-        if let Err(error) = tree.toggle(dir) {
-            self.message = Some(error.to_string());
+        match tree.toggle(dir, animate) {
+            Ok(true) => {
+                let dir = dir.to_owned();
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(datalith_ui::motion::EXPAND)
+                        .await;
+                    let _ = this.update(cx, |s, cx| {
+                        if let Some(tree) = s.folders.first_mut() {
+                            tree.finish_closing(&dir);
+                        }
+                        s.persist_session(cx);
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            Ok(false) => {}
+            Err(error) => self.message = Some(error.to_string()),
         }
         self.persist_session(cx);
         cx.notify();
+    }
+
+    /// Tells one sheet from the next, so each lifts its row afresh.
+    pub(crate) const fn sheet_serial(&self) -> u64 {
+        self.sheet_id
     }
 
     /// Following a link records where it left from; opening from anywhere
@@ -619,11 +663,6 @@ impl Workspace {
     pub(super) fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         window.dismiss_virtual_keyboard();
         self.message = None;
-        if self.file_form.take().is_some() {
-            self.advance(true);
-            cx.notify();
-            return true;
-        }
         if self.page.take().is_some() {
             self.advance(true);
             self.page = self.page_trail.pop();
@@ -692,6 +731,10 @@ impl Workspace {
             Ok(()) => {
                 let path = deleted.original.clone();
                 self.deleted = None;
+                if let Some(tree) = self.folders.first_mut() {
+                    tree.expand_to(&path);
+                }
+                self.flash = Some((path.clone(), std::time::Instant::now()));
                 self.changed_files(vec![path], cx);
                 if let Some(document) = self.deleted_document.take() {
                     self.open(document, window, cx);
@@ -700,6 +743,84 @@ impl Workspace {
             Err(error) => self.message = Some(error.to_string()),
         }
         cx.notify();
+    }
+}
+
+/// A finger on a row of the tree: since when, and since when it lifted.
+#[derive(Clone, Debug)]
+pub struct Press {
+    pub path: PathBuf,
+    pub down: std::time::Instant,
+    pub up: Option<std::time::Instant>,
+}
+
+impl Workspace {
+    /// A finger landed on the row of `path`: it shows pressed at once.
+    pub(crate) fn press_row(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.press = Some(Press {
+            path,
+            down: std::time::Instant::now(),
+            up: None,
+        });
+        cx.notify();
+    }
+
+    /// The finger lifted or left to pan: the pressed row fades.
+    pub(crate) fn release_row(&mut self, cx: &mut Context<Self>) {
+        if let Some(press) = self.press.as_mut()
+            && press.up.is_none()
+        {
+            press.up = Some(std::time::Instant::now());
+            cx.notify();
+        }
+    }
+
+    /// How pressed the row of `path` looks, from 0 to 1.
+    pub(crate) fn pressed(&self, path: &Path, reduce: bool) -> f32 {
+        let Some(press) = self.press.as_ref().filter(|p| p.path == path) else {
+            return 0.;
+        };
+        // A touch the recognizer dropped without a word lets go.
+        if press.up.is_none() && press.down.elapsed() > std::time::Duration::from_secs(2) {
+            return 0.;
+        }
+        press.up.map_or(1., |up| {
+            1. - datalith_ui::motion::progress(
+                up.elapsed(),
+                datalith_ui::motion::PRESS_FADE,
+                reduce,
+            )
+        })
+    }
+
+    /// How strongly the row of `path` flashes the selection tint: up and
+    /// back down once.
+    pub(crate) fn flashing(&self, path: &Path, reduce: bool) -> f32 {
+        let Some((_, since)) = self.flash.as_ref().filter(|(p, _)| p == path) else {
+            return 0.;
+        };
+        let t = datalith_ui::motion::progress(since.elapsed(), datalith_ui::motion::FLASH, reduce);
+        (t * std::f32::consts::PI).sin()
+    }
+
+    /// Whether a row of the tree is still moving, so frames must keep coming.
+    fn tree_moving(&self) -> bool {
+        use datalith_ui::motion::{FLASH, PRESS_FADE};
+        let pressing = self
+            .press
+            .as_ref()
+            .and_then(|p| p.up)
+            .is_some_and(|up| up.elapsed() < PRESS_FADE);
+        let flashing = self
+            .flash
+            .as_ref()
+            .is_some_and(|(_, since)| since.elapsed() < FLASH);
+        pressing
+            || flashing
+            || self
+                .folders
+                .first()
+                .is_some_and(super::browser::Folder::moving)
     }
 }
 
@@ -768,22 +889,6 @@ impl Workspace {
                     ),
             );
         }
-        if let Some(deleted) = &self.deleted {
-            panel = panel.child(
-                h_flex()
-                    .px_3()
-                    .min_h(px(52.))
-                    .justify_between()
-                    .bg(cx.theme().secondary)
-                    .child(format!("Deleted {}", name(&deleted.original)))
-                    .child(
-                        Button::new("undo")
-                            .label("Undo")
-                            .touch_h(44.)
-                            .on_click(cx.listener(|v, _, w, cx| v.undo(w, cx))),
-                    ),
-            );
-        }
         panel
     }
     fn navigation_content(
@@ -814,9 +919,7 @@ impl Workspace {
     }
 
     pub(super) fn surface(&self) -> Surface {
-        if self.file_form.is_some() {
-            Surface::Form
-        } else if self.page.is_some() {
+        if self.page.is_some() {
             Surface::Page
         } else if self.deleted_document.is_some() {
             Surface::Deleted
@@ -830,7 +933,7 @@ impl Workspace {
     /// Whether the bar offers Back: to leave a form or a page, or to return
     /// along the links followed, while there is a place to return to.
     fn can_back(&self, cx: &gpui_kit::App) -> bool {
-        matches!(self.surface(), Surface::Form | Surface::Page) || self.history_reaches(false, cx)
+        self.surface() == Surface::Page || self.history_reaches(false, cx)
     }
 
     pub(super) fn screen_controls(
@@ -896,8 +999,16 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         // A command chosen while the sidebar or search covers the content
-        // closes it first.
-        if command != Command::ToggleSidebar {
+        // closes it first, unless it only asks something in a sheet: the
+        // tree beneath then shows what it did.
+        if !matches!(
+            command,
+            Command::ToggleSidebar
+                | Command::NewNote
+                | Command::NewTodo
+                | Command::NewBase
+                | Command::NewFolder
+        ) {
             self.close_cover(w, cx);
         }
         match command {
@@ -906,12 +1017,16 @@ impl Workspace {
             }
             Command::Forward => self.forward(w, cx),
             Command::ToggleMode | Command::EditDefinition => self.toggle_mode(w, cx),
-            Command::NewNote | Command::NewFolder => {
-                self.begin_creation(command == Command::NewFolder, target, w, cx);
+            Command::NewNote | Command::NewTodo | Command::NewBase | Command::NewFolder => {
+                self.begin_creation(command, target, cx);
             }
-            Command::Rename | Command::Move | Command::Duplicate | Command::Delete => {
+            Command::Rename
+            | Command::Move
+            | Command::Duplicate
+            | Command::Delete
+            | Command::CopyPath => {
                 if let Some(path) = target.or_else(|| self.current().map(|d| d.path.clone())) {
-                    self.perform_file_action(path, command, w, cx);
+                    self.perform_file_action(path, command, cx);
                 }
             }
             Command::Settings => self.open_page(Page::Settings, w, cx),
@@ -1119,13 +1234,12 @@ impl Workspace {
         // The editing commands belong to what is being edited, with or
         // without a software keyboard: a hardware keyboard shows none.
         let typing = self.editing(cx);
-        let main = match (&self.file_form, &self.page) {
-            (Some(form), _) => Some(self.render_form(form, cx).into_any_element()),
-            (None, Some(page)) => Some(self.render_page(*page, cx)),
-            (None, None) if panes.split || surface != Surface::Folder => {
+        let main = match &self.page {
+            Some(page) => Some(self.render_page(*page, cx)),
+            None if panes.split || surface != Surface::Folder => {
                 Some(self.detail(typing, keyboard, cx).into_any_element())
             }
-            (None, None) => None,
+            None => None,
         };
         let browser = self.folders.last().filter(|_| panes.browser).map(|folder| {
             let selected = self.current().map(|d| d.path.as_path());
@@ -1204,7 +1318,7 @@ impl Render for Workspace {
         let shown = Panes::new(fold, wide, surface, self.preferences.sidebar_hidden);
         self.shell.facts = self.gesture_facts(fold, shown, bounds.size.width, keyboard, window, cx);
         self.settle_search(shown, window, cx);
-        if self.shell.animating() {
+        if self.shell.animating() || self.tree_moving() {
             window.request_animation_frame();
         }
         let searching =

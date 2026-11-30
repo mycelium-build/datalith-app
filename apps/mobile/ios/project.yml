@@ -10,6 +10,7 @@ targets:
       - main.c
       - Controls.m
       - Folders.m
+      - Sheets.m
       - path: ../../../assets/logo/stable/datalith.icon
         buildPhase: resources
         type: file

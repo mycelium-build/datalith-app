@@ -1,65 +1,89 @@
-use super::{Command, Workspace, name};
-use datalith_ui::fonts::ResolvedFonts;
-use datalith_ui::touch::TouchSize as _;
+//! What a long press on the tree offers, and the sheets that carry it out:
+//! a name for what is created or renamed, a folder to move to, a toast that
+//! undoes a delete. Every sheet is the host's own: see `sheet.rs`.
+use super::controls::Target;
+use super::sheet::{self, Field, Haptic, Open, Pick, Purpose, Row, Sheet, Toast};
+use super::{Command, Workspace, name, title};
 use datalith_vault::{file_ops, source};
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName,
-    button::{Button, ButtonVariants},
-    h_flex,
-    input::{Input, InputEvent, InputState},
-    list::ListItem,
-    v_flex,
-};
-use gpui_kit::{
-    AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement, Styled, Window,
-    div, prelude::*, px,
-};
+use gpui_kit::{Context, Window};
 use std::path::{Component, Path, PathBuf};
+use std::time::Instant;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Action {
-    Create,
+/// What a name sheet names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameKind {
+    Note,
+    Todo,
+    Base,
     Folder,
     Rename,
-    Move,
 }
-impl Action {
-    const fn label(self) -> &'static str {
+
+impl NameKind {
+    const fn title(self) -> &'static str {
         match self {
-            Self::Create => "New note",
+            Self::Note => "New note",
+            Self::Todo => "New todo list",
+            Self::Base => "New base",
             Self::Folder => "New folder",
             Self::Rename => "Rename",
-            Self::Move => "Move",
         }
-    }
-    const fn title(self) -> &'static str {
-        self.label()
     }
     const fn submit(self) -> &'static str {
         match self {
-            Self::Create | Self::Folder => "Create",
             Self::Rename => "Rename",
-            Self::Move => "Move here",
+            _ => "Create",
         }
     }
-    fn default_name(self, target: &Path) -> String {
+    /// The extension a new file of this kind gets when its name has none.
+    const fn extension(self) -> Option<&'static str> {
         match self {
-            Self::Create => "New Note".into(),
-            Self::Folder => "New Folder".into(),
-            Self::Rename => name(target),
-            Self::Move => String::new(),
+            Self::Note => Some("md"),
+            Self::Todo => Some("todotxt"),
+            Self::Base => Some("base"),
+            Self::Folder | Self::Rename => None,
         }
+    }
+    const fn content(self) -> &'static str {
+        match self {
+            Self::Base => file_ops::NEW_BASE_CONTENT,
+            _ => "",
+        }
+    }
+    const fn of(command: Command) -> Option<Self> {
+        Some(match command {
+            Command::NewNote => Self::Note,
+            Command::NewTodo => Self::Todo,
+            Command::NewBase => Self::Base,
+            Command::NewFolder => Self::Folder,
+            Command::Rename => Self::Rename,
+            _ => return None,
+        })
     }
 }
-pub(super) struct FileForm {
-    action: Action,
-    target: PathBuf,
-    directory: PathBuf,
-    input: Entity<InputState>,
-    /// Where a file can move: every folder of the vault, with its depth.
-    directories: Vec<(PathBuf, u16)>,
-    error: Option<String>,
-    _enter: gpui_kit::Subscription,
+
+/// A name sheet: what it names, and the folder it creates in, or the item
+/// it renames.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Naming {
+    pub kind: NameKind,
+    pub target: PathBuf,
+}
+
+/// The name a new item starts with, ready to be typed over: "Untitled", or
+/// "Untitled 2" when that is taken in `dir`.
+fn default_name(kind: NameKind, dir: &Path) -> String {
+    let file = |stem: &str| {
+        kind.extension()
+            .map_or_else(|| stem.to_owned(), |ext| format!("{stem}.{ext}"))
+    };
+    let mut stem = "Untitled".to_owned();
+    let mut n: u32 = 1;
+    while source::exists(&dir.join(file(&stem))) && n < 1000 {
+        n = n.saturating_add(1);
+        stem = format!("Untitled {n}");
+    }
+    stem
 }
 
 /// A single, visible file or folder name.
@@ -76,32 +100,38 @@ fn validate_name(text: &str) -> Result<(), &'static str> {
     }
 }
 
-/// The part of a name to select for replacement: the stem of a file name.
-fn selection_for(name: &str) -> std::ops::Range<usize> {
-    let end = Path::new(name)
-        .file_stem()
-        .filter(|_| Path::new(name).extension().is_some())
-        .map_or(name.len(), std::ffi::OsStr::len);
-    0..end
+/// The file a name sheet makes: `text` with the kind's extension unless it
+/// already has one (a note may be named `log.txt`; a list stays a list).
+fn file_name(kind: NameKind, text: &str) -> String {
+    match kind.extension() {
+        Some(ext) if kind == NameKind::Note && Path::new(text).extension().is_none() => {
+            format!("{text}.{ext}")
+        }
+        Some(ext)
+            if kind != NameKind::Note
+                && !Path::new(text)
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case(ext)) =>
+        {
+            format!("{text}.{ext}")
+        }
+        _ => text.to_owned(),
+    }
 }
 
-/// Every folder of the vault where `target` can move, depth first, each with
-/// its depth under the root: not `target` itself or a folder inside it, and
-/// nothing hidden or linked. Without recursion: an iPhone's main thread has
-/// a small stack.
-fn destinations(root: &Path, target: &Path) -> Vec<(PathBuf, u16)> {
+/// Every folder of the vault, depth first, each with its depth under the
+/// root and whether `target` can move there: not its own folder, not itself
+/// or a folder inside it. Nothing hidden or linked. Without recursion: an
+/// iPhone's main thread has a small stack.
+fn destinations(root: &Path, target: &Path) -> Vec<(PathBuf, u16, bool)> {
+    let current = target.parent();
     let mut found = Vec::new();
     let mut stack = vec![(root.to_owned(), 0_u16)];
     while let Some((dir, depth)) = stack.pop() {
         let mut children: Vec<PathBuf> = source::read_dir(&dir)
             .unwrap_or_default()
             .into_iter()
-            .filter(|p| {
-                source::is_dir(p)
-                    && !p.is_symlink()
-                    && !name(p).starts_with('.')
-                    && !p.starts_with(target)
-            })
+            .filter(|p| source::is_dir(p) && !p.is_symlink() && !name(p).starts_with('.'))
             .collect();
         children.sort_by_cached_key(|p| name(p).to_lowercase());
         stack.extend(
@@ -110,103 +140,65 @@ fn destinations(root: &Path, target: &Path) -> Vec<(PathBuf, u16)> {
                 .rev()
                 .map(|p| (p, depth.saturating_add(1))),
         );
-        found.push((dir, depth));
+        let allowed = Some(dir.as_path()) != current && !dir.starts_with(target);
+        found.push((dir, depth, allowed));
     }
     found
 }
 
-/// "Vault" for the root, otherwise the vault-relative path.
-fn location(root: &Path, dir: &Path) -> String {
-    match dir.strip_prefix(root) {
-        Ok(relative) if !relative.as_os_str().is_empty() => {
-            let parts: Vec<_> = relative
-                .components()
-                .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                .collect();
-            format!("Vault / {}", parts.join(" / "))
-        }
-        _ => "Vault".into(),
-    }
-}
-/// How long ago, in words: a phone shows the age of a file, and words need
-/// no time zone.
-fn age(seconds: u64) -> String {
-    const MINUTE: u64 = 60;
-    const HOUR: u64 = 60 * MINUTE;
-    const DAY: u64 = 24 * HOUR;
-    let count = |n: u64, unit: &str| {
-        if n == 1 {
-            format!("1 {unit} ago")
-        } else {
-            format!("{n} {unit}s ago")
-        }
-    };
-    match seconds {
-        s if s < MINUTE => "just now".into(),
-        s if s < HOUR => count(s / MINUTE, "minute"),
-        s if s < DAY => count(s / HOUR, "hour"),
-        s if s < 2 * DAY => "yesterday".into(),
-        s if s < 30 * DAY => count(s / DAY, "day"),
-        s if s < 365 * DAY => count(s / (30 * DAY), "month"),
-        s => count(s / (365 * DAY), "year"),
-    }
+/// A path as the vault knows it: relative to its root, with `/` between
+/// folders on every platform.
+fn vault_relative(root: &Path, path: &Path) -> Option<String> {
+    let relative = path.strip_prefix(root).ok()?;
+    let parts: Vec<String> = relative
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
-/// A file size as people read it.
-fn size(bytes: i64) -> String {
-    match bytes {
-        b if b < 1000 => format!("{b} bytes"),
-        b if b < 1_000_000 => format!("{} KB", b.saturating_add(500) / 1000),
-        b => {
-            let tenths = b.saturating_add(50_000) / 100_000;
-            format!("{}.{} MB", tenths / 10, tenths % 10)
-        }
+/// The pixel icon of an item's type, as its row in the tree shows it.
+pub fn type_icon(path: &Path, folder: bool) -> &'static str {
+    if folder {
+        return "folder";
+    }
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("md" | "markdown") => "note",
+        Some("todotxt") => "todo",
+        Some("base") => "base",
+        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp") => "image",
+        _ => "file",
     }
 }
 
 impl Workspace {
-    /// The row whose action sheet is open, which its list keeps highlighted.
+    /// The row whose sheet is open, which stays lifted in the tree.
     pub(crate) fn menu_target(&self) -> Option<&Path> {
-        match &self.choice {
-            Some((super::Choice::Actions { target, .. }, _)) => target.as_deref(),
+        match self.sheet.as_ref().map(|s| &s.purpose) {
+            Some(Purpose::Actions(Some(target))) => Some(target),
             _ => None,
         }
     }
 
-    /// What the action sheet of a file says under its name: its age and size,
-    /// or how many items a folder holds. Nothing for a vault itself.
-    pub(super) fn file_detail(&self, path: &Path) -> Option<String> {
-        let root = self.root.as_deref()?;
-        if !path.starts_with(root) || path == root {
-            return None;
+    /// Shows a sheet, in place of none: a sheet answers before the next.
+    pub(super) fn present_sheet(&mut self, mut open: Open, cx: &mut Context<Self>) {
+        self.sheet_id = self.sheet_id.wrapping_add(1);
+        open.sheet.id = self.sheet_id;
+        open.sheet.dress(cx);
+        match crate::commands::present_sheet(&open.sheet) {
+            Ok(()) => self.sheet = Some(open),
+            Err(e) => self.message = Some(e.to_string()),
         }
-        if source::is_dir(path) {
-            let count = source::read_dir(path)
-                .ok()?
-                .iter()
-                .filter(|p| !name(p).starts_with('.'))
-                .count();
-            return Some(match count {
-                0 => "Empty folder".into(),
-                1 => "1 item".into(),
-                n => format!("{n} items"),
-            });
-        }
-        let attributes = source::attributes(path).ok()?;
-        let modified = u64::try_from(attributes.modified_ns)
-            .ok()
-            .filter(|ns| *ns > 0)
-            .and_then(|ns| std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_nanos(ns)))
-            .and_then(|t| std::time::SystemTime::now().duration_since(t).ok());
-        let size = size(attributes.size);
-        Some(modified.map_or_else(
-            || size.clone(),
-            |elapsed| format!("Modified {} · {size}", age(elapsed.as_secs())),
-        ))
+        cx.notify();
     }
 
-    /// The native action sheet for one file or folder, from a long press on
-    /// its row.
+    /// The sheet of a long press on a row, or on the vault's name. The row
+    /// lifts with a light haptic, then the sheet rises.
     pub(crate) fn show_file_actions(
         &mut self,
         path: &Path,
@@ -214,44 +206,83 @@ impl Workspace {
         w: &Window,
         cx: &mut Context<Self>,
     ) {
-        // The vault itself is renamed, moved or deleted nowhere here.
-        let vault = self.root.as_deref() == Some(path);
-        let mut commands = Command::for_file(directory);
-        if vault {
-            commands.retain(|c| matches!(c, Command::NewNote | Command::NewFolder));
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let target = if path == root {
+            Target::Root
+        } else if directory {
+            Target::Folder
+        } else {
+            Target::File
+        };
+        let sections = Command::for_target(target, source::is_read_only(&root));
+        if sections.is_empty() {
+            return;
         }
-        let choice = super::Choice::Actions {
-            title: if vault {
+        w.dismiss_virtual_keyboard();
+        crate::commands::haptic(Haptic::LongPress);
+        self.press = None;
+        let picks = sections
+            .iter()
+            .flatten()
+            .map(|c| Pick::Command(*c, Some(path.to_owned())))
+            .collect();
+        let sheet = Sheet {
+            title: Some(if target == Target::Root {
                 self.folder_name(path)
             } else {
-                name(path)
-            },
-            target: Some(path.to_owned()),
-            commands,
+                title(path)
+            }),
+            icon: sheet::pixel_icon(type_icon(path, directory)),
+            sections: sections
+                .into_iter()
+                .map(|s| s.into_iter().map(Row::command).collect())
+                .collect(),
+            ..Sheet::default()
         };
-        self.choose(choice, w, cx);
+        let purpose = Purpose::Actions((target != Target::Root).then(|| path.to_owned()));
+        self.present_sheet(Open::new(purpose, sheet, picks), cx);
     }
 
+    /// The sheet of a long press on the space under the tree: what creates,
+    /// at the top of the vault.
+    pub(crate) fn show_root_actions(&mut self, w: &Window, cx: &mut Context<Self>) {
+        if let Some(root) = self.root.clone() {
+            self.show_file_actions(&root, true, w, cx);
+        }
+    }
+
+    /// A command of a sheet or a bar that acts on a file: `target`, or the
+    /// open document without one.
     pub(super) fn perform_file_action(
         &mut self,
         path: PathBuf,
         command: Command,
-        w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self
-            .root
-            .as_ref()
-            .is_some_and(|r| path.starts_with(r) && !source::is_read_only(r))
-        {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        if !path.starts_with(&root) {
+            return;
+        }
+        if command == Command::CopyPath {
+            self.copy_path(&root, &path, cx);
+            return;
+        }
+        if source::is_read_only(&root) {
             return;
         }
         match command {
-            Command::Rename => self.begin_form(Action::Rename, path, w, cx),
-            Command::Move => self.begin_form(Action::Move, path, w, cx),
+            Command::Rename => self.begin_naming(NameKind::Rename, path, cx),
+            Command::Move => self.begin_move(&root, path, cx),
             Command::Delete => self.remove_file(&path, cx),
             Command::Duplicate => match file_ops::duplicate(&path) {
-                Ok(p) => self.changed_files(vec![p], cx),
+                Ok(copy) => {
+                    self.flash = Some((copy.clone(), Instant::now()));
+                    self.changed_files(vec![copy], cx);
+                }
                 Err(e) => {
                     self.message = Some(e.to_string());
                     cx.notify();
@@ -261,8 +292,19 @@ impl Workspace {
         }
     }
 
-    /// Where a new note or folder goes: the folder whose menu asked for it,
-    /// else the open document's folder, else the top of the vault.
+    fn copy_path(&mut self, root: &Path, path: &Path, cx: &mut Context<Self>) {
+        let Some(relative) = vault_relative(root, path) else {
+            return;
+        };
+        match crate::commands::copy_text(&relative) {
+            Ok(()) => self.show_toast("Path copied".into(), false, cx),
+            Err(e) => self.message = Some(e.to_string()),
+        }
+        cx.notify();
+    }
+
+    /// Where a new item goes: the folder whose sheet asked for it, else the
+    /// open document's folder, else the top of the vault.
     fn creation_folder(&self, target: Option<PathBuf>) -> Option<PathBuf> {
         let root = self.root.clone()?;
         let dir = target
@@ -276,187 +318,379 @@ impl Workspace {
         Some(dir)
     }
 
-    /// Creates a note or a folder: see `creation_folder` for where.
+    /// Asks for the name of a new item of `command`'s kind: see
+    /// `creation_folder` for where it goes.
     pub(super) fn begin_creation(
         &mut self,
-        folder: bool,
+        command: Command,
         target: Option<PathBuf>,
-        w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let action = if folder {
-            Action::Folder
-        } else {
-            Action::Create
-        };
-        if let Some(dir) = self.creation_folder(target) {
-            self.begin_form(action, dir, w, cx);
+        if let (Some(kind), Some(dir)) = (NameKind::of(command), self.creation_folder(target)) {
+            self.begin_naming(kind, dir, cx);
         }
     }
-    fn begin_form(
-        &mut self,
-        action: Action,
-        target: PathBuf,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+
+    /// The sheet with one name field, the keyboard up and the name selected
+    /// without its extension.
+    fn begin_naming(&mut self, kind: NameKind, target: PathBuf, cx: &mut Context<Self>) {
         let Some(root) = self.root.clone() else {
             return;
         };
         if source::is_read_only(&root) || !target.starts_with(&root) {
             return;
         }
-        let directory = match action {
-            Action::Move | Action::Rename => target.parent().unwrap_or(&root).to_owned(),
-            Action::Create | Action::Folder => target.clone(),
+        let value = if kind == NameKind::Rename {
+            name(&target)
+        } else {
+            default_name(kind, &target)
         };
-        let value = action.default_name(&target);
-        let input = cx.new(|cx| {
-            InputState::new(w, cx)
-                .default_value(value.clone())
-                .placeholder("Name")
-        });
-        let enter = cx.subscribe_in(&input, w, |s, _, event, w, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                s.submit_file(w, cx);
-            }
-        });
-        self.file_form = Some(FileForm {
-            action,
-            target,
-            directory,
-            input: input.clone(),
-            directories: Vec::new(),
-            error: None,
-            _enter: enter,
-        });
-        self.advance(false);
-        if action == Action::Move {
-            if let Some(form) = self.file_form.as_mut() {
-                form.directories = destinations(&root, &form.target);
-            }
-        } else {
-            // Select the stem so typing replaces the name and keeps ".md".
-            let stem = selection_for(&value);
-            input.update(cx, |i, cx| i.set_selected_range(stem, cx));
-            input.focus_handle(cx).focus(w, cx);
-            w.request_virtual_keyboard();
-        }
-        cx.notify();
+        let sheet = Sheet {
+            title: Some(kind.title().to_owned()),
+            field: Some(Field {
+                selection: sheet::stem_selection(&value),
+                value,
+                placeholder: "Name",
+                error: None,
+                submit: kind.submit(),
+            }),
+            ..Sheet::default()
+        };
+        let naming = Naming { kind, target };
+        self.present_sheet(Open::new(Purpose::Name(naming), sheet, Vec::new()), cx);
     }
-    /// Moves the file of the form to `dir`, in one tap.
-    fn move_to(&mut self, dir: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(form) = self.file_form.as_mut() {
-            form.directory = dir;
-        }
-        self.submit_file(w, cx);
-    }
-    pub(super) fn render_form(
-        &self,
-        form: &FileForm,
-        cx: &Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let mut body = v_flex()
-            .id("file-form")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .restrict_scroll_to_axis()
-            .px_3()
-            .py_2()
-            .gap_2()
-            .child(
-                div()
-                    .font_family(cx.global::<ResolvedFonts>().headings.clone())
-                    .text_xl()
-                    .child(form.action.title()),
-            );
-        let root = self.root.clone().unwrap_or_default();
-        if form.action == Action::Move {
-            body = body.child(
-                div()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(format!("Move “{}” to", name(&form.target))),
-            );
-            let current = form.target.parent();
-            let large = datalith_ui::touch::accessibility_text(cx);
-            let glyph = if large { 24. } else { 16. };
-            let indent = glyph + 4.;
-            let mut list = v_flex();
-            for (ix, (dir, depth)) in form.directories.iter().enumerate() {
-                let here = Some(dir.as_path()) == current;
-                let label = if *depth == 0 {
-                    self.folder_name(dir)
+
+    /// The full-height "Move to…" sheet: every folder, the vault first. The
+    /// item's own folder, the item and what it holds are shown but inert.
+    fn begin_move(&mut self, root: &Path, target: PathBuf, cx: &mut Context<Self>) {
+        let folders = destinations(root, &target);
+        let mut rows = Vec::new();
+        let mut picks = Vec::new();
+        for (dir, depth, allowed) in folders {
+            rows.push(Row {
+                label: if depth == 0 {
+                    self.folder_name(&dir)
                 } else {
-                    name(dir)
-                };
-                let path = dir.clone();
-                let inset = f32::from(*depth) * indent;
-                let muted = cx.theme().muted_foreground;
-                list = list.child(
-                    ListItem::new(("move-to", ix))
-                        .w_full()
-                        .min_h(px(44.))
-                        .pl(px(8. + inset))
-                        .pr_2()
-                        .disabled(here)
-                        .accessibility_label(if here {
-                            format!("{label}, current folder")
-                        } else {
-                            label.clone()
-                        })
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .gap_2()
-                                .when(here, |row| row.text_color(muted))
-                                .child(Icon::new(IconName::Folder).size(px(glyph)))
-                                .child(div().flex_1().min_w_0().truncate().child(label))
-                                .when(here, |row| row.child(div().text_sm().child("Current"))),
-                        )
-                        .on_click(cx.listener(move |s, _, w, cx| s.move_to(path.clone(), w, cx))),
-                );
+                    name(&dir)
+                },
+                symbol: "folder",
+                icon: sheet::pixel_icon("folder"),
+                disabled: !allowed,
+                depth,
+                ..Row::default()
+            });
+            picks.push(Pick::MoveTo(dir));
+        }
+        let sheet = Sheet {
+            title: Some("Move to…".into()),
+            large: true,
+            sections: vec![rows],
+            ..Sheet::default()
+        };
+        self.present_sheet(Open::new(Purpose::Move(target), sheet, picks), cx);
+    }
+
+    /// Moves `target` into `dir`, rewriting the links to it as a rename does.
+    fn move_into(&mut self, target: &Path, dir: &Path, w: &mut Window, cx: &mut Context<Self>) {
+        let destination = dir.join(name(target));
+        if destination == target || dir.starts_with(target) {
+            return;
+        }
+        if source::exists(&destination) {
+            self.message = Some(format!("“{}” already exists there", name(&destination)));
+            cx.notify();
+            return;
+        }
+        match self.relocate(target, &destination, w, cx) {
+            Ok(()) => crate::commands::haptic(Haptic::Commit),
+            Err(e) => {
+                self.message = Some(e.to_string());
+                cx.notify();
             }
-            body = body.child(list);
+        }
+    }
+
+    /// Renames or moves `old` to `new`: links are rewritten, the tree keeps
+    /// its open folders, and a document open from there stays on screen.
+    fn relocate(
+        &mut self,
+        old: &Path,
+        new: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let catalog = self
+            .catalog
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("The vault is not open"))?;
+        // `join("")` would add a trailing "/" to a file.
+        let reopen = self
+            .active
+            .as_ref()
+            .and_then(|p| p.strip_prefix(old).ok())
+            .map(|rest| {
+                if rest.as_os_str().is_empty() {
+                    new.to_owned()
+                } else {
+                    new.join(rest)
+                }
+            });
+        file_ops::rename(&catalog, old, new)?;
+        self.forget_files(old);
+        if let Some(tree) = self.folders.first_mut() {
+            tree.renamed(old, new);
+            tree.expand_to(new);
+        }
+        self.message = None;
+        self.flash = Some((new.to_owned(), Instant::now()));
+        self.changed_files(vec![old.to_owned(), new.to_owned()], cx);
+        if let Some(path) = reopen {
+            // Back where it was, in place: no new step of history.
+            let restoring = std::mem::replace(&mut self.restoring, true);
+            self.open(path, w, cx);
+            self.restoring = restoring;
+        }
+        Ok(())
+    }
+
+    /// Return in a name sheet: the item is created or renamed, or the sheet
+    /// says why not and stays.
+    fn submit_name(
+        &mut self,
+        naming: &Naming,
+        text: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let text = text.trim();
+        validate_name(text).map_err(str::to_owned)?;
+        let kind = naming.kind;
+        let (dir, file) = if kind == NameKind::Rename {
+            let dir = naming
+                .target
+                .parent()
+                .ok_or_else(|| "This item cannot be renamed".to_owned())?;
+            (dir.to_owned(), text.to_owned())
         } else {
-            body = body.child(
-                div()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(format!("In {}", location(&root, &form.directory))),
-            );
-            body = body.child(Input::new(&form.input));
-            #[cfg(any(target_os = "ios", target_os = "android"))]
-            {
-                body = body.child(crate::text_input::registration(&form.input));
+            (naming.target.clone(), file_name(kind, text))
+        };
+        let destination = dir.join(&file);
+        if destination == naming.target {
+            return Ok(());
+        }
+        // A rename may change only the case of a name, on a disk that
+        // ignores case: that is the same file, not a clash.
+        let same_file = kind == NameKind::Rename
+            && name(&naming.target).eq_ignore_ascii_case(&file)
+            && source::exists(&destination);
+        if source::exists(&destination) && !same_file {
+            return Err(format!("“{file}” already exists here"));
+        }
+        match kind {
+            NameKind::Rename => self
+                .relocate(&naming.target, &destination, w, cx)
+                .map_err(|e| e.to_string())?,
+            NameKind::Folder => {
+                source::create_dir(&destination).map_err(|e| e.to_string())?;
+                self.created(&destination, None, cx);
+            }
+            NameKind::Note | NameKind::Todo | NameKind::Base => {
+                let created =
+                    file_ops::create(&dir, &file, kind.content()).map_err(|e| e.to_string())?;
+                // A note is for writing: it opens in Edit with the keyboard,
+                // once the sheet has gone. A list or a base opens as it is.
+                self.created(&created, Some(kind == NameKind::Note), cx);
             }
         }
-        if let Some(error) = &form.error {
-            body = body.child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().danger)
-                    .child(error.clone()),
-            );
+        Ok(())
+    }
+
+    /// A new item shows in the tree: its folder opens and its row flashes.
+    /// `open` opens a new file, in Edit when it is true, after the sheet.
+    fn created(&mut self, path: &Path, open: Option<bool>, cx: &mut Context<Self>) {
+        if let Some(tree) = self.folders.first_mut() {
+            tree.expand_to(path);
+            tree.reveal(path);
         }
-        // Pinned under the fields, so it stays above the keyboard. Back
-        // (the bar's, or the system's) cancels; a destination of Move acts
-        // in one tap and needs no button.
-        let footer = (form.action != Action::Move).then(|| {
-            h_flex()
-                .px_3()
-                .py_2()
-                .justify_end()
-                .border_t_1()
-                .border_color(cx.theme().border)
-                .child(
-                    Button::new("file-submit")
-                        .primary()
-                        .touch_h(44.)
-                        .label(form.action.submit())
-                        .on_click(cx.listener(|s, _, w, cx| s.submit_file(w, cx))),
-                )
-        });
-        v_flex().size_full().child(body).children(footer)
+        self.flash = Some((path.to_owned(), Instant::now()));
+        self.after_sheet = open.map(|edit| (path.to_owned(), edit));
+        self.changed_files(vec![path.to_owned()], cx);
+    }
+
+    /// The host says what was done with the sheet of `id`.
+    pub(crate) fn sheet_answered(
+        &mut self,
+        id: u64,
+        event: sheet::Event,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.sheet.as_ref().is_none_or(|s| s.sheet.id != id) {
+            // Dismissed after its work was done: what waited for it runs.
+            if event == sheet::Event::Dismissed && id == self.sheet_id {
+                self.after_sheet_closed(w, cx);
+            }
+            return;
+        }
+        match event {
+            sheet::Event::Row(ix) => {
+                let Some(open) = self.sheet.take() else {
+                    return;
+                };
+                cx.notify();
+                if let Some(pick) = open.picks.get(ix).cloned() {
+                    self.pick(pick, &open.purpose, w, cx);
+                }
+            }
+            sheet::Event::Remove(ix) => {
+                #[cfg(any(target_os = "ios", target_os = "android"))]
+                if let Some(Pick::Recent { id, .. }) =
+                    self.sheet.as_ref().and_then(|s| s.picks.get(ix)).cloned()
+                {
+                    self.remove_recent(&id, w, cx);
+                }
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                let _ = ix;
+            }
+            sheet::Event::Submit(text) => {
+                let Some(Purpose::Name(naming)) = self.sheet.as_ref().map(|s| s.purpose.clone())
+                else {
+                    return;
+                };
+                match self.submit_name(&naming, &text, w, cx) {
+                    Ok(()) => {
+                        self.sheet = None;
+                        if let Err(e) = crate::commands::close_sheet() {
+                            self.message = Some(e.to_string());
+                        }
+                    }
+                    Err(error) => {
+                        if let Some(open) = self.sheet.as_mut()
+                            && let Some(field) = open.sheet.field.as_mut()
+                        {
+                            field.value = text;
+                            field.selection = [0, 0];
+                            field.error = Some(error);
+                            if let Err(e) = crate::commands::update_sheet(&open.sheet) {
+                                self.message = Some(e.to_string());
+                            }
+                        }
+                    }
+                }
+                cx.notify();
+            }
+            sheet::Event::Dismissed => {
+                self.sheet = None;
+                self.after_sheet_closed(w, cx);
+                cx.notify();
+            }
+        }
+    }
+
+    /// Opens what a name sheet created, now that the sheet is gone and the
+    /// keyboard can move to the note.
+    fn after_sheet_closed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some((path, edit)) = self.after_sheet.take() else {
+            return;
+        };
+        self.open_from_sidebar(path, w, cx);
+        if edit
+            && self.current().is_some_and(|d| {
+                !d.handler.read(cx).is_editing() && !d.handler.read(cx).is_read_only()
+            })
+        {
+            self.toggle_mode(w, cx);
+        }
+    }
+
+    fn pick(&mut self, pick: Pick, purpose: &Purpose, w: &mut Window, cx: &mut Context<Self>) {
+        match pick {
+            Pick::Command(command, target) => self.run_in_place(command, target, w, cx),
+            Pick::MoveTo(dir) => {
+                if let Purpose::Move(target) = purpose {
+                    self.move_into(target, &dir, w, cx);
+                }
+            }
+            Pick::Vault(root) => {
+                if self.root.as_ref() != Some(&root) {
+                    self.switch_vault(root, false, w, cx);
+                }
+            }
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            Pick::Recent { grant, id } => self.open_recent(&grant, &id, w, cx),
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            Pick::OpenFolder => Self::pick_folder(w, cx),
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            Pick::Recent { .. } | Pick::OpenFolder => {}
+            Pick::Drafts => self.open_page(super::Page::Drafts, w, cx),
+        }
+    }
+
+    /// Runs a command chosen in a sheet over the sidebar, which stays open:
+    /// the tree shows what the command did.
+    pub(super) fn run_in_place(
+        &mut self,
+        command: Command,
+        target: Option<PathBuf>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match command {
+            Command::NewNote | Command::NewTodo | Command::NewBase | Command::NewFolder => {
+                self.begin_creation(command, target, cx);
+            }
+            Command::Rename
+            | Command::Move
+            | Command::Duplicate
+            | Command::Delete
+            | Command::CopyPath => {
+                if let Some(path) = target.or_else(|| self.current().map(|d| d.path.clone())) {
+                    self.perform_file_action(path, command, cx);
+                }
+            }
+            _ => self.run(command, target, w, cx),
+        }
+    }
+
+    /// Shows the toast above the bar: `message`, and Undo when `undo`.
+    pub(super) fn show_toast(&mut self, message: String, undo: bool, cx: &Context<Self>) {
+        self.toast_id = self.toast_id.wrapping_add(1);
+        let toast = Toast {
+            id: self.toast_id,
+            message,
+            action: undo.then_some("Undo"),
+            bottom: Self::toast_clearance(cx),
+            palette: Some(sheet::Palette::of(cx)),
+        };
+        self.toast_undo = undo.then_some(self.toast_id);
+        if let Err(e) = crate::commands::toast(&toast) {
+            self.message = Some(e.to_string());
+        }
+    }
+
+    /// Where the toast sits above the bar Android draws in GPUI, in points.
+    /// `UIKit` knows its own toolbar.
+    #[cfg_attr(
+        target_os = "ios",
+        allow(unused_variables, clippy::missing_const_for_fn)
+    )]
+    fn toast_clearance(cx: &Context<Self>) -> f32 {
+        #[cfg(not(target_os = "ios"))]
+        {
+            super::bar::clearance_points(cx)
+        }
+        #[cfg(target_os = "ios")]
+        {
+            0.
+        }
+    }
+
+    /// The toast's action was tapped: Undo, if it is still the latest one.
+    pub(crate) fn toast_answered(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
+        if self.toast_undo == Some(id) {
+            self.toast_undo = None;
+            self.undo(w, cx);
+        }
     }
 
     /// Creates the note `name` (with `.md` unless it has an extension) in the
@@ -471,10 +705,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let mut path = dir.join(name);
-        if path.extension().is_none() {
-            path.set_extension("md");
-        }
+        let path = dir.join(file_name(NameKind::Note, name));
         if !source::exists(&path) {
             if let Err(e) = file_ops::create(&dir, &super::name(&path), "") {
                 self.message = Some(e.to_string());
@@ -493,97 +724,6 @@ impl Workspace {
         }
     }
 
-    fn submit_file(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(form) = &mut self.file_form else {
-            return;
-        };
-        let text = form.input.read(cx).value().trim().to_owned();
-        if form.action != Action::Move
-            && let Err(e) = validate_name(&text)
-        {
-            form.error = Some(e.into());
-            cx.notify();
-            return;
-        }
-        let mut destination = form.directory.join(if form.action == Action::Move {
-            name(&form.target)
-        } else {
-            text
-        });
-        if form.action == Action::Create && destination.extension().is_none() {
-            destination.set_extension("md");
-        }
-        if destination == form.target {
-            self.back(w, cx);
-            return;
-        }
-        if source::exists(&destination) {
-            form.error = Some(format!("“{}” already exists here", name(&destination)));
-            cx.notify();
-            return;
-        }
-        let old = form.target.clone();
-        let action = form.action;
-        // A renamed or moved document stays on screen under its new name.
-        let reopen = self
-            .active
-            .as_ref()
-            .and_then(|p| p.strip_prefix(&old).ok())
-            // `join("")` would add a trailing "/" to a file.
-            .map(|rest| {
-                if rest.as_os_str().is_empty() {
-                    destination.clone()
-                } else {
-                    destination.join(rest)
-                }
-            })
-            .filter(|_| matches!(action, Action::Rename | Action::Move));
-        let result = match action {
-            Action::Create => {
-                file_ops::create(&form.directory, &name(&destination), "").map(|_| ())
-            }
-            Action::Folder => source::create_dir(&destination).map_err(Into::into),
-            Action::Rename | Action::Move => {
-                let Some(c) = &self.catalog else { return };
-                file_ops::rename(c, &old, &destination).map(|_| ())
-            }
-        };
-        if let Err(err) = result {
-            if let Some(form) = &mut self.file_form {
-                form.error = Some(err.to_string());
-            }
-            cx.notify();
-            return;
-        }
-        if matches!(action, Action::Rename | Action::Move) {
-            self.forget_files(&old);
-            if let Some(tree) = self.folders.first_mut() {
-                tree.renamed(&old, &destination);
-                tree.expand_to(&destination);
-            }
-        } else if let Some(tree) = self.folders.first_mut() {
-            // What was created shows in the tree.
-            tree.expand_to(&destination);
-        }
-        self.close_pages();
-        self.file_form = None;
-        self.message = None;
-        w.dismiss_virtual_keyboard();
-        self.changed_files(vec![old, destination.clone()], cx);
-        if let Some(path) = reopen {
-            self.open(path, w, cx);
-        }
-        if action == Action::Create {
-            self.open_from_sidebar(destination, w, cx);
-            // A new note is for writing: open it in Edit with the keyboard.
-            if self
-                .current()
-                .is_some_and(|d| !d.handler.read(cx).is_editing())
-            {
-                self.toggle_mode(w, cx);
-            }
-        }
-    }
     fn forget_files(&mut self, target: &Path) {
         self.documents.retain(|path, _| !path.starts_with(target));
         if self.active.as_ref().is_some_and(|p| p.starts_with(target)) {
@@ -599,6 +739,7 @@ impl Workspace {
         self.search_changed(cx);
         cx.notify();
     }
+    /// Deletes at once, without asking: the toast offers Undo instead.
     pub(super) fn remove_file(&mut self, path: &Path, cx: &mut Context<Self>) {
         let Some(root) = &self.root else { return };
         match file_ops::delete(root, path) {
@@ -609,6 +750,9 @@ impl Workspace {
                     .map(|d| d.path.clone());
                 self.forget_files(path);
                 self.deleted = Some(deleted);
+                let folder = source::is_dir(path);
+                let label = if folder { name(path) } else { title(path) };
+                self.show_toast(format!("“{label}” deleted"), true, cx);
                 self.changed_files(vec![path.to_owned()], cx);
             }
             Err(err) => {
@@ -634,71 +778,81 @@ mod tests {
     }
 
     #[test]
-    fn renaming_selects_the_stem_only() {
-        assert_eq!(selection_for("Welcome.md"), 0..7);
-        assert_eq!(selection_for("New Note"), 0..8);
-        assert_eq!(selection_for("archive.tar.gz"), 0..11);
+    fn a_name_gets_the_extension_of_its_kind() {
+        assert_eq!(file_name(NameKind::Note, "Ideas"), "Ideas.md");
+        assert_eq!(file_name(NameKind::Note, "log.txt"), "log.txt");
+        assert_eq!(file_name(NameKind::Todo, "Groceries"), "Groceries.todotxt");
+        assert_eq!(file_name(NameKind::Todo, "a.todotxt"), "a.todotxt");
+        assert_eq!(file_name(NameKind::Base, "Books.v2"), "Books.v2.base");
+        assert_eq!(file_name(NameKind::Folder, "Work"), "Work");
+        assert_eq!(file_name(NameKind::Rename, "Plan.md"), "Plan.md");
     }
 
     #[test]
-    fn a_file_moves_to_any_folder_but_never_into_itself() -> anyhow::Result<()> {
+    fn a_new_item_starts_untitled_and_never_taken() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        anyhow::ensure!(default_name(NameKind::Note, dir.path()) == "Untitled");
+        std::fs::write(dir.path().join("Untitled.md"), "")?;
+        anyhow::ensure!(default_name(NameKind::Note, dir.path()) == "Untitled 2");
+        // A list of the same name is another file.
+        anyhow::ensure!(default_name(NameKind::Todo, dir.path()) == "Untitled");
+        std::fs::create_dir(dir.path().join("Untitled"))?;
+        anyhow::ensure!(default_name(NameKind::Folder, dir.path()) == "Untitled 2");
+        Ok(())
+    }
+
+    #[test]
+    fn a_move_lists_every_folder_and_disables_where_it_cannot_go() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
         let root = dir.path();
         for d in ["A/Inner", "B", ".git"] {
             std::fs::create_dir_all(root.join(d))?;
         }
-        let found: Vec<(String, u16)> = destinations(root, &root.join("A"))
+        let found: Vec<(String, u16, bool)> = destinations(root, &root.join("A"))
             .into_iter()
-            .map(|(p, depth)| {
+            .map(|(p, depth, allowed)| {
                 (
                     p.strip_prefix(root).unwrap_or(&p).display().to_string(),
                     depth,
+                    allowed,
                 )
             })
             .collect();
-        anyhow::ensure!(found == [(String::new(), 0), ("B".into(), 1)], "{found:?}");
-        let all = destinations(root, &root.join("note.md"));
-        anyhow::ensure!(all.len() == 4, "{all:?}");
+        // The root holds A already; A and what it holds cannot take it.
         anyhow::ensure!(
-            all.get(2)
-                .is_some_and(|(p, depth)| p.ends_with("A/Inner") && *depth == 2)
+            found
+                == [
+                    (String::new(), 0, false),
+                    ("A".into(), 1, false),
+                    ("A/Inner".into(), 2, false),
+                    ("B".into(), 1, true)
+                ],
+            "{found:?}"
         );
+        let note = destinations(root, &root.join("A/note.md"));
+        let allowed: Vec<bool> = note.iter().map(|(_, _, a)| *a).collect();
+        anyhow::ensure!(allowed == [true, false, true, true], "{allowed:?}");
         Ok(())
     }
 
     #[test]
-    fn locations_read_from_the_vault_root() {
+    fn a_path_is_copied_relative_to_the_vault_with_slashes() {
         let root = Path::new("/v");
-        assert_eq!(location(root, root), "Vault");
-        assert_eq!(location(root, Path::new("/v/a/b")), "Vault / a / b");
-    }
-
-    #[test]
-    fn new_notes_start_with_a_replaceable_name() {
-        assert_eq!(Action::Create.default_name(Path::new("/v")), "New Note");
         assert_eq!(
-            Action::Rename.default_name(Path::new("/v/Idea.md")),
-            "Idea.md"
+            vault_relative(root, Path::new("/v/folder/Note.md")).as_deref(),
+            Some("folder/Note.md")
         );
-        assert_eq!(Action::Create.submit(), "Create");
-        assert_eq!(Action::Move.submit(), "Move here");
+        assert_eq!(vault_relative(root, root), None);
+        assert_eq!(vault_relative(root, Path::new("/elsewhere")), None);
     }
 
     #[test]
-    fn ages_read_in_words() {
-        assert_eq!(age(5), "just now");
-        assert_eq!(age(60), "1 minute ago");
-        assert_eq!(age(3 * 3600 + 5), "3 hours ago");
-        assert_eq!(age(30 * 3600), "yesterday");
-        assert_eq!(age(5 * 86_400), "5 days ago");
-        assert_eq!(age(65 * 86_400), "2 months ago");
-        assert_eq!(age(800 * 86_400), "2 years ago");
-    }
-
-    #[test]
-    fn sizes_round_to_a_readable_unit() {
-        assert_eq!(size(512), "512 bytes");
-        assert_eq!(size(2_400), "2 KB");
-        assert_eq!(size(3_240_000), "3.2 MB");
+    fn each_type_has_its_pixel_icon() {
+        assert_eq!(type_icon(Path::new("a/b"), true), "folder");
+        assert_eq!(type_icon(Path::new("Plan.md"), false), "note");
+        assert_eq!(type_icon(Path::new("list.todotxt"), false), "todo");
+        assert_eq!(type_icon(Path::new("Books.base"), false), "base");
+        assert_eq!(type_icon(Path::new("cover.PNG"), false), "image");
+        assert_eq!(type_icon(Path::new("LICENSE"), false), "file");
     }
 }

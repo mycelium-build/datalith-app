@@ -36,11 +36,14 @@ pub enum Command {
     ToggleMode,
     EditDefinition,
     NewNote,
+    NewTodo,
+    NewBase,
     NewFolder,
     Rename,
     Move,
     Duplicate,
     Delete,
+    CopyPath,
     Settings,
     RemoveRecent,
     ToggleSidebar,
@@ -54,17 +57,20 @@ pub enum Command {
 }
 
 impl Command {
-    const ALL: [Self; 20] = [
+    const ALL: [Self; 23] = [
         Self::Back,
         Self::Forward,
         Self::ToggleMode,
         Self::EditDefinition,
         Self::NewNote,
+        Self::NewTodo,
+        Self::NewBase,
         Self::NewFolder,
         Self::Rename,
         Self::Move,
         Self::Duplicate,
         Self::Delete,
+        Self::CopyPath,
         Self::Settings,
         Self::RemoveRecent,
         Self::ToggleSidebar,
@@ -84,11 +90,14 @@ impl Command {
             Self::ToggleMode => "toggle-mode",
             Self::EditDefinition => "edit-definition",
             Self::NewNote => "new-note",
+            Self::NewTodo => "new-todo",
+            Self::NewBase => "new-base",
             Self::NewFolder => "new-folder",
             Self::Rename => "rename",
             Self::Move => "move",
             Self::Duplicate => "duplicate",
             Self::Delete => "delete",
+            Self::CopyPath => "copy-path",
             Self::Settings => "settings",
             Self::RemoveRecent => "remove-recent",
             Self::ToggleSidebar => "toggle-sidebar",
@@ -113,11 +122,14 @@ impl Command {
             Self::ToggleMode => "Edit",
             Self::EditDefinition => "Edit definition…",
             Self::NewNote => "New note",
+            Self::NewTodo => "New todo list",
+            Self::NewBase => "New base",
             Self::NewFolder => "New folder",
             Self::Rename => "Rename…",
             Self::Move => "Move…",
             Self::Duplicate => "Duplicate",
             Self::Delete => "Delete",
+            Self::CopyPath => "Copy vault-relative path",
             Self::Settings => "Settings",
             Self::RemoveRecent => "Remove from recents",
             Self::ToggleSidebar => "Hide sidebar",
@@ -139,11 +151,14 @@ impl Command {
             Self::ToggleMode => "pencil",
             Self::EditDefinition => "curlybraces",
             Self::NewNote => "square.and.pencil",
+            Self::NewTodo => "checklist",
+            Self::NewBase => "tablecells",
             Self::NewFolder => "folder.badge.plus",
             Self::Rename => "character.cursor.ibeam",
             Self::Move => "folder",
             Self::Duplicate => "plus.square.on.square",
             Self::Delete => "trash",
+            Self::CopyPath => "doc.on.doc",
             Self::Settings => "gearshape",
             Self::RemoveRecent => "minus.circle",
             Self::ToggleSidebar => "sidebar.left",
@@ -170,18 +185,58 @@ impl Command {
         }
     }
 
-    /// Actions offered by a row's menu in the sidebar. A folder creates
-    /// inside itself first, the most common reason to press it. Delete
-    /// stays last.
-    pub fn for_file(directory: bool) -> Vec<Self> {
-        let mut commands = if directory {
-            vec![Self::NewNote, Self::NewFolder, Self::Rename, Self::Move]
-        } else {
-            vec![Self::Rename, Self::Move, Self::Duplicate]
-        };
-        commands.push(Self::Delete);
-        commands
+    /// The pixel icon Android draws beside the command in a sheet, from
+    /// `assets/icons`.
+    pub const fn pixel_icon(self) -> Option<&'static str> {
+        Some(match self {
+            Self::NewNote => "note",
+            Self::NewTodo => "todo",
+            Self::NewBase => "base",
+            Self::NewFolder => "folder-plus",
+            Self::Rename => "rename",
+            Self::Move => "folder",
+            Self::Duplicate => "documents",
+            Self::CopyPath => "copy",
+            Self::Delete => "trash",
+            Self::RemoveRecent => "minus",
+            _ => return None,
+        })
     }
+
+    /// The sections of the sheet a long press opens, in the desktop's order:
+    /// create, then edit, then the path, then Delete apart and last, where a
+    /// thumb does not land on it by chance. A read-only vault offers only the
+    /// path; the top of a vault, only what creates.
+    pub fn for_target(target: Target, read_only: bool) -> Vec<Vec<Self>> {
+        const CREATE: [Command; 4] = [
+            Command::NewNote,
+            Command::NewTodo,
+            Command::NewBase,
+            Command::NewFolder,
+        ];
+        let edit = vec![Self::Rename, Self::Move, Self::Duplicate];
+        match (target, read_only) {
+            (Target::Root, true) => Vec::new(),
+            (_, true) => vec![vec![Self::CopyPath]],
+            (Target::Root, false) => vec![CREATE.to_vec()],
+            (Target::Folder, false) => vec![
+                CREATE.to_vec(),
+                edit,
+                vec![Self::CopyPath],
+                vec![Self::Delete],
+            ],
+            (Target::File, false) => vec![edit, vec![Self::CopyPath], vec![Self::Delete]],
+        }
+    }
+}
+
+/// What a long press acts on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// The top of the vault: its name, or the space under the tree.
+    Root,
+    Folder,
+    File,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -576,16 +631,14 @@ mod tests {
     }
 
     #[test]
-    fn no_arrows_on_a_page_a_form_or_the_open_sidebar() {
-        for surface in [Surface::Page, Surface::Form] {
-            let mut s = screen(surface);
-            s.can_back = true;
-            s.can_forward = true;
-            let controls = ScreenControls::new(&s);
-            assert!(!controls.arrows && !controls.forward, "{surface:?}");
-            // The platform's Back leaves it.
-            assert!(controls.back);
-        }
+    fn no_arrows_on_a_page_or_the_open_sidebar() {
+        let mut s = screen(Surface::Page);
+        s.can_back = true;
+        s.can_forward = true;
+        let controls = ScreenControls::new(&s);
+        assert!(!controls.arrows && !controls.forward);
+        // The platform's Back leaves it.
+        assert!(controls.back);
         let mut s = screen(Surface::Document);
         s.document = Some(doc(true, false));
         s.can_back = true;
@@ -806,16 +859,14 @@ mod tests {
     }
 
     #[test]
-    fn a_page_or_a_form_is_left_with_back_at_any_width() {
-        for surface in [Surface::Page, Surface::Form] {
-            let mut s = screen(surface);
-            s.regular = true;
-            s.can_back = true;
-            s.sidebar = Some(true);
-            let controls = ScreenControls::new(&s);
-            assert!(controls.back && controls.sidebar.is_none());
-            assert!(!controls.browsing && controls.actions.is_empty());
-        }
+    fn a_page_is_left_with_back_at_any_width() {
+        let mut s = screen(Surface::Page);
+        s.regular = true;
+        s.can_back = true;
+        s.sidebar = Some(true);
+        let controls = ScreenControls::new(&s);
+        assert!(controls.back && controls.sidebar.is_none());
+        assert!(!controls.browsing && controls.actions.is_empty());
     }
 
     #[test]
@@ -885,25 +936,42 @@ mod tests {
     }
 
     #[test]
-    fn file_rows_offer_duplicate_only_for_files() {
+    fn a_long_press_offers_create_edit_path_then_delete_apart() {
+        use Command::{CopyPath, Delete, Duplicate, Move, NewBase, NewTodo};
+        let create = vec![NewNote, NewTodo, NewBase, NewFolder];
         assert_eq!(
-            Command::for_file(false),
+            Command::for_target(Target::Folder, false),
             [
-                Command::Rename,
-                Command::Move,
-                Command::Duplicate,
-                Command::Delete
+                create.clone(),
+                vec![Rename, Move, Duplicate],
+                vec![CopyPath],
+                vec![Delete]
             ]
         );
-        assert!(!Command::for_file(true).contains(&Command::Duplicate));
+        assert_eq!(
+            Command::for_target(Target::File, false),
+            [vec![Rename, Move, Duplicate], vec![CopyPath], vec![Delete]]
+        );
+        assert_eq!(Command::for_target(Target::Root, false), [create]);
     }
 
     #[test]
-    fn a_folder_menu_creates_inside_it_first_and_deletes_last() {
-        let folder = Command::for_file(true);
-        assert_eq!(folder.first(), Some(&Command::NewNote));
-        assert_eq!(folder.get(1), Some(&Command::NewFolder));
-        assert_eq!(folder.last(), Some(&Command::Delete));
-        assert!(!Command::for_file(false).contains(&Command::NewNote));
+    fn a_read_only_vault_offers_only_the_path() {
+        for target in [Target::Folder, Target::File] {
+            assert_eq!(Command::for_target(target, true), [vec![Command::CopyPath]]);
+        }
+        assert_eq!(
+            Command::for_target(Target::Root, true),
+            Vec::<Vec<Command>>::new()
+        );
+    }
+
+    #[test]
+    fn every_sheet_command_has_a_pixel_icon() {
+        for target in [Target::Root, Target::Folder, Target::File] {
+            for command in Command::for_target(target, false).concat() {
+                assert!(command.pixel_icon().is_some(), "{command:?}");
+            }
+        }
     }
 }

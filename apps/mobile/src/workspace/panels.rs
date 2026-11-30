@@ -1,7 +1,3 @@
-#[cfg(any(target_os = "ios", target_os = "android"))]
-use datalith_ui::touch::TouchSize as _;
-#[cfg(any(target_os = "ios", target_os = "android"))]
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use std::path::{Component, PathBuf};
 use std::sync::LazyLock;
 
@@ -339,7 +335,6 @@ impl Workspace {
     }
     pub(super) fn open_page(&mut self, page: Page, w: &Window, cx: &mut Context<Self>) {
         w.dismiss_virtual_keyboard();
-        self.file_form = None;
         if let Some(previous) = self.page.replace(page)
             && previous != page
         {
@@ -353,9 +348,6 @@ impl Workspace {
     pub(super) fn close_pages(&mut self) {
         self.page = None;
         self.page_trail.clear();
-    }
-    pub(crate) fn show_library(&mut self, w: &Window, cx: &mut Context<Self>) {
-        self.open_page(Page::Library, w, cx);
     }
     /// The vault-relative folder holding `path`, unless it is the root.
     pub(crate) fn parent_label(&self, path: &std::path::Path) -> Option<String> {
@@ -832,51 +824,68 @@ impl Workspace {
             let grant = recent.grant.clone();
             let id = recent.id.clone();
             let current = self.root.as_ref() == Some(&id);
-            let menu_title = recent.label.clone();
             rows.push(
-                h_flex()
-                    .w_full()
-                    .child(
-                        vault_row(
-                            gpui_kit::SharedString::from(format!("recent:{}", id.display())),
-                            recent.label.clone(),
-                            IconName::Folder,
-                            None,
-                            current,
-                            cx,
-                        )
-                        .flex_1()
-                        .min_w_0()
-                        .on_click(cx.listener(move |s, _, w, cx| {
-                            if let Err(e) = s.open_bookmark(&grant, false, w, cx) {
-                                s.message = Some(e.to_string());
-                                cx.notify();
-                            }
-                        })),
-                    )
-                    .child(
-                        Button::new(gpui_kit::SharedString::from(format!(
-                            "recent-actions:{}",
-                            id.display()
-                        )))
-                        .ghost()
-                        .touch_size(48.)
-                        .text_color(cx.theme().muted_foreground)
-                        .icon(IconName::Ellipsis)
-                        .accessibility_label(format!("Actions for {menu_title}"))
-                        .on_click(cx.listener(move |s, _, w, cx| {
-                            let choice = super::Choice::Actions {
-                                title: menu_title.clone(),
-                                target: Some(id.clone()),
-                                commands: vec![crate::workspace::Command::RemoveRecent],
-                            };
-                            s.choose(choice, w, cx);
-                        })),
-                    )
-                    .into_any_element(),
+                vault_row(
+                    gpui_kit::SharedString::from(format!("recent:{}", id.display())),
+                    recent.label.clone(),
+                    IconName::Folder,
+                    None,
+                    current,
+                    cx,
+                )
+                .on_click(cx.listener(move |s, _, w, cx| s.open_recent(&grant, &id, w, cx)))
+                .into_any_element(),
             );
         }
         rows
+    }
+
+    /// Opens a folder opened before. One whose access went stale asks for
+    /// the folder again in the system's picker.
+    pub(super) fn open_recent(
+        &mut self,
+        grant: &str,
+        id: &std::path::Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.root.as_deref() != Some(id)
+            && let Err(e) = self.open_bookmark(grant, false, w, cx)
+        {
+            self.message = Some(e.to_string());
+            Self::pick_folder(w, cx);
+            cx.notify();
+        }
+    }
+
+    /// Forgets a recent vault from the switcher, which stays open without it.
+    pub(super) fn remove_recent(
+        &mut self,
+        id: &std::path::Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.forget_folder(id, w, cx);
+        let (sheet, picks) = self.vault_sheet();
+        if let Some(open) = self.sheet.as_mut() {
+            let id = open.sheet.id;
+            open.sheet = super::sheet::Sheet { id, ..sheet };
+            open.sheet.dress(cx);
+            open.picks = picks;
+            if let Err(e) = crate::commands::update_sheet(&open.sheet) {
+                self.message = Some(e.to_string());
+            }
+        }
+        cx.notify();
+    }
+
+    /// The system's folder picker, to open a folder as a vault.
+    #[cfg_attr(target_os = "ios", allow(unused_variables))]
+    pub(super) fn pick_folder(w: &Window, cx: &Context<Self>) {
+        #[cfg(target_os = "ios")]
+        crate::ios_folder::pick();
+        #[cfg(target_os = "android")]
+        Self::android_pick(w, cx);
     }
 
     /// Opens a folder of the device as a vault, through the system's picker.
@@ -912,7 +921,7 @@ impl Workspace {
         #[cfg(target_os = "ios")]
         let choose = choose.on_click(|_, _, _| crate::ios_folder::pick());
         #[cfg(target_os = "android")]
-        let choose = choose.on_click(cx.listener(|_, _, w, cx| Self::pick_folder(w, cx)));
+        let choose = choose.on_click(cx.listener(|_, _, w, cx| Self::android_pick(w, cx)));
         v_flex()
             .pt(px(12.))
             .child(group([choose], cx))
@@ -927,13 +936,16 @@ impl Workspace {
         let Some(ix) = self.preferences.recent.iter().position(|r| r.id == id) else {
             return;
         };
-        if self.root.as_deref() == Some(id)
-            && let Some(root) = self.local_root.clone()
-        {
-            self.switch_vault(root, false, w, cx);
-            self.page = Some(Page::Library);
-        }
         let recent = self.preferences.recent.remove(ix);
+        // The vault on screen goes: the next recent one opens, else the
+        // app's own.
+        if self.root.as_deref() == Some(id) {
+            let next = self.preferences.recent.first().map(|r| r.grant.clone());
+            let opened = next.is_some_and(|grant| self.open_bookmark(&grant, false, w, cx).is_ok());
+            if !opened && let Some(root) = self.local_root.clone() {
+                self.switch_vault(root, false, w, cx);
+            }
+        }
         if self.preferences.bookmark.as_ref() == Some(&recent.grant) {
             self.preferences.bookmark = None;
         }
@@ -944,7 +956,7 @@ impl Workspace {
         self.save_preferences(cx);
     }
     #[cfg(target_os = "android")]
-    fn pick_folder(w: &Window, cx: &Context<Self>) {
+    fn android_pick(w: &Window, cx: &Context<Self>) {
         let result = crate::android_folder::pick();
         cx.spawn_in(w, async move |this, cx| {
             let picked = match result {
@@ -1018,6 +1030,93 @@ impl Workspace {
 }
 
 impl Workspace {
+    /// The vault switcher, a sheet from the vault's name atop the sidebar:
+    /// the documentation first, then the vaults that hold notes, the current
+    /// one checked, then the system's folder picker. Edits that could not be
+    /// saved wait at the end, when there are any.
+    pub(crate) fn show_vaults(&mut self, cx: &mut Context<Self>) {
+        use super::sheet::{Open, Purpose};
+        let (sheet, picks) = self.vault_sheet();
+        self.present_sheet(Open::new(Purpose::Vaults, sheet, picks), cx);
+    }
+
+    fn vault_sheet(&self) -> (super::sheet::Sheet, Vec<super::sheet::Pick>) {
+        use super::sheet::{Pick, Row, Sheet, pixel_icon};
+        let vault = |label: String, icon: &str, symbol: &'static str, current: bool| Row {
+            label,
+            symbol,
+            icon: pixel_icon(icon),
+            checked: current,
+            ..Row::default()
+        };
+        let docs = super::super::DOCS;
+        let docs_root = docs.root();
+        let mut picks = vec![Pick::Vault(docs_root.clone())];
+        let mut sections = vec![vec![Row {
+            locked: true,
+            ..vault(
+                docs.name().to_owned(),
+                "book",
+                "book",
+                self.root.as_ref() == Some(&docs_root),
+            )
+        }]];
+        let mut notes = Vec::new();
+        if let Some(root) = self.local_root.clone() {
+            notes.push(vault(
+                name(&root),
+                "folder",
+                "folder",
+                self.root.as_ref() == Some(&root),
+            ));
+            picks.push(Pick::Vault(root));
+        }
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        for recent in &self.preferences.recent {
+            notes.push(Row {
+                removable: true,
+                ..vault(
+                    recent.label.clone(),
+                    "folder",
+                    "folder",
+                    self.root.as_ref() == Some(&recent.id),
+                )
+            });
+            picks.push(Pick::Recent {
+                grant: recent.grant.clone(),
+                id: recent.id.clone(),
+            });
+        }
+        sections.push(notes);
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        {
+            sections.push(vec![Row {
+                label: "Open a folder…".into(),
+                symbol: "folder.badge.plus",
+                icon: pixel_icon("folder-plus"),
+                ..Row::default()
+            }]);
+            picks.push(Pick::OpenFolder);
+        }
+        let drafts = datalith_vault::draft::pending_paths().map_or(0, |p| p.len());
+        if drafts > 0 {
+            sections.push(vec![Row {
+                label: format!("{} ({drafts})", Page::Drafts.title()),
+                symbol: "exclamationmark.arrow.circlepath",
+                icon: pixel_icon("triangle-alert"),
+                ..Row::default()
+            }]);
+            picks.push(Pick::Drafts);
+        }
+        (
+            Sheet {
+                sections,
+                ..Sheet::default()
+            },
+            picks,
+        )
+    }
+
     pub fn open_link(&mut self, url: &str, w: &mut Window, cx: &mut Context<Self>) {
         use datalith_core::deeplink::{DeepLink, parse, resolve_in_vault};
         let Some(DeepLink::OpenNote { vault, path }) = parse(url) else {
@@ -1062,7 +1161,6 @@ impl Workspace {
                 self.root.as_ref() == Some(root) && self.in_vault(&target),
                 "Cannot open ‘{path}’"
             );
-            self.file_form = None;
             self.open(target, w, cx);
             Ok(())
         })();

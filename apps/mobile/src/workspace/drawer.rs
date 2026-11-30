@@ -1,16 +1,23 @@
 //! Things that follow a finger along one axis and settle when it lifts: the
 //! sidebar drawer, the search pulled down from the top, and a page swiped
 //! back from the screen's edge.
+//!
+//! They settle on the shared spring (`datalith_ui::motion::Spring`), which
+//! starts at the speed the finger left them: a flick carries on, however
+//! short. A finger takes hold of one anywhere along its way.
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+
+use datalith_ui::motion::Spring;
 
 /// A release faster than this, in points per second, settles the way the
 /// finger was going, however far it went.
 const FLING: f32 = 350.;
 /// How far back the release speed is measured.
 const VELOCITY_WINDOW: Duration = Duration::from_millis(90);
-/// The longest settle, for a whole extent; shorter distances take less.
-const SETTLE: Duration = Duration::from_millis(260);
+/// The fastest launch a release gives the spring: a flick moves on without
+/// the drawer flying past its rest in a blur.
+const MAX_LAUNCH: f32 = 4000.;
 
 /// Whether a release at `position` (0 to `extent`) moving at `velocity`
 /// (points per second, positive toward `extent`) settles open.
@@ -22,13 +29,13 @@ pub fn settles_open(position: f32, velocity: f32, extent: f32) -> bool {
     }
 }
 
-/// A position from 0 to an extent that the finger moves and that animates
-/// to rest when the finger lifts.
+/// A position from 0 to an extent that the finger moves and that springs to
+/// rest when the finger lifts.
 #[derive(Default)]
 pub struct Slide {
     position: f32,
-    /// From, to, when the settle began, how long it lasts.
-    settle: Option<(f32, f32, Instant, Duration)>,
+    /// The spring it settles on, since when, and the extent that bounds it.
+    settle: Option<(Spring, Instant, f32)>,
     dragging: bool,
     samples: VecDeque<(Instant, f32)>,
 }
@@ -40,23 +47,25 @@ impl Slide {
     }
 
     fn at(&self, now: Instant) -> f32 {
-        let Some((from, to, start, duration)) = self.settle else {
+        let Some((spring, start, extent)) = self.settle else {
             return self.position;
         };
-        let t = if duration.is_zero() {
-            1.
-        } else {
-            (now.duration_since(start).as_secs_f32() / duration.as_secs_f32()).min(1.)
-        };
-        // Ease out: quick to answer, gentle to land.
-        let eased = 1. - (1. - t).powi(3);
-        (to - from).mul_add(eased, from)
+        spring
+            .position(now.saturating_duration_since(start))
+            .clamp(0., extent.max(0.))
+    }
+
+    /// How fast it moves without a finger, in points per second.
+    fn settle_velocity(&self, now: Instant) -> f32 {
+        self.settle.map_or(0., |(spring, start, _)| {
+            spring.velocity(now.saturating_duration_since(start))
+        })
     }
 
     /// Whether it moves without a finger, so frames must keep coming.
     pub fn animating(&self) -> bool {
         self.settle
-            .is_some_and(|(_, _, start, duration)| start.elapsed() < duration)
+            .is_some_and(|(spring, start, _)| !spring.settled(start.elapsed()))
     }
 
     /// Whether anything of it is on screen.
@@ -67,18 +76,19 @@ impl Slide {
     /// Whether it rests at `extent` or is heading there.
     pub fn open(&self) -> bool {
         match self.settle {
-            Some((_, to, _, _)) if !self.dragging => to > 0.,
+            Some((spring, _, _)) if !self.dragging => spring.target() > 0.,
             _ => self.position > 0.5,
         }
     }
 
     /// A finger takes hold where it is, even midway through settling.
     pub fn grab(&mut self) {
-        self.position = self.position();
+        let now = Instant::now();
+        self.position = self.at(now);
         self.settle = None;
         self.dragging = true;
         self.samples.clear();
-        self.samples.push_back((Instant::now(), 0.));
+        self.samples.push_back((now, 0.));
     }
 
     /// The finger moved by `delta` (positive toward `extent`).
@@ -124,28 +134,37 @@ impl Slide {
     /// The finger lifted: settles open or closed by speed and position.
     /// Returns whether it settles open.
     pub fn release(&mut self, extent: f32, reduce_motion: bool) -> bool {
-        let open = settles_open(self.position, self.velocity(), extent);
-        self.settle_to(if open { extent } else { 0. }, extent, reduce_motion);
+        let velocity = self.velocity();
+        let open = settles_open(self.position, velocity, extent);
+        self.spring_to(
+            if open { extent } else { 0. },
+            velocity,
+            extent,
+            reduce_motion,
+        );
         open
     }
 
-    /// Animates to `to` from wherever it is.
+    /// Springs to `to` from wherever it is, keeping the speed it has: a
+    /// drawer closed by a tap while it still opens turns back smoothly.
     pub fn settle_to(&mut self, to: f32, extent: f32, reduce_motion: bool) {
+        let velocity = if self.dragging {
+            self.velocity()
+        } else {
+            self.settle_velocity(Instant::now())
+        };
+        self.spring_to(to, velocity, extent, reduce_motion);
+    }
+
+    fn spring_to(&mut self, to: f32, velocity: f32, extent: f32, reduce_motion: bool) {
         let from = self.position();
         self.dragging = false;
         self.samples.clear();
         self.position = to;
-        let share = if extent > 0. {
-            ((to - from).abs() / extent).clamp(0., 1.)
-        } else {
-            1.
-        };
-        let duration = if reduce_motion {
-            Duration::ZERO
-        } else {
-            SETTLE.mul_f32(share.sqrt())
-        };
-        self.settle = (!duration.is_zero()).then(|| (from, to, Instant::now(), duration));
+        self.settle = (!reduce_motion && (to - from).abs() > 0.5).then(|| {
+            let launch = velocity.clamp(-MAX_LAUNCH, MAX_LAUNCH);
+            (Spring::new(from, to, launch), Instant::now(), extent)
+        });
     }
 
     /// Puts it at rest at `to` at once.
@@ -189,5 +208,32 @@ mod tests {
         assert!(slide.open() && slide.animating());
         slide.grab();
         assert!(slide.shown() && !slide.animating());
+    }
+
+    #[test]
+    fn a_release_launches_the_spring_at_the_finger_speed_and_stays_grabbable() -> anyhow::Result<()>
+    {
+        let mut thrown = Slide::default();
+        thrown.spring_to(300., 3000., 300., false);
+        let mut dropped = Slide::default();
+        dropped.spring_to(300., 0., 300., false);
+        let (Some((_, a, _)), Some((_, b, _))) = (thrown.settle, dropped.settle) else {
+            anyhow::bail!("both settle");
+        };
+        let step = std::time::Duration::from_millis(40);
+        let (Some(a), Some(b)) = (a.checked_add(step), b.checked_add(step)) else {
+            anyhow::bail!("time");
+        };
+        anyhow::ensure!(thrown.at(a) > dropped.at(b));
+        // Never past its extent, however hard it is thrown.
+        anyhow::ensure!(thrown.at(a) <= 300.);
+        // A finger takes it mid-flight, where it is.
+        thrown.grab();
+        anyhow::ensure!(!thrown.animating() && thrown.shown());
+        // Reduce Motion: at rest at once.
+        let mut still = Slide::default();
+        still.spring_to(300., 3000., 300., true);
+        anyhow::ensure!(!still.animating() && still.open());
+        Ok(())
     }
 }

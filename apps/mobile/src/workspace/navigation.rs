@@ -8,7 +8,6 @@ pub enum Surface {
     Document,
     Deleted,
     Page,
-    Form,
 }
 
 /// How a foldable holds the window. Half open, its two halves are two

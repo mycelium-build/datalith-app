@@ -64,6 +64,15 @@ pub(super) fn clearance(cx: &gpui_kit::App) -> DefiniteLength {
     }
 }
 
+/// [`clearance`] in points: where a toast floats, above the bars.
+pub(super) fn clearance_points(cx: &gpui_kit::App) -> f32 {
+    if fixed(cx) {
+        60.
+    } else {
+        f32::from(cx.theme().font_size) * (BAR_HEIGHT + BAR_MARGIN + 0.5)
+    }
+}
+
 /// Material's 48 dp targets, at every text size.
 fn icon_button(id: &'static str, label: &str) -> Button {
     Button::new(id)
@@ -114,6 +123,9 @@ fn icon(command: Command) -> Icon {
         Command::GraphFind => Icon::new(IconName::Search),
         Command::Back => Icon::new(IconName::ArrowLeft),
         Command::Forward => Icon::new(IconName::ArrowRight),
+        Command::NewTodo => Icon::new(DatalithIcon::Todo),
+        Command::NewBase => Icon::new(DatalithIcon::Base),
+        Command::CopyPath => Icon::new(DatalithIcon::Copy),
         Command::Move | Command::Duplicate | Command::RemoveRecent => Icon::new(DatalithIcon::File),
     }
 }

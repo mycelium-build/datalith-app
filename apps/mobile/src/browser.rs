@@ -1,5 +1,7 @@
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use datalith_ui::fonts::ResolvedFonts;
 use datalith_vault::source;
@@ -11,6 +13,17 @@ use gpui_kit::{AnyElement, Context, HighlightStyle, StyledText, div, px};
 
 use super::workspace::{Workspace, name};
 
+/// How far a revealed row stays from the edges of the list, in points.
+const MARGIN: f32 = 8.;
+/// Indentation per level of the tree, in points.
+const INDENT: f32 = 16.;
+/// The least height of a row: Apple's 44 pt, Material's 48 dp. Rows grow
+/// with the text.
+#[cfg(target_os = "ios")]
+const ROW_HEIGHT: f32 = 44.;
+#[cfg(not(target_os = "ios"))]
+const ROW_HEIGHT: f32 = 48.;
+
 /// The vault as a tree: the root's entries, and those of every folder
 /// opened under it. A folder stays open until it is closed, across
 /// launches; the open document's folders open with it.
@@ -20,6 +33,12 @@ pub struct Folder {
     /// The entries of the root and of each open folder.
     entries: BTreeMap<PathBuf, Vec<(PathBuf, bool)>>,
     scroll: gpui_kit::ScrollHandle,
+    /// A folder opening (true) or closing, and since when. A closing folder
+    /// keeps its rows until they have folded away.
+    motion: Option<(PathBuf, bool, Instant)>,
+    /// A row to bring fully into view once the tree is laid out with it, and
+    /// how many frames have been drawn since it was asked for.
+    reveal: RefCell<Option<(PathBuf, u8)>>,
 }
 
 /// The visible entries of `dir`, folders first, each sorted by name.
@@ -68,6 +87,8 @@ impl Folder {
             expanded: BTreeSet::new(),
             entries: BTreeMap::new(),
             scroll: gpui_kit::ScrollHandle::new(),
+            motion: None,
+            reveal: RefCell::new(None),
         };
         folder.reload()?;
         Ok(folder)
@@ -101,13 +122,67 @@ impl Folder {
         self.expanded.contains(dir)
     }
 
-    /// Opens or closes `dir`.
-    pub(crate) fn toggle(&mut self, dir: &Path) -> std::io::Result<()> {
-        if self.expanded.remove(dir) {
-            self.entries.remove(dir);
-            return Ok(());
+    /// Opens or closes `dir`. With `animate`, its rows unfold, or fold
+    /// away: then it returns true, and [`Self::finish_closing`] closes it
+    /// once they have.
+    pub(crate) fn toggle(&mut self, dir: &Path, animate: bool) -> std::io::Result<bool> {
+        if self.expanded.contains(dir) {
+            if animate {
+                self.motion = Some((dir.to_owned(), false, Instant::now()));
+                return Ok(true);
+            }
+            self.close_dir(dir);
+            return Ok(false);
         }
-        self.open_dir(dir)
+        self.open_dir(dir)?;
+        self.motion = animate.then(|| (dir.to_owned(), true, Instant::now()));
+        Ok(false)
+    }
+
+    fn close_dir(&mut self, dir: &Path) {
+        self.expanded.remove(dir);
+        self.entries.remove(dir);
+        if self.motion.as_ref().is_some_and(|(d, ..)| d == dir) {
+            self.motion = None;
+        }
+    }
+
+    /// The rows of `dir` have folded away: it closes.
+    pub(crate) fn finish_closing(&mut self, dir: &Path) {
+        if self
+            .motion
+            .as_ref()
+            .is_some_and(|(d, opening, _)| d == dir && !opening)
+        {
+            self.close_dir(dir);
+        }
+    }
+
+    /// Whether a folder is still opening or closing.
+    pub(crate) fn moving(&self) -> bool {
+        self.motion
+            .as_ref()
+            .is_some_and(|(.., since)| since.elapsed() < datalith_ui::motion::EXPAND)
+    }
+
+    /// The folder in motion and how much of its rows show, from 0 to 1.
+    fn unfolding(&self, reduce: bool) -> Option<(&Path, f32)> {
+        let (dir, opening, since) = self.motion.as_ref()?;
+        let t = datalith_ui::motion::progress(since.elapsed(), datalith_ui::motion::EXPAND, reduce);
+        let shown = if *opening {
+            datalith_ui::motion::ease_out(t)
+        } else {
+            1. - datalith_ui::motion::ease_out(t)
+        };
+        (*opening || t < 1.).then_some((dir.as_path(), shown))
+    }
+
+    /// How far a folder's chevron has turned toward open, from 0 to 1.
+    fn turned(&self, dir: &Path, reduce: bool) -> f32 {
+        match self.unfolding(reduce) {
+            Some((moving, shown)) if moving == dir => shown,
+            _ => f32::from(u8::from(self.expanded.contains(dir))),
+        }
     }
 
     fn open_dir(&mut self, dir: &Path) -> std::io::Result<()> {
@@ -136,11 +211,49 @@ impl Folder {
         }
     }
 
-    /// Scrolls the row of `path` into view, once the tree is laid out.
-    pub(crate) fn scroll_to(&self, path: &Path) {
-        if let Some(ix) = self.visible().iter().position(|(p, ..)| *p == path) {
-            self.scroll.scroll_to_item(ix);
+    /// Brings the row of `path` fully into view, centred, once the tree has
+    /// been laid out with it: clear of the bar floating over its bottom.
+    pub(crate) fn reveal(&self, path: &Path) {
+        *self.reveal.borrow_mut() = Some((path.to_owned(), 0));
+    }
+
+    /// Scrolls to the row waiting to be revealed, from the layout of the
+    /// last frame, once that frame had the row. `bottom` is how much of the
+    /// list a floating bar covers.
+    fn apply_reveal(&self, visible: &[Entry<'_>], bottom: f32) {
+        let mut slot = self.reveal.borrow_mut();
+        let Some((path, frames)) = slot.as_mut() else {
+            return;
+        };
+        let Some(ix) = visible.iter().position(|(p, ..)| *p == path.as_path()) else {
+            *slot = None;
+            return;
+        };
+        let laid_out = *frames > 0
+            && self
+                .scroll
+                .bounds_for_item(visible.len().saturating_sub(1))
+                .is_some()
+            && self.scroll.bounds_for_item(visible.len()).is_none();
+        let Some(item) = self.scroll.bounds_for_item(ix).filter(|_| laid_out) else {
+            *frames = frames.saturating_add(1);
+            if *frames > 30 {
+                *slot = None;
+            }
+            return;
+        };
+        *slot = None;
+        let view = self.scroll.bounds();
+        let height = f32::from(view.size.height) - bottom;
+        let top = f32::from(item.top()) - f32::from(view.top());
+        let size = f32::from(item.size.height);
+        let shown = -f32::from(self.scroll.offset().y);
+        if top >= shown + MARGIN && top + size <= shown + height - MARGIN {
+            return;
         }
+        let max = f32::from(self.scroll.max_offset().y).max(0.);
+        let target = (top - (height - size) / 2.).clamp(0., max);
+        self.scroll.set_offset(gpui_kit::point(px(0.), px(-target)));
     }
 
     /// A renamed or moved folder stays open, with the folders inside it.
@@ -185,22 +298,29 @@ impl Folder {
     }
 
     /// One file or folder row; the path is its identity. A touch opens a
-    /// file or opens and closes a folder; a long press opens its menu, the
-    /// one way to act on it: no button on every row repeats that menu.
+    /// file or opens and closes a folder; a long press lifts the row and
+    /// opens its sheet, the one way to act on it: no button on every row
+    /// repeats that sheet.
     ///
-    /// `depth` indents a row of the tree under its folder, with a guide line
-    /// per level; `open` is a folder's state in the tree.
+    /// The row shows a finger on it at once, before GPUI knows the touch is
+    /// a tap, and fades when the finger lifts. `depth` indents a row of the
+    /// tree under its folder, with a guide line per level.
     #[expect(clippy::too_many_arguments, reason = "one row, many facts")]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one row: its parts, states and motion"
+    )]
     fn row(
+        &self,
         workspace: &Workspace,
         path: &Path,
         folder: bool,
         depth: u16,
-        open: bool,
         detail: Option<AnyElement>,
         selected: Option<&Path>,
         cx: &Context<Workspace>,
     ) -> impl IntoElement + use<> {
+        let reduce = crate::workspace::reduce_motion(cx);
         let (stem, extension) = if folder {
             (name(path), None)
         } else {
@@ -209,24 +329,24 @@ impl Folder {
         let label = extension
             .as_ref()
             .map_or_else(|| stem.clone(), |ext| format!("{stem}{ext}"));
-        let muted = cx.theme().muted_foreground;
-        // A folder is told by its chevron, which says whether it is open.
-        let icon = if folder {
-            Icon::new(if open {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            })
-            .text_color(muted)
-        } else {
-            Icon::new(workspace.registry.config_for(Some(path)).icon)
-        };
-        // The open document, or the row whose menu is open.
-        let active = Some(path) == selected || workspace.menu_target() == Some(path);
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
         // At accessibility text sizes the name wraps rather than truncates.
         let large = datalith_ui::touch::accessibility_text(cx);
         let glyph = if large { 24. } else { 16. };
-        let indent = glyph + 4.;
+        // A folder is told by its chevron, which turns as it opens.
+        let open = folder && self.is_expanded(path);
+        let icon = if folder {
+            let turn = self.turned(path, reduce);
+            Icon::new(IconName::ChevronRight)
+                .text_color(muted)
+                .rotate(gpui_kit::radians(turn * std::f32::consts::FRAC_PI_2))
+        } else {
+            Icon::new(workspace.registry.config_for(Some(path)).icon)
+        };
+        // The open document, or the row whose sheet is open.
+        let lifted = workspace.menu_target() == Some(path);
+        let active = Some(path) == selected || lifted;
         // The kind is in the icon: an extension stays, quiet, for two files
         // that share a name.
         let name_text = match extension {
@@ -248,17 +368,20 @@ impl Folder {
             .child(
                 div()
                     .when(!large, gpui_kit::Styled::truncate)
-                    .when(large, |el| el.whitespace_normal().line_clamp(3))
+                    .when(large, gpui_kit::Styled::whitespace_normal)
                     .child(name_text),
             )
             .children(detail);
         let target = path.to_owned();
-        let press = (!source::is_read_only(path)).then(|| {
-            let view = cx.entity().downgrade();
-            let path = path.to_owned();
-            datalith_ui::touch::long_press_area(move |_, w, cx| {
-                let _ = view.update(cx, |s, cx| s.show_file_actions(&path, folder, w, cx));
-            })
+        let view = cx.entity().downgrade();
+        let pressed = path.to_owned();
+        let touch = datalith_ui::touch::touch_down_area(move |_, cx| {
+            let _ = view.update(cx, |s, cx| s.press_row(pressed.clone(), cx));
+        });
+        let view = cx.entity().downgrade();
+        let menu = path.to_owned();
+        let press = datalith_ui::touch::long_press_area(move |_, w, cx| {
+            let _ = view.update(cx, |s, cx| s.show_file_actions(&menu, folder, w, cx));
         });
         let id = gpui_kit::SharedString::from(format!("entry:{}", path.display()));
         let accessibility = if folder {
@@ -273,22 +396,34 @@ impl Folder {
                 .absolute()
                 .top_0()
                 .bottom_0()
-                .left(px(f32::from(level).mul_add(indent, 8. + glyph / 2.)))
+                .left(px(f32::from(level).mul_add(INDENT, 8. + glyph / 2.)))
                 .w(px(1.))
-                .bg(cx.theme().border)
+                .bg(theme.border)
         });
-        let inset = f32::from(depth).mul_add(indent, 8.);
-        div()
+        let inset = f32::from(depth).mul_add(INDENT, 8.);
+        // Pressed, flashed or selected, over the sidebar's own surface.
+        let surface = theme.background;
+        let mut fill = if active { theme.selection } else { surface };
+        let flash = workspace.flashing(path, reduce);
+        if flash > 0. {
+            fill = fill.blend(theme.selection.opacity(flash));
+        }
+        let pressed = workspace.pressed(path, reduce);
+        if pressed > 0. {
+            fill = fill.blend(theme.foreground.opacity(0.1 * pressed));
+        }
+        let shaded = active || flash > 0. || pressed > 0.;
+        let row = div()
             .relative()
             .w_full()
             .child(
                 ListItem::new(id)
                     .w_full()
                     .accessibility_label(accessibility)
-                    .min_h(px(44.))
+                    .min_h(px(ROW_HEIGHT))
                     .pl(px(inset))
                     .pr(px(8.))
-                    .when(active, |row| row.bg(cx.theme().selection))
+                    .when(shaded, |row| row.bg(fill))
                     .child(
                         h_flex()
                             .w_full()
@@ -297,6 +432,7 @@ impl Folder {
                             .child(text),
                     )
                     .on_click(cx.listener(move |v, _, w, cx| {
+                        v.release_row(cx);
                         if folder {
                             v.toggle_folder(&target, cx);
                         } else {
@@ -305,7 +441,33 @@ impl Folder {
                     })),
             )
             .children(guides)
-            .children(press)
+            .child(touch)
+            .child(press);
+        if !lifted {
+            return row.into_any_element();
+        }
+        // Lifted while its sheet is up: a little larger, on a shadow.
+        let lift = move |el: gpui_kit::Div, t: f32| {
+            el.mx(px(-4. * t))
+                .rounded(px(8. * t))
+                .shadow(vec![gpui_kit::BoxShadow {
+                    color: gpui_kit::black().opacity(0.22 * t),
+                    offset: gpui_kit::point(px(0.), px(3. * t)),
+                    blur_radius: px(10. * t),
+                    spread_radius: px(0.),
+                    inset: false,
+                }])
+        };
+        if reduce {
+            return lift(row, 1.).into_any_element();
+        }
+        gpui_kit::AnimationExt::with_animation(
+            row,
+            ("lift", workspace.sheet_serial()),
+            datalith_ui::motion::appear(),
+            lift,
+        )
+        .into_any_element()
     }
 
     fn subtitle(text: String, cx: &Context<Workspace>) -> AnyElement {
@@ -329,15 +491,28 @@ impl Folder {
 
     /// What an empty vault says, in the middle of the space the rows leave.
     fn empty_folder(cx: &Context<Workspace>) -> impl IntoElement + use<> {
-        v_flex()
-            .flex_1()
-            .min_h(px(160.))
-            .items_center()
-            .justify_center()
-            .gap_2()
+        div()
+            .px(px(8.))
+            .py(px(12.))
             .text_color(cx.theme().muted_foreground)
-            .child(Icon::new(IconName::FolderOpen).size_6())
-            .child("Empty vault")
+            .child("No files")
+    }
+
+    /// Wraps the rows of a folder opening or closing, `shown` of the way:
+    /// they unfold to their height as they fade in. The height is an
+    /// estimate, as a row is at least its touch height and grows with the
+    /// text; once open the rows take their own height.
+    fn unfolding_group(rows: Vec<AnyElement>, shown: f32, cx: &Context<Workspace>) -> AnyElement {
+        let line = f32::from(cx.theme().font_size) * 2.;
+        let estimate =
+            ROW_HEIGHT.max(line) * f32::from(u16::try_from(rows.len()).unwrap_or(u16::MAX));
+        v_flex()
+            .w_full()
+            .overflow_hidden()
+            .max_h(px(estimate * shown))
+            .opacity(shown)
+            .children(rows)
+            .into_any_element()
     }
 
     /// `clear_bar`: the last row must scroll clear of the bar that floats
@@ -375,20 +550,39 @@ impl Folder {
                 rows = rows.child(Self::section("Recent", cx));
                 for path in &search.recent {
                     let parent = workspace.parent_label(path).map(|p| Self::subtitle(p, cx));
-                    rows = rows.child(Self::row(
-                        workspace, path, false, 0, false, parent, selected, cx,
-                    ));
+                    rows = rows.child(self.row(workspace, path, false, 0, parent, selected, cx));
                 }
                 return rows;
             }
             // Built one row at a time: the stack of an iPhone's main thread
             // is small.
             let visible = self.visible();
+            let reduce = crate::workspace::reduce_motion(cx);
+            let unfolding = self.unfolding(reduce);
+            if unfolding.is_none() {
+                self.apply_reveal(&visible, if clear_bar { 72. } else { 0. });
+            }
+            let mut group: Vec<AnyElement> = Vec::new();
             for (path, folder, depth) in &visible {
-                let open = *folder && self.is_expanded(path);
-                rows = rows.child(Self::row(
-                    workspace, path, *folder, *depth, open, None, selected, cx,
-                ));
+                let row = self
+                    .row(workspace, path, *folder, *depth, None, selected, cx)
+                    .into_any_element();
+                match unfolding {
+                    Some((dir, _)) if path.starts_with(dir) && *path != dir => group.push(row),
+                    _ => {
+                        if let Some((_, shown)) = unfolding.filter(|_| !group.is_empty()) {
+                            rows = rows.child(Self::unfolding_group(
+                                std::mem::take(&mut group),
+                                shown,
+                                cx,
+                            ));
+                        }
+                        rows = rows.child(row);
+                    }
+                }
+            }
+            if let Some((_, shown)) = unfolding.filter(|_| !group.is_empty()) {
+                rows = rows.child(Self::unfolding_group(group, shown, cx));
             }
             if visible.is_empty() {
                 rows = rows.child(Self::empty_folder(cx));
@@ -436,15 +630,14 @@ impl Folder {
                 )
             })
             .child(
-                Icon::new(IconName::ChevronsUpDown)
+                Icon::new(IconName::ChevronDown)
                     .size(glyph)
                     .text_color(muted),
             );
         let press = (!read_only).then(|| {
             let view = cx.entity().downgrade();
-            let root = self.path.clone();
             datalith_ui::touch::long_press_area(move |_, w, cx| {
-                let _ = view.update(cx, |s, cx| s.show_file_actions(&root, true, w, cx));
+                let _ = view.update(cx, |s, cx| s.show_root_actions(w, cx));
             })
         });
         let label = if read_only {
@@ -463,7 +656,7 @@ impl Folder {
                         .px(px(8.))
                         .accessibility_label(label)
                         .child(title)
-                        .on_click(cx.listener(|s, _, w, cx| s.show_library(w, cx))),
+                        .on_click(cx.listener(|s, _, _, cx| s.show_vaults(cx))),
                 )
                 .children(press),
         )
@@ -509,10 +702,34 @@ impl Folder {
         #[cfg(any(target_os = "ios", target_os = "android"))]
         let search = search.child(super::text_input::registration(input));
         // At the top of the tree, a pull down reveals search.
+        // A long press on the space under the rows creates at the top of the
+        // vault; a row's own long press answers first. A pan lets go of the
+        // row a finger landed on.
+        let view = cx.entity().downgrade();
+        let root_press = datalith_ui::touch::long_press_area(move |_, w, cx| {
+            let _ = view.update(cx, |s, cx| s.show_root_actions(w, cx));
+        });
+        let view = cx.entity().downgrade();
+        let panned = gpui_kit::canvas(
+            |_, _, _| {},
+            move |_, (), window, _| {
+                window.on_mouse_event(move |event: &gpui_kit::ScrollEvent, phase, _, cx| {
+                    if phase == gpui_kit::DispatchPhase::Capture
+                        && event.touch_phase == gpui_kit::TouchPhase::Started
+                    {
+                        let _ = view.update(cx, Workspace::release_row);
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_full();
         let rows = v_flex()
             .relative()
             .flex_1()
             .min_h_0()
+            .child(root_press)
+            .child(panned)
             .child(self.rows(
                 workspace,
                 selected,
@@ -598,7 +815,7 @@ mod tests {
                     top("Inbox.md")
                 ]
         );
-        tree.toggle(&root.join("Projects"))?;
+        tree.toggle(&root.join("Projects"), false)?;
         anyhow::ensure!(
             names(&tree)
                 == [
@@ -610,8 +827,27 @@ mod tests {
                     top("Inbox.md")
                 ]
         );
-        tree.toggle(&root.join("Projects"))?;
+        tree.toggle(&root.join("Projects"), false)?;
         anyhow::ensure!(names(&tree).len() == 4);
+        Ok(())
+    }
+
+    #[test]
+    fn a_closing_folder_keeps_its_rows_until_they_have_folded_away() -> anyhow::Result<()> {
+        let dir = vault()?;
+        let root = dir.path().to_owned();
+        let projects = root.join("Projects");
+        let mut tree = Folder::new(root)?;
+        anyhow::ensure!(!tree.toggle(&projects, true)?, "opening needs no finish");
+        anyhow::ensure!(tree.moving() && names(&tree).len() == 6);
+        anyhow::ensure!(tree.toggle(&projects, true)?, "closing finishes later");
+        anyhow::ensure!(names(&tree).len() == 6, "the rows stay while they fold");
+        tree.finish_closing(&projects);
+        anyhow::ensure!(names(&tree).len() == 4 && !tree.is_expanded(&projects));
+        // A finish for a folder no longer closing does nothing.
+        tree.toggle(&projects, false)?;
+        tree.finish_closing(&projects);
+        anyhow::ensure!(tree.is_expanded(&projects));
         Ok(())
     }
 

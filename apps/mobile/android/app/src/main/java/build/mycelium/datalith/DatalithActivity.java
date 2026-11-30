@@ -87,50 +87,30 @@ public final class DatalithActivity extends GpuiInputActivity {
             .setOnCancelListener(dialog -> choseOption(-1)).show());
     }
 
-    /**
-     * Commands on one object. Rows are actions, so no radio buttons; the destructive one is tinted.
-     * A non-empty detail (a file's age and size) is set small and muted under the title.
-     */
-    public void chooseActions(String title, String detail, String[] actions, int destructive) {
+    /** Reports what was done with a sheet: see {@code sheet::Event::parse} in Rust. */
+    private static native void sheetEvent(long id, String kind, int index, String text);
+    /** The toast's action (Undo) of the toast {@code id} was tapped. */
+    private static native void toastAction(long id);
+
+    /** Shows a native sheet described by Rust: see {@link Sheets}. */
+    public void presentSheet(String json) { Sheets.present(this, json, DatalithActivity::sheetEvent); }
+    public void updateSheet(String json) { Sheets.update(this, json); }
+    public void closeSheet() { Sheets.close(this); }
+    public void showToast(String json) { Sheets.toast(this, json, DatalithActivity::toastAction); }
+
+    /** 0: a long press recognized; 1: something committed, a move or a drop; 2: a toggle. */
+    public void haptic(int kind) {
+        int feedback = kind == 0 ? android.view.HapticFeedbackConstants.LONG_PRESS
+            : kind == 1 ? android.view.HapticFeedbackConstants.CONFIRM
+            : android.view.HapticFeedbackConstants.CLOCK_TICK;
+        runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(feedback));
+    }
+
+    public void copyText(String text) {
         runOnUiThread(() -> {
-            CharSequence[] rows = new CharSequence[actions.length];
-            for (int i = 0; i < actions.length; i++) {
-                if (i == destructive) {
-                    android.text.SpannableString text = new android.text.SpannableString(actions[i]);
-                    android.util.TypedValue error = new android.util.TypedValue();
-                    int color = getTheme().resolveAttribute(android.R.attr.colorError, error, true)
-                        ? error.data : 0xFFB3261E;
-                    text.setSpan(new android.text.style.ForegroundColorSpan(color), 0, text.length(), 0);
-                    rows[i] = text;
-                } else {
-                    rows[i] = actions[i];
-                }
-            }
-            android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this, dialogTheme());
-            if (detail.isEmpty()) {
-                builder.setTitle(title);
-            } else {
-                android.content.Context themed = builder.getContext();
-                float dp = getResources().getDisplayMetrics().density;
-                android.widget.LinearLayout heading = new android.widget.LinearLayout(themed);
-                heading.setOrientation(android.widget.LinearLayout.VERTICAL);
-                heading.setPadding((int) (24 * dp), (int) (20 * dp), (int) (24 * dp), (int) (4 * dp));
-                android.widget.TextView name = new android.widget.TextView(themed);
-                name.setTextAppearance(android.R.style.TextAppearance_DeviceDefault_DialogWindowTitle);
-                name.setText(title);
-                name.setSingleLine(true);
-                name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-                android.widget.TextView about = new android.widget.TextView(themed);
-                about.setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Small);
-                about.setText(detail);
-                heading.addView(name);
-                heading.addView(about);
-                builder.setCustomTitle(heading);
-            }
-            builder
-                .setItems(rows, (dialog, index) -> choseOption(index))
-                .setNegativeButton(android.R.string.cancel, (dialog, button) -> choseOption(-1))
-                .setOnCancelListener(dialog -> choseOption(-1)).show();
+            android.content.ClipboardManager clipboard =
+                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Path", text));
         });
     }
 

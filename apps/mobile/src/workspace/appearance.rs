@@ -26,12 +26,6 @@ const REVERSE_ORDER: &str = "Reverse order";
 
 #[derive(Clone)]
 pub enum Choice {
-    /// Commands shown in a native action sheet, acting on `target`.
-    Actions {
-        title: String,
-        target: Option<std::path::PathBuf>,
-        commands: Vec<super::super::Command>,
-    },
     /// Which tasks a task list shows.
     TaskFilter,
     /// The order of a task list; its last choice reverses it.
@@ -40,29 +34,6 @@ pub enum Choice {
 impl Workspace {
     pub(crate) fn choose(&mut self, choice: Choice, w: &Window, cx: &mut Context<Self>) {
         let (title, items, current): (&str, Vec<String>, Option<String>) = match choice {
-            Choice::Actions {
-                ref title,
-                ref commands,
-                ref target,
-            } => {
-                let items: Vec<super::super::Item> = commands.iter().map(|c| c.item()).collect();
-                w.dismiss_virtual_keyboard();
-                let labels = items.iter().map(|i| i.label.to_owned()).collect();
-                let anchor = w.mouse_position();
-                let detail = target.as_deref().and_then(|t| self.file_detail(t));
-                match crate::commands::actions(title, detail.as_deref(), &items, anchor) {
-                    Ok(()) => {
-                        self.choice = Some((choice, labels));
-                        // The row of the menu stays highlighted.
-                        cx.notify();
-                    }
-                    Err(e) => {
-                        self.message = Some(e.to_string());
-                        cx.notify();
-                    }
-                }
-                return;
-            }
             Choice::TaskFilter | Choice::TaskSort => {
                 let Some(choices) = self
                     .current()
@@ -107,13 +78,6 @@ impl Workspace {
             return;
         };
         match choice {
-            Choice::Actions {
-                target, commands, ..
-            } => {
-                if let Some(command) = usize::try_from(index).ok().and_then(|i| commands.get(i)) {
-                    self.run(*command, target, w, cx);
-                }
-            }
             Choice::TaskFilter | Choice::TaskSort => {
                 let Ok(index) = usize::try_from(index) else {
                     return;

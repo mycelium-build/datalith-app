@@ -1,6 +1,10 @@
 //! Native hosts send semantic events to the GPUI window. An incoming URL can
 //! arrive before the first window is attached on a cold start.
+//!
+//! Rust asks the hosts for what they draw natively: a value picker, a sheet
+//! (see `workspace::sheet`), the toast, a haptic, a copy to the clipboard.
 use crate::workspace::Workspace;
+use crate::workspace::sheet::{self, Haptic, Sheet, Toast};
 use gpui_kit::{Entity, Window};
 use std::sync::LazyLock;
 
@@ -11,6 +15,10 @@ use std::sync::LazyLock;
 enum Event {
     Link(String),
     Choice(i32),
+    /// Something was done with the sheet of this id.
+    Sheet(u64, sheet::Event),
+    /// The action of the toast of this id was tapped.
+    Toast(u64),
     /// The font size setting changed. iOS has its own `text-size` host event.
     #[cfg(target_os = "android")]
     TextSize,
@@ -25,6 +33,17 @@ pub fn link(url: String) {
 pub fn choice(index: i32) {
     let _ = EVENTS.0.try_send(Event::Choice(index));
 }
+/// A host reports what was done with a sheet: see [`sheet::Event::parse`].
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub fn sheet_event(id: u64, kind: &str, index: i32, text: String) {
+    if let Some(event) = sheet::Event::parse(kind, index, text) {
+        let _ = EVENTS.0.try_send(Event::Sheet(id, event));
+    }
+}
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub fn toast_action(id: u64) {
+    let _ = EVENTS.0.try_send(Event::Toast(id));
+}
 #[cfg(target_os = "android")]
 pub fn text_size_changed() {
     let _ = EVENTS.0.try_send(Event::TextSize);
@@ -38,6 +57,8 @@ pub fn attach(view: &Entity<Workspace>, w: &Window, cx: &gpui_kit::App) {
                 .update_in(cx, |state, w, cx| match event {
                     Event::Link(url) => state.open_link(&url, w, cx),
                     Event::Choice(index) => state.accept_choice(index, w, cx),
+                    Event::Sheet(id, event) => state.sheet_answered(id, event, w, cx),
+                    Event::Toast(id) => state.toast_answered(id, w, cx),
                     #[cfg(target_os = "android")]
                     Event::TextSize => Workspace::system_text_size_changed(cx),
                 })
@@ -49,80 +70,178 @@ pub fn attach(view: &Entity<Workspace>, w: &Window, cx: &gpui_kit::App) {
     })
     .detach();
 }
+
 #[cfg(target_os = "ios")]
-pub fn show(title: &str, items: &[String], selected: i32) -> anyhow::Result<()> {
-    use std::ffi::{CString, c_char};
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "The same signatures as the other hosts, which can fail"
+)]
+mod host {
+    use std::ffi::{CStr, CString, c_char};
     unsafe extern "C" {
         fn datalith_choose(title: *const c_char, json: *const c_char, selected: i32);
+        fn datalith_sheet_present(json: *const c_char);
+        fn datalith_sheet_update(json: *const c_char);
+        fn datalith_sheet_close();
+        fn datalith_toast(json: *const c_char);
+        fn datalith_haptic(kind: i32);
+        fn datalith_copy_text(text: *const c_char);
     }
-    let title = CString::new(title)?;
-    let json = CString::new(serde_json::to_string(items)?)?;
-    unsafe {
-        datalith_choose(title.as_ptr(), json.as_ptr(), selected);
+
+    pub fn show(title: &str, items: &[String], selected: i32) -> anyhow::Result<()> {
+        let title = CString::new(title)?;
+        let json = CString::new(serde_json::to_string(items)?)?;
+        unsafe { datalith_choose(title.as_ptr(), json.as_ptr(), selected) };
+        Ok(())
     }
-    Ok(())
-}
-#[cfg(target_os = "ios")]
-#[unsafe(no_mangle)]
-extern "C" fn datalith_chose(index: i32) {
-    choice(index);
-}
-#[cfg(target_os = "android")]
-pub use crate::android_folder::show_options as show;
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub fn show(_: &str, _: &[String], _: i32) -> anyhow::Result<()> {
-    anyhow::bail!("A mobile host is required")
+    pub fn present(json: &str) -> anyhow::Result<()> {
+        let json = CString::new(json)?;
+        unsafe { datalith_sheet_present(json.as_ptr()) };
+        Ok(())
+    }
+    pub fn update(json: &str) -> anyhow::Result<()> {
+        let json = CString::new(json)?;
+        unsafe { datalith_sheet_update(json.as_ptr()) };
+        Ok(())
+    }
+    pub fn close() -> anyhow::Result<()> {
+        unsafe { datalith_sheet_close() };
+        Ok(())
+    }
+    pub fn toast(json: &str) -> anyhow::Result<()> {
+        let json = CString::new(json)?;
+        unsafe { datalith_toast(json.as_ptr()) };
+        Ok(())
+    }
+    pub fn haptic(kind: i32) -> anyhow::Result<()> {
+        unsafe { datalith_haptic(kind) };
+        Ok(())
+    }
+    pub fn copy_text(text: &str) -> anyhow::Result<()> {
+        let text = CString::new(text)?;
+        unsafe { datalith_copy_text(text.as_ptr()) };
+        Ok(())
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn datalith_chose(index: i32) {
+        super::choice(index);
+    }
+    /// `kind` is `row`, `remove`, `submit` or `dismiss`; `text` is what was
+    /// submitted, or null.
+    #[unsafe(no_mangle)]
+    extern "C" fn datalith_sheet_event(
+        id: u64,
+        kind: *const c_char,
+        index: i32,
+        text: *const c_char,
+    ) {
+        if kind.is_null() {
+            return;
+        }
+        let kind = unsafe { CStr::from_ptr(kind) }.to_string_lossy();
+        let text = if text.is_null() {
+            String::new()
+        } else {
+            unsafe { CStr::from_ptr(text) }
+                .to_string_lossy()
+                .into_owned()
+        };
+        super::sheet_event(id, &kind, index, text);
+    }
+    #[unsafe(no_mangle)]
+    extern "C" fn datalith_toast_action(id: u64) {
+        super::toast_action(id);
+    }
 }
 
-/// Presents commands in the platform's action sheet, with `detail` (a file's
-/// age and size) under the title. The chosen index comes back through the
-/// same channel as a value choice.
-#[cfg(target_os = "ios")]
-pub fn actions(
-    title: &str,
-    detail: Option<&str>,
-    items: &[crate::workspace::Item],
-    anchor: gpui_kit::Point<gpui_kit::Pixels>,
-) -> anyhow::Result<()> {
-    use std::ffi::{CString, c_char};
-    unsafe extern "C" {
-        fn datalith_actions(
-            title: *const c_char,
-            message: *const c_char,
-            json: *const c_char,
-            x: f64,
-            y: f64,
-        );
-    }
-    let title = CString::new(title)?;
-    let message = CString::new(detail.unwrap_or_default())?;
-    let json = CString::new(serde_json::to_string(items)?)?;
-    unsafe {
-        datalith_actions(
-            title.as_ptr(),
-            message.as_ptr(),
-            json.as_ptr(),
-            f64::from(f32::from(anchor.x)),
-            f64::from(f32::from(anchor.y)),
-        );
-    }
-    Ok(())
-}
 #[cfg(target_os = "android")]
-pub fn actions(
-    title: &str,
-    detail: Option<&str>,
-    items: &[crate::workspace::Item],
-    _: gpui_kit::Point<gpui_kit::Pixels>,
-) -> anyhow::Result<()> {
-    crate::android_folder::show_actions(title, detail.unwrap_or_default(), items)
+mod host {
+    use crate::android_folder::call_activity;
+    pub use crate::android_folder::show_options as show;
+
+    pub fn present(json: &str) -> anyhow::Result<()> {
+        call_activity("presentSheet", Some(json))
+    }
+    pub fn update(json: &str) -> anyhow::Result<()> {
+        call_activity("updateSheet", Some(json))
+    }
+    pub fn close() -> anyhow::Result<()> {
+        call_activity("closeSheet", None)
+    }
+    pub fn toast(json: &str) -> anyhow::Result<()> {
+        call_activity("showToast", Some(json))
+    }
+    pub fn haptic(kind: i32) -> anyhow::Result<()> {
+        crate::android_folder::haptic(kind)
+    }
+    pub fn copy_text(text: &str) -> anyhow::Result<()> {
+        call_activity("copyText", Some(text))
+    }
 }
+
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub fn actions(
-    _: &str,
-    _: Option<&str>,
-    _: &[crate::workspace::Item],
-    _: gpui_kit::Point<gpui_kit::Pixels>,
-) -> anyhow::Result<()> {
-    anyhow::bail!("A mobile host is required")
+mod host {
+    fn missing() -> anyhow::Result<()> {
+        anyhow::bail!("A mobile host is required")
+    }
+    pub fn show(_: &str, _: &[String], _: i32) -> anyhow::Result<()> {
+        missing()
+    }
+    pub fn present(_: &str) -> anyhow::Result<()> {
+        missing()
+    }
+    pub fn update(_: &str) -> anyhow::Result<()> {
+        missing()
+    }
+    pub fn close() -> anyhow::Result<()> {
+        missing()
+    }
+    pub fn toast(_: &str) -> anyhow::Result<()> {
+        missing()
+    }
+    pub fn haptic(_: i32) -> anyhow::Result<()> {
+        missing()
+    }
+    pub fn copy_text(_: &str) -> anyhow::Result<()> {
+        missing()
+    }
+}
+
+/// Picks one value in the platform's list: the chosen index comes back as
+/// a [`Workspace::accept_choice`].
+pub fn show(title: &str, items: &[String], selected: i32) -> anyhow::Result<()> {
+    host::show(title, items, selected)
+}
+
+/// Presents a sheet. What is done with it comes back as a
+/// [`Workspace::sheet_answered`].
+pub fn present_sheet(sheet: &Sheet) -> anyhow::Result<()> {
+    host::present(&serde_json::to_string(sheet)?)
+}
+
+/// Redraws the sheet on screen in place: an error under its field, a row
+/// removed.
+pub fn update_sheet(sheet: &Sheet) -> anyhow::Result<()> {
+    host::update(&serde_json::to_string(sheet)?)
+}
+
+/// Dismisses the sheet on screen, its work done.
+pub fn close_sheet() -> anyhow::Result<()> {
+    host::close()
+}
+
+/// Shows the toast, in place of any before it.
+pub fn toast(toast: &Toast) -> anyhow::Result<()> {
+    host::toast(&serde_json::to_string(toast)?)
+}
+
+/// Plays a haptic. Without a host to play it, nothing happens.
+pub fn haptic(kind: Haptic) {
+    let _ = host::haptic(kind.code());
+}
+
+/// Puts `text` on the system clipboard.
+pub fn copy_text(text: &str) -> anyhow::Result<()> {
+    host::copy_text(text)
 }

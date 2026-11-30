@@ -300,45 +300,35 @@ pub fn show_options(title: &str, items: &[String], selected: i32) -> anyhow::Res
         Ok(())
     })
 }
-/// Lists commands with `AlertDialog.setItems`: plain rows, no radio buttons.
-/// The destructive command is marked so the host can tint it; a non-empty
-/// `detail` is set under the title.
-pub fn show_actions(
-    title: &str,
-    detail: &str,
-    items: &[crate::workspace::Item],
-) -> anyhow::Result<()> {
+/// Calls a `void` method of the Activity that takes one string, or none.
+pub fn call_activity(method: &str, argument: Option<&str>) -> anyhow::Result<()> {
     activity(|env, app| {
-        let title = env.new_string(title)?;
-        let detail = env.new_string(detail)?;
-        let array = env.new_object_array(
-            i32::try_from(items.len())?,
-            "java/lang/String",
-            JObject::null(),
-        )?;
-        let mut destructive = -1;
-        for (index, item) in items.iter().enumerate() {
-            let value = env.new_string(item.label)?;
-            env.set_object_array_element(&array, i32::try_from(index)?, &value)?;
-            env.delete_local_ref(value)?;
-            if item.destructive {
-                destructive = i32::try_from(index)?;
+        match argument {
+            Some(text) => {
+                let text = env.new_string(text)?;
+                env.call_method(
+                    app,
+                    method,
+                    "(Ljava/lang/String;)V",
+                    &[JValue::Object(&text)],
+                )?;
+            }
+            None => {
+                env.call_method(app, method, "()V", &[])?;
             }
         }
-        env.call_method(
-            app,
-            "chooseActions",
-            "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;I)V",
-            &[
-                JValue::Object(&title),
-                JValue::Object(&detail),
-                JValue::Object(&array),
-                JValue::Int(destructive),
-            ],
-        )?;
         Ok(())
     })
 }
+
+/// Plays a haptic through the Activity's view: see `sheet::Haptic::code`.
+pub fn haptic(kind: i32) -> anyhow::Result<()> {
+    activity(|env, app| {
+        env.call_method(app, "haptic", "(I)V", &[JValue::Int(kind)])?;
+        Ok(())
+    })
+}
+
 #[unsafe(no_mangle)]
 extern "system" fn Java_build_mycelium_datalith_DatalithActivity_openLink(
     mut env: JNIEnv<'_>,
@@ -356,6 +346,36 @@ extern "system" fn Java_build_mycelium_datalith_DatalithActivity_choseOption(
     index: i32,
 ) {
     crate::commands::choice(index);
+}
+/// Something was done with the sheet on screen: see `sheet::Event::parse`.
+#[unsafe(no_mangle)]
+extern "system" fn Java_build_mycelium_datalith_DatalithActivity_sheetEvent(
+    mut env: JNIEnv<'_>,
+    _: JClass<'_>,
+    id: i64,
+    kind: JString<'_>,
+    index: i32,
+    text: JString<'_>,
+) {
+    let Ok(kind) = env.get_string(&kind).map(String::from) else {
+        return;
+    };
+    let text = if text.is_null() {
+        String::new()
+    } else {
+        env.get_string(&text)
+            .map_or_else(|_| String::new(), String::from)
+    };
+    crate::commands::sheet_event(u64::try_from(id).unwrap_or_default(), &kind, index, text);
+}
+/// The toast's action was tapped.
+#[unsafe(no_mangle)]
+extern "system" fn Java_build_mycelium_datalith_DatalithActivity_toastAction(
+    _: JNIEnv<'_>,
+    _: JClass<'_>,
+    id: i64,
+) {
+    crate::commands::toast_action(u64::try_from(id).unwrap_or_default());
 }
 /// The font size setting changed while the app runs: the Activity handles the
 /// configuration change itself, so nothing else tells the app.
