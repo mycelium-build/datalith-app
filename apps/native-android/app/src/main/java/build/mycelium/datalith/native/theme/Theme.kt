@@ -63,7 +63,7 @@ fun DatalithTheme(content: @Composable () -> Unit) {
                 token("accent.background"),
                 token("base.green"),
                 token("base.yellow"),
-                token("info"),
+                token(if (json.has("info")) "info" else "base.cyan"),
             )
         }
     val scheme =
