@@ -43,6 +43,7 @@ internal fun Base(
     board: KanbanInteraction,
     graph: GraphControls,
     wide: Boolean,
+    drawerVisible: Boolean,
 ) {
     val doc = s.document ?: return
     val base = doc.base ?: return
@@ -76,7 +77,7 @@ internal fun Base(
                 graph.savedViews.SaveableStateProvider(
                     arrayListOf(s.vault?.uri.orEmpty(), doc.path, base.selected.name)
                 ) {
-                    BaseGraph(base.graph, graph, vm::openBaseRow) {
+                    BaseGraph(base.graph, graph, drawerVisible, vm::openBaseRow) {
                         vm.showError(it, "Couldn’t lay out this graph")
                     }
                 }

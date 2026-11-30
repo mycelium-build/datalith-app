@@ -92,6 +92,7 @@ internal class GraphScene(session: GraphSession, val camera: CameraState) {
 internal fun BaseGraph(
     page: GraphSession,
     controls: GraphControls,
+    drawerVisible: Boolean,
     open: (String) -> Unit,
     error: (Exception) -> Unit,
 ) {
@@ -105,7 +106,8 @@ internal fun BaseGraph(
     val scene = remember(page) { GraphScene(page, camera) }
     val scope = rememberCoroutineScope()
     val onError by rememberUpdatedState(error)
-    LaunchedEffect(scene) {
+    LaunchedEffect(scene, drawerVisible) {
+        if (drawerVisible) return@LaunchedEffect
         try {
             while (isActive) {
                 if (scene.gesturePositions != null)

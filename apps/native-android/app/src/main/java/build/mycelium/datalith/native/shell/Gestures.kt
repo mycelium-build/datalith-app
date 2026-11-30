@@ -13,16 +13,23 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.unit.*
 import kotlin.math.*
+import kotlinx.coroutines.flow.collectLatest
 
 @Composable
-fun motion(open: Boolean, drag: Float?): Float {
+fun motion(open: Boolean, drag: State<Float?>): State<Float> {
     val spring = remember { Animatable(if (open) 1f else 0f) }
     LaunchedEffect(open, drag) {
-        if (drag == null)
-            spring.animateTo(if (open) 1f else 0f, spring(stiffness = Spring.StiffnessMedium))
-        else spring.snapTo(drag)
+        snapshotFlow { drag.value }
+            .collectLatest { fraction ->
+                if (fraction == null)
+                    spring.animateTo(
+                        if (open) 1f else 0f,
+                        spring(stiffness = Spring.StiffnessMedium),
+                    )
+                else spring.snapTo(fraction)
+            }
     }
-    return drag ?: spring.value
+    return remember(drag, spring) { derivedStateOf { drag.value ?: spring.value } }
 }
 
 /** The initial down fixes eligibility, including whether the reading surface was at its top. */

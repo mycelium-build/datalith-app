@@ -151,14 +151,16 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
     val ime = WindowInsets.ime.getBottom(density) > 0
     var cellEditor by remember { mutableStateOf<CellEditor?>(null) }
     var todoEditing by remember { mutableStateOf(false) }
-    var horizontal by remember { mutableStateOf<Float?>(null) }
-    var vertical by remember { mutableStateOf<Float?>(null) }
+    val horizontal = remember { mutableStateOf<Float?>(null) }
+    val vertical = remember { mutableStateOf<Float?>(null) }
     var dock by rememberSaveable { mutableStateOf(true) }
     val tables = remember(s.document?.path) { mutableMapOf<Int, Rect>() }
     var origin by remember { mutableStateOf(Offset.Zero) }
     var barHeight by remember { mutableIntStateOf(0) }
     val drawerProgress = motion(s.drawer, horizontal)
     val searchProgress = motion(s.search, vertical)
+    val drawerVisible by remember(drawerProgress) { derivedStateOf { drawerProgress.value > 0f } }
+    val searchVisible by remember(searchProgress) { derivedStateOf { searchProgress.value > 0f } }
     val initialWidth = LocalConfiguration.current.screenWidthDp.dp
     var maxWidth by remember(density) { mutableStateOf(initialWidth) }
     Box(
@@ -207,8 +209,8 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                             else if (s.document?.todo != null) !documentList.canScrollBackward
                             else scroll.value == 0
                         },
-                        { horizontal = it },
-                        { vertical = it },
+                        { horizontal.value = it },
+                        { vertical.value = it },
                         vm::drawer,
                         { if (s.search != it) vm.search(it) },
                     )
@@ -277,6 +279,7 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                             board,
                                             graph,
                                             wide,
+                                            !wide && drawerVisible,
                                         )
                                     }
                                 }
@@ -292,12 +295,13 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                     fontFamily = pixel,
                                     fontSize = 13.sp,
                                 )
-                            if (searchProgress > 0f)
+                            if (searchVisible)
                                 Box(
                                     Modifier.offset {
                                         IntOffset(
                                             0,
-                                            ((searchProgress - 1f) * 48.dp.toPx()).roundToInt(),
+                                            ((searchProgress.value - 1f) * 48.dp.toPx())
+                                                .roundToInt(),
                                         )
                                     }
                                 ) {
@@ -306,10 +310,12 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                         }
                     }
                 }
-                if (!wide && drawerProgress > 0f) {
+                if (!wide && drawerVisible) {
                     Box(
                         Modifier.fillMaxSize()
-                            .background(Color.Black.copy(alpha = .32f * drawerProgress))
+                            .drawBehind {
+                                drawRect(Color.Black, alpha = .32f * drawerProgress.value)
+                            }
                             .clickable(interactionSource = null, indication = null) {
                                 vm.drawer(false)
                             }
@@ -321,7 +327,10 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                         Modifier.navigationBarsPadding()
                             .padding(bottom = 48.dp)
                             .offset {
-                                IntOffset(((drawerProgress - 1f) * width.toPx()).roundToInt(), 0)
+                                IntOffset(
+                                    ((drawerProgress.value - 1f) * width.toPx()).roundToInt(),
+                                    0,
+                                )
                             }
                             .width(width),
                     )

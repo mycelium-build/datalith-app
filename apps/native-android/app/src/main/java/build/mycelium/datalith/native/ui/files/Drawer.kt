@@ -83,8 +83,11 @@ fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier) {
                 color = colors.muted,
                 fontSize = 13.sp,
             )
-        val scroll = rememberLazyListState()
-        val active = s.rows.indexOfFirst { it.entry.path == s.document?.path }
+        val active =
+            remember(s.rows, s.document?.path) {
+                s.rows.indexOfFirst { it.entry.path == s.document?.path }
+            }
+        val scroll = rememberLazyListState(initialFirstVisibleItemIndex = active.coerceAtLeast(0))
         LaunchedEffect(s.drawer, active) {
             if (
                 active >= 0 &&
