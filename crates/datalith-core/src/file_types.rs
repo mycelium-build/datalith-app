@@ -12,12 +12,14 @@ pub struct FileTypeCapabilities {
 #[derive(Clone, Default)]
 pub struct RegisteredFileTypes {
     by_extension: Arc<HashMap<String, FileTypeCapabilities>>,
+    filenames: &'static [(&'static str, FileKind)],
 }
 
 impl RegisteredFileTypes {
     #[must_use]
     pub fn new(registrations: impl IntoIterator<Item = (String, FileTypeCapabilities)>) -> Self {
         Self {
+            filenames: &[],
             by_extension: Arc::new(
                 registrations
                     .into_iter()
@@ -27,8 +29,31 @@ impl RegisteredFileTypes {
         }
     }
 
+    /// Recognize additional conventional filenames on hosts that support them.
+    #[must_use]
+    pub const fn with_filenames(mut self, filenames: &'static [(&'static str, FileKind)]) -> Self {
+        self.filenames = filenames;
+        self
+    }
+
+    fn named_kind(&self, path: &Path) -> Option<FileKind> {
+        let name = path.file_name()?;
+        self.filenames
+            .iter()
+            .find(|(candidate, _)| name.eq_ignore_ascii_case(candidate))
+            .map(|(_, kind)| *kind)
+    }
+
+    #[must_use]
+    pub fn kind(&self, path: &Path) -> Option<FileKind> {
+        self.named_kind(path).or_else(|| FileKind::for_path(path))
+    }
+
     #[must_use]
     pub fn capabilities(&self, path: &Path) -> Option<FileTypeCapabilities> {
+        if let Some(kind) = self.named_kind(path) {
+            return Some(kind.capabilities());
+        }
         let extension = path.extension()?.to_str()?.to_lowercase();
         self.by_extension.get(&extension).copied()
     }

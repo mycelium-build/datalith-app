@@ -132,4 +132,27 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
             .unwrap()
             .contains(&"Notes/New.md".to_string())
     );
+    let tour = vault.read("Tour.todotxt").unwrap();
+    let added = todo::edit_todo(
+        &tour,
+        None,
+        todo::TodoEdit::Add {
+            text: "androidtourfixture".into(),
+        },
+    )
+    .unwrap();
+    vault.write("Tour.todotxt", &tour, &added.text).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("Tour.todotxt")).unwrap(),
+        added.text
+    );
+    assert!(
+        vault
+            .search("androidtourfixture")
+            .iter()
+            .any(|h| h.path == "Tour.todotxt")
+    );
+    let docs = Vault::documentation(name(cache.path())).unwrap();
+    assert!(docs.write("Tour.todotxt", &tour, &added.text).is_err());
+    assert_eq!(docs.read("Tour.todotxt").unwrap(), tour);
 }

@@ -17,6 +17,7 @@ path = "src/bin/bindgen.rs"
 required-features = ["bindgen"]
 
 [dependencies]
+txtodo.workspace = true
 anyhow.workspace = true
 datalith-core.workspace = true
 datalith-vault.workspace = true

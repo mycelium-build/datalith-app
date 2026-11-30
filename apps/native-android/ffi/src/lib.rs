@@ -1,8 +1,9 @@
 mod edit;
 mod markdown;
 mod provider;
+pub mod todo;
 
-use datalith_core::file_types::{FileKind, registered_file_types};
+use datalith_core::file_types::{FileKind, RegisteredFileTypes, registered_file_types};
 use datalith_vault::{
     VaultCatalog, environment, file_ops, path,
     source::{self, provider::Mount},
@@ -13,7 +14,7 @@ use provider::{Adapter, name};
 pub use provider::{DocumentProvider, Metadata};
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
+    sync::{Arc, LazyLock, OnceLock},
 };
 
 uniffi::setup_scaffolding!();
@@ -69,6 +70,9 @@ pub struct Vault {
     catalog: VaultCatalog,
     _mount: Option<Mount>,
 }
+static ANDROID_FILE_TYPES: LazyLock<RegisteredFileTypes> =
+    LazyLock::new(|| registered_file_types().with_filenames(&[("todo.txt", FileKind::TodoTxt)]));
+
 static CACHE: OnceLock<PathBuf> = OnceLock::new();
 include!(concat!(env!("OUT_DIR"), "/docs_vault.rs"));
 const DOCS: source::EmbeddedVault =
@@ -90,7 +94,7 @@ impl Vault {
             .name("android-vault-open".into())
             .stack_size(16 * 1024 * 1024)
             .spawn(move || {
-                let catalog = VaultCatalog::open(&root, registered_file_types())
+                let catalog = VaultCatalog::open(&root, ANDROID_FILE_TYPES.clone())
                     .map_err(FfiError::from_error)?;
                 Ok(Arc::new(Self {
                     catalog,
@@ -143,7 +147,7 @@ impl Vault {
             let kind = if source::is_dir(&path) {
                 EntryKind::Folder
             } else {
-                match FileKind::for_path(&path) {
+                match ANDROID_FILE_TYPES.kind(&path) {
                     Some(FileKind::Markdown) => EntryKind::Note,
                     Some(FileKind::TodoTxt) => EntryKind::Todo,
                     Some(FileKind::Base) => EntryKind::Base,

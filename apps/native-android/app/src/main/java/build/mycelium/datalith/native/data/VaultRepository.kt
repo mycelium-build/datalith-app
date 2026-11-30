@@ -8,7 +8,18 @@ import uniffi.datalith_android_ffi.*
 
 data class TreeRow(val entry: Entry, val depth: Int)
 
-data class Document(val path: String, val source: String, val blocks: List<Block>)
+data class Document(
+    val path: String,
+    val source: String,
+    val blocks: List<Block>,
+    val todo: TodoPage? = null,
+)
+
+fun isTodoPath(path: String) =
+    path.endsWith(".todotxt", true) || path.substringAfterLast('/').equals("todo.txt", true)
+
+fun defaultTodoQuery() =
+    TodoQuery("", TodoStatus.ALL, null, emptyList(), TodoSort.DATE, false, emptyList())
 
 class VaultRepository
 private constructor(
@@ -58,13 +69,14 @@ private constructor(
             }
         }
 
-    suspend fun document(path: String) =
+    suspend fun document(path: String, query: TodoQuery = defaultTodoQuery()) =
         withContext(Dispatchers.IO) {
             val text = vault.read(path)
             Document(
                 path,
                 text,
                 if (path.endsWith(".md", true)) vault.renderMarkdown(text) else emptyList(),
+                if (isTodoPath(path)) queryTodo(text, query) else null,
             )
         }
 

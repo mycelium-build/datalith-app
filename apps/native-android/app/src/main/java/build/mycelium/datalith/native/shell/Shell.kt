@@ -2,6 +2,7 @@ package build.mycelium.datalith.native.shell
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,6 +23,7 @@ import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.ui.files.*
 import build.mycelium.datalith.native.ui.note.*
 import build.mycelium.datalith.native.ui.search.*
+import build.mycelium.datalith.native.ui.todo.Todo
 import build.mycelium.datalith.native.workspace.*
 import kotlin.math.roundToInt
 
@@ -84,6 +86,22 @@ fun Shell(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
             snackbar,
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 48.dp),
         )
+        s.taskUndo?.let { toast ->
+            Snackbar(
+                Modifier.align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = 8.dp, end = 8.dp, bottom = 52.dp),
+                action = {
+                    TextButton(onClick = { vm.finishTaskUndo(toast, true) }) { Text("Undo") }
+                },
+            ) {
+                Text("Task deleted")
+            }
+            LaunchedEffect(toast) {
+                kotlinx.coroutines.delay(5000)
+                vm.finishTaskUndo(toast, false)
+            }
+        }
         s.undo?.let { toast ->
             Snackbar(
                 Modifier.align(Alignment.BottomCenter)
@@ -105,6 +123,8 @@ fun Shell(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
 private fun Content(s: WorkspaceState, vm: Workspace) {
     val density = LocalDensity.current
     val scroll = key(s.document?.path) { rememberScrollState() }
+    val taskList = key(s.vault?.uri, s.document?.path) { rememberLazyListState() }
+    var todoEditing by remember { mutableStateOf(false) }
     var horizontal by remember { mutableStateOf<Float?>(null) }
     var vertical by remember { mutableStateOf<Float?>(null) }
     var dock by rememberSaveable { mutableStateOf(true) }
@@ -129,12 +149,17 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                     .workspaceGestures(
                         s.drawer,
                         s.search,
-                        s.editor == null && s.sheet == null,
+                        s.editor == null &&
+                            s.sheet == null &&
+                            !(todoEditing && WindowInsets.ime.getBottom(density) > 0),
                         with(density) { width.toPx() },
                         wide,
                         { point -> tables.values.any { it.contains(point + origin) } },
                         { point -> wide && dock && point.x < with(density) { dockWidth.toPx() } },
-                        { scroll.value == 0 },
+                        {
+                            if (s.document?.todo != null) !taskList.canScrollBackward
+                            else scroll.value == 0
+                        },
                         { horizontal = it },
                         { vertical = it },
                         vm::drawer,
@@ -157,7 +182,16 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                 Results(s, vm)
                             }
                         else {
-                            if (s.document != null)
+                            if (s.document?.todo != null)
+                                key(s.vault?.uri, s.document.path) {
+                                    Box(
+                                        Modifier.fillMaxSize()
+                                            .padding(bottom = with(density) { barHeight.toDp() })
+                                    ) {
+                                        Todo(s, vm, taskList) { todoEditing = it }
+                                    }
+                                }
+                            else if (s.document != null)
                                 Note(s, vm, scroll) { id, rect ->
                                     if (rect == null) tables.remove(id) else tables[id] = rect
                                 }

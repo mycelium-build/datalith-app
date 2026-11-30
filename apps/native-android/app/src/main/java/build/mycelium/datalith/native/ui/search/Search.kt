@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
+import build.mycelium.datalith.native.data.isTodoPath
 import build.mycelium.datalith.native.shell.*
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.ui.files.entryIcon
@@ -77,10 +78,7 @@ fun Results(s: WorkspaceState, vm: Workspace) {
             when (path.substringAfterLast('.').lowercase()) {
                 "md" -> EntryKind.NOTE
                 "todotxt",
-                "txt" ->
-                    if (path.endsWith(".todotxt", true) || path.endsWith("todo.txt", true))
-                        EntryKind.TODO
-                    else EntryKind.OTHER
+                "txt" -> if (isTodoPath(path)) EntryKind.TODO else EntryKind.OTHER
                 "base" -> EntryKind.BASE
                 else -> EntryKind.OTHER
             }

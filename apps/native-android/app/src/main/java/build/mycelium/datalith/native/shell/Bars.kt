@@ -9,9 +9,12 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
 import build.mycelium.datalith.native.theme.*
+import build.mycelium.datalith.native.ui.todo.filtered
+import build.mycelium.datalith.native.ui.todo.sorted
 import build.mycelium.datalith.native.workspace.*
 
 @Composable
@@ -56,7 +59,19 @@ fun BottomBar(s: WorkspaceState, vm: Workspace, wide: Boolean, toggleDock: () ->
                 vm.history(true)
             }
             if (wide) Tool(R.drawable.menu, "Toggle sidebar", click = toggleDock)
-            if (!s.readOnly) {
+            val todo = !s.drawer && s.document?.todo != null
+            if (todo) {
+                TodoTool(R.drawable.funnel, "Filter", s.todoQuery.filtered) {
+                    vm.sheet(Sheet.TodoFilter)
+                }
+                TodoTool(
+                    if (s.todoQuery.reverse) R.drawable.arrow_down_a_z else R.drawable.arrow_up_a_z,
+                    "Sort",
+                    s.todoQuery.sorted,
+                ) {
+                    vm.sheet(Sheet.TodoSortOrder)
+                }
+            } else if (!s.readOnly) {
                 val browse = s.drawer || s.document == null
                 Tool(R.drawable.note, "New note") { vm.name(FileAction.Note, "") }
                 if (browse) Tool(R.drawable.folder, "New folder") { vm.name(FileAction.Folder, "") }
@@ -65,9 +80,23 @@ fun BottomBar(s: WorkspaceState, vm: Workspace, wide: Boolean, toggleDock: () ->
                         vm.name(FileAction.Rename, s.document!!.path)
                     }
             }
-            if (s.drawer || s.document == null || wide)
+            if (s.drawer || s.document == null || (wide && !todo))
                 Tool(R.drawable.gear, "Settings") { vm.settings() }
         }
+    }
+}
+
+@Composable
+private fun TodoTool(id: Int, label: String, active: Boolean, click: () -> Unit) {
+    Box(Modifier.semantics { if (active) stateDescription = "Active" }) {
+        Tool(id, label, click = click)
+        if (active)
+            Spacer(
+                Modifier.align(Alignment.TopEnd)
+                    .padding(top = 11.dp, end = 10.dp)
+                    .size(6.dp)
+                    .background(colors.accent, CircleShape)
+            )
     }
 }
 

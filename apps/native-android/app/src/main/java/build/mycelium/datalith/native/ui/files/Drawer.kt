@@ -27,6 +27,7 @@ import build.mycelium.datalith.android.R
 import build.mycelium.datalith.native.data.*
 import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.theme.*
+import build.mycelium.datalith.native.ui.todo.TodoSheetContent
 import build.mycelium.datalith.native.workspace.*
 import kotlinx.coroutines.delay
 import uniffi.datalith_android_ffi.EntryKind
@@ -254,9 +255,19 @@ private fun Action(
 fun VaultSheet(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
+    val taskSheet = s.sheet == Sheet.TodoTask
     ModalBottomSheet(
-        onDismissRequest = { vm.sheet(null) },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = { if (taskSheet) vm.closeTask() else vm.sheet(null) },
+        sheetState =
+            rememberModalBottomSheetState(
+                skipPartiallyExpanded = true,
+                confirmValueChange = { value ->
+                    if (value == SheetValue.Hidden && taskSheet) {
+                        vm.closeTask()
+                        false
+                    } else true
+                },
+            ),
         containerColor = colors.bg,
         shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         scrimColor = Color.Black.copy(alpha = .32f),
@@ -327,6 +338,9 @@ fun VaultSheet(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
                         vm.sheet(null)
                     }
                 }
+                Sheet.TodoTask,
+                Sheet.TodoFilter,
+                Sheet.TodoSortOrder -> TodoSheetContent(s, vm)
                 null -> Unit
             }
         }
