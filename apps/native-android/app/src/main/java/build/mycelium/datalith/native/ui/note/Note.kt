@@ -35,6 +35,23 @@ import kotlinx.coroutines.launch
 import uniffi.datalith_android_ffi.*
 
 @Composable
+fun DocumentCaption(path: String, readOnly: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            path.replace("/", " › "),
+            modifier = Modifier.weight(1f, fill = false),
+            fontSize = 13.sp,
+            color = colors.muted,
+        )
+        if (readOnly) ReadOnlyChip()
+    }
+}
+
+@Composable
 fun Title(text: String) {
     Text(
         text,
@@ -70,14 +87,7 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
     ) {
         Column(Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
             val filename = doc.path.substringAfterLast('/')
-            Row(
-                Modifier.fillMaxWidth().padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(filename, fontSize = 13.sp, color = scheme.muted)
-                if (s.readOnly) ReadOnlyChip()
-            }
+            DocumentCaption(doc.path, s.readOnly)
             if (
                 editing == null && doc.blocks.none { it.kind == BlockKind.HEADING && it.level == 1 }
             ) {
@@ -462,7 +472,9 @@ private fun BlockView(
                     checked = block.checked == true,
                     enabled = !readOnly,
                     label = annotated.text,
-                ) { toggle(block) }
+                ) {
+                    toggle(block)
+                }
             else
                 Text(
                     block.ordinal?.let { "$it. " } ?: "•  ",
@@ -487,7 +499,8 @@ private fun BlockView(
             }
         Text(
             annotated,
-            Modifier.then(if (block.checked != null) taskLabelAlignment() else Modifier).fillMaxWidth()
+            Modifier.then(if (block.checked != null) taskLabelAlignment() else Modifier)
+                .fillMaxWidth()
                 .onGloballyPositioned { y = it.positionInWindow().y }
                 .semantics {
                     if (!readOnly)

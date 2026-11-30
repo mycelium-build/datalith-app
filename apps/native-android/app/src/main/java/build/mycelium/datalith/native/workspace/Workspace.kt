@@ -16,6 +16,8 @@ enum class Sheet {
     Vaults,
     Remove,
     Actions,
+    BaseRow,
+    BaseViews,
     Name,
     Move,
     Link,
@@ -90,6 +92,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     private fun update(fn: (WorkspaceState) -> WorkspaceState) = mutable.update(fn)
 
+    private val baseViews = mutableMapOf<String, String>()
     private val operations = Mutex()
     private var autosave: Job? = null
     private var searches: Job? = null
@@ -183,6 +186,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 rows = tree,
             )
         }
+        baseViews.clear()
         old?.close()
         prefs.select(next.recent)
         val recents = prefs.recents()
@@ -202,9 +206,10 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                         if (
                             doc != null &&
                                 s.editor == null &&
-                                (structureChanged || doc.path in paths)
+                                (structureChanged || doc.path in paths || doc.base != null)
                         ) {
-                            val refreshed = next.document(doc.path, s.todoQuery)
+                            val refreshed =
+                                next.document(doc.path, s.todoQuery, baseViews[doc.path])
                             if (s.editor == null && s.taskEditor == null) {
                                 if (refreshed.todo == null) {
                                     // Link resolution can change even when the note itself did not.
@@ -353,7 +358,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             if (path == from || path.startsWith("$from/")) to?.plus(path.removePrefix(from))
             else path
         prefs.rewrite(vault.recent.uri, from, to)
-        val current = s.document?.path?.let(::map)?.let { vault.document(it, s.todoQuery) }
+        val current =
+            s.document?.path?.let(::map)?.let { vault.document(it, s.todoQuery, baseViews[it]) }
         val recent = prefs.recentFiles(vault.recent.uri)
         val expanded = prefs.expanded(vault.recent.uri)
         update {
@@ -403,7 +409,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     fun delete() = action {
         val vault = repo ?: return@action
-        if (s.readOnly || s.sheet != Sheet.Actions) return@action
+        if (s.readOnly || s.sheet !in listOf(Sheet.Actions, Sheet.BaseRow)) return@action
         val path = s.target
         val item = vault.delete(path)
         s.undo?.item?.close()
@@ -425,6 +431,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun render(text: String) = repo?.render(text).orEmpty()
+
+    suspend fun cover(path: String) = repo?.cover(path)
 
     suspend fun image(path: String) = repo?.image(path)
 
@@ -464,7 +472,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         val vault = repo ?: return
         val current = s.document?.path
         save()
-        val doc = vault.document(path)
+        val doc = vault.document(path, view = baseViews[path])
         val previous = listOfNotNull(current)
         update {
             it.copy(
@@ -497,6 +505,37 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         update { it.copy(recentFiles = recent) }
     }
 
+    fun openBaseRow(path: String) = action {
+        sheet(null)
+        navigate(path, Navigation.Link)
+    }
+
+    fun selectBaseView(name: String) = action {
+        val doc = s.document ?: return@action
+        val vault = repo ?: return@action
+        baseViews[doc.path] = name
+        val refreshed = vault.document(doc.path, view = name)
+        update { it.copy(sheet = null, document = refreshed) }
+    }
+
+    suspend fun writeCell(
+        basePath: String,
+        row: String,
+        key: String,
+        kind: CellType,
+        value: String,
+        items: List<BaseListItem>,
+    ) =
+        operations.withLock {
+            val vault = requireNotNull(repo)
+            check(s.document?.path == basePath && !s.readOnly)
+            vault.setCell(row, key, kind, value, items)
+            val doc = vault.document(basePath, view = baseViews[basePath])
+            update { it.copy(document = doc) }
+        }
+
+    fun baseRowActions(path: String) = update { it.copy(sheet = Sheet.BaseRow, target = path) }
+
     fun startEdit(offset: Int) {
         if (s.readOnly) return
         val doc = s.document ?: return
@@ -511,6 +550,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     fun change(value: TextFieldValue) {
         val old = s.editor ?: return
         update { it.copy(editor = value) }
+        if (s.document?.base != null) return
         if (value.text != old.text) {
             autosave?.cancel()
             autosave =
@@ -620,15 +660,15 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         action {
             save()
             val doc = s.document ?: return@action
-            val blocks = repo?.render(doc.source).orEmpty()
+            val refreshed =
+                if (doc.base != null) {
+                    val index = doc.base.views.indexOfFirst { it == doc.base.selected }
+                    repo?.document(doc.path, view = doc.base.selected?.name, viewIndex = index)
+                        ?: doc
+                } else doc.copy(blocks = repo?.render(doc.source).orEmpty())
+            refreshed.base?.selected?.let { baseViews[doc.path] = it.name }
             if (s.editor?.text == doc.source)
-                update {
-                    it.copy(
-                        editor = null,
-                        document = doc.copy(blocks = blocks),
-                        suggestions = emptyList(),
-                    )
-                }
+                update { it.copy(editor = null, document = refreshed, suggestions = emptyList()) }
         }
     }
 

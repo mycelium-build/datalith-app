@@ -30,6 +30,7 @@ import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.ui.todo.TodoSheetContent
 import build.mycelium.datalith.native.workspace.*
 import kotlinx.coroutines.delay
+import uniffi.datalith_android_ffi.BaseLayout
 import uniffi.datalith_android_ffi.EntryKind
 
 fun entryIcon(kind: EntryKind) =
@@ -294,18 +295,50 @@ fun VaultSheet(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
                         picker()
                     }
                 }
+                Sheet.BaseViews ->
+                    s.document?.base?.let { base ->
+                        for (view in base.views) {
+                            val icon =
+                                when (view.layout) {
+                                    BaseLayout.TABLE -> R.drawable.base
+                                    BaseLayout.LIST -> R.drawable.menu
+                                    BaseLayout.CARDS -> R.drawable.image
+                                    BaseLayout.KANBAN -> R.drawable.layout_dashboard
+                                    BaseLayout.GRAPH -> R.drawable.graph
+                                }
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable { vm.selectBaseView(view.name) }
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Glyph(icon)
+                                Text(view.name, Modifier.weight(1f), color = colors.fg)
+                                if (view == base.selected)
+                                    Glyph(R.drawable.check, "Selected", colors.accent)
+                            }
+                        }
+                    }
+                Sheet.BaseRow,
                 Sheet.Actions -> {
+                    val baseRow = s.sheet == Sheet.BaseRow
+                    if (baseRow) Action("Open", R.drawable.note) { vm.openBaseRow(s.target) }
                     val folder =
                         s.rows.any {
                             it.entry.path == s.target && it.entry.kind == EntryKind.FOLDER
                         }
                     if (!s.readOnly) {
-                        for ((action, icon) in creationActions) Action(action.label, icon) {
-                            vm.name(action, s.target)
+                        if (!baseRow) {
+                            for ((action, icon) in creationActions) Action(action.label, icon) {
+                                vm.name(action, s.target)
+                            }
+                            HorizontalDivider(color = colors.hairline)
                         }
-                        HorizontalDivider(color = colors.hairline)
                         Action("Rename", R.drawable.note) { vm.name(FileAction.Rename, s.target) }
-                        Action("Move to…", R.drawable.folder_open) { vm.destinations() }
+                        if (!baseRow)
+                            Action("Move to…", R.drawable.folder_open) { vm.destinations() }
                         if (!folder) Action("Duplicate", R.drawable.file) { vm.duplicate() }
                         HorizontalDivider(color = colors.hairline)
                     }

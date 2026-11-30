@@ -60,7 +60,10 @@ fun BottomBar(s: WorkspaceState, vm: Workspace, wide: Boolean, toggleDock: () ->
             }
             if (wide) Tool(R.drawable.menu, "Toggle sidebar", click = toggleDock)
             val todo = !s.drawer && s.document?.todo != null
-            if (todo) {
+            val base = !s.drawer && s.document?.base != null
+            if (base) {
+                if (!s.readOnly) Tool(R.drawable.pen, "Edit definition") { vm.startEdit(0) }
+            } else if (todo) {
                 TodoTool(R.drawable.funnel, "Filter", s.todoQuery.filtered) {
                     vm.sheet(Sheet.TodoFilter)
                 }
@@ -80,7 +83,7 @@ fun BottomBar(s: WorkspaceState, vm: Workspace, wide: Boolean, toggleDock: () ->
                         vm.name(FileAction.Rename, s.document!!.path)
                     }
             }
-            if (s.drawer || s.document == null || (wide && !todo))
+            if (s.drawer || s.document == null || (wide && !todo && !base))
                 Tool(R.drawable.gear, "Settings") { vm.settings() }
         }
     }
@@ -125,7 +128,13 @@ fun KeyboardBar(s: WorkspaceState, vm: Workspace) {
                 Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                for (command in listOf("B", "I", "Link", "[[", "- [ ]")) {
+                val yaml = s.document?.base != null
+                if (yaml) {
+                    Tool(R.drawable.arrow_right, "Indent") { vm.indent(false) }
+                    Tool(R.drawable.arrow_left, "Outdent") { vm.indent(true) }
+                }
+                for (command in
+                    if (yaml) listOf("- ", ": ") else listOf("B", "I", "Link", "[[", "- [ ]")) {
                     Box(
                         Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clickable {
                             when (command) {
@@ -133,7 +142,8 @@ fun KeyboardBar(s: WorkspaceState, vm: Workspace) {
                                 "I" -> vm.format("*", "*")
                                 "Link" -> vm.format("[", "]()")
                                 "[[" -> vm.insert("[[")
-                                else -> vm.insert("- [ ] ")
+                                "- [ ]" -> vm.insert("- [ ] ")
+                                else -> vm.insert(command)
                             }
                         },
                         contentAlignment = Alignment.Center,
@@ -141,8 +151,10 @@ fun KeyboardBar(s: WorkspaceState, vm: Workspace) {
                         Text(command, fontSize = 15.sp, color = colors.muted)
                     }
                 }
-                Tool(R.drawable.arrow_right, "Indent") { vm.indent(false) }
-                Tool(R.drawable.arrow_left, "Outdent") { vm.indent(true) }
+                if (!yaml) {
+                    Tool(R.drawable.arrow_right, "Indent") { vm.indent(false) }
+                    Tool(R.drawable.arrow_left, "Outdent") { vm.indent(true) }
+                }
             }
             Tool(R.drawable.check, "Done") { vm.done() }
         }

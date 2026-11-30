@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
 import build.mycelium.datalith.native.theme.*
+import build.mycelium.datalith.native.ui.base.*
 import build.mycelium.datalith.native.ui.files.*
 import build.mycelium.datalith.native.ui.note.*
 import build.mycelium.datalith.native.ui.search.*
@@ -120,10 +121,14 @@ fun Shell(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
 private fun Content(s: WorkspaceState, vm: Workspace) {
     val density = LocalDensity.current
     val scroll = key(s.document?.path) { rememberScrollState() }
-    val taskList = key(s.vault?.uri, s.document?.path) { rememberLazyListState() }
+    val documentList =
+        key(s.vault?.uri, s.document?.path, s.document?.base?.selected?.name) {
+            rememberLazyListState()
+        }
     val resultsList = key(s.search, s.query) { rememberLazyListState() }
     var fieldBounds by remember { mutableStateOf(Rect.Zero) }
     val ime = WindowInsets.ime.getBottom(density) > 0
+    var cellEditor by remember { mutableStateOf<CellEditor?>(null) }
     var todoEditing by remember { mutableStateOf(false) }
     var horizontal by remember { mutableStateOf<Float?>(null) }
     var vertical by remember { mutableStateOf<Float?>(null) }
@@ -133,7 +138,7 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
     var barHeight by remember { mutableIntStateOf(0) }
     val drawerProgress = motion(s.drawer, horizontal)
     val searchProgress = motion(s.search, vertical)
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().commitOutsideCell(cellEditor)) {
         val wide = maxWidth >= 600.dp
         val dockWidth = 320.dp
         val width = minOf(maxWidth * .85f, 360.dp)
@@ -149,7 +154,10 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                     .workspaceGestures(
                         s.drawer,
                         s.search,
-                        s.editor == null && s.sheet == null && (s.search || !todoEditing || !ime),
+                        s.editor == null &&
+                            cellEditor == null &&
+                            s.sheet == null &&
+                            (s.search || !todoEditing || !ime),
                         with(density) { width.toPx() },
                         wide,
                         { point -> tables.values.any { it.contains(point + origin) } },
@@ -158,7 +166,8 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                             if (s.search)
                                 fieldBounds.contains(point + origin) &&
                                     !resultsList.canScrollBackward
-                            else if (s.document?.todo != null) !taskList.canScrollBackward
+                            else if (s.document?.todo != null || s.document?.base != null)
+                                !documentList.canScrollBackward
                             else scroll.value == 0
                         },
                         { horizontal = it },
@@ -198,7 +207,31 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                         Modifier.fillMaxSize()
                                             .padding(bottom = with(density) { barHeight.toDp() })
                                     ) {
-                                        Todo(s, vm, taskList) { todoEditing = it }
+                                        Todo(s, vm, documentList) { todoEditing = it }
+                                    }
+                                }
+                            else if (s.document?.base != null)
+                                key(s.vault?.uri, s.document.path, s.document.base.selected?.name) {
+                                    Box(
+                                        Modifier.fillMaxSize()
+                                            .then(
+                                                if (s.editor == null)
+                                                    Modifier.padding(
+                                                        bottom = with(density) { barHeight.toDp() }
+                                                    )
+                                                else Modifier
+                                            )
+                                    ) {
+                                        Base(
+                                            s,
+                                            vm,
+                                            documentList,
+                                            { rect ->
+                                                if (rect == null) tables.remove(-1)
+                                                else tables[-1] = rect
+                                            },
+                                            { cellEditor = it },
+                                        )
                                     }
                                 }
                             else if (s.document != null)

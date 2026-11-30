@@ -26,7 +26,7 @@ import build.mycelium.datalith.android.R
 import build.mycelium.datalith.native.data.defaultTodoQuery
 import build.mycelium.datalith.native.shell.*
 import build.mycelium.datalith.native.theme.*
-import build.mycelium.datalith.native.ui.files.ReadOnlyChip
+import build.mycelium.datalith.native.ui.note.DocumentCaption
 import build.mycelium.datalith.native.ui.note.Title
 import build.mycelium.datalith.native.workspace.*
 import uniffi.datalith_android_ffi.*
@@ -52,15 +52,7 @@ fun Todo(s: WorkspaceState, vm: Workspace, list: LazyListState, editing: (Boolea
             modifier = Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth(),
         ) {
             item("header") {
-                Row(
-                    Modifier.fillMaxWidth().padding(8.dp),
-                    horizontalArrangement =
-                        Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(filename, fontSize = 13.sp, color = colors.muted)
-                    if (s.readOnly) ReadOnlyChip()
-                }
+                DocumentCaption(doc.path, s.readOnly)
                 Title(filename.substringBeforeLast('.'))
                 TodoField(
                     q.search,

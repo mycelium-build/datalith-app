@@ -13,6 +13,14 @@ data class Document(
     val source: String,
     val blocks: List<Block>,
     val todo: TodoPage? = null,
+    val base: BaseDocument? = null,
+)
+
+data class BaseDocument(
+    val views: List<BaseViewInfo> = emptyList(),
+    val selected: BaseViewInfo? = null,
+    val page: BasePage? = null,
+    val error: String? = null,
 )
 
 fun isTodoPath(path: String) =
@@ -86,7 +94,12 @@ private constructor(
             }
         }
 
-    suspend fun document(path: String, query: TodoQuery = defaultTodoQuery()) =
+    suspend fun document(
+        path: String,
+        query: TodoQuery = defaultTodoQuery(),
+        view: String? = null,
+        viewIndex: Int = 0,
+    ) =
         withContext(Dispatchers.IO) {
             val text = vault.read(path)
             Document(
@@ -94,7 +107,39 @@ private constructor(
                 text,
                 if (path.endsWith(".md", true)) vault.renderMarkdown(text) else emptyList(),
                 if (isTodoPath(path)) queryTodo(text, query) else null,
+                if (path.endsWith(".base", true)) loadBase(path, view, viewIndex) else null,
             )
+        }
+
+    private fun loadBase(path: String, name: String?, index: Int): BaseDocument {
+        val views =
+            try {
+                vault.openBase(path)
+            } catch (e: FfiException.Failure) {
+                return BaseDocument(error = e.reason)
+            }
+        val selected =
+            views.firstOrNull { it.name == name } ?: views.getOrNull(index) ?: views.firstOrNull()
+        val base = BaseDocument(views, selected)
+        if (selected == null || selected.layout in listOf(BaseLayout.KANBAN, BaseLayout.GRAPH))
+            return base
+        return try {
+            base.copy(page = vault.queryView(path, selected.name))
+        } catch (e: FfiException.Failure) {
+            base.copy(error = e.reason)
+        }
+    }
+
+    suspend fun setCell(
+        note: String,
+        key: String,
+        kind: CellType,
+        value: String,
+        items: List<BaseListItem>,
+    ) =
+        withContext(Dispatchers.IO) {
+            check(!readOnly)
+            vault.setCell(note, key, kind, value, items)
         }
 
     suspend fun create(path: String, folder: Boolean) =
@@ -129,6 +174,43 @@ private constructor(
         withContext(Dispatchers.IO) {
             val bytes = vault.readBytes(path)
             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }
+
+    suspend fun cover(path: String) =
+        withContext(Dispatchers.IO) {
+            val bytes =
+                if (path.startsWith("https://") || path.startsWith("http://")) {
+                    val request = java.net.URL(path).openConnection() as java.net.HttpURLConnection
+                    try {
+                        request.connectTimeout = 5_000
+                        request.readTimeout = 10_000
+                        request.inputStream.use { input ->
+                            val buffer = ByteArray(16 * 1024)
+                            val output = java.io.ByteArrayOutputStream()
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                if (output.size() + count > 16 * 1024 * 1024)
+                                    return@withContext null
+                                output.write(buffer, 0, count)
+                            }
+                            output.toByteArray()
+                        }
+                    } finally {
+                        request.disconnect()
+                    }
+                } else vault.readBytes(path)
+            val options =
+                android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            options.inJustDecodeBounds = false
+            while (
+                maxOf(options.outWidth, options.outHeight) / options.inSampleSize.coerceAtLeast(1) >
+                    1024
+            ) {
+                options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
+            }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         }
 
     suspend fun render(text: String) = withContext(Dispatchers.IO) { vault.renderMarkdown(text) }

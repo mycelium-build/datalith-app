@@ -115,7 +115,7 @@ fun Modifier.workspaceGestures(
                         else Orientation.Vertical
                     if (
                         axis == Orientation.Horizontal &&
-                            (docked || searching || (!drawer && delta.x < 0))
+                            (docked || searching || (!drawer && !table && delta.x < 0))
                     )
                         break
                     if (
