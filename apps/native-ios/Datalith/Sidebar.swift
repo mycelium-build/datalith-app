@@ -3,6 +3,7 @@ import SwiftUI
 struct Sidebar: View {
   @Bindable var model: AppModel
   let allowsTap: () -> Bool
+
   struct Row: Identifiable {
     let node: TreeNode
     let depth: Int
@@ -14,84 +15,109 @@ struct Sidebar: View {
         + (model.expanded.contains(node.path) ? rows(node.children, depth: depth + 1) : [])
     }
   }
-  private func icon(_ node: TreeNode) -> String {
-    switch node.kind {
-    case .folder: return model.expanded.contains(node.path) ? "folder-open" : "folder"
-    case .note: return "note"
-    case .todo: return "todo"
-    case .base: return "base"
-    case .image: return "image"
-    case .other: return "file"
-    }
+
+  private func actions(_ node: TreeNode?) {
+    guard node != nil || model.writable else { return }
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    model.browserSheet = .actions(node)
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      Menu {
-        ForEach(model.recent) { item in
-          Button {
-            Task { await model.reopen(item) }
-          } label: {
-            Text((model.currentVaultID == item.id ? "✓ " : "") + item.name)
-          }.accessibilityIdentifier("vault." + item.id)
-        }
-        Button("Open a folder…") { model.picker = true }.accessibilityIdentifier("chooseVault")
+      Button {
+        model.browserSheet = .vaults
       } label: {
         HStack {
-          Text(model.vaultName).font(Theme.pixel)
+          Text(model.vaultName).font(Theme.pixel).lineLimit(nil)
+            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
           Pixel("chevron-down")
-          Spacer()
-        }
-        .padding(.horizontal, 16).frame(minHeight: 48)
-      }.foregroundStyle(Theme.ink).accessibilityLabel("Switch vault, " + model.vaultName)
+          Spacer(minLength: 0)
+        }.padding(.horizontal, 12).padding(.vertical, 4).frame(minHeight: 48)
+      }.buttonStyle(.plain).accessibilityLabel("Switch vault, " + model.vaultName)
         .accessibilityIdentifier("vaultMenu")
       Divider()
-      ScrollViewReader { proxy in
-        ScrollView {
-          LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(rows(model.nodes)) { row in
-              let node = row.node
-              Button {
-                guard allowsTap() else { return }
-                if node.kind == .folder {
-                  model.toggleFolder(node.path)
-                } else {
-                  Task { await model.navigate(node.path, via: .replace) }
+      GeometryReader { geo in
+        ScrollViewReader { proxy in
+          ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+              LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(rows(model.nodes)) { row in
+                  treeRow(row).id(row.id)
                 }
-              } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 9) {
-                  if node.kind == .folder {
-                    Pixel(model.expanded.contains(node.path) ? "chevron-down" : "chevron-right")
-                  }
-                  Pixel(icon(node)).foregroundStyle(Theme.muted)
-                  Text(node.name).multilineTextAlignment(.leading)
-                  Spacer(minLength: 0)
-                }
-                .padding(.leading, CGFloat(row.depth) * 14 + (node.kind == .folder ? 12 : 32))
-                .padding(.trailing, 10).padding(.vertical, 7)
-                .frame(minHeight: 44).contentShape(Rectangle())
-                .background(node.path == model.path ? Theme.selected : .clear)
-              }.buttonStyle(.plain).id(node.path)
-                .accessibilityLabel(node.name).accessibilityIdentifier("tree." + node.path)
-                .accessibilityValue(
-                  node.kind == .folder
-                    ? (model.expanded.contains(node.path) ? "Expanded" : "Collapsed") : ""
-                )
-                .accessibilityAddTraits(node.path == model.path ? .isSelected : [])
-            }
+              }
+              if model.nodes.isEmpty { Text("No files").foregroundStyle(Theme.muted).padding() }
+              Color.clear.frame(minHeight: 44).contentShape(Rectangle())
+                .onLongPressGesture { actions(nil) }
+                .accessibilityHidden(!model.writable)
+                .accessibilityLabel("Tree background")
+                .accessibilityAction(named: "New item") { actions(nil) }
+            }.frame(minHeight: geo.size.height, alignment: .top)
           }
-        }
-        .onAppear { if let path = model.path { proxy.scrollTo(path, anchor: .center) } }
-        .onChange(of: model.path) { _, path in if let path { proxy.scrollTo(path, anchor: .center) }
+          .task(id: Reveal(path: model.path, viewport: geo.size, drawer: model.drawer)) {
+            await Task.yield()
+            if !Task.isCancelled, let path = model.path { proxy.scrollTo(path, anchor: .center) }
+          }
         }
       }
       Divider()
       HStack {
-        IconAction(icon: "note-plus", label: "New note", id: "sidebarNewNote") {}
-        IconAction(icon: "folder-plus", label: "New folder", id: "newFolder") {}
+        if model.writable {
+          IconAction(icon: "note-plus", label: "New note", id: "sidebarNewNote") {
+            model.browserSheet = .create(model.path?.parentKey ?? "", .note)
+          }
+          IconAction(icon: "folder-plus", label: "New folder", id: "newFolder") {
+            model.browserSheet = .create("", .folder)
+          }
+        }
         Spacer()
-        IconAction(icon: "gear", label: "Settings", id: "settings") {}
-      }.padding(.horizontal, 10).disabled(true)
+        IconAction(icon: "gear", label: "Settings", id: "settings") {}.disabled(true)
+      }.padding(.horizontal, 10)
     }
+  }
+
+  private struct Reveal: Equatable {
+    let path: String?
+    let viewport: CGSize
+    let drawer: Bool
+  }
+
+  private func treeRow(_ row: Row) -> some View {
+    let node = row.node
+    let folder = node.kind == .folder
+    let expanded = model.expanded.contains(node.path)
+    func open() {
+      guard allowsTap() else { return }
+      if folder {
+        model.toggleFolder(node.path)
+      } else {
+        Task { await model.navigate(node.path, via: .replace) }
+      }
+    }
+    return HStack(alignment: .firstTextBaseline, spacing: 8) {
+      if folder { Pixel(expanded ? "chevron-down" : "chevron-right") }
+      Pixel(folder && expanded ? "folder-open" : node.icon).foregroundStyle(Theme.muted)
+      Text(node.name).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 0)
+    }
+    .padding(.leading, CGFloat(row.depth) * 16 + (folder ? 12 : 32))
+    .padding(.trailing, 10).padding(.vertical, 7)
+    .frame(minHeight: 44).contentShape(Rectangle())
+    .background(node.path == model.path ? Theme.selected : .clear)
+    .gesture(
+      LongPressGesture().exclusively(before: TapGesture()).onEnded { gesture in
+        switch gesture {
+        case .first: actions(node)
+        case .second: open()
+        }
+      }
+    )
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(node.name)
+    .accessibilityValue(folder ? (expanded ? "Expanded" : "Collapsed") : "")
+    .accessibilityAddTraits(.isButton)
+    .accessibilityAddTraits(node.path == model.path ? .isSelected : [])
+    .accessibilityIdentifier("tree." + node.path)
+    .accessibilityAction { open() }
+    .accessibilityAction(named: "Actions") { actions(node) }
   }
 }

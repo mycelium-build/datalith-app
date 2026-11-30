@@ -8,6 +8,10 @@ final class AppModel {
   var vaultName = ""
   var currentVaultID: String?
   var recent: [SavedVault] = []
+  var browserSheet: BrowserSheet?
+  var pickerAfterSheet = false
+  var replacingRecentID: String?
+  var toast: VaultToast?
   var picker = false
   var errorMessage: String?
   var nodes: [TreeNode] = []
@@ -24,7 +28,8 @@ final class AppModel {
   var searching = false
   var editing = false
   var caret = 0
-  var readerOffset: CGFloat = 0
+  var readingAnchor: (offset: Int, y: CGFloat)?
+  @ObservationIgnored var readerOffset: CGFloat = 0
   var loading = false
   var catalogRevision = 0
   private var dirty = false
@@ -33,7 +38,7 @@ final class AppModel {
   private var didRestore = false
   private var treeKey: String { "expanded:" + (currentVaultID ?? "") }
 
-  var title: String { path.map { Self.title($0) } ?? vaultName }
+  var title: String { path.map { Self.title($0) } ?? "" }
 
   static func title(_ path: String) -> String {
     let url = URL(fileURLWithPath: path)
@@ -54,12 +59,21 @@ final class AppModel {
         return
       }
     #endif
-    if let first = recent.first { await reopen(first) }
+    if UserDefaults.standard.bool(forKey: "documentationSelected") || recent.isEmpty {
+      await open(VaultService.documentation)
+    } else if let first = recent.first {
+      await reopen(first)
+    }
   }
 
   func reopen(_ saved: SavedVault) async {
-    do { await open(try saved.resolve(), savedID: saved.id) } catch {
-      errorMessage = error.localizedDescription
+    do {
+      let url = try saved.resolve()
+      guard saved.available else { throw CocoaError(.fileNoSuchFile) }
+      await open(url, savedID: saved.id)
+    } catch {
+      if service == nil { await open(VaultService.documentation) }
+      chooseFolder(replacing: saved.id)
     }
   }
 
@@ -81,13 +95,19 @@ final class AppModel {
       let matching = recent.filter {
         (try? $0.resolve().standardizedFileURL) == url.standardizedFileURL
       }
-      let saved = try await next.bookmark(id: savedID ?? matching.first?.id ?? UUID().uuidString)
+      if url == VaultService.documentation {
+        currentVaultID = "documentation"
+      } else {
+        let saved = try await next.bookmark(id: savedID ?? matching.first?.id ?? UUID().uuidString)
+        let previousIDs = Set(matching.map(\.id))
+        recent.removeAll { $0.id == saved.id || previousIDs.contains($0.id) }
+        recent.insert(saved, at: 0)
+        currentVaultID = saved.id
+        saveRecents()
+      }
       service = next
-      currentVaultID = saved.id
-      let previousIDs = Set(matching.map(\.id))
-      recent.removeAll { $0.id == saved.id || previousIDs.contains($0.id) }
-      recent.insert(saved, at: 0)
-      UserDefaults.standard.set(try JSONEncoder().encode(recent), forKey: "recentVaults")
+      toast = nil
+      UserDefaults.standard.set(url == VaultService.documentation, forKey: "documentationSelected")
       vaultName = name
       self.writable = writable
       self.nodes = nodes
@@ -103,6 +123,33 @@ final class AppModel {
       drawer = true
       docked = true
     } catch { errorMessage = error.localizedDescription }
+  }
+
+  func chooseFolder(replacing id: String? = nil) {
+    replacingRecentID = id
+    if browserSheet == nil {
+      picker = true
+    } else {
+      pickerAfterSheet = true
+      browserSheet = nil
+    }
+  }
+
+  private func saveRecents() {
+    UserDefaults.standard.set(try? JSONEncoder().encode(recent), forKey: "recentVaults")
+  }
+
+  func removeRecent(_ saved: SavedVault) async {
+    if currentVaultID == saved.id {
+      if let next = recent.first(where: { $0.id != saved.id && $0.available }) {
+        await reopen(next)
+      } else {
+        await open(VaultService.documentation)
+      }
+      guard currentVaultID != saved.id else { return }
+    }
+    recent.removeAll { $0.id == saved.id }
+    saveRecents()
   }
 
   func changed(_ paths: [String], structure: Bool, session: VaultService) async {
@@ -171,19 +218,24 @@ final class AppModel {
       documentKind = kind
       source = text
       blocks = rendered
+      readingAnchor = nil
       readerOffset = 0
       caret = 0
       dirty = false
       editing = false
       searching = false
       drawer = false
-      var parts = file.split(separator: "/").dropLast()
-      while !parts.isEmpty {
-        expanded.insert(parts.joined(separator: "/"))
-        parts = parts.dropLast()
-      }
-      rememberExpansion()
+      revealParent(of: file)
     } catch { errorMessage = error.localizedDescription }
+  }
+
+  func revealParent(of file: String) {
+    var parts = file.split(separator: "/").dropLast()
+    while !parts.isEmpty {
+      expanded.insert(parts.joined(separator: "/"))
+      parts = parts.dropLast()
+    }
+    rememberExpansion()
   }
 
   func follow(_ authored: String) async {
@@ -244,6 +296,70 @@ final class AppModel {
     guard await flush() else { return }
     blocks = await service.render(source)
     editing = false
+  }
+
+  func perform(_ action: FileAction) async throws {
+    guard writable, !loading, let service else { throw CocoaError(.userCancelled) }
+    loading = true
+    defer { loading = false }
+    guard await flush() else { throw CocoaError(.fileWriteUnknown) }
+    let result = try await service.perform(action)
+    nodes = try await service.tree()
+    switch result {
+    case .created(let file, let kind):
+      revealParent(of: file)
+      if kind != .folder {
+        loading = false
+        await navigate(file, via: .replace)
+        if path == file && kind == .note { beginEditing(at: 0) }
+      }
+    case .relocated(let old, let new):
+      func remap(_ key: String) -> String {
+        key == old || key.hasPrefix(old + "/") ? new + String(key.dropFirst(old.count)) : key
+      }
+      back = back.map(remap)
+      forward = forward.map(remap)
+      expanded = Set(expanded.map(remap))
+      revealParent(of: new)
+      if let current = path {
+        let updated = remap(current)
+        path = updated
+        if documentKind == .note {
+          await service.observe(updated)
+          (source, blocks) = try await service.read(updated)
+        }
+      }
+    case .duplicated: break
+    case .deleted(let key, let item):
+      func removed(_ file: String) -> Bool { file == key || file.hasPrefix(key + "/") }
+      let reopen = path.flatMap { removed($0) ? $0 : nil }
+      back.removeAll(where: removed)
+      forward.removeAll(where: removed)
+      if reopen != nil {
+        await service.observe(nil)
+        path = nil
+        editing = false
+        source = ""
+        blocks = []
+      }
+      showToast("“" + Self.title(key) + "” deleted", undo: .restore(item, reopen))
+    case .restored(let file):
+      if let file {
+        loading = false
+        await navigate(file, via: .replace)
+      }
+    }
+  }
+
+  func showToast(_ message: String, undo: FileAction? = nil) {
+    let next = VaultToast(message: message, undo: undo)
+    toast = next
+    UIAccessibility.post(
+      notification: .announcement, argument: message + (undo == nil ? "" : ". Undo"))
+    Task {
+      try? await Task.sleep(for: .seconds(undo == nil ? 2 : 5))
+      if toast?.id == next.id { toast = nil }
+    }
   }
 
   func showSearch() {

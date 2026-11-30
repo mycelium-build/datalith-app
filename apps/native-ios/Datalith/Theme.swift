@@ -29,7 +29,15 @@ enum Theme {
   static let ink = Color(uiColor: ui("foreground", fallback: .label))
   static let muted = Color(uiColor: ui("muted.foreground", fallback: .secondaryLabel))
   static let accent = Color(uiColor: ui("accent.background", fallback: .systemBlue))
-  static let selected = Color(uiColor: ui("list.active.background", fallback: .secondarySystemFill))
+  static let selected = Color(
+    uiColor: ui(
+      "selection.background", fallback: ui("list.active.background", fallback: .secondarySystemFill)
+    ))
+  static let sidebar = Color(
+    uiColor: ui(
+      "sidebar.background", fallback: ui("popover.background", fallback: .secondarySystemBackground)
+    ))
+  static let border = Color(uiColor: ui("border", fallback: .separator))
   static let panel = Color(uiColor: ui("popover.background", fallback: .secondarySystemBackground))
   static let pixel = Font.custom("PixeloidSans", size: 20, relativeTo: .headline)
 }

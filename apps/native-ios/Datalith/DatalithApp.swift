@@ -23,8 +23,10 @@ struct DatalithApp: App {
       }
       .foregroundStyle(Theme.ink).background(Theme.canvas).tint(Theme.accent)
       .fileImporter(isPresented: $model.picker, allowedContentTypes: [.folder]) { result in
+        let replacing = model.replacingRecentID
+        model.replacingRecentID = nil
         switch result {
-        case .success(let url): Task { await model.open(url) }
+        case .success(let url): Task { await model.open(url, savedID: replacing) }
         case .failure(let error):
           if (error as NSError).code != NSUserCancelledError {
             model.errorMessage = error.localizedDescription

@@ -6,6 +6,7 @@ enum ShellAxis { case drawer, search, dismissSearch }
 /// A marker in the shell's coordinate space. Installing on its window lets the scroll view
 /// and text interactions see the same touches without placing a hit target over either.
 struct ShellPan: UIViewRepresentable {
+  let blocked: Bool
   let wide: Bool
   let drawer: Bool
   let dockWidth: CGFloat
@@ -50,12 +51,14 @@ final class AxisPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
   private var last = CGPoint.zero
   private var velocity: CGFloat = 0
   private var scrolls = [UIScrollView]()
+  private var horizontalScroller: UIScrollView?
+  private var axisLockedHorizontal = false
   private var atTop = true
   private var startedInSidebar = false
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
     guard let touch = touches.first, event.allTouches?.count == 1, let marker, let config,
-      touch.view?.window === marker.window
+      !config.blocked, touch.view?.window === marker.window
     else {
       state = .failed
       return
@@ -75,6 +78,7 @@ final class AxisPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
       if let scroll = current as? UIScrollView { scrolls.append(scroll) }
       item = current.superview
     }
+    horizontalScroller = scrolls.first { $0.contentSize.width > $0.bounds.width + 1 }
     atTop = scrolls.allSatisfy { $0.contentOffset.y <= -$0.adjustedContentInset.top + 1 }
   }
 
@@ -85,21 +89,22 @@ final class AxisPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
     let dy = point.y - origin.y
     if axis == nil {
       guard max(abs(dx), abs(dy)) >= 10 else { return }
-      guard touch.timestamp - beganAt < 0.45 else {
+      guard axisLockedHorizontal || touch.timestamp - beganAt < 0.45 else {
         state = .failed
         return
       }
-      if abs(dx) > abs(dy) {
+      if axisLockedHorizontal || abs(dx) > abs(dy) {
         guard !config.wide, !config.searching, config.drawer ? dx < 0 : dx > 0 else {
           state = .failed
           return
         }
-        if !config.drawer
-          && scrolls.contains(where: {
-            $0.contentSize.width > $0.bounds.width + 1
-              && $0.contentOffset.x > -$0.adjustedContentInset.left + 1
-          })
+        axisLockedHorizontal = true
+        if !config.drawer, let scroll = horizontalScroller,
+          scroll.contentOffset.x > -scroll.adjustedContentInset.left + 1
         {
+          origin.x = point.x
+          last = point
+          lastTime = touch.timestamp
           return
         }
         axis = .drawer
@@ -146,6 +151,8 @@ final class AxisPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
     super.reset()
     axis = nil
     scrolls = []
+    horizontalScroller = nil
+    axisLockedHorizontal = false
     velocity = 0
   }
   func gestureRecognizer(

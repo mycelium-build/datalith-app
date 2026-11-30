@@ -9,10 +9,19 @@ struct SavedVault: Codable, Identifiable {
 
   func resolve() throws -> URL {
     var stale = false
-    return try URL(
+    let url = try URL(
       resolvingBookmarkData: bookmark, options: [.withoutUI],
       relativeTo: nil, bookmarkDataIsStale: &stale)
+    guard !stale else { throw CocoaError(.fileReadNoSuchFile) }
+    return url
   }
+  var available: Bool {
+    guard let url = try? resolve() else { return false }
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    return FileManager.default.fileExists(atPath: url.path)
+  }
+
 }
 
 final class CatalogEvents: CatalogListener {
@@ -24,6 +33,7 @@ final class CatalogEvents: CatalogListener {
 
 /// The security scope and catalog have the same lifetime, including outstanding saves.
 actor VaultService {
+  static let documentation = URL(fileURLWithPath: "/datalith-embedded:/documentation")
   let url: URL
   private let scoped: Bool
   private var vault: Vault?
@@ -32,7 +42,7 @@ actor VaultService {
 
   init(url: URL) {
     self.url = url
-    scoped = url.startAccessingSecurityScopedResource()
+    scoped = url != Self.documentation && url.startAccessingSecurityScopedResource()
   }
 
   deinit { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -41,7 +51,9 @@ actor VaultService {
     let data = try FileManager.default.url(
       for: .applicationSupportDirectory, in: .userDomainMask,
       appropriateFor: nil, create: true)
-    let session = try Vault.open(root: url.path, appDataDir: data.path)
+    let session = try Vault.open(
+      root: url == Self.documentation ? "datalith-embedded:/documentation" : url.path,
+      appDataDir: data.path)
     try session.subscribe(listener: events)
     let tree = try session.tree()
     vault = session
@@ -61,7 +73,7 @@ actor VaultService {
   func search(_ query: String) -> [SearchHit] { vault?.search(query: query) ?? [] }
   func resolve(_ target: String) -> String? { vault?.resolve(target: target) }
   func observe(_ path: String?) {
-    guard let path, let listener else {
+    guard url != Self.documentation, let path, let listener else {
       observation = nil
       return
     }
@@ -96,7 +108,7 @@ actor VaultService {
       for candidate in candidates {
         let file = candidate.resolvingSymlinksInPath().standardizedFileURL
         guard file.path.hasPrefix(root.path + "/"),
-          let source = CGImageSourceCreateWithURL(file as CFURL, nil)
+          let source = imageSource(file, root: root)
         else { continue }
         let options: [CFString: Any] = [
           kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -110,6 +122,32 @@ actor VaultService {
       }
     }
     return images
+  }
+  private func imageSource(_ file: URL, root: URL) -> CGImageSource? {
+    if url == Self.documentation {
+      let key = String(file.path.dropFirst(root.path.count + 1))
+      guard let data = try? vault?.readBytes(path: key) else { return nil }
+      return CGImageSourceCreateWithData(data as CFData, nil)
+    }
+    return CGImageSourceCreateWithURL(file as CFURL, nil)
+  }
+
+  func perform(_ action: FileAction) throws -> FileResult {
+    guard let vault else { throw CocoaError(.fileNoSuchFile) }
+    switch action {
+    case .create(let parent, let name, let kind):
+      return .created(try vault.create(parent: parent, name: name, kind: kind), kind)
+    case .relocate(let path, let parent, let filename):
+      return .relocated(path, try vault.relocate(key: path, parent: parent, filename: filename))
+    case .duplicate(let path):
+      _ = try vault.duplicate(key: path)
+      return .duplicated
+    case .delete(let path):
+      return .deleted(path, try vault.delete(key: path))
+    case .restore(let item, let reopen):
+      try vault.restore(item: item)
+      return .restored(reopen)
+    }
   }
   func render(_ text: String) -> [Block] { renderMarkdown(text: text) }
   func write(_ text: String, to path: String) throws {

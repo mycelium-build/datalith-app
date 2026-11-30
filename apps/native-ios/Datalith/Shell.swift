@@ -4,19 +4,23 @@ struct Shell: View {
   @Bindable var model: AppModel
   @Environment(\.horizontalSizeClass) private var horizontalSize
   @State private var translation: CGFloat = 0
+  @State private var suppressTapUntil = Date.distantPast
+  @Environment(\.dynamicTypeSize) private var size
   @State private var pull: CGFloat = 0
 
   var body: some View {
     GeometryReader { geo in
       let wide = horizontalSize == .regular && geo.size.width >= 700
-      let width = min(320, geo.size.width * 0.85)
+      let width =
+        wide && size.isAccessibilitySize
+        ? min(400, geo.size.width * 0.46) : min(320, geo.size.width * 0.85)
       let dock = wide && model.docked
       let reveal = min(width, max(0, (model.drawer ? width : 0) + translation))
       ZStack(alignment: .leading) {
         HStack(spacing: 0) {
           if dock {
             sidebar(docked: true).frame(width: width)
-            Divider()
+            Theme.border.frame(width: 1)
           }
           content(wide: wide)
         }
@@ -33,11 +37,14 @@ struct Shell: View {
       }
       .background {
         ShellPan(
-          wide: wide, drawer: model.drawer, dockWidth: dock ? width : 0,
+          blocked: model.browserSheet != nil || model.picker, wide: wide, drawer: model.drawer,
+          dockWidth: dock ? width : 0,
           drawerWidth: width, editing: model.editing, searching: model.searching,
           moved: { axis, delta in
             switch axis {
-            case .drawer: translation = delta
+            case .drawer:
+              suppressTapUntil = Date().addingTimeInterval(0.25)
+              translation = delta
             case .search: pull = min(78, max(0, delta))
             case .dismissSearch: break
             }
@@ -58,6 +65,27 @@ struct Shell: View {
             }
           })
       }
+      .sheet(
+        isPresented: Binding(
+          get: { model.browserSheet != nil }, set: { if !$0 { model.browserSheet = nil } }),
+        onDismiss: {
+          if model.pickerAfterSheet {
+            model.pickerAfterSheet = false
+            model.picker = true
+          }
+        }
+      ) { BrowserSheets(model: model) }
+      .overlay(alignment: .bottom) {
+        if let toast = model.toast {
+          ToastView(toast: toast) {
+            guard let undo = toast.undo else { return }
+            model.toast = nil
+            Task {
+              do { try await model.perform(undo) } catch { model.errorMessage = fileMessage(error) }
+            }
+          }.padding(.bottom, 58)
+        }
+      }
       .onChange(of: wide) { _, _ in
         translation = 0
         pull = 0
@@ -69,8 +97,18 @@ struct Shell: View {
   private func settle(_ change: () -> Void) { withAnimation(.easeOut(duration: 0.2), change) }
 
   private func sidebar(docked: Bool) -> some View {
-    Sidebar(model: model, allowsTap: { docked || (model.drawer && translation == 0) })
-      .background(Theme.panel.ignoresSafeArea())
+    Sidebar(
+      model: model,
+      allowsTap: { Date() >= suppressTapUntil && (docked || (model.drawer && translation == 0)) }
+    )
+    .background(Theme.sidebar.ignoresSafeArea())
+  }
+
+  private var documentTitle: some View {
+    let base = UIFont(name: "PixeloidSans", size: 20) ?? .systemFont(ofSize: 20)
+    let font = UIFontMetrics(forTextStyle: .body).scaledFont(for: base)
+    return Text(model.searching ? "Search" : model.title).font(Font(font))
+      .accessibilityAddTraits(.isHeader).accessibilityIdentifier("documentTitle")
   }
 
   private func content(wide: Bool) -> some View {
@@ -97,12 +135,18 @@ struct Shell: View {
           .accessibilityHidden(true)
         }
       }
+      .safeAreaInset(edge: .top, spacing: 0) {
+        if size.isAccessibilitySize, model.path != nil || model.searching {
+          documentTitle.fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.center).padding(.horizontal, 8)
+        }
+      }
+      .toolbarVisibility(size.isAccessibilitySize ? .hidden : .automatic, for: .navigationBar)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        if model.path != nil || model.searching || !(wide && model.docked) {
+        if !size.isAccessibilitySize, model.path != nil || model.searching {
           ToolbarItem(placement: .principal) {
-            Text(model.searching ? "Search" : model.title).font(Theme.pixel)
-              .accessibilityAddTraits(.isHeader).accessibilityIdentifier("documentTitle")
+            documentTitle
           }
         }
         if !model.editing && !model.searching && (wide || !model.drawer) {
@@ -121,9 +165,14 @@ struct Shell: View {
               }
             }.disabled(model.forward.isEmpty)
             Spacer()
-            if model.path != nil && model.documentKind == .note {
-              IconAction(icon: "note-plus", label: "New note", id: "newNote") {}.disabled(true)
-              IconAction(icon: "pen", label: "Rename", id: "rename") {}.disabled(true)
+            if let path = model.path, model.writable, model.documentKind == .note {
+              IconAction(icon: "note-plus", label: "New note", id: "newNote") {
+                model.browserSheet = .create(path.parentKey, .note)
+              }
+              IconAction(icon: "pen", label: "Rename", id: "rename") {
+                model.browserSheet = .rename(
+                  TreeNode(path: path, name: model.title, kind: .note, children: []))
+              }
             }
           }
         }
