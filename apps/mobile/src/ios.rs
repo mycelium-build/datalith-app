@@ -1,4 +1,5 @@
 use super::workspace::{Command, ScreenControls, Workspace};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, Entity, Modifiers, PinchEvent, PlatformInput, TouchPhase, Window, point, px};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
@@ -8,7 +9,7 @@ use std::{
 
 unsafe extern "C" {
     fn UIAccessibilityIsReduceMotionEnabled() -> bool;
-    fn datalith_install_controls(view: *mut c_void);
+    fn datalith_install_controls(view: *mut c_void, background: u32);
     fn datalith_set_controls_json(json: *const c_char, background: u32);
     fn datalith_preferred_text_size() -> f64;
     fn datalith_system_dark() -> bool;
@@ -65,9 +66,10 @@ pub fn attach(view: &Entity<Workspace>, window: &Window, cx: &App) {
             });
         }));
     });
+    let background: u32 = gpui_kit::Rgba::from(cx.theme().background).into();
     // UIKit retains the window's content controller on the main thread.
     unsafe {
-        datalith_install_controls(native.ui_view.as_ptr());
+        datalith_install_controls(native.ui_view.as_ptr(), background);
     }
 }
 

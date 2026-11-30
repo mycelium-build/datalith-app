@@ -11,6 +11,8 @@ targets:
       - Controls.m
       - Folders.m
       - Sheets.m
+      # The launch screen's color: the theme's background, light or dark.
+      - Launch.xcassets
       - path: ../../../assets/logo/stable/datalith.icon
         buildPhase: resources
         type: file
@@ -28,7 +30,8 @@ targets:
             CFBundleURLSchemes: [datalith]
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         UIAppFonts: [PixeloidSans.ttf, PixeloidSans-Bold.ttf]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

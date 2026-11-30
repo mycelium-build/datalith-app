@@ -268,8 +268,14 @@ static void removeShortcutBar(UIView *view) {
 
 // Keep the GPUI controller and text input view together. UIKit places only
 // the navigation controls and adjusts the surface's safe area on display changes.
-void datalith_install_controls(void *pointer) {
+void datalith_install_controls(void *pointer, uint32_t background) {
     UIView *view = (__bridge UIView *)pointer;
+    // Until the first frame is drawn, the view shows the theme's background
+    // in place of black, as the launch screen did.
+    backgroundRGBA = background;
+    view.backgroundColor = [UIColor colorWithRed:((background >> 24) & 255) / 255.0
+        green:((background >> 16) & 255) / 255.0 blue:((background >> 8) & 255) / 255.0 alpha:1];
+    view.window.backgroundColor = view.backgroundColor;
     dispatch_async(dispatch_get_main_queue(), ^{
         UIWindow *window = view.window;
         UIViewController *content = window.rootViewController;

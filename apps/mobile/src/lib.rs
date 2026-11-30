@@ -143,6 +143,16 @@ fn launch(app: Application, documents: PathBuf) {
             commands::attach(&view, window, cx);
             #[cfg(target_os = "ios")]
             ios::attach(&view, window, cx);
+            // The splash screen goes once the first frame is on screen: when
+            // the second one starts.
+            #[cfg(target_os = "android")]
+            window.on_next_frame(|window, _| {
+                window.on_next_frame(|_, _| {
+                    if let Err(error) = external_folder::content_drawn() {
+                        eprintln!("Cannot hide the splash screen: {error}");
+                    }
+                });
+            });
             cx.new(|cx| Root::new(view, window, cx))
         }) {
             eprintln!("Cannot open the mobile workspace: {error}");

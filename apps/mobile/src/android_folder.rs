@@ -250,6 +250,14 @@ pub fn set_system_bars(background: gpui_kit::Hsla, light: bool) {
     }
 }
 
+/// Lets the splash screen go: GPUI drew its first frame.
+pub fn content_drawn() -> anyhow::Result<()> {
+    activity(|env, app| {
+        env.call_method(app, "contentDrawn", "()V", &[])?;
+        Ok(())
+    })
+}
+
 /// Sends the app to the background, as the system Back does on a launcher
 /// screen. The Activity stays alive: GPUI cannot build its App a second time
 /// in the same process, so the Activity must not be finished and recreated.

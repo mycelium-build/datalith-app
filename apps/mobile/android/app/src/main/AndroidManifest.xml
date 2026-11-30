@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="Datalith" android:icon="@drawable/datalith" android:theme="@android:style/Theme.Material.NoActionBar">
+    <application android:label="Datalith" android:icon="@drawable/datalith" android:theme="@style/Datalith">
         <activity android:name="build.mycelium.datalith.DatalithActivity"
             android:launchMode="singleTop" android:exported="true" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|fontScale">

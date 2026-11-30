@@ -19,12 +19,38 @@ public final class DatalithActivity extends GpuiInputActivity {
 
     /** The last font scale sent to Rust, so other configuration changes send nothing. */
     private float fontScale;
+    /** GPUI drew its first frame: the splash screen may go. */
+    private volatile boolean drawn;
 
     @Override protected void onCreate(android.os.Bundle state) {
         super.onCreate(state);
         attach(this);
         fontScale = getResources().getConfiguration().fontScale;
+        keepSplashUntilDrawn();
         if (state == null) deliverLink(getIntent());
+    }
+    /**
+     * The splash screen stays until GPUI has drawn, in place of the black of a surface not yet
+     * drawn: the window holds its own first draw until then, as the splash screen API suggests.
+     * After ten seconds it goes in any case.
+     */
+    private void keepSplashUntilDrawn() {
+        android.view.View content = findViewById(android.R.id.content);
+        content.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                if (!drawn) return false;
+                content.getViewTreeObserver().removeOnPreDrawListener(this);
+                return true;
+            }
+        });
+        content.postDelayed(this::contentDrawn, 10_000);
+        // The app is already drawn beneath: it shows at once, without a fade.
+        getSplashScreen().setOnExitAnimationListener(android.window.SplashScreenView::remove);
+    }
+    /** Called by Rust once GPUI has drawn its first frame. */
+    public void contentDrawn() {
+        drawn = true;
+        runOnUiThread(() -> findViewById(android.R.id.content).invalidate());
     }
     /**
      * The manifest lists {@code fontScale} in {@code configChanges}: GPUI cannot build its App
