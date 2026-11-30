@@ -8,6 +8,7 @@ use datalith_core::base::{BaseDefinition, DisplayProperty, HARD_RESULT_LIMIT, Su
 use datalith_core::filter::PropertyPath;
 
 mod cover;
+pub mod graph;
 pub use cover::CardImage;
 mod list;
 pub use list::ListItem;

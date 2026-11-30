@@ -3,9 +3,9 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::Point;
+use super::Point;
 
-use crate::viewers::base::graph::model::{
+use super::model::{
     BASE_NODE_RADIUS, GraphSnapshot, LegendEntry, ViewEdge, ViewEdgeStyle, ViewNode, border_width,
     deterministic_position, hover_border_width, incoming_link_scale, resolve_class_node_style,
 };
@@ -183,7 +183,7 @@ fn view_node(
         .to_string();
     ViewNode {
         label,
-        relative_path: node.path.clone(),
+        path: node.path.clone(),
         orphan,
         color: style.color,
         border_color: style.border.color,

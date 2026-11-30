@@ -3,10 +3,8 @@
 mod camera;
 pub(super) mod model;
 mod paint;
-mod physics;
-mod snapshot;
 
-use std::path::PathBuf;
+use datalith_vault::base::graph::{Point as GraphPoint, Simulation};
 
 use gpui_kit::component::{ActiveTheme, ElementExt, Theme, WindowExt, h_flex};
 use gpui_kit::{
@@ -17,13 +15,11 @@ use gpui_kit::{
 
 use crate::handler::{FileHandler, FileHandlerEvent};
 use crate::notifications;
-use datalith_core::base::GraphConfig;
 
 use self::camera::Camera;
 use self::model::{
     GraphFocus, GraphSnapshot, LegendEntry, NODE_LABEL_WIDTH, hit_test_nodes, label_node_indices,
 };
-use self::physics::Simulation;
 
 use paint::HOVER_DIM_OPACITY;
 
@@ -176,7 +172,7 @@ impl GraphState {
                 if let Some(index) = node
                     && let Some(node) = snapshot.nodes.get_mut(index)
                 {
-                    node.velocity = Point::default();
+                    node.velocity = GraphPoint::default();
                 }
                 node
             }
@@ -222,8 +218,11 @@ impl GraphState {
                     if let Some(snapshot) = &mut self.snapshot
                         && let Some(node) = snapshot.nodes.get_mut(index)
                     {
-                        node.position = world;
-                        node.velocity = Point::default();
+                        node.position = GraphPoint {
+                            x: world.x,
+                            y: world.y,
+                        };
+                        node.velocity = GraphPoint::default();
                         self.simulation.reheat();
                     }
                 } else if was_moved {
@@ -268,8 +267,8 @@ impl GraphState {
             }
             match &mut self.snapshot {
                 Some(snapshot) => snapshot.nodes.get_mut(index).map(|node| {
-                    node.velocity = Point::default();
-                    node.relative_path.to_string_lossy().replace('\\', "/")
+                    node.velocity = GraphPoint::default();
+                    node.path.to_string_lossy().replace('\\', "/")
                 }),
                 None => None,
             }
@@ -472,19 +471,6 @@ fn render_legend(legend: &[LegendEntry], theme: &Theme) -> AnyElement {
         .bg(theme.background)
         .children(rows)
         .into_any_element()
-}
-
-/// Builds a `GraphSnapshot` from query rows for the given view configuration.
-///
-/// `rows` are `(relative_path, links, class_hits)` triples already stripped of the vault root;
-/// class membership comes straight from SQL boolean columns. `summary_lines` feed the summary box.
-pub(super) fn build_graph_snapshot(
-    config: &GraphConfig,
-    root: &std::path::Path,
-    rows: impl IntoIterator<Item = (PathBuf, Vec<String>, Vec<bool>)>,
-    summary_lines: Vec<String>,
-) -> GraphSnapshot {
-    snapshot::build(config, root, rows, summary_lines)
 }
 
 impl Render for GraphState {

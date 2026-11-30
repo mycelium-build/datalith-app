@@ -1,4 +1,4 @@
-use gpui_kit::{Point, point};
+use super::{Point, point};
 
 use conv::{ConvAsUtil, ConvUtil, UnwrapOrInf};
 
@@ -11,11 +11,11 @@ const BARNES_HUT_THETA: f32 = 1.0;
 const MAX_ACCELERATION: f32 = 4.0;
 const MAX_VELOCITY: f32 = 16.0;
 
-pub(super) fn vector_length(vector: Point<f32>) -> f32 {
+pub(super) fn vector_length(vector: Point) -> f32 {
     vector.x.hypot(vector.y)
 }
 
-pub(super) fn clamp_magnitude(vector: Point<f32>, maximum: f32) -> Point<f32> {
+pub(super) fn clamp_magnitude(vector: Point, maximum: f32) -> Point {
     let length = vector_length(vector);
     if !length.is_finite() {
         return Point::default();
@@ -33,7 +33,7 @@ pub(super) fn link_force_scale(degree: usize) -> f32 {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Simulation {
+pub struct Simulation {
     alpha: f32,
 }
 
@@ -44,7 +44,7 @@ impl Default for Simulation {
 }
 
 impl Simulation {
-    pub(super) fn step(&mut self, snapshot: &mut GraphSnapshot, pinned: Option<usize>) {
+    pub fn step(&mut self, snapshot: &mut GraphSnapshot, pinned: Option<usize>) {
         if self.is_sleeping() || snapshot.nodes.is_empty() {
             return;
         }
@@ -52,7 +52,7 @@ impl Simulation {
         let positions: Vec<_> = snapshot.nodes.iter().map(|node| node.position).collect();
         let tree = QuadTree::new(&positions);
         let physics = snapshot.physics;
-        let mut forces: Vec<Point<f32>> = vec![Point::default(); snapshot.nodes.len()];
+        let mut forces: Vec<Point> = vec![Point::default(); snapshot.nodes.len()];
         let mut link_degrees = vec![0_usize; snapshot.nodes.len()];
         for edge in &snapshot.edges {
             if let Some(degree) = link_degrees.get_mut(edge.source) {
@@ -126,8 +126,7 @@ impl Simulation {
             node.position.x += node.velocity.x;
             node.position.y += node.velocity.y;
             if !node.position.x.is_finite() || !node.position.y.is_finite() {
-                node.position =
-                    deterministic_position(&node.relative_path.to_string_lossy(), node_count);
+                node.position = deterministic_position(&node.path.to_string_lossy(), node_count);
                 node.velocity = Point::default();
             }
         }
@@ -135,27 +134,28 @@ impl Simulation {
         self.alpha *= COOLING;
     }
 
-    pub(super) const fn reheat(&mut self) {
+    pub const fn reheat(&mut self) {
         self.alpha = 1.0;
     }
 
-    pub(super) const fn is_sleeping(self) -> bool {
+    #[must_use]
+    pub const fn is_sleeping(self) -> bool {
         self.alpha <= SLEEP_ALPHA
     }
 }
 
 #[derive(Clone, Debug)]
 struct QuadNode {
-    center: Point<f32>,
+    center: Point,
     half_size: f32,
     mass: f32,
-    mass_center: Point<f32>,
+    mass_center: Point,
     body: Option<usize>,
     children: [Option<usize>; 4],
 }
 
 impl QuadNode {
-    fn new(center: Point<f32>, half_size: f32) -> Self {
+    fn new(center: Point, half_size: f32) -> Self {
         Self {
             center,
             half_size,
@@ -166,7 +166,7 @@ impl QuadNode {
         }
     }
 
-    fn contains(&self, point: Point<f32>) -> bool {
+    fn contains(&self, point: Point) -> bool {
         point.x >= self.center.x - self.half_size
             && point.x <= self.center.x + self.half_size
             && point.y >= self.center.y - self.half_size
@@ -177,11 +177,11 @@ impl QuadNode {
 #[derive(Clone, Debug)]
 struct QuadTree {
     nodes: Vec<QuadNode>,
-    positions: Vec<Point<f32>>,
+    positions: Vec<Point>,
 }
 
 impl QuadTree {
-    fn new(positions: &[Point<f32>]) -> Self {
+    fn new(positions: &[Point]) -> Self {
         let Some(first) = positions.first() else {
             return Self {
                 nodes: Vec::new(),
@@ -254,7 +254,7 @@ impl QuadTree {
         parent: usize,
         body: usize,
         depth: usize,
-        center: Point<f32>,
+        center: Point,
         half_size: f32,
     ) {
         let Some(position) = self.positions.get(body).copied() else {
@@ -288,7 +288,7 @@ impl QuadTree {
         self.insert(child, body, depth);
     }
 
-    fn repulsion(&self, body: usize, position: Point<f32>, strength: f32) -> Point<f32> {
+    fn repulsion(&self, body: usize, position: Point, strength: f32) -> Point {
         if self.nodes.is_empty() {
             Point::default()
         } else {
@@ -300,9 +300,9 @@ impl QuadTree {
         &self,
         node_index: usize,
         body: usize,
-        position: Point<f32>,
+        position: Point,
         strength: f32,
-    ) -> Point<f32> {
+    ) -> Point {
         let Some(node) = self.nodes.get(node_index) else {
             return Point::default();
         };

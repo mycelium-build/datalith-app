@@ -502,16 +502,7 @@ impl BaseViewState {
             .catalog
             .as_ref()
             .map_or_else(std::path::PathBuf::new, VaultCatalog::root);
-        let rows = snapshot
-            .rows
-            .iter()
-            .map(|row| (row.path.clone(), row.links.clone(), row.class_hits.clone()));
-        let summary_lines: Vec<String> = snapshot
-            .summaries
-            .iter()
-            .map(snapshot::summary_entry_text)
-            .collect();
-        let built = graph::build_graph_snapshot(config, &root, rows, summary_lines);
+        let built = datalith_vault::base::graph::build(config, &root, snapshot);
         let has_nodes = !snapshot.rows.is_empty();
         let entity = self.graph.get_or_insert_with(|| {
             let handler = self.handler.clone();

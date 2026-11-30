@@ -21,7 +21,11 @@ impl Default for Camera {
 }
 
 impl Camera {
-    pub(super) fn world_to_screen(&self, world: Point<f32>, viewport: Point<f32>) -> Point<f32> {
+    pub(super) fn world_to_screen(
+        &self,
+        world: datalith_vault::base::graph::Point,
+        viewport: Point<f32>,
+    ) -> Point<f32> {
         point(
             world.x.mul_add(self.zoom, viewport.x / 2.0 + self.pan.x),
             world.y.mul_add(self.zoom, viewport.y / 2.0 + self.pan.y),

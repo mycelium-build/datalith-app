@@ -21,7 +21,7 @@ pub(super) fn graph_color(color: GraphColor) -> Hsla {
 }
 
 fn screen_point(
-    world: Point<f32>,
+    world: datalith_vault::base::graph::Point,
     camera: Camera,
     viewport: Point<f32>,
     origin: Point<Pixels>,
@@ -186,7 +186,10 @@ fn paint_arrows(context: &mut PaintContext, snapshot: &GraphSnapshot, hovered_no
             direction.y.mul_add(-target_radius, target_node.position.y),
         );
         let tip = screen_point(
-            tip_world,
+            datalith_vault::base::graph::Point {
+                x: tip_world.x,
+                y: tip_world.y,
+            },
             context.camera,
             context.viewport,
             context.bounds.origin,
