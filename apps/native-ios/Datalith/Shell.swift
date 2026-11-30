@@ -99,9 +99,11 @@ struct Shell: View {
       }
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        ToolbarItem(placement: .principal) {
-          Text(model.searching ? "Search" : model.title).font(Theme.pixel)
-            .accessibilityAddTraits(.isHeader).accessibilityIdentifier("documentTitle")
+        if model.path != nil || model.searching || !(wide && model.docked) {
+          ToolbarItem(placement: .principal) {
+            Text(model.searching ? "Search" : model.title).font(Theme.pixel)
+              .accessibilityAddTraits(.isHeader).accessibilityIdentifier("documentTitle")
+          }
         }
         if !model.editing && !model.searching && (wide || !model.drawer) {
           ToolbarItemGroup(placement: .bottomBar) {
@@ -119,7 +121,7 @@ struct Shell: View {
               }
             }.disabled(model.forward.isEmpty)
             Spacer()
-            if model.documentKind == .note {
+            if model.path != nil && model.documentKind == .note {
               IconAction(icon: "note-plus", label: "New note", id: "newNote") {}.disabled(true)
               IconAction(icon: "pen", label: "Rename", id: "rename") {}.disabled(true)
             }
@@ -129,7 +131,9 @@ struct Shell: View {
     }
     .disabled(model.loading)
     .accessibilityHidden(!wide && model.drawer)
-    .accessibilityAction(named: "Open sidebar") { model.drawer = true }
+    .accessibilityAction(named: "Open sidebar") {
+      if wide { model.docked = true } else { model.drawer = true }
+    }
     .accessibilityAction(named: "Search vault") { model.showSearch() }
   }
 }
