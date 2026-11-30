@@ -48,7 +48,7 @@ fun Shell(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
             .imePadding()
     ) {
         when {
-            s.settings -> Title("Settings")
+            s.settings -> build.mycelium.datalith.native.ui.settings.Settings(vm)
             s.failedVault != null ->
                 Column(Modifier.fillMaxSize().background(colors.drawer).padding(16.dp)) {
                     Text(

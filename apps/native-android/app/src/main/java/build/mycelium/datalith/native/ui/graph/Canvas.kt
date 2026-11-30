@@ -9,9 +9,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.*
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.native.theme.colors
+import build.mycelium.datalith.native.theme.fonts
 import uniffi.datalith_android_ffi.*
 
 internal fun GraphTint?.color(fallback: Color): Color =
@@ -24,9 +24,10 @@ internal fun GraphCanvas(scene: GraphScene, modifier: Modifier) {
     val model = scene.model
     val scheme = colors
     val measurer = rememberTextMeasurer()
+    val reading = fonts.reading
     val labels =
-        remember(model, measurer) {
-            val style = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 11.sp)
+        remember(model, measurer, reading) {
+            val style = TextStyle(fontFamily = reading, fontSize = 11.sp)
             model.nodes.map { measurer.measure(it.label, style, maxLines = 1, softWrap = false) }
         }
     val priority = remember(model) { model.nodes.indices.sortedByDescending { scene.radii[it] } }

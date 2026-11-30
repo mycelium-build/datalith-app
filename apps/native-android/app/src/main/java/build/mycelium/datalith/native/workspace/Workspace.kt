@@ -7,7 +7,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import build.mycelium.datalith.native.data.*
-import build.mycelium.datalith.native.theme.loadPalettes
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -87,8 +86,23 @@ data class WorkspaceState(
 )
 
 class Workspace(app: Application) : AndroidViewModel(app) {
-    val palettes =
-        flow { emit(loadPalettes(app)) }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    private val settingsStore = AppearanceStore(app)
+    val appearance = settingsStore.appearance.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun changeSettings(change: suspend AppearanceStore.() -> Unit) = action {
+        withContext(Dispatchers.IO) { settingsStore.change() }
+    }
+
+    fun importTheme(uri: Uri) =
+        action({ showError(it, "This file isn't a Datalith theme") }) {
+            withContext(Dispatchers.IO) {
+                val stream =
+                    requireNotNull(
+                        getApplication<Application>().contentResolver.openInputStream(uri)
+                    )
+                settingsStore.import(stream.bufferedReader().use { it.readText() })
+            }
+        }
 
     private val prefs = Prefs(app)
     private var repo: VaultRepository? = null
@@ -143,9 +157,10 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         action { switch(grant) }
     }
 
-    private suspend fun switch(grant: String) {
+    private suspend fun switch(grant: String, destination: String? = null) {
         if (repo?.recent?.uri == grant) {
-            update { it.copy(sheet = null) }
+            update { it.copy(sheet = null, settings = false) }
+            if (destination != null) navigate(destination, Navigation.Browse)
             return
         }
         save()
@@ -204,7 +219,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         val recents = prefs.recents()
         refreshRecentFiles()
         val last =
-            prefs.last(grant)
+            destination
+                ?: prefs.last(grant)
                 ?: "Welcome.md".takeIf { next.recent == VaultRepository.documentation }
         val hint = last == null && prefs.showHint()
         update { it.copy(recents = recents, hint = hint) }
@@ -455,7 +471,9 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     suspend fun image(path: String) = repo?.image(path)
 
-    fun settings() = update { it.copy(settings = true, drawer = false) }
+    fun documentation() = action { switch(VaultRepository.documentation.uri, "Welcome.md") }
+
+    fun settings() = update { it.copy(settings = true, drawer = false, search = false) }
 
     fun open(path: String) {
         action { navigate(path, Navigation.Browse) }
@@ -492,6 +510,10 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         val current = s.document?.path
         save()
         val doc = vault.document(path, view = baseViews[path])
+        val editor =
+            if (!vault.readOnly && path.endsWith(".md", true) && settingsStore.openInEditor())
+                TextFieldValue(doc.source)
+            else null
         val previous = listOfNotNull(current)
         update {
             it.copy(
@@ -499,7 +521,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 todoQuery = defaultTodoQuery(),
                 taskUndo = null,
                 taskEditor = null,
-                editor = null,
+                editor = editor,
                 drawer = false,
                 search = false,
                 suggestions = emptyList(),

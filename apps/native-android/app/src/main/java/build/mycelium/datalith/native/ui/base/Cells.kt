@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
 import build.mycelium.datalith.native.shell.*
 import build.mycelium.datalith.native.theme.colors
+import build.mycelium.datalith.native.theme.fonts
 import build.mycelium.datalith.native.workspace.Workspace
 import java.time.LocalDate
 import kotlinx.coroutines.*
@@ -130,7 +131,8 @@ internal fun ValueCell(
                 },
                 singleLine = true,
                 readOnly = editor.busy,
-                textStyle = TextStyle(color = colors.fg, fontSize = size),
+                textStyle =
+                    TextStyle(color = colors.fg, fontSize = size, fontFamily = fonts.reading),
                 cursorBrush = SolidColor(colors.accent),
                 keyboardOptions =
                     KeyboardOptions(
@@ -170,6 +172,7 @@ internal fun ValueCell(
                 )
                 .heightIn(min = 32.dp)
                 .wrapContentHeight(Alignment.CenterVertically),
+            fontFamily = fonts.reading,
             color =
                 if (cell.kind == CellType.LINK || cell.items.any { it.text.startsWith("[[") })
                     colors.accent

@@ -58,7 +58,7 @@ fun Title(text: String) {
         text,
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         color = colors.fg,
-        fontFamily = pixel,
+        fontFamily = fonts.headings,
         fontSize = 20.sp,
         lineHeight = 28.sp,
         maxLines = 1,
@@ -96,7 +96,7 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                     filename.substringBeforeLast('.'),
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     color = scheme.fg,
-                    fontFamily = pixel,
+                    fontFamily = fonts.headings,
                     fontSize = 24.sp,
                     lineHeight = 32.sp,
                 )
@@ -223,7 +223,7 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                         textStyle =
                             TextStyle(
                                 color = scheme.fg,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = fonts.code,
                                 fontSize = 15.sp,
                                 lineHeight = 23.sp,
                             ),
@@ -260,6 +260,7 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                             .padding(vertical = 24.dp),
                         fontSize = 16.sp,
                         lineHeight = 24.sp,
+                        fontFamily = fonts.reading,
                         textAlign = if (doc.source.isBlank()) TextAlign.Center else TextAlign.Start,
                         color = if (doc.source.isBlank()) scheme.muted else scheme.fg,
                     )
@@ -296,7 +297,7 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                                         )
                                         Text(
                                             block.spans.first().text,
-                                            fontFamily = FontFamily.Monospace,
+                                            fontFamily = fonts.code,
                                             color = scheme.fg,
                                             fontSize = 14.sp,
                                         )
@@ -416,6 +417,22 @@ private fun Block.nextRowStart(index: Int): Int {
 }
 
 @Composable
+internal fun ReadOnlyBlock(block: Block) {
+    val uri = LocalUriHandler.current
+    BlockView(
+        block,
+        { _, _ -> },
+        { target, wiki ->
+            if (!wiki && (target.startsWith("https://") || target.startsWith("http://")))
+                uri.openUri(target)
+        },
+        { _, _ -> },
+        {},
+        true,
+    )
+}
+
+@Composable
 private fun BlockView(
     block: Block,
     edit: (Int, Float) -> Unit,
@@ -429,8 +446,9 @@ private fun BlockView(
         return
     }
     val scheme = colors
+    val codeFont = fonts.code
     val annotated =
-        remember(block, scheme) {
+        remember(block, scheme, codeFont) {
             buildAnnotatedString {
                 for (span in block.spans) {
                     val linked = span.wikiTarget != null || span.url != null
@@ -445,7 +463,7 @@ private fun BlockView(
                             color = color,
                             fontWeight = if (span.bold) FontWeight.Bold else null,
                             fontStyle = if (span.italic) FontStyle.Italic else null,
-                            fontFamily = if (span.code) FontFamily.Monospace else null,
+                            fontFamily = if (span.code) codeFont else null,
                             textDecoration =
                                 when {
                                     span.strike -> TextDecoration.LineThrough
@@ -546,7 +564,12 @@ private fun BlockView(
                     }
                     detectTapGestures(onLongPress = { tap(it, true) }, onTap = { tap(it, false) })
                 },
-            fontFamily = if (block.kind == BlockKind.HEADING && block.level <= 2) pixel else null,
+            fontFamily =
+                when (block.kind) {
+                    BlockKind.HEADING -> fonts.headings
+                    BlockKind.CODE -> fonts.code
+                    else -> fonts.reading
+                },
             fontSize = size.sp,
             lineHeight = (size * 1.5).sp,
             color = scheme.fg,

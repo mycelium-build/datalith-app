@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.native.theme.colors
+import build.mycelium.datalith.native.theme.fonts
 import build.mycelium.datalith.native.workspace.*
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -475,6 +476,7 @@ private fun BoardCard(row: ViewRow, bitmap: android.graphics.Bitmap?, modifier: 
         if (row.cover != null) CoverImage(bitmap, Modifier.fillMaxWidth())
         Text(
             row.name(),
+            fontFamily = fonts.headings,
             color = colors.fg,
             fontSize = 16.sp,
             maxLines = 2,
@@ -487,6 +489,7 @@ private fun BoardCard(row: ViewRow, bitmap: android.graphics.Bitmap?, modifier: 
             ?.let {
                 Text(
                     it,
+                    fontFamily = fonts.reading,
                     color = colors.muted,
                     fontSize = 14.sp,
                     maxLines = 1,

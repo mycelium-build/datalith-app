@@ -129,7 +129,13 @@ private fun TaskDetails(
     edit: (TodoEdit) -> Unit,
 ) {
     if (readOnly) {
-        Text(task.description, color = colors.fg, fontSize = 16.sp, lineHeight = 24.sp)
+        Text(
+            task.description,
+            fontFamily = fonts.reading,
+            color = colors.fg,
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             task.priority?.let { Pill("($it)", priorityTint(it), true) }
             task.creationDate?.let { Text(it, color = colors.muted, fontSize = 13.sp) }
@@ -144,6 +150,7 @@ private fun TaskDetails(
         vm::taskText,
         Modifier.fillMaxWidth().focusRequester(focus),
         label = { Text("Task") },
+        textStyle = LocalTextStyle.current.copy(fontFamily = fonts.reading),
         minLines = 2,
     )
     LaunchedEffect(task.id) {

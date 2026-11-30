@@ -431,7 +431,7 @@ private fun NameField(s: WorkspaceState, vm: Workspace) {
             { value = it },
             Modifier.fillMaxWidth().focusRequester(focus).heightIn(min = 48.dp),
             singleLine = true,
-            textStyle = TextStyle(color = colors.fg, fontSize = 18.sp),
+            textStyle = TextStyle(color = colors.fg, fontFamily = fonts.chrome, fontSize = 18.sp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { vm.submit(value.text) }),
         )

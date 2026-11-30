@@ -50,7 +50,7 @@ fun SearchField(s: WorkspaceState, vm: Workspace, active: Boolean) {
             singleLine = true,
             enabled = active,
             cursorBrush = SolidColor(colors.accent),
-            textStyle = TextStyle(color = colors.fg, fontSize = 16.sp),
+            textStyle = TextStyle(color = colors.fg, fontFamily = fonts.chrome, fontSize = 16.sp),
             decorationBox = { field ->
                 Box {
                     if (s.query.isEmpty()) Text("Search", fontSize = 16.sp, color = colors.muted)
@@ -149,7 +149,7 @@ fun Results(s: WorkspaceState, vm: Workspace, list: LazyListState) {
                                     .padding(horizontal = 6.dp, vertical = 2.dp),
                                 color = tint,
                                 fontSize = 13.sp,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = fonts.code,
                             )
                         }
                     Row(

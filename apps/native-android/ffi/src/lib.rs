@@ -26,6 +26,12 @@ use std::{
 
 uniffi::setup_scaffolding!();
 
+/// Render bundled documents without requiring a vault or resolving vault links.
+#[uniffi::export]
+pub fn render_static_markdown(source: &str) -> Vec<Block> {
+    markdown::render(source)
+}
+
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum FfiError {
     #[error("{reason}")]

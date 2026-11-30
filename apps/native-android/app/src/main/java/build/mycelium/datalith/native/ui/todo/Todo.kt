@@ -190,7 +190,12 @@ private fun TodoField(
                 },
         singleLine = true,
         cursorBrush = SolidColor(colors.accent),
-        textStyle = TextStyle(color = colors.fg, fontSize = 16.sp),
+        textStyle =
+            TextStyle(
+                color = colors.fg,
+                fontSize = 16.sp,
+                fontFamily = if (search) fonts.chrome else fonts.reading,
+            ),
         keyboardOptions =
             KeyboardOptions(imeAction = if (search) ImeAction.Search else ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { submit?.invoke() }),
@@ -298,6 +303,7 @@ private fun TaskRow(
                     Text(
                         label,
                         Modifier.alignByBaseline(),
+                        fontFamily = fonts.reading,
                         fontSize = 16.sp,
                         lineHeight = 24.sp,
                         color = if (task.done) colors.muted else colors.fg,

@@ -16,7 +16,6 @@ import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -24,6 +23,7 @@ import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
 import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.theme.colors
+import build.mycelium.datalith.native.theme.fonts
 import build.mycelium.datalith.native.ui.graph.*
 import build.mycelium.datalith.native.ui.note.DocumentCaption
 import build.mycelium.datalith.native.ui.note.Title
@@ -85,12 +85,17 @@ internal fun Base(
     val fontScale = LocalDensity.current.fontScale
     val density = LocalDensity.current
     val measure = rememberTextMeasurer()
+    val readingFont = fonts.reading
     val widths =
-        remember(base.widthSamples, measure, density) {
+        remember(base.widthSamples, measure, density, readingFont) {
             base.widthSamples.map { longest ->
                 with(density) {
                     (measure
-                            .measure(longest, TextStyle(fontSize = 15.sp), maxLines = 1)
+                            .measure(
+                                longest,
+                                TextStyle(fontSize = 15.sp, fontFamily = readingFont),
+                                maxLines = 1,
+                            )
                             .size
                             .width
                             .toDp() + 24.dp)
@@ -135,7 +140,7 @@ internal fun Base(
                         Text("Can't read this Base", color = scheme.fg)
                         Text(
                             base.error,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = fonts.code,
                             fontSize = 13.sp,
                             color = scheme.muted,
                         )
@@ -148,7 +153,12 @@ internal fun Base(
                 if (layout == BaseLayout.TABLE)
                     item("columns") {
                         TableLine(sticky, widths, scroll, 36.dp) { i ->
-                            Text(page.columns[i].label, color = scheme.muted, fontSize = 13.sp)
+                            Text(
+                                page.columns[i].label,
+                                fontFamily = fonts.headings,
+                                color = scheme.muted,
+                                fontSize = 13.sp,
+                            )
                         }
                     }
                 if (layout != BaseLayout.TABLE && page.footer.isNotEmpty())
@@ -162,6 +172,7 @@ internal fun Base(
                                     .background(scheme.fg.copy(alpha = .04f))
                                     .padding(horizontal = 12.dp, vertical = 7.dp),
                                 color = scheme.muted,
+                                fontFamily = fonts.headings,
                                 fontSize = 14.sp,
                             )
                             if (layout == BaseLayout.TABLE)
@@ -327,6 +338,7 @@ private fun Name(row: ViewRow, vm: Workspace) {
             )
             .padding(vertical = 5.dp),
         color = colors.accent,
+        fontFamily = fonts.reading,
         fontSize = 16.sp,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
@@ -416,6 +428,7 @@ private fun BookCard(row: ViewRow, compact: Boolean, vm: Workspace) {
         Column(Modifier.padding(6.dp)) {
             Text(
                 row.name(),
+                fontFamily = fonts.headings,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 color = colors.fg,
@@ -424,6 +437,7 @@ private fun BookCard(row: ViewRow, compact: Boolean, vm: Workspace) {
             row.cells.getOrNull(1)?.let {
                 Text(
                     it.text,
+                    fontFamily = fonts.reading,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = colors.muted,

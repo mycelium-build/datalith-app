@@ -7,11 +7,14 @@ import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.luminance
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import build.mycelium.datalith.android.BuildConfig
 import build.mycelium.datalith.native.shell.Shell
-import build.mycelium.datalith.native.theme.DatalithTheme
+import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.workspace.Workspace
 
 class MainActivity : ComponentActivity() {
@@ -28,6 +31,7 @@ class MainActivity : ComponentActivity() {
                 StrictMode.ThreadPolicy.Builder().detectAll().penaltyLog().build()
             )
         enableEdgeToEdge()
+        window.isNavigationBarContrastEnforced = false
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
             BackHandler { vm.back { moveTaskToBack(true) } }
@@ -41,8 +45,19 @@ class MainActivity : ComponentActivity() {
                     onDispose { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback) }
                 }
             }
-            val palettes by vm.palettes.collectAsStateWithLifecycle()
-            palettes?.let { DatalithTheme(it) { Shell(state, vm) { picker.launch(null) } } }
+            val appearance by vm.appearance.collectAsStateWithLifecycle()
+            appearance?.let { settings ->
+                DatalithTheme(settings) {
+                    val lightBackground = colors.bg.luminance() > .179f
+                    SideEffect {
+                        WindowCompat.getInsetsController(window, window.decorView).apply {
+                            isAppearanceLightStatusBars = lightBackground
+                            isAppearanceLightNavigationBars = lightBackground
+                        }
+                    }
+                    Shell(state, vm) { picker.launch(null) }
+                }
+            }
         }
     }
 

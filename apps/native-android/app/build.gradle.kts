@@ -6,16 +6,25 @@ val generatedRust = layout.buildDirectory.dir("generated/rust")
 val rust = tasks.register<Exec>("buildRust") {
     workingDir(rootDir)
     commandLine("bash", "scripts/build-rust.sh")
-    inputs.files(fileTree(rootDir.resolve("ffi")), fileTree(rootDir.resolve("../../docs/vault")),
+    inputs.files(fileTree(rootDir.resolve("ffi")), fileTree(rootDir.resolve("../../assets/themes")) { include("*.json") }, fileTree(rootDir.resolve("../../docs/vault")),
         rootDir.resolve("../../scripts/bundle_docs.rs"), fileTree(rootDir.resolve("../../crates/datalith-core")),
         fileTree(rootDir.resolve("../../crates/datalith-vault")), rootDir.resolve("../../Cargo.lock"),
         rootDir.resolve("../../Cargo.toml"), rootDir.resolve("scripts/build-rust.sh"))
     outputs.dir(generatedRust)
 }
-val themeAssets = tasks.register<Sync>("bundleTheme") {
-    from(rootDir.resolve("../../assets/themes")) { include("datalith.json") }
-    from(rootDir.resolve("../../assets/fonts/Pixeloid/LICENSE.txt")) { into("licenses/Pixeloid") }
-    into(layout.buildDirectory.dir("generated/themeAssets"))
+val notices = tasks.register<Sync>("bundleNotices") {
+    from(rootDir.resolve("../..")) {
+        include("THIRD-PARTY-NOTICES.md", "LICENSE", "assets/licenses/texts/*.txt",
+            "assets/themes/*-LICENSE.txt", "assets/fonts/Pixeloid/LICENSE.txt")
+    }
+    into(layout.buildDirectory.dir("generated/noticeAssets"))
+}
+val fonts = tasks.register<Sync>("bundleFonts") {
+    from(rootDir.resolve("../../assets/fonts/Pixeloid/PixeloidSans-Bold.ttf")) {
+        rename { "pixeloid_bold.ttf" }
+        into("font")
+    }
+    into(layout.buildDirectory.dir("generated/fontRes"))
 }
 android {
     namespace = "build.mycelium.datalith.android"
@@ -34,10 +43,11 @@ android {
     sourceSets["main"].apply {
         kotlin.directories.add(generatedRust.get().dir("kotlin").asFile.path)
         jniLibs.directories.add(generatedRust.get().dir("jniLibs").asFile.path)
-        assets.directories.add(layout.buildDirectory.dir("generated/themeAssets").get().asFile.path)
+        res.directories.add(layout.buildDirectory.dir("generated/fontRes").get().asFile.path)
+        assets.directories.add(layout.buildDirectory.dir("generated/noticeAssets").get().asFile.path)
     }
 }
-tasks.named("preBuild") { dependsOn(rust, themeAssets) }
+tasks.named("preBuild") { dependsOn(rust, notices, fonts) }
 dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))

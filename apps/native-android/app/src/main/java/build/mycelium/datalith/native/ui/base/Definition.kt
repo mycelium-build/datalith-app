@@ -10,10 +10,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.native.theme.colors
+import build.mycelium.datalith.native.theme.fonts
 import build.mycelium.datalith.native.ui.note.Title
 import build.mycelium.datalith.native.ui.syntaxHighlight
 import build.mycelium.datalith.native.workspace.Workspace
@@ -71,7 +71,7 @@ internal fun DefinitionEditor(path: String, value: TextFieldValue, vm: Workspace
                 },
                 textStyle =
                     TextStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = fonts.code,
                         fontSize = 14.sp,
                         lineHeight = 20.sp,
                         color = scheme.fg,
