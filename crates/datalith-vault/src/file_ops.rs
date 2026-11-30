@@ -210,6 +210,7 @@ fn locate_frontmatter(prefix: &[u8]) -> (Option<(usize, usize)>, usize) {
 pub struct RenameResult {
     pub total_sources: usize,
     pub updated_sources: usize,
+    pub updated_links: usize,
 }
 
 ///
@@ -245,7 +246,7 @@ pub fn rename(catalog: &VaultCatalog, old_path: &Path, new_path: &Path) -> Resul
         )
     })?;
 
-    let updated_sources = by_source
+    let (updated_sources, updated_links) = by_source
         .into_iter()
         .filter_map(|(source_path, replacements)| {
             let source_path = source_path
@@ -262,12 +263,15 @@ pub fn rename(catalog: &VaultCatalog, old_path: &Path, new_path: &Path) -> Resul
                     rewritten.as_bytes(),
                 )
                 .is_ok())
-            .then_some(())
+            .then_some(replacements.len())
         })
-        .count();
+        .fold((0usize, 0usize), |(sources, links), count| {
+            (sources.saturating_add(1), links.saturating_add(count))
+        });
     Ok(RenameResult {
         total_sources,
         updated_sources,
+        updated_links,
     })
 }
 

@@ -5,6 +5,8 @@ pub use base::*;
 mod graph;
 pub use graph::*;
 mod edit;
+mod intents;
+pub use intents::*;
 mod kanban;
 mod markdown;
 mod provider;
@@ -57,6 +59,11 @@ pub enum EntryKind {
     Todo,
     Base,
     Other,
+}
+#[derive(uniffi::Record)]
+pub struct RenameSummary {
+    pub links: u64,
+    pub complete: bool,
 }
 #[derive(uniffi::Record)]
 pub struct Entry {
@@ -213,7 +220,7 @@ impl Vault {
         self.catalog.refresh_paths(vec![path]);
         Ok(())
     }
-    pub fn rename(&self, from: &str, to: &str) -> Result<bool> {
+    pub fn rename(&self, from: &str, to: &str) -> Result<RenameSummary> {
         let old = self.path(from)?;
         let new = self.path(to)?;
         if from.is_empty() || to.is_empty() || new.starts_with(&old) || source::exists(&new) {
@@ -221,7 +228,10 @@ impl Vault {
         }
         let result = file_ops::rename(&self.catalog, &old, &new).map_err(FfiError::from_error)?;
         self.catalog.refresh_paths(vec![self.catalog.root()]);
-        Ok(result.total_sources == result.updated_sources)
+        Ok(RenameSummary {
+            links: result.updated_links as u64,
+            complete: result.total_sources == result.updated_sources,
+        })
     }
     pub fn duplicate(&self, path: &str) -> Result<String> {
         let new = file_ops::duplicate(&self.path(path)?).map_err(FfiError::from_error)?;

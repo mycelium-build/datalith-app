@@ -528,3 +528,23 @@ fn overview_wiki_graph() {
         ["Welcome", "Guides", "References", "Formats"]
     );
 }
+
+#[test]
+fn clip_creates_nested_folder_and_numbers_duplicate_titles() {
+    let dir = tempfile::tempdir().unwrap();
+    let save = |text| {
+        save_clip(
+            Box::new(Folder(dir.path().into())),
+            "Clips/Web",
+            "Page",
+            text,
+        )
+        .unwrap()
+    };
+    assert_eq!(save("first"), "Clips/Web/Page.md");
+    assert_eq!(save("second"), "Clips/Web/Page 1.md");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("Clips/Web/Page.md")).unwrap(),
+        "first"
+    );
+}
