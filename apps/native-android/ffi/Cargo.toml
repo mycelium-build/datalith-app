@@ -1,0 +1,29 @@
+[package]
+name = "datalith-android-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[[bin]]
+name = "android-uniffi-bindgen"
+path = "src/bin/bindgen.rs"
+required-features = ["bindgen"]
+
+[dependencies]
+anyhow.workspace = true
+datalith-core.workspace = true
+datalith-vault.workspace = true
+pulldown-cmark.workspace = true
+thiserror = "2"
+uniffi = "0.33"
+
+[dev-dependencies]
+tempfile = "3"
+datalith-vault = { workspace = true, features = ["test-support"] }
