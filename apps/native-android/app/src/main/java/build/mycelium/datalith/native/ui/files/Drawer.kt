@@ -378,12 +378,7 @@ fun VaultSheet(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
                 }
                 Sheet.Name -> NameField(s, vm)
                 Sheet.Move ->
-                    for (folder in s.folders) Action(
-                        folder.ifEmpty { s.vault?.name.orEmpty() },
-                        R.drawable.folder,
-                    ) {
-                        vm.move(s.target, folder)
-                    }
+                    FolderChoices(s.vault?.name.orEmpty(), s.folders) { vm.move(s.target, it) }
                 Sheet.Link -> {
                     Action("Open", R.drawable.arrow_right) {
                         vm.sheet(null)
@@ -399,6 +394,10 @@ fun VaultSheet(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
                 Sheet.TodoSortOrder -> TodoSheetContent(s, vm)
                 null -> Unit
             }
+            build.mycelium.datalith.native.shell.ToastHost(
+                vm.toasts,
+                Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp),
+            )
         }
     }
 }
@@ -442,5 +441,12 @@ private fun NameField(s: WorkspaceState, vm: Workspace) {
     LaunchedEffect(Unit) {
         focus.requestFocus()
         ime?.show()
+    }
+}
+
+@Composable
+fun FolderChoices(vaultName: String, folders: List<String>, choose: (String) -> Unit) {
+    for (folder in folders) Action(folder.ifEmpty { vaultName }, R.drawable.folder) {
+        choose(folder)
     }
 }

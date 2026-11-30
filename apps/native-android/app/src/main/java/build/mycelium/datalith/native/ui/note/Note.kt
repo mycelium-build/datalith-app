@@ -372,32 +372,46 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                             }
                             BlockKind.IMAGE -> {
                                 val path = block.imagePath.orEmpty()
-                                val bitmap by
-                                    produceState<android.graphics.Bitmap?>(
-                                        null,
-                                        doc.path,
-                                        path,
-                                        s.vault,
-                                    ) {
+                                val resolved =
+                                    remember(doc.path, path) {
                                         val folder =
                                             java.nio.file.Paths.get(doc.path).parent
                                                 ?: java.nio.file.Paths.get("")
-                                        val resolved = folder.resolve(path).normalize()
-                                        if (!resolved.isAbsolute && !resolved.startsWith(".."))
-                                            value =
-                                                runCatching { vm.image(resolved.toString()) }
-                                                    .getOrNull()
+                                        runCatching {
+                                                folder
+                                                    .resolve(android.net.Uri.decode(path))
+                                                    .normalize()
+                                            }
+                                            .getOrNull()
+                                            ?.takeUnless { it.isAbsolute || it.startsWith("..") }
+                                            ?.toString()
                                     }
-                                if (bitmap == null)
-                                    Text(
-                                        block.spans.joinToString("") { it.text },
-                                        color = scheme.muted,
-                                    )
+                                val bitmap by
+                                    produceState<android.graphics.Bitmap?>(
+                                        null,
+                                        resolved,
+                                        s.vault,
+                                    ) {
+                                        value =
+                                            resolved?.let {
+                                                runCatching { vm.image(it) }.getOrNull()
+                                            }
+                                    }
+                                val label =
+                                    block.spans.joinToString("") { it.text }.ifBlank { path }
+                                val target =
+                                    Modifier.clickable(
+                                        enabled = resolved != null,
+                                        onClickLabel = "Open image",
+                                    ) {
+                                        resolved?.let(vm::openImage)
+                                    }
+                                if (bitmap == null) Text(label, target, color = scheme.muted)
                                 else
                                     Image(
                                         bitmap!!.asImageBitmap(),
-                                        block.spans.joinToString("") { it.text },
-                                        modifier = Modifier.widthIn(max = 680.dp),
+                                        label,
+                                        target.widthIn(max = 680.dp),
                                     )
                             }
                             else -> body(block)

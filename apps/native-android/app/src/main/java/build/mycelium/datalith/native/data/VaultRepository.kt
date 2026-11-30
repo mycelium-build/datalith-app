@@ -147,6 +147,7 @@ private constructor(
         previous: BaseDocument? = null,
     ) =
         withContext(Dispatchers.IO) {
+            if (isImagePath(path)) return@withContext Document(path, "", emptyList())
             val text = vault.read(path)
             Document(
                 path,
@@ -283,10 +284,42 @@ private constructor(
             }
         }
 
-    suspend fun image(path: String) =
+    suspend fun media(path: String) =
         withContext(Dispatchers.IO) {
-            val bytes = vault.readBytes(path)
-            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            MediaSource { provider?.stream(path) ?: vault.readBytes(path).inputStream() }
+        }
+
+    suspend fun share(context: Context, doc: Document): Intent =
+        withContext(Dispatchers.IO) {
+            val filename = doc.path.substringAfterLast('/')
+            val image = isImagePath(doc.path)
+            val uri =
+                provider?.documentUri(doc.path)
+                    ?: run {
+                        val directory = java.io.File(context.cacheDir, "shared").apply { mkdirs() }
+                        val file = java.io.File(directory, doc.path).apply { parentFile?.mkdirs() }
+                        file.writeBytes(
+                            if (image) vault.readBytes(doc.path) else doc.source.toByteArray()
+                        )
+                        androidx.core.content.FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.files",
+                            file,
+                        )
+                    }
+            Intent(Intent.ACTION_SEND).apply {
+                type =
+                    if (image)
+                        android.webkit.MimeTypeMap.getSingleton()
+                            .getMimeTypeFromExtension(filename.substringAfterLast('.').lowercase())
+                            ?: "image/*"
+                    else "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, filename)
+                if (!image) putExtra(Intent.EXTRA_TEXT, doc.source)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = android.content.ClipData.newRawUri(filename, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
         }
 
     suspend fun cover(path: String, width: Int) =

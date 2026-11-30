@@ -40,8 +40,6 @@ data class TaskEditor(val id: Int, val field: TextFieldValue, val focusOnOpen: B
 
 data class TaskUndo(val path: String, val deletion: TodoDeletion, val collapsed: List<Int>)
 
-data class Undo(val path: String, val item: DeletedItem)
-
 data class HistoryEntry(val path: String, val view: String?)
 
 enum class Navigation {
@@ -75,19 +73,21 @@ data class WorkspaceState(
     val cardGroup: String? = null,
     val fileAction: FileAction = FileAction.Note,
     val folders: List<String> = emptyList(),
-    val undo: Undo? = null,
     val todoQuery: TodoQuery = defaultTodoQuery(),
     val taskEditor: TaskEditor? = null,
-    val taskUndo: TaskUndo? = null,
     val link: String = "",
     val wiki: Boolean = false,
     val recentFiles: List<String> = emptyList(),
     val hint: Boolean = false,
-    val error: String? = null,
     val readOnly: Boolean = false,
 )
 
 class Workspace(app: Application) : AndroidViewModel(app) {
+    val toasts = ToastQueue()
+
+    fun notify(message: String, kind: ToastKind = ToastKind.Error) =
+        toasts.add(Notice(message, kind))
+
     private val settingsStore = AppearanceStore(app)
     val appearance = settingsStore.appearance.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -104,6 +104,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                     )
                 settingsStore.import(stream.bufferedReader().use { it.readText() })
             }
+            notify("Theme imported", ToastKind.Success)
         }
 
     private val prefs = Prefs(app)
@@ -146,14 +147,68 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     fun showError(e: Exception, message: String = "Couldn’t complete that action") {
         android.util.Log.w("Datalith", message, e)
-        update { it.copy(loading = false, error = message) }
+        update { it.copy(loading = false) }
+        notify(message)
     }
-
-    fun dismissError() = update { it.copy(error = null) }
 
     fun openPickedVault(uri: Uri) = action {
         VaultRepository.persistGrant(getApplication(), uri)
         switch(uri.toString())
+    }
+
+    fun viewUri(uri: Uri, picker: () -> Unit) = action {
+        val known =
+            (listOfNotNull(s.vault) + prefs.recents() + VaultRepository.documentation).distinctBy {
+                it.uri
+            }
+        val destination =
+            if (uri.scheme == "datalith") {
+                val route = withContext(Dispatchers.IO) { parseOpenTarget(uri.toString()) }
+                if (route == null) {
+                    notify("Invalid Datalith link")
+                    return@action
+                }
+                val vault = known.firstOrNull { it.name == route.vault }
+                if (vault == null) {
+                    toasts.add(
+                        Notice(
+                            "Vault ${route.vault} isn't open on this device",
+                            ToastKind.Error,
+                            "Open folder…",
+                            picker,
+                        )
+                    )
+                    return@action
+                }
+                vault to route.path
+            } else {
+                val found =
+                    withContext(Dispatchers.IO) {
+                        known.firstNotNullOfOrNull { candidate ->
+                            runCatching { resolveView(getApplication(), uri, candidate) }
+                                .getOrNull()
+                                ?.takeIf {
+                                    it.substringAfterLast('.').lowercase() in
+                                        setOf("md", "todotxt", "base")
+                                }
+                                ?.let { candidate to it }
+                        }
+                    }
+                if (found == null) {
+                    notify("Open its folder as a vault first")
+                    return@action
+                }
+                found
+            }
+        val (vault, path) = destination
+        if (repo?.recent != vault) switch(vault.uri)
+        val current = repo?.takeIf { it.recent == vault } ?: return@action
+        if (current.missingFiles(listOf(path)).isNotEmpty())
+            notify("$path not found in ${vault.name}")
+        else {
+            update { it.copy(sheet = null, settings = false) }
+            navigate(path, Navigation.Browse)
+        }
     }
 
     fun openVault(grant: String) {
@@ -205,7 +260,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             }
         searches?.cancel()
         suggestions?.cancel()
-        s.undo?.item?.let { withContext(Dispatchers.IO) { it.close() } }
+        toasts.clear()
         val old = repo
         repo = next
         update {
@@ -229,13 +284,9 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 ?: "Welcome.md".takeIf { next.recent == VaultRepository.documentation }
         val lost = savedPath?.takeIf { destination == null && it in missing }
         val hint = last == null && (lost != null || prefs.showHint())
-        update {
-            it.copy(
-                recents = recents,
-                hint = hint,
-                error = lost?.let { path -> "${path.substringAfterLast('/')} no longer exists" },
-            )
-        }
+        update { it.copy(recents = recents, hint = hint) }
+
+        lost?.let { notify("${it.substringAfterLast('/')} no longer exists") }
         next.events(
             object : ChangeListener {
                 override fun changed(paths: List<String>, structureChanged: Boolean) {
@@ -269,13 +320,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                                 } else if (refreshed.source != doc.source) {
                                     val query = s.todoQuery.copy(collapsed = emptyList())
                                     val current = project(refreshed, query)
-                                    update {
-                                        it.copy(
-                                            document = current,
-                                            todoQuery = query,
-                                            taskUndo = null,
-                                        )
-                                    }
+                                    update { it.copy(document = current, todoQuery = query) }
                                 }
                             }
                         }
@@ -376,7 +421,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         if (s.readOnly || s.sheet != Sheet.Name) return@action
         val name = input.trim()
         if (name.isEmpty() || name.startsWith('.') || '/' in name || '\\' in name) {
-            update { it.copy(error = "Enter a file or folder name") }
+            notify("Enter a file or folder name")
             return@action
         }
         try {
@@ -420,7 +465,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         update {
             it.copy(
                 document = current,
-                taskUndo = null,
                 recentFiles = recent,
                 expanded = expanded,
                 back =
@@ -443,7 +487,9 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         }
         val rewritten = vault.rename(from, to)
         rewritePaths(from, to)
-        if (!rewritten) update { it.copy(error = "Some links could not be updated") }
+        if (!rewritten.complete) notify("Some links could not be updated", ToastKind.Warning)
+        else if (rewritten.links > 0uL)
+            notify("Renamed · ${rewritten.links} links updated", ToastKind.Success)
     }
 
     fun destinations() = action {
@@ -473,17 +519,26 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         if (s.readOnly || s.sheet !in listOf(Sheet.Actions, Sheet.BaseRow)) return@action
         val path = s.target
         val item = vault.delete(path)
-        s.undo?.item?.let { withContext(Dispatchers.IO) { it.close() } }
-        update { it.copy(sheet = null, undo = Undo(path, item)) }
+        var restoring = false
+        toasts.add(
+            Notice(
+                "Deleted ${path.substringAfterLast('/')}",
+                label = "Undo",
+                activate = {
+                    restoring = true
+                    action {
+                            vault.restore(item)
+                            refreshTree()
+                        }
+                        .invokeOnCompletion {
+                            CoroutineScope(Dispatchers.IO).launch { item.close() }
+                        }
+                },
+                release = { if (!restoring) CoroutineScope(Dispatchers.IO).launch { item.close() } },
+            )
+        )
+        update { it.copy(sheet = null) }
         rewritePaths(path, null)
-        refreshTree()
-    }
-
-    fun finishUndo(toast: Undo, restore: Boolean) = action {
-        if (s.undo !== toast) return@action
-        if (restore) repo?.restore(toast.item)
-        withContext(Dispatchers.IO) { toast.item.close() }
-        update { it.copy(undo = null) }
         refreshTree()
     }
 
@@ -495,7 +550,18 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     suspend fun cover(path: String, width: Int) = repo?.cover(path, width)
 
-    suspend fun image(path: String) = repo?.image(path)
+    suspend fun media(path: String) = repo?.media(path)
+
+    suspend fun image(path: String) = withContext(Dispatchers.IO) { media(path)?.preview(720) }
+
+    fun openImage(path: String) = action { navigate(path, Navigation.Link) }
+
+    fun share(launch: (android.content.Intent) -> Unit) = action {
+        val doc = s.document ?: return@action
+        repo?.share(getApplication(), doc)?.let {
+            launch(android.content.Intent.createChooser(it, null))
+        }
+    }
 
     fun documentation() = action { switch(VaultRepository.documentation.uri, "Welcome.md") }
 
@@ -533,6 +599,10 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     private suspend fun navigate(path: String, kind: Navigation, view: String? = baseViews[path]) {
         val vault = repo ?: return
+        if (!isReadablePath(path)) {
+            rowActions(path)
+            return
+        }
         val current = s.document?.let { HistoryEntry(it.path, it.base?.selected?.name) }
         save()
         val doc = vault.document(path, view = view, metadataOnly = true)
@@ -547,7 +617,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             it.copy(
                 document = doc,
                 todoQuery = defaultTodoQuery(),
-                taskUndo = null,
                 taskEditor = null,
                 editor = editor,
                 drawer = false,
@@ -876,7 +945,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 if (refreshed.source != s.document?.source) {
                     val query = s.todoQuery.copy(collapsed = emptyList())
                     val next = project(refreshed, query)
-                    update { it.copy(document = next, todoQuery = query, taskUndo = null) }
+                    update { it.copy(document = next, todoQuery = query) }
                 }
             }
     }
@@ -931,10 +1000,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 it.copy(
                     document = next,
                     todoQuery = it.todoQuery.afterTaskEdit(id, change),
-                    taskUndo =
-                        change.deletion?.let { deletion ->
-                            TaskUndo(doc.path, deletion, previous.collapsed)
-                        },
                     taskEditor =
                         when {
                             dismiss -> null
@@ -952,20 +1017,27 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                     sheet = if (dismiss) null else it.sheet,
                 )
             }
+            change.deletion?.let { deletion ->
+                val undo = TaskUndo(doc.path, deletion, previous.collapsed)
+                toasts.add(
+                    Notice("Task deleted", label = "Undo", activate = { finishTaskUndo(undo) })
+                )
+            }
             if (s.todoQuery != query) todoQuery(s.todoQuery)
         }
 
-    fun finishTaskUndo(undo: TaskUndo, restore: Boolean) = action {
-        if (s.taskUndo !== undo) return@action
-        val doc = s.document ?: return@action
-        if (restore && !s.readOnly && doc.path == undo.path) {
+    private fun finishTaskUndo(undo: TaskUndo) = action {
+        val doc = repo?.document(undo.path) ?: return@action
+        if (!s.readOnly) {
             val source = withContext(Dispatchers.IO) { undoTodoDelete(doc.source, undo.deletion) }
             val query = s.todoQuery.copy(collapsed = undo.collapsed)
             val next = project(doc.copy(source = source), query)
             repo?.save(doc.path, doc.source, source)
-            update { it.copy(document = next, todoQuery = query, taskEditor = null, sheet = null) }
+            if (s.document?.path == undo.path)
+                update {
+                    it.copy(document = next, todoQuery = query, taskEditor = null, sheet = null)
+                }
         }
-        update { it.copy(taskUndo = null) }
     }
 
     fun search(open: Boolean) {
@@ -1006,12 +1078,9 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        val item = s.undo?.item
+        toasts.clear()
         val vault = repo
-        CoroutineScope(Dispatchers.IO).launch {
-            item?.close()
-            vault?.close()
-        }
+        CoroutineScope(Dispatchers.IO).launch { vault?.close() }
         super.onCleared()
     }
 

@@ -106,6 +106,35 @@ class SafProvider(private val resolver: ContentResolver, private val tree: Uri) 
 
     @Synchronized override fun attributes(path: String) = item(path).metadata
 
+    @Synchronized fun documentUri(path: String): Uri = uri(id(path))
+
+    /** Providers may use opaque IDs and omit the optional findDocumentPath operation. */
+    fun relativeDocument(targetId: String): String? {
+        val pending = ArrayDeque<Pair<String, String>>()
+        val seen = mutableSetOf<String>()
+        pending.add("" to rootId)
+        while (pending.isNotEmpty()) {
+            val (path, directory) = pending.removeFirst()
+            if (!seen.add(directory)) continue
+            for (entry in
+                query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, directory))) {
+                if (
+                    entry.name in listOf(".", "..") ||
+                        entry.name.contains('/') ||
+                        entry.name.contains('\\')
+                )
+                    continue
+                val relative = child(path, entry.name)
+                if (entry.id == targetId) return relative
+                if (entry.folder) pending.add(relative to entry.id)
+            }
+        }
+        return null
+    }
+
+    fun stream(path: String) =
+        resolver.openInputStream(documentUri(path)) ?: throw IOException("Cannot read document")
+
     private fun bytes(uri: Uri) =
         resolver.openInputStream(uri)?.use { it.readBytes() }
             ?: throw IOException("Cannot read document")

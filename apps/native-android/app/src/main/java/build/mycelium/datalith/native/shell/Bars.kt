@@ -55,6 +55,7 @@ fun BottomBar(
     addCard: () -> Unit,
     toggleDock: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     BarSurface {
         Row(
             Modifier.fillMaxWidth(),
@@ -103,7 +104,13 @@ fun BottomBar(
                 ) {
                     vm.sheet(Sheet.TodoSortOrder)
                 }
-            } else if (!s.readOnly) {
+            } else if (
+                !s.readOnly &&
+                    (s.drawer ||
+                        !build.mycelium.datalith.native.data.isImagePath(
+                            s.document?.path.orEmpty()
+                        ))
+            ) {
                 val browse = s.drawer || s.document == null
                 Tool(R.drawable.note, "New note") { vm.name(FileAction.Note, "") }
                 if (browse) Tool(R.drawable.folder, "New folder") { vm.name(FileAction.Folder, "") }
@@ -112,8 +119,9 @@ fun BottomBar(
                         vm.name(FileAction.Rename, s.document!!.path)
                     }
             }
-            if (s.drawer || s.document == null || (wide && !todo && !base))
-                Tool(R.drawable.gear, "Settings") { vm.settings() }
+            if (!s.drawer && s.document != null && !todo && !base)
+                Tool(R.drawable.share, "Share") { vm.share(context::startActivity) }
+            if (s.drawer || s.document == null) Tool(R.drawable.gear, "Settings") { vm.settings() }
         }
     }
 }

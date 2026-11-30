@@ -64,15 +64,7 @@ internal fun Base(
         Column(Modifier.fillMaxSize()) {
             BaseHeader(doc.path, s.readOnly, base.selected, vm)
             if (base.error != null) {
-                val context = androidx.compose.ui.platform.LocalContext.current
-                LaunchedEffect(base.error) {
-                    android.widget.Toast.makeText(
-                            context,
-                            base.error,
-                            android.widget.Toast.LENGTH_SHORT,
-                        )
-                        .show()
-                }
+                LaunchedEffect(base.error) { vm.notify(base.error) }
             } else if (base.graph != null) {
                 graph.savedViews.SaveableStateProvider(
                     arrayListOf(s.vault?.uri.orEmpty(), doc.path, base.selected.name)

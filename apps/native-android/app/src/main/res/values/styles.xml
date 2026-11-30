@@ -1,1 +1,6 @@
-<resources><style name="AppTheme" parent="android:style/Theme.DeviceDefault.NoActionBar"><item name="android:windowActionModeOverlay">true</item></style></resources>
+<resources><style name="AppTheme" parent="android:style/Theme.DeviceDefault.NoActionBar"><item name="android:windowActionModeOverlay">true</item></style><style name="ClipTheme" parent="AppTheme">
+    <item name="android:windowIsTranslucent">true</item>
+    <item name="android:windowBackground">@android:color/transparent</item>
+    <item name="android:windowNoTitle">true</item>
+    <item name="android:backgroundDimEnabled">false</item>
+</style></resources>

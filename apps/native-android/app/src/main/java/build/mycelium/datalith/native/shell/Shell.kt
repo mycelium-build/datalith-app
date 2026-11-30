@@ -35,13 +35,6 @@ import kotlin.math.roundToInt
 @Composable
 fun Shell(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
     val workspacePages = rememberSaveableStateHolder()
-    val context = LocalContext.current
-    LaunchedEffect(s.error) {
-        s.error?.let {
-            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
-            vm.dismissError()
-        }
-    }
     Box(
         Modifier.fillMaxSize()
             .background(colors.bg)
@@ -88,42 +81,21 @@ fun Shell(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
             else -> workspacePages.SaveableStateProvider(s.vault.uri) { Content(s, vm) }
         }
         if (s.sheet != null) VaultSheet(s, vm, picker)
-        s.taskUndo?.let { toast ->
-            Snackbar(
+        if (s.sheet == null)
+            ToastHost(
+                vm.toasts,
                 Modifier.align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(start = 8.dp, end = 8.dp, bottom = 52.dp),
-                action = {
-                    TextButton(onClick = { vm.finishTaskUndo(toast, true) }) { Text("Undo") }
-                },
-            ) {
-                Text("Task deleted")
-            }
-            LaunchedEffect(toast) {
-                kotlinx.coroutines.delay(5000)
-                vm.finishTaskUndo(toast, false)
-            }
-        }
-        s.undo?.let { toast ->
-            Snackbar(
-                Modifier.align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(start = 8.dp, end = 8.dp, bottom = 52.dp),
-                action = { TextButton(onClick = { vm.finishUndo(toast, true) }) { Text("Undo") } },
-            ) {
-                Text("Deleted ${toast.path.substringAfterLast('/')}")
-            }
-            LaunchedEffect(toast) {
-                kotlinx.coroutines.delay(5000)
-                vm.finishUndo(toast, false)
-            }
-        }
+                    .padding(bottom = if (s.vault == null || s.settings) 8.dp else 56.dp),
+            )
     }
 }
 
 @Composable
 private fun Content(s: WorkspaceState, vm: Workspace) {
     val density = LocalDensity.current
+    val image = build.mycelium.datalith.native.data.isImagePath(s.document?.path.orEmpty())
+    val pan = remember(s.vault, s.document?.path) { build.mycelium.datalith.native.ui.ImagePan() }
     val scroll = key(s.document?.path) { rememberScrollState() }
     val documentList =
         key(s.vault?.uri, s.document?.path, s.document?.base?.selected?.name) {
@@ -196,7 +168,8 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                 board.editingKey != null
                         },
                         { point ->
-                            board.canPanBack(point + origin) ||
+                            (image && pan.zoom > 1f) ||
+                                board.canPanBack(point + origin) ||
                                 tables.values.any { it.contains(point + origin) }
                         },
                         { point -> wide && dock && point.x < with(density) { dockWidth.toPx() } },
@@ -207,6 +180,7 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                             else if (!board.atTop(point + origin)) false
                             else if (s.document?.base != null) baseAtTop()
                             else if (s.document?.todo != null) !documentList.canScrollBackward
+                            else if (image) pan.zoom == 1f && pan.offset.y >= 0f
                             else scroll.value == 0
                         },
                         { horizontal.value = it },
@@ -280,6 +254,20 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                             graph,
                                             wide,
                                             !wide && drawerVisible,
+                                        )
+                                    }
+                                }
+                            else if (image && s.document != null)
+                                key(s.vault, s.document.path) {
+                                    Box(
+                                        Modifier.fillMaxSize()
+                                            .padding(bottom = with(density) { barHeight.toDp() })
+                                    ) {
+                                        build.mycelium.datalith.native.ui.ImageViewer(
+                                            s.document.path,
+                                            s.readOnly,
+                                            vm,
+                                            pan,
                                         )
                                     }
                                 }

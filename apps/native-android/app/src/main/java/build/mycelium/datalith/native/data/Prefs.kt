@@ -83,6 +83,20 @@ class Prefs(private val context: Context) {
         }
     }
 
+    suspend fun clipDestination(): Pair<String, String>? {
+        val data = context.store.data.first()
+        return data[stringPreferencesKey("clip-vault")]?.let {
+            it to data[stringPreferencesKey("clip-folder")].orEmpty()
+        }
+    }
+
+    suspend fun rememberClip(vault: String, folder: String) {
+        context.store.edit {
+            it[stringPreferencesKey("clip-vault")] = vault
+            it[stringPreferencesKey("clip-folder")] = folder
+        }
+    }
+
     suspend fun showHint(): Boolean {
         val key = intPreferencesKey("hint-count")
         var show = false

@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
             )
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced = false
+        if (savedInstanceState == null) receive(intent)
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
             BackHandler(enabled = !state.settings) { vm.back { moveTaskToBack(true) } }
@@ -68,6 +69,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receive(intent)
+    }
+
+    private fun receive(intent: android.content.Intent) {
+        if (intent.action == android.content.Intent.ACTION_VIEW)
+            intent.data?.let { uri -> vm.viewUri(uri) { picker.launch(null) } }
     }
 
     override fun onPause() {
