@@ -21,7 +21,7 @@ toolchain="$(rustc -Vv)
 $(xcodebuild -version)"
 if [[ -f "$stamp" && "$(cat "$stamp")" == "$toolchain" && -f "$out/DatalithBindings.swift" &&
       -d "$out/DatalithFFI.xcframework" ]]; then
-    changed=$(find Cargo.toml Cargo.lock rust-toolchain.toml .cargo "$0" "$app/ffi" \
+    changed=$(find Cargo.toml Cargo.lock rust-toolchain.toml .cargo "$app/scripts/build-ffi.sh" "$app/ffi" \
         crates/datalith-core crates/datalith-vault -type f -newer "$stamp" -print -quit)
     [[ -n "$changed" ]] || exit 0
 fi
