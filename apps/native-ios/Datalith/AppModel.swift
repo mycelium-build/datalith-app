@@ -57,7 +57,13 @@ final class AppModel {
     #if DEBUG
       let args = ProcessInfo.processInfo.arguments
       if let i = args.firstIndex(of: "-DatalithVault"), args.indices.contains(i + 1) {
-        await open(URL(fileURLWithPath: args[i + 1]))
+        let url = URL(fileURLWithPath: args[i + 1])
+        if let j = args.firstIndex(of: "-DatalithDocument"), args.indices.contains(j + 1) {
+          await open(url, remember: false)
+          if service != nil { await navigate(args[j + 1], via: .replace) }
+        } else {
+          await open(url)
+        }
         return
       }
     #endif
@@ -79,7 +85,7 @@ final class AppModel {
     }
   }
 
-  func open(_ url: URL, savedID: String? = nil) async {
+  func open(_ url: URL, savedID: String? = nil, remember: Bool = true) async {
     guard !loading, service?.url.standardizedFileURL != url.standardizedFileURL else { return }
     loading = true
     defer { loading = false }
@@ -99,6 +105,8 @@ final class AppModel {
       }
       if url == VaultService.documentation {
         currentVaultID = "documentation"
+      } else if !remember {
+        currentVaultID = "ui-test"
       } else {
         let saved = try await next.bookmark(id: savedID ?? matching.first?.id ?? UUID().uuidString)
         let previousIDs = Set(matching.map(\.id))
@@ -109,7 +117,10 @@ final class AppModel {
       }
       service = next
       toast = nil
-      UserDefaults.standard.set(url == VaultService.documentation, forKey: "documentationSelected")
+      if remember {
+        UserDefaults.standard.set(
+          url == VaultService.documentation, forKey: "documentationSelected")
+      }
       vaultName = name
       self.writable = writable
       self.nodes = nodes

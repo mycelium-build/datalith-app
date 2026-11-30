@@ -46,6 +46,26 @@ targets:
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
         OTHER_LDFLAGS: ["$(inherited)", "-lc++", "-lz", "-liconv", "-framework", "Security", "-framework", "SystemConfiguration"]
+  DatalithUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [DatalithUITests]
+    dependencies:
+      - target: Datalith
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.native.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Datalith
+        TARGETED_DEVICE_FAMILY: "2"
+        SWIFT_VERSION: "5.0"
+schemes:
+  Datalith:
+    build:
+      targets:
+        Datalith: all
+    test:
+      targets: [DatalithUITests]
 aggregateTargets:
   DatalithBridge:
     settings:

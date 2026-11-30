@@ -10,6 +10,14 @@ xcodebuild -quiet -scheme Datalith -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
 ```
 
+Run the iPad note keyboard regression on the allocated simulator from `apps/native-ios`:
+
+```sh
+xcodebuild -scheme Datalith -configuration Debug -derivedDataPath build \
+  -destination 'platform=iOS Simulator,id=FB05123B-9E58-47F8-8420-B2747C8E8481' \
+  -parallel-testing-enabled NO -only-testing:DatalithUITests CODE_SIGNING_ALLOWED=NO test
+```
+
 Open the allocated device in T3 with `device_open`. Use the absolute command it returns as `AGENT_DEVICE`. Run one simulator at a time.
 
 ```sh

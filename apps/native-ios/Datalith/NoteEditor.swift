@@ -197,21 +197,38 @@ private final class CaretTextView: UITextView {
   private var lastViewport = CGSize.zero
 
   override var keyCommands: [UIKeyCommand]? {
-    [
-      ("b", "Bold"), ("i", "Italic"), ("k", "Wikilink"), ("e", "Done"),
-      (UIKeyCommand.inputEscape, "Done"),
-    ].map {
+    let shortcuts: [(String, Selector, String)] = [
+      ("b", #selector(toggleBoldface(_:)), "Bold"),
+      ("i", #selector(toggleItalics(_:)), "Italic"),
+      ("k", #selector(insertWikilink(_:)), "Wikilink"),
+      ("e", #selector(finishEditing(_:)), "Done"),
+      (UIKeyCommand.inputEscape, #selector(finishEditing(_:)), "Done"),
+    ]
+    return shortcuts.map { input, action, title in
       let command = UIKeyCommand(
-        input: $0.0, modifierFlags: $0.0 == UIKeyCommand.inputEscape ? [] : .command,
-        action: #selector(handleShortcut(_:)))
-      command.discoverabilityTitle = $0.1
+        input: input, modifierFlags: input == UIKeyCommand.inputEscape ? [] : .command,
+        action: action)
+      command.discoverabilityTitle = title
       command.wantsPriorityOverSystemBehavior = true
       return command
     }
   }
-  @objc private func handleShortcut(_ key: UIKeyCommand) {
-    if let action = key.discoverabilityTitle { controls?.apply(action) }
+
+  override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+    switch action {
+    case #selector(toggleBoldface(_:)), #selector(toggleItalics(_:)),
+      #selector(insertWikilink(_:)), #selector(finishEditing(_:)):
+      return isEditable && controls != nil
+    default:
+      return super.canPerformAction(action, withSender: sender)
+    }
   }
+
+  override func toggleBoldface(_ sender: Any?) { controls?.apply("Bold") }
+  override func toggleItalics(_ sender: Any?) { controls?.apply("Italic") }
+  @objc private func insertWikilink(_ sender: Any?) { controls?.apply("Wikilink") }
+  @objc private func finishEditing(_ sender: Any?) { controls?.finish() }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     guard lastViewport != bounds.size, window != nil else { return }

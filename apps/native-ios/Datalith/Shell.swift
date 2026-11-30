@@ -183,6 +183,18 @@ struct Shell: View {
         }
       }
     }
+    .focusedSceneValue(
+      \.toggleNoteMode,
+      model.writable && model.hasText && !model.searching
+        && (wide || !model.drawer) && model.browserSheet == nil && !model.picker
+        ? {
+          if model.editing {
+            Task { await model.done() }
+          } else {
+            model.beginEditing(at: model.caret)
+          }
+        } : nil
+    )
     .disabled(model.loading)
     .accessibilityHidden(!wide && model.drawer)
     .accessibilityAction(named: "Open sidebar") {

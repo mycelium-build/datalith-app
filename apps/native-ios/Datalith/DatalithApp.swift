@@ -55,14 +55,32 @@ struct DatalithApp: App {
       }
     }
     .commands {
+      NoteModeCommands()
       CommandGroup(after: .textEditing) {
-        Button("Edit document") { model.beginEditing(at: model.caret) }
-          .keyboardShortcut("e", modifiers: .command)
-          .disabled(
-            model.editing || model.drawer || model.searching || !model.hasText || !model.writable)
         Button("Search vault") { model.showSearch() }.keyboardShortcut("k", modifiers: .command)
           .disabled(model.editing || model.service == nil)
       }
+    }
+  }
+}
+
+private struct ToggleNoteModeKey: FocusedValueKey {
+  typealias Value = () -> Void
+}
+
+extension FocusedValues {
+  var toggleNoteMode: (() -> Void)? {
+    get { self[ToggleNoteModeKey.self] }
+    set { self[ToggleNoteModeKey.self] = newValue }
+  }
+}
+
+private struct NoteModeCommands: Commands {
+  @FocusedValue(\.toggleNoteMode) var toggle
+  var body: some Commands {
+    CommandGroup(after: .textEditing) {
+      Button("Toggle editing") { toggle?() }.keyboardShortcut("e", modifiers: .command)
+        .disabled(toggle == nil)
     }
   }
 }
