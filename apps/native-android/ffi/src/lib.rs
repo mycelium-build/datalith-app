@@ -1,6 +1,7 @@
 mod base;
 pub use base::*;
 mod edit;
+mod kanban;
 mod markdown;
 mod provider;
 pub mod todo;

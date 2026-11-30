@@ -36,6 +36,8 @@ internal fun Base(
     list: LazyListState,
     tableBounds: (Rect?) -> Unit,
     editing: (CellEditor?) -> Unit,
+    board: KanbanInteraction,
+    wide: Boolean,
 ) {
     val doc = s.document ?: return
     val base = doc.base ?: return
@@ -45,6 +47,10 @@ internal fun Base(
     }
     val page = base.page
     val layout = base.selected?.layout
+    if (layout == BaseLayout.KANBAN && page != null) {
+        Kanban(s, vm, board, page, wide) { BaseHeader(doc.path, s.readOnly, base.selected, vm) }
+        return
+    }
     val scroll = rememberScrollState()
     val editor = rememberCellEditor(doc.path, vm)
     val canEdit = !s.readOnly
@@ -92,27 +98,7 @@ internal fun Base(
                         else Modifier
                     ),
         ) {
-            item("header") {
-                DocumentCaption(doc.path, s.readOnly)
-                Title(doc.path.substringAfterLast('/'))
-                base.selected?.let { view ->
-                    Row(
-                        Modifier.clickable { vm.sheet(Sheet.BaseViews) }
-                            .heightIn(min = 48.dp)
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            view.name,
-                            color = scheme.accent,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Glyph(R.drawable.chevron_down, "Choose view", scheme.accent)
-                    }
-                }
-            }
+            item("header") { BaseHeader(doc.path, s.readOnly, base.selected, vm) }
             if (base.error != null)
                 item {
                     Column(
@@ -130,8 +116,7 @@ internal fun Base(
                             TextButton(onClick = { vm.startEdit(0) }) { Text("Edit definition") }
                     }
                 }
-            else if (layout == BaseLayout.GRAPH || layout == BaseLayout.KANBAN)
-                item { Message("This layout comes soon") }
+            else if (layout == BaseLayout.GRAPH) item { Message("This layout comes soon") }
             else if (page == null || page.groups.isEmpty()) item { Message("No matching files") }
             else {
                 if (layout == BaseLayout.TABLE)
@@ -252,6 +237,29 @@ internal fun Base(
 }
 
 @Composable
+private fun BaseHeader(path: String, readOnly: Boolean, selected: BaseViewInfo?, vm: Workspace) {
+    DocumentCaption(path, readOnly)
+    Title(path.substringAfterLast('/'))
+    selected?.let { view ->
+        Row(
+            Modifier.clickable { vm.sheet(Sheet.BaseViews) }
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                view.name,
+                color = colors.accent,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Glyph(R.drawable.chevron_down, "Choose view", colors.accent)
+        }
+    }
+}
+
+@Composable
 private fun TableLine(
     sticky: Dp,
     widths: List<Dp>,
@@ -299,12 +307,12 @@ private fun Name(row: ViewRow, vm: Workspace) {
     )
 }
 
-private fun ViewRow.name() =
+internal fun ViewRow.name() =
     cells.firstOrNull()?.text?.takeIf(String::isNotBlank)
         ?: path.substringAfterLast('/').substringBeforeLast('.')
 
 @Composable
-private fun Message(message: String) {
+internal fun Message(message: String) {
     Box(
         Modifier.fillMaxWidth().heightIn(min = 160.dp).padding(16.dp),
         contentAlignment = Alignment.Center,
@@ -360,7 +368,7 @@ private fun AggregateValue(value: BaseAggregate) {
 }
 
 @Composable
-private fun SummaryLine(values: List<BaseAggregate>) {
+internal fun SummaryLine(values: List<BaseAggregate>) {
     Text(
         values.joinToString(" · ") { "${it.label} ${it.operation}: ${it.value}" },
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -411,11 +419,20 @@ private fun BookCard(row: ViewRow, compact: Boolean, vm: Workspace) {
 }
 
 @Composable
-private fun Cover(path: String?, modifier: Modifier, vm: Workspace) {
-    val bitmap by
-        produceState<android.graphics.Bitmap?>(null, path) {
-            value = path?.let { runCatching { vm.cover(it) }.getOrNull() }
-        }
+internal fun coverBitmap(path: String?, vm: Workspace): android.graphics.Bitmap? =
+    key(path) {
+        produceState<android.graphics.Bitmap?>(null) {
+                value = path?.let { runCatching { vm.cover(it) }.getOrNull() }
+            }
+            .value
+    }
+
+@Composable
+private fun Cover(path: String?, modifier: Modifier, vm: Workspace) =
+    CoverImage(coverBitmap(path, vm), modifier)
+
+@Composable
+internal fun CoverImage(cover: android.graphics.Bitmap?, modifier: Modifier) {
     Box(
         modifier
             .aspectRatio(1.5f)
@@ -423,7 +440,6 @@ private fun Cover(path: String?, modifier: Modifier, vm: Workspace) {
             .background(colors.fg.copy(alpha = .06f)),
         contentAlignment = Alignment.Center,
     ) {
-        val cover = bitmap
         if (cover == null)
             Icon(
                 androidx.compose.ui.res.painterResource(R.drawable.note),

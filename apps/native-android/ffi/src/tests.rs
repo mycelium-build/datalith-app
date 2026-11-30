@@ -221,6 +221,33 @@ fn library_groups_match_shipped_and_capture_vaults() {
             .count(),
         5
     );
+    let board = || vault.query_view(path, "Reading board").unwrap();
+    let counts = || {
+        board()
+            .groups
+            .into_iter()
+            .map(|g| g.count)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(counts(), [1, 3, 2]);
+    let deep_work = "examples/bases/notes/projects/Deep Work.md";
+    for (status, expected) in [("backlog", [2, 2, 2]), ("done", [1, 3, 2])] {
+        let group = board()
+            .groups
+            .into_iter()
+            .find(|g| g.heading.as_deref() == Some(status))
+            .unwrap();
+        vault
+            .set_cell(
+                deep_work,
+                "status",
+                CellType::GroupValue,
+                &group.value_json,
+                vec![],
+            )
+            .unwrap();
+        assert_eq!(counts(), expected);
+    }
     let field = "examples/bases/notes/projects/Field Examples.md";
     vault.create_note(field).unwrap();
     vault
@@ -233,6 +260,11 @@ fn library_groups_match_shipped_and_capture_vaults() {
     let capture = query();
     assert_eq!(groups(&capture)[2], ("reading".into(), 3, "6".into()));
     assert_eq!(average(&capture.footer), "4.29");
+    let created = vault
+        .create_card(path, "Reading board", "status", r#""reading""#, "New book")
+        .unwrap();
+    assert_eq!(created, "examples/bases/notes/New book.md");
+    assert_eq!(counts(), [1, 3, 4]);
 }
 
 #[test]
@@ -320,4 +352,119 @@ fn base_cells_round_trip_and_invalid_yaml_keeps_its_location() {
     let err = vault.open_base(path).err().unwrap().to_string();
     assert!(err.contains("line ") && err.contains("column "), "{err}");
     assert_eq!(vault.read(path).unwrap(), "views: [\n");
+}
+
+#[test]
+fn kanban_moves_and_creates_typed_cards_in_the_filtered_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let vault = Vault::open(
+        "content://documents/tree/kanban".into(),
+        Box::new(Folder(dir.path().into())),
+        name(cache.path()),
+    )
+    .unwrap();
+    vault.create_folder("Boards").unwrap();
+    vault.create_folder("Notes").unwrap();
+    let base = "Boards/Work.base";
+    vault.create_note(base).unwrap();
+    let yaml = r#"filters: 'file.inFolder("Notes")'
+views:
+  - type: kanban
+    name: Board
+    groupBy: {property: note.ready}
+    order: [file.name]
+    summaries: {rating: Sum}
+"#;
+    vault.write(base, &vault.read(base).unwrap(), yaml).unwrap();
+    for (name, value) in [("First", "false"), ("Second", "true"), ("Empty", "null")] {
+        let path = format!("Notes/{name}.md");
+        vault.create_note(&path).unwrap();
+        vault
+            .write(
+                &path,
+                "",
+                &format!("---\nready: {value}\nrating: 2\n---\nBody"),
+            )
+            .unwrap();
+    }
+    let board = || vault.query_view(base, "Board").unwrap();
+    let page = board();
+    assert_eq!(page.footer[0].value, "6");
+    assert_eq!(page.group_property.as_deref(), Some("note.ready"));
+    let target = page
+        .groups
+        .iter()
+        .find(|g| g.rows[0].path.ends_with("/Second.md"))
+        .unwrap();
+    assert_eq!(target.value_json, "true");
+    let row = "Notes/First.md";
+    vault
+        .set_cell(
+            row,
+            "note.ready",
+            CellType::GroupValue,
+            &target.value_json,
+            vec![],
+        )
+        .unwrap();
+    let source = vault.read(row).unwrap();
+    assert!(source.contains("ready: true") && source.ends_with("---\nBody"));
+    assert_eq!(
+        board()
+            .groups
+            .iter()
+            .find(|g| g.value_json == "true")
+            .unwrap()
+            .count,
+        2
+    );
+    vault
+        .set_cell(row, "note.ready", CellType::GroupValue, "null", vec![])
+        .unwrap();
+    assert!(!vault.read(row).unwrap().contains("ready:"));
+
+    let title = "Book: \"A\"";
+    let created = vault
+        .create_card(base, "Board", "note.ready", "true", title)
+        .unwrap();
+    assert_eq!(created, format!("Notes/{title}.md"));
+    let source = vault.read(&created).unwrap();
+    let props: serde_json::Value = yaml_serde::from_str(
+        source
+            .strip_prefix("---\n")
+            .unwrap()
+            .strip_suffix("---\n")
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(props, serde_json::json!({"ready": true, "title": title}));
+    assert_eq!(
+        board()
+            .groups
+            .iter()
+            .find(|g| g.value_json == "true")
+            .unwrap()
+            .count,
+        2
+    );
+    assert!(
+        vault
+            .create_card(base, "Board", "note.ready", "false", title)
+            .is_err()
+    );
+    assert_eq!(vault.read(&created).unwrap(), source);
+    assert!(
+        vault
+            .create_card(base, "Board", "note.ready", "true", "../outside")
+            .is_err()
+    );
+    let local = yaml.replace("filters: 'file.inFolder(\"Notes\")'", "");
+    vault.write(base, yaml, &local).unwrap();
+    assert_eq!(
+        vault
+            .create_card(base, "Board", "note.ready", "null", "Local")
+            .unwrap(),
+        "Boards/Local.md"
+    );
 }

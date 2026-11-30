@@ -45,7 +45,14 @@ fun BarSurface(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun BottomBar(s: WorkspaceState, vm: Workspace, wide: Boolean, toggleDock: () -> Unit) {
+fun BottomBar(
+    s: WorkspaceState,
+    vm: Workspace,
+    wide: Boolean,
+    canAddCard: Boolean,
+    addCard: () -> Unit,
+    toggleDock: () -> Unit,
+) {
     BarSurface {
         Row(
             Modifier.fillMaxWidth(),
@@ -62,6 +69,17 @@ fun BottomBar(s: WorkspaceState, vm: Workspace, wide: Boolean, toggleDock: () ->
             val todo = !s.drawer && s.document?.todo != null
             val base = !s.drawer && s.document?.base != null
             if (base) {
+                if (
+                    !s.readOnly &&
+                        s.document?.base?.selected?.layout ==
+                            uniffi.datalith_android_ffi.BaseLayout.KANBAN
+                )
+                    Tool(
+                        R.drawable.note,
+                        "New card",
+                        canAddCard && s.document.base.page?.groupProperty != null,
+                        addCard,
+                    )
                 if (!s.readOnly) Tool(R.drawable.pen, "Edit definition") { vm.startEdit(0) }
             } else if (todo) {
                 TodoTool(R.drawable.funnel, "Filter", s.todoQuery.filtered) {

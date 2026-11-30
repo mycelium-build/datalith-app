@@ -124,6 +124,7 @@ private constructor(
         query: TodoQuery = defaultTodoQuery(),
         view: String? = null,
         viewIndex: Int = 0,
+        previous: BaseDocument? = null,
     ) =
         withContext(Dispatchers.IO) {
             val text = vault.read(path)
@@ -132,11 +133,17 @@ private constructor(
                 text,
                 if (path.endsWith(".md", true)) vault.renderMarkdown(text) else emptyList(),
                 if (isTodoPath(path)) queryTodo(text, query) else null,
-                if (path.endsWith(".base", true)) loadBase(path, view, viewIndex) else null,
+                if (path.endsWith(".base", true)) loadBase(path, view, viewIndex, previous)
+                else null,
             )
         }
 
-    private fun loadBase(path: String, name: String?, index: Int): BaseDocument {
+    private fun loadBase(
+        path: String,
+        name: String?,
+        index: Int,
+        previous: BaseDocument?,
+    ): BaseDocument {
         val views =
             try {
                 vault.openBase(path)
@@ -146,8 +153,7 @@ private constructor(
         val selected =
             views.firstOrNull { it.name == name } ?: views.getOrNull(index) ?: views.firstOrNull()
         val base = BaseDocument(views, selected)
-        if (selected == null || selected.layout in listOf(BaseLayout.KANBAN, BaseLayout.GRAPH))
-            return base
+        if (selected == null || selected.layout == BaseLayout.GRAPH) return base
         return try {
             val page = vault.queryView(path, selected.name)
             val samples =
@@ -160,7 +166,15 @@ private constructor(
                     }
                     longest.map { it.take(80) }
                 } else emptyList()
-            base.copy(page = page, widthSamples = samples)
+            val retained =
+                if (
+                    selected.layout == BaseLayout.KANBAN &&
+                        previous?.selected == selected &&
+                        previous.page?.groupProperty == page.groupProperty
+                ) {
+                    retainEmptyColumns(page.groups, previous.page?.groups.orEmpty())
+                } else page.groups
+            base.copy(page = page.copy(groups = retained), widthSamples = samples)
         } catch (e: FfiException.Failure) {
             base.copy(error = e.reason)
         }
@@ -176,6 +190,18 @@ private constructor(
         withContext(Dispatchers.IO) {
             check(!readOnly)
             vault.setCell(note, key, kind, value, items)
+        }
+
+    suspend fun createCard(
+        path: String,
+        view: String,
+        property: String,
+        value: String,
+        title: String,
+    ) =
+        withContext(Dispatchers.IO) {
+            check(!readOnly)
+            vault.createCard(path, view, property, value, title)
         }
 
     suspend fun create(path: String, folder: Boolean) =
@@ -277,4 +303,33 @@ private constructor(
             provider?.close()
             vault.close()
         }
+}
+
+// Keep absent destinations next to their former neighbours while respecting the engine's sort
+// order.
+internal fun retainEmptyColumns(
+    fresh: List<BaseGroup>,
+    previous: List<BaseGroup>,
+): List<BaseGroup> {
+    val live = fresh.mapTo(mutableSetOf()) { it.valueJson }
+    if (previous.all { it.valueJson in live }) return fresh
+    val before = mutableMapOf<String?, MutableList<BaseGroup>>()
+    var next: String? = null
+    for (group in previous.asReversed()) {
+        if (group.valueJson in live) next = group.valueJson
+        else
+            before
+                .getOrPut(next) { mutableListOf() }
+                .add(group.copy(count = 0uL, rows = emptyList(), aggregates = emptyList()))
+    }
+    val tail = before[null].orEmpty().asReversed()
+    val lastSurvivor = previous.lastOrNull { it.valueJson in live }?.valueJson
+    return buildList {
+        if (lastSurvivor == null) addAll(tail)
+        for (group in fresh) {
+            before[group.valueJson]?.let { addAll(it.asReversed()) }
+            add(group)
+            if (group.valueJson == lastSurvivor) addAll(tail)
+        }
+    }
 }

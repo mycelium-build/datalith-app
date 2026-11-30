@@ -32,6 +32,7 @@ fun Modifier.workspaceGestures(
     enabled: Boolean,
     width: Float,
     docked: Boolean,
+    blocked: () -> Boolean,
     onTable: (Offset) -> Boolean,
     onDock: (Offset) -> Boolean,
     atTop: (Offset) -> Boolean,
@@ -45,6 +46,7 @@ fun Modifier.workspaceGestures(
     val gestures = WindowInsets.systemGestures
     val left = gestures.getLeft(density, direction)
     val right = gestures.getRight(density, direction)
+    val blockedNow by rememberUpdatedState(blocked)
     val topNow by rememberUpdatedState(atTop)
     val tableNow by rememberUpdatedState(onTable)
     val dockNow by rememberUpdatedState(onDock)
@@ -61,6 +63,7 @@ fun Modifier.workspaceGestures(
                 ): Offset {
                     if (
                         enabled &&
+                            !blockedNow() &&
                             !drawer &&
                             !searching &&
                             !docked &&
@@ -85,6 +88,7 @@ fun Modifier.workspaceGestures(
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             if (down.position.x < left || down.position.x > size.width - right)
                 return@awaitEachGesture
+            if (blockedNow()) return@awaitEachGesture
             if (dockNow(down.position)) return@awaitEachGesture
             val table = !drawer && tableNow(down.position)
             tablePan = false
@@ -98,7 +102,8 @@ fun Modifier.workspaceGestures(
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val p = event.changes.first()
                 if (
-                    event.changes.size > 1 ||
+                    blockedNow() ||
+                        event.changes.size > 1 ||
                         (axis == null &&
                             p.uptimeMillis - down.uptimeMillis >
                                 viewConfiguration.longPressTimeoutMillis)

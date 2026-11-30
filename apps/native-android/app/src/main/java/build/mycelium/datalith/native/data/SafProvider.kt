@@ -119,13 +119,25 @@ class SafProvider(private val resolver: ContentResolver, private val tree: Uri) 
         val created =
             DocumentsContract.createDocument(resolver, uri(id(directory)), mime, name)
                 ?: throw IOException("Cannot create $name")
-        val entry = query(created).single()
-        if (entry.name != name) {
-            DocumentsContract.deleteDocument(resolver, created)
-            throw IOException("The provider could not create $name")
+        try {
+            val entry = query(created).single()
+            if (entry.name != name) throw IOException("The provider could not create $name")
+            cache[path] = entry
+        } catch (e: Exception) {
+            discardCreated(created, path, e)
+            throw e
         }
-        cache[path] = entry
         return created
+    }
+
+    private fun discardCreated(document: Uri, path: String, failure: Exception) {
+        cache.remove(path)
+        try {
+            if (!DocumentsContract.deleteDocument(resolver, document))
+                failure.addSuppressed(IOException("Could not remove incomplete document"))
+        } catch (cleanup: Exception) {
+            failure.addSuppressed(cleanup)
+        }
     }
 
     @Synchronized
@@ -141,9 +153,14 @@ class SafProvider(private val resolver: ContentResolver, private val tree: Uri) 
                     if (!bytes(it).contentEquals(expected))
                         throw IOException("This file changed since it was opened")
                 }
-        resolver.openOutputStream(document, "wt")?.use { it.write(content) }
-            ?: throw IOException("Cannot write $path")
-        cache[path] = query(document).single()
+        try {
+            resolver.openOutputStream(document, "wt")?.use { it.write(content) }
+                ?: throw IOException("Cannot write $path")
+            cache[path] = query(document).single()
+        } catch (e: Exception) {
+            if (expected == null) discardCreated(document, path, e)
+            throw e
+        }
     }
 
     @Synchronized

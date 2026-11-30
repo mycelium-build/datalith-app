@@ -1831,6 +1831,7 @@ dependencies = [
  "thiserror 2.0.21",
  "txtodo",
  "uniffi",
+ "yaml_serde",
 ]
 
 [[package]]

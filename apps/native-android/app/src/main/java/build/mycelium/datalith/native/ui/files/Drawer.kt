@@ -336,6 +336,10 @@ fun VaultSheet(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
                             }
                             HorizontalDivider(color = colors.hairline)
                         }
+                        if (baseRow && s.cardGroup != null)
+                            Action("Move to ›", R.drawable.arrow_right) {
+                                vm.sheet(Sheet.KanbanMove)
+                            }
                         Action("Rename", R.drawable.note) { vm.name(FileAction.Rename, s.target) }
                         if (!baseRow)
                             Action("Move to…", R.drawable.folder_open) { vm.destinations() }
@@ -350,6 +354,17 @@ fun VaultSheet(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
                         HorizontalDivider(color = colors.hairline)
                         Action("Delete", R.drawable.close, MaterialTheme.colorScheme.error) {
                             vm.delete()
+                        }
+                    }
+                }
+                Sheet.KanbanMove -> {
+                    for (group in s.document?.base?.page?.groups.orEmpty()) {
+                        val current = group.valueJson == s.cardGroup
+                        Action(
+                            group.heading.orEmpty(),
+                            if (current) R.drawable.check else R.drawable.layout_dashboard,
+                        ) {
+                            if (current) vm.sheet(null) else vm.moveCard(s.target, group)
                         }
                     }
                 }

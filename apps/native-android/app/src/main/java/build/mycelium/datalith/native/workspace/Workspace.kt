@@ -20,6 +20,7 @@ enum class Sheet {
     Actions,
     BaseRow,
     BaseViews,
+    KanbanMove,
     Name,
     Move,
     Link,
@@ -70,6 +71,7 @@ data class WorkspaceState(
     val searching: Boolean = false,
     val failedVault: Recent? = null,
     val target: String = "",
+    val cardGroup: String? = null,
     val fileAction: FileAction = FileAction.Note,
     val folders: List<String> = emptyList(),
     val undo: Undo? = null,
@@ -219,7 +221,12 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                                 (structureChanged || doc.path in paths || doc.base != null)
                         ) {
                             val refreshed =
-                                next.document(doc.path, s.todoQuery, baseViews[doc.path])
+                                next.document(
+                                    doc.path,
+                                    s.todoQuery,
+                                    baseViews[doc.path],
+                                    previous = doc.base,
+                                )
                             if (s.editor == null && s.taskEditor == null) {
                                 if (refreshed.todo == null) {
                                     // Link resolution can change even when the note itself did not.
@@ -369,7 +376,9 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             else path
         prefs.rewrite(vault.recent.uri, from, to)
         val current =
-            s.document?.path?.let(::map)?.let { vault.document(it, s.todoQuery, baseViews[it]) }
+            s.document?.path?.let(::map)?.let {
+                vault.document(it, s.todoQuery, baseViews[it], previous = s.document?.base)
+            }
         val recent = prefs.recentFiles(vault.recent.uri)
         val expanded = prefs.expanded(vault.recent.uri)
         update {
@@ -523,6 +532,10 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     fun selectBaseView(name: String) = action {
         val doc = s.document ?: return@action
         val vault = repo ?: return@action
+        if (doc.base?.selected?.name == name) {
+            sheet(null)
+            return@action
+        }
         baseViews[doc.path] = name
         val refreshed = vault.document(doc.path, view = name)
         update { it.copy(sheet = null, document = refreshed) }
@@ -544,7 +557,54 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             update { it.copy(document = doc) }
         }
 
-    fun baseRowActions(path: String) = update { it.copy(sheet = Sheet.BaseRow, target = path) }
+    private fun changeBoard(
+        finished: () -> Unit = {},
+        write: suspend (VaultRepository, String, String, String) -> Unit,
+    ) {
+        val expectedVault = repo
+        val expected = s.document
+        action {
+            try {
+                val doc = s.document ?: return@action
+                val base = doc.base ?: return@action
+                val property = base.page?.groupProperty ?: return@action
+                val view = base.selected?.name ?: return@action
+                val vault = repo ?: return@action
+                if (
+                    s.readOnly ||
+                        vault !== expectedVault ||
+                        doc.path != expected?.path ||
+                        base.selected != expected.base?.selected ||
+                        property != expected.base?.page?.groupProperty
+                )
+                    return@action
+                write(vault, doc.path, view, property)
+                val refreshed = vault.document(doc.path, view = view, previous = base)
+                update {
+                    it.copy(
+                        document = refreshed,
+                        sheet = it.sheet.takeUnless { sheet -> sheet == Sheet.KanbanMove },
+                    )
+                }
+            } finally {
+                finished()
+            }
+        }
+    }
+
+    fun moveCard(row: String, destination: BaseGroup) = changeBoard { vault, _, _, property ->
+        vault.setCell(row, property, CellType.GROUP_VALUE, destination.valueJson, emptyList())
+    }
+
+    fun createCard(column: BaseGroup, title: String, created: () -> Unit, finished: () -> Unit) =
+        changeBoard(finished) { vault, path, view, property ->
+            vault.createCard(path, view, property, column.valueJson, title)
+            created()
+        }
+
+    fun baseRowActions(path: String, group: String? = null) = update {
+        it.copy(sheet = Sheet.BaseRow, target = path, cardGroup = group)
+    }
 
     fun startEdit(offset: Int) {
         if (s.readOnly) return

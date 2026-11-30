@@ -37,6 +37,8 @@ pub enum CellType {
     List,
     Link,
     Computed,
+    /// A kanban destination, retaining the group's original YAML type.
+    GroupValue,
 }
 
 #[derive(uniffi::Record)]
@@ -65,6 +67,7 @@ pub struct ViewRow {
     pub path: String,
     pub cells: Vec<BaseCell>,
     pub cover: Option<String>,
+    pub movable: bool,
 }
 
 #[derive(uniffi::Record)]
@@ -79,6 +82,7 @@ pub struct BaseAggregate {
 pub struct BaseGroup {
     pub heading: Option<String>,
     pub count: u64,
+    pub value_json: String,
     pub aggregates: Vec<BaseAggregate>,
     pub rows: Vec<ViewRow>,
 }
@@ -89,6 +93,7 @@ pub struct BasePage {
     pub groups: Vec<BaseGroup>,
     pub footer: Vec<BaseAggregate>,
     pub minimum_row_dp: i32,
+    pub group_property: Option<String>,
 }
 
 fn aggregates(summary: &[SummaryDisplay]) -> Vec<BaseAggregate> {
@@ -103,12 +108,11 @@ fn aggregates(summary: &[SummaryDisplay]) -> Vec<BaseAggregate> {
         .collect()
 }
 
-fn typed_cell(
-    snapshot: &BaseSnapshot,
-    row: &BaseRow,
+fn property_value<'a>(
+    snapshot: &'a BaseSnapshot,
+    row: &'a BaseRow,
     p: &DisplayProperty,
-    writable: bool,
-) -> BaseCell {
+) -> &'a Value {
     let metadata = snapshot.projection_value(row, "file.properties");
     let stored = match &p.path {
         PropertyPath::Note(keys) => {
@@ -116,9 +120,18 @@ fn typed_cell(
         }
         _ => None,
     };
-    let value = stored
+    stored
         .or_else(|| snapshot.projection_value(row, &p.source))
-        .unwrap_or(&Value::Null);
+        .unwrap_or(&Value::Null)
+}
+
+fn typed_cell(
+    snapshot: &BaseSnapshot,
+    row: &BaseRow,
+    p: &DisplayProperty,
+    writable: bool,
+) -> BaseCell {
+    let value = property_value(snapshot, row, p);
     let links = matches!(
         p.source.as_str(),
         "file.links" | "file.backlinks" | "file.embeds"
@@ -229,11 +242,17 @@ impl Vault {
                 label: snap.definition.display_label(p).into_owned(),
             })
             .collect();
+        let group_property = view.as_kanban().and_then(|config| {
+            let property = &config.group.property;
+            matches!(&property.path, PropertyPath::Note(keys) if keys.len() == 1)
+                .then(|| property.source.clone())
+        });
         let mut groups = Vec::new();
         for item in &snap.items {
             match item {
                 BaseItem::Header { label, count, .. } => groups.push(BaseGroup {
                     heading: Some(label.clone()),
+                    value_json: Value::Null.to_string(),
                     count: *count as u64,
                     aggregates: aggregates(snap.group_summaries_for(label)),
                     rows: vec![],
@@ -242,6 +261,7 @@ impl Vault {
                     if groups.is_empty() {
                         groups.push(BaseGroup {
                             heading: None,
+                            value_json: Value::Null.to_string(),
                             count: snap.rows.len() as u64,
                             aggregates: vec![],
                             rows: vec![],
@@ -255,7 +275,14 @@ impl Vault {
                         CardImage::External(url) => url.clone(),
                     });
                     if let Some(group) = groups.last_mut() {
+                        if group.rows.is_empty()
+                            && let Some(config) = view.as_kanban()
+                        {
+                            group.value_json =
+                                property_value(&snap, row, &config.group.property).to_string();
+                        }
                         group.rows.push(ViewRow {
+                            movable: writable && group_property.is_some(),
                             path: crate::name(&row.path),
                             cells: order
                                 .iter()
@@ -277,6 +304,7 @@ impl Vault {
             groups,
             footer: aggregates(&snap.summaries),
             minimum_row_dp,
+            group_property,
         })
     }
 
@@ -298,6 +326,7 @@ impl Vault {
         }
         let value = match kind {
             CellType::Computed => return Err(readonly()),
+            CellType::GroupValue => serde_json::from_str(text).map_err(FfiError::from_error)?,
             CellType::Number => {
                 let text = text.trim();
                 text.parse::<i64>()
@@ -333,7 +362,7 @@ impl Vault {
             ),
             _ => Value::from(text),
         };
-        file_ops::update_frontmatter(&path, &keys[0], Some(&value))
+        file_ops::update_frontmatter(&path, &keys[0], (!value.is_null()).then_some(&value))
             .map_err(FfiError::from_error)?;
         self.catalog.refresh_paths(vec![path]);
         Ok(())

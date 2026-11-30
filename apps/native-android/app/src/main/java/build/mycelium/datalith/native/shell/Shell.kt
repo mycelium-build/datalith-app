@@ -125,6 +125,16 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
         key(s.vault?.uri, s.document?.path, s.document?.base?.selected?.name) {
             rememberLazyListState()
         }
+    val board =
+        remember(
+            s.vault?.uri,
+            s.document?.path,
+            s.document?.base?.selected?.name,
+            s.editor != null,
+            s.search,
+        ) {
+            KanbanInteraction()
+        }
     val resultsList = key(s.search, s.query) { rememberLazyListState() }
     var fieldBounds by remember { mutableStateOf(Rect.Zero) }
     val ime = WindowInsets.ime.getBottom(density) > 0
@@ -160,12 +170,17 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                             (s.search || !todoEditing || !ime),
                         with(density) { width.toPx() },
                         wide,
-                        { point -> tables.values.any { it.contains(point + origin) } },
+                        { board.holding || board.editingKey != null },
+                        { point ->
+                            board.canPanBack(point + origin) ||
+                                tables.values.any { it.contains(point + origin) }
+                        },
                         { point -> wide && dock && point.x < with(density) { dockWidth.toPx() } },
                         { point ->
                             if (s.search)
                                 fieldBounds.contains(point + origin) &&
                                     !resultsList.canScrollBackward
+                            else if (!board.atTop(point + origin)) false
                             else if (s.document?.todo != null || s.document?.base != null)
                                 !documentList.canScrollBackward
                             else scroll.value == 0
@@ -231,6 +246,8 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                                 else tables[-1] = rect
                                             },
                                             { cellEditor = it },
+                                            board,
+                                            wide,
                                         )
                                     }
                                 }
@@ -287,7 +304,16 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                 }
             ) {
                 if (s.editor != null) KeyboardBar(s, vm)
-                else if (!s.search || !ime) BottomBar(s, vm, wide) { dock = !dock }
+                else if (!s.search || !ime)
+                    BottomBar(
+                        s,
+                        vm,
+                        wide,
+                        board.currentKey != null,
+                        { board.editingKey = board.currentKey },
+                    ) {
+                        dock = !dock
+                    }
             }
         }
     }
