@@ -1,5 +1,7 @@
 mod base;
 pub use base::*;
+mod graph;
+pub use graph::*;
 mod edit;
 mod kanban;
 mod markdown;

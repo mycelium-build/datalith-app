@@ -167,23 +167,24 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
     assert_eq!(docs.read("Tour.todotxt").unwrap(), tour);
 }
 
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
 #[test]
 fn library_groups_match_shipped_and_capture_vaults() {
     let dir = tempfile::tempdir().unwrap();
     let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/vault/examples/bases");
     let base = dir.path().join("examples/bases");
-    fn copy_tree(from: &Path, to: &Path) {
-        std::fs::create_dir_all(to).unwrap();
-        for entry in std::fs::read_dir(from).unwrap() {
-            let entry = entry.unwrap();
-            let target = to.join(entry.file_name());
-            if entry.path().is_dir() {
-                copy_tree(&entry.path(), &target);
-            } else {
-                std::fs::copy(entry.path(), target).unwrap();
-            }
-        }
-    }
     copy_tree(&sample, &base);
     let vault = Vault::open_root(dir.path().into(), None).unwrap();
     vault.catalog.wait_until_ready(Duration::from_secs(30));
@@ -466,5 +467,64 @@ views:
             .create_card(base, "Board", "note.ready", "null", "Local")
             .unwrap(),
         "Boards/Local.md"
+    );
+}
+
+#[test]
+fn overview_wiki_graph() {
+    let dir = tempfile::tempdir().unwrap();
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/vault");
+    copy_tree(&sample, dir.path());
+    let vault = Vault::open_root(dir.path().into(), None).unwrap();
+    vault.catalog.wait_until_ready(Duration::from_secs(30));
+    let page = vault.graph("Overview.base", "Wiki").unwrap();
+    let graph = page.model;
+    assert_eq!(graph.physics.link_distance, 128.0);
+    let at = GraphPoint { x: 100.0, y: -75.0 };
+    let pinned = page.layout.advance(Some(0), Some(at));
+    assert_eq!((pinned.positions[0].x, pinned.positions[0].y), (at.x, at.y));
+    let released = page.layout.advance(None, None);
+    assert!(!released.settled);
+    assert_ne!(
+        (released.positions[0].x, released.positions[0].y),
+        (at.x, at.y)
+    );
+    assert_eq!((graph.nodes.len(), graph.edges.len()), (31, 50));
+    let node = |path| graph.nodes.iter().find(|n| n.path == path).unwrap();
+    let welcome = node("Welcome.md");
+    assert!(vault.read(&welcome.path).unwrap().contains("[[Search]]"));
+    for (path, class) in [
+        ("Welcome.md", "Welcome"),
+        ("Search.md", "Guides"),
+        ("Shortcuts.md", "References"),
+        ("formats/Properties.md", "Formats"),
+    ] {
+        let color = graph
+            .legend
+            .iter()
+            .find(|entry| entry.name == class)
+            .unwrap()
+            .color;
+        assert!(color.is_some());
+        assert_eq!(node(path).color, color);
+    }
+    assert!(node("examples/bases/Library.base").orphan);
+    assert!(node("formats/bases/Overview.md").radius > node("formats/Properties.md").radius);
+    assert!(node("formats/Properties.md").radius > node("formats/Markdown.md").radius);
+    assert!(node("formats/Markdown.md").radius > node("formats/bases/Table.md").radius);
+    assert!(
+        graph
+            .edges
+            .iter()
+            .any(|e| graph.nodes[e.source as usize].path == welcome.path
+                && graph.nodes[e.target as usize].path == "Search.md")
+    );
+    assert_eq!(
+        graph
+            .legend
+            .iter()
+            .map(|l| l.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Welcome", "Guides", "References", "Formats"]
     );
 }
