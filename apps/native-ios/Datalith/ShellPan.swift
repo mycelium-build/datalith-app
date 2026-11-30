@@ -1,0 +1,156 @@
+import SwiftUI
+import UIKit.UIGestureRecognizerSubclass
+
+enum ShellAxis { case drawer, search, dismissSearch }
+
+/// A marker in the shell's coordinate space. Installing on its window lets the scroll view
+/// and text interactions see the same touches without placing a hit target over either.
+struct ShellPan: UIViewRepresentable {
+  let wide: Bool
+  let drawer: Bool
+  let dockWidth: CGFloat
+  let drawerWidth: CGFloat
+  let editing: Bool
+  let searching: Bool
+  var moved: (ShellAxis, CGFloat) -> Void
+  var ended: (ShellAxis, CGFloat, CGFloat, Bool) -> Void
+
+  final class Marker: UIView {
+    let pan = AxisPan()
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      pan.view?.removeGestureRecognizer(pan)
+      if let window { window.addGestureRecognizer(pan) }
+    }
+  }
+
+  func makeUIView(context: Context) -> Marker {
+    let marker = Marker()
+    marker.isUserInteractionEnabled = false
+    marker.pan.marker = marker
+    marker.pan.delegate = marker.pan
+    marker.pan.cancelsTouchesInView = true
+    marker.pan.config = self
+    return marker
+  }
+  func updateUIView(_ marker: Marker, context: Context) { marker.pan.config = self }
+  static func dismantleUIView(_ marker: Marker, coordinator: ()) {
+    marker.pan.view?.removeGestureRecognizer(marker.pan)
+  }
+}
+
+final class AxisPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
+  weak var marker: UIView?
+  var config: ShellPan?
+  private var axis: ShellAxis?
+  private var origin = CGPoint.zero
+  private var beganAt: TimeInterval = 0
+  private var lastTime: TimeInterval = 0
+  private var last = CGPoint.zero
+  private var velocity: CGFloat = 0
+  private var scrolls = [UIScrollView]()
+  private var atTop = true
+  private var startedInSidebar = false
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard let touch = touches.first, event.allTouches?.count == 1, let marker, let config,
+      touch.view?.window === marker.window
+    else {
+      state = .failed
+      return
+    }
+    origin = touch.location(in: marker)
+    guard marker.bounds.contains(origin) else {
+      state = .failed
+      return
+    }
+    startedInSidebar =
+      config.wide ? origin.x < config.dockWidth : config.drawer && origin.x < config.drawerWidth
+    last = origin
+    beganAt = touch.timestamp
+    lastTime = beganAt
+    var item = touch.view
+    while let current = item {
+      if let scroll = current as? UIScrollView { scrolls.append(scroll) }
+      item = current.superview
+    }
+    atTop = scrolls.allSatisfy { $0.contentOffset.y <= -$0.adjustedContentInset.top + 1 }
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard let touch = touches.first, let config else { return }
+    let point = touch.location(in: marker)
+    let dx = point.x - origin.x
+    let dy = point.y - origin.y
+    if axis == nil {
+      guard max(abs(dx), abs(dy)) >= 10 else { return }
+      guard touch.timestamp - beganAt < 0.45 else {
+        state = .failed
+        return
+      }
+      if abs(dx) > abs(dy) {
+        guard !config.wide, !config.searching, config.drawer ? dx < 0 : dx > 0 else {
+          state = .failed
+          return
+        }
+        if !config.drawer
+          && scrolls.contains(where: {
+            $0.contentSize.width > $0.bounds.width + 1
+              && $0.contentOffset.x > -$0.adjustedContentInset.left + 1
+          })
+        {
+          return
+        }
+        axis = .drawer
+      } else {
+        guard !startedInSidebar, !(config.drawer && !config.wide), !config.editing, atTop else {
+          state = .failed
+          return
+        }
+        if config.searching && dy < 0 {
+          axis = .dismissSearch
+        } else if !config.searching && dy > 0 {
+          axis = .search
+        } else {
+          state = .failed
+          return
+        }
+      }
+      state = .began
+    } else {
+      state = .changed
+    }
+    guard let axis else { return }
+    let dt = max(0.001, touch.timestamp - lastTime)
+    velocity = (axis == .drawer ? point.x - last.x : point.y - last.y) / dt
+    config.moved(axis, axis == .drawer ? dx : dy)
+    last = point
+    lastTime = touch.timestamp
+  }
+
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard let axis, let point = touches.first?.location(in: marker) else {
+      state = .failed
+      return
+    }
+    let speed = (touches.first?.timestamp ?? lastTime) - lastTime < 0.12 ? velocity : 0
+    config?.ended(axis, axis == .drawer ? point.x - origin.x : point.y - origin.y, speed, false)
+    state = .ended
+  }
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+    if let axis { config?.ended(axis, 0, 0, true) }
+    state = .cancelled
+  }
+  override func reset() {
+    super.reset()
+    axis = nil
+    scrolls = []
+    velocity = 0
+  }
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+  ) -> Bool {
+    other is UIPanGestureRecognizer
+  }
+}
