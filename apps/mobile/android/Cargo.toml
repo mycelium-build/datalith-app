@@ -1,0 +1,23 @@
+[workspace]
+
+[package]
+name = "datalith-android"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+datalith-mobile = { path = ".." }
+gpui-kit = "=0.9.1"
+gpui-mobile = { package = "gpui-pre-mobile", path = "../../../target/android/gpui-mobile", default-features = false }
+android-activity = { version = "0.6", features = ["native-activity"] }
+
+# accesskit_android 0.7.5 computes `len - 1` on an emptied text field: with
+# TalkBack (or any accessibility service) on, a debug build aborts there.
+# Release builds wrap to the -1 the algorithm expects.
+[profile.dev.package.accesskit_android]
+overflow-checks = false
