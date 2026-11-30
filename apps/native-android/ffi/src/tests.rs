@@ -88,6 +88,16 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
             .iter()
             .any(|s| s == "Search")
     );
+    // Restoring a note must also restore its rank, even with an existing SAF index.
+    let modified = format!("{welcome}\nsearch search search");
+    vault.write("Welcome.md", &welcome, &modified).unwrap();
+    vault.write("Welcome.md", &modified, &welcome).unwrap();
+    let scores = |hits: Vec<Hit>| {
+        hits.into_iter()
+            .map(|h| (h.path, h.score))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(scores(vault.search("search")), scores(found));
     let (tx, rx) = mpsc::channel();
     vault.events(Box::new(Changes(tx))).unwrap();
     vault.create_folder("Notes").unwrap();

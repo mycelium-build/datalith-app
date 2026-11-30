@@ -1,9 +1,12 @@
 mod index;
 pub mod picker;
 mod query;
+mod statistics;
 
 use index::Indexer;
 use query::build_query;
+use statistics::{LiveStatistics, TokenCounts};
+use tantivy::query::Bm25StatisticsProvider;
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -27,12 +30,16 @@ pub struct SearchHit {
 
 pub(crate) struct SearchEngine {
     pub(crate) indexer: Indexer,
+    provider_counts: Option<TokenCounts>,
 }
 
 impl SearchEngine {
     pub(crate) fn open_existing(root: &Path, file_types: RegisteredFileTypes) -> Result<Self> {
         let indexer = Indexer::open_existing(root, file_types)?;
-        Ok(Self { indexer })
+        Ok(Self {
+            indexer,
+            provider_counts: crate::source::is_provider(root).then(TokenCounts::default),
+        })
     }
 
     #[must_use]
@@ -41,11 +48,17 @@ impl SearchEngine {
             return Vec::new();
         };
         let searcher = reader.searcher();
+        let live = self.provider_counts.as_ref().map(|counts| LiveStatistics {
+            searcher: &searcher,
+            counts,
+        });
+        let stats = live.as_ref().map(|s| -> &dyn Bm25StatisticsProvider { s });
         let query = build_query(
             query_str,
             &searcher,
             self.indexer.name_field,
             self.indexer.content_field,
+            stats,
         );
         let snippet_generator =
             SnippetGenerator::create(&searcher, query.as_ref(), self.indexer.content_field)
@@ -54,9 +67,10 @@ impl SearchEngine {
                     generator.set_max_num_chars(SNIPPET_MAX_CHARS);
                     generator
                 });
-        let Ok(top_docs) = searcher.search(
+        let Ok(top_docs) = searcher.search_with_statistics_provider(
             &query,
             &TopDocs::with_limit(MAX_SEARCH_RESULTS).order_by_score(),
+            stats.unwrap_or(&searcher),
         ) else {
             return Vec::new();
         };

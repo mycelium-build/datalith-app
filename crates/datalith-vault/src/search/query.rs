@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use levenshtein_automata::{DFA, Distance, LevenshteinAutomatonBuilder, SINK_STATE};
-use tantivy::query::{BooleanQuery, BoostQuery, EmptyQuery, Occur, Query, TermQuery};
+use tantivy::query::{
+    Bm25StatisticsProvider, BooleanQuery, BoostQuery, EmptyQuery, Occur, Query, TermQuery,
+};
 use tantivy::schema::{Field, IndexRecordOption};
 use tantivy::{Searcher, Term};
 use tantivy_fst::Automaton;
@@ -22,6 +24,7 @@ pub fn build_query(
     searcher: &Searcher,
     name_field: Field,
     content_field: Field,
+    stats: Option<&dyn Bm25StatisticsProvider>,
 ) -> Box<dyn Query> {
     let mut word_clauses = Vec::new();
 
@@ -30,10 +33,10 @@ pub fn build_query(
         let max_edits = max_edit_distance(&word);
 
         let mut clauses: Vec<(Occur, Box<dyn Query>)> = Vec::new();
-        for expansion in expand_prefix_terms(searcher, name_field, &word, max_edits) {
+        for expansion in expand_prefix_terms(searcher, name_field, &word, max_edits, stats) {
             clauses.push(expansion.clause(name_field, NAME_FIELD_BOOST));
         }
-        for expansion in expand_prefix_terms(searcher, content_field, &word, max_edits) {
+        for expansion in expand_prefix_terms(searcher, content_field, &word, max_edits, stats) {
             clauses.push(expansion.clause(content_field, 1.0));
         }
 
@@ -109,6 +112,7 @@ fn expand_prefix_terms(
     field: Field,
     word: &str,
     max_edits: u8,
+    stats: Option<&dyn Bm25StatisticsProvider>,
 ) -> Vec<Expansion> {
     let dfa = levenshtein_builder(max_edits).build_prefix_dfa(word);
     let mut closest: BTreeMap<String, u8> = BTreeMap::new();
@@ -153,6 +157,15 @@ fn expand_prefix_terms(
             .total_cmp(&left.boost)
             .then_with(|| left.term.cmp(&right.term))
     });
+    if expansions.len() > MAX_PREFIX_EXPANSIONS
+        && let Some(stats) = stats
+    {
+        expansions.retain(|e| {
+            stats
+                .doc_freq(&Term::from_field_text(field, &e.term))
+                .is_ok_and(|n| n > 0)
+        });
+    }
     expansions.truncate(MAX_PREFIX_EXPANSIONS);
     expansions
 }
@@ -222,7 +235,7 @@ mod tests {
 
         let reader = index.reader().unwrap();
         let searcher = reader.searcher();
-        let query = build_query(query, &searcher, name, content);
+        let query = build_query(query, &searcher, name, content, None);
         searcher
             .search(&query, &TopDocs::with_limit(10).order_by_score())
             .unwrap()
