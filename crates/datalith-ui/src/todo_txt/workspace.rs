@@ -1,11 +1,10 @@
-use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use conv::{UnwrapOrSaturate, ValueFrom};
-use txtodo::{Priority, Task, TaskPatch, TodoOptions, TodoTxt, TodoTxtParser, TodoTxtSerializer};
+use datalith_core::todo_txt;
+use txtodo::{Task, TodoOptions, TodoTxt, TodoTxtParser, TodoTxtSerializer};
 
-use super::{FilterKind, FocusTarget, MutationOutcome, SortKind, matches_task, today_string};
+use super::{FilterKind, FocusTarget, MutationOutcome, SortKind};
 use crate::handler::ReloadOutcome;
 
 pub struct TodoTxtWorkspace {
@@ -191,7 +190,7 @@ impl TodoTxtWorkspace {
         if description.is_empty() {
             return;
         }
-        if let Err(error) = self.todo.add(format!("{} {description}", today_string())) {
+        if let Err(error) = todo_txt::add_task(&mut self.todo, description) {
             self.parse_errors.push(format!("Add task failed: {error}"));
         }
     }
@@ -200,13 +199,7 @@ impl TodoTxtWorkspace {
         if self.read_only {
             return Ok(());
         }
-        if let Some(task) = self.task(index) {
-            if task.completed {
-                self.todo.unmark([index_as_i64(index)])?;
-            } else {
-                self.todo.mark([index_as_i64(index)])?;
-            }
-        }
+        todo_txt::toggle_complete(&mut self.todo, index)?;
         Ok(())
     }
 
@@ -214,17 +207,11 @@ impl TodoTxtWorkspace {
         if self.read_only {
             return MutationOutcome::default();
         }
-        let Some(parent) = self.task(parent_index) else {
+        if self.task(parent_index).is_none() {
             return MutationOutcome::default();
-        };
-        // Unlikely user will have more than usize::MAX
+        }
         let insert_at = parent_index.saturating_add(1);
-        let raw = format!(
-            "{}{} New subtask",
-            " ".repeat(parent.indent_level.saturating_add(1)),
-            today_string()
-        );
-        if let Err(error) = self.todo.insert(index_as_i64(insert_at), raw) {
+        if let Err(error) = todo_txt::add_subtask(&mut self.todo, parent_index) {
             self.parse_errors
                 .push(format!("Add subtask failed: {error}"));
             return MutationOutcome::default();
@@ -244,7 +231,7 @@ impl TodoTxtWorkspace {
             return Ok(MutationOutcome::default());
         }
         let old_len = self.task_count();
-        self.todo.remove([index_as_i64(index)])?;
+        todo_txt::delete_task(&mut self.todo, index)?;
         let new_len = self.task_count();
         let removed = old_len.saturating_sub(new_len);
 
@@ -279,137 +266,36 @@ impl TodoTxtWorkspace {
         if self.read_only {
             return;
         }
-        let parsed = TodoTxtParser::new().parse_line(value).ok();
-        self.update(
-            index,
-            TaskPatch {
-                description: Some(
-                    parsed
-                        .as_ref()
-                        .map_or_else(|| value.to_string(), |t| t.description.clone()),
-                ),
-                projects: parsed.as_ref().map(|t| t.projects.clone()),
-                contexts: parsed.as_ref().map(|t| t.contexts.clone()),
-                extensions: parsed.map(|t| t.extensions),
-                ..Default::default()
-            },
-        );
+        self.apply_update(index, todo_txt::description_patch(value));
     }
 
     pub fn update_date(&mut self, index: usize, value: &str) {
-        if self.read_only {
-            return;
-        }
-        self.update(
-            index,
-            TaskPatch {
-                creation_date: Some(super::parse_date(value)),
-                ..Default::default()
-            },
-        );
+        self.apply_update(index, todo_txt::date_patch(value));
     }
 
     pub fn update_priority(&mut self, index: usize, value: &str) {
-        if self.read_only {
-            return;
-        }
-        let priority = if value.is_empty() {
-            None
-        } else {
-            Priority::from_token(value).ok()
-        };
-        self.update(
-            index,
-            TaskPatch {
-                priority: Some(priority),
-                ..Default::default()
-            },
-        );
+        self.apply_update(index, todo_txt::priority_patch(value));
     }
 
-    fn update(&mut self, index: usize, patch: TaskPatch) {
-        if self.read_only {
-            return;
-        }
-        if let Err(error) = self.todo.update(index_as_i64(index), patch) {
+    fn apply_update(&mut self, index: usize, patch: txtodo::TaskPatch) {
+        if !self.read_only
+            && let Err(error) = todo_txt::update(&mut self.todo, index, patch)
+        {
             self.parse_errors.push(format!("Save failed: {error}"));
         }
     }
 
     #[must_use]
     pub fn visible_tasks(&self) -> Vec<(usize, bool)> {
-        let flat = self.todo.list();
-        let query = self.search_query.to_lowercase();
-        let filter = self.filter.predicate();
-        let mut subtree_match = vec![false; flat.len()];
-        for index in (0..flat.len()).rev() {
-            let Some(task) = flat.get(index) else {
-                continue;
-            };
-            let own_match = filter.as_ref().is_none_or(|predicate| predicate(task))
-                && (query.is_empty() || matches_task(task, &query));
-            let child_match = ((index.saturating_add(1))..flat.len())
-                .take_while(|&child| {
-                    flat.get(child)
-                        .is_some_and(|child_task| child_task.indent_level > task.indent_level)
-                })
-                .any(|child| subtree_match.get(child).copied().unwrap_or(false));
-            if let Some(cell) = subtree_match.get_mut(index) {
-                *cell = own_match || child_match;
-            }
-        }
-        let mut visible = Vec::new();
-        let mut collapsed_depth = None;
-        for (index, task) in flat.iter().enumerate() {
-            if let Some(depth) = collapsed_depth {
-                if task.indent_level > depth {
-                    continue;
-                }
-                collapsed_depth = None;
-            }
-            if !subtree_match.get(index).copied().unwrap_or(false) {
-                continue;
-            }
-            visible.push(index);
-            if !task.subtasks.is_empty() && !self.expanded.contains(&index) {
-                collapsed_depth = Some(task.indent_level);
-            }
-        }
-        if let Some(sort) = self.sort {
-            let sorter = sort.sorter(self.sort_descending);
-            let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
-            for &index in &visible {
-                let Some(task) = flat.get(index) else {
-                    continue;
-                };
-                if task.indent_level == 0 {
-                    groups.push((index, vec![index]));
-                } else if let Some((_, group)) = groups.last_mut() {
-                    group.push(index);
-                }
-            }
-            groups.sort_by(|(a, _), (b, _)| {
-                let Some(left) = flat.get(*a) else {
-                    return Ordering::Equal;
-                };
-                let Some(right) = flat.get(*b) else {
-                    return Ordering::Equal;
-                };
-                sorter(left, right)
-            });
-            visible = groups.into_iter().flat_map(|(_, group)| group).collect();
-        }
-        visible
-            .into_iter()
-            .map(|index| {
-                (
-                    index,
-                    flat.get(index).is_some_and(|task| {
-                        !task.subtasks.is_empty() && self.expanded.contains(&index)
-                    }),
-                )
-            })
-            .collect()
+        todo_txt::visible_tasks(
+            &self.todo.list(),
+            self.filter,
+            &self.search_query,
+            self.sort,
+            self.sort_descending,
+            |index| self.expanded.contains(&index),
+            |_| true,
+        )
     }
 
     fn shift_expanded_after_insert(&mut self, at: usize) {
@@ -426,15 +312,12 @@ impl TodoTxtWorkspace {
     }
 }
 
-fn index_as_i64(index: usize) -> i64 {
-    i64::value_from(index).unwrap_or_saturate()
-}
-
 #[cfg(test)]
 mod tests {
 
     use super::*;
     use crate::todo_txt::FocusTarget;
+    use txtodo::Priority;
 
     fn workspace(contents: &str) -> (TodoTxtWorkspace, PathBuf) {
         let path = std::env::temp_dir().join(format!(

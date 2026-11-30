@@ -10,7 +10,7 @@ pub enum SortKind {
 }
 
 impl SortKind {
-    pub(crate) const ALL: &[Self] = &[
+    pub const ALL: &[Self] = &[
         Self::Priority,
         Self::DateCreated,
         Self::Description,
@@ -18,7 +18,8 @@ impl SortKind {
         Self::Context,
     ];
 
-    pub(crate) const fn label(self) -> &'static str {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
         match self {
             Self::Priority => "Priority",
             Self::DateCreated => "Date",
@@ -28,7 +29,8 @@ impl SortKind {
         }
     }
 
-    pub(crate) fn from_index(index: usize) -> Option<Self> {
+    #[must_use]
+    pub fn from_index(index: usize) -> Option<Self> {
         Self::ALL.get(index).copied()
     }
 

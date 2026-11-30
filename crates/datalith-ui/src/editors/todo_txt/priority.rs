@@ -11,8 +11,7 @@ use txtodo::Priority;
 use super::TodoTxtState;
 use super::constants::{TODO_COL_CHECK, TODO_COL_PRIORITY, TODO_PILL_RADIUS};
 
-pub(super) const PRIORITY_VALUES: [Option<char>; 6] =
-    [None, Some('A'), Some('B'), Some('C'), Some('D'), Some('E')];
+pub(super) use datalith_core::todo_txt::PRIORITY_VALUES;
 
 use crate::contexts::PRIORITY_CONTEXT;
 
@@ -29,27 +28,7 @@ impl TodoTxtState {
         cx: &mut gpui_kit::Context<Self>,
     ) {
         let current = self.workspace.task(task_index).and_then(|t| t.priority);
-        let current_idx = current
-            .and_then(|p| {
-                PRIORITY_VALUES
-                    .iter()
-                    .position(|&item| item == Some(p.as_char()))
-            })
-            .unwrap_or(0);
-        let max_idx = PRIORITY_VALUES.len().saturating_sub(1);
-        let new_idx = if up {
-            current_idx.checked_sub(1).unwrap_or(max_idx)
-        } else {
-            current_idx
-                .checked_add(1)
-                .filter(|&n| n < PRIORITY_VALUES.len())
-                .unwrap_or(0)
-        };
-        let value = PRIORITY_VALUES
-            .get(new_idx)
-            .copied()
-            .unwrap_or_default()
-            .map_or_default(|priority| format!("({priority})"));
+        let value = datalith_core::todo_txt::stepped_priority(current, up);
         self.commit_priority(task_index, &value, cx);
     }
 }

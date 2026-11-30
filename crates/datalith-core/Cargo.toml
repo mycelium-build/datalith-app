@@ -8,6 +8,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+txtodo.workspace = true
+time.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 pulldown-cmark.workspace = true

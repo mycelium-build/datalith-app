@@ -11,7 +11,7 @@ pub enum FilterKind {
 }
 
 impl FilterKind {
-    pub(crate) const ALL: &[Self] = &[
+    pub const ALL: &[Self] = &[
         Self::All,
         Self::Incomplete,
         Self::Completed,
@@ -20,7 +20,8 @@ impl FilterKind {
         Self::PriorityC,
     ];
 
-    pub(crate) const fn label(self) -> &'static str {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
         match self {
             Self::All => "All",
             Self::Incomplete => "Incomplete",
@@ -31,7 +32,8 @@ impl FilterKind {
         }
     }
 
-    pub(crate) fn from_index(index: usize) -> Self {
+    #[must_use]
+    pub fn from_index(index: usize) -> Self {
         Self::ALL.get(index).copied().unwrap_or(Self::All)
     }
 
