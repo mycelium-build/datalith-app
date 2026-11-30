@@ -31,6 +31,7 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "build.mycelium.datalith.native"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 29
         targetSdk = 35
         versionCode = 1
@@ -50,6 +51,8 @@ android {
 tasks.named("preBuild") { dependsOn(rust, notices, fonts) }
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("junit:junit:4.13.2")
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")

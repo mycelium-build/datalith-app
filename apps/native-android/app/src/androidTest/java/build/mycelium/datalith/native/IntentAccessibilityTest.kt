@@ -1,0 +1,93 @@
+package build.mycelium.datalith.native
+
+import android.app.UiAutomation
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.test.platform.app.InstrumentationRegistry
+import build.mycelium.datalith.native.data.VaultRepository
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+
+class IntentAccessibilityTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context
+        get() = instrumentation.targetContext
+
+    @Test
+    fun anActionToastRetainsAccessibilityFocusPastItsTimeout() {
+        val ui =
+            instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        val activity =
+            instrumentation.startActivitySync(
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        try {
+            val view =
+                Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("datalith://open?vault=FocusFixture&path=Note.md"),
+                    context,
+                    MainActivity::class.java,
+                )
+            instrumentation.runOnMainSync { activity.startActivity(view) }
+            fun action(): AccessibilityNodeInfo? {
+                val root = ui.rootInActiveWindow ?: return null
+                fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+                    if (
+                        node.text?.contains("Open folder") == true ||
+                            node.contentDescription?.contains("Open folder") == true
+                    )
+                        return node
+                    for (i in 0 until node.childCount) {
+                        val match = node.getChild(i)?.let(::find)
+                        if (match != null) return match
+                    }
+                    return null
+                }
+                return find(root)
+            }
+            val until = SystemClock.elapsedRealtime() + 15000
+            while (action() == null && SystemClock.elapsedRealtime() < until) SystemClock.sleep(120)
+            val button = requireNotNull(action()) { "Toast action missing from accessibility tree" }
+            assertTrue(button.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS))
+            SystemClock.sleep(8500)
+            val focused = requireNotNull(action()) { "Toast expired with accessibility focus" }
+            assertTrue(focused.isAccessibilityFocused)
+            assertTrue(
+                focused.performAction(AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS)
+            )
+            SystemClock.sleep(8100)
+            assertNull(action())
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun sharedMarkdownCarriesMatchingReadableStreamAndText() = runBlocking {
+        val repo = VaultRepository.open(context, VaultRepository.documentation.uri)
+        try {
+            val doc = repo.document("Basics.md")
+            val intent = repo.share(context, doc)
+            assertEquals(Intent.ACTION_SEND, intent.action)
+            assertEquals(doc.path, intent.getStringExtra(Intent.EXTRA_SUBJECT))
+            assertEquals(doc.source, intent.getStringExtra(Intent.EXTRA_TEXT))
+            val uri = requireNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+            assertEquals(uri, intent.clipData?.getItemAt(0)?.uri)
+            assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+            assertEquals(
+                doc.source,
+                context.contentResolver.openInputStream(uri)!!.bufferedReader().use {
+                    it.readText()
+                },
+            )
+        } finally {
+            repo.close()
+        }
+    }
+}
