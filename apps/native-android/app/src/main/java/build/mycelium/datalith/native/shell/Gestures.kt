@@ -84,84 +84,96 @@ fun Modifier.workspaceGestures(
         val slop = 10.dp.toPx()
         val reveal = 80.dp.toPx()
         val fling = 800.dp.toPx()
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            if (down.position.x < left || down.position.x > size.width - right)
-                return@awaitEachGesture
-            if (blockedNow()) return@awaitEachGesture
-            if (dockNow(down.position)) return@awaitEachGesture
-            val table = !drawer && tableNow(down.position)
-            tablePan = false
-            handoff[0] = 0f
-            val top = topNow(down.position)
-            val velocity = VelocityTracker()
-            velocity.addPosition(down.uptimeMillis, down.position)
-            var axis: Orientation? = null
-            var progress = 0f
-            do {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val p = event.changes.first()
-                if (
-                    blockedNow() ||
-                        event.changes.size > 1 ||
-                        (axis == null &&
-                            p.uptimeMillis - down.uptimeMillis >
-                                viewConfiguration.longPressTimeoutMillis)
-                ) {
-                    slide(null)
-                    pull(null)
-                    break
-                }
-                val delta = p.position - down.position
-                velocity.addPosition(p.uptimeMillis, p.position)
-                if (axis == null && max(abs(delta.x), abs(delta.y)) >= slop) {
-                    axis =
-                        if (abs(delta.x) > abs(delta.y)) Orientation.Horizontal
-                        else Orientation.Vertical
+        try {
+            awaitEachGesture {
+                val down =
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (down.position.x < left || down.position.x > size.width - right)
+                    return@awaitEachGesture
+                if (blockedNow()) return@awaitEachGesture
+                if (dockNow(down.position)) return@awaitEachGesture
+                val table = !drawer && tableNow(down.position)
+                tablePan = false
+                handoff[0] = 0f
+                val top = topNow(down.position)
+                val velocity = VelocityTracker()
+                velocity.addPosition(down.uptimeMillis, down.position)
+                var axis: Orientation? = null
+                var progress = 0f
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val p = event.changes.first()
                     if (
-                        axis == Orientation.Horizontal &&
-                            (docked || searching || (!drawer && !table && delta.x < 0))
-                    )
-                        break
-                    if (
-                        axis == Orientation.Vertical &&
-                            (drawer ||
-                                (!searching && (!top || delta.y < 0)) ||
-                                (searching && (!top || delta.y > 0)))
-                    )
-                        break
-                }
-                if (axis == null) continue
-                if (table && !docked && axis == Orientation.Horizontal) {
-                    tablePan = p.pressed
-                    if (!p.pressed && handoff[0] > 0f) {
-                        commitDrawer(
-                            handoff[0] / width > .4f || velocity.calculateVelocity().x > fling
-                        )
+                        blockedNow() ||
+                            event.changes.size > 1 ||
+                            (axis == null &&
+                                p.uptimeMillis - down.uptimeMillis >
+                                    viewConfiguration.longPressTimeoutMillis)
+                    ) {
                         slide(null)
-                    }
-                    continue
-                }
-                p.consume()
-                progress =
-                    if (axis == Orientation.Horizontal) {
-                        ((if (drawer) 1f else 0f) + delta.x / width).coerceIn(0f, 1f).also(slide)
-                    } else {
-                        ((if (searching) 1f else 0f) + delta.y / reveal).coerceIn(0f, 1f).also(pull)
-                    }
-                if (!p.pressed) {
-                    val v = velocity.calculateVelocity()
-                    if (axis == Orientation.Horizontal) {
-                        commitDrawer(
-                            if (abs(v.x) > fling) v.x > 0 else progress > if (drawer) .6f else .4f
-                        )
-                        slide(null)
-                    } else {
-                        commitSearch(if (abs(v.y) > fling) v.y > 0 else progress > .5f)
                         pull(null)
+                        break
                     }
-                }
-            } while (p.pressed)
+                    val delta = p.position - down.position
+                    velocity.addPosition(p.uptimeMillis, p.position)
+                    if (axis == null && max(abs(delta.x), abs(delta.y)) >= slop) {
+                        axis =
+                            if (abs(delta.x) > abs(delta.y)) Orientation.Horizontal
+                            else Orientation.Vertical
+                        if (
+                            axis == Orientation.Horizontal &&
+                                (docked || searching || (!drawer && !table && delta.x < 0))
+                        )
+                            break
+                        if (
+                            axis == Orientation.Vertical &&
+                                (drawer ||
+                                    (!searching && (!top || delta.y < 0)) ||
+                                    (searching && (!top || delta.y > 0)))
+                        )
+                            break
+                    }
+                    if (axis == null) continue
+                    if (table && !docked && axis == Orientation.Horizontal) {
+                        tablePan = p.pressed
+                        if (!p.pressed && handoff[0] > 0f) {
+                            commitDrawer(
+                                handoff[0] / width > .4f || velocity.calculateVelocity().x > fling
+                            )
+                            slide(null)
+                        }
+                        continue
+                    }
+                    p.consume()
+                    progress =
+                        if (axis == Orientation.Horizontal) {
+                            ((if (drawer) 1f else 0f) + delta.x / width)
+                                .coerceIn(0f, 1f)
+                                .also(slide)
+                        } else {
+                            ((if (searching) 1f else 0f) + delta.y / reveal)
+                                .coerceIn(0f, 1f)
+                                .also(pull)
+                        }
+                    if (!p.pressed) {
+                        val v = velocity.calculateVelocity()
+                        if (axis == Orientation.Horizontal) {
+                            commitDrawer(
+                                if (abs(v.x) > fling) v.x > 0
+                                else progress > if (drawer) .6f else .4f
+                            )
+                            slide(null)
+                        } else {
+                            commitSearch(if (abs(v.y) > fling) v.y > 0 else progress > .5f)
+                            pull(null)
+                        }
+                    }
+                } while (p.pressed)
+            }
+        } finally {
+            tablePan = false
+            slide(null)
+            pull(null)
         }
     }
 }

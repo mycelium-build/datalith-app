@@ -24,6 +24,7 @@ data class BaseDocument(
     val selected: BaseViewInfo? = null,
     val page: BasePage? = null,
     val error: String? = null,
+    val loading: Boolean = false,
     val graph: GraphSession? = null,
     val widthSamples: List<String> = emptyList(),
 )
@@ -53,6 +54,7 @@ private constructor(
     val readOnly: Boolean,
     private val provider: SafProvider?,
     private val handle: Vault,
+    private val covers: CoverCache,
 ) {
     private val vault: Vault
         get() {
@@ -80,12 +82,14 @@ private constructor(
 
         suspend fun open(context: Context, grant: String) =
             withContext(Dispatchers.IO) {
+                val covers = CoverCache(java.io.File(context.cacheDir, "cover-thumbnails"))
                 if (grant == documentation.uri)
                     return@withContext VaultRepository(
                         documentation,
                         true,
                         null,
                         Vault.documentation(context.cacheDir.path),
+                        covers,
                     )
                 val uri = Uri.parse(grant)
                 val permission =
@@ -98,6 +102,7 @@ private constructor(
                     !permission.isWritePermission,
                     provider,
                     Vault.open(grant, provider, context.cacheDir.path),
+                    covers,
                 )
             }
     }
@@ -138,6 +143,7 @@ private constructor(
         query: TodoQuery = defaultTodoQuery(),
         view: String? = null,
         viewIndex: Int = 0,
+        metadataOnly: Boolean = false,
         previous: BaseDocument? = null,
     ) =
         withContext(Dispatchers.IO) {
@@ -147,7 +153,10 @@ private constructor(
                 text,
                 if (path.endsWith(".md", true)) vault.renderMarkdown(text) else emptyList(),
                 if (isTodoPath(path)) queryTodo(text, query) else null,
-                if (path.endsWith(".base", true)) loadBase(path, view, viewIndex, previous)
+                if (path.endsWith(".base", true))
+                    baseDefinition(path, view, viewIndex).let {
+                        if (metadataOnly) it else evaluateBase(path, it, previous)
+                    }
                 else null,
             )
         }
@@ -155,7 +164,7 @@ private constructor(
     // Keep the live force layout when history returns to the same evaluated graph.
     private val graphs = android.util.LruCache<Pair<String, String>, GraphSession>(4)
 
-    private fun loadGraph(path: String, view: String): GraphSession {
+    private suspend fun loadGraph(path: String, view: String): GraphSession {
         val fresh = vault.graph(path, view)
         val key = path to view
         val previous = graphs.get(key)
@@ -166,12 +175,7 @@ private constructor(
         return GraphSession(fresh).also { graphs.put(key, it) }
     }
 
-    private fun loadBase(
-        path: String,
-        name: String?,
-        index: Int,
-        previous: BaseDocument?,
-    ): BaseDocument {
+    private fun baseDefinition(path: String, name: String?, index: Int): BaseDocument {
         val views =
             try {
                 vault.openBase(path)
@@ -180,35 +184,52 @@ private constructor(
             }
         val selected =
             views.firstOrNull { it.name == name } ?: views.getOrNull(index) ?: views.firstOrNull()
-        val base = BaseDocument(views, selected)
-        if (selected == null) return base
-        return try {
-            if (selected.layout == BaseLayout.GRAPH)
-                return base.copy(graph = loadGraph(path, selected.name))
-            val page = vault.queryView(path, selected.name)
-            val samples =
-                if (selected.layout == BaseLayout.TABLE) {
-                    val longest = page.columns.map { it.label }.toMutableList()
-                    for (group in page.groups) for (row in group.rows) {
-                        row.cells.forEachIndexed { index, cell ->
-                            if (cell.text.length > longest[index].length) longest[index] = cell.text
-                        }
-                    }
-                    longest.map { it.take(80) }
-                } else emptyList()
-            val retained =
-                if (
-                    selected.layout == BaseLayout.KANBAN &&
-                        previous?.selected == selected &&
-                        previous.page?.groupProperty == page.groupProperty
-                ) {
-                    retainEmptyColumns(page.groups, previous.page?.groups.orEmpty())
-                } else page.groups
-            base.copy(page = page.copy(groups = retained), widthSamples = samples)
-        } catch (e: FfiException.Failure) {
-            base.copy(error = e.reason)
-        }
+        return BaseDocument(views, selected, loading = selected != null)
     }
+
+    suspend fun evaluateBase(path: String, definition: BaseDocument, previous: BaseDocument?) =
+        withContext(Dispatchers.IO) {
+            val base =
+                BaseDocument(
+                    definition.views,
+                    definition.selected,
+                    error = if (definition.selected == null) definition.error else null,
+                )
+            val selected = base.selected ?: return@withContext base
+            try {
+                if (selected.layout == BaseLayout.GRAPH)
+                    return@withContext base.copy(graph = loadGraph(path, selected.name))
+                val page = vault.queryView(path, selected.name)
+                val samples =
+                    if (selected.layout == BaseLayout.TABLE) {
+                        val longest = page.columns.map { it.label }.toMutableList()
+                        for (group in page.groups) for (row in group.rows) {
+                            row.cells.forEachIndexed { index, cell ->
+                                if (cell.text.length > longest[index].length)
+                                    longest[index] = cell.text
+                            }
+                        }
+                        for (summary in page.footer) {
+                            val index = page.columns.indexOfFirst { it.key == summary.key }
+                            val label = "${summary.label} · ${summary.operation}"
+                            if (index >= 0 && label.length > longest[index].length)
+                                longest[index] = label
+                        }
+                        longest.map { it.take(80) }
+                    } else emptyList()
+                val retained =
+                    if (
+                        selected.layout == BaseLayout.KANBAN &&
+                            previous?.selected == selected &&
+                            previous.page?.groupProperty == page.groupProperty
+                    ) {
+                        retainEmptyColumns(page.groups, previous.page?.groups.orEmpty())
+                    } else page.groups
+                base.copy(page = page.copy(groups = retained), widthSamples = samples)
+            } catch (e: FfiException.Failure) {
+                base.copy(error = e.reason)
+            }
+        }
 
     suspend fun setCell(
         note: String,
@@ -268,10 +289,16 @@ private constructor(
             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         }
 
-    suspend fun cover(path: String) =
+    suspend fun cover(path: String, width: Int) =
         withContext(Dispatchers.IO) {
-            val bytes =
-                if (path.startsWith("https://") || path.startsWith("http://")) {
+            val remote = path.startsWith("https://") || path.startsWith("http://")
+            val version =
+                if (remote) (System.currentTimeMillis() / 86_400_000L).toString()
+                else
+                    provider?.attributes(path)?.let { "${it.size}/${it.modifiedNs}" }
+                        ?: BuildConfig.VERSION_NAME
+            covers.load("${recent.uri}\u0000$path\u0000$version", width) {
+                if (remote) {
                     val request = java.net.URL(path).openConnection() as java.net.HttpURLConnection
                     try {
                         request.connectTimeout = 5_000
@@ -282,8 +309,7 @@ private constructor(
                             while (true) {
                                 val count = input.read(buffer)
                                 if (count < 0) break
-                                if (output.size() + count > 16 * 1024 * 1024)
-                                    return@withContext null
+                                if (output.size() + count > 16 * 1024 * 1024) return@load null
                                 output.write(buffer, 0, count)
                             }
                             output.toByteArray()
@@ -292,17 +318,7 @@ private constructor(
                         request.disconnect()
                     }
                 } else vault.readBytes(path)
-            val options =
-                android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-            options.inJustDecodeBounds = false
-            while (
-                maxOf(options.outWidth, options.outHeight) / options.inSampleSize.coerceAtLeast(1) >
-                    1024
-            ) {
-                options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
             }
-            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         }
 
     suspend fun render(text: String) = withContext(Dispatchers.IO) { vault.renderMarkdown(text) }

@@ -210,15 +210,11 @@ impl Vault {
             .collect())
     }
 
-    pub fn query_view(&self, path: &str, view: &str) -> Result<BasePage> {
+    pub async fn query_view(&self, path: &str, view: &str) -> Result<BasePage> {
         let def = BaseDefinition::parse(&self.read(path)?).map_err(FfiError::from_error)?;
-        let snap = pollster::block_on(load_snapshot(
-            def,
-            Some(view),
-            self.catalog.clone(),
-            &["file.properties"],
-        ))
-        .map_err(FfiError::from_error)?;
+        let snap = load_snapshot(def, Some(view), self.catalog.clone(), &["file.properties"])
+            .await
+            .map_err(FfiError::from_error)?;
         let view = &snap.definition.views[snap.view_index];
         let fallback = DisplayProperty {
             source: "file.name".into(),

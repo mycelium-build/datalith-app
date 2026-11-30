@@ -109,9 +109,10 @@ pub struct GraphPage {
 
 #[uniffi::export]
 impl Vault {
-    pub fn graph(&self, path: &str, view: &str) -> Result<GraphPage> {
+    pub async fn graph(&self, path: &str, view: &str) -> Result<GraphPage> {
         let def = BaseDefinition::parse(&self.read(path)?).map_err(FfiError::from_error)?;
-        let base = pollster::block_on(load_snapshot(def, Some(view), self.catalog.clone(), &[]))
+        let base = load_snapshot(def, Some(view), self.catalog.clone(), &[])
+            .await
             .map_err(FfiError::from_error)?;
         let mut config = base.definition.views[base.view_index]
             .as_graph()

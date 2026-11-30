@@ -358,10 +358,24 @@ private fun Modifier.cardGestures(
             val card =
                 geometry.cards.values.firstOrNull { it.coords.contains(start) }
                     ?: return@awaitEachGesture
-            val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-            if (!card.coords.isAttached) return@awaitEachGesture
+            // Observe the hold before the clickable card and pager handle the same event.
+            // A short tap or movement before the timeout remains theirs.
+            val releasedOrScrolled =
+                withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.first()
+                    } while (
+                        event.changes.size == 1 &&
+                            change.pressed &&
+                            (change.position - down.position).getDistance() <=
+                                viewConfiguration.touchSlop
+                    )
+                    true
+                }
+            if (releasedOrScrolled == true || !card.coords.isAttached) return@awaitEachGesture
             val canDrag = !readOnly && card.row.movable
-            val point = geometry.origin + press.position
+            val point = start
             val initial =
                 Lift(
                     card,
@@ -418,6 +432,8 @@ private fun BoardColumn(
 ) {
     val id = group.valueJson
     val list = rememberLazyListState()
+    var width by remember { mutableIntStateOf(0) }
+    val padding = with(LocalDensity.current) { 32.dp.roundToPx() }
     val editing = board.editingKey == id
     LaunchedEffect(editing) { if (editing) list.scrollToItem(0) }
     DisposableEffect(id) { onDispose { geometry.columns.remove(id) } }
@@ -425,6 +441,7 @@ private fun BoardColumn(
         state = list,
         modifier =
             Modifier.fillMaxSize()
+                .onSizeChanged { width = (it.width - padding).coerceAtLeast(1) }
                 .onGloballyPositioned { geometry.columns[id] = ColumnPlacement(list, it) }
                 .background(
                     if (tinted) colors.accent.copy(alpha = .12f) else colors.fg.copy(alpha = .08f),
@@ -439,9 +456,10 @@ private fun BoardColumn(
             }
         if (editing) item("new") { CardTitleField(group, vm, geometry) }
         if (group.rows.isEmpty() && !editing) item("empty") { Message("No matching files") }
-        items(group.rows, key = { "card/" + it.path }) { row ->
+        itemsIndexed(group.rows, key = { _, row -> "card/" + row.path }) { index, row ->
             DisposableEffect(row.path) { onDispose { geometry.cards.remove(row.path) } }
-            val bitmap = coverBitmap(row.cover, vm)
+            val bitmap = if (width > 0) coverBitmap(row.cover, width, vm) else null
+            if (width > 0) coverBitmap(group.rows.getOrNull(index + 1)?.cover, width, vm)
             BoardCard(
                 row,
                 bitmap,

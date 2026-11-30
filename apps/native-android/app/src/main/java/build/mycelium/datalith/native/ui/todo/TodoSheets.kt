@@ -159,7 +159,11 @@ private fun TaskDetails(
             keyboard?.show()
         }
     }
-    GroupLabel("Priority")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { GroupLabel("Priority") }
+        Tool(R.drawable.arrow_up, "Raise priority") { edit(TodoEdit.PriorityUp) }
+        Tool(R.drawable.arrow_down, "Lower priority") { edit(TodoEdit.PriorityDown) }
+    }
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -180,8 +184,6 @@ private fun TaskDetails(
                 else Text("None", color = colors.muted, fontSize = 14.sp)
             }
         }
-        Tool(R.drawable.arrow_up, "Raise priority") { edit(TodoEdit.PriorityUp) }
-        Tool(R.drawable.arrow_down, "Lower priority") { edit(TodoEdit.PriorityDown) }
         if (task.priority != null && task.priority !in choices)
             Pill("(${task.priority})", priorityTint(task.priority!!), true)
     }

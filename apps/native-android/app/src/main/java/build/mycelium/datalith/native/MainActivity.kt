@@ -34,10 +34,19 @@ class MainActivity : ComponentActivity() {
         window.isNavigationBarContrastEnforced = false
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
-            BackHandler { vm.back { moveTaskToBack(true) } }
-            if (state.search && android.os.Build.VERSION.SDK_INT >= 33) {
-                DisposableEffect(Unit) {
-                    val callback = android.window.OnBackInvokedCallback { vm.search(false) }
+            BackHandler(enabled = !state.settings) { vm.back { moveTaskToBack(true) } }
+            val definitionOpen = state.editor != null && state.document?.base != null
+            if (
+                (state.search || definitionOpen) &&
+                    !state.settings &&
+                    state.sheet == null &&
+                    android.os.Build.VERSION.SDK_INT >= 33
+            ) {
+                DisposableEffect(definitionOpen) {
+                    val callback =
+                        android.window.OnBackInvokedCallback {
+                            if (definitionOpen) vm.done() else vm.search(false)
+                        }
                     onBackInvokedDispatcher.registerOnBackInvokedCallback(
                         android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY,
                         callback,

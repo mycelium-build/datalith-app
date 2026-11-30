@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
@@ -33,6 +34,7 @@ import kotlin.math.roundToInt
 
 @Composable
 fun Shell(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
+    val workspacePages = rememberSaveableStateHolder()
     val context = LocalContext.current
     LaunchedEffect(s.error) {
         s.error?.let {
@@ -83,7 +85,7 @@ fun Shell(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
                         Text("Datalith", fontSize = 20.sp, fontFamily = pixel, color = colors.fg)
                         Button(onClick = picker) { Text("Open folder", fontSize = 16.sp) }
                     }
-            else -> Content(s, vm)
+            else -> workspacePages.SaveableStateProvider(s.vault.uri) { Content(s, vm) }
         }
         if (s.sheet != null) VaultSheet(s, vm, picker)
         s.taskUndo?.let { toast ->
@@ -127,6 +129,8 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
         key(s.vault?.uri, s.document?.path, s.document?.base?.selected?.name) {
             rememberLazyListState()
         }
+    val baseStates = rememberSaveableStateHolder()
+    var baseAtTop by remember { mutableStateOf({ true }) }
     val graphCameras = rememberSaveableStateHolder()
     val graph =
         remember(s.vault?.uri, s.document?.path, s.document?.base?.selected?.name, s.search) {
@@ -155,7 +159,13 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
     var barHeight by remember { mutableIntStateOf(0) }
     val drawerProgress = motion(s.drawer, horizontal)
     val searchProgress = motion(s.search, vertical)
-    BoxWithConstraints(Modifier.fillMaxSize().commitOutsideCell(cellEditor)) {
+    val initialWidth = LocalConfiguration.current.screenWidthDp.dp
+    var maxWidth by remember(density) { mutableStateOf(initialWidth) }
+    Box(
+        Modifier.fillMaxSize()
+            .onSizeChanged { maxWidth = with(density) { it.width.toDp() } }
+            .commitOutsideCell(cellEditor)
+    ) {
         val wide = maxWidth >= 600.dp
         val dockWidth = 320.dp
         val width = minOf(maxWidth * .85f, 360.dp)
@@ -193,8 +203,8 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                 fieldBounds.contains(point + origin) &&
                                     !resultsList.canScrollBackward
                             else if (!board.atTop(point + origin)) false
-                            else if (s.document?.todo != null || s.document?.base != null)
-                                !documentList.canScrollBackward
+                            else if (s.document?.base != null) baseAtTop()
+                            else if (s.document?.todo != null) !documentList.canScrollBackward
                             else scroll.value == 0
                         },
                         { horizontal = it },
@@ -238,7 +248,13 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                     }
                                 }
                             else if (s.document?.base != null)
-                                key(s.vault?.uri, s.document.path, s.document.base.selected?.name) {
+                                baseStates.SaveableStateProvider(
+                                    arrayListOf(
+                                        s.vault?.uri.orEmpty(),
+                                        s.document.path,
+                                        s.document.base.selected?.name.orEmpty(),
+                                    )
+                                ) {
                                     Box(
                                         Modifier.fillMaxSize()
                                             .then(
@@ -252,7 +268,7 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                         Base(
                                             s,
                                             vm,
-                                            documentList,
+                                            { baseAtTop = it },
                                             { rect ->
                                                 if (rect == null) tables.remove(-1)
                                                 else tables[-1] = rect

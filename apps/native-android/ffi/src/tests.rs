@@ -189,7 +189,7 @@ fn library_groups_match_shipped_and_capture_vaults() {
     let vault = Vault::open_root(dir.path().into(), None).unwrap();
     vault.catalog.wait_until_ready(Duration::from_secs(30));
     let path = "examples/bases/Library.base";
-    let query = || vault.query_view(path, "Library by status").unwrap();
+    let query = || pollster::block_on(vault.query_view(path, "Library by status")).unwrap();
     let average = |s: &[BaseAggregate]| {
         s.iter()
             .find(|a| a.operation == "roundedAverage")
@@ -213,7 +213,7 @@ fn library_groups_match_shipped_and_capture_vaults() {
         ]
     );
     assert_eq!(average(&page.footer), "3.5");
-    let gallery = vault.query_view(path, "Covers").unwrap();
+    let gallery = pollster::block_on(vault.query_view(path, "Covers")).unwrap();
     assert_eq!(
         gallery.groups[0]
             .rows
@@ -222,7 +222,7 @@ fn library_groups_match_shipped_and_capture_vaults() {
             .count(),
         5
     );
-    let board = || vault.query_view(path, "Reading board").unwrap();
+    let board = || pollster::block_on(vault.query_view(path, "Reading board")).unwrap();
     let counts = || {
         board()
             .groups
@@ -315,7 +315,7 @@ fn base_cells_round_trip_and_invalid_yaml_keeps_its_location() {
             .set_cell("Sample.md", key, kind, input, items)
             .unwrap();
     }
-    let page = vault.query_view(path, "Fields").unwrap();
+    let page = pollster::block_on(vault.query_view(path, "Fields")).unwrap();
     let row = &page.groups[0].rows[0];
     assert_eq!(
         row.cells
@@ -389,7 +389,7 @@ views:
             )
             .unwrap();
     }
-    let board = || vault.query_view(base, "Board").unwrap();
+    let board = || pollster::block_on(vault.query_view(base, "Board")).unwrap();
     let page = board();
     assert_eq!(page.footer[0].value, "6");
     assert_eq!(page.group_property.as_deref(), Some("note.ready"));
@@ -477,7 +477,7 @@ fn overview_wiki_graph() {
     copy_tree(&sample, dir.path());
     let vault = Vault::open_root(dir.path().into(), None).unwrap();
     vault.catalog.wait_until_ready(Duration::from_secs(30));
-    let page = vault.graph("Overview.base", "Wiki").unwrap();
+    let page = pollster::block_on(vault.graph("Overview.base", "Wiki")).unwrap();
     let graph = page.model;
     assert_eq!(graph.physics.link_distance, 128.0);
     let at = GraphPoint { x: 100.0, y: -75.0 };

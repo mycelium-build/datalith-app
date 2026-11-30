@@ -42,6 +42,8 @@ data class TaskUndo(val path: String, val deletion: TodoDeletion, val collapsed:
 
 data class Undo(val path: String, val item: DeletedItem)
 
+data class HistoryEntry(val path: String, val view: String?)
+
 enum class Navigation {
     Browse,
     Link,
@@ -63,8 +65,8 @@ data class WorkspaceState(
     val sheet: Sheet? = null,
     val removeUri: String? = null,
     val settings: Boolean = false,
-    val back: List<String> = emptyList(),
-    val forward: List<String> = emptyList(),
+    val back: List<HistoryEntry> = emptyList(),
+    val forward: List<HistoryEntry> = emptyList(),
     val query: String = "",
     val hits: List<Hit> = emptyList(),
     val searching: Boolean = false,
@@ -119,6 +121,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     private var searches: Job? = null
     private var suggestions: Job? = null
     private var providerRefresh: Job? = null
+    private var baseQuery: Job? = null
 
     init {
         action {
@@ -164,6 +167,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             return
         }
         save()
+        baseQuery?.cancel()
         val recent = prefs.recents()
         val next =
             try {
@@ -217,13 +221,21 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         old?.close()
         prefs.select(next.recent)
         val recents = prefs.recents()
-        refreshRecentFiles()
+        val savedPath = prefs.last(grant)
+        val missing = refreshRecentFiles()
         val last =
             destination
                 ?: prefs.last(grant)
                 ?: "Welcome.md".takeIf { next.recent == VaultRepository.documentation }
-        val hint = last == null && prefs.showHint()
-        update { it.copy(recents = recents, hint = hint) }
+        val lost = savedPath?.takeIf { destination == null && it in missing }
+        val hint = last == null && (lost != null || prefs.showHint())
+        update {
+            it.copy(
+                recents = recents,
+                hint = hint,
+                error = lost?.let { path -> "${path.substringAfterLast('/')} no longer exists" },
+            )
+        }
         next.events(
             object : ChangeListener {
                 override fun changed(paths: List<String>, structureChanged: Boolean) {
@@ -241,12 +253,19 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                                     doc.path,
                                     s.todoQuery,
                                     baseViews[doc.path],
-                                    previous = doc.base,
+                                    metadataOnly = doc.base != null,
                                 )
-                            if (s.editor == null && s.taskEditor == null) {
-                                if (refreshed.todo == null) {
+                            if (s.editor == null && s.taskEditor == null && s.document === doc) {
+                                if (
+                                    refreshed.base != null &&
+                                        refreshed.base.selected == doc.base?.selected &&
+                                        refreshed.source == doc.source
+                                ) {
+                                    queryBase(next, doc, doc.base)
+                                } else if (refreshed.todo == null) {
                                     // Link resolution can change even when the note itself did not.
                                     update { it.copy(document = refreshed) }
+                                    if (refreshed.base?.loading == true) queryBase(next, refreshed)
                                 } else if (refreshed.source != doc.source) {
                                     val query = s.todoQuery.copy(collapsed = emptyList())
                                     val current = project(refreshed, query)
@@ -285,14 +304,15 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         if (last != null) navigate(last, Navigation.Browse)
     }
 
-    private suspend fun refreshRecentFiles() {
-        val vault = repo ?: return
+    private suspend fun refreshRecentFiles(): Set<String> {
+        val vault = repo ?: return emptySet()
         val uri = vault.recent.uri
         val files = prefs.recentFiles(uri)
         val paths = (files + listOfNotNull(prefs.last(uri))).distinct()
         val missing = vault.missingFiles(paths)
         for (path in missing) prefs.rewrite(uri, path, null)
         update { it.copy(recentFiles = files - missing) }
+        return missing
     }
 
     private suspend fun refreshTree() {
@@ -403,8 +423,14 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 taskUndo = null,
                 recentFiles = recent,
                 expanded = expanded,
-                back = it.back.mapNotNull(::map),
-                forward = it.forward.mapNotNull(::map),
+                back =
+                    it.back.mapNotNull { entry ->
+                        map(entry.path)?.let { path -> entry.copy(path = path) }
+                    },
+                forward =
+                    it.forward.mapNotNull { entry ->
+                        map(entry.path)?.let { path -> entry.copy(path = path) }
+                    },
             )
         }
     }
@@ -467,7 +493,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     suspend fun render(text: String) = repo?.render(text).orEmpty()
 
-    suspend fun cover(path: String) = repo?.cover(path)
+    suspend fun cover(path: String, width: Int) = repo?.cover(path, width)
 
     suspend fun image(path: String) = repo?.image(path)
 
@@ -500,16 +526,18 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     fun history(forward: Boolean) {
         action {
             (if (forward) s.forward else s.back).lastOrNull()?.let {
-                navigate(it, if (forward) Navigation.Forward else Navigation.Back)
+                navigate(it.path, if (forward) Navigation.Forward else Navigation.Back, it.view)
             }
         }
     }
 
-    private suspend fun navigate(path: String, kind: Navigation) {
+    private suspend fun navigate(path: String, kind: Navigation, view: String? = baseViews[path]) {
         val vault = repo ?: return
-        val current = s.document?.path
+        val current = s.document?.let { HistoryEntry(it.path, it.base?.selected?.name) }
         save()
-        val doc = vault.document(path, view = baseViews[path])
+        val doc = vault.document(path, view = view, metadataOnly = true)
+        doc.base?.selected?.let { baseViews[path] = it.name }
+        baseQuery?.cancel()
         val editor =
             if (!vault.readOnly && path.endsWith(".md", true) && settingsStore.openInEditor())
                 TextFieldValue(doc.source)
@@ -541,6 +569,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                     },
             )
         }
+        if (doc.base?.loading == true) queryBase(vault, doc)
         prefs.opened(vault.recent.uri, path)
         val recent = prefs.recentFiles(vault.recent.uri)
         update { it.copy(recentFiles = recent) }
@@ -551,16 +580,41 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         navigate(path, Navigation.Link)
     }
 
-    fun selectBaseView(name: String) = action {
-        val doc = s.document ?: return@action
-        val vault = repo ?: return@action
-        if (doc.base?.selected?.name == name) {
-            sheet(null)
-            return@action
-        }
+    private fun queryBase(vault: VaultRepository, doc: Document, previous: BaseDocument? = null) {
+        val definition = doc.base ?: return
+        baseQuery?.cancel()
+        baseQuery =
+            viewModelScope.launch {
+                val result =
+                    try {
+                        vault.evaluateBase(doc.path, definition, previous)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        definition.copy(
+                            loading = false,
+                            error = e.localizedMessage ?: "Couldn’t load this view",
+                        )
+                    }
+                update {
+                    if (repo === vault && it.document === doc)
+                        it.copy(document = doc.copy(base = result))
+                    else it
+                }
+            }
+    }
+
+    fun selectBaseView(name: String) {
+        val doc = s.document ?: return
+        val base = doc.base ?: return
+        val selected = base.views.find { it.name == name } ?: return
+        val vault = repo ?: return
+        sheet(null)
+        if (selected == base.selected) return
         baseViews[doc.path] = name
-        val refreshed = vault.document(doc.path, view = name)
-        update { it.copy(sheet = null, document = refreshed) }
+        val loading = doc.copy(base = BaseDocument(base.views, selected, loading = true))
+        update { it.copy(document = loading) }
+        queryBase(vault, loading)
     }
 
     suspend fun writeCell(
@@ -575,8 +629,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             val vault = requireNotNull(repo)
             check(s.document?.path == basePath && !s.readOnly)
             vault.setCell(row, key, kind, value, items)
-            val doc = vault.document(basePath, view = baseViews[basePath])
-            update { it.copy(document = doc) }
+            val current = s.document ?: return@withLock
+            queryBase(vault, current, current.base)
         }
 
     private fun changeBoard(
@@ -601,12 +655,10 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 )
                     return@action
                 write(vault, doc.path, view, property)
-                val refreshed = vault.document(doc.path, view = view, previous = base)
+                val current = s.document ?: return@action
+                queryBase(vault, current, current.base)
                 update {
-                    it.copy(
-                        document = refreshed,
-                        sheet = it.sheet.takeUnless { sheet -> sheet == Sheet.KanbanMove },
-                    )
+                    it.copy(sheet = it.sheet.takeUnless { sheet -> sheet == Sheet.KanbanMove })
                 }
             } finally {
                 finished()
@@ -750,17 +802,25 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     fun done() {
         action {
+            if (s.editor == null) return@action
             save()
             val doc = s.document ?: return@action
+            if (s.editor?.text != doc.source) return@action
             val refreshed =
                 if (doc.base != null) {
                     val index = doc.base.views.indexOfFirst { it == doc.base.selected }
-                    repo?.document(doc.path, view = doc.base.selected?.name, viewIndex = index)
-                        ?: doc
+                    repo?.document(
+                        doc.path,
+                        view = doc.base.selected?.name,
+                        viewIndex = index,
+                        metadataOnly = true,
+                    ) ?: doc
                 } else doc.copy(blocks = repo?.render(doc.source).orEmpty())
             refreshed.base?.selected?.let { baseViews[doc.path] = it.name }
-            if (s.editor?.text == doc.source)
+            if (s.editor?.text == doc.source) {
                 update { it.copy(editor = null, document = refreshed, suggestions = emptyList()) }
+                if (refreshed.base?.loading == true) repo?.let { queryBase(it, refreshed) }
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 package build.mycelium.datalith.native.ui.base
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.scrollable
@@ -9,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
@@ -28,13 +30,14 @@ import build.mycelium.datalith.native.ui.graph.*
 import build.mycelium.datalith.native.ui.note.DocumentCaption
 import build.mycelium.datalith.native.ui.note.Title
 import build.mycelium.datalith.native.workspace.*
+import kotlinx.coroutines.CancellationException
 import uniffi.datalith_android_ffi.*
 
 @Composable
 internal fun Base(
     s: WorkspaceState,
     vm: Workspace,
-    list: LazyListState,
+    reportTop: (() -> Boolean) -> Unit,
     tableBounds: (Rect?) -> Unit,
     editing: (CellEditor?) -> Unit,
     board: KanbanInteraction,
@@ -49,6 +52,13 @@ internal fun Base(
     }
     val page = base.page
     val layout = base.selected?.layout
+    if (base.loading) {
+        Column {
+            BaseHeader(doc.path, s.readOnly, base.selected, vm)
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = colors.accent)
+        }
+        return
+    }
     if (layout == BaseLayout.GRAPH) {
         Column(Modifier.fillMaxSize()) {
             BaseHeader(doc.path, s.readOnly, base.selected, vm)
@@ -77,6 +87,11 @@ internal fun Base(
     if (layout == BaseLayout.KANBAN && page != null) {
         Kanban(s, vm, board, page, wide) { BaseHeader(doc.path, s.readOnly, base.selected, vm) }
         return
+    }
+    val list = rememberLazyListState()
+    DisposableEffect(list) {
+        reportTop { !list.canScrollBackward }
+        onDispose { reportTop { true } }
     }
     val scroll = rememberScrollState()
     val editor = rememberCellEditor(doc.path, vm)
@@ -112,7 +127,7 @@ internal fun Base(
     SideEffect { editing(editor.takeIf { it.draft != null }) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = maxWidth
-        val sticky = minOf(width * .4f, 180.dp)
+        val sticky = if (fontScale >= 1.5f) width * .5f else minOf(width * .4f, 180.dp)
         val columns =
             if (fontScale >= 1.5f) 1
             else if (width < 600.dp) 2 else maxOf(2, ((width - 20.dp) / 240.dp).toInt())
@@ -176,20 +191,33 @@ internal fun Base(
                                 fontSize = 14.sp,
                             )
                             if (layout == BaseLayout.TABLE)
-                                AggregateBand(page, group.aggregates, sticky, widths)
+                                AggregateBand(page, group.aggregates, sticky, widths, scroll)
                             else if (group.aggregates.isNotEmpty()) SummaryLine(group.aggregates)
                         }
                     }
                     when (layout) {
                         BaseLayout.CARDS -> {
                             val lines = group.rows.chunked(columns)
-                            items(lines, key = { "cards-" + it.first().path }) { line ->
+                            itemsIndexed(
+                                lines,
+                                key = { _, line -> "cards-" + line.first().path },
+                            ) { index, line ->
+                                val cellWidth =
+                                    if (columns == 1) 64.dp
+                                    else (width - 32.dp - 12.dp * (columns - 1)) / columns
+                                val pixels =
+                                    with(density) { cellWidth.roundToPx().coerceAtLeast(1) }
+                                lines.getOrNull(index + 1)?.forEach { next ->
+                                    coverBitmap(next.cover, pixels, vm)
+                                }
                                 Row(
                                     Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     line.forEach { row ->
-                                        Box(Modifier.weight(1f)) { BookCard(row, columns == 1, vm) }
+                                        Box(Modifier.weight(1f)) {
+                                            BookCard(row, columns == 1, pixels, vm)
+                                        }
                                     }
                                     repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
                                 }
@@ -262,7 +290,7 @@ internal fun Base(
                     }
                 }
                 if (layout == BaseLayout.TABLE)
-                    item("footer") { AggregateBand(page, page.footer, sticky, widths) }
+                    item("footer") { AggregateBand(page, page.footer, sticky, widths, scroll) }
             }
         }
         // Sticky cells and group bands participate in the same pan as the table body.
@@ -340,7 +368,7 @@ private fun Name(row: ViewRow, vm: Workspace) {
         color = colors.accent,
         fontFamily = fonts.reading,
         fontSize = 16.sp,
-        maxLines = 2,
+        maxLines = if (LocalDensity.current.fontScale >= 1.5f) 3 else 2,
         overflow = TextOverflow.Ellipsis,
     )
 }
@@ -365,43 +393,23 @@ private fun AggregateBand(
     aggregates: List<BaseAggregate>,
     sticky: Dp,
     widths: List<Dp>,
+    scroll: ScrollState,
 ) {
-    val slots = page.columns.map { col -> aggregates.find { it.key == col.key } }
-    val last = slots.indexOfLast { it != null }
-    if (last < 0) return
-    val bandWidths = listOf(sticky) + widths.drop(1)
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().background(colors.fg.copy(alpha = .04f)).padding(vertical = 6.dp)
-    ) {
-        if (bandWidths.take(last + 1).fold(0.dp) { total, w -> total + w } <= maxWidth) {
-            Row {
-                for (i in 0..last) Box(Modifier.width(bandWidths[i]).padding(horizontal = 8.dp)) {
-                    slots[i]?.let { AggregateValue(it) }
-                }
-            }
-        } else {
-            // Keep off-screen column summaries readable in a stationary band on phones.
-            val shown = slots.filterNotNull()
-            val perLine = minOf(shown.size, (maxWidth / 136.dp).toInt().coerceAtLeast(1))
-            Column {
-                for (line in shown.chunked(perLine)) Row {
-                    for (value in line) Box(
-                        Modifier.width(this@BoxWithConstraints.maxWidth / perLine)
-                            .padding(horizontal = 12.dp)
-                    ) {
-                        AggregateValue(value)
-                    }
+    if (aggregates.isEmpty()) return
+    val slots = aggregates.associateBy { it.key }
+    Box(Modifier.fillMaxWidth().background(colors.fg.copy(alpha = .04f))) {
+        TableLine(sticky, widths, scroll, 28.dp) { i ->
+            slots[page.columns[i].key]?.let { value ->
+                Column {
+                    Text(
+                        "${page.columns[i].label} · ${value.operation}",
+                        fontSize = 12.sp,
+                        color = colors.muted,
+                    )
+                    Text(value.value, fontSize = 14.sp, color = colors.fg)
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun AggregateValue(value: BaseAggregate) {
-    Column {
-        Text(value.operation, fontSize = 12.sp, color = colors.muted)
-        Text(value.value, fontSize = 14.sp, color = colors.fg)
     }
 }
 
@@ -416,7 +424,7 @@ internal fun SummaryLine(values: List<BaseAggregate>) {
 }
 
 @Composable
-private fun BookCard(row: ViewRow, compact: Boolean, vm: Workspace) {
+private fun BookCard(row: ViewRow, compact: Boolean, pixels: Int, vm: Workspace) {
     val card =
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
@@ -448,28 +456,31 @@ private fun BookCard(row: ViewRow, compact: Boolean, vm: Workspace) {
     }
     if (compact)
         Row(card, verticalAlignment = Alignment.CenterVertically) {
-            Cover(row.cover, Modifier.width(64.dp), vm)
+            CoverImage(coverBitmap(row.cover, pixels, vm), Modifier.width(64.dp))
             detail()
         }
     else
         Column(card) {
-            Cover(row.cover, Modifier.fillMaxWidth(), vm)
+            CoverImage(coverBitmap(row.cover, pixels, vm), Modifier.fillMaxWidth())
             detail()
         }
 }
 
 @Composable
-internal fun coverBitmap(path: String?, vm: Workspace): android.graphics.Bitmap? =
-    key(path) {
+internal fun coverBitmap(path: String?, pixels: Int, vm: Workspace): android.graphics.Bitmap? =
+    key(path, pixels) {
         produceState<android.graphics.Bitmap?>(null) {
-                value = path?.let { runCatching { vm.cover(it) }.getOrNull() }
+                value =
+                    try {
+                        path?.let { vm.cover(it, pixels) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
             }
             .value
     }
-
-@Composable
-private fun Cover(path: String?, modifier: Modifier, vm: Workspace) =
-    CoverImage(coverBitmap(path, vm), modifier)
 
 @Composable
 internal fun CoverImage(cover: android.graphics.Bitmap?, modifier: Modifier) {
@@ -480,6 +491,8 @@ internal fun CoverImage(cover: android.graphics.Bitmap?, modifier: Modifier) {
             .background(colors.fg.copy(alpha = .06f)),
         contentAlignment = Alignment.Center,
     ) {
+        val opacity = remember(cover) { Animatable(0f) }
+        LaunchedEffect(cover) { if (cover != null) opacity.animateTo(1f, tween(100)) }
         if (cover == null)
             Icon(
                 androidx.compose.ui.res.painterResource(R.drawable.note),
@@ -491,7 +504,7 @@ internal fun CoverImage(cover: android.graphics.Bitmap?, modifier: Modifier) {
             Image(
                 cover.asImageBitmap(),
                 null,
-                Modifier.fillMaxSize(),
+                Modifier.fillMaxSize().alpha(opacity.value),
                 contentScale = ContentScale.Crop,
             )
     }
