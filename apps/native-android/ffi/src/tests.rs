@@ -238,7 +238,13 @@ fn library_groups_match_shipped_and_capture_vaults() {
 #[test]
 fn base_cells_round_trip_and_invalid_yaml_keeps_its_location() {
     let dir = tempfile::tempdir().unwrap();
-    let vault = Vault::open_root(dir.path().into(), None).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let vault = Vault::open(
+        "content://documents/tree/base-cells".into(),
+        Box::new(Folder(dir.path().into())),
+        name(cache.path()),
+    )
+    .unwrap();
     let path = "Types.base";
     vault.create_note(path).unwrap();
     let original = vault.read(path).unwrap();
@@ -296,6 +302,7 @@ fn base_cells_round_trip_and_invalid_yaml_keeps_its_location() {
     );
     assert!(!row.cells[7].editable);
     let before = vault.read("Sample.md").unwrap();
+    assert!(before.ends_with("\n---\nBody"));
     for (key, kind, input) in [
         ("rating", CellType::Number, "NaN"),
         ("date", CellType::Date, "2026-02-30"),

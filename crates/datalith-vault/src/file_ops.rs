@@ -73,7 +73,9 @@ pub fn update_frontmatter(path: &Path, key: &str, value: Option<&serde_json::Val
         let mut updated = frontmatter_prefix(path, prefix, range, key, value)?;
         let tail = bytes.get(offset..).unwrap_or_default();
         updated.extend_from_slice(if range.is_some() {
-            tail.strip_prefix(b"\r\n").unwrap_or(tail)
+            tail.strip_prefix(b"\r\n")
+                .or_else(|| tail.strip_prefix(b"\n"))
+                .unwrap_or(tail)
         } else {
             tail
         });
