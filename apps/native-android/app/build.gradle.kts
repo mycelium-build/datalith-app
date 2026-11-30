@@ -13,6 +13,7 @@ val rust = tasks.register<Exec>("buildRust") {
 }
 val themeAssets = tasks.register<Sync>("bundleTheme") {
     from(rootDir.resolve("../../assets/themes")) { include("datalith.json") }
+    from(rootDir.resolve("../../assets/fonts/Pixeloid/LICENSE.txt")) { into("licenses/Pixeloid") }
     into(layout.buildDirectory.dir("generated/themeAssets"))
 }
 android {
@@ -26,6 +27,8 @@ android {
         versionName = "0.1"
         ndk { abiFilters += "arm64-v8a" }
     }
+    // cargo-ndk also exports Turso's standalone SDKs. The vault links Turso statically.
+    packaging.jniLibs.excludes += setOf("**/libturso_sdk_kit.so", "**/libturso_sync_sdk_kit.so")
     buildFeatures { compose = true }
     sourceSets["main"].apply {
         kotlin.directories.add(generatedRust.get().dir("kotlin").asFile.path)

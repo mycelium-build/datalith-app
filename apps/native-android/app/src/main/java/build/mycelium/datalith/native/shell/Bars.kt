@@ -1,0 +1,100 @@
+package build.mycelium.datalith.native.shell
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.*
+import build.mycelium.datalith.android.R
+import build.mycelium.datalith.native.theme.*
+import build.mycelium.datalith.native.workspace.*
+
+@Composable
+fun Glyph(id: Int, label: String? = null, tint: Color = colors.muted) =
+    Icon(painterResource(id), label, Modifier.size(16.dp), tint)
+
+@Composable
+fun Tool(id: Int, label: String, enabled: Boolean = true, click: () -> Unit) {
+    Box(
+        Modifier.size(48.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClickLabel = label, onClick = click),
+        contentAlignment = Alignment.Center,
+    ) {
+        Glyph(id, label, if (enabled) colors.muted else colors.faint)
+    }
+}
+
+@Composable
+fun BarSurface(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(colors.bar)) {
+        HorizontalDivider(thickness = .5.dp, color = colors.hairline)
+        content()
+        Spacer(
+            Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars.exclude(WindowInsets.ime))
+        )
+    }
+}
+
+@Composable
+fun BottomBar(s: WorkspaceState, vm: Workspace, wide: Boolean, toggleDock: () -> Unit) {
+    BarSurface {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Tool(R.drawable.arrow_left, "Back", !s.drawer && s.back.isNotEmpty()) {
+                vm.history(false)
+            }
+            Tool(R.drawable.arrow_right, "Forward", !s.drawer && s.forward.isNotEmpty()) {
+                vm.history(true)
+            }
+            if (wide) Tool(R.drawable.menu, "Toggle sidebar", click = toggleDock)
+            if (s.drawer || s.document == null || wide)
+                Tool(R.drawable.gear, "Settings") { vm.settings() }
+        }
+    }
+}
+
+@Composable
+fun KeyboardBar(s: WorkspaceState, vm: Workspace) {
+    BarSurface {
+        if (s.suggestions.isNotEmpty())
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                s.suggestions.forEach {
+                    Text(
+                        it,
+                        Modifier.clickable { vm.suggest(it) }.padding(12.dp),
+                        color = colors.accent,
+                        fontSize = 14.sp,
+                    )
+                }
+            }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (command in listOf("[[" to "[[", "#" to "#", "- [ ]" to "- [ ] ")) {
+                    Box(
+                        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clickable {
+                            vm.insert(command.second)
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(command.first, fontSize = 15.sp, color = colors.muted)
+                    }
+                }
+                Tool(R.drawable.arrow_right, "Indent") { vm.indent(false) }
+                Tool(R.drawable.arrow_left, "Outdent") { vm.indent(true) }
+            }
+            Tool(R.drawable.check, "Done") { vm.done() }
+        }
+    }
+}

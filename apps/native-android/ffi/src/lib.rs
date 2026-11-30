@@ -204,6 +204,11 @@ impl Vault {
         }
         blocks
     }
+    /// SAF providers notify the host when their documents change outside Datalith.
+    pub fn refresh(&self) {
+        self.catalog.refresh_paths(vec![self.catalog.root()]);
+    }
+
     pub fn events(&self, listener: Box<dyn ChangeListener>) -> Result<()> {
         let events = self.catalog.events();
         let root = self.catalog.root();
@@ -246,26 +251,4 @@ fn hits(catalog: &VaultCatalog, query: &str) -> Vec<Hit> {
         .collect()
 }
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn search_sample_vault() {
-        let dir = tempfile::tempdir().unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/vault");
-        for entry in std::fs::read_dir(sample).unwrap().flatten() {
-            if entry.path().is_file() {
-                std::fs::copy(entry.path(), dir.path().join(entry.file_name())).unwrap();
-            }
-        }
-        let catalog = VaultCatalog::open(dir.path(), registered_file_types()).unwrap();
-        catalog.wait_until_ready(std::time::Duration::from_secs(30));
-        let found = hits(&catalog, "search");
-        assert!(found.windows(2).all(|p| p[0].score >= p[1].score));
-        assert!(
-            found.iter().any(|h| h.path == "Search.md"
-                && !h.excerpt.is_empty()
-                && !h.highlights.is_empty())
-        );
-        assert!(hits(&catalog, " ab ").is_empty());
-    }
-}
+mod tests;

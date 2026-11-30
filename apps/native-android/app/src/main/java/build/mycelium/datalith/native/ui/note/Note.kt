@@ -1,0 +1,280 @@
+package build.mycelium.datalith.native.ui.note
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.*
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import build.mycelium.datalith.native.theme.*
+import build.mycelium.datalith.native.workspace.*
+import kotlinx.coroutines.launch
+import uniffi.datalith_android_ffi.*
+
+@Composable
+fun Title(text: String) {
+    Text(
+        text,
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        color = colors.fg,
+        fontFamily = pixel,
+        fontSize = 20.sp,
+        lineHeight = 28.sp,
+        maxLines = 1,
+        overflow = TextOverflow.MiddleEllipsis,
+    )
+}
+
+@Composable
+fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState) {
+    val doc = s.document ?: return
+    val editing = s.editor
+    val scheme = colors
+    val scope = rememberCoroutineScope()
+    var readingOffset by remember(doc.path) { mutableIntStateOf(0) }
+    var tapWindowY by remember(doc.path) { mutableFloatStateOf(0f) }
+    var editorWindowY by remember { mutableFloatStateOf(0f) }
+    var caretAligned by remember(editing != null) { mutableStateOf(false) }
+    fun edit(offset: Int, y: Float) {
+        readingOffset = scroll.value
+        tapWindowY = y
+        vm.startEdit(offset)
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(scroll),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
+            Title(doc.path.substringAfterLast('/').removeSuffix(".md"))
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (editing != null) {
+                    val focus = remember { FocusRequester() }
+                    val ime = LocalSoftwareKeyboardController.current
+                    val tint =
+                        remember(doc.blocks, scheme) {
+                            VisualTransformation { original ->
+                                val result = AnnotatedString.Builder(original)
+                                fun mark(style: SpanStyle, start: Int, end: Int) {
+                                    if (start in 0 until end && end <= original.length)
+                                        result.addStyle(style, start, end)
+                                }
+                                for (block in doc.blocks) {
+                                    if (block.kind == BlockKind.HEADING)
+                                        mark(
+                                            SpanStyle(fontWeight = FontWeight.Bold),
+                                            block.range.start,
+                                            block.range.end,
+                                        )
+                                    val first = block.spans.firstOrNull()
+                                    if (first != null)
+                                        mark(
+                                            SpanStyle(color = scheme.muted),
+                                            block.range.start,
+                                            first.range.start,
+                                        )
+                                    for (span in block.spans) if (
+                                        span.wikiTarget != null || span.url != null
+                                    ) {
+                                        mark(
+                                            SpanStyle(color = scheme.accent),
+                                            span.range.start,
+                                            span.range.end,
+                                        )
+                                    }
+                                }
+                                TransformedText(result.toAnnotatedString(), OffsetMapping.Identity)
+                            }
+                        }
+                    BasicTextField(
+                        value = editing,
+                        onValueChange = vm::change,
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .heightIn(min = 100.dp)
+                                .focusRequester(focus)
+                                .onGloballyPositioned { editorWindowY = it.positionInWindow().y }
+                                .semantics { contentDescription = "Markdown editor" },
+                        textStyle =
+                            TextStyle(color = scheme.fg, fontSize = 16.sp, lineHeight = 24.sp),
+                        cursorBrush = SolidColor(scheme.accent),
+                        visualTransformation = tint,
+                        onTextLayout = { layout ->
+                            if (!caretAligned) {
+                                caretAligned = true
+                                val caret = layout.getCursorRect(editing.selection.end)
+                                scope.launch {
+                                    withFrameNanos {}
+                                    scroll.scrollTo(
+                                        (scroll.value + editorWindowY + caret.top - tapWindowY)
+                                            .toInt()
+                                            .coerceAtLeast(0)
+                                    )
+                                }
+                            }
+                        },
+                    )
+                    LaunchedEffect(Unit) {
+                        focus.requestFocus()
+                        ime?.show()
+                    }
+                    DisposableEffect(Unit) {
+                        onDispose { scope.launch { scroll.scrollTo(readingOffset) } }
+                    }
+                } else if (doc.blocks.isEmpty()) {
+                    Text(
+                        doc.source.ifBlank { "Tap to write" },
+                        Modifier.fillMaxWidth().clickable { edit(0, 0f) }.padding(vertical = 12.dp),
+                        fontSize = 16.sp,
+                        lineHeight = 24.sp,
+                        color = if (doc.source.isBlank()) scheme.muted else scheme.fg,
+                    )
+                } else {
+                    doc.blocks.forEach { block -> BlockView(block, ::edit, vm::follow, vm::toggle) }
+                }
+                Spacer(Modifier.height(64.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlockView(
+    block: Block,
+    edit: (Int, Float) -> Unit,
+    follow: (String) -> Unit,
+    toggle: (Block) -> Unit,
+) {
+    if (block.kind == BlockKind.RULE) {
+        HorizontalDivider(color = colors.hairline)
+        return
+    }
+    val scheme = colors
+    val annotated =
+        remember(block, scheme) {
+            buildAnnotatedString {
+                for (span in block.spans) {
+                    val linked = span.wikiTarget != null || span.url != null
+                    val color =
+                        when {
+                            span.wikiTarget != null && !span.resolved -> scheme.muted
+                            linked || span.tag -> scheme.accent
+                            else -> scheme.fg
+                        }
+                    withStyle(
+                        SpanStyle(
+                            color = color,
+                            fontWeight = if (span.bold) FontWeight.Bold else null,
+                            fontStyle = if (span.italic) FontStyle.Italic else null,
+                            fontFamily = if (span.code) FontFamily.Monospace else null,
+                            textDecoration =
+                                when {
+                                    span.strike -> TextDecoration.LineThrough
+                                    linked && !span.resolved -> TextDecoration.Underline
+                                    else -> null
+                                },
+                        )
+                    ) {
+                        append(span.text)
+                    }
+                }
+            }
+        }
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(
+                start = if (block.kind == BlockKind.LIST_ITEM) ((block.level - 1) * 16).dp else 0.dp
+            ),
+        verticalAlignment = Alignment.Top,
+    ) {
+        if (block.kind == BlockKind.LIST_ITEM) {
+            if (block.checked != null)
+                Checkbox(block.checked == true, { toggle(block) }, Modifier.size(32.dp))
+            else
+                Text(
+                    block.ordinal?.let { "$it. " } ?: "•  ",
+                    color = scheme.muted,
+                    fontSize = 16.sp,
+                    lineHeight = 24.sp,
+                )
+        }
+        if (block.kind == BlockKind.QUOTE) Text("│ ", color = scheme.muted, fontSize = 16.sp)
+        var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+        var y by remember { mutableFloatStateOf(0f) }
+        val size =
+            when (block.kind) {
+                BlockKind.HEADING ->
+                    when (block.level) {
+                        1 -> 24
+                        2 -> 20
+                        else -> 18
+                    }
+                BlockKind.CODE -> 14
+                else -> 16
+            }
+        Text(
+            annotated,
+            Modifier.fillMaxWidth()
+                .onGloballyPositioned { y = it.positionInWindow().y }
+                .semantics {
+                    onClick(label = "Edit") {
+                        edit(block.range.start, y)
+                        true
+                    }
+                    customActions =
+                        block.spans.mapNotNull { span ->
+                            span.wikiTarget
+                                ?.takeIf { span.resolved }
+                                ?.let {
+                                    CustomAccessibilityAction("Open " + span.text) {
+                                        follow(it)
+                                        true
+                                    }
+                                }
+                        }
+                }
+                .pointerInput(block) {
+                    detectTapGestures { point ->
+                        var column = layout?.getOffsetForPosition(point) ?: 0
+                        for ((index, span) in block.spans.withIndex()) {
+                            if (column < span.text.length || index == block.spans.lastIndex) {
+                                val target = span.wikiTarget
+                                if (target != null && span.resolved) follow(target)
+                                else
+                                    edit(
+                                        (span.range.start + column).coerceIn(
+                                            span.range.start,
+                                            span.range.end,
+                                        ),
+                                        y + point.y,
+                                    )
+                                return@detectTapGestures
+                            }
+                            column -= span.text.length
+                        }
+                        edit(block.range.start, y)
+                    }
+                },
+            fontSize = size.sp,
+            lineHeight = (size * 1.5).sp,
+            color = scheme.fg,
+            fontWeight =
+                if (block.kind == BlockKind.HEADING) FontWeight.SemiBold else FontWeight.Normal,
+            onTextLayout = { layout = it },
+        )
+    }
+}

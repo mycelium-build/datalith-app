@@ -1,0 +1,68 @@
+package build.mycelium.datalith.native.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.*
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.first
+import org.json.JSONArray
+
+private val Context.store by preferencesDataStore("workspace")
+
+data class Recent(val uri: String, val name: String)
+
+class Prefs(private val context: Context) {
+    private val recentKey = stringPreferencesKey("recents")
+    private val currentKey = stringPreferencesKey("current")
+
+    private fun decode(raw: String?): List<Recent> {
+        val items = JSONArray(raw ?: "[]")
+        return (0 until items.length())
+            .map { items.getJSONArray(it) }
+            .map { Recent(it.getString(0), it.getString(1)) }
+    }
+
+    suspend fun recents() = decode(context.store.data.first()[recentKey])
+
+    suspend fun current() = context.store.data.first()[currentKey]
+
+    suspend fun select(recent: Recent) {
+        context.store.edit {
+            it[currentKey] = recent.uri
+            it[recentKey] =
+                encode(listOf(recent) + decode(it[recentKey]).filter { r -> r.uri != recent.uri })
+        }
+    }
+
+    suspend fun remove(uri: String) {
+        context.store.edit {
+            it[recentKey] = encode(decode(it[recentKey]).filter { r -> r.uri != uri })
+        }
+    }
+
+    private fun encode(items: List<Recent>) =
+        JSONArray().apply { items.forEach { put(JSONArray().put(it.uri).put(it.name)) } }.toString()
+
+    suspend fun expanded(uri: String) =
+        context.store.data.first()[stringSetPreferencesKey("expanded/$uri")].orEmpty()
+
+    suspend fun expand(uri: String, paths: Set<String>) {
+        context.store.edit { it[stringSetPreferencesKey("expanded/$uri")] = paths }
+    }
+
+    suspend fun last(uri: String) = context.store.data.first()[stringPreferencesKey("last/$uri")]
+
+    suspend fun opened(uri: String, path: String) {
+        context.store.edit { it[stringPreferencesKey("last/$uri")] = path }
+    }
+
+    suspend fun showHint(): Boolean {
+        val key = intPreferencesKey("hint-count")
+        var show = false
+        context.store.edit {
+            val count = it[key] ?: 0
+            show = count < 3
+            if (show) it[key] = count + 1
+        }
+        return show
+    }
+}
