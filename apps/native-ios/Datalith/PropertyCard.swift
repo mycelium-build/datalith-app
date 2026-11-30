@@ -30,7 +30,12 @@ final class PropertyAttachment: NSTextAttachment {
                     .disabled(true)
                 case .text(let text): Text(text)
                 case .link(let label, let target):
-                  Button(label) { follow(target) }.buttonStyle(.plain)
+                  Button {
+                    follow(target)
+                  } label: {
+                    Text(label).frame(maxWidth: .infinity, alignment: .leading)
+                      .contentShape(Rectangle())
+                  }.buttonStyle(.plain)
                     .foregroundStyle(unresolved.contains(target) ? Theme.muted : Theme.accent)
                     .accessibilityAddTraits(.isLink)
                 }

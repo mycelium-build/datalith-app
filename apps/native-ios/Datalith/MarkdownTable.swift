@@ -40,6 +40,7 @@ final class MarkdownTable: NSTextAttachment {
         if row.indices.contains(c) {
           cell.attributedText = row[c]
           cell.activate = self.activate
+          cell.installAccessibility()
         }
         cell.layer.borderWidth = 0.5
         cell.layer.borderColor = UIColor.separator.cgColor
@@ -55,11 +56,11 @@ final class MarkdownTable: NSTextAttachment {
 
 final class ReaderTextView: UITextView {
   var restorePosition: ((ReaderTextView) -> Void)?
-  private var tables: [(range: NSRange, scroll: UIView, size: CGSize)] = []
+  private var overlays: [(range: NSRange, view: UIView, size: CGSize?)] = []
 
-  func installTables() {
-    for table in tables { table.scroll.removeFromSuperview() }
-    tables.removeAll()
+  func installAttachments(activate: @escaping (Int) -> Void) {
+    for overlay in overlays { overlay.view.removeFromSuperview() }
+    overlays.removeAll()
     attributedText.enumerateAttribute(
       .attachment, in: NSRange(location: 0, length: attributedText.length)
     ) {
@@ -74,7 +75,20 @@ final class ReaderTextView: UITextView {
         return
       }
       addSubview(scroll)
-      tables.append((range, scroll, attachment.bounds.size))
+      overlays.append((range, scroll, attachment.bounds.size))
+    }
+    attributedText.enumerateAttribute(
+      readerAccessibilityLabel, in: NSRange(location: 0, length: attributedText.length)
+    ) { value, range, _ in
+      guard let label = value as? String else { return }
+      let element = ReaderAccessibilityView()
+      let image = attributedText.attribute(inertImage, at: range.location, effectiveRange: nil) != nil
+      element.isAccessibilityElement = true
+      element.accessibilityLabel = label
+      element.accessibilityTraits = image ? .image : .button
+      if !image { element.activate = { activate(range.location) } }
+      addSubview(element)
+      overlays.append((range, element, nil))
     }
     setNeedsLayout()
   }
@@ -86,19 +100,31 @@ final class ReaderTextView: UITextView {
       self.restorePosition = nil
       restorePosition(self)
     }
-    for table in tables {
+    for overlay in overlays {
       let glyph = layoutManager.glyphRange(
-        forCharacterRange: table.range, actualCharacterRange: nil)
+        forCharacterRange: overlay.range, actualCharacterRange: nil)
       let rect = layoutManager.boundingRect(forGlyphRange: glyph, in: textContainer)
-      table.scroll.frame = CGRect(
+      let size = overlay.size ?? rect.size
+      overlay.view.frame = CGRect(
         x: textContainerInset.left + rect.minX,
-        y: textContainerInset.top + rect.minY, width: table.size.width, height: table.size.height)
-      bringSubviewToFront(table.scroll)
+        y: textContainerInset.top + rect.minY, width: size.width, height: size.height)
+      bringSubviewToFront(overlay.view)
     }
   }
 
   func containsTable(at point: CGPoint) -> Bool {
-    tables.contains { $0.scroll.frame.contains(point) }
+    overlays.contains { $0.size != nil && $0.view.frame.contains(point) }
+  }
+}
+
+/// TextKit draws these inline runs. Keep direct touches in its selection and tap recognizers.
+private final class ReaderAccessibilityView: UIView {
+  var activate: (() -> Void)?
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { false }
+  override func accessibilityActivate() -> Bool {
+    guard let activate else { return false }
+    activate()
+    return true
   }
 }
 
@@ -110,6 +136,34 @@ private final class TableCell: UILabel {
     addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap(_:))))
   }
   required init?(coder: NSCoder) { nil }
+  func installAccessibility() {
+    guard let text = attributedText, text.length > 0 else { return }
+    let line = CTLineCreateWithAttributedString(text)
+    var elements: [UIAccessibilityElement] = []
+    let full = NSRange(location: 0, length: text.length)
+    text.enumerateAttributes(in: full) { attributes, range, _ in
+      let element = TableAccessibilityElement(accessibilityContainer: self)
+      element.accessibilityLabel = attributes[readerAccessibilityLabel] as? String
+        ?? text.attributedSubstring(from: range).string
+      if attributes[inertImage] != nil {
+        element.accessibilityTraits = .image
+      } else if attributes[readerAccessibilityLabel] != nil || attributes[.link] != nil {
+        element.accessibilityTraits = attributes[.link] == nil ? .button : .link
+        element.activate = { [weak self] in self?.activate?(text, range.location) }
+      } else {
+        element.accessibilityTraits = .staticText
+      }
+      let start = CTLineGetOffsetForStringIndex(line, range.location, nil)
+      let end = CTLineGetOffsetForStringIndex(line, NSMaxRange(range), nil)
+      element.accessibilityFrameInContainerSpace = CGRect(
+        x: 10 + min(start, end), y: 0, width: max(1, abs(end - start)), height: bounds.height)
+      elements.append(element)
+    }
+    guard elements.contains(where: { $0.accessibilityTraits != .staticText }) else { return }
+    isAccessibilityElement = false
+    accessibilityElements = elements
+  }
+
   override func drawText(in rect: CGRect) { super.drawText(in: rect.insetBy(dx: 10, dy: 0)) }
   @objc private func tap(_ gesture: UITapGestureRecognizer) {
     guard let text = attributedText, text.length > 0 else { return }
@@ -117,5 +171,14 @@ private final class TableCell: UILabel {
     let x = gesture.location(in: self).x - 10
     let index = CTLineGetStringIndexForPosition(line, CGPoint(x: x, y: 0))
     activate?(text, min(max(0, index), text.length - 1))
+  }
+}
+
+private final class TableAccessibilityElement: UIAccessibilityElement {
+  var activate: (() -> Void)?
+  override func accessibilityActivate() -> Bool {
+    guard let activate else { return super.accessibilityActivate() }
+    activate()
+    return true
   }
 }

@@ -12,7 +12,8 @@ extension UIFont {
 
 private let sourceOffset = NSAttributedString.Key("DatalithSourceOffset")
 private let sourceLength = NSAttributedString.Key("DatalithSourceLength")
-private let inertImage = NSAttributedString.Key("DatalithImage")
+let inertImage = NSAttributedString.Key("DatalithImage")
+let readerAccessibilityLabel = NSAttributedString.Key("DatalithAccessibilityLabel")
 private let linkTarget = NSAttributedString.Key("DatalithTarget")
 
 struct NoteReader: View {
@@ -201,7 +202,11 @@ private struct ReadingText: UIViewRepresentable {
         }
       }
     }
-    view.installTables()
+    view.installAttachments { [weak view, weak c] index in
+      if let target = view?.attributedText.attribute(linkTarget, at: index, effectiveRange: nil) as? String {
+        c?.activate(target)
+      }
+    }
     if model.readerOffset > 0 {
       let offset = model.readerOffset
       view.restorePosition = {
@@ -284,6 +289,7 @@ private struct ReadingText: UIViewRepresentable {
         if !span.image, let target = span.target {
           attributes[linkTarget] = target
           if unresolved.contains(target) {
+            attributes[readerAccessibilityLabel] = span.text
             attributes[.foregroundColor] = muted
             attributes[.underlineStyle] =
               NSUnderlineStyle.patternDash.rawValue | NSUnderlineStyle.single.rawValue
@@ -296,7 +302,6 @@ private struct ReadingText: UIViewRepresentable {
           let attachment = NSTextAttachment()
           let w = min(image.size.width, max(1, width - 48))
           attachment.image = image
-          attachment.accessibilityLabel = span.text
           attachment.bounds = CGRect(
             x: 0, y: 0, width: w, height: w * image.size.height / max(1, image.size.width))
           attributes[.attachment] = attachment
@@ -304,6 +309,7 @@ private struct ReadingText: UIViewRepresentable {
         }
         if span.image {
           attributes[inertImage] = true
+          attributes[readerAccessibilityLabel] = span.text.isEmpty ? span.target?.filename : span.text
           if attributes[.attachment] == nil {
             label = span.target ?? span.text
             attributes[.foregroundColor] = muted
