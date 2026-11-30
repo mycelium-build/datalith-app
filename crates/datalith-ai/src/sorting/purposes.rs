@@ -51,23 +51,20 @@ impl Purposes {
             .with_context(|| format!("Failed to read {}", path.display()))?;
         let parsed: PurposesFile = toml::from_str(&content)
             .with_context(|| format!("Failed to parse {}", path.display()))?;
-        let entries = parsed
-            .purpose
-            .into_iter()
-            .map(|mut entry| {
-                entry.path = normalize(&entry.path);
-                (entry.path.clone(), entry)
-            })
-            .collect();
+        let mut entries = BTreeMap::new();
+        for mut entry in parsed.purpose {
+            entry.path = datalith_vault::path::path_to_vault_relative(&entry.path, vault_root)
+                .with_context(|| format!("Failed to parse {}", path.display()))?
+                .unwrap_or_else(|| ".".to_string());
+            entries.insert(entry.path.clone(), entry);
+        }
         Ok(Self { entries })
     }
 
-    /// The purpose of one folder, given relative to the vault root.
+    /// The purpose of one folder, by its vault-relative key.
     #[must_use]
     pub fn text(&self, folder: &str) -> Option<&str> {
-        self.entries
-            .get(&normalize(folder))
-            .map(|entry| entry.text.as_str())
+        self.entries.get(folder).map(|entry| entry.text.as_str())
     }
 
     /// Whether the vault declares any purposes at all.
@@ -76,7 +73,7 @@ impl Purposes {
         self.entries.is_empty()
     }
 
-    /// Write the purpose of one folder, given relative to the vault root.
+    /// Write the purpose of one folder, by its vault-relative key.
     /// Blank text removes the entry instead of storing an empty purpose.
     ///
     /// # Errors
@@ -85,7 +82,7 @@ impl Purposes {
     /// or cannot be written.
     pub fn set(vault_root: &Path, folder: &str, text: &str) -> Result<()> {
         let mut purposes = Self::load(vault_root)?;
-        let key = normalize(folder);
+        let key = folder.to_string();
         let text = text.trim();
         if text.is_empty() {
             purposes.entries.remove(&key);
@@ -101,7 +98,7 @@ impl Purposes {
         purposes.save(vault_root)
     }
 
-    /// Remove the purpose of one folder, given relative to the vault root.
+    /// Remove the purpose of one folder, by its vault-relative key.
     ///
     /// # Errors
     ///
@@ -109,7 +106,7 @@ impl Purposes {
     /// or cannot be written.
     pub fn remove(vault_root: &Path, folder: &str) -> Result<()> {
         let mut purposes = Self::load(vault_root)?;
-        purposes.entries.remove(&normalize(folder));
+        purposes.entries.remove(folder);
         purposes.save(vault_root)
     }
 
@@ -125,7 +122,12 @@ impl Purposes {
             Ok(content) => content
                 .parse::<toml_edit::DocumentMut>()
                 .with_context(|| format!("Failed to parse {}", path.display()))?,
-            Err(_) => toml_edit::DocumentMut::new(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                toml_edit::DocumentMut::new()
+            }
+            Err(error) => {
+                return Err(error).with_context(|| format!("Failed to read {}", path.display()));
+            }
         };
         let table = document.as_table_mut();
         if self.entries.is_empty() {
@@ -140,12 +142,7 @@ impl Purposes {
             };
             table.insert("purpose", purpose);
         }
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("Failed to create {}", parent.display()))?;
-        }
-        fs::write(&path, document.to_string())
-            .with_context(|| format!("Failed to write {}", path.display()))?;
+        datalith_vault::file_ops::write_atomic(&path, document.to_string().as_bytes())?;
         Ok(())
     }
 
@@ -155,11 +152,6 @@ impl Purposes {
             .join(datalith_vault::DATALITH_DIR_NAME)
             .join(PURPOSES_FILE)
     }
-}
-
-/// Folder keys are stored and looked up with `/` separators on every platform.
-fn normalize(path: &str) -> String {
-    path.replace('\\', "/")
 }
 
 #[cfg(test)]
@@ -204,6 +196,19 @@ mod tests {
         assert_eq!(store.text("projects/deep"), Some("Deep work"));
         assert_eq!(store.text("journal"), None);
         assert!(!store.is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_escaping_entry_path_is_an_error() {
+        let root = vault("escaping");
+        fs::write(
+            root.join(DATALITH_DIR).join(PURPOSES_FILE),
+            "[[purpose]]\npath = \"../outside\"\ntext = \"Nope\"\n",
+        )
+        .unwrap();
+
+        assert!(Purposes::load(&root).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 

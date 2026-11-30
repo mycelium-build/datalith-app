@@ -11,7 +11,7 @@ use gpui_kit::{
     Styled, Window, div, rems,
 };
 
-use datalith_ai::{Purposes, folder_key};
+use datalith_ai::Purposes;
 use datalith_ui::modal::Dialog;
 
 use super::{DatalithView, notifications};
@@ -42,9 +42,13 @@ impl DatalithView {
             return;
         };
         let current = Purposes::load(&root).ok().and_then(|purposes| {
-            purposes
-                .text(&folder_key(&folder, &root))
-                .map(str::to_string)
+            datalith_vault::path::path_to_vault_relative(
+                datalith_vault::path::normalized_path(&folder),
+                datalith_vault::path::normalized_path(&root),
+            )
+            .ok()
+            .map(|relative| relative.unwrap_or_else(|| ".".to_string()))
+            .and_then(|key| purposes.text(&key).map(str::to_string))
         });
         let textarea = cx.new(|cx| {
             let state = TextareaState::new(window, cx).placeholder("What belongs in this folder");
@@ -72,9 +76,14 @@ impl DatalithView {
         let Some(root) = self.root_path.clone() else {
             return;
         };
-        let key = folder_key(&edit.folder, &root);
         let text = edit.textarea.read(cx).value().to_string();
-        let notification = match Purposes::set(&root, &key, &text) {
+        let notification = match datalith_vault::path::path_to_vault_relative(
+            datalith_vault::path::normalized_path(&edit.folder),
+            datalith_vault::path::normalized_path(&root),
+        )
+        .map(|relative| relative.unwrap_or_else(|| ".".to_string()))
+        .and_then(|key| Purposes::set(&root, &key, &text))
+        {
             Ok(()) => notifications::purpose_saved(&edit.folder),
             Err(error) => notifications::purpose_save_failed(&error),
         };
