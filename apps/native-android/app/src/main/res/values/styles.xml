@@ -1,0 +1,1 @@
+<resources><style name="AppTheme" parent="android:style/Theme.DeviceDefault.NoActionBar"><item name="android:windowActionModeOverlay">true</item></style></resources>

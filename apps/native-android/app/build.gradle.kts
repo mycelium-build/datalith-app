@@ -1,0 +1,46 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+val generatedRust = layout.buildDirectory.dir("generated/rust")
+val rust = tasks.register<Exec>("buildRust") {
+    workingDir(rootDir)
+    commandLine("bash", "scripts/build-rust.sh")
+    inputs.files(fileTree(rootDir.resolve("ffi")), fileTree(rootDir.resolve("../../crates/datalith-core")),
+        fileTree(rootDir.resolve("../../crates/datalith-vault")), rootDir.resolve("../../Cargo.lock"),
+        rootDir.resolve("../../Cargo.toml"), rootDir.resolve("scripts/build-rust.sh"))
+    outputs.dir(generatedRust)
+}
+val themeAssets = tasks.register<Sync>("bundleTheme") {
+    from(rootDir.resolve("../../assets/themes")) { include("datalith.json") }
+    into(layout.buildDirectory.dir("generated/themeAssets"))
+}
+android {
+    namespace = "build.mycelium.datalith.android"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "build.mycelium.datalith.native"
+        minSdk = 29
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1"
+        ndk { abiFilters += "arm64-v8a" }
+    }
+    buildFeatures { compose = true }
+    sourceSets["main"].apply {
+        kotlin.directories.add(generatedRust.get().dir("kotlin").asFile.path)
+        jniLibs.directories.add(generatedRust.get().dir("jniLibs").asFile.path)
+        assets.directories.add(layout.buildDirectory.dir("generated/themeAssets").get().asFile.path)
+    }
+}
+tasks.named("preBuild") { dependsOn(rust, themeAssets) }
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2025.05.01"))
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
+    implementation("androidx.datastore:datastore-preferences:1.1.7")
+    implementation("net.java.dev.jna:jna:5.17.0@aar")
+}
