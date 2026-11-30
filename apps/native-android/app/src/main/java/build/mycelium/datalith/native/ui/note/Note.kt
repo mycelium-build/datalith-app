@@ -1,6 +1,8 @@
 package build.mycelium.datalith.native.ui.note
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,9 +11,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -126,30 +130,25 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                                         }
                                         continue
                                     }
-                                    for (span in block.spans) if (span.bold)
+                                    mark(
+                                        SpanStyle(color = scheme.muted),
+                                        block.range.start,
+                                        block.range.end,
+                                    )
+                                    for (span in block.spans) {
+                                        val link = span.wikiTarget != null || span.url != null
                                         mark(
-                                            SpanStyle(fontWeight = FontWeight.Bold),
-                                            span.range.start,
-                                            span.range.end,
-                                        )
-                                    if (block.kind == BlockKind.HEADING)
-                                        mark(
-                                            SpanStyle(fontWeight = FontWeight.Bold),
-                                            block.range.start,
-                                            block.range.end,
-                                        )
-                                    val first = block.spans.firstOrNull()
-                                    if (first != null)
-                                        mark(
-                                            SpanStyle(color = scheme.muted),
-                                            block.range.start,
-                                            first.range.start,
-                                        )
-                                    for (span in block.spans) if (
-                                        span.wikiTarget != null || span.url != null
-                                    ) {
-                                        mark(
-                                            SpanStyle(color = scheme.accent),
+                                            SpanStyle(
+                                                color = if (link) scheme.accent else scheme.fg,
+                                                fontWeight =
+                                                    if (
+                                                        span.bold || block.kind == BlockKind.HEADING
+                                                    )
+                                                        FontWeight.Bold
+                                                    else null,
+                                                fontStyle =
+                                                    if (span.italic) FontStyle.Italic else null,
+                                            ),
                                             span.range.start,
                                             span.range.end,
                                         )
@@ -158,6 +157,8 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                                 TransformedText(result.toAnnotatedString(), OffsetMapping.Identity)
                             }
                         }
+                    var editorLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+                    val liveEditor by rememberUpdatedState(editing)
                     BasicTextField(
                         value = editing,
                         onValueChange = vm::change,
@@ -165,6 +166,47 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                             Modifier.fillMaxWidth()
                                 .heightIn(min = 100.dp)
                                 .focusRequester(focus)
+                                .pointerInput(doc.path) {
+                                    var lastUp = -viewConfiguration.doubleTapTimeoutMillis
+                                    var lastPoint = Offset.Zero
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(false, PointerEventPass.Initial)
+                                        val double =
+                                            down.uptimeMillis - lastUp in
+                                                viewConfiguration
+                                                    .doubleTapMinTimeMillis..viewConfiguration
+                                                        .doubleTapTimeoutMillis &&
+                                                (down.position - lastPoint).getDistance() <=
+                                                    viewConfiguration.touchSlop * 2
+                                        if (double) down.consume()
+                                        var moved = false
+                                        do {
+                                            val p =
+                                                awaitPointerEvent(PointerEventPass.Initial)
+                                                    .changes
+                                                    .first()
+                                            moved =
+                                                moved ||
+                                                    (p.position - down.position).getDistance() >
+                                                        viewConfiguration.touchSlop
+                                            if (double) p.consume()
+                                        } while (p.pressed)
+                                        if (double && !moved) {
+                                            editorLayout?.let { layout ->
+                                                val word =
+                                                    layout.getWordBoundary(
+                                                        layout.getOffsetForPosition(down.position)
+                                                    )
+                                                vm.change(liveEditor.copy(selection = word))
+                                            }
+                                        }
+                                        lastUp =
+                                            if (double || moved)
+                                                -viewConfiguration.doubleTapTimeoutMillis
+                                            else down.uptimeMillis
+                                        lastPoint = down.position
+                                    }
+                                }
                                 .onGloballyPositioned { editorWindowY = it.positionInWindow().y }
                                 .semantics { contentDescription = "Markdown editor" },
                         textStyle =
@@ -177,6 +219,7 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                         cursorBrush = SolidColor(scheme.accent),
                         visualTransformation = tint,
                         onTextLayout = { layout ->
+                            editorLayout = layout
                             if (!caretAligned) {
                                 caretAligned = true
                                 val caret = layout.getCursorRect(editing.selection.end)
@@ -220,129 +263,143 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                     @Composable
                     fun body(block: Block) =
                         BlockView(block, ::edit, ::open, vm::link, vm::toggle, s.readOnly)
-                    for (block in doc.blocks) when (block.kind) {
-                        BlockKind.PROPERTIES,
-                        BlockKind.INVALID_PROPERTIES ->
-                            Column(
-                                Modifier.fillMaxWidth()
-                                    .background(
-                                        scheme.fg.copy(alpha = .05f),
-                                        RoundedCornerShape(8.dp),
-                                    )
-                                    .clickable(enabled = !s.readOnly) {
-                                        edit(block.range.start, 0f)
-                                    }
-                                    .padding(10.dp)
-                            ) {
-                                if (block.kind == BlockKind.INVALID_PROPERTIES) {
-                                    Text(
-                                        "Invalid properties",
-                                        fontSize = 13.sp,
-                                        color = scheme.muted,
-                                    )
-                                    Text(
-                                        block.spans.first().text,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = scheme.fg,
-                                        fontSize = 14.sp,
-                                    )
-                                } else
-                                    for (pair in block.spans.chunked(2)) Row(
-                                        Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Text(
-                                            pair.first().text,
-                                            Modifier.weight(.38f),
-                                            color = scheme.fg,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 14.sp,
+                    val title =
+                        doc.blocks.firstOrNull { it.kind == BlockKind.HEADING && it.level == 1 }
+                    if (title != null) body(title)
+                    for (block in doc.blocks) if (block !== title)
+                        when (block.kind) {
+                            BlockKind.PROPERTIES,
+                            BlockKind.INVALID_PROPERTIES ->
+                                Column(
+                                    Modifier.fillMaxWidth()
+                                        .background(
+                                            scheme.fg.copy(alpha = .05f),
+                                            RoundedCornerShape(8.dp),
                                         )
+                                        .clickable(enabled = !s.readOnly) {
+                                            edit(block.range.start, 0f)
+                                        }
+                                        .padding(10.dp)
+                                ) {
+                                    if (block.kind == BlockKind.INVALID_PROPERTIES) {
                                         Text(
-                                            pair.last().text,
-                                            Modifier.weight(.62f),
+                                            "Invalid properties",
+                                            fontSize = 13.sp,
                                             color = scheme.muted,
+                                        )
+                                        Text(
+                                            block.spans.first().text,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = scheme.fg,
                                             fontSize = 14.sp,
                                         )
-                                    }
-                            }
-                        BlockKind.TABLE -> {
-                            val starts = block.rows.flatten() + block.spans.size
-                            DisposableEffect(block) {
-                                onDispose { tableBounds(block.range.start, null) }
-                            }
-                            BoxWithConstraints(
-                                Modifier.fillMaxWidth().onGloballyPositioned {
-                                    tableBounds(block.range.start, it.boundsInRoot())
+                                    } else
+                                        for (pair in block.spans.chunked(2)) Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                pair.first().text,
+                                                Modifier.weight(.38f),
+                                                color = scheme.fg,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 14.sp,
+                                            )
+                                            Text(
+                                                pair.last().text,
+                                                Modifier.weight(.62f),
+                                                color = scheme.muted,
+                                                fontSize = 14.sp,
+                                            )
+                                        }
                                 }
-                            ) {
-                                val cellWidth =
-                                    maxOf(
-                                        136.dp,
-                                        maxWidth /
-                                            (block.rows.maxOfOrNull { it.size } ?: 1).coerceAtLeast(
-                                                1
-                                            ),
-                                    )
-                                Column(Modifier.horizontalScroll(rememberScrollState())) {
-                                    var index = 0
-                                    block.rows.forEachIndexed { rowIndex, row ->
-                                        Row {
-                                            for (cell in row) {
-                                                val spans =
-                                                    block.spans.subList(cell, starts[++index])
-                                                Box(
-                                                    Modifier.width(cellWidth)
-                                                        .border(.5.dp, scheme.hairline)
-                                                        .padding(6.dp)
-                                                ) {
-                                                    body(
-                                                        block.copy(
-                                                            kind = BlockKind.PARAGRAPH,
-                                                            spans =
-                                                                if (rowIndex == 0)
-                                                                    spans.map {
-                                                                        it.copy(bold = true)
-                                                                    }
-                                                                else spans,
+                            BlockKind.TABLE -> {
+                                val cellRows =
+                                    remember(block) {
+                                        val ends =
+                                            (block.rows.flatten().drop(1) + block.spans.size)
+                                                .iterator()
+                                        block.rows.map { row ->
+                                            row.map { start ->
+                                                block.spans.subList(start, ends.next())
+                                            }
+                                        }
+                                    }
+                                DisposableEffect(block) {
+                                    onDispose { tableBounds(block.range.start, null) }
+                                }
+                                BoxWithConstraints(
+                                    Modifier.fillMaxWidth().onGloballyPositioned {
+                                        tableBounds(block.range.start, it.boundsInRoot())
+                                    }
+                                ) {
+                                    val cellWidth =
+                                        maxOf(
+                                            136.dp,
+                                            maxWidth /
+                                                (block.rows.maxOfOrNull { it.size } ?: 1)
+                                                    .coerceAtLeast(1),
+                                        )
+                                    Column(Modifier.horizontalScroll(rememberScrollState())) {
+                                        cellRows.forEachIndexed { rowIndex, row ->
+                                            Row(Modifier.height(IntrinsicSize.Min)) {
+                                                for (spans in row) {
+                                                    Box(
+                                                        Modifier.width(cellWidth)
+                                                            .fillMaxHeight()
+                                                            .border(.5.dp, scheme.hairline)
+                                                            .padding(6.dp)
+                                                    ) {
+                                                        body(
+                                                            block.copy(
+                                                                kind = BlockKind.PARAGRAPH,
+                                                                spans =
+                                                                    if (rowIndex == 0)
+                                                                        spans.map {
+                                                                            it.copy(bold = true)
+                                                                        }
+                                                                    else spans,
+                                                            )
                                                         )
-                                                    )
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
                             }
+                            BlockKind.IMAGE -> {
+                                val path = block.imagePath.orEmpty()
+                                val bitmap by
+                                    produceState<android.graphics.Bitmap?>(
+                                        null,
+                                        doc.path,
+                                        path,
+                                        s.vault,
+                                    ) {
+                                        val folder =
+                                            java.nio.file.Paths.get(doc.path).parent
+                                                ?: java.nio.file.Paths.get("")
+                                        val resolved = folder.resolve(path).normalize()
+                                        if (!resolved.isAbsolute && !resolved.startsWith(".."))
+                                            value =
+                                                runCatching { vm.image(resolved.toString()) }
+                                                    .getOrNull()
+                                    }
+                                if (bitmap == null)
+                                    Text(
+                                        block.spans.joinToString("") { it.text },
+                                        color = scheme.muted,
+                                    )
+                                else
+                                    Image(
+                                        bitmap!!.asImageBitmap(),
+                                        block.spans.joinToString("") { it.text },
+                                        modifier = Modifier.widthIn(max = 680.dp),
+                                    )
+                            }
+                            else -> body(block)
                         }
-                        BlockKind.IMAGE -> {
-                            val path = block.imagePath.orEmpty()
-                            val bitmap by
-                                produceState<android.graphics.Bitmap?>(
-                                    null,
-                                    doc.path,
-                                    path,
-                                    s.vault,
-                                ) {
-                                    val folder =
-                                        java.nio.file.Paths.get(doc.path).parent
-                                            ?: java.nio.file.Paths.get("")
-                                    val resolved = folder.resolve(path).normalize()
-                                    if (!resolved.isAbsolute && !resolved.startsWith(".."))
-                                        value =
-                                            runCatching { vm.image(resolved.toString()) }
-                                                .getOrNull()
-                                }
-                            if (bitmap == null)
-                                Text(block.spans.joinToString("") { it.text }, color = scheme.muted)
-                            else
-                                Image(
-                                    bitmap!!.asImageBitmap(),
-                                    block.spans.joinToString("") { it.text },
-                                    modifier = Modifier.widthIn(max = 680.dp),
-                                )
-                        }
-                        else -> body(block)
-                    }
                 }
                 Spacer(Modifier.height(64.dp))
             }
