@@ -12,32 +12,25 @@ use gpui_kit::{
     Styled, div,
 };
 
-use datalith_ai::{Capability, GlobalConfig, Model, Provider};
+use datalith_ai::{
+    Capability, DEFAULT_MAX_DEPTH, DEFAULT_MIN_CONFIDENCE, GlobalConfig, MAX_CONFIDENCE, MAX_DEPTH,
+    MIN_CONFIDENCE, MIN_DEPTH, Model, Provider,
+};
 
-use super::{ModelTarget, ProviderTarget, capability_label, kind_label, load_config};
+use super::{
+    ModelTarget, ProviderTarget, cached_config, capability_label, kind_label, load_config_app,
+};
 use crate::app::ai;
 use crate::ui::DatalithView;
 use crate::ui::notifications;
 use crate::ui::settings::SettingsView;
-
-/// The confidence range the model must meet, and the depth range.
-const MIN_CONFIDENCE: f64 = 0.0;
-const MAX_CONFIDENCE: f64 = 1.0;
-const MIN_DEPTH: f64 = 1.0;
-const MAX_DEPTH: f64 = 20.0;
-/// The depth used when the file names none, matching the engine default.
-const DEFAULT_DEPTH: usize = 6;
-/// The same default as the number field shows.
-const DEFAULT_DEPTH_VALUE: f64 = 6.0;
-/// The confidence used when the file names none, matching the engine default.
-const DEFAULT_CONFIDENCE: f64 = 0.6;
 
 impl SettingsView {
     /// The provider registry, one row per provider, with add, edit and delete.
     pub(super) fn providers_item(cx: &Context<DatalithView>) -> SettingItem {
         let view = cx.entity();
         SettingItem::render(move |_options, _window, cx| {
-            let config = load_config();
+            let config = cached_config();
             let mut list = v_flex().w_full().gap_2();
             if config.providers.is_empty() {
                 list = list.child(
@@ -75,7 +68,7 @@ impl SettingsView {
     pub(super) fn models_item(cx: &Context<DatalithView>) -> SettingItem {
         let view = cx.entity();
         SettingItem::render(move |_options, _window, cx| {
-            let config = load_config();
+            let config = cached_config();
             let mut list = v_flex().w_full().gap_2();
             if config.models.is_empty() {
                 list = list.child(
@@ -116,7 +109,7 @@ impl SettingsView {
             SettingField::dropdown(
                 decision_model_options(),
                 |_| {
-                    let config = load_config();
+                    let config = cached_config();
                     config.sorting.model.unwrap_or_default().into()
                 },
                 |value: SharedString, cx| {
@@ -139,8 +132,11 @@ impl SettingsView {
                     step: 0.05,
                 },
                 |_| {
-                    let config = load_config();
-                    config.sorting.min_confidence.unwrap_or(DEFAULT_CONFIDENCE)
+                    let config = cached_config();
+                    config
+                        .sorting
+                        .min_confidence
+                        .unwrap_or(DEFAULT_MIN_CONFIDENCE)
                 },
                 |value: f64, cx| {
                     if !(MIN_CONFIDENCE..=MAX_CONFIDENCE).contains(&value) {
@@ -160,18 +156,23 @@ impl SettingsView {
             "Maximum Depth",
             SettingField::number_input(
                 NumberFieldOptions {
-                    min: MIN_DEPTH,
-                    max: MAX_DEPTH,
+                    min: MIN_DEPTH.approx_as::<f64>().unwrap_or(f64::NAN),
+                    max: MAX_DEPTH.approx_as::<f64>().unwrap_or(f64::NAN),
                     step: 1.0,
                 },
                 |_| {
-                    let config = load_config();
-                    let depth = config.sorting.max_depth.unwrap_or(DEFAULT_DEPTH);
-                    u32::try_from(depth).map_or(DEFAULT_DEPTH_VALUE, f64::from)
+                    let config = cached_config();
+                    let depth = config.sorting.max_depth.unwrap_or(DEFAULT_MAX_DEPTH);
+                    u32::try_from(depth).map_or_else(
+                        |_| DEFAULT_MAX_DEPTH.approx_as::<f64>().unwrap_or(f64::NAN),
+                        f64::from,
+                    )
                 },
                 |value: f64, cx| {
                     let rounded = value.round();
-                    if !(MIN_DEPTH..=MAX_DEPTH).contains(&rounded) {
+                    let min = MIN_DEPTH.approx_as::<f64>().unwrap_or(f64::NAN);
+                    let max = MAX_DEPTH.approx_as::<f64>().unwrap_or(f64::NAN);
+                    if !(min..=max).contains(&rounded) {
                         return;
                     }
                     let Ok(depth) = rounded.approx_as::<usize>() else {
@@ -340,7 +341,9 @@ fn model_row(
 
 /// Apply a change and persist it, reporting failures.
 fn update_config(cx: &mut gpui_kit::App, change: impl FnOnce(&mut GlobalConfig)) {
-    let mut config = load_config();
+    let Some(mut config) = load_config_app(cx) else {
+        return;
+    };
     change(&mut config);
     if let Err(error) = ai::save_config(&config) {
         notifications::push_window_notification(
@@ -352,7 +355,7 @@ fn update_config(cx: &mut gpui_kit::App, change: impl FnOnce(&mut GlobalConfig))
 
 /// The decision models as dropdown options.
 fn decision_model_options() -> Vec<(SharedString, SharedString)> {
-    let config = load_config();
+    let config = cached_config();
     config
         .models
         .iter()
