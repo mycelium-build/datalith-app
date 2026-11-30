@@ -174,7 +174,7 @@ impl Folder {
         } else {
             1. - datalith_ui::motion::ease_out(t)
         };
-        (*opening || t < 1.).then_some((dir.as_path(), shown))
+        (t < 1.).then_some((dir.as_path(), shown))
     }
 
     /// How far a folder's chevron has turned toward open, from 0 to 1.
@@ -506,7 +506,10 @@ impl Folder {
         let line = f32::from(cx.theme().font_size) * 2.;
         let estimate =
             ROW_HEIGHT.max(line) * f32::from(u16::try_from(rows.len()).unwrap_or(u16::MAX));
+        // Never shrunk by the list around it: clipped, its least height
+        // would otherwise be nothing in a tree taller than the screen.
         v_flex()
+            .flex_none()
             .w_full()
             .overflow_hidden()
             .max_h(px(estimate * shown))

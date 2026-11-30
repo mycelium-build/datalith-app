@@ -490,14 +490,20 @@ void datalith_toast(const char *json) {
         DatalithToast *toast = [[DatalithToast alloc] initWithMessage:string(model[@"message"]) ?: @""
             action:string(model[@"action"]) identifier:[model[@"id"] unsignedLongLongValue]];
         [host addSubview:toast];
-        // Above the toolbar when it shows, else above the bottom edge.
-        UIToolbar *toolbar = navigation.toolbar;
-        BOOL bar = toolbar && !navigation.toolbarHidden;
-        NSLayoutYAxisAnchor *above = bar ? toolbar.topAnchor : host.safeAreaLayoutGuide.bottomAnchor;
+        // Above the toolbar. It floats over the bottom of the GPUI surface,
+        // which UIKit tells through the surface's safe area; the toolbar
+        // view itself is not in the window's hierarchy on iOS 26 and later.
+        CGFloat lift = host.safeAreaInsets.bottom;
+        if (presenter.view.window) {
+            CGRect surface = [host convertRect:presenter.view.bounds fromView:presenter.view];
+            CGFloat clear = CGRectGetMaxY(surface) - presenter.view.safeAreaInsets.bottom;
+            lift = MAX(lift, host.bounds.size.height - clear);
+        }
+        NSLayoutYAxisAnchor *above = host.bottomAnchor;
         NSLayoutConstraint *wide = [toast.widthAnchor constraintEqualToConstant:520];
         wide.priority = UILayoutPriorityDefaultHigh;
         [NSLayoutConstraint activateConstraints:@[
-            [toast.bottomAnchor constraintEqualToAnchor:above constant:-10],
+            [toast.bottomAnchor constraintEqualToAnchor:above constant:-(lift + 10)],
             [toast.centerXAnchor constraintEqualToAnchor:host.centerXAnchor],
             [toast.leadingAnchor constraintGreaterThanOrEqualToAnchor:host.safeAreaLayoutGuide.leadingAnchor constant:16],
             [toast.trailingAnchor constraintLessThanOrEqualToAnchor:host.safeAreaLayoutGuide.trailingAnchor constant:-16],
