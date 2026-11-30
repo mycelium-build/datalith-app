@@ -20,9 +20,8 @@ const GRID_PADDING: f32 = 16.0;
 
 mod image;
 
-pub(super) use image::{
-    CardImage, collect_card_image_targets, render_card_image, resolve_card_image,
-};
+pub(super) use datalith_vault::base::CardImage;
+pub(super) use image::render_card_image;
 
 pub(super) struct CardsState {
     pub(super) scroll_handle: VirtualListScrollHandle,

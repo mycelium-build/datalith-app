@@ -17,6 +17,7 @@
     )
 )]
 
+pub mod base;
 pub mod catalog;
 pub mod draft;
 pub mod environment;

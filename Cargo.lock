@@ -1914,6 +1914,7 @@ dependencies = [
  "datalith-core",
  "levenshtein_automata",
  "notify",
+ "percent-encoding",
  "pollster 1.0.1",
  "rand 0.10.3",
  "rayon",

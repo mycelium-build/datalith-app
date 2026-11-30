@@ -4,57 +4,15 @@ use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
     Size, Styled, div, px, size,
 };
-use std::collections::HashMap;
 
 use datalith_core::base::{BaseView, ListMarkers};
 
-use super::{BaseItem, BaseRow, BaseSnapshot, BaseStatus, BaseViewState};
+use super::{BaseRow, BaseSnapshot, BaseStatus, BaseViewState};
 
 const LIST_ROW_HEIGHT: f32 = 28.0;
 const GROUP_HEADER_HEIGHT: f32 = 28.0;
 
-/// One line of the list view: a group header, a row, or a Summary pseudo-row.
-#[derive(Clone, Debug)]
-pub(super) enum ListItem {
-    Header { label: String, ordinal: usize },
-    Row { index: usize, ordinal: usize },
-    Summary { group: Option<String> },
-}
-
-pub(super) fn list_items(
-    items: &[BaseItem],
-    whole_set: &[super::snapshot::SummaryDisplay],
-    group_summaries: &HashMap<String, Vec<super::snapshot::SummaryDisplay>>,
-    grouped: bool,
-) -> Vec<ListItem> {
-    let mut result = Vec::with_capacity(items.len());
-    if !grouped && !whole_set.is_empty() {
-        result.push(ListItem::Summary { group: None });
-    }
-    for item in items {
-        match item {
-            BaseItem::Header { label, ordinal, .. } => {
-                let has_entries = group_summaries
-                    .get(label)
-                    .is_some_and(|entries| !entries.is_empty());
-                result.push(ListItem::Header {
-                    label: label.clone(),
-                    ordinal: *ordinal,
-                });
-                if has_entries {
-                    result.push(ListItem::Summary {
-                        group: Some(label.clone()),
-                    });
-                }
-            }
-            BaseItem::Row { index, ordinal } => result.push(ListItem::Row {
-                index: *index,
-                ordinal: *ordinal,
-            }),
-        }
-    }
-    result
-}
+use datalith_vault::base::ListItem;
 
 pub(super) struct ListState {
     pub(super) scroll_handle: VirtualListScrollHandle,
