@@ -76,9 +76,6 @@ internal fun TodoSheetContent(s: WorkspaceState, vm: Workspace) {
             Sheet.TodoTask -> {
                 val editor = s.taskEditor ?: return
                 val task = page.tasks.getOrNull(editor.id) ?: return
-                s.formError?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
-                }
                 key(task.id) {
                     TaskDetails(task, s.readOnly, editor, vm) { edit ->
                         vm.editTask(doc, task.id, edit)

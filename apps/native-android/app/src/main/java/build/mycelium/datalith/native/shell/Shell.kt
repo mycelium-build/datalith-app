@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.*
@@ -29,10 +30,10 @@ import kotlin.math.roundToInt
 
 @Composable
 fun Shell(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
-    val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
     LaunchedEffect(s.error) {
         s.error?.let {
-            snackbar.showSnackbar(it)
+            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
             vm.dismissError()
         }
     }
@@ -82,10 +83,6 @@ fun Shell(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
             else -> Content(s, vm)
         }
         if (s.sheet != null) VaultSheet(s, vm, picker)
-        SnackbarHost(
-            snackbar,
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 48.dp),
-        )
         s.taskUndo?.let { toast ->
             Snackbar(
                 Modifier.align(Alignment.BottomCenter)
@@ -124,6 +121,9 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
     val density = LocalDensity.current
     val scroll = key(s.document?.path) { rememberScrollState() }
     val taskList = key(s.vault?.uri, s.document?.path) { rememberLazyListState() }
+    val resultsList = key(s.search, s.query) { rememberLazyListState() }
+    var fieldBounds by remember { mutableStateOf(Rect.Zero) }
+    val ime = WindowInsets.ime.getBottom(density) > 0
     var todoEditing by remember { mutableStateOf(false) }
     var horizontal by remember { mutableStateOf<Float?>(null) }
     var vertical by remember { mutableStateOf<Float?>(null) }
@@ -149,15 +149,16 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                     .workspaceGestures(
                         s.drawer,
                         s.search,
-                        s.editor == null &&
-                            s.sheet == null &&
-                            !(todoEditing && WindowInsets.ime.getBottom(density) > 0),
+                        s.editor == null && s.sheet == null && (s.search || !todoEditing || !ime),
                         with(density) { width.toPx() },
                         wide,
                         { point -> tables.values.any { it.contains(point + origin) } },
                         { point -> wide && dock && point.x < with(density) { dockWidth.toPx() } },
-                        {
-                            if (s.document?.todo != null) !taskList.canScrollBackward
+                        { point ->
+                            if (s.search)
+                                fieldBounds.contains(point + origin) &&
+                                    !resultsList.canScrollBackward
+                            else if (s.document?.todo != null) !taskList.canScrollBackward
                             else scroll.value == 0
                         },
                         { horizontal = it },
@@ -177,9 +178,18 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                         )
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         if (s.search)
-                            Column(Modifier.fillMaxSize()) {
-                                SearchField(s, vm, true)
-                                Results(s, vm)
+                            Column(
+                                Modifier.fillMaxSize()
+                                    .padding(bottom = with(density) { barHeight.toDp() })
+                            ) {
+                                Column(
+                                    Modifier.onGloballyPositioned {
+                                        fieldBounds = it.boundsInRoot()
+                                    }
+                                ) {
+                                    SearchField(s, vm, true)
+                                }
+                                Results(s, vm, resultsList)
                             }
                         else {
                             if (s.document?.todo != null)
@@ -243,18 +253,17 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                     barHeight = it.size.height
                 }
             ) {
-                if (s.editor == null) BottomBar(s, vm, wide) { dock = !dock }
-                else KeyboardBar(s, vm)
+                if (s.editor != null) KeyboardBar(s, vm)
+                else if (!s.search || !ime) BottomBar(s, vm, wide) { dock = !dock }
             }
         }
     }
-    val ime = WindowInsets.ime.getBottom(density) > 0
     var sawIme by remember(s.search, s.editor != null) { mutableStateOf(false) }
     LaunchedEffect(ime, s.search, s.editor != null) {
         if (ime) sawIme = true
         else if (sawIme) {
             sawIme = false
-            if (s.search) vm.search(false) else if (s.editor != null) vm.done()
+            if (s.editor != null) vm.done()
         }
     }
 }

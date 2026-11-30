@@ -34,7 +34,7 @@ fun Modifier.workspaceGestures(
     docked: Boolean,
     onTable: (Offset) -> Boolean,
     onDock: (Offset) -> Boolean,
-    atTop: () -> Boolean,
+    atTop: (Offset) -> Boolean,
     slide: (Float?) -> Unit,
     pull: (Float?) -> Unit,
     commitDrawer: (Boolean) -> Unit,
@@ -89,7 +89,7 @@ fun Modifier.workspaceGestures(
             val table = !drawer && tableNow(down.position)
             tablePan = false
             handoff[0] = 0f
-            val top = topNow()
+            val top = topNow(down.position)
             val velocity = VelocityTracker()
             velocity.addPosition(down.uptimeMillis, down.position)
             var axis: Orientation? = null
@@ -122,7 +122,7 @@ fun Modifier.workspaceGestures(
                         axis == Orientation.Vertical &&
                             (drawer ||
                                 (!searching && (!top || delta.y < 0)) ||
-                                (searching && delta.y > 0))
+                                (searching && (!top || delta.y > 0)))
                     )
                         break
                 }

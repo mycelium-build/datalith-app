@@ -382,7 +382,6 @@ private fun NameField(s: WorkspaceState, vm: Workspace) {
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { vm.submit(value.text) }),
         )
-        if (s.formError != null) Text(s.formError, color = colors.muted, fontSize = 14.sp)
     }
     LaunchedEffect(Unit) {
         focus.requestFocus()

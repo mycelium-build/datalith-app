@@ -70,7 +70,7 @@ fun SearchField(s: WorkspaceState, vm: Workspace, active: Boolean) {
 }
 
 @Composable
-fun Results(s: WorkspaceState, vm: Workspace) {
+fun Results(s: WorkspaceState, vm: Workspace, list: LazyListState) {
     val scheme = colors
     val best = s.hits.maxOfOrNull { it.score } ?: 0f
     fun icon(path: String) =
@@ -84,7 +84,7 @@ fun Results(s: WorkspaceState, vm: Workspace) {
             }
         )
     if (s.query.isBlank() && s.recentFiles.isNotEmpty()) {
-        LazyColumn(contentPadding = PaddingValues(bottom = 64.dp)) {
+        LazyColumn(state = list) {
             item {
                 Text(
                     "Recent",
@@ -123,7 +123,7 @@ fun Results(s: WorkspaceState, vm: Workspace) {
             Text(hint, fontFamily = pixel, color = scheme.muted, fontSize = 13.sp)
         }
     } else
-        LazyColumn(contentPadding = PaddingValues(bottom = 64.dp)) {
+        LazyColumn(state = list) {
             items(s.hits, key = { it.path }) { hit ->
                 Column(
                     Modifier.fillMaxWidth()

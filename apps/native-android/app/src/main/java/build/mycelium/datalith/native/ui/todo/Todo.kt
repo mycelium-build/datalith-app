@@ -163,12 +163,7 @@ fun Todo(s: WorkspaceState, vm: Workspace, list: LazyListState, editing: (Boolea
                                 TodoEdit.Add(text),
                                 onError = { error ->
                                     if (add.isEmpty()) add = text
-                                    vm.showError(
-                                        IllegalStateException(
-                                            "Could not add “$text”. ${error.localizedMessage}",
-                                            error,
-                                        )
-                                    )
+                                    vm.showError(error, "Couldn’t add the task")
                                 },
                             )
                         }

@@ -6,6 +6,7 @@ import androidx.activity.*
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import build.mycelium.datalith.native.shell.Shell
@@ -42,6 +43,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
             BackHandler { vm.back { moveTaskToBack(true) } }
+            if (state.search && android.os.Build.VERSION.SDK_INT >= 33) {
+                DisposableEffect(Unit) {
+                    val callback = android.window.OnBackInvokedCallback { vm.search(false) }
+                    onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY,
+                        callback,
+                    )
+                    onDispose { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback) }
+                }
+            }
             DatalithTheme { Shell(state, vm) { picker.launch(null) } }
         }
     }

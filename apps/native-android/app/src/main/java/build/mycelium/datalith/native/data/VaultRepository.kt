@@ -69,6 +69,23 @@ private constructor(
             }
         }
 
+    /** Check every ancestor against a fresh listing, including when a whole folder disappeared. */
+    suspend fun missingFiles(paths: List<String>): Set<String> =
+        withContext(Dispatchers.IO) {
+            val listings = mutableMapOf<String, Map<String, Entry>>()
+            paths.filterTo(mutableSetOf()) { path ->
+                var parent = ""
+                val parts = path.split('/')
+                parts.withIndex().any { (index, name) ->
+                    val entries =
+                        listings.getOrPut(parent) { vault.tree(parent).associateBy { it.name } }
+                    val entry = entries[name]
+                    parent = entry?.path.orEmpty()
+                    entry == null || (entry.kind == EntryKind.FOLDER) != (index < parts.lastIndex)
+                }
+            }
+        }
+
     suspend fun document(path: String, query: TodoQuery = defaultTodoQuery()) =
         withContext(Dispatchers.IO) {
             val text = vault.read(path)

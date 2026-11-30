@@ -67,7 +67,6 @@ data class WorkspaceState(
     val failedVault: Recent? = null,
     val target: String = "",
     val fileAction: FileAction = FileAction.Note,
-    val formError: String? = null,
     val folders: List<String> = emptyList(),
     val undo: Undo? = null,
     val todoQuery: TodoQuery = defaultTodoQuery(),
@@ -104,7 +103,10 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun action(onError: (Exception) -> Unit = ::showError, block: suspend () -> Unit) =
+    private fun action(
+        onError: (Exception) -> Unit = { showError(it) },
+        block: suspend () -> Unit,
+    ) =
         viewModelScope.launch {
             try {
                 operations.withLock { block() }
@@ -115,8 +117,9 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             }
         }
 
-    fun showError(e: Exception) = update {
-        it.copy(loading = false, error = e.localizedMessage ?: "Folder access unavailable")
+    fun showError(e: Exception, message: String = "Couldn’t complete that action") {
+        android.util.Log.w("Datalith", message, e)
+        update { it.copy(loading = false, error = message) }
     }
 
     fun dismissError() = update { it.copy(error = null) }
@@ -136,6 +139,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             try {
                 VaultRepository.open(getApplication(), grant)
             } catch (e: Exception) {
+                android.util.Log.w("Datalith", "Couldn’t open folder", e)
                 repo?.close()
                 repo = null
                 val failed =
@@ -182,12 +186,12 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         old?.close()
         prefs.select(next.recent)
         val recents = prefs.recents()
+        refreshRecentFiles()
         val last =
             prefs.last(grant)
                 ?: "Welcome.md".takeIf { next.recent == VaultRepository.documentation }
         val hint = last == null && prefs.showHint()
-        val files = prefs.recentFiles(grant)
-        update { it.copy(recents = recents, recentFiles = files, hint = hint) }
+        update { it.copy(recents = recents, hint = hint) }
         next.events(
             object : ChangeListener {
                 override fun changed(paths: List<String>, structureChanged: Boolean) {
@@ -243,6 +247,16 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         if (last != null) navigate(last, Navigation.Browse)
     }
 
+    private suspend fun refreshRecentFiles() {
+        val vault = repo ?: return
+        val uri = vault.recent.uri
+        val files = prefs.recentFiles(uri)
+        val paths = (files + listOfNotNull(prefs.last(uri))).distinct()
+        val missing = vault.missingFiles(paths)
+        for (path in missing) prefs.rewrite(uri, path, null)
+        update { it.copy(recentFiles = files - missing) }
+    }
+
     private suspend fun refreshTree() {
         val rows = repo?.tree(s.expanded).orEmpty()
         update { it.copy(rows = rows) }
@@ -289,7 +303,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     fun rowActions(path: String) = update { it.copy(sheet = Sheet.Actions, target = path) }
 
     fun name(action: FileAction, target: String) = update {
-        it.copy(sheet = Sheet.Name, target = target, fileAction = action, formError = null)
+        it.copy(sheet = Sheet.Name, target = target, fileAction = action)
     }
 
     private fun parentOfTarget() =
@@ -302,11 +316,12 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     fun submit(input: String) = action {
         val vault = repo ?: return@action
         if (s.readOnly || s.sheet != Sheet.Name) return@action
+        val name = input.trim()
+        if (name.isEmpty() || name.startsWith('.') || '/' in name || '\\' in name) {
+            update { it.copy(error = "Enter a file or folder name") }
+            return@action
+        }
         try {
-            val name = input.trim()
-            require(name.isNotEmpty() && !name.startsWith('.') && '/' !in name && '\\' !in name) {
-                "Enter a file or folder name"
-            }
             val action = s.fileAction
             if (action == FileAction.Rename) {
                 val to = child(s.target.substringBeforeLast('/', ""), name)
@@ -327,7 +342,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             refreshTree()
             sheet(null)
         } catch (e: Exception) {
-            update { it.copy(formError = e.localizedMessage ?: "Cannot use that name") }
+            if (e is CancellationException) throw e
+            showError(e, "Couldn’t use that name")
         }
     }
 
@@ -649,7 +665,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         else
             it.copy(
                 sheet = Sheet.TodoTask,
-                formError = null,
                 taskEditor = TaskEditor(task.id, TextFieldValue(task.description)),
             )
     }
@@ -684,17 +699,12 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         } else discardTask()
     }
 
-    private fun taskError(error: Exception) {
-        if (s.sheet == Sheet.TodoTask) update { it.copy(formError = error.localizedMessage) }
-        else showError(error)
-    }
-
     fun editTask(
         expected: Document,
         id: Int?,
         edit: TodoEdit,
         close: Boolean = false,
-        onError: (Exception) -> Unit = ::taskError,
+        onError: (Exception) -> Unit = { showError(it, "Couldn’t update the task") },
     ) =
         action(onError) {
             val vault = repo ?: return@action
@@ -728,7 +738,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             update {
                 it.copy(
                     document = next,
-                    formError = null,
                     todoQuery = it.todoQuery.afterTaskEdit(id, change),
                     taskUndo =
                         change.deletion?.let { deletion ->
@@ -769,13 +778,23 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     fun search(open: Boolean) {
         searches?.cancel()
-        update { it.copy(search = open, query = "", hits = emptyList(), searching = false) }
+        update {
+            it.copy(
+                search = open,
+                query = "",
+                hits = emptyList(),
+                recentFiles = emptyList(),
+                searching = false,
+            )
+        }
+        if (open) action { refreshRecentFiles() }
     }
 
     fun query(text: String) {
         searches?.cancel()
         val valid = text.trim().toByteArray().size >= 3
         update { it.copy(query = text, hits = emptyList(), searching = valid) }
+        if (s.search && text.isBlank()) action { refreshRecentFiles() }
         if (valid)
             searches =
                 viewModelScope.launch {
