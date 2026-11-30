@@ -346,10 +346,7 @@ fn update_config(cx: &mut gpui_kit::App, change: impl FnOnce(&mut GlobalConfig))
     };
     change(&mut config);
     if let Err(error) = ai::save_config(&config) {
-        notifications::push_window_notification(
-            cx,
-            notifications::settings_save_failed("AI settings", &error),
-        );
+        notifications::push_window_notification(cx, notifications::ai_config_save_failed(&error));
     }
 }
 

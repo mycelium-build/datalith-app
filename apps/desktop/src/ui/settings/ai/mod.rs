@@ -159,10 +159,9 @@ fn load_config(window: &mut Window, cx: &mut Context<DatalithView>) -> Option<Gl
             })
         });
         if unreported {
-            report(
-                window,
+            window.push_notification(
+                notifications::ai_config_load_failed(&anyhow::anyhow!("{error}")),
                 cx,
-                &format!("could not read the AI config: {error}"),
             );
         }
         return None;
@@ -185,23 +184,12 @@ fn load_config_app(cx: &mut gpui_kit::App) -> Option<GlobalConfig> {
         if unreported {
             notifications::push_window_notification(
                 cx,
-                notifications::settings_save_failed(
-                    "AI settings",
-                    &anyhow::anyhow!("could not read the AI config: {error}"),
-                ),
+                notifications::ai_config_load_failed(&anyhow::anyhow!("{error}")),
             );
         }
         return None;
     }
     config
-}
-
-/// Report a failed AI settings change.
-fn report(window: &mut Window, cx: &mut Context<DatalithView>, message: &str) {
-    window.push_notification(
-        notifications::settings_save_failed("AI settings", &anyhow::anyhow!("{message}")),
-        cx,
-    );
 }
 
 /// The display name of an API shape.
