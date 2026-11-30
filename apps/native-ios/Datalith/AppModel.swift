@@ -9,7 +9,7 @@ final class AppModel {
   var currentVaultID: String?
   var recent: [SavedVault] = []
   var browserSheet: BrowserSheet?
-  var pickerAfterSheet = false
+  var browserPicker = false
   var replacingRecentID: String?
   var toast: VaultToast?
   var picker = false
@@ -28,7 +28,8 @@ final class AppModel {
   var searching = false
   var editing = false
   var caret = 0
-  var readingAnchor: (offset: Int, y: CGFloat)?
+  var editorAnchorY: CGFloat?
+  @ObservationIgnored var readingAnchor: (offset: Int, y: CGFloat)?
   @ObservationIgnored var readerOffset: CGFloat = 0
   var loading = false
   var catalogRevision = 0
@@ -130,8 +131,7 @@ final class AppModel {
     if browserSheet == nil {
       picker = true
     } else {
-      pickerAfterSheet = true
-      browserSheet = nil
+      browserPicker = true
     }
   }
 
@@ -246,8 +246,9 @@ final class AppModel {
     await navigate(destination, via: .follow)
   }
 
-  func beginEditing(at offset: Int) {
+  func beginEditing(at offset: Int, viewportY: CGFloat? = nil) {
     guard writable, !loading else { return }
+    editorAnchorY = viewportY
     caret = min(max(0, offset), source.utf16.count)
     editing = true
   }

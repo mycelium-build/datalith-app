@@ -67,13 +67,7 @@ struct Shell: View {
       }
       .sheet(
         isPresented: Binding(
-          get: { model.browserSheet != nil }, set: { if !$0 { model.browserSheet = nil } }),
-        onDismiss: {
-          if model.pickerAfterSheet {
-            model.pickerAfterSheet = false
-            model.picker = true
-          }
-        }
+          get: { model.browserSheet != nil }, set: { if !$0 { model.browserSheet = nil } })
       ) { BrowserSheets(model: model) }
       .overlay(alignment: .bottom) {
         if let toast = model.toast {

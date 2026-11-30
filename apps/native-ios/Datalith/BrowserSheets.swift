@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct BrowserSheets: View {
   @Bindable var model: AppModel
@@ -33,6 +34,19 @@ struct BrowserSheets: View {
     }
     .presentationDetents(model.browserSheet?.detents ?? [.medium, .large])
     .presentationDragIndicator(.visible)
+    .fileImporter(isPresented: $model.browserPicker, allowedContentTypes: [.folder]) { result in
+      let replacing = model.replacingRecentID
+      model.replacingRecentID = nil
+      switch result {
+      case .success(let folder):
+        model.browserSheet = nil
+        Task { await model.open(folder, savedID: replacing) }
+      case .failure(let error):
+        if (error as NSError).code != NSUserCancelledError {
+          model.errorMessage = error.localizedDescription
+        }
+      }
+    }
     .foregroundStyle(Theme.ink).tint(Theme.accent)
   }
 
@@ -50,7 +64,7 @@ struct BrowserSheets: View {
             Spacer()
             Pixel("lock")
             if model.currentVaultID == "documentation" { Pixel("check") }
-          }
+          }.contentShape(Rectangle())
         }.accessibilityLabel("Datalith Documentation, read only")
           .accessibilityAddTraits(model.currentVaultID == "documentation" ? .isSelected : [])
       }
@@ -72,7 +86,7 @@ struct BrowserSheets: View {
                 Text(item.name).foregroundStyle(available ? Theme.ink : Theme.muted)
                 Spacer()
                 if model.currentVaultID == item.id { Pixel("check") }
-              }
+              }.contentShape(Rectangle())
             }
             .accessibilityAddTraits(model.currentVaultID == item.id ? .isSelected : [])
             .swipeActions {
@@ -81,8 +95,15 @@ struct BrowserSheets: View {
           }
         }
       }
-      Section { Button("Open a folder…") { model.chooseFolder() } }
-    }.buttonStyle(.plain).contentMargins(.top, 24)
+      Section {
+        Button {
+          model.chooseFolder()
+        } label: {
+          Text("Open a folder…").frame(maxWidth: .infinity, alignment: .leading).contentShape(
+            Rectangle())
+        }
+      }
+    }.contentMargins(.top, 24)
   }
 
   private func actions(_ node: TreeNode?) -> some View {

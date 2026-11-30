@@ -138,6 +138,7 @@ private struct AccessoryFallback: UIViewRepresentable {
 }
 
 private final class CaretTextView: UITextView {
+  var initialCaretY: CGFloat?
   private var lastViewport = CGSize.zero
   private var lastOverlap: CGFloat = -1
 
@@ -161,6 +162,15 @@ private final class CaretTextView: UITextView {
 
   func revealCaret() {
     guard let selection = selectedTextRange, isFirstResponder else { return }
+    if let y = initialCaretY, bounds.width > 0, bounds.height > 0 {
+      initialCaretY = nil
+      layoutManager.ensureLayout(for: textContainer)
+      let rect = caretRect(for: selection.end)
+      let viewportY = min(y, max(0, bounds.height - adjustedContentInset.bottom - rect.height - 5))
+      let bottom = max(0, contentSize.height - bounds.height + adjustedContentInset.bottom)
+      setContentOffset(
+        CGPoint(x: 0, y: min(bottom, max(0, rect.minY - viewportY))), animated: false)
+    }
     let rect = caretRect(for: selection.end).insetBy(dx: 0, dy: -5)
     scrollRectToVisible(rect, animated: false)
   }
@@ -237,7 +247,8 @@ private struct SourceEditor: UIViewRepresentable {
 
   func makeCoordinator() -> Coordinator { Coordinator(model, controls) }
   func makeUIView(context: Context) -> UITextView {
-    let view = CaretTextView(usingTextLayoutManager: true)
+    let view = CaretTextView(frame: .zero, textContainer: nil)
+    view.initialCaretY = model.editorAnchorY
     view.contentInsetAdjustmentBehavior = .never
     view.isEditable = true
     view.backgroundColor = .clear
@@ -271,7 +282,7 @@ private struct SourceEditor: UIViewRepresentable {
     view.selectedRange = NSRange(location: min(model.caret, view.text.utf16.count), length: 0)
     DispatchQueue.main.async {
       view.becomeFirstResponder()
-      view.scrollRangeToVisible(view.selectedRange)
+      view.revealCaret()
     }
     return view
   }

@@ -64,6 +64,7 @@ private struct ReadingText: UIViewRepresentable {
         return
       }
       let point = recognizer.location(in: view)
+      if (view as? ReaderTextView)?.containsTable(at: point) == true { return }
       guard let position = view.closestPosition(to: point) else { return }
       let offset = view.offset(from: view.beginningOfDocument, to: position)
       let index = min(view.attributedText.length - 1, offset)
@@ -74,7 +75,9 @@ private struct ReadingText: UIViewRepresentable {
       } else if let start = attributes[sourceOffset] as? Int {
         let length = attributes[sourceLength] as? Int ?? run.length
         model.readerOffset = view.contentOffset.y
-        model.beginEditing(at: start + min(length, max(0, offset - run.location)))
+        model.beginEditing(
+          at: start + min(length, max(0, offset - run.location)),
+          viewportY: view.caretRect(for: position).minY - view.bounds.minY)
       }
     }
 
@@ -103,8 +106,11 @@ private struct ReadingText: UIViewRepresentable {
 
   func makeCoordinator() -> Coordinator { Coordinator(model) }
 
-  func makeUIView(context: Context) -> UITextView {
-    let view = UITextView(usingTextLayoutManager: true)
+  func makeUIView(context: Context) -> ReaderTextView {
+    let view = ReaderTextView(frame: .zero, textContainer: nil)
+    // Access the TextKit 1 manager before setting text so table frames and glyphs
+    // use the same layout container throughout the lifetime of the reader.
+    _ = view.layoutManager
     view.isEditable = false
     view.isSelectable = true
     view.backgroundColor = .clear
@@ -131,7 +137,7 @@ private struct ReadingText: UIViewRepresentable {
     return view
   }
 
-  func updateUIView(_ view: UITextView, context: Context) {
+  func updateUIView(_ view: ReaderTextView, context: Context) {
     let c = context.coordinator
     guard
       c.lastSource != model.source || c.lastSize != size || c.imageCount != images.count
@@ -153,9 +159,10 @@ private struct ReadingText: UIViewRepresentable {
         }
       }
     }
+    view.installTables()
     if let anchor = model.readingAnchor {
-      DispatchQueue.main.async {
-        view.layoutIfNeeded()
+      view.restorePosition = { view in
+        view.layoutManager.ensureLayout(for: view.textContainer)
         let text = view.attributedText!
         var nearest = 0
         text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) {
@@ -165,13 +172,21 @@ private struct ReadingText: UIViewRepresentable {
             stop.pointee = true
             return
           }
-          nearest = range.location + min(anchor.offset - start, range.length)
+          let distance = anchor.offset - start
+          nearest = range.location + min(distance, range.length)
+          if let length = attributes[sourceLength] as? Int, length > 0, distance < length {
+            stop.pointee = true
+          }
         }
         guard let position = view.position(from: view.beginningOfDocument, offset: nearest) else {
           return
         }
         let rect = view.caretRect(for: position)
-        let limit = max(0, view.contentSize.height - view.bounds.height)
+        let used = view.layoutManager.usedRect(for: view.textContainer)
+        let limit = max(
+          0,
+          used.maxY + view.textContainerInset.top + view.textContainerInset.bottom
+            - view.bounds.height)
         let offset = min(limit, max(0, rect.minY - anchor.y))
         view.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
         model.readerOffset = offset
@@ -179,7 +194,7 @@ private struct ReadingText: UIViewRepresentable {
       }
     } else if model.readerOffset > 0 {
       let offset = model.readerOffset
-      DispatchQueue.main.async { view.setContentOffset(CGPoint(x: 0, y: offset), animated: false) }
+      view.restorePosition = { $0.setContentOffset(CGPoint(x: 0, y: offset), animated: false) }
     }
   }
 
