@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Result, bail, ensure};
 
 use crate::source;
 
@@ -108,15 +108,40 @@ pub fn resolve_relative_link(source: &Path, target: &str, root: &Path) -> Option
 
 /// Portable vault-relative form of `path`, such as `notes/today.md`.
 ///
-/// Returns `None` for the vault root itself:
+/// Accepts a path or a string:
+/// both are read as `/` or `\` separated text,
+/// so authored string keys and filesystem paths normalize to the same form.
+/// A relative input is taken as already vault-relative.
+///
+/// Returns `None` for the vault root itself (including `.` and `""`):
 /// the format never represents it with an empty string, so callers drop such entries.
 ///
 /// # Errors
-/// Returns an error if the path is outside the vault or contains a non-normal component.
-pub fn path_to_vault_relative(path: &Path, vault_root: &Path) -> Result<Option<String>> {
-    let relative = path
-        .strip_prefix(vault_root)
-        .with_context(|| format!("Vault path is outside its vault: {}", path.display()))?;
+/// Returns an error if an absolute path is outside the vault or contains a non-normal component.
+pub fn path_to_vault_relative(
+    path: impl AsRef<Path>,
+    vault_root: impl AsRef<Path>,
+) -> Result<Option<String>> {
+    fn portable(path: &Path) -> String {
+        path.to_string_lossy().replace('\\', "/")
+    }
+    let path_text = portable(path.as_ref());
+    let root_text = portable(vault_root.as_ref());
+    let path = Path::new(&path_text);
+    let vault_root = Path::new(&root_text);
+    if path_text.is_empty() || path_text == "." {
+        return Ok(None);
+    }
+    let relative = match path.strip_prefix(vault_root) {
+        Ok(relative) => relative.to_path_buf(),
+        Err(_) if path.is_absolute() => {
+            return Err(anyhow::anyhow!(
+                "Vault path is outside its vault: {}",
+                path.display()
+            ));
+        }
+        Err(_) => path.to_path_buf(),
+    };
     let parts = relative
         .components()
         .map(|component| match component {
@@ -272,6 +297,22 @@ mod tests {
         assert_eq!(path_from_vault_relative("", root).unwrap(), None);
         assert!(path_to_vault_relative(Path::new("/outside/today.md"), root).is_err());
         assert!(path_from_vault_relative("../outside.md", root).is_err());
+    }
+
+    #[test]
+    fn vault_relative_accepts_paths_and_authored_strings() {
+        let root = Path::new("/vault");
+        assert_eq!(
+            path_to_vault_relative("/vault/projects", root).unwrap(),
+            Some("projects".to_string())
+        );
+        assert_eq!(
+            path_to_vault_relative("projects\\deep/", root).unwrap(),
+            Some("projects/deep".to_string())
+        );
+        assert_eq!(path_to_vault_relative(".", root).unwrap(), None);
+        assert!(path_to_vault_relative("../outside", root).is_err());
+        assert!(path_to_vault_relative("/outside/today.md", root).is_err());
     }
 
     #[test]
