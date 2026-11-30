@@ -28,7 +28,9 @@ struct ToastView: View {
   var body: some View {
     HStack {
       Text(toast.message).fixedSize(horizontal: false, vertical: true)
-      if toast.undo != nil { Button("Undo", action: undo).frame(minHeight: 44) }
+      if toast.undo != nil {
+        Button("Undo", action: undo).foregroundStyle(Theme.accent).frame(minHeight: 44)
+      }
     }
     .padding(.horizontal, 18).padding(.vertical, 6)
     .background(Theme.panel, in: Capsule()).shadow(radius: 3)

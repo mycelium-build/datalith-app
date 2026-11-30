@@ -28,7 +28,7 @@ struct BrowserSheets: View {
             .relocate(node.path, node.path.parentKey, name + (ext.isEmpty ? "" : "." + ext)))
           model.browserSheet = nil
         }
-      case .move(let node): destinations(node)
+      case .move(let node): destinations(node).presentationSizing(.page)
       case nil: EmptyView()
       }
     }
@@ -137,7 +137,9 @@ struct BrowserSheets: View {
           }
         }
         if model.writable {
-          Section { Button("Delete", role: .destructive) { run(.delete(node.path)) } }
+          Section {
+            Button("Delete", role: .destructive) { run(.delete(node.path)) }.foregroundStyle(.red)
+          }
         }
       }
     }.contentMargins(.top, 24)
