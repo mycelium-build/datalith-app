@@ -166,3 +166,39 @@ fn sample_vault_spans_point_into_their_own_blocks() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn file_actions_update_links_and_restore_exact_bytes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("Source.md"), "[[Note#Heading|label]]")?;
+    std::fs::write(dir.path().join("Note.md"), "é\r\n")?;
+    let vault = Vault::open(dir.path().to_str().context("temp")?, ".")?;
+    ensure!(vault.relocate("Note.md", "", "Target.md")? == "Target.md");
+    ensure!(vault.read("Source.md")? == "[[Target#Heading|label]]");
+    ensure!(vault.duplicate("Target.md")? == "Target 1.md");
+    ensure!(vault.duplicate("Target.md")? == "Target 2.md");
+    let folder = vault.create("", "Folder", NodeKind::Folder)?;
+    let moved = vault.relocate("Target.md", &folder, "Target.md")?;
+    let deleted = vault.delete(&folder)?;
+    ensure!(!dir.path().join(&moved).exists());
+    vault.restore(&deleted)?;
+    ensure!(vault.read_bytes(&moved)? == "é\r\n".as_bytes());
+    ensure!(vault.create("", "Source", NodeKind::Note).is_err());
+    Ok(())
+}
+
+#[test]
+fn documentation_uses_virtual_resources_and_rejects_mutations() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let vault = Vault::open(
+        DOCUMENTATION.root().to_str().context("docs")?,
+        dir.path().to_str().context("temp")?,
+    )?;
+    ensure!(!vault.writable() && vault.name() == DOCUMENTATION.name());
+    ensure!(vault.tree()?.iter().any(|node| node.path == "Welcome.md"));
+    ensure!(!vault.read("Welcome.md")?.is_empty());
+    ensure!(vault.write("Welcome.md", "replacement").is_err());
+    ensure!(vault.create("", "Other", NodeKind::Note).is_err());
+    ensure!(vault.delete("Welcome.md").is_err());
+    Ok(())
+}

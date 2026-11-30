@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use datalith_core::file_types::FileKind;
-use datalith_vault::path::display_name;
+use datalith_vault::{path::display_name, source};
 
 use crate::{VaultError, relative};
 
@@ -40,14 +40,15 @@ pub fn title(path: &Path) -> String {
 
 pub fn children(root: &Path, dir: &Path) -> Result<Vec<TreeNode>, VaultError> {
     let mut nodes = Vec::new();
-    for entry in dir.read_dir()? {
-        let entry = entry?;
-        let path = entry.path();
-        let ty = entry.file_type()?;
-        if display_name(&path).starts_with('.') || !(ty.is_file() || ty.is_dir()) {
+    for path in source::read_dir(dir)? {
+        if display_name(&path).starts_with('.') || path.is_symlink() {
             continue;
         }
-        let (kind, nested) = if ty.is_dir() {
+        let folder = source::is_dir(&path);
+        if !folder && !source::is_file(&path) {
+            continue;
+        }
+        let (kind, nested) = if folder {
             (NodeKind::Folder, children(root, &path)?)
         } else {
             let kind = match FileKind::for_path(&path) {
@@ -61,7 +62,7 @@ pub fn children(root: &Path, dir: &Path) -> Result<Vec<TreeNode>, VaultError> {
         };
         nodes.push(TreeNode {
             path: relative(root, &path).ok_or(VaultError::InvalidPath)?,
-            name: if ty.is_dir() {
+            name: if folder {
                 display_name(&path).to_owned()
             } else {
                 title(&path)

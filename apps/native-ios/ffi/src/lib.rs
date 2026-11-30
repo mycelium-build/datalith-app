@@ -1,4 +1,5 @@
 //! Native vault sessions. Paths crossing this boundary are relative to the selected folder.
+mod file_actions;
 mod markdown;
 mod tree;
 
@@ -9,7 +10,11 @@ use std::sync::{Arc, OnceLock};
 
 use datalith_core::file_types::registered_file_types;
 use datalith_vault::{VaultCatalog, environment, path, source};
+pub use file_actions::DeletedItem;
 pub use markdown::*;
+include!(concat!(env!("OUT_DIR"), "/docs_vault.rs"));
+const DOCUMENTATION: source::EmbeddedVault =
+    source::EmbeddedVault::new("documentation", "Datalith Documentation", DOCS_FILES);
 pub use tree::{NodeKind, TreeNode};
 
 uniffi::setup_scaffolding!();
@@ -87,10 +92,14 @@ impl Vault {
         let path = path::path_from_vault_relative(relative, &self.root)
             .ok()
             .flatten()
-            .ok_or(VaultError::InvalidPath)?
-            .canonicalize()?;
+            .ok_or(VaultError::InvalidPath)?;
+        let path = if source::is_read_only(&self.root) {
+            path
+        } else {
+            path.canonicalize()?
+        };
         if !path.starts_with(&self.root)
-            || !path.is_file()
+            || !source::is_file(&path)
             || path.starts_with(self.root.join(datalith_vault::DATALITH_DIR_NAME))
         {
             return Err(VaultError::InvalidPath);
@@ -107,12 +116,16 @@ impl Vault {
     pub fn open(root: &str, app_data_dir: &str) -> Result<Arc<Self>, VaultError> {
         DATA_DIR.get_or_init(|| PathBuf::from(app_data_dir));
         environment::init(environment::VaultEnvironment {
-            embedded_vaults: &[],
+            embedded_vaults: &[DOCUMENTATION],
             channel_directory: None,
             app_data_dir: || DATA_DIR.get().cloned().unwrap_or_default(),
         });
-        let root = Path::new(root).canonicalize()?;
-        if !root.is_dir() {
+        let root = if Path::new(root) == DOCUMENTATION.root() {
+            DOCUMENTATION.root()
+        } else {
+            Path::new(root).canonicalize()?
+        };
+        if !source::is_dir(&root) {
             return Err(VaultError::InvalidPath);
         }
         let catalog = VaultCatalog::open(&root, registered_file_types()).map_err(|error| {
@@ -125,7 +138,10 @@ impl Vault {
 
     #[must_use]
     pub fn name(&self) -> String {
-        path::display_name(&self.root).to_owned()
+        source::embedded_vault(&self.root).map_or_else(
+            || path::display_name(&self.root).to_owned(),
+            |vault| vault.name().to_owned(),
+        )
     }
 
     #[must_use]
@@ -147,6 +163,12 @@ impl Vault {
         Ok(source::read_to_string(&self.file(path)?)?)
     }
 
+    /// # Errors
+    /// The resource must be a readable file inside this vault.
+    pub fn read_bytes(&self, path: &str) -> Result<Vec<u8>, VaultError> {
+        Ok(source::read(&self.file(path)?)?.into_owned())
+    }
+
     /// Reconciles an open document after a native file presenter observes its replacement.
     /// # Errors
     /// Returns an error when the document is no longer accessible in this vault.
@@ -159,6 +181,7 @@ impl Vault {
     /// # Errors
     /// Returns an error if the destination cannot be written.
     pub fn write(&self, path: &str, text: &str) -> Result<(), VaultError> {
+        self.ensure_writable()?;
         let path = self.file(path)?;
         let mut file =
             tempfile::NamedTempFile::new_in(path.parent().ok_or(VaultError::InvalidPath)?)?;

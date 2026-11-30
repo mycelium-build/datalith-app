@@ -22,7 +22,7 @@ $(xcodebuild -version)"
 if [[ -f "$stamp" && "$(cat "$stamp")" == "$toolchain" && -f "$out/DatalithBindings.swift" &&
       -d "$out/DatalithFFI.xcframework" ]]; then
     changed=$(find Cargo.toml Cargo.lock rust-toolchain.toml .cargo "$app/scripts/build-ffi.sh" "$app/ffi" \
-        crates/datalith-core crates/datalith-vault -type f -newer "$stamp" -print -quit)
+        docs/vault crates/datalith-core crates/datalith-vault -newer "$stamp" -print -quit)
     [[ -n "$changed" ]] || exit 0
 fi
 target_dir=$(cargo metadata --no-deps --format-version 1 | /usr/bin/plutil -extract target_directory raw -o - -- -)
