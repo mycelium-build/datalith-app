@@ -166,3 +166,151 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
     assert!(docs.write("Tour.todotxt", &tour, &added.text).is_err());
     assert_eq!(docs.read("Tour.todotxt").unwrap(), tour);
 }
+
+#[test]
+fn library_groups_match_shipped_and_capture_vaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/vault/examples/bases");
+    let base = dir.path().join("examples/bases");
+    fn copy_tree(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.path().is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+    copy_tree(&sample, &base);
+    let vault = Vault::open_root(dir.path().into(), None).unwrap();
+    vault.catalog.wait_until_ready(Duration::from_secs(30));
+    let path = "examples/bases/Library.base";
+    let query = || vault.query_view(path, "Library by status").unwrap();
+    let average = |s: &[BaseAggregate]| {
+        s.iter()
+            .find(|a| a.operation == "roundedAverage")
+            .unwrap()
+            .value
+            .clone()
+    };
+    let groups = |p: &BasePage| {
+        p.groups
+            .iter()
+            .map(|g| (g.heading.clone().unwrap(), g.count, average(&g.aggregates)))
+            .collect::<Vec<_>>()
+    };
+    let page = query();
+    assert_eq!(
+        groups(&page),
+        vec![
+            ("backlog".into(), 1, "0".into()),
+            ("done".into(), 3, "4".into()),
+            ("reading".into(), 2, "4.5".into())
+        ]
+    );
+    assert_eq!(average(&page.footer), "3.5");
+    let gallery = vault.query_view(path, "Covers").unwrap();
+    assert_eq!(
+        gallery.groups[0]
+            .rows
+            .iter()
+            .filter(|r| r.cover.is_some())
+            .count(),
+        5
+    );
+    let field = "examples/bases/notes/projects/Field Examples.md";
+    vault.create_note(field).unwrap();
+    vault
+        .write(
+            field,
+            "",
+            "---\ntitle: Field Examples\nstatus: reading\nrating: 9\n---\n",
+        )
+        .unwrap();
+    let capture = query();
+    assert_eq!(groups(&capture)[2], ("reading".into(), 3, "6".into()));
+    assert_eq!(average(&capture.footer), "4.29");
+}
+
+#[test]
+fn base_cells_round_trip_and_invalid_yaml_keeps_its_location() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = Vault::open_root(dir.path().into(), None).unwrap();
+    let path = "Types.base";
+    vault.create_note(path).unwrap();
+    let original = vault.read(path).unwrap();
+    let definition = "filters: 'file.name == \"Sample\"'\nformulas:\n  score: rating * 2\nviews:\n  - type: table\n    name: Fields\n    order: [file.name, title, rating, date, checked, genres, link, formula.score]\n";
+    vault.write(path, &original, definition).unwrap();
+    vault.create_note("Sample.md").unwrap();
+    vault.write("Sample.md","","---\ntitle: A\nrating: 0\ndate: 2026-02-01\nchecked: false\ngenres: [a]\nlink: '[[A]]'\n---\nBody").unwrap();
+    for (key, kind, input, items) in [
+        ("title", CellType::Text, "B", vec![]),
+        ("rating", CellType::Number, "3.75", vec![]),
+        ("date", CellType::Date, "2026-02-28", vec![]),
+        ("checked", CellType::Boolean, "true", vec![]),
+        (
+            "genres",
+            CellType::List,
+            "",
+            vec![
+                BaseListItem {
+                    text: "a".into(),
+                    json: false,
+                },
+                BaseListItem {
+                    text: "new".into(),
+                    json: false,
+                },
+                BaseListItem {
+                    text: "7".into(),
+                    json: true,
+                },
+            ],
+        ),
+        ("link", CellType::Link, "[[B]]", vec![]),
+    ] {
+        vault
+            .set_cell("Sample.md", key, kind, input, items)
+            .unwrap();
+    }
+    let page = vault.query_view(path, "Fields").unwrap();
+    let row = &page.groups[0].rows[0];
+    assert_eq!(
+        row.cells
+            .iter()
+            .skip(1)
+            .map(|c| (c.kind, c.text.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            (CellType::Text, "B"),
+            (CellType::Number, "3.75"),
+            (CellType::Date, "2026-02-28"),
+            (CellType::Boolean, "true"),
+            (CellType::List, "a, new, 7"),
+            (CellType::Link, "[[B]]"),
+            (CellType::Computed, "7.5")
+        ]
+    );
+    assert!(!row.cells[7].editable);
+    let before = vault.read("Sample.md").unwrap();
+    for (key, kind, input) in [
+        ("rating", CellType::Number, "NaN"),
+        ("date", CellType::Date, "2026-02-30"),
+        ("checked", CellType::Boolean, "yes"),
+        ("formula.score", CellType::Number, "10"),
+    ] {
+        assert!(
+            vault
+                .set_cell("Sample.md", key, kind, input, vec![])
+                .is_err()
+        );
+    }
+    assert_eq!(vault.read("Sample.md").unwrap(), before);
+    vault.write(path, definition, "views: [\n").unwrap();
+    let err = vault.open_base(path).err().unwrap().to_string();
+    assert!(err.contains("line ") && err.contains("column "), "{err}");
+    assert_eq!(vault.read(path).unwrap(), "views: [\n");
+}

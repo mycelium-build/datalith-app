@@ -170,7 +170,7 @@ impl BaseViewState {
         self.build_task = cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    load_snapshot(definition, selected_name.as_deref(), catalog).await
+                    load_snapshot(definition, selected_name.as_deref(), catalog, &[]).await
                 })
                 .await;
             let _ = this.update(cx, |state, cx| {

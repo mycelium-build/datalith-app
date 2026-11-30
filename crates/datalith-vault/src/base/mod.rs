@@ -292,6 +292,7 @@ pub async fn load_snapshot(
     definition: BaseDefinition,
     selected_name: Option<&str>,
     catalog: VaultCatalog,
+    extra_projections: &[&str],
 ) -> anyhow::Result<BaseSnapshot> {
     let view_index = selected_name
         .and_then(|name| definition.views.iter().position(|view| view.name == name))
@@ -301,7 +302,12 @@ pub async fn load_snapshot(
         .get(view_index)
         .ok_or_else(|| anyhow::anyhow!("Base view is missing"))?;
 
-    let projections = collect_projection_sources(view);
+    let mut projections = collect_projection_sources(view);
+    for &source in extra_projections {
+        if !projections.iter().any(|entry| entry == source) {
+            projections.push(source.to_owned());
+        }
+    }
     let summaries = resolve_view_summaries(&definition, view)?;
     let classes = view.as_graph().map_or_else(Vec::new, |config| {
         config

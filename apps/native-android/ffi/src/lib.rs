@@ -1,3 +1,5 @@
+mod base;
+pub use base::*;
 mod edit;
 mod markdown;
 mod provider;

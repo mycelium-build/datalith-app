@@ -17,6 +17,8 @@ path = "src/bin/bindgen.rs"
 required-features = ["bindgen"]
 
 [dependencies]
+serde_json.workspace = true
+pollster.workspace = true
 txtodo.workspace = true
 anyhow.workspace = true
 datalith-core.workspace = true
