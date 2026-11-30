@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+app=$(cd "$(dirname "$0")/.." && pwd)
+assets="$app/Generated/Icons.xcassets"
+mkdir -p "$assets"
+printf '%s\n' '{"info":{"author":"xcode","version":1}}' > "$assets/Contents.json"
+for icon in arrow-left arrow-right base check chevron-down chevron-right file folder folder-open gear image note pen search todo undo sidebar folder-plus note-plus; do
+    source="$app/../../assets/icons/$icon.svg"
+    [[ -f "$source" ]] || source="$app/Icons/$icon.svg"
+    dest="$assets/$icon.imageset"
+    mkdir -p "$dest"
+    cp "$source" "$dest/icon.svg"
+    cat > "$dest/Contents.json" <<'JSON'
+{"images":[{"filename":"icon.svg","idiom":"universal"}],"info":{"author":"xcode","version":1},"properties":{"preserves-vector-representation":true,"template-rendering-intent":"template"}}
+JSON
+done

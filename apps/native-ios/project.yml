@@ -1,0 +1,51 @@
+name: Datalith
+options:
+  deploymentTarget:
+    iOS: "18.0"
+  preGenCommand: scripts/prepare-assets.sh && scripts/build-ffi.sh
+targets:
+  Datalith:
+    type: application
+    platform: iOS
+    sources:
+      - Datalith
+      - Generated/DatalithBindings.swift
+      - Generated/Icons.xcassets
+      - path: ../../assets/logo/stable/datalith.icon
+        buildPhase: resources
+        type: file
+      - path: ../../assets/fonts/Pixeloid/PixeloidSans.ttf
+        buildPhase: resources
+      - path: ../../assets/fonts/Pixeloid/PixeloidSans-Bold.ttf
+        buildPhase: resources
+      - path: ../../assets/themes/datalith.json
+        buildPhase: resources
+    dependencies:
+      - framework: Generated/DatalithFFI.xcframework
+        embed: false
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Datalith
+        UILaunchScreen: {}
+        UIAppFonts: [PixeloidSans.ttf, PixeloidSans-Bold.ttf]
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.native
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ARCHS: arm64
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: RJF38225T9
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: datalith
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        OTHER_LDFLAGS: ["$(inherited)", "-lc++", "-lz", "-liconv", "-framework", "Security", "-framework", "SystemConfiguration"]
+    preBuildScripts:
+      - name: Build Datalith bindings
+        basedOnDependencyAnalysis: false
+        script: '"$SRCROOT/scripts/build-ffi.sh"'
