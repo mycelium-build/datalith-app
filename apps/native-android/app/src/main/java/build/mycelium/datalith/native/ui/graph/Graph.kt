@@ -54,6 +54,7 @@ internal data class Pin(val index: Int, val target: Offset? = null, val release:
 internal class GraphScene(session: GraphSession, val camera: CameraState) {
     val model = session.model
     var positions by mutableStateOf(session.positions)
+    var gesturePositions by mutableStateOf<List<GraphPoint>?>(null)
     val radii = FloatArray(model.nodes.size) { model.nodes[it].radius.coerceIn(5f, 14f) }
     var viewport by mutableStateOf(Offset.Zero)
     var focus by mutableStateOf<Int?>(null)
@@ -62,7 +63,8 @@ internal class GraphScene(session: GraphSession, val camera: CameraState) {
 
     fun point(i: Int): Offset {
         val drag = pin
-        return if (drag?.index == i && drag.target != null) drag.target else positions[i].offset()
+        return if (drag?.index == i && drag.target != null) drag.target
+        else (gesturePositions ?: positions)[i].offset()
     }
 
     fun radius(i: Int) = radii[i] * (if (focus == i) model.nodes[i].pressedScale else 1f)
@@ -106,6 +108,8 @@ internal fun BaseGraph(
     LaunchedEffect(scene) {
         try {
             while (isActive) {
+                if (scene.gesturePositions != null)
+                    snapshotFlow { scene.gesturePositions == null }.first { it }
                 withFrameNanos {}
                 val pin = scene.pin
                 val frame =
@@ -203,6 +207,7 @@ private fun Modifier.graphTouches(
                     val event = awaitPointerEvent()
                     val first = event.changes.first()
                     if (event.changes.count { it.pressed } >= 2) {
+                        if (!transformed) scene.gesturePositions = scene.positions
                         transformed = true
                         controls.holding = true
                         scene.focus = null
@@ -252,6 +257,7 @@ private fun Modifier.graphTouches(
                     }
                 } while (event.changes.any { it.pressed })
             } finally {
+                scene.gesturePositions = null
                 controls.holding = false
                 scene.focus = null
                 if (scene.pin?.release != true) scene.pin = null
