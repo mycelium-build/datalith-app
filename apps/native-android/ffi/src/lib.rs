@@ -239,6 +239,36 @@ impl Vault {
     pub fn resolve(&self, target: &str) -> Option<String> {
         self.catalog.resolve(target).map(|p| self.relative(&p))
     }
+    pub fn resolve_href(&self, current: &str, href: &str) -> Result<Option<String>> {
+        if datalith_core::markdown::is_external_url(href) {
+            return Ok(None);
+        }
+        let raw = href.split(['#', '?']).next().unwrap_or(href);
+        let decoded = percent_encoding::percent_decode_str(raw).decode_utf8_lossy();
+        let target = decoded.trim();
+        if target.is_empty() {
+            return Ok(Some(current.to_owned()));
+        }
+        let root = self.catalog.root();
+        let relative = path::resolve_relative_link(&self.path(current)?, target, &root);
+        let explicit = target.starts_with("./") || target.starts_with("../");
+        let resolved = if explicit {
+            relative.as_ref().and_then(|path| {
+                if source::is_file(path) {
+                    Some(path.clone())
+                } else {
+                    self.catalog.resolve(&self.relative(path))
+                }
+            })
+        } else {
+            self.catalog
+                .resolve(target)
+                .or_else(|| relative.filter(|path| source::is_file(path)))
+        };
+        resolved
+            .map(|path| Some(self.relative(&path)))
+            .ok_or_else(|| FfiError::from_error("Link target not found"))
+    }
     pub fn suggest_wiki_links(&self, prefix: &str, current: &str) -> Vec<String> {
         self.catalog
             .suggest_wiki_links(prefix, self.path(current).ok().as_deref(), 12)

@@ -254,12 +254,8 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                     )
                 } else {
                     val uri = LocalUriHandler.current
-                    fun open(target: String, wiki: Boolean) {
-                        if (wiki) vm.follow(target)
-                        else
-                            runCatching { uri.openUri(target) }
-                                .onFailure { vm.showError(Exception(it)) }
-                    }
+                    fun open(target: String, wiki: Boolean) =
+                        vm.openLink(target, wiki, uri::openUri)
                     @Composable
                     fun body(block: Block) =
                         BlockView(block, ::edit, ::open, vm::link, vm::toggle, s.readOnly)

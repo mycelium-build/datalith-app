@@ -1823,6 +1823,7 @@ dependencies = [
  "anyhow",
  "datalith-core",
  "datalith-vault",
+ "percent-encoding",
  "pulldown-cmark",
  "tempfile",
  "thiserror 2.0.21",

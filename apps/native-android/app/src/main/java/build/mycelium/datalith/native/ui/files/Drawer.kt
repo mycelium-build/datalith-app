@@ -320,10 +320,7 @@ fun VaultSheet(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
                 Sheet.Link -> {
                     Action("Open", R.drawable.arrow_right) {
                         vm.sheet(null)
-                        if (s.wiki) vm.follow(s.link)
-                        else
-                            runCatching { uriHandler.openUri(s.link) }
-                                .onFailure { vm.showError(Exception(it)) }
+                        vm.openLink(s.link, s.wiki, uriHandler::openUri)
                     }
                     Action("Copy link", R.drawable.file) {
                         clipboard.setText(AnnotatedString(s.link))

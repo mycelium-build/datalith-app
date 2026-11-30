@@ -396,6 +396,20 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         action { repo?.resolve(target)?.let { navigate(it, Navigation.Link) } }
     }
 
+    fun openLink(target: String, wiki: Boolean, openUri: (String) -> Unit) {
+        if (wiki) {
+            follow(target)
+            return
+        }
+        action {
+            val vault = repo ?: return@action
+            val current = s.document?.path ?: return@action
+            val path = vault.href(current, target)
+            if (path == null) openUri(target)
+            else if (path != current) navigate(path, Navigation.Link)
+        }
+    }
+
     fun history(forward: Boolean) {
         action {
             (if (forward) s.forward else s.back).lastOrNull()?.let {

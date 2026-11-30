@@ -111,6 +111,9 @@ private constructor(
 
     suspend fun resolve(target: String) = withContext(Dispatchers.IO) { vault.resolve(target) }
 
+    suspend fun href(current: String, target: String) =
+        withContext(Dispatchers.IO) { vault.resolveHref(current, target) }
+
     suspend fun suggest(prefix: String, path: String) =
         withContext(Dispatchers.IO) { vault.suggestWikiLinks(prefix, path) }
 

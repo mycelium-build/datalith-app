@@ -95,7 +95,32 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
     vault.write("Notes/New.md", "", "observatory").unwrap();
     assert_eq!(vault.read("Notes/New.md").unwrap(), "observatory");
     assert!(vault.write("Notes/New.md", "", "stale edit").is_err());
-    assert_eq!(vault.tree("Notes").unwrap()[0].path, "Notes/New.md");
+    vault.create_note("Notes/A # B.md").unwrap();
+    assert_eq!(
+        vault
+            .resolve_href("Notes/New.md", "./A%20%23%20B.md#heading")
+            .unwrap()
+            .as_deref(),
+        Some("Notes/A # B.md")
+    );
+    assert!(
+        vault
+            .resolve_href("Notes/New.md", "../../outside.md")
+            .is_err()
+    );
+    assert_eq!(
+        vault
+            .resolve_href("Notes/New.md", "https://example.org/a%20b")
+            .unwrap(),
+        None
+    );
+    assert!(
+        vault
+            .tree("Notes")
+            .unwrap()
+            .iter()
+            .any(|entry| entry.path == "Notes/New.md")
+    );
     assert!(
         vault
             .search("observatory")
