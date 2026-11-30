@@ -48,4 +48,9 @@ targets:
     preBuildScripts:
       - name: Build Datalith bindings
         basedOnDependencyAnalysis: false
-        script: '"$SRCROOT/scripts/build-ffi.sh"'
+        outputFiles:
+          - "$(SRCROOT)/Generated/DatalithBindings.swift"
+          - "$(SRCROOT)/Generated/DatalithFFI.xcframework"
+        script: |
+          /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+            CONFIGURATION="$CONFIGURATION" DEVELOPER_DIR="$DEVELOPER_DIR" "$SRCROOT/scripts/build-ffi.sh"

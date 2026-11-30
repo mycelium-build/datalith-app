@@ -17,9 +17,9 @@ package=datalith-native-ios-ffi
 out="$app/Generated"
 mkdir -p "$out"
 stamp="$out/$profile.stamp"
-# XcodeGen prepared both slices. Avoid rebuilding native C dependencies merely because
-# Xcode supplied a different compiler environment for a Swift-only edit.
-if [[ -n ${XCODE_PRODUCT_BUILD_VERSION:-} && -f "$stamp" && -f "$out/DatalithBindings.swift" &&
+toolchain="$(rustc -Vv)
+$(xcodebuild -version)"
+if [[ -f "$stamp" && "$(cat "$stamp")" == "$toolchain" && -f "$out/DatalithBindings.swift" &&
       -d "$out/DatalithFFI.xcframework" ]]; then
     changed=$(find Cargo.toml Cargo.lock rust-toolchain.toml .cargo "$0" "$app/ffi" \
         crates/datalith-core crates/datalith-vault -type f -newer "$stamp" -print -quit)
@@ -32,9 +32,6 @@ for triple in aarch64-apple-ios-sim aarch64-apple-ios; do
 done
 sim="$target_dir/aarch64-apple-ios-sim/$profile/$lib"
 device="$target_dir/aarch64-apple-ios/$profile/$lib"
-if [[ -f "$stamp" && "$stamp" -nt "$sim" && "$stamp" -nt "$device" && "$stamp" -nt "$0" &&
-      "$stamp" -nt "$app/ffi/uniffi.toml" && -f "$out/DatalithBindings.swift" &&
-      -d "$out/DatalithFFI.xcframework" ]]; then exit 0; fi
 stage=$(mktemp -d "$out/staging.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 cargo run --locked -p "$package" --features bindgen --bin uniffi-bindgen -- generate \
@@ -48,4 +45,4 @@ rm -rf "$out/DatalithFFI.xcframework"
 mv "$stage/DatalithFFI.xcframework" "$out/"
 mv "$stage/DatalithBindings.swift" "$out/"
 rm -f "$out/debug.stamp" "$out/release.stamp"
-touch "$stamp"
+printf '%s\n' "$toolchain" > "$stamp"
