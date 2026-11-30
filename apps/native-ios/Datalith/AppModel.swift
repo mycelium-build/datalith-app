@@ -6,6 +6,7 @@ enum Route { case replace, follow, back, forward }
 final class AppModel {
   var service: VaultService?
   var vaultName = ""
+  var currentVaultID: String?
   var recent: [SavedVault] = []
   var picker = false
   var errorMessage: String?
@@ -30,7 +31,7 @@ final class AppModel {
   private var autosave: Task<Void, Never>?
   private var activeSave: Task<Bool, Never>?
   private var didRestore = false
-  private var treeKey: String { "expanded:" + (service?.url.path ?? "") }
+  private var treeKey: String { "expanded:" + (currentVaultID ?? "") }
 
   var title: String { path.map { Self.title($0) } ?? vaultName }
 
@@ -57,10 +58,12 @@ final class AppModel {
   }
 
   func reopen(_ saved: SavedVault) async {
-    do { await open(try saved.resolve()) } catch { errorMessage = error.localizedDescription }
+    do { await open(try saved.resolve(), savedID: saved.id) } catch {
+      errorMessage = error.localizedDescription
+    }
   }
 
-  func open(_ url: URL) async {
+  func open(_ url: URL, savedID: String? = nil) async {
     guard !loading, service?.url.standardizedFileURL != url.standardizedFileURL else { return }
     loading = true
     defer { loading = false }
@@ -74,9 +77,15 @@ final class AppModel {
         }
       }
       let (name, writable, nodes) = try await next.open(events: events)
-      let saved = try await next.bookmark()
+      // Bookmarks follow a moved folder, including its new container after an app update.
+      let matching = recent.filter {
+        (try? $0.resolve().standardizedFileURL) == url.standardizedFileURL
+      }
+      let saved = try await next.bookmark(id: savedID ?? matching.first?.id ?? UUID().uuidString)
       service = next
-      recent.removeAll { $0.id == saved.id }
+      currentVaultID = saved.id
+      let previousIDs = Set(matching.map(\.id))
+      recent.removeAll { $0.id == saved.id || previousIDs.contains($0.id) }
       recent.insert(saved, at: 0)
       UserDefaults.standard.set(try JSONEncoder().encode(recent), forKey: "recentVaults")
       vaultName = name
@@ -143,6 +152,7 @@ final class AppModel {
     do {
       let kind = kind(of: file, in: nodes) ?? .other
       let (text, rendered) = kind == .note ? try await service.read(file) : ("", [])
+      await service.observe(kind == .note ? file : nil)
       switch route {
       case .replace:
         back = []

@@ -147,6 +147,14 @@ impl Vault {
         Ok(source::read_to_string(&self.file(path)?)?)
     }
 
+    /// Reconciles an open document after a native file presenter observes its replacement.
+    /// # Errors
+    /// Returns an error when the document is no longer accessible in this vault.
+    pub fn refresh(&self, path: &str) -> Result<(), VaultError> {
+        self.catalog.refresh_paths(vec![self.file(path)?]);
+        Ok(())
+    }
+
     /// Atomically replaces an existing document.
     /// # Errors
     /// Returns an error if the destination cannot be written.
@@ -157,7 +165,8 @@ impl Vault {
         file.as_file()
             .set_permissions(path.metadata()?.permissions())?;
         file.write_all(text.as_bytes())?;
-        file.persist(path).map_err(|error| error.error)?;
+        file.persist(&path).map_err(|error| error.error)?;
+        self.catalog.refresh_paths(vec![path]);
         Ok(())
     }
 

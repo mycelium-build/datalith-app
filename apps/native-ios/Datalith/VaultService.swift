@@ -27,6 +27,8 @@ actor VaultService {
   let url: URL
   private let scoped: Bool
   private var vault: Vault?
+  private var listener: CatalogEvents?
+  private var observation: DocumentObservation?
 
   init(url: URL) {
     self.url = url
@@ -43,12 +45,13 @@ actor VaultService {
     try session.subscribe(listener: events)
     let tree = try session.tree()
     vault = session
+    listener = events
     return (session.name(), session.writable(), tree)
   }
 
-  func bookmark() throws -> SavedVault {
+  func bookmark(id: String) throws -> SavedVault {
     try SavedVault(
-      id: url.standardizedFileURL.path, name: url.lastPathComponent,
+      id: id, name: url.lastPathComponent,
       bookmark: url.bookmarkData(
         options: [.minimalBookmark], includingResourceValuesForKeys: nil,
         relativeTo: nil))
@@ -57,6 +60,23 @@ actor VaultService {
   func tree() throws -> [TreeNode] { try vault?.tree() ?? [] }
   func search(_ query: String) -> [SearchHit] { vault?.search(query: query) ?? [] }
   func resolve(_ target: String) -> String? { vault?.resolve(target: target) }
+  func observe(_ path: String?) {
+    guard let path, let listener else {
+      observation = nil
+      return
+    }
+    observation = DocumentObservation(file: url.appendingPathComponent(path)) { [weak self] in
+      Task { await self?.documentChanged(path, listener: listener) }
+    }
+  }
+
+  private func documentChanged(_ path: String, listener: CatalogEvents) {
+    // The catalog's original vnode can disappear on an atomic save. Reconcile this
+    // path so the next search includes edits to the replacement, even after navigation.
+    try? vault?.refresh(path: path)
+    listener.changed(paths: [path], structureChanged: false)
+  }
+
   func read(_ path: String) throws -> (String, [Block]) {
     guard let vault else { throw CocoaError(.fileNoSuchFile) }
     let text = try vault.read(path: path)

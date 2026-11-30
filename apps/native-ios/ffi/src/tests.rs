@@ -49,6 +49,21 @@ fn desktop_search_parity() -> Result<()> {
                 .eq(desktop.into_iter().map(|h| (h.path, h.score.to_bits())))
         );
     }
+    vault.write("Basics.md", "Heliotrope")?;
+    ensure!(
+        vault
+            .search("Heliotrope")
+            .iter()
+            .any(|hit| hit.path == "Basics.md")
+    );
+    std::fs::write(root.join("Basics.md"), "Periwinkle")?;
+    vault.refresh("Basics.md")?;
+    ensure!(
+        vault
+            .search("Periwinkle")
+            .iter()
+            .any(|hit| hit.path == "Basics.md")
+    );
     ensure!(vault.search("ab").is_empty());
     ensure!(vault.read("../outside").is_err());
     Ok(())
