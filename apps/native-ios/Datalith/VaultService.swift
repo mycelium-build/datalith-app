@@ -71,6 +71,7 @@ actor VaultService {
   }
 
   func tree() throws -> [TreeNode] { try vault?.tree() ?? [] }
+  func isIndexing() -> Bool { vault?.isIndexing() ?? false }
   func search(_ query: String) -> [SearchHit] { vault?.search(query: query) ?? [] }
   func resolve(_ authored: String, from file: String) -> String? {
     let target = String(authored.prefix(while: { $0 != "#" }))

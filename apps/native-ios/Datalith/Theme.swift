@@ -25,6 +25,9 @@ enum Theme {
       return UIColor(red: channel(24), green: channel(16), blue: channel(8), alpha: channel(0))
     }
   }
+  static let success = ui("success", fallback: ui("base.green", fallback: .systemGreen))
+  static let warning = ui("warning", fallback: ui("base.yellow", fallback: .systemYellow))
+  static let info = ui("info", fallback: ui("base.blue", fallback: .systemBlue))
   static let canvas = Color(uiColor: ui("background", fallback: .systemBackground))
   static let ink = Color(uiColor: ui("foreground", fallback: .label))
   static let muted = Color(uiColor: ui("muted.foreground", fallback: .secondaryLabel))

@@ -14,7 +14,34 @@ final class AppModel {
   var toast: VaultToast?
   var picker = false
   var errorMessage: String?
-  var nodes: [TreeNode] = []
+  var nodes: [TreeNode] = [] {
+    didSet {
+      var files: [String: TreeNode] = [:]
+      var counts: [String: Int] = [:]
+      func visit(_ nodes: [TreeNode]) {
+        for node in nodes {
+          if node.kind == .folder {
+            visit(node.children)
+          } else {
+            files[node.path] = node
+            counts[node.name.lowercased(), default: 0] += 1
+          }
+        }
+      }
+      visit(nodes)
+      filesByPath = files
+      ambiguousNames = Set(counts.compactMap { $0.value > 1 ? $0.key : nil })
+    }
+  }
+  private(set) var filesByPath: [String: TreeNode] = [:]
+  private(set) var ambiguousNames: Set<String> = []
+  private(set) var recentFiles: [String] = []
+  private var recentFilesKey: String { "recentFiles:" + (currentVaultID ?? "") }
+
+  private func saveRecentFiles(_ paths: [String]) {
+    recentFiles = Array(paths.prefix(20))
+    UserDefaults.standard.set(recentFiles, forKey: recentFilesKey)
+  }
   var expanded: Set<String> = []
   var path: String?
   var documentKind: NodeKind = .note
@@ -29,6 +56,7 @@ final class AppModel {
   var docked = true
   var searching = false
   var editing = false
+  var focusEditorOnOpen = true
   var caret = 0
   var editorAnchorY: CGFloat?
   @ObservationIgnored var readerOffset: CGFloat = 0
@@ -106,7 +134,7 @@ final class AppModel {
       if url == VaultService.documentation {
         currentVaultID = "documentation"
       } else if !remember {
-        currentVaultID = "ui-test"
+        currentVaultID = "debug:" + url.standardizedFileURL.path
       } else {
         let saved = try await next.bookmark(id: savedID ?? matching.first?.id ?? UUID().uuidString)
         let previousIDs = Set(matching.map(\.id))
@@ -124,6 +152,7 @@ final class AppModel {
       vaultName = name
       self.writable = writable
       self.nodes = nodes
+      recentFiles = UserDefaults.standard.stringArray(forKey: recentFilesKey) ?? []
       expanded = Set(UserDefaults.standard.stringArray(forKey: treeKey) ?? [])
       path = nil
       source = ""
@@ -161,6 +190,7 @@ final class AppModel {
       }
       guard currentVaultID != saved.id else { return }
     }
+    UserDefaults.standard.removeObject(forKey: "recentFiles:" + saved.id)
     recent.removeAll { $0.id == saved.id }
     saveRecents()
   }
@@ -194,23 +224,13 @@ final class AppModel {
     UserDefaults.standard.set(Array(expanded), forKey: treeKey)
   }
 
-  private func kind(of file: String, in nodes: [TreeNode]) -> NodeKind? {
-    for node in nodes {
-      if node.path == file { return node.kind }
-      if node.kind == .folder, file.hasPrefix(node.path + "/") {
-        return kind(of: file, in: node.children)
-      }
-    }
-    return nil
-  }
-
   func navigate(_ file: String, via route: Route) async {
     guard !loading, let service else { return }
     loading = true
     defer { loading = false }
     guard await flush() else { return }
     do {
-      let kind = kind(of: file, in: nodes) ?? .other
+      let kind = filesByPath[file]?.kind ?? .other
       let (text, rendered): (String?, [Block]) =
         kind == .image
         ? (nil, []) : try await service.read(file, markdown: kind == .note)
@@ -229,6 +249,7 @@ final class AppModel {
         _ = forward.popLast()
         if let path { back.append(path) }
       }
+      saveRecentFiles([file] + recentFiles.filter { $0 != file && filesByPath[$0] != nil })
       path = file
       documentKind = kind
       hasText = text != nil
@@ -240,6 +261,7 @@ final class AppModel {
       editing =
         hasText && writable
         && (kind != .note || UserDefaults.standard.string(forKey: "defaultOpenMode") == "editing")
+      focusEditorOnOpen = !searching
       editorAnchorY = nil
       searching = false
       drawer = false
@@ -270,6 +292,7 @@ final class AppModel {
 
   func beginEditing(at offset: Int, viewportY: CGFloat? = nil) {
     guard writable, hasText, !loading else { return }
+    focusEditorOnOpen = true
     editorAnchorY = viewportY
     caret = min(max(0, offset), source.utf16.count)
     editing = true
@@ -340,6 +363,7 @@ final class AppModel {
       func remap(_ key: String) -> String {
         key == old || key.hasPrefix(old + "/") ? new + String(key.dropFirst(old.count)) : key
       }
+      saveRecentFiles(recentFiles.map(remap))
       back = back.map(remap)
       forward = forward.map(remap)
       expanded = Set(expanded.map(remap))
@@ -359,6 +383,7 @@ final class AppModel {
     case .deleted(let key, let item):
       func removed(_ file: String) -> Bool { file == key || file.hasPrefix(key + "/") }
       let reopen = path.flatMap { removed($0) ? $0 : nil }
+      saveRecentFiles(recentFiles.filter { !removed($0) })
       back.removeAll(where: removed)
       forward.removeAll(where: removed)
       if reopen != nil {

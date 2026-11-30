@@ -10,7 +10,7 @@ struct DatalithApp: App {
     WindowGroup {
       Group {
         if model.service != nil {
-          Shell(model: model)
+          ShellHost(model: model).ignoresSafeArea()
         } else {
           VStack(spacing: 24) {
             Text("DATALITH").font(.custom("PixeloidSans-Bold", size: 30, relativeTo: .title))
@@ -54,33 +54,55 @@ struct DatalithApp: App {
         }
       }
     }
-    .commands {
-      NoteModeCommands()
-      CommandGroup(after: .textEditing) {
-        Button("Search vault") { model.showSearch() }.keyboardShortcut("k", modifiers: .command)
-          .disabled(model.editing || model.service == nil)
-      }
+  }
+}
+
+/// Keep document shortcuts on an ancestor of both UIKit text responders and the SwiftUI
+/// reader. Reading and an empty vault have no focused text field to publish commands.
+private struct ShellHost: UIViewControllerRepresentable {
+  let model: AppModel
+  func makeUIViewController(context: Context) -> DocumentController {
+    DocumentController(rootView: Shell(model: model))
+  }
+  func updateUIViewController(_ controller: DocumentController, context: Context) {}
+}
+
+private final class DocumentController: UIHostingController<Shell> {
+  override var keyCommands: [UIKeyCommand]? {
+    let model = rootView.model
+    guard model.browserSheet == nil, !model.picker, model.safariURL == nil,
+      presentedViewController == nil
+    else { return nil }
+    if model.editing {
+      return [
+        command(UIKeyCommand.inputEscape, [], #selector(finish)),
+        command("e", .command, #selector(finish)),
+      ]
     }
-  }
-}
-
-private struct ToggleNoteModeKey: FocusedValueKey {
-  typealias Value = () -> Void
-}
-
-extension FocusedValues {
-  var toggleNoteMode: (() -> Void)? {
-    get { self[ToggleNoteModeKey.self] }
-    set { self[ToggleNoteModeKey.self] = newValue }
-  }
-}
-
-private struct NoteModeCommands: Commands {
-  @FocusedValue(\.toggleNoteMode) var toggle
-  var body: some Commands {
-    CommandGroup(after: .textEditing) {
-      Button("Toggle editing") { toggle?() }.keyboardShortcut("e", modifiers: .command)
-        .disabled(toggle == nil)
+    if model.searching {
+      return [command(UIKeyCommand.inputEscape, [], #selector(closeSearch))]
     }
+    var commands = [
+      command("k", .command, #selector(search)),
+      command("f", [.command, .shift], #selector(search)),
+    ]
+    if model.writable, model.hasText,
+      traitCollection.horizontalSizeClass == .regular || !model.drawer {
+      commands.append(command("e", .command, #selector(edit)))
+    }
+    return commands
   }
+
+  private func command(_ input: String, _ flags: UIKeyModifierFlags, _ action: Selector) -> UIKeyCommand {
+    let command = UIKeyCommand(input: input, modifierFlags: flags, action: action)
+    command.wantsPriorityOverSystemBehavior = true
+    return command
+  }
+  @objc private func finish() {
+    view.endEditing(true)
+    Task { await rootView.model.done() }
+  }
+  @objc private func edit() { rootView.model.beginEditing(at: rootView.model.caret) }
+  @objc private func search() { rootView.model.showSearch() }
+  @objc private func closeSearch() { rootView.model.searching = false }
 }

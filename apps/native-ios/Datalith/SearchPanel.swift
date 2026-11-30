@@ -1,95 +1,87 @@
 import SwiftUI
 
 struct SearchPanel: View {
-  @Bindable var model: AppModel
+  let model: AppModel
   @State private var query = ""
   @State private var hits: [SearchHit] = []
+  @State private var selection: String?
   @State private var pending = false
-  @FocusState private var focused: Bool
+  @State private var indexing = false
   @Environment(\.dynamicTypeSize) private var size
 
   private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+  private var recents: [TreeNode] {
+    model.recentFiles.compactMap { model.filesByPath[$0] }
+  }
+  private var paths: [String] { trimmed.isEmpty ? recents.map(\.path) : hits.map(\.path) }
   private var hint: String {
+    if indexing { return "Indexing…" }
     if trimmed.isEmpty { return "Start typing to search your vault" }
-    if trimmed.utf8.count < 3 { return "Keep typing to search" }
+    if trimmed.count < 3 { return "Keep typing to search" }
     return pending ? "Searching…" : "No files match your query"
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      HStack {
+      HStack(spacing: 8) {
         HStack {
           Pixel("search").foregroundStyle(Theme.muted)
-          TextField("Search", text: $query).focused($focused)
-            .autocorrectionDisabled().textInputAutocapitalization(.never)
-            .submitLabel(.search).onSubmit { focused = false }
-            .accessibilityLabel("Search vault").accessibilityIdentifier("searchField")
-        }.padding(.horizontal, 12).frame(minHeight: 44)
+          SearchField(query: $query, move: move, openSelection: {
+            guard let selection, paths.contains(selection) else { return false }
+            open(selection)
+            return true
+          })
+          .frame(height: max(44, UIFont.preferredFont(forTextStyle: .body).lineHeight + 10))
+        }.padding(.horizontal, 12)
           .background(Theme.panel, in: RoundedRectangle(cornerRadius: 9))
-        Button {
-          model.searching = false
-        } label: {
-          if size.isAccessibilitySize {
-            Pixel("close").frame(width: 44, height: 44)
-          } else {
-            Text("Cancel")
-          }
-        }.accessibilityLabel("Cancel")
-          .frame(minHeight: 44).accessibilityIdentifier("cancelSearch")
+        if !size.isAccessibilitySize {
+          Button("Cancel") { model.searching = false }
+            .fixedSize().frame(minHeight: 44).accessibilityIdentifier("cancelSearch")
+            .keyboardShortcut(.cancelAction)
+        }
       }.padding(.horizontal, 14).padding(.vertical, 8)
       Divider()
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 0) {
-          if hits.isEmpty { Text(hint).foregroundStyle(Theme.muted).padding() }
-          ForEach(hits, id: \.path) { hit in
-            Button {
-              Task { await model.navigate(hit.path, via: .replace) }
-            } label: {
-              VStack(alignment: .leading, spacing: 4) {
-                let layout =
-                  size.isAccessibilitySize
-                  ? AnyLayout(VStackLayout(alignment: .leading))
-                  : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
-                layout {
-                  Text(hit.name).fontWeight(.semibold)
-                  if !size.isAccessibilitySize { Spacer() }
-                  let best = hits.first?.score ?? 0
-                  let ratio = best > 0 ? hit.score / best : 0
-                  let color = Color(
-                    uiColor: Theme.ui(
-                      ratio >= 0.66 ? "base.green" : ratio >= 0.33 ? "base.yellow" : "info",
-                      fallback: .systemBlue))
-                  Text(verbatim: String(format: "%.2f", hit.score))
-                    .font(.caption.monospacedDigit()).foregroundStyle(color)
-                    .padding(.horizontal, 5).padding(.vertical, 2)
-                    .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
-                }
-                if !hit.folder.isEmpty {
-                  Text(hit.folder + "/").font(.caption).foregroundStyle(Theme.muted)
-                }
-                if !hit.snippet.isEmpty {
-                  Text(snippet(hit)).font(.subheadline).foregroundStyle(Theme.muted)
-                    .lineLimit(size.isAccessibilitySize ? nil : 3)
-                }
-              }.multilineTextAlignment(.leading).padding(.horizontal, 16).padding(.vertical, 10)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(
-                  Rectangle())
-            }.buttonStyle(.plain).accessibilityIdentifier("result." + hit.path)
-            Divider().padding(.leading, 16)
+      ScrollViewReader { proxy in
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: 0) {
+            if trimmed.isEmpty && !recents.isEmpty {
+              Text("Recent").font(.headline).padding(.horizontal, 16).padding(.vertical, 8)
+                .accessibilityAddTraits(.isHeader)
+              ForEach(recents, id: \.path) { node in
+                row(path: node.path, name: node.name, folder: folder(node.path.parentKey), hit: nil)
+              }
+            } else if hits.isEmpty {
+              Text(hint).foregroundStyle(Theme.muted).padding()
+            } else {
+              ForEach(hits, id: \.path) { hit in
+                let ambiguous = model.ambiguousNames.contains(hit.name.lowercased())
+                row(path: hit.path, name: hit.name, folder: ambiguous ? folder(hit.folder) : nil, hit: hit)
+              }
+            }
           }
+        }
+        .onChange(of: selection) { _, path in
+          if let path { proxy.scrollTo(path) }
         }
       }
     }
-    .task { focused = true }
     .task(id: SearchRequest(query: trimmed, revision: model.catalogRevision)) {
       hits = []
-      guard trimmed.utf8.count >= 3, let service = model.service else {
-        pending = false
-        return
+      selection = nil
+      guard let service = model.service else { return }
+      let request = trimmed
+      pending = request.count >= 3
+      // The catalog publishes its last file event just before marking the index ready.
+      while !Task.isCancelled {
+        let building = await service.isIndexing()
+        guard !Task.isCancelled else { return }
+        indexing = building
+        if !building { break }
+        do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
       }
-      pending = true
+      guard request.count >= 3 else { return }
       do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
-      let found = await service.search(trimmed)
+      let found = await service.search(request)
       guard !Task.isCancelled else { return }
       hits = found
       pending = false
@@ -101,18 +93,125 @@ struct SearchPanel: View {
     let revision: Int
   }
 
+  private func folder(_ path: String) -> String { path.isEmpty ? "/" : path + "/" }
+
+  private func open(_ path: String) { Task { await model.navigate(path, via: .replace) } }
+
+  private func move(_ step: Int) {
+    let files = paths
+    guard !files.isEmpty else { return }
+    let previous = selection.flatMap { files.firstIndex(of: $0) } ?? (step > 0 ? -1 : files.count)
+    selection = files[min(max(previous + step, 0), files.count - 1)]
+  }
+
+  private func row(path: String, name: String, folder: String?, hit: SearchHit?) -> some View {
+    Button { open(path) } label: {
+      HStack(alignment: .top, spacing: 8) {
+        Pixel(model.filesByPath[path]?.icon ?? "file").foregroundStyle(Theme.muted)
+        VStack(alignment: .leading, spacing: 4) {
+          let layout = size.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
+          layout {
+            Text(name).fontWeight(.semibold)
+            if let folder { Text(folder).font(.caption).foregroundStyle(Theme.muted) }
+            if let hit {
+              if !size.isAccessibilitySize { Spacer(minLength: 0) }
+              badge(hit)
+            }
+          }
+          if let hit, !hit.snippet.isEmpty {
+            Text(snippet(hit)).font(.subheadline).foregroundStyle(Theme.muted)
+              .lineLimit(size.isAccessibilitySize ? nil : 1)
+          }
+        }
+      }.multilineTextAlignment(.leading).padding(.horizontal, 16).padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: hit == nil ? 44 : 56, alignment: .leading)
+        .background(selection == path ? Theme.selected : .clear).contentShape(Rectangle())
+    }.buttonStyle(.plain)
+      .accessibilityAddTraits(selection == path ? .isSelected : [])
+      .accessibilityIdentifier((hit == nil ? "recent." : "result.") + path).id(path)
+  }
+
+  private func badge(_ hit: SearchHit) -> some View {
+    let best = hits.first?.score ?? 0
+    let ratio = best > 0 ? hit.score / best : 0
+    let color = Color(uiColor: ratio >= 0.66 ? Theme.success : ratio >= 0.33 ? Theme.warning : Theme.info)
+    return Text(verbatim: String(format: "%.2f", hit.score))
+      .font(.caption.monospacedDigit()).foregroundStyle(color).fixedSize()
+      .padding(.horizontal, 5).padding(.vertical, 2)
+      .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+  }
+
   private func snippet(_ hit: SearchHit) -> AttributedString {
-    let result = NSMutableAttributedString(string: hit.snippet)
+    var result = AttributedString(hit.snippet)
     for highlight in hit.highlights {
-      let r = NSRange(location: Int(highlight.location), length: Int(highlight.length))
-      if NSMaxRange(r) <= result.length {
-        result.addAttribute(
-          .backgroundColor, value: UIColor.systemYellow.withAlphaComponent(0.35), range: r)
-        result.addAttribute(
-          .font, value: UIFont.preferredFont(forTextStyle: .subheadline).withTraits(.traitBold),
-          range: r)
+      let ns = NSRange(location: Int(highlight.location), length: Int(highlight.length))
+      if let range = Range(ns, in: hit.snippet), let indices = Range(range, in: result) {
+        result[indices].backgroundColor = Color(uiColor: Theme.warning).opacity(0.3)
+        result[indices].font = .subheadline.weight(.semibold)
       }
     }
-    return (try? AttributedString(result, including: \.uiKit)) ?? AttributedString(hit.snippet)
+    return result
   }
+}
+
+private struct SearchField: UIViewRepresentable {
+  @Binding var query: String
+  let move: (Int) -> Void
+  let openSelection: () -> Bool
+
+  final class Field: UITextField, UITextFieldDelegate {
+    var update: (String) -> Void = { _ in }
+    var moveSelection: (Int) -> Void = { _ in }
+    var openSelection: () -> Bool = { false }
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      if window != nil { DispatchQueue.main.async { [weak self] in self?.becomeFirstResponder() } }
+    }
+    override var keyCommands: [UIKeyCommand]? {
+      [(UIKeyCommand.inputUpArrow, #selector(up)), (UIKeyCommand.inputDownArrow, #selector(down)),
+       ("\r", #selector(enter))].map { input, action in
+        let key = UIKeyCommand(input: input, modifierFlags: [], action: action)
+        key.wantsPriorityOverSystemBehavior = true
+        return key
+      }
+    }
+    @objc func up() { moveSelection(-1) }
+    @objc func down() { moveSelection(1) }
+    @objc func enter() {
+      if !openSelection() { resignFirstResponder() }
+    }
+    @objc func changed() { update(text ?? "") }
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+      resignFirstResponder()
+      return false
+    }
+    override var intrinsicContentSize: CGSize {
+      CGSize(width: UIView.noIntrinsicMetric, height: super.intrinsicContentSize.height)
+    }
+  }
+
+  func makeUIView(context: Context) -> Field {
+    let field = Field()
+    field.placeholder = "Search"
+    field.font = .preferredFont(forTextStyle: .body)
+    field.adjustsFontForContentSizeCategory = true
+    field.autocorrectionType = .no
+    field.autocapitalizationType = .none
+    field.returnKeyType = .search
+    field.accessibilityLabel = "Search vault"
+    field.accessibilityIdentifier = "searchField"
+    field.addTarget(field, action: #selector(Field.changed), for: .editingChanged)
+    field.delegate = field
+    return field
+  }
+
+  func updateUIView(_ field: Field, context: Context) {
+    if field.text != query { field.text = query }
+    field.update = { query = $0 }
+    field.moveSelection = move
+    field.openSelection = openSelection
+  }
+  static func dismantleUIView(_ field: Field, coordinator: ()) { field.resignFirstResponder() }
 }

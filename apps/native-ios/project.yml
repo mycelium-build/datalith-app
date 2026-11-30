@@ -57,6 +57,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.native.uitests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: Datalith
+        SWIFT_OBJC_BRIDGING_HEADER: DatalithUITests/KeyboardTestInput.h
         TARGETED_DEVICE_FAMILY: "2"
         SWIFT_VERSION: "5.0"
 schemes:

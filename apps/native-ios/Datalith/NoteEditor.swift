@@ -3,7 +3,7 @@ import SwiftUI
 struct NoteEditor: View {
   let model: AppModel
   @ScaledMetric(relativeTo: .body) private var toolbarLineHeight: CGFloat = 21
-  @State private var controls = EditorControls()
+  let controls: EditorControls
 
   var body: some View {
     VStack(spacing: 0) {
@@ -198,8 +198,8 @@ private final class CaretTextView: UITextView {
 
   override var keyCommands: [UIKeyCommand]? {
     let shortcuts: [(String, Selector, String)] = [
-      ("b", #selector(toggleBoldface(_:)), "Bold"),
-      ("i", #selector(toggleItalics(_:)), "Italic"),
+      ("b", #selector(markBold(_:)), "Bold"),
+      ("i", #selector(markItalic(_:)), "Italic"),
       ("k", #selector(insertWikilink(_:)), "Wikilink"),
       ("e", #selector(finishEditing(_:)), "Done"),
       (UIKeyCommand.inputEscape, #selector(finishEditing(_:)), "Done"),
@@ -216,7 +216,8 @@ private final class CaretTextView: UITextView {
 
   override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
     switch action {
-    case #selector(toggleBoldface(_:)), #selector(toggleItalics(_:)),
+    case #selector(markBold(_:)), #selector(markItalic(_:)),
+      #selector(toggleBoldface(_:)), #selector(toggleItalics(_:)),
       #selector(insertWikilink(_:)), #selector(finishEditing(_:)):
       return isEditable && controls != nil
     default:
@@ -224,10 +225,18 @@ private final class CaretTextView: UITextView {
     }
   }
 
+  @objc private func markBold(_ sender: Any?) { controls?.apply("Bold") }
+  @objc private func markItalic(_ sender: Any?) { controls?.apply("Italic") }
   override func toggleBoldface(_ sender: Any?) { controls?.apply("Bold") }
   override func toggleItalics(_ sender: Any?) { controls?.apply("Italic") }
   @objc private func insertWikilink(_ sender: Any?) { controls?.apply("Wikilink") }
   @objc private func finishEditing(_ sender: Any?) { controls?.finish() }
+
+  override func accessibilityPerformEscape() -> Bool {
+    guard let controls else { return super.accessibilityPerformEscape() }
+    controls.finish()
+    return true
+  }
 
   override func layoutSubviews() {
     super.layoutSubviews()
@@ -353,10 +362,17 @@ private struct SourceEditor: UIViewRepresentable {
     view.clipsToBounds = true
     view.text = model.source
     view.delegate = context.coordinator
+    controls.queryTask?.cancel()
+    controls.context = nil
+    controls.completions = []
     controls.editor = view
-    controls.finish = { [model] in Task { await model.done() } }
+    controls.finish = { [weak view, model] in
+      view?.window?.endEditing(true)
+      Task { await model.done() }
+    }
     view.selectedRange = NSRange(location: min(model.caret, view.text.utf16.count), length: 0)
     DispatchQueue.main.async {
+      guard view.window != nil, model.editing, model.focusEditorOnOpen else { return }
       view.becomeFirstResponder()
       view.revealCaret()
     }

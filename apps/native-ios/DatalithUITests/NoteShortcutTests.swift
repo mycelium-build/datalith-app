@@ -10,6 +10,13 @@ final class NoteShortcutTests: XCTestCase {
     try "anchor".write(
       to: vault.appendingPathComponent("Shortcut.md"), atomically: true, encoding: .utf8)
 
+    for folder in ["North", "South"] {
+      let directory = vault.appendingPathComponent(folder)
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+      try "Shared needle in \(folder)/Atlas.md".write(
+        to: directory.appendingPathComponent("Atlas.md"), atomically: true, encoding: .utf8)
+    }
+
     let app = XCUIApplication()
     app.launchArguments = [
       "-DatalithVault", vault.path, "-DatalithDocument", "Shortcut.md",
@@ -19,6 +26,8 @@ final class NoteShortcutTests: XCTestCase {
     addTeardownBlock { @MainActor in app.terminate() }
     let initialView = app.textViews[editing ? "noteEditor" : "noteReader"]
     XCTAssertTrue(initialView.waitForExistence(timeout: 10))
+    // Establish the XCTest hardware keyboard session before sending the shortcut under test.
+    app.typeKey(.shift, modifierFlags: [])
     return app
   }
 
@@ -29,6 +38,10 @@ final class NoteShortcutTests: XCTestCase {
     let changed = expectation(for: NSPredicate(format: "value == %@", expected), evaluatedWith: editor)
     XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed,
                    "Expected \(expected), found \(String(describing: editor.value))")
+  }
+
+  private func pressHardwareKey(_ key: UIKeyboardHIDUsage) throws {
+    try XCUIDevice.shared.pressKeyboardUsage(UInt32(key.rawValue))
   }
 
   func testCommandBInsertsBoldDelimiters() throws {
@@ -54,7 +67,55 @@ final class NoteShortcutTests: XCTestCase {
 
   func testEscapeReturnsToReading() throws {
     let app = try launchNote(editing: true)
-    app.textViews["noteEditor"].typeKey(.escape, modifierFlags: [])
+    try pressHardwareKey(.keyboardEscape)
+    let reader = app.textViews["noteReader"]
+    XCTAssertTrue(reader.waitForExistence(timeout: 5))
+    try pressHardwareKey(.keyboardEscape)
+    XCTAssertTrue(reader.exists)
+    XCTAssertEqual(app.staticTexts["documentTitle"].label, "Shortcut")
+  }
+
+  func testSearchShortcutsAndExplicitSelection() throws {
+    let app = try launchNote(editing: false)
+    let field = app.textFields["searchField"]
+    app.typeKey("k", modifierFlags: .command)
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["recent.Shortcut.md"].exists)
+    try pressHardwareKey(.keyboardEscape)
     XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 5))
+
+    app.typeKey("f", modifierFlags: [.command, .shift])
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    field.typeText("needle")
+    let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'result.'"))
+    XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 5))
+    let first = rows.element(boundBy: 0)
+    XCTAssertFalse(first.isSelected)
+    field.typeKey(.downArrow, modifierFlags: [])
+    XCTAssertTrue(first.isSelected)
+    field.typeKey(.downArrow, modifierFlags: [])
+    XCTAssertTrue(rows.element(boundBy: 1).isSelected)
+    field.typeKey(.upArrow, modifierFlags: [])
+    XCTAssertTrue(first.isSelected)
+    let path = String(first.identifier.dropFirst("result.".count))
+    try pressHardwareKey(.keyboardReturnOrEnter)
+    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 5))
+    XCTAssertTrue((app.textViews["noteReader"].value as? String)?.contains(path) == true)
+    XCTAssertEqual(app.staticTexts["documentTitle"].label, "Atlas")
+    XCTAssertFalse(app.buttons["back"].isEnabled)
+    XCTAssertFalse(app.buttons["forward"].isEnabled)
+  }
+
+  func testReturnWithNoSelectionDismissesKeyboardOnly() throws {
+    let app = try launchNote(editing: false)
+    app.typeKey("k", modifierFlags: .command)
+    let field = app.textFields["searchField"]
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    field.typeText("needle")
+    let row = app.buttons["result.North/Atlas.md"]
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
+    field.typeKey(.return, modifierFlags: [])
+    XCTAssertTrue(row.exists)
+    XCTAssertFalse(app.keyboards.firstMatch.exists)
   }
 }

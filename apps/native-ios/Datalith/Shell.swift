@@ -8,6 +8,7 @@ struct Shell: View {
   @State private var suppressTapUntil = Date.distantPast
   @Environment(\.dynamicTypeSize) private var size
   @State private var pull: CGFloat = 0
+  @State private var editorControls = EditorControls()
 
   var body: some View {
     GeometryReader { geo in
@@ -30,14 +31,20 @@ struct Shell: View {
             Button {
               settle { model.drawer = false }
             } label: {
-              Color.black.opacity(0.28 * reveal / width).ignoresSafeArea()
+              Color.black.opacity(0.28 * reveal / width)
+                .frame(width: geo.size.width - reveal)
+                .contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Close sidebar").accessibilityIdentifier(
               "closeSidebar")
+              .ignoresSafeArea(.container, edges: .vertical)
+              .offset(x: reveal)
+              .accessibilityAction(.escape) { settle { model.drawer = false } }
           }
           sidebar(docked: false, viewportWidth: geo.size.width).frame(width: width)
             .offset(x: reveal - width)
             .shadow(color: .black.opacity(reveal > 0 ? 0.13 : 0), radius: 8)
             .allowsHitTesting(reveal > 0).accessibilityHidden(reveal == 0)
+            .accessibilityAction(.escape) { settle { model.drawer = false } }
         }
       }
       .background {
@@ -72,7 +79,10 @@ struct Shell: View {
       }
       .sheet(
         isPresented: Binding(
-          get: { model.browserSheet != nil }, set: { if !$0 { model.browserSheet = nil } })
+          get: { model.browserSheet != nil }, set: { if !$0 { model.browserSheet = nil } }),
+        onDismiss: {
+          if model.editing && model.focusEditorOnOpen { editorControls.editor?.becomeFirstResponder() }
+        }
       ) { BrowserSheets(model: model) }
       .sheet(
         isPresented: Binding(
@@ -123,7 +133,7 @@ struct Shell: View {
         if model.searching {
           SearchPanel(model: model)
         } else if model.editing {
-          NoteEditor(model: model).id(model.path)
+          NoteEditor(model: model, controls: editorControls).id(model.path)
         } else if model.hasText, model.path != nil {
           NoteReader(model: model).id(model.path).frame(maxWidth: 700)
         } else if model.path != nil {
@@ -143,7 +153,15 @@ struct Shell: View {
       .safeAreaInset(edge: .top, spacing: 0) {
         if size.isAccessibilitySize, model.path != nil || model.searching {
           documentTitle.fixedSize(horizontal: false, vertical: true)
-            .multilineTextAlignment(.center).padding(.horizontal, 8)
+            .multilineTextAlignment(.center).padding(.horizontal, model.searching ? 56 : 8)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .trailing) {
+              if model.searching {
+                IconAction(icon: "close", label: "Cancel", id: "cancelSearch") {
+                  model.searching = false
+                }.padding(.trailing, 8)
+              }
+            }
         }
       }
       .toolbarVisibility(size.isAccessibilitySize ? .hidden : .automatic, for: .navigationBar)
@@ -183,18 +201,6 @@ struct Shell: View {
         }
       }
     }
-    .focusedSceneValue(
-      \.toggleNoteMode,
-      model.writable && model.hasText && !model.searching
-        && (wide || !model.drawer) && model.browserSheet == nil && !model.picker
-        ? {
-          if model.editing {
-            Task { await model.done() }
-          } else {
-            model.beginEditing(at: model.caret)
-          }
-        } : nil
-    )
     .disabled(model.loading)
     .accessibilityHidden(!wide && model.drawer)
     .accessibilityAction(named: "Open sidebar") {
