@@ -214,31 +214,47 @@ impl DatalithView {
         new_path: &std::path::Path,
         cx: &mut Context<Self>,
     ) {
+        match self.move_file(old_path, new_path, cx) {
+            Ok(Some(result)) => {
+                if result.updated_sources == result.total_sources {
+                    self.pending_notifications
+                        .push(notifications::rename_completed(result.updated_sources));
+                } else {
+                    self.pending_notifications
+                        .push(notifications::rename_completed_partial(
+                            result.updated_sources,
+                            result.total_sources,
+                        ));
+                }
+            }
+            // A skipped move (same path, read-only, no catalog) stays quiet.
+            Ok(None) => {}
+            Err(_) => self
+                .pending_notifications
+                .push(notifications::rename_failed()),
+        }
+    }
+
+    /// Move a file through the vault.
+    ///
+    /// `Ok(None)` when the move was skipped: same path, a read-only side, or no catalog.
+    /// `Err` when the catalog move itself failed.
+    pub(crate) fn move_file(
+        &mut self,
+        old_path: &std::path::Path,
+        new_path: &std::path::Path,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<Option<file_ops::RenameResult>> {
         if old_path == new_path
             || datalith_vault::source::is_read_only(old_path)
             || datalith_vault::source::is_read_only(new_path)
         {
-            return;
+            return Ok(None);
         }
         let Some(catalog) = self.vault_catalog.clone() else {
-            return;
+            return Ok(None);
         };
-        if let Ok(result) = file_ops::rename(&catalog, old_path, new_path) {
-            if result.updated_sources == result.total_sources {
-                self.pending_notifications
-                    .push(notifications::rename_completed(result.updated_sources));
-            } else {
-                self.pending_notifications
-                    .push(notifications::rename_completed_partial(
-                        result.updated_sources,
-                        result.total_sources,
-                    ));
-            }
-        } else {
-            self.pending_notifications
-                .push(notifications::rename_failed());
-            return;
-        }
+        let result = file_ops::rename(&catalog, old_path, new_path)?;
         self.tabs.rename_path(old_path, new_path);
         if let Some(super::PendingOpen::Open(path) | super::PendingOpen::Created(path)) =
             self.pending_open.as_mut()
@@ -251,6 +267,7 @@ impl DatalithView {
                 .map_or_else(|_| path.clone(), |suffix| new_path.join(suffix))
         });
         self.refresh_tree_with_rename(old_path, new_path, cx);
+        Ok(Some(result))
     }
 
     fn handle_file_move(&mut self, old_path: &Path, new_path: &Path, cx: &mut Context<Self>) {
@@ -477,6 +494,22 @@ fn file_menu(menu: PopupMenu, path: Option<&Path>, is_entry: bool, read_only: bo
                     path,
                     read_only,
                 ))
+                .when(path.is_some_and(actions::is_sortable_note), |menu| {
+                    menu.item(item(
+                        "Sort with AI",
+                        actions::handle_sort_note,
+                        path,
+                        read_only,
+                    ))
+                })
+                .when(path.is_some_and(Path::is_dir), |menu| {
+                    menu.item(item(
+                        "Set purpose",
+                        actions::handle_set_purpose,
+                        path,
+                        read_only,
+                    ))
+                })
         })
         .separator()
         .item(item(

@@ -21,6 +21,7 @@ embed-resource.workspace = true
 
 [dependencies]
 datalith-core.workspace = true
+datalith-ai.workspace = true
 datalith-server.workspace = true
 datalith-ui.workspace = true
 datalith-vault.workspace = true

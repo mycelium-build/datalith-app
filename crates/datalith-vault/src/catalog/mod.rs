@@ -100,6 +100,7 @@ impl VaultCatalog {
             if matches!(&inner.source, VaultSource::Directory(_)) {
                 let (notify_tx, notify_rx) = mpsc::channel();
                 let observed_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+                let watched_root = observed_root.clone();
                 let logical_root = root.to_path_buf();
                 let mut watcher = notify::recommended_watcher(
                     move |mut event: notify::Result<notify::Event>| {
@@ -112,7 +113,7 @@ impl VaultCatalog {
                         }
                     },
                 )?;
-                watcher.watch(&root, RecursiveMode::Recursive)?;
+                watcher.watch(&watched_root, RecursiveMode::Recursive)?;
 
                 if let Ok(mut guard) = inner.watcher.lock() {
                     *guard = Some(watcher);

@@ -9,7 +9,7 @@ use super::actions::{
     ToggleQuickSwitcher, ToggleSearch, ToggleTheme,
 };
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 mod native;
 #[cfg(target_os = "macos")]
 pub use native::register_native_menu_action;

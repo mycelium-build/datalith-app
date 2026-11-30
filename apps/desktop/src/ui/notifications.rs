@@ -5,8 +5,12 @@ use gpui_kit::component::{
 };
 use gpui_kit::{App, SharedString, Window};
 
+use datalith_ai::UndecidedReason;
+
 struct FileDeletion;
 struct ThemeDeletion;
+struct SortStarted;
+struct SortCompleted;
 
 fn deletion<T>(
     kind: &'static str,
@@ -27,7 +31,10 @@ where
             Button::new(button_id)
                 .small()
                 .label("Undo")
-                .on_click(move |_, window, cx| on_undo(window, cx))
+                .on_click(move |_, window, cx| {
+                    window.remove_notification1::<T>((kind, notification_id), cx);
+                    on_undo(window, cx);
+                })
         })
         .autohide(true)
 }
@@ -68,14 +75,125 @@ pub fn remove_theme_deletion(notification_id: u64, window: &mut Window, cx: &mut
     window.remove_notification1::<ThemeDeletion>(("theme-deletion", notification_id), cx);
 }
 
-pub fn push_window_notification(cx: &mut App, notification: Notification) {
+fn note_name(note: &Path) -> String {
+    note.file_name().map_or_else(
+        || note.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+fn folder_name(destination: &Path, vault_root: &Path) -> String {
+    let Some(parent) = destination.parent() else {
+        return ".".to_string();
+    };
+    match parent.strip_prefix(vault_root) {
+        Ok(relative) if relative.as_os_str().is_empty() => ".".to_string(),
+        Ok(relative) => relative.display().to_string(),
+        Err(_) => parent.display().to_string(),
+    }
+}
+
+pub fn sort_started(note: &Path, notification_id: u64) -> Notification {
+    Notification::info(format!("Sorting \"{}\"…", note_name(note)))
+        .id1::<SortStarted>(("sort-started", notification_id))
+        .autohide(false)
+}
+
+pub fn remove_sort_started(notification_id: u64, cx: &mut App) {
     if let Some(window) = cx.windows().first().copied()
         && let Err(error) = window.update(cx, |_, window, cx| {
-            window.push_notification(notification, cx);
+            window.remove_notification1::<SortStarted>(("sort-started", notification_id), cx);
         })
     {
-        eprintln!("Failed to push notification: {error}");
+        eprintln!("Failed to remove notification: {error}");
     }
+}
+
+pub fn sort_completed(
+    note: &Path,
+    destination: &Path,
+    vault_root: &Path,
+    on_undo: impl Fn(&mut Window, &mut App) + 'static,
+) -> Notification {
+    let on_undo = Rc::new(on_undo);
+    let notification_id = rand::random::<u64>();
+    Notification::success(format!(
+        "Sorted \"{}\" into \"{}\"",
+        note_name(note),
+        folder_name(destination, vault_root)
+    ))
+    .id1::<SortCompleted>(("sort-completed", notification_id))
+    .action(move |_, _, _| {
+        let on_undo = Rc::clone(&on_undo);
+        Button::new("undo-sort")
+            .small()
+            .label("Undo")
+            .on_click(move |_, window, cx| {
+                window
+                    .remove_notification1::<SortCompleted>(("sort-completed", notification_id), cx);
+                on_undo(window, cx);
+            })
+    })
+    .autohide(true)
+}
+
+pub fn sort_undo_completed(note: &Path) -> Notification {
+    Notification::info(format!("Moved \"{}\" back", note_name(note)))
+}
+
+pub fn sort_already_in_place(note: &Path) -> Notification {
+    Notification::info(format!(
+        "\"{}\" already belongs in its folder",
+        note_name(note)
+    ))
+}
+
+pub fn sort_undecided(note: &Path, reason: UndecidedReason) -> Notification {
+    let reason = match reason {
+        UndecidedReason::LowConfidence => "low confidence",
+        UndecidedReason::DepthExceeded => "depth cap reached",
+    };
+    Notification::warning(format!("Couldn't sort \"{}\": {reason}", note_name(note)))
+        .autohide(false)
+}
+
+pub fn sort_while_loading() -> Notification {
+    Notification::warning("Vault DB still loading, sort unavailable")
+}
+
+pub fn sort_failed(note: &Path, error: &anyhow::Error) -> Notification {
+    Notification::error(format!("Couldn't sort \"{}\": {error}", note_name(note))).autohide(false)
+}
+
+pub fn purpose_saved(folder: &Path) -> Notification {
+    Notification::success(format!(
+        "Purpose set for \"{}\"",
+        folder.file_name().map_or_else(
+            || folder.display().to_string(),
+            |name| name.to_string_lossy().into_owned()
+        )
+    ))
+}
+
+pub fn purpose_save_failed(error: &anyhow::Error) -> Notification {
+    Notification::error(format!("Couldn't save purpose: {error}")).autohide(false)
+}
+
+/// Push a notification to the first window.
+///
+/// The push is deferred to the next effect flush:
+/// callers run inside window updates (click handlers, render),
+/// where the window is borrowed and a direct update fails with "window not found".
+pub fn push_window_notification(cx: &mut App, notification: Notification) {
+    cx.defer(move |cx| {
+        if let Some(window) = cx.windows().first().copied()
+            && let Err(error) = window.update(cx, |_, window, cx| {
+                window.push_notification(notification, cx);
+            })
+        {
+            eprintln!("Failed to push notification: {error}");
+        }
+    });
 }
 
 pub fn vault_db_ready() -> Notification {
@@ -116,6 +234,24 @@ pub fn rename_failed() -> Notification {
 
 pub fn settings_save_failed(action: &str, error: &anyhow::Error) -> Notification {
     Notification::error(format!("Failed to save {action}: {error}")).autohide(false)
+}
+
+pub fn ai_config_load_failed(error: &anyhow::Error) -> Notification {
+    Notification::error(format!("Failed to load AI config: {error}")).autohide(false)
+}
+
+pub fn ai_config_save_failed(error: &anyhow::Error) -> Notification {
+    Notification::error(format!("Failed to save AI config: {error}")).autohide(false)
+}
+
+pub fn ai_config_keychain_failed(error: &anyhow::Error) -> Notification {
+    Notification::error(format!("Failed to update AI config key: {error}")).autohide(false)
+}
+
+/// A rejected AI settings change:
+/// a name collision, a missing field, or a combination the registry cannot serve.
+pub fn ai_settings_change_rejected(message: &str) -> Notification {
+    Notification::error(message).autohide(false)
 }
 
 pub fn workspace_load_failed(error: &anyhow::Error) -> Notification {

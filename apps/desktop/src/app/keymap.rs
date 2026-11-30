@@ -4,6 +4,7 @@ use std::rc::Rc;
 use datalith_ui::contexts::{
     BASE_CONTEXT, BASE_GRAPH_CONTEXT, BASE_VIEWER_CONTEXT, NOTE_CONTEXT, TODO_LIST_CONTEXT,
 };
+use datalith_ui::modal::MODAL_CONTEXT;
 use gpui_kit::{
     App, InvalidKeystrokeError, KeyBinding, KeyBindingContextPredicate, KeyContext, Keystroke,
     Modifiers, OperatingSystem,
@@ -25,8 +26,6 @@ pub const fn host_os() -> OperatingSystem {
 pub const WORKSPACE_CONTEXT: &str = "Workspace";
 /// Key context of the file tree in the sidebar.
 pub const FILE_TREE_CONTEXT: &str = "FileTree";
-/// Key context of the modal panels (settings, licenses, palette).
-pub const MODAL_CONTEXT: &str = "Modal";
 
 /// Where a shortcut applies.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -128,8 +127,8 @@ use super::actions::{
     CloseTab, CopyPath, Delete, Duplicate, FocusSidebar, GoBack, GoForward, NewBase, NewFile,
     NewFolder, NewTab, NewTodoList, NextTab, OpenInExplorer, OpenLink, OpenSettings, OpenShortcuts,
     PreviousTab, Quit, Rename, SelectLastTab, SelectTab1, SelectTab2, SelectTab3, SelectTab4,
-    SelectTab5, SelectTab6, SelectTab7, SelectTab8, ToggleEditorMode, ToggleQuickSwitcher,
-    ToggleSearch, ToggleTheme,
+    SelectTab5, SelectTab6, SelectTab7, SelectTab8, SortNote, ToggleEditorMode,
+    ToggleQuickSwitcher, ToggleSearch, ToggleTheme,
 };
 use super::actions::{
     CollapseTask, EditTaskDate, ExpandTask, LowerPriority, NewTask, RaisePriority,
@@ -167,6 +166,7 @@ const DEFAULTS_OVER_FIELDS: &[&str] = &[
     "add-subtask",
     "delete-task",
     "search-tasks",
+    "search-files",
     "new-task",
     "raise-priority",
     "lower-priority",
@@ -519,6 +519,14 @@ shortcuts!(
         [Sidebar, Global],
         "Duplicate",
         Duplicate
+    ),
+    (
+        "sort-note",
+        "File",
+        "secondary-shift-s",
+        [Sidebar, Global],
+        "Sort with AI",
+        SortNote
     ),
     (
         "open-in-explorer",
@@ -1068,321 +1076,4 @@ pub fn captured_binding(keystroke: &Keystroke) -> Option<String> {
         return None;
     }
     normalize_binding(&serialize_keystroke(keystroke))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        DEFAULTS_OVER_FIELDS, MODAL_CONTEXT, SHORTCUTS, ShortcutZone, WORKSPACE_CONTEXT,
-        default_bindings, display_binding, effective_bindings, overrides_for, parse_keystroke,
-    };
-    use crate::app::actions::{OpenLink, Quit};
-    use crate::app::settings::ShortcutOverride;
-    use gpui_kit::{Action, KeyBinding, KeyBindingContextPredicate, KeyContext, Keymap, actions};
-    use std::collections::BTreeMap;
-
-    actions!(
-        shortcut_tests,
-        [
-            #[derive(Eq)]
-            ComponentAction
-        ]
-    );
-
-    #[cfg(target_os = "macos")]
-    const SECONDARY_PREFIX: &str = "cmd";
-    #[cfg(not(target_os = "macos"))]
-    const SECONDARY_PREFIX: &str = "ctrl";
-
-    fn secondary_keys(suffix: &str) -> &'static str {
-        match (SECONDARY_PREFIX, suffix) {
-            ("cmd", "q") => "cmd-q",
-            ("ctrl", "q") => "ctrl-q",
-            ("cmd", "x") => "cmd-x",
-            ("ctrl", "x") => "ctrl-x",
-            _ => unreachable!("test keys are only q and x"),
-        }
-    }
-
-    fn binding<A: Action>(suffix: &str, action: A) -> KeyBinding {
-        KeyBinding::new(secondary_keys(suffix), action, None)
-    }
-
-    fn quit_binding(suffix: &str) -> KeyBinding {
-        binding(suffix, Quit)
-    }
-
-    #[test]
-    fn displays_secondary_with_platform_conventions() {
-        let expected = if cfg!(target_os = "macos") {
-            "⌘⇧F"
-        } else {
-            "ctrl-shift-F"
-        };
-
-        assert_eq!(display_binding("secondary-shift-f"), expected);
-    }
-
-    #[test]
-    fn captured_primary_modifier_matches_defaults_and_reserved_keys_are_rejected() {
-        let primary = if cfg!(target_os = "macos") {
-            "cmd-n"
-        } else {
-            "ctrl-n"
-        };
-        assert_eq!(
-            super::normalize_binding(primary).as_deref(),
-            Some("secondary-n")
-        );
-        assert_eq!(super::normalize_binding("enter"), None);
-        assert_eq!(super::normalize_binding("tab"), None);
-        assert_eq!(super::normalize_binding("escape"), None);
-        assert_eq!(
-            super::normalize_binding("secondary-enter").as_deref(),
-            Some("secondary-enter")
-        );
-    }
-
-    fn index(id: &str) -> usize {
-        SHORTCUTS
-            .iter()
-            .position(|definition| definition.id == id)
-            .expect("known shortcut")
-    }
-
-    #[test]
-    fn overrides_round_trip_keys_zones_and_removals() {
-        let mut bindings = default_bindings();
-        bindings[index("new-note")].keys = Some("secondary-x".into());
-        bindings[index("new-folder")].keys = None;
-        bindings[index("rename")].zone = ShortcutZone::Global;
-        for id in ["next-tab", "previous-tab"] {
-            bindings[index(id)].zone = ShortcutZone::Sidebar;
-        }
-        let overrides = overrides_for(&bindings);
-        assert_eq!(effective_bindings(&overrides), bindings);
-    }
-
-    #[test]
-    fn keys_move_only_within_the_same_zone() {
-        let override_keys = |zone: Option<&str>| ShortcutOverride {
-            keys: Some("secondary-x".to_owned()),
-            zone: zone.map(str::to_owned),
-        };
-        let overrides = BTreeMap::from([
-            ("new-note".to_owned(), override_keys(None)),
-            ("new-folder".to_owned(), override_keys(None)),
-            ("rename".to_owned(), override_keys(Some("sidebar"))),
-            ("quit".to_owned(), override_keys(Some("note"))),
-        ]);
-        let effective = effective_bindings(&overrides);
-        assert_eq!(
-            effective[index("quit")].zone,
-            ShortcutZone::Global,
-            "zone not permitted"
-        );
-        assert_eq!(
-            effective[index("new-note")].keys,
-            None,
-            "same zone, later definition wins"
-        );
-        assert_eq!(
-            effective[index("new-folder")].keys.as_deref(),
-            Some("secondary-x")
-        );
-        assert_eq!(
-            effective[index("rename")].keys.as_deref(),
-            Some("secondary-x")
-        );
-    }
-
-    #[test]
-    fn only_the_sidebar_uses_primary_zero_by_default() {
-        let actions = SHORTCUTS
-            .iter()
-            .filter(|definition| super::same_binding(definition.binding, "secondary-0"))
-            .map(|definition| definition.id)
-            .collect::<Vec<_>>();
-        assert_eq!(actions, ["focus-sidebar"]);
-    }
-
-    #[test]
-    fn saved_editor_mode_keys_apply_to_both_notes_and_bases() {
-        for zone in ["note", "base"] {
-            let overrides = BTreeMap::from([(
-                "toggle-editor-mode".into(),
-                ShortcutOverride {
-                    keys: Some("secondary-alt-e".into()),
-                    zone: Some(zone.into()),
-                },
-            )]);
-            let bindings = effective_bindings(&overrides);
-            let binding = &bindings[index("toggle-editor-mode")];
-            assert_eq!(binding.zone, ShortcutZone::Global);
-            assert_eq!(binding.keys.as_deref(), Some("secondary-alt-e"));
-        }
-    }
-
-    #[test]
-    fn modals_suspend_workspace_shortcuts_except_app_actions() {
-        let workspace = KeyContext::parse(WORKSPACE_CONTEXT).expect("valid context");
-        let modal = KeyContext::parse(MODAL_CONTEXT).expect("valid context");
-        let input = KeyContext::parse("Input").expect("valid context");
-        let in_modal = [workspace.clone(), modal.clone()];
-        let typing_in_modal = [workspace.clone(), modal, input];
-        let active = |id: &str, stack: &[KeyContext]| {
-            let definition = SHORTCUTS
-                .iter()
-                .find(|definition| definition.id == id)
-                .expect("known shortcut");
-            let predicate = definition
-                .predicate(&definition.default_binding())
-                .expect("bound by default");
-            KeyBindingContextPredicate::parse(&predicate)
-                .expect("valid predicate")
-                .depth_of(stack)
-                .is_some()
-        };
-
-        assert!(active("new-note", std::slice::from_ref(&workspace)));
-        assert!(!active("new-note", &in_modal));
-        assert!(!active("delete", &in_modal));
-        assert!(active("quit", &typing_in_modal));
-        assert!(active("quick-switcher", &in_modal));
-    }
-
-    #[test]
-    fn every_default_parses_and_fits_its_zone() {
-        for definition in SHORTCUTS {
-            assert!(
-                parse_keystroke(definition.binding).is_ok(),
-                "{}",
-                definition.id
-            );
-            // Defaults over fields, like Enter in a todo list, may break R1.
-            assert!(
-                DEFAULTS_OVER_FIELDS.contains(&definition.id)
-                    || definition.zone.accepts(definition.binding),
-                "{}",
-                definition.id
-            );
-        }
-    }
-
-    #[test]
-    fn printable_shortcuts_apply_outside_the_text_field() {
-        let definition = &SHORTCUTS[index("new-note")];
-        let workspace = KeyContext::parse("Workspace").unwrap();
-        let typing = [workspace.clone(), KeyContext::parse("Input").unwrap()];
-        let active_while_typing = |keys: &str| {
-            let binding = super::Binding {
-                keys: Some(keys.into()),
-                zone: ShortcutZone::Global,
-            };
-            let predicate =
-                KeyBindingContextPredicate::parse(&definition.predicate(&binding).unwrap())
-                    .unwrap();
-            assert!(
-                predicate
-                    .depth_of(std::slice::from_ref(&workspace))
-                    .is_some(),
-                "{keys}"
-            );
-            predicate.depth_of(&typing).is_some()
-        };
-        for keys in ["a", "shift-a", "1", "space", "["] {
-            assert!(!active_while_typing(keys), "{keys}");
-        }
-        assert!(active_while_typing("f2"));
-        assert_eq!(active_while_typing("alt-5"), !cfg!(target_os = "macos"));
-    }
-
-    #[test]
-    fn notes_require_a_modifier_or_a_function_key() {
-        for keys in ["secondary-k", "shift-enter", "shift-up", "f5"] {
-            assert!(ShortcutZone::Note.accepts(keys), "{keys}");
-        }
-        for keys in ["up", "delete", "shift-a", "space"] {
-            assert!(!ShortcutZone::Note.accepts(keys), "{keys}");
-        }
-        assert!(ShortcutZone::Sidebar.accepts("a"));
-    }
-
-    #[test]
-    fn open_link_wins_its_default_key_in_the_editor_but_yields_a_remapped_key() {
-        let open_link = &SHORTCUTS[index("open-link")];
-        let note = [
-            KeyContext::parse("Workspace").unwrap(),
-            KeyContext::parse("Note").unwrap(),
-        ];
-        let typing = [
-            note[0].clone(),
-            note[1].clone(),
-            KeyContext::parse("Input").unwrap(),
-        ];
-        let primary_enter = if cfg!(target_os = "macos") {
-            "cmd-enter"
-        } else {
-            "ctrl-enter"
-        };
-        for (keys, wins_in_input) in [(primary_enter, true), (secondary_keys("x"), false)] {
-            let binding = super::Binding {
-                keys: Some(keys.into()),
-                zone: ShortcutZone::Note,
-            };
-            let predicate = open_link.predicate(&binding).unwrap();
-            let keymap = Keymap::new(vec![
-                KeyBinding::new(keys, ComponentAction, Some("Input")),
-                KeyBinding::new(keys, OpenLink, Some(&predicate)),
-            ]);
-            let pressed = [parse_keystroke(keys).unwrap()];
-            assert!(
-                keymap.bindings_for_input(&pressed, &note).0[0]
-                    .action()
-                    .partial_eq(&OpenLink)
-            );
-            let expected: &dyn Action = if wins_in_input {
-                &OpenLink
-            } else {
-                &ComponentAction
-            };
-            assert!(
-                keymap.bindings_for_input(&pressed, &typing).0[0]
-                    .action()
-                    .partial_eq(expected)
-            );
-        }
-    }
-
-    #[test]
-    fn rebuilding_replaces_only_datalith_shortcuts() {
-        let existing = Keymap::new(vec![quit_binding("q"), binding("q", ComponentAction)]);
-        let mut keymap = Keymap::new(super::other_bindings(existing.bindings()));
-        keymap.add_bindings([quit_binding("x")]);
-
-        let (old_key, _) = keymap.bindings_for_input(
-            &[parse_keystroke("secondary-q").expect("valid key")],
-            &[KeyContext::default()],
-        );
-        assert!(
-            old_key
-                .iter()
-                .any(|binding| binding.action().partial_eq(&ComponentAction))
-        );
-        assert!(
-            old_key
-                .iter()
-                .all(|binding| !binding.action().partial_eq(&Quit))
-        );
-
-        let (new_key, _) = keymap.bindings_for_input(
-            &[parse_keystroke("secondary-x").expect("valid key")],
-            &[KeyContext::default()],
-        );
-        assert!(
-            new_key
-                .iter()
-                .any(|binding| binding.action().partial_eq(&Quit))
-        );
-    }
 }

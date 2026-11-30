@@ -1,10 +1,10 @@
 pub use datalith_ui::icons;
 mod document_keys;
 pub mod licenses;
-mod modal;
 pub mod monolith;
 pub mod notifications;
 pub mod palette;
+pub mod purpose;
 pub mod render;
 pub mod settings;
 mod shortcuts;
@@ -48,7 +48,7 @@ pub enum PendingOpen {
 pub fn bind_keys(cx: &mut gpui_kit::App) {
     sidebar::bind_keys(cx);
     palette::bind_keys(cx);
-    modal::bind_keys(cx);
+    datalith_ui::modal::bind_keys(cx);
     document_keys::bind_scroll_keys(cx);
     document_keys::bind_todo_keys(cx);
     document_keys::bind_base_keys(cx);
@@ -87,6 +87,8 @@ pub struct DatalithView {
     pub(crate) rename_target: Option<PathBuf>,
     pub(crate) rename_state: Option<Entity<InputState>>,
     rename_sub: Option<Subscription>,
+    pub(crate) purpose_target: Option<PathBuf>,
+    pub(crate) purpose_edit: Option<purpose::PurposeEdit>,
     pub(crate) drag_drop_target: Option<sidebar::DragDropTarget>,
     pub(crate) expanded_tree_ids: Vec<SharedString>,
     pub(crate) focus_sidebar_requested: bool,
@@ -168,6 +170,8 @@ impl DatalithView {
             _tree_state_sub: tree_state_sub,
             rename_target: None,
             rename_state: None,
+            purpose_target: None,
+            purpose_edit: None,
             drag_drop_target: None,
             expanded_tree_ids: Vec::new(),
             focus_sidebar_requested: false,
