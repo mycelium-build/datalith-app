@@ -15,6 +15,7 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.native.theme.colors
 import build.mycelium.datalith.native.ui.note.Title
+import build.mycelium.datalith.native.ui.syntaxHighlight
 import build.mycelium.datalith.native.workspace.Workspace
 
 @Composable
@@ -23,43 +24,41 @@ internal fun DefinitionEditor(path: String, value: TextFieldValue, vm: Workspace
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val tint =
-        remember(scheme) {
-            VisualTransformation { original ->
-                val marked = AnnotatedString.Builder(original)
-                var offset = 0
-                for (line in original.text.lineSequence()) {
-                    var quote: Char? = null
-                    var escaped = false
-                    var colon = -1
-                    var comment = line.length
-                    for ((i, c) in line.withIndex()) {
-                        when {
-                            escaped -> escaped = false
-                            quote == '"' && c == '\\' -> escaped = true
-                            quote != null -> if (quote == c) quote = null
-                            c == '"' || c == '\'' -> quote = c
-                            c == ':' && colon < 0 -> colon = i
-                            c == '#' && (i == 0 || line[i - 1].isWhitespace()) -> {
-                                comment = i
-                                break
-                            }
+        syntaxHighlight(value.text, scheme, path, { Unit }) { original, _ ->
+            val marked = AnnotatedString.Builder(original)
+            var offset = 0
+            for (line in original.text.lineSequence()) {
+                var quote: Char? = null
+                var escaped = false
+                var colon = -1
+                var comment = line.length
+                for ((i, c) in line.withIndex()) {
+                    when {
+                        escaped -> escaped = false
+                        quote == '"' && c == '\\' -> escaped = true
+                        quote != null -> if (quote == c) quote = null
+                        c == '"' || c == '\'' -> quote = c
+                        c == ':' && colon < 0 -> colon = i
+                        c == '#' && (i == 0 || line[i - 1].isWhitespace()) -> {
+                            comment = i
+                            break
                         }
                     }
-                    marked.addStyle(
-                        SpanStyle(color = scheme.success),
-                        offset + colon + 1,
-                        offset + comment,
-                    )
-                    if (comment < line.length)
-                        marked.addStyle(
-                            SpanStyle(color = scheme.muted),
-                            offset + comment,
-                            offset + line.length,
-                        )
-                    offset += line.length + 1
                 }
-                TransformedText(marked.toAnnotatedString(), OffsetMapping.Identity)
+                marked.addStyle(
+                    SpanStyle(color = scheme.success),
+                    offset + colon + 1,
+                    offset + comment,
+                )
+                if (comment < line.length)
+                    marked.addStyle(
+                        SpanStyle(color = scheme.muted),
+                        offset + comment,
+                        offset + line.length,
+                    )
+                offset += line.length + 1
             }
+            marked.toAnnotatedString()
         }
     Column(Modifier.fillMaxSize()) {
         Title(path.substringAfterLast('/'))

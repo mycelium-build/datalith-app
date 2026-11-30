@@ -34,12 +34,12 @@ class SafProvider(private val resolver: ContentResolver, private val tree: Uri) 
 
     private fun uri(id: String) = DocumentsContract.buildDocumentUriUsingTree(tree, id)
 
-    private var onChanged: (() -> Unit)? = null
+    @Volatile private var onChanged: (() -> Unit)? = null
     private val observed = mutableSetOf<Uri>()
     private val observer =
         object : ContentObserver(null) {
             override fun onChange(selfChange: Boolean) {
-                synchronized(this@SafProvider) { onChanged?.invoke() }
+                onChanged?.invoke()
             }
         }
 

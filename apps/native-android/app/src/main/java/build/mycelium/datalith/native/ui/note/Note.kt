@@ -30,6 +30,7 @@ import build.mycelium.datalith.native.shell.TaskCheckbox
 import build.mycelium.datalith.native.shell.taskLabelAlignment
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.ui.files.ReadOnlyChip
+import build.mycelium.datalith.native.ui.syntaxHighlight
 import build.mycelium.datalith.native.workspace.*
 import kotlinx.coroutines.launch
 import uniffi.datalith_android_ffi.*
@@ -107,67 +108,65 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                 if (editing != null) {
                     val focus = remember { FocusRequester() }
                     val ime = LocalSoftwareKeyboardController.current
-                    var liveBlocks by remember(doc.path) { mutableStateOf(doc.blocks) }
-                    LaunchedEffect(editing.text) { liveBlocks = vm.render(editing.text) }
                     val tint =
-                        remember(liveBlocks, scheme) {
-                            VisualTransformation { original ->
-                                val result = AnnotatedString.Builder(original)
-                                fun mark(style: SpanStyle, start: Int, end: Int) {
-                                    if (start in 0 until end && end <= original.length)
-                                        result.addStyle(style, start, end)
-                                }
-                                for (block in liveBlocks) {
-                                    if (
-                                        block.kind == BlockKind.PROPERTIES ||
-                                            block.kind == BlockKind.INVALID_PROPERTIES
-                                    ) {
-                                        var pos = 0
-                                        for (line in
-                                            original.text
-                                                .take(block.range.end.coerceAtMost(original.length))
-                                                .split('\n')) {
-                                            val colon = line.indexOf(':')
-                                            val end = pos + line.length
-                                            if (line.trim() == "---")
-                                                mark(SpanStyle(color = scheme.muted), pos, end)
-                                            else if (colon >= 0)
-                                                mark(
-                                                    SpanStyle(color = scheme.success),
-                                                    pos + colon + 1,
-                                                    end,
-                                                )
-                                            else mark(SpanStyle(color = scheme.success), pos, end)
-                                            pos = end + 1
-                                        }
-                                        continue
-                                    }
-                                    mark(
-                                        SpanStyle(color = scheme.muted),
-                                        block.range.start,
-                                        block.range.end,
-                                    )
-                                    for (span in block.spans) {
-                                        val link = span.wikiTarget != null || span.url != null
-                                        mark(
-                                            SpanStyle(
-                                                color = if (link) scheme.accent else scheme.fg,
-                                                fontWeight =
-                                                    if (
-                                                        span.bold || block.kind == BlockKind.HEADING
-                                                    )
-                                                        FontWeight.Bold
-                                                    else null,
-                                                fontStyle =
-                                                    if (span.italic) FontStyle.Italic else null,
-                                            ),
-                                            span.range.start,
-                                            span.range.end,
-                                        )
-                                    }
-                                }
-                                TransformedText(result.toAnnotatedString(), OffsetMapping.Identity)
+                        syntaxHighlight(
+                            editing.text,
+                            scheme,
+                            doc.path,
+                            { vm.render(editing.text) },
+                        ) { original, liveBlocks ->
+                            val result = AnnotatedString.Builder(original)
+                            fun mark(style: SpanStyle, start: Int, end: Int) {
+                                if (start in 0 until end && end <= original.length)
+                                    result.addStyle(style, start, end)
                             }
+                            for (block in liveBlocks) {
+                                if (
+                                    block.kind == BlockKind.PROPERTIES ||
+                                        block.kind == BlockKind.INVALID_PROPERTIES
+                                ) {
+                                    var pos = 0
+                                    for (line in
+                                        original.text
+                                            .take(block.range.end.coerceAtMost(original.length))
+                                            .split('\n')) {
+                                        val colon = line.indexOf(':')
+                                        val end = pos + line.length
+                                        if (line.trim() == "---")
+                                            mark(SpanStyle(color = scheme.muted), pos, end)
+                                        else if (colon >= 0)
+                                            mark(
+                                                SpanStyle(color = scheme.success),
+                                                pos + colon + 1,
+                                                end,
+                                            )
+                                        else mark(SpanStyle(color = scheme.success), pos, end)
+                                        pos = end + 1
+                                    }
+                                    continue
+                                }
+                                mark(
+                                    SpanStyle(color = scheme.muted),
+                                    block.range.start,
+                                    block.range.end,
+                                )
+                                for (span in block.spans) {
+                                    val link = span.wikiTarget != null || span.url != null
+                                    mark(
+                                        SpanStyle(
+                                            color = if (link) scheme.accent else scheme.fg,
+                                            fontWeight =
+                                                if (span.bold || block.kind == BlockKind.HEADING)
+                                                    FontWeight.Bold
+                                                else null,
+                                            fontStyle = if (span.italic) FontStyle.Italic else null,
+                                        ),
+                                        span.range.start,
+                                        span.range.end,
+                                    )
+                                }
+                            }
+                            result.toAnnotatedString()
                         }
                     var editorLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
                     val liveEditor by rememberUpdatedState(editing)
@@ -322,17 +321,6 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                                         }
                                 }
                             BlockKind.TABLE -> {
-                                val cellRows =
-                                    remember(block) {
-                                        val ends =
-                                            (block.rows.flatten().drop(1) + block.spans.size)
-                                                .iterator()
-                                        block.rows.map { row ->
-                                            row.map { start ->
-                                                block.spans.subList(start, ends.next())
-                                            }
-                                        }
-                                    }
                                 DisposableEffect(block) {
                                     onDispose { tableBounds(block.range.start, null) }
                                 }
@@ -349,9 +337,14 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                                                     .coerceAtLeast(1),
                                         )
                                     Column(Modifier.horizontalScroll(rememberScrollState())) {
-                                        cellRows.forEachIndexed { rowIndex, row ->
+                                        block.rows.forEachIndexed { rowIndex, row ->
                                             Row(Modifier.height(IntrinsicSize.Min)) {
-                                                for (spans in row) {
+                                                for ((column, start) in row.withIndex()) {
+                                                    val end =
+                                                        row.getOrNull(column + 1)
+                                                            ?: block.nextRowStart(rowIndex)
+                                                    val spans = block.spans.subList(start, end)
+
                                                     Box(
                                                         Modifier.width(cellWidth)
                                                             .fillMaxHeight()
@@ -413,6 +406,13 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
             }
         }
     }
+}
+
+private fun Block.nextRowStart(index: Int): Int {
+    for (next in index + 1 until rows.size) rows[next].firstOrNull()?.let {
+        return it
+    }
+    return spans.size
 }
 
 @Composable

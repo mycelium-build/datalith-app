@@ -1,11 +1,13 @@
 package build.mycelium.datalith.native.workspace
 
 import android.app.Application
+import android.net.Uri
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import build.mycelium.datalith.native.data.*
+import build.mycelium.datalith.native.theme.loadPalettes
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -83,6 +85,9 @@ data class WorkspaceState(
 )
 
 class Workspace(app: Application) : AndroidViewModel(app) {
+    val palettes =
+        flow { emit(loadPalettes(app)) }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     private val prefs = Prefs(app)
     private var repo: VaultRepository? = null
     private val mutable = MutableStateFlow(WorkspaceState())
@@ -126,6 +131,11 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissError() = update { it.copy(error = null) }
+
+    fun openPickedVault(uri: Uri) = action {
+        VaultRepository.persistGrant(getApplication(), uri)
+        switch(uri.toString())
+    }
 
     fun openVault(grant: String) {
         action { switch(grant) }
@@ -174,7 +184,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             }
         searches?.cancel()
         suggestions?.cancel()
-        s.undo?.item?.close()
+        s.undo?.item?.let { withContext(Dispatchers.IO) { it.close() } }
         val old = repo
         repo = next
         update {
@@ -412,7 +422,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         if (s.readOnly || s.sheet !in listOf(Sheet.Actions, Sheet.BaseRow)) return@action
         val path = s.target
         val item = vault.delete(path)
-        s.undo?.item?.close()
+        s.undo?.item?.let { withContext(Dispatchers.IO) { it.close() } }
         update { it.copy(sheet = null, undo = Undo(path, item)) }
         rewritePaths(path, null)
         refreshTree()
@@ -421,7 +431,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     fun finishUndo(toast: Undo, restore: Boolean) = action {
         if (s.undo !== toast) return@action
         if (restore) repo?.restore(toast.item)
-        toast.item.close()
+        withContext(Dispatchers.IO) { toast.item.close() }
         update { it.copy(undo = null) }
         refreshTree()
     }
@@ -854,8 +864,12 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        s.undo?.item?.close()
-        repo?.let { vault -> CoroutineScope(Dispatchers.IO).launch { vault.close() } }
+        val item = s.undo?.item
+        val vault = repo
+        CoroutineScope(Dispatchers.IO).launch {
+            item?.close()
+            vault?.close()
+        }
         super.onCleared()
     }
 

@@ -30,7 +30,7 @@ android {
     }
     // cargo-ndk also exports Turso's standalone SDKs. The vault links Turso statically.
     packaging.jniLibs.excludes += setOf("**/libturso_sdk_kit.so", "**/libturso_sync_sdk_kit.so")
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     sourceSets["main"].apply {
         kotlin.directories.add(generatedRust.get().dir("kotlin").asFile.path)
         jniLibs.directories.add(generatedRust.get().dir("jniLibs").asFile.path)

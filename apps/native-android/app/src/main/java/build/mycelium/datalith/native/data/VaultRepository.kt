@@ -1,7 +1,10 @@
 package build.mycelium.datalith.native.data
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.Looper
+import build.mycelium.datalith.android.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.datalith_android_ffi.*
@@ -21,6 +24,7 @@ data class BaseDocument(
     val selected: BaseViewInfo? = null,
     val page: BasePage? = null,
     val error: String? = null,
+    val widthSamples: List<String> = emptyList(),
 )
 
 fun isTodoPath(path: String) =
@@ -34,9 +38,30 @@ private constructor(
     val recent: Recent,
     val readOnly: Boolean,
     private val provider: SafProvider?,
-    private val vault: Vault,
+    private val handle: Vault,
 ) {
+    private val vault: Vault
+        get() {
+            check(!BuildConfig.DEBUG || Looper.myLooper() != Looper.getMainLooper()) {
+                "Vault FFI called on the main thread"
+            }
+            return handle
+        }
+
     companion object {
+        suspend fun persistGrant(context: Context, uri: Uri) =
+            withContext(Dispatchers.IO) {
+                val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                try {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                } catch (_: SecurityException) {
+                    context.contentResolver.takePersistableUriPermission(uri, read)
+                }
+            }
+
         val documentation = Recent("datalith:documentation", "Datalith Documentation")
 
         suspend fun open(context: Context, grant: String) =
@@ -124,7 +149,18 @@ private constructor(
         if (selected == null || selected.layout in listOf(BaseLayout.KANBAN, BaseLayout.GRAPH))
             return base
         return try {
-            base.copy(page = vault.queryView(path, selected.name))
+            val page = vault.queryView(path, selected.name)
+            val samples =
+                if (selected.layout == BaseLayout.TABLE) {
+                    val longest = page.columns.map { it.label }.toMutableList()
+                    for (group in page.groups) for (row in group.rows) {
+                        row.cells.forEachIndexed { index, cell ->
+                            if (cell.text.length > longest[index].length) longest[index] = cell.text
+                        }
+                    }
+                    longest.map { it.take(80) }
+                } else emptyList()
+            base.copy(page = page, widthSamples = samples)
         } catch (e: FfiException.Failure) {
             base.copy(error = e.reason)
         }
@@ -231,7 +267,8 @@ private constructor(
     suspend fun events(listener: ChangeListener) =
         withContext(Dispatchers.IO) { vault.events(listener) }
 
-    fun onProviderChange(listener: () -> Unit) = provider?.listen(listener)
+    suspend fun onProviderChange(listener: () -> Unit) =
+        withContext(Dispatchers.IO) { provider?.listen(listener) }
 
     suspend fun refresh() = withContext(Dispatchers.IO) { vault.refresh() }
 

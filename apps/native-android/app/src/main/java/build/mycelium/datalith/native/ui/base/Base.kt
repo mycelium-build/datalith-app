@@ -53,29 +53,17 @@ internal fun Base(
     val density = LocalDensity.current
     val measure = rememberTextMeasurer()
     val widths =
-        remember(page, measure, density) {
-            page
-                ?.columns
-                ?.mapIndexed { index, col ->
-                    val longest =
-                        page.groups
-                            .asSequence()
-                            .flatMap { it.rows.asSequence() }
-                            .map { it.cells[index].text }
-                            .plus(col.label)
-                            .maxByOrNull { it.length }
-                            .orEmpty()
-                            .take(80)
-                    with(density) {
-                        (measure
-                                .measure(longest, TextStyle(fontSize = 15.sp), maxLines = 1)
-                                .size
-                                .width
-                                .toDp() + 24.dp)
-                            .coerceIn(96.dp, 280.dp)
-                    }
+        remember(base.widthSamples, measure, density) {
+            base.widthSamples.map { longest ->
+                with(density) {
+                    (measure
+                            .measure(longest, TextStyle(fontSize = 15.sp), maxLines = 1)
+                            .size
+                            .width
+                            .toDp() + 24.dp)
+                        .coerceIn(96.dp, 280.dp)
                 }
-                .orEmpty()
+            }
         }
     DisposableEffect(layout) {
         onDispose {
@@ -352,7 +340,8 @@ private fun AggregateBand(
             Column {
                 for (line in shown.chunked(perLine)) Row {
                     for (value in line) Box(
-                        Modifier.width(this@BoxWithConstraints.maxWidth / perLine).padding(horizontal = 12.dp)
+                        Modifier.width(this@BoxWithConstraints.maxWidth / perLine)
+                            .padding(horizontal = 12.dp)
                     ) {
                         AggregateValue(value)
                     }
