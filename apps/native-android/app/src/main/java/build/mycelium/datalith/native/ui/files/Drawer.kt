@@ -11,6 +11,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.*
@@ -118,82 +121,106 @@ fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier) {
             }
         }
         val drop = if (dragged != null) target() else null
-        LazyColumn(
-            Modifier.fillMaxSize().pointerInput(s.rows, s.readOnly) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val item =
-                        scroll.layoutInfo.visibleItemsInfo.find {
-                            down.position.y >= it.offset && down.position.y < it.offset + it.size
-                        } ?: return@awaitEachGesture
-                    val path = s.rows[item.index].entry.path
-                    val hold = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-                    try {
-                        do {
-                            val change = awaitPointerEvent(PointerEventPass.Initial).changes.first()
-                            change.consume()
-                            if (
-                                !s.readOnly &&
-                                    (change.position - hold.position).getDistance() >
-                                        viewConfiguration.touchSlop
+        Box(Modifier.fillMaxSize().clipToBounds()) {
+            LazyColumn(
+                Modifier.fillMaxSize().pointerInput(s.rows, s.readOnly) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val item =
+                            scroll.layoutInfo.visibleItemsInfo.find {
+                                down.position.y >= it.offset &&
+                                    down.position.y < it.offset + it.size
+                            } ?: return@awaitEachGesture
+                        val path = s.rows[item.index].entry.path
+                        val hold = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                        try {
+                            do {
+                                val change =
+                                    awaitPointerEvent(PointerEventPass.Initial).changes.first()
+                                change.consume()
+                                if (
+                                    !s.readOnly &&
+                                        (change.position - hold.position).getDistance() >
+                                            viewConfiguration.touchSlop
+                                )
+                                    dragged = path
+                                position = change.position.y
+                                if (!change.pressed) {
+                                    if (dragged == null) vm.rowActions(path)
+                                    else target()?.let { vm.move(path, it) }
+                                }
+                            } while (change.pressed)
+                        } finally {
+                            dragged = null
+                        }
+                    }
+                },
+                state = scroll,
+            ) {
+                items(s.rows, key = { it.entry.path }) { row ->
+                    val e = row.entry
+                    val selected = e.path == s.document?.path || e.path == drop
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .alpha(if (e.path == dragged) .4f else 1f)
+                            .then(
+                                if (selected)
+                                    Modifier.background(colors.accent.copy(alpha = .12f))
+                                        .border(1.dp, colors.accent)
+                                else Modifier
                             )
-                                dragged = path
-                            position = change.position.y
-                            if (!change.pressed) {
-                                if (dragged == null) vm.rowActions(path)
-                                else target()?.let { vm.move(path, it) }
+                            .semantics {
+                                onLongClick {
+                                    vm.rowActions(e.path)
+                                    true
+                                }
                             }
-                        } while (change.pressed)
-                    } finally {
-                        dragged = null
+                            .clickable {
+                                if (e.kind == EntryKind.FOLDER) vm.expand(e.path)
+                                else vm.open(e.path)
+                            }
+                            .heightIn(min = 48.dp)
+                            .padding(
+                                start = (16 + 16 * row.depth).dp,
+                                end = 16.dp,
+                                top = 6.dp,
+                                bottom = 6.dp,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Glyph(
+                            if (e.kind == EntryKind.FOLDER && e.path in s.expanded)
+                                R.drawable.folder_open
+                            else entryIcon(e.kind)
+                        )
+                        Text(
+                            e.name,
+                            fontSize = 16.sp,
+                            lineHeight = 22.sp,
+                            color = colors.fg,
+                            maxLines =
+                                if (LocalDensity.current.fontScale >= 1.5f) Int.MAX_VALUE else 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
-            },
-            state = scroll,
-        ) {
-            items(s.rows, key = { it.entry.path }) { row ->
-                val e = row.entry
-                val selected = e.path == s.document?.path || e.path == dragged || e.path == drop
+            }
+            val lifted = s.rows.firstOrNull { dragged != null && it.entry.path == dragged }
+            if (lifted != null) {
                 Row(
-                    Modifier.fillMaxWidth()
-                        .then(
-                            if (selected)
-                                Modifier.background(colors.accent.copy(alpha = .12f))
-                                    .border(1.dp, colors.accent)
-                            else Modifier
-                        )
-                        .semantics {
-                            onLongClick {
-                                vm.rowActions(e.path)
-                                true
-                            }
+                    Modifier.offset {
+                            IntOffset(8.dp.roundToPx(), position.toInt() - 24.dp.roundToPx())
                         }
-                        .clickable {
-                            if (e.kind == EntryKind.FOLDER) vm.expand(e.path) else vm.open(e.path)
-                        }
-                        .heightIn(min = 48.dp)
-                        .padding(
-                            start = (16 + 16 * row.depth).dp,
-                            end = 16.dp,
-                            top = 6.dp,
-                            bottom = 6.dp,
-                        ),
+                        .shadow(4.dp, RoundedCornerShape(8.dp))
+                        .background(colors.drawer)
+                        .padding(12.dp)
+                        .clearAndSetSemantics {},
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Glyph(
-                        if (e.kind == EntryKind.FOLDER && e.path in s.expanded)
-                            R.drawable.folder_open
-                        else entryIcon(e.kind)
-                    )
-                    Text(
-                        e.name,
-                        fontSize = 16.sp,
-                        lineHeight = 22.sp,
-                        color = colors.fg,
-                        maxLines = if (LocalDensity.current.fontScale >= 1.5f) Int.MAX_VALUE else 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Glyph(entryIcon(lifted.entry.kind))
+                    Text(lifted.entry.name, color = colors.fg, fontSize = 16.sp)
                 }
             }
         }
