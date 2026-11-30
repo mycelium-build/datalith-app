@@ -61,7 +61,7 @@ final class AppModel {
   }
 
   func open(_ url: URL) async {
-    guard !loading else { return }
+    guard !loading, service?.url.standardizedFileURL != url.standardizedFileURL else { return }
     loading = true
     defer { loading = false }
     guard await flush() else { return }
