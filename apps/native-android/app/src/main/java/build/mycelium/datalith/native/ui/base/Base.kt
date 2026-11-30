@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
 import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.theme.colors
+import build.mycelium.datalith.native.ui.graph.*
 import build.mycelium.datalith.native.ui.note.DocumentCaption
 import build.mycelium.datalith.native.ui.note.Title
 import build.mycelium.datalith.native.workspace.*
@@ -37,6 +38,7 @@ internal fun Base(
     tableBounds: (Rect?) -> Unit,
     editing: (CellEditor?) -> Unit,
     board: KanbanInteraction,
+    graph: GraphControls,
     wide: Boolean,
 ) {
     val doc = s.document ?: return
@@ -47,6 +49,31 @@ internal fun Base(
     }
     val page = base.page
     val layout = base.selected?.layout
+    if (layout == BaseLayout.GRAPH) {
+        Column(Modifier.fillMaxSize()) {
+            BaseHeader(doc.path, s.readOnly, base.selected, vm)
+            if (base.error != null) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                LaunchedEffect(base.error) {
+                    android.widget.Toast.makeText(
+                            context,
+                            base.error,
+                            android.widget.Toast.LENGTH_SHORT,
+                        )
+                        .show()
+                }
+            } else if (base.graph != null) {
+                graph.savedViews.SaveableStateProvider(
+                    arrayListOf(s.vault?.uri.orEmpty(), doc.path, base.selected.name)
+                ) {
+                    BaseGraph(base.graph, graph, vm::openBaseRow) {
+                        vm.showError(it, "Couldn’t lay out this graph")
+                    }
+                }
+            }
+        }
+        return
+    }
     if (layout == BaseLayout.KANBAN && page != null) {
         Kanban(s, vm, board, page, wide) { BaseHeader(doc.path, s.readOnly, base.selected, vm) }
         return
@@ -116,7 +143,6 @@ internal fun Base(
                             TextButton(onClick = { vm.startEdit(0) }) { Text("Edit definition") }
                     }
                 }
-            else if (layout == BaseLayout.GRAPH) item { Message("This layout comes soon") }
             else if (page == null || page.groups.isEmpty()) item { Message("No matching files") }
             else {
                 if (layout == BaseLayout.TABLE)

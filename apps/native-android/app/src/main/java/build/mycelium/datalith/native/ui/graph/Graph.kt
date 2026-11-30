@@ -1,0 +1,261 @@
+package build.mycelium.datalith.native.ui.graph
+
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.*
+import build.mycelium.datalith.native.data.GraphSession
+import build.mycelium.datalith.native.theme.colors
+import build.mycelium.datalith.native.theme.pixel
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import uniffi.datalith_android_ffi.*
+
+internal class GraphControls(val savedViews: SaveableStateHolder) {
+    var holding = false
+    var finding by mutableStateOf(false)
+    var fit: () -> Unit = {}
+}
+
+internal class CameraState(camera: GraphCamera? = null) {
+    var value by mutableStateOf(camera)
+
+    companion object {
+        val Saver =
+            listSaver<CameraState, Float>(
+                save = { it.value?.let { c -> listOf(c.center.x, c.center.y, c.zoom) }.orEmpty() },
+                restore = {
+                    CameraState(
+                        if (it.isEmpty()) null else GraphCamera(Offset(it[0], it[1]), it[2])
+                    )
+                },
+            )
+    }
+}
+
+internal data class Pin(val index: Int, val target: Offset? = null, val release: Boolean = false)
+
+internal class GraphScene(session: GraphSession, val camera: CameraState) {
+    val model = session.model
+    var positions by mutableStateOf(session.positions)
+    val radii = FloatArray(model.nodes.size) { model.nodes[it].radius.coerceIn(5f, 14f) }
+    var viewport by mutableStateOf(Offset.Zero)
+    var focus by mutableStateOf<Int?>(null)
+    var pin by mutableStateOf<Pin?>(null)
+    var flight: Job? = null
+
+    fun point(i: Int): Offset {
+        val drag = pin
+        return if (drag?.index == i && drag.target != null) drag.target else positions[i].offset()
+    }
+
+    fun radius(i: Int) = radii[i] * (if (focus == i) model.nodes[i].pressedScale else 1f)
+
+    fun fit() = fitCamera(positions, radii, viewport)
+
+    fun fly(scope: CoroutineScope, destination: () -> GraphCamera) {
+        flight?.cancel()
+        val start = camera.value ?: return
+        flight =
+            scope.launch {
+                animate(0f, 1f, animationSpec = tween(300)) { fraction, _ ->
+                    val end = destination()
+                    camera.value =
+                        GraphCamera(
+                            lerp(start.center, end.center, fraction),
+                            start.zoom + (end.zoom - start.zoom) * fraction,
+                        )
+                }
+            }
+    }
+}
+
+@Composable
+internal fun BaseGraph(
+    page: GraphSession,
+    controls: GraphControls,
+    open: (String) -> Unit,
+    error: (Exception) -> Unit,
+) {
+    if (page.model.nodes.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("No matching files", color = colors.muted, fontFamily = pixel)
+        }
+        return
+    }
+    val camera = rememberSaveable(saver = CameraState.Saver) { CameraState() }
+    val scene = remember(page) { GraphScene(page, camera) }
+    val scope = rememberCoroutineScope()
+    val onError by rememberUpdatedState(error)
+    LaunchedEffect(scene) {
+        try {
+            while (isActive) {
+                withFrameNanos {}
+                val pin = scene.pin
+                val frame =
+                    page.advance(pin?.index?.toUInt(), pin?.target?.let { GraphPoint(it.x, it.y) })
+                scene.positions = frame.positions
+                if (pin?.release == true && scene.pin === pin) scene.pin = null
+                if (frame.settled) snapshotFlow { scene.pin }.first { it != pin }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onError(e)
+        }
+    }
+    DisposableEffect(scene, controls) {
+        controls.fit = {
+            scene.focus = null
+            scene.pin = null
+            scene.fly(scope, scene::fit)
+        }
+        onDispose {
+            scene.flight?.cancel()
+            controls.holding = false
+            controls.finding = false
+            controls.fit = {}
+        }
+    }
+    LaunchedEffect(controls.finding) {
+        if (controls.finding) {
+            scene.flight?.cancel()
+            scene.focus = null
+            scene.pin = null
+        }
+    }
+    val density = LocalDensity.current.density
+    Box(Modifier.fillMaxSize().clipToBounds()) {
+        GraphCanvas(
+            scene,
+            Modifier.fillMaxSize()
+                .onSizeChanged {
+                    scene.viewport = Offset(it.width / density, it.height / density)
+                    if (camera.value == null && it.width > 0 && it.height > 0)
+                        camera.value = scene.fit()
+                }
+                .semantics { contentDescription = "Graph, ${page.model.nodes.size} nodes" }
+                .graphTouches(scene, controls, open),
+        )
+        if (page.model.legend.isNotEmpty())
+            GraphLegend(page.model.legend, Modifier.align(Alignment.TopEnd)) {
+                scene.focus = null
+                scene.pin = null
+            }
+        if (page.model.summaries.isNotEmpty())
+            Text(
+                page.model.summaries.joinToString("\n"),
+                Modifier.align(Alignment.BottomEnd)
+                    .background(colors.bg.copy(alpha = .9f))
+                    .padding(8.dp),
+                color = colors.muted,
+                fontSize = 12.sp,
+            )
+    }
+    if (controls.finding)
+        FindNode(page.model.nodes, { controls.finding = false }) { index ->
+            controls.finding = false
+            scene.focus = index
+            scene.pin = Pin(index)
+            scene.fly(scope) { GraphCamera(scene.point(index), 2.5f) }
+        }
+}
+
+private fun Modifier.graphTouches(
+    scene: GraphScene,
+    controls: GraphControls,
+    open: (String) -> Unit,
+) =
+    pointerInput(scene, controls) {
+        var lastTapTime = -1L
+        var lastTap = Offset.Zero
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            scene.flight?.cancel()
+            val camera = scene.camera.value ?: return@awaitEachGesture
+            val start = down.position / density
+            val world = camera.world(start, scene.viewport)
+            val index = hitNode(scene.positions, world, scene::radius)
+            scene.focus = index
+            scene.pin = index?.let { Pin(it) }
+            controls.holding = index != null
+            var moved = false
+            var transformed = false
+            val grip = index?.let { scene.point(it) - world } ?: Offset.Zero
+            try {
+                do {
+                    val event = awaitPointerEvent()
+                    val first = event.changes.first()
+                    if (event.changes.count { it.pressed } >= 2) {
+                        transformed = true
+                        controls.holding = true
+                        scene.focus = null
+                        scene.pin = null
+                        val previous = event.calculateCentroid(useCurrent = false)
+                        val current = event.calculateCentroid(useCurrent = true)
+                        if (previous.isSpecified && current.isSpecified) {
+                            scene.camera.value =
+                                scene.camera.value?.transform(
+                                    previous / density,
+                                    current / density,
+                                    event.calculateZoom(),
+                                    scene.viewport,
+                                )
+                        }
+                        event.changes.forEach { it.consume() }
+                    } else if (!transformed) {
+                        val point = first.position / density
+                        moved = moved || (point - start).getDistance() >= 10f || first.isConsumed
+                        if (index != null && moved) {
+                            scene.pin =
+                                Pin(
+                                    index,
+                                    camera.world(point, scene.viewport) + grip,
+                                    release = !first.pressed,
+                                )
+                            first.consume()
+                        }
+                        if (!first.pressed && !moved) {
+                            if (index != null) {
+                                lastTapTime = -1
+                                open(scene.model.nodes[index].path)
+                            } else if (
+                                lastTapTime >= 0 &&
+                                    down.uptimeMillis - lastTapTime in
+                                        0..viewConfiguration.doubleTapTimeoutMillis &&
+                                    (start - lastTap).getDistance() <= 20f
+                            ) {
+                                scene.camera.value =
+                                    camera.transform(start, start, 2f, scene.viewport)
+                                lastTapTime = -1
+                            } else {
+                                lastTapTime = first.uptimeMillis
+                                lastTap = start
+                            }
+                        }
+                    }
+                } while (event.changes.any { it.pressed })
+            } finally {
+                controls.holding = false
+                scene.focus = null
+                if (scene.pin?.release != true) scene.pin = null
+                if (moved || transformed) lastTapTime = -1
+            }
+        }
+    }

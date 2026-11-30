@@ -24,8 +24,22 @@ data class BaseDocument(
     val selected: BaseViewInfo? = null,
     val page: BasePage? = null,
     val error: String? = null,
+    val graph: GraphSession? = null,
     val widthSamples: List<String> = emptyList(),
 )
+
+/** Layout coordinates survive navigation with their native simulation. */
+class GraphSession(private val page: GraphPage) {
+    val model = page.model
+    var positions = model.nodes.map { it.position }
+        private set
+
+    suspend fun advance(pinned: UInt?, target: GraphPoint?): GraphFrame {
+        val frame = withContext(Dispatchers.IO) { page.layout.advance(pinned, target) }
+        positions = frame.positions
+        return frame
+    }
+}
 
 fun isTodoPath(path: String) =
     path.endsWith(".todotxt", true) || path.substringAfterLast('/').equals("todo.txt", true)
@@ -138,6 +152,20 @@ private constructor(
             )
         }
 
+    // Keep the live force layout when history returns to the same evaluated graph.
+    private val graphs = android.util.LruCache<Pair<String, String>, GraphSession>(4)
+
+    private fun loadGraph(path: String, view: String): GraphSession {
+        val fresh = vault.graph(path, view)
+        val key = path to view
+        val previous = graphs.get(key)
+        if (previous != null && previous.model == fresh.model) {
+            fresh.layout.close()
+            return previous
+        }
+        return GraphSession(fresh).also { graphs.put(key, it) }
+    }
+
     private fun loadBase(
         path: String,
         name: String?,
@@ -153,8 +181,10 @@ private constructor(
         val selected =
             views.firstOrNull { it.name == name } ?: views.getOrNull(index) ?: views.firstOrNull()
         val base = BaseDocument(views, selected)
-        if (selected == null || selected.layout == BaseLayout.GRAPH) return base
+        if (selected == null) return base
         return try {
+            if (selected.layout == BaseLayout.GRAPH)
+                return base.copy(graph = loadGraph(path, selected.name))
             val page = vault.queryView(path, selected.name)
             val samples =
                 if (selected.layout == BaseLayout.TABLE) {

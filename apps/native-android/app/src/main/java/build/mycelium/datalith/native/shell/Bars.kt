@@ -49,6 +49,8 @@ fun BottomBar(
     s: WorkspaceState,
     vm: Workspace,
     wide: Boolean,
+    fitGraph: () -> Unit,
+    findNode: () -> Unit,
     canAddCard: Boolean,
     addCard: () -> Unit,
     toggleDock: () -> Unit,
@@ -68,7 +70,16 @@ fun BottomBar(
             if (wide) Tool(R.drawable.menu, "Toggle sidebar", click = toggleDock)
             val todo = !s.drawer && s.document?.todo != null
             val base = !s.drawer && s.document?.base != null
-            if (base) {
+            if (
+                base &&
+                    s.document?.base?.selected?.layout ==
+                        uniffi.datalith_android_ffi.BaseLayout.GRAPH
+            ) {
+                val available =
+                    !s.search && s.document.base.graph?.model?.nodes?.isNotEmpty() == true
+                Tool(R.drawable.maximize, "Fit", available, fitGraph)
+                Tool(R.drawable.search, "Find", available, findNode)
+            } else if (base) {
                 if (
                     !s.readOnly &&
                         s.document?.base?.selected?.layout ==

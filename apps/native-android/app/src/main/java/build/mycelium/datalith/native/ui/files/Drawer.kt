@@ -320,6 +320,11 @@ fun VaultSheet(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
                                     Glyph(R.drawable.check, "Selected", colors.accent)
                             }
                         }
+                        if (!s.readOnly && base.selected?.layout == BaseLayout.GRAPH)
+                            Action("Edit definition", R.drawable.pen) {
+                                vm.sheet(null)
+                                vm.startEdit(0)
+                            }
                     }
                 Sheet.BaseRow,
                 Sheet.Actions -> {

@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
@@ -23,6 +24,7 @@ import build.mycelium.datalith.android.R
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.ui.base.*
 import build.mycelium.datalith.native.ui.files.*
+import build.mycelium.datalith.native.ui.graph.GraphControls
 import build.mycelium.datalith.native.ui.note.*
 import build.mycelium.datalith.native.ui.search.*
 import build.mycelium.datalith.native.ui.todo.Todo
@@ -125,6 +127,11 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
         key(s.vault?.uri, s.document?.path, s.document?.base?.selected?.name) {
             rememberLazyListState()
         }
+    val graphCameras = rememberSaveableStateHolder()
+    val graph =
+        remember(s.vault?.uri, s.document?.path, s.document?.base?.selected?.name, s.search) {
+            GraphControls(graphCameras)
+        }
     val board =
         remember(
             s.vault?.uri,
@@ -170,7 +177,12 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                             (s.search || !todoEditing || !ime),
                         with(density) { width.toPx() },
                         wide,
-                        { board.holding || board.editingKey != null },
+                        {
+                            graph.holding ||
+                                graph.finding ||
+                                board.holding ||
+                                board.editingKey != null
+                        },
                         { point ->
                             board.canPanBack(point + origin) ||
                                 tables.values.any { it.contains(point + origin) }
@@ -247,6 +259,7 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                             },
                                             { cellEditor = it },
                                             board,
+                                            graph,
                                             wide,
                                         )
                                     }
@@ -309,6 +322,8 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                         s,
                         vm,
                         wide,
+                        { graph.fit() },
+                        { graph.finding = true },
                         board.currentKey != null,
                         { board.editingKey = board.currentKey },
                     ) {
