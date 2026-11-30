@@ -15,7 +15,7 @@ struct Shell: View {
       ZStack(alignment: .leading) {
         HStack(spacing: 0) {
           if dock {
-            sidebar.frame(width: width)
+            sidebar(docked: true).frame(width: width)
             Divider()
           }
           content(wide: wide)
@@ -27,7 +27,7 @@ struct Shell: View {
             Color.black.opacity(0.28 * reveal / width).ignoresSafeArea()
           }.buttonStyle(.plain).accessibilityLabel("Close sidebar").accessibilityIdentifier(
             "closeSidebar")
-          sidebar.frame(width: width).offset(x: reveal - width)
+          sidebar(docked: false).frame(width: width).offset(x: reveal - width)
             .shadow(color: .black.opacity(0.13), radius: 8)
         }
       }
@@ -68,7 +68,10 @@ struct Shell: View {
 
   private func settle(_ change: () -> Void) { withAnimation(.easeOut(duration: 0.2), change) }
 
-  private var sidebar: some View { Sidebar(model: model).background(Theme.panel.ignoresSafeArea()) }
+  private func sidebar(docked: Bool) -> some View {
+    Sidebar(model: model, allowsTap: { docked || (model.drawer && translation == 0) })
+      .background(Theme.panel.ignoresSafeArea())
+  }
 
   private func content(wide: Bool) -> some View {
     NavigationStack {
@@ -100,7 +103,7 @@ struct Shell: View {
           Text(model.searching ? "Search" : model.title).font(Theme.pixel)
             .accessibilityAddTraits(.isHeader).accessibilityIdentifier("documentTitle")
         }
-        if !model.editing && !model.searching {
+        if !model.editing && !model.searching && (wide || !model.drawer) {
           ToolbarItemGroup(placement: .bottomBar) {
             if wide {
               IconAction(icon: "sidebar", label: "Toggle sidebar", id: "toggleSidebar") {

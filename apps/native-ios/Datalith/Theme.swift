@@ -50,13 +50,16 @@ struct Pixel: View {
 }
 
 struct IconAction: View {
+  @Environment(\.isEnabled) private var enabled
   let icon: String
   let label: String
   let id: String
   let action: () -> Void
   var body: some View {
     Button(action: action) {
-      Pixel(icon).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+      Pixel(icon).foregroundStyle(enabled ? Theme.ink : Theme.muted.opacity(0.55)).frame(
+        minWidth: 44, minHeight: 44
+      ).contentShape(Rectangle())
     }
     .accessibilityLabel(label).accessibilityIdentifier(id)
   }

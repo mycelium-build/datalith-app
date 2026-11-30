@@ -140,7 +140,7 @@ private struct ReadingText: UIViewRepresentable {
     let muted = Theme.ui("muted.foreground", fallback: .secondaryLabel)
     for (index, block) in model.blocks.enumerated() {
       let paragraph = NSMutableParagraphStyle()
-      paragraph.paragraphSpacing = block.kind == .listItem ? 4 : 12
+      paragraph.paragraphSpacing = block.kind == .frontmatter ? 3 : block.kind == .listItem ? 4 : 12
       paragraph.lineSpacing = 2
       paragraph.firstLineHeadIndent =
         CGFloat(block.quoteDepth) * 12 + (block.kind == .listItem ? CGFloat(block.level) * 14 : 0)
@@ -206,7 +206,16 @@ private struct ReadingText: UIViewRepresentable {
           result.append(NSAttributedString(string: "\u{fffc}", attributes: attributes))
           continue
         }
-        let label = span.text.isEmpty && span.image ? span.target ?? "" : span.text
+        var label = span.text.isEmpty && span.image ? span.target ?? "" : span.text
+        if block.kind == .frontmatter, let first = label.firstIndex(of: "\n"),
+          let last = label.range(of: "\n---", options: .backwards),
+          label.index(after: first) <= last.lowerBound
+        {
+          let start = label.index(after: first)
+          attributes[sourceOffset] = Int(span.source.location) + label[..<start].utf16.count
+          label = String(label[start..<last.lowerBound])
+          attributes[sourceLength] = label.utf16.count
+        }
         result.append(NSAttributedString(string: label, attributes: attributes))
       }
       if index < model.blocks.count - 1 { append("\n") }

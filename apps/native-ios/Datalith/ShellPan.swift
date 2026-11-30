@@ -30,6 +30,7 @@ struct ShellPan: UIViewRepresentable {
     marker.pan.marker = marker
     marker.pan.delegate = marker.pan
     marker.pan.cancelsTouchesInView = true
+    marker.pan.delaysTouchesBegan = true
     marker.pan.config = self
     return marker
   }

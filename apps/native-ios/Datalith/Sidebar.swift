@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Sidebar: View {
   @Bindable var model: AppModel
+  let allowsTap: () -> Bool
   struct Row: Identifiable {
     let node: TreeNode
     let depth: Int
@@ -31,7 +32,7 @@ struct Sidebar: View {
           Button {
             Task { await model.reopen(item) }
           } label: {
-            Text((model.service?.url.standardizedFileURL.path == item.id ? "✓ " : "") + item.name)
+            Text((model.currentVaultID == item.id ? "✓ " : "") + item.name)
           }.accessibilityIdentifier("vault." + item.id)
         }
         Button("Open a folder…") { model.picker = true }.accessibilityIdentifier("chooseVault")
@@ -51,6 +52,7 @@ struct Sidebar: View {
             ForEach(rows(model.nodes)) { row in
               let node = row.node
               Button {
+                guard allowsTap() else { return }
                 if node.kind == .folder {
                   model.toggleFolder(node.path)
                 } else {
