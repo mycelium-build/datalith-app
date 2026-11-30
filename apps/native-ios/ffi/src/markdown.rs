@@ -238,6 +238,36 @@ impl<'a> Positions<'a> {
         }
     }
 
+    fn table(
+        &mut self,
+        headers: &[Vec<MarkdownInline>],
+        rows: &[Vec<Vec<MarkdownInline>>],
+        start: usize,
+        spans: &mut Vec<InlineSpan>,
+    ) {
+        for (i, cells) in std::iter::once(headers)
+            .chain(rows.iter().map(Vec::as_slice))
+            .enumerate()
+        {
+            for (j, cell) in cells.iter().enumerate() {
+                let cell_style = InlineSpan {
+                    bold: i == 0,
+                    row: u32::try_from(i).unwrap_or_default(),
+                    column: u32::try_from(j).unwrap_or_default(),
+                    ..InlineSpan::default()
+                };
+                let before = spans.len();
+                self.inlines(cell, &cell_style, spans);
+                if spans.len() == before {
+                    spans.push(InlineSpan {
+                        source: self.range(start..start),
+                        ..cell_style
+                    });
+                }
+            }
+        }
+    }
+
     fn blocks(
         &mut self,
         blocks: &[MarkdownBlock],
@@ -305,17 +335,7 @@ impl<'a> Positions<'a> {
                 }
                 MarkdownBlock::Table { headers, rows } => {
                     row.kind = BlockKind::Table;
-                    for (i, cells) in std::iter::once(headers).chain(rows).enumerate() {
-                        for (j, cell) in cells.iter().enumerate() {
-                            let cell_style = InlineSpan {
-                                bold: i == 0,
-                                row: u32::try_from(i).unwrap_or_default(),
-                                column: u32::try_from(j).unwrap_or_default(),
-                                ..InlineSpan::default()
-                            };
-                            self.inlines(cell, &cell_style, &mut row.spans);
-                        }
-                    }
+                    self.table(headers, rows, start, &mut row.spans);
                 }
             }
             row.source = self.range(start..self.end);

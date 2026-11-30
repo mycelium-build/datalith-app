@@ -203,3 +203,21 @@ fn documentation_uses_virtual_resources_and_rejects_mutations() -> Result<()> {
     ensure!(vault.delete("Welcome.md").is_err());
     Ok(())
 }
+
+#[test]
+fn empty_table_cells_keep_their_coordinates() -> Result<()> {
+    let blocks = render_markdown(
+        "| A | | |
+|---|---|---|
+| B | | |
+",
+    );
+    let table = blocks.first().context("table")?;
+    ensure!(
+        table
+            .spans
+            .iter()
+            .any(|span| span.row == 1 && span.column == 2 && span.text.is_empty())
+    );
+    Ok(())
+}

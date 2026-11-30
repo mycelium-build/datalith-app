@@ -251,6 +251,7 @@ private struct ReadingText: UIViewRepresentable {
           attributes[linkTarget] = target
           attributes[.link] = URL(string: "datalith-link:open")
         }
+        var label = span.text.isEmpty && span.image ? span.target ?? "" : span.text
         if span.image, let key = span.target, let image = images[key] {
           let attachment = NSTextAttachment()
           let w = min(image.size.width, max(1, width - 48))
@@ -259,10 +260,8 @@ private struct ReadingText: UIViewRepresentable {
           attachment.bounds = CGRect(
             x: 0, y: 0, width: w, height: w * image.size.height / max(1, image.size.width))
           attributes[.attachment] = attachment
-          result.append(NSAttributedString(string: "\u{fffc}", attributes: attributes))
-          continue
+          label = "\u{fffc}"
         }
-        var label = span.text.isEmpty && span.image ? span.target ?? "" : span.text
         if block.kind == .frontmatter, let first = label.firstIndex(of: "\n"),
           let last = label.range(of: "\n---", options: .backwards),
           label.index(after: first) <= last.lowerBound
