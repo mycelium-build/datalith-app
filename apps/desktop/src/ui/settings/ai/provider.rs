@@ -111,6 +111,19 @@ impl SettingsView {
             );
             return;
         }
+        // The new kind must serve every model that points at this provider.
+        if let Some(original) = &edit.original
+            && let Some((alias, _)) = config.models.iter().find(|(_, model)| {
+                &model.provider == original && !model.capability.served_by(edit.kind)
+            })
+        {
+            report(
+                window,
+                cx,
+                &format!("provider {name} cannot serve model {alias}"),
+            );
+            return;
+        }
         if let Some(original) = &edit.original
             && original != &name
         {
