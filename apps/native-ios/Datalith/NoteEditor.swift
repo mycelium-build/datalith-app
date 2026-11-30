@@ -2,31 +2,24 @@ import SwiftUI
 
 struct NoteEditor: View {
   let model: AppModel
-  @State private var keyboardHidden = false
   @State private var controls = EditorControls()
 
   var body: some View {
     VStack(spacing: 0) {
       SourceEditor(model: model, controls: controls)
-      if keyboardHidden {
+      if controls.needsFallback {
         AccessoryFallback(controls: controls)
           .frame(height: EditorBar.height).background(.bar)
       }
     }
-    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification))
-    { _ in
-      keyboardHidden = true
-    }
-    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification))
-    { _ in
-      keyboardHidden = false
-    }
+
   }
 }
 
-@MainActor
+@Observable @MainActor
 final class EditorControls {
-  weak var editor: UITextView?
+  var needsFallback = false
+  @ObservationIgnored weak var editor: UITextView?
   var finish: () -> Void = {}
 
   func apply(_ action: String) {
@@ -144,6 +137,35 @@ private struct AccessoryFallback: UIViewRepresentable {
   func updateUIView(_ view: EditorBar, context: Context) {}
 }
 
+private final class CaretTextView: UITextView {
+  private var lastViewport = CGSize.zero
+  private var lastOverlap: CGFloat = -1
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard window != nil else { return }
+    let overlap: CGFloat
+    if let bar = inputAccessoryView, bar.window != nil {
+      let top = convert(bar.bounds, from: bar).minY
+      overlap = min(bounds.height, max(0, bounds.maxY - top))
+    } else {
+      overlap = 0
+    }
+    guard lastViewport != bounds.size || abs(lastOverlap - overlap) > 0.5 else { return }
+    lastViewport = bounds.size
+    lastOverlap = overlap
+    contentInset.bottom = overlap
+    verticalScrollIndicatorInsets.bottom = overlap
+    revealCaret()
+  }
+
+  func revealCaret() {
+    guard let selection = selectedTextRange, isFirstResponder else { return }
+    let rect = caretRect(for: selection.end).insetBy(dx: 0, dy: -5)
+    scrollRectToVisible(rect, animated: false)
+  }
+}
+
 private struct SourceEditor: UIViewRepresentable {
   let model: AppModel
   let controls: EditorControls
@@ -156,6 +178,11 @@ private struct SourceEditor: UIViewRepresentable {
     init(_ model: AppModel, _ controls: EditorControls) {
       self.model = model
       self.controls = controls
+    }
+    func textViewDidBeginEditing(_ textView: UITextView) { controls.needsFallback = false }
+    func textViewDidEndEditing(_ textView: UITextView) { controls.needsFallback = true }
+    func textViewDidChangeSelection(_ textView: UITextView) {
+      DispatchQueue.main.async { (textView as? CaretTextView)?.revealCaret() }
     }
     func textViewDidChange(_ view: UITextView) {
       model.edited(view.text)
@@ -210,7 +237,8 @@ private struct SourceEditor: UIViewRepresentable {
 
   func makeCoordinator() -> Coordinator { Coordinator(model, controls) }
   func makeUIView(context: Context) -> UITextView {
-    let view = UITextView(usingTextLayoutManager: true)
+    let view = CaretTextView(usingTextLayoutManager: true)
+    view.contentInsetAdjustmentBehavior = .never
     view.isEditable = true
     view.backgroundColor = .clear
     view.accessibilityLabel = "Markdown source"
@@ -224,7 +252,22 @@ private struct SourceEditor: UIViewRepresentable {
     view.text = model.source
     view.delegate = context.coordinator
     controls.editor = view
-    controls.finish = { Task { await model.done() } }
+    controls.finish = { [weak view] in
+      if let view, var position = view.selectedTextRange?.end {
+        let visible = view.bounds.inset(by: view.adjustedContentInset)
+        if !visible.intersects(view.caretRect(for: position)),
+          let top = view.closestPosition(
+            to: CGPoint(x: view.textContainerInset.left, y: visible.minY + 1))
+        {
+          position = top
+        }
+        model.readingAnchor = (
+          view.offset(from: view.beginningOfDocument, to: position),
+          view.caretRect(for: position).minY - view.bounds.minY
+        )
+      }
+      Task { await model.done() }
+    }
     view.selectedRange = NSRange(location: min(model.caret, view.text.utf16.count), length: 0)
     DispatchQueue.main.async {
       view.becomeFirstResponder()

@@ -1,0 +1,76 @@
+import UIKit
+
+/// A TextKit attachment keeps the table in the note's vertical flow. Each column
+/// takes the width of its widest cell, independently of the reader's viewport.
+final class MarkdownTable: NSTextAttachment {
+  static let type = "build.mycelium.datalith.markdown-table"
+  let cells: [[NSAttributedString]]
+  let widths: [CGFloat]
+  let heights: [CGFloat]
+  let activate: (NSAttributedString, Int) -> Void
+
+  init(
+    cells: [[NSAttributedString]], width: CGFloat, lineHeight: CGFloat,
+    activate: @escaping (NSAttributedString, Int) -> Void
+  ) {
+    self.cells = cells
+    self.activate = activate
+    widths = (0..<(cells.map(\.count).max() ?? 0)).map { column in
+      ceil(
+        cells.compactMap { row in row.indices.contains(column) ? row[column].size().width : nil }
+          .max() ?? 0) + 20
+    }
+    heights = cells.map { ceil(max(lineHeight, $0.map { $0.size().height }.max() ?? 0)) + 12 }
+    super.init(data: Data(), ofType: Self.type)
+    NSTextAttachment.registerViewProviderClass(TableViewProvider.self, forFileType: Self.type)
+    bounds = CGRect(
+      x: 0, y: 0, width: max(1, min(width, widths.reduce(0, +))), height: heights.reduce(0, +))
+  }
+  required init?(coder: NSCoder) { nil }
+}
+
+private final class TableViewProvider: NSTextAttachmentViewProvider {
+  override func loadView() {
+    guard let table = textAttachment as? MarkdownTable else { return }
+    let scroll = UIScrollView(frame: table.bounds)
+    scroll.bounces = false
+    scroll.isDirectionalLockEnabled = true
+    scroll.accessibilityIdentifier = "markdownTable"
+    var y: CGFloat = 0
+    for (r, row) in table.cells.enumerated() {
+      var x: CGFloat = 0
+      for (c, width) in table.widths.enumerated() {
+        let cell = TableCell(frame: CGRect(x: x, y: y, width: width, height: table.heights[r]))
+        if row.indices.contains(c) {
+          cell.attributedText = row[c]
+          cell.activate = table.activate
+        }
+        cell.layer.borderWidth = 0.5
+        cell.layer.borderColor = UIColor.separator.cgColor
+        scroll.addSubview(cell)
+        x += width
+      }
+      y += table.heights[r]
+    }
+    scroll.contentSize = CGSize(width: table.widths.reduce(0, +), height: y)
+    view = scroll
+  }
+}
+
+private final class TableCell: UILabel {
+  var activate: ((NSAttributedString, Int) -> Void)?
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = true
+    addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap(_:))))
+  }
+  required init?(coder: NSCoder) { nil }
+  override func drawText(in rect: CGRect) { super.drawText(in: rect.insetBy(dx: 10, dy: 0)) }
+  @objc private func tap(_ gesture: UITapGestureRecognizer) {
+    guard let text = attributedText, text.length > 0 else { return }
+    let line = CTLineCreateWithAttributedString(text)
+    let x = gesture.location(in: self).x - 10
+    let index = CTLineGetStringIndexForPosition(line, CGPoint(x: x, y: 0))
+    activate?(text, min(max(0, index), text.length - 1))
+  }
+}

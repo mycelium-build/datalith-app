@@ -26,7 +26,15 @@ struct SearchPanel: View {
             .accessibilityLabel("Search vault").accessibilityIdentifier("searchField")
         }.padding(.horizontal, 12).frame(minHeight: 44)
           .background(Theme.panel, in: RoundedRectangle(cornerRadius: 9))
-        Button("Cancel") { model.searching = false }
+        Button {
+          model.searching = false
+        } label: {
+          if size.isAccessibilitySize {
+            Pixel("close").frame(width: 44, height: 44)
+          } else {
+            Text("Cancel")
+          }
+        }.accessibilityLabel("Cancel")
           .frame(minHeight: 44).accessibilityIdentifier("cancelSearch")
       }.padding(.horizontal, 14).padding(.vertical, 8)
       Divider()

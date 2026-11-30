@@ -41,7 +41,19 @@ private struct ReadingText: UIViewRepresentable {
     var lastSize: DynamicTypeSize?
     var imageCount = 0
     var width: CGFloat = 0
-    init(_ model: AppModel) { self.model = model }
+    let path: String?
+    init(_ model: AppModel) {
+      self.model = model
+      self.path = model.path
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+      if model.path == path, !model.editing, model.readingAnchor == nil,
+        scrollView.isDragging || scrollView.isDecelerating
+      {
+        model.readerOffset = scrollView.contentOffset.y
+      }
+    }
 
     @MainActor @objc func tapped(_ recognizer: UITapGestureRecognizer) {
       guard let view = recognizer.view as? UITextView, view.selectedRange.length == 0 else {
@@ -101,12 +113,14 @@ private struct ReadingText: UIViewRepresentable {
     view.textContainerInset = UIEdgeInsets(top: 18, left: 18, bottom: 24, right: 18)
     view.accessibilityIdentifier = "noteReader"
     view.accessibilityLabel = model.title
-    view.accessibilityCustomActions = [
-      UIAccessibilityCustomAction(name: "Edit note") { _ in
-        model.beginEditing(at: 0)
-        return true
-      }
-    ]
+    view.accessibilityCustomActions =
+      model.writable
+      ? [
+        UIAccessibilityCustomAction(name: "Edit note") { _ in
+          model.beginEditing(at: 0)
+          return true
+        }
+      ] : []
     view.linkTextAttributes = [
       .foregroundColor: Theme.ui("accent.background", fallback: .link),
       .underlineStyle: NSUnderlineStyle.single.rawValue,
@@ -127,14 +141,51 @@ private struct ReadingText: UIViewRepresentable {
     c.lastSize = size
     c.imageCount = images.count
     c.width = width
-    view.attributedText = richText(traits: view.traitCollection)
-    let offset = model.readerOffset
-    if offset > 0 {
+    view.attributedText = richText(traits: view.traitCollection) {
+      [weak view, weak c] text, index in
+      if let target = text.attribute(linkTarget, at: index, effectiveRange: nil) as? String {
+        c?.activate(target)
+      } else {
+        var run = NSRange()
+        if let source = text.attribute(sourceOffset, at: index, effectiveRange: &run) as? Int {
+          c?.model.readerOffset = view?.contentOffset.y ?? 0
+          c?.model.beginEditing(at: source + index - run.location)
+        }
+      }
+    }
+    if let anchor = model.readingAnchor {
+      DispatchQueue.main.async {
+        view.layoutIfNeeded()
+        let text = view.attributedText!
+        var nearest = 0
+        text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) {
+          attributes, range, stop in
+          guard let start = attributes[sourceOffset] as? Int else { return }
+          if start > anchor.offset {
+            stop.pointee = true
+            return
+          }
+          nearest = range.location + min(anchor.offset - start, range.length)
+        }
+        guard let position = view.position(from: view.beginningOfDocument, offset: nearest) else {
+          return
+        }
+        let rect = view.caretRect(for: position)
+        let limit = max(0, view.contentSize.height - view.bounds.height)
+        let offset = min(limit, max(0, rect.minY - anchor.y))
+        view.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+        model.readerOffset = offset
+        model.readingAnchor = nil
+      }
+    } else if model.readerOffset > 0 {
+      let offset = model.readerOffset
       DispatchQueue.main.async { view.setContentOffset(CGPoint(x: 0, y: offset), animated: false) }
     }
   }
 
-  private func richText(traits: UITraitCollection) -> NSAttributedString {
+  private func richText(
+    traits: UITraitCollection, activate: @escaping (NSAttributedString, Int) -> Void
+  ) -> NSAttributedString {
     let result = NSMutableAttributedString()
     let ink = Theme.ui("foreground", fallback: .label)
     let muted = Theme.ui("muted.foreground", fallback: .secondaryLabel)
@@ -169,18 +220,8 @@ private struct ReadingText: UIViewRepresentable {
         }
       }
       if block.kind == .rule { append("────────") }
-      var lastCell: (UInt32, UInt32)?
+      var cells: [[NSMutableAttributedString]] = []
       for span in block.spans {
-        if block.kind == .table {
-          if let cell = lastCell {
-            if cell.0 != span.row {
-              append("\n")
-            } else if cell.1 != span.column {
-              append("   │   ")
-            }
-          }
-          lastCell = (span.row, span.column)
-        }
         var attributes = base
         var face =
           span.code || block.kind == .frontmatter
@@ -216,7 +257,21 @@ private struct ReadingText: UIViewRepresentable {
           label = String(label[start..<last.lowerBound])
           attributes[sourceLength] = label.utf16.count
         }
-        result.append(NSAttributedString(string: label, attributes: attributes))
+        let attributed = NSAttributedString(string: label, attributes: attributes)
+        if block.kind == .table {
+          let r = Int(span.row)
+          let c = Int(span.column)
+          while cells.count <= r { cells.append([]) }
+          while cells[r].count <= c { cells[r].append(NSMutableAttributedString()) }
+          cells[r][c].append(attributed)
+        } else {
+          result.append(attributed)
+        }
+      }
+      if block.kind == .table, !cells.isEmpty {
+        let table = MarkdownTable(
+          cells: cells, width: width - 46, lineHeight: font.lineHeight, activate: activate)
+        result.append(NSAttributedString(attachment: table, attributes: base))
       }
       if index < model.blocks.count - 1 { append("\n") }
     }
