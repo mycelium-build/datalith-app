@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 
 use clap::Args;
 
-use datalith_ai::{Purposes, folder_key};
+use datalith_ai::Purposes;
 
 use crate::common::vault;
 
@@ -52,7 +52,11 @@ pub fn run(args: PurposeArgs) -> Result<ExitCode> {
             datalith_vault::DATALITH_DIR_NAME
         );
     };
-    let key = folder_key(&folder, &vault_root);
+    let key = datalith_vault::path::path_to_vault_relative(
+        datalith_vault::path::normalized_path(&folder),
+        datalith_vault::path::normalized_path(&vault_root),
+    )?
+    .unwrap_or_else(|| ".".to_string());
 
     if remove {
         if !text.is_empty() {

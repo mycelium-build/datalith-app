@@ -1,7 +1,8 @@
 //! State assembly:
 //! what the decision model sees at one branch point.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -69,7 +70,11 @@ pub fn assemble(
         id: "stay".to_string(),
         description: format!(
             "The note belongs directly at this level, in {}, and in none of its child folders.",
-            folder_display(current, vault_root)
+            datalith_vault::path::path_to_vault_relative(
+                datalith_vault::path::normalized_path(current),
+                datalith_vault::path::normalized_path(vault_root)
+            )?
+            .unwrap_or_else(|| ".".to_string())
         ),
     });
     for child in &children {
@@ -80,7 +85,11 @@ pub fn assemble(
     }
 
     let note_view = NoteView {
-        path: folder_display(note, vault_root),
+        path: datalith_vault::path::path_to_vault_relative(
+            datalith_vault::path::normalized_path(note),
+            datalith_vault::path::normalized_path(vault_root),
+        )?
+        .unwrap_or_else(|| ".".to_string()),
         lines: meaningful_lines(note, NOTE_LINES),
     };
 
@@ -93,7 +102,7 @@ pub fn assemble(
         seed,
         Some(note),
         children.clone(),
-    ));
+    )?);
     for child in &children {
         folders.push(folder_view(
             &current.join(child),
@@ -103,7 +112,7 @@ pub fn assemble(
             seed,
             Some(note),
             Vec::new(),
-        ));
+        )?);
     }
 
     let state = SortingState {
@@ -134,9 +143,13 @@ fn folder_view(
     seed: u64,
     note: Option<&Path>,
     children: Vec<String>,
-) -> FolderView {
-    let path = folder_display(folder, vault_root);
-    FolderView {
+) -> Result<FolderView> {
+    let path = datalith_vault::path::path_to_vault_relative(
+        datalith_vault::path::normalized_path(folder),
+        datalith_vault::path::normalized_path(vault_root),
+    )?
+    .unwrap_or_else(|| ".".to_string());
+    Ok(FolderView {
         purpose: purposes.text(&path).map(str::to_string),
         children,
         samples: sampled_notes(folder, sample_count, seed, note)
@@ -144,7 +157,7 @@ fn folder_view(
             .map(|(name, lines)| NoteView { path: name, lines })
             .collect(),
         path,
-    }
+    })
 }
 
 /// The folder's direct child folder names, sorted; hidden folders are skipped.
@@ -226,17 +239,28 @@ fn sampled_notes(
 
 /// First meaningful lines of a note:
 /// YAML frontmatter skipped, empty lines dropped, each line capped.
+/// Read line by line and stop once `max_lines` are collected,
+/// so a large note is never held whole in memory.
 /// Never model-generated, never a network call.
 fn meaningful_lines(path: &Path, max_lines: usize) -> Vec<String> {
-    let Ok(content) = fs::read_to_string(path) else {
+    if max_lines == 0 {
+        return Vec::new();
+    }
+    let Ok(file) = File::open(path) else {
         return Vec::new();
     };
-    let mut lines = content.lines().peekable();
-    if lines.peek().is_some_and(|first| first.trim() == "---") {
-        lines.next();
+    let mut reader = BufReader::new(file);
+    let mut raw = String::new();
+    // Skip YAML frontmatter when the first line opens it.
+    let mut first = reader.read_line(&mut raw).unwrap_or(0) > 0;
+    if first && raw.trim() == "---" {
         let mut closed = false;
-        for line in lines.by_ref() {
-            if line.trim() == "---" {
+        loop {
+            raw.clear();
+            if reader.read_line(&mut raw).unwrap_or(0) == 0 {
+                break;
+            }
+            if raw.trim() == "---" {
                 closed = true;
                 break;
             }
@@ -244,13 +268,27 @@ fn meaningful_lines(path: &Path, max_lines: usize) -> Vec<String> {
         if !closed {
             return Vec::new();
         }
+        first = false;
+    }
+    let mut lines = Vec::new();
+    loop {
+        if !first {
+            raw.clear();
+            if reader.read_line(&mut raw).unwrap_or(0) == 0 {
+                break;
+            }
+        }
+        first = false;
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        lines.push(line.chars().take(LINE_CHARS).collect());
+        if lines.len() >= max_lines {
+            break;
+        }
     }
     lines
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(|line| line.chars().take(LINE_CHARS).collect())
-        .take(max_lines)
-        .collect()
 }
 
 /// A stable sampling seed derived from the walk root and the note path.
@@ -265,19 +303,6 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
     })
-}
-
-/// A display path relative to the vault root; the vault root itself shows as `.`.
-pub(crate) fn folder_display(path: &Path, vault_root: &Path) -> String {
-    let shown = path
-        .strip_prefix(vault_root)
-        .map_or_else(|_| path, |relative| relative);
-    let text = shown.display().to_string();
-    if text.is_empty() {
-        ".".to_string()
-    } else {
-        text
-    }
 }
 
 #[cfg(test)]
