@@ -297,6 +297,7 @@ private struct SourceEditor: UIViewRepresentable {
     if changed || context.coordinator.lastSize != size {
       context.coordinator.lastSize = size
       context.coordinator.style(view)
+      DispatchQueue.main.async { (view as? CaretTextView)?.revealCaret() }
     }
   }
 }
