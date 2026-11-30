@@ -12,13 +12,30 @@ public final class DatalithActivity extends GpuiInputActivity {
 
     private static native void openLink(String url);
     private static native void choseOption(int index);
+    /** Tells Rust the font size setting changed: the app reads {@link #preferredTextSize} again. */
+    private static native void textSizeChanged();
     /** Gives Rust this Activity: the JNI context GPUI exposes is the Application. */
     private static native void attach(DatalithActivity activity);
+
+    /** The last font scale sent to Rust, so other configuration changes send nothing. */
+    private float fontScale;
 
     @Override protected void onCreate(android.os.Bundle state) {
         super.onCreate(state);
         attach(this);
+        fontScale = getResources().getConfiguration().fontScale;
         if (state == null) deliverLink(getIntent());
+    }
+    /**
+     * The manifest lists {@code fontScale} in {@code configChanges}: GPUI cannot build its App
+     * twice in one process, so the Activity is never recreated and the running app follows the
+     * new font size here, as iOS does on {@code UIContentSizeCategoryDidChangeNotification}.
+     */
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        if (config.fontScale == fontScale) return;
+        fontScale = config.fontScale;
+        textSizeChanged();
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);

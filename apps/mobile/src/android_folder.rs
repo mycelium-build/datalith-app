@@ -357,3 +357,12 @@ extern "system" fn Java_build_mycelium_datalith_DatalithActivity_choseOption(
 ) {
     crate::commands::choice(index);
 }
+/// The font size setting changed while the app runs: the Activity handles the
+/// configuration change itself, so nothing else tells the app.
+#[unsafe(no_mangle)]
+extern "system" fn Java_build_mycelium_datalith_DatalithActivity_textSizeChanged(
+    _: JNIEnv<'_>,
+    _: JClass<'_>,
+) {
+    crate::commands::text_size_changed();
+}

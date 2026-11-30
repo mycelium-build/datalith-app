@@ -11,6 +11,9 @@ use std::sync::LazyLock;
 enum Event {
     Link(String),
     Choice(i32),
+    /// The font size setting changed. iOS has its own `text-size` host event.
+    #[cfg(target_os = "android")]
+    TextSize,
 }
 static EVENTS: LazyLock<(async_channel::Sender<Event>, async_channel::Receiver<Event>)> =
     LazyLock::new(async_channel::unbounded);
@@ -22,6 +25,10 @@ pub fn link(url: String) {
 pub fn choice(index: i32) {
     let _ = EVENTS.0.try_send(Event::Choice(index));
 }
+#[cfg(target_os = "android")]
+pub fn text_size_changed() {
+    let _ = EVENTS.0.try_send(Event::TextSize);
+}
 
 pub fn attach(view: &Entity<Workspace>, w: &Window, cx: &gpui_kit::App) {
     let view = view.downgrade();
@@ -31,6 +38,8 @@ pub fn attach(view: &Entity<Workspace>, w: &Window, cx: &gpui_kit::App) {
                 .update_in(cx, |state, w, cx| match event {
                     Event::Link(url) => state.open_link(&url, w, cx),
                     Event::Choice(index) => state.accept_choice(index, w, cx),
+                    #[cfg(target_os = "android")]
+                    Event::TextSize => Workspace::system_text_size_changed(cx),
                 })
                 .is_err()
             {
