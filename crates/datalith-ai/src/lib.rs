@@ -31,6 +31,10 @@ pub use common::decision::{Choice, ChoiceOption, DecisionModel, Question};
 pub use sorting::apply::apply;
 pub use sorting::purposes::Purposes;
 pub use sorting::walk::{
+    DEFAULT_MAX_DEPTH, DEFAULT_MIN_CONFIDENCE, DEFAULT_SAMPLE_CHILD, DEFAULT_SAMPLE_CURRENT,
+    MAX_CONFIDENCE, MAX_DEPTH, MAX_SAMPLE, MIN_CONFIDENCE, MIN_DEPTH,
+};
+pub use sorting::walk::{
     Decision, SortOutcome, SortPlan, SortRequest, SortSettings, TraceOutcome, TraceStep, Undecided,
     UndecidedReason, sort_walk,
 };

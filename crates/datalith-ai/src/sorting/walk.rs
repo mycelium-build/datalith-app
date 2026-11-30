@@ -12,6 +12,27 @@ use crate::common::decision::{Choice, ChoiceOption, DecisionModel};
 use crate::sorting::purposes::Purposes;
 use crate::sorting::state;
 
+/// The bounds every layer shares: the settings UI, the config merge,
+/// and the walk all read these, so they cannot diverge.
+pub const MIN_CONFIDENCE: f64 = 0.0;
+/// The highest minimum confidence a vault or UI may ask for.
+pub const MAX_CONFIDENCE: f64 = 1.0;
+/// The shallowest walk cap.
+pub const MIN_DEPTH: usize = 1;
+/// The deepest walk cap: at most this many descents, so at most this many model calls per note.
+pub const MAX_DEPTH: usize = 20;
+/// The most note summaries sampled from one folder,
+/// so a vault file cannot drive unbounded model context.
+pub const MAX_SAMPLE: usize = 20;
+/// The minimum confidence accepted.
+pub const DEFAULT_MIN_CONFIDENCE: f64 = 0.3;
+/// The walk cap used when no file names one.
+pub const DEFAULT_MAX_DEPTH: usize = 6;
+/// The current-folder sample count used when no file names one.
+pub const DEFAULT_SAMPLE_CURRENT: usize = 5;
+/// The child-folder sample count used when no file names one.
+pub const DEFAULT_SAMPLE_CHILD: usize = 3;
+
 /// Behavior the walk honors, separate from the provider settings.
 #[derive(Clone, Debug)]
 pub struct SortSettings {
@@ -27,13 +48,52 @@ pub struct SortSettings {
     pub sample_child: usize,
 }
 
+impl SortSettings {
+    /// Build settings, rejecting values outside the shared bounds.
+    /// Vault files travel with the vault, so every layer goes through here.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the field when a value is outside its bound.
+    pub fn new(
+        min_confidence: f64,
+        max_depth: usize,
+        sample_current: usize,
+        sample_child: usize,
+    ) -> Result<Self> {
+        ensure!(
+            min_confidence.is_finite()
+                && (MIN_CONFIDENCE..=MAX_CONFIDENCE).contains(&min_confidence),
+            "min_confidence must be a finite number between {MIN_CONFIDENCE} and {MAX_CONFIDENCE}, got {min_confidence}"
+        );
+        ensure!(
+            (MIN_DEPTH..=MAX_DEPTH).contains(&max_depth),
+            "max_depth must be between {MIN_DEPTH} and {MAX_DEPTH}, got {max_depth}"
+        );
+        ensure!(
+            sample_current <= MAX_SAMPLE,
+            "sample_current must be at most {MAX_SAMPLE}, got {sample_current}"
+        );
+        ensure!(
+            sample_child <= MAX_SAMPLE,
+            "sample_child must be at most {MAX_SAMPLE}, got {sample_child}"
+        );
+        Ok(Self {
+            min_confidence,
+            max_depth,
+            sample_current,
+            sample_child,
+        })
+    }
+}
+
 impl Default for SortSettings {
     fn default() -> Self {
         Self {
-            min_confidence: 0.6,
-            max_depth: 6,
-            sample_current: 5,
-            sample_child: 3,
+            min_confidence: DEFAULT_MIN_CONFIDENCE,
+            max_depth: DEFAULT_MAX_DEPTH,
+            sample_current: DEFAULT_SAMPLE_CURRENT,
+            sample_child: DEFAULT_SAMPLE_CHILD,
         }
     }
 }
@@ -149,6 +209,16 @@ pub fn sort_walk(
     settings: &SortSettings,
     model: &dyn DecisionModel,
 ) -> Result<SortOutcome> {
+    // Embedders may build settings by hand,
+    // the vault file is not the only untrusted source,
+    // so the walk enforces the same bounds.
+    SortSettings::new(
+        settings.min_confidence,
+        settings.max_depth,
+        settings.sample_current,
+        settings.sample_child,
+    )
+    .context("Invalid sorting settings")?;
     let root = request
         .root
         .canonicalize()
@@ -183,7 +253,7 @@ pub fn sort_walk(
             return Ok(SortOutcome::Undecided(Undecided {
                 note,
                 reason: UndecidedReason::LowConfidence,
-                stopped_at: display_path(&current, request.vault_root),
+                stopped_at: display_path(&current, request.vault_root)?,
                 preferred: preferred(&choice)
                     .context("Internal: an undecided answer names no option")?,
                 confidence: gate_score(&choice),
@@ -192,7 +262,7 @@ pub fn sort_walk(
         };
 
         let step = TraceStep {
-            folder: display_path(&current, request.vault_root),
+            folder: display_path(&current, request.vault_root)?,
             outcome: match &decision {
                 Decision::Stay => TraceOutcome::Stay,
                 Decision::Enter { folder } => TraceOutcome::Enter(folder.clone()),
@@ -208,7 +278,7 @@ pub fn sort_walk(
                     bail!(
                         "A file named {} already exists in {}",
                         file_name(&note)?.display(),
-                        display_path(&current, request.vault_root).display()
+                        display_path(&current, request.vault_root)?.display()
                     );
                 }
                 trace.push(step);
@@ -225,7 +295,7 @@ pub fn sort_walk(
                     return Ok(SortOutcome::Undecided(Undecided {
                         note,
                         reason: UndecidedReason::DepthExceeded,
-                        stopped_at: display_path(&current, request.vault_root),
+                        stopped_at: display_path(&current, request.vault_root)?,
                         preferred: format!("enter:{folder}"),
                         confidence: gate_score(&choice),
                         trace,
@@ -336,15 +406,18 @@ fn top_option(probabilities: Option<&BTreeMap<String, f64>>) -> Option<String> {
         .map(|(id, _)| id.clone())
 }
 
-/// The path relative to the vault root,
-/// or unchanged when it does not start at it..
-fn display_path(path: &Path, vault_root: &Path) -> PathBuf {
-    let relative = path.strip_prefix(vault_root).unwrap_or(path);
-    if relative.as_os_str().is_empty() {
-        PathBuf::from(".")
-    } else {
-        relative.to_path_buf()
-    }
+/// The path relative to the vault root, as a path.
+///
+/// # Errors
+///
+/// Returns an error when the path lies outside the vault root.
+fn display_path(path: &Path, vault_root: &Path) -> Result<PathBuf> {
+    let relative = datalith_vault::path::path_to_vault_relative(
+        datalith_vault::path::normalized_path(path),
+        datalith_vault::path::normalized_path(vault_root),
+    )?
+    .unwrap_or_else(|| ".".to_string());
+    Ok(PathBuf::from(relative))
 }
 
 /// The file name of the note.

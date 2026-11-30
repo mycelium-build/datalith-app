@@ -12,7 +12,10 @@ use anyhow::{Context, Result, bail};
 
 use serde::{Deserialize, Serialize};
 
-use crate::sorting::walk::SortSettings;
+use crate::sorting::walk::{
+    DEFAULT_MAX_DEPTH, DEFAULT_MIN_CONFIDENCE, DEFAULT_SAMPLE_CHILD, DEFAULT_SAMPLE_CURRENT,
+    SortSettings,
+};
 
 /// Which decision-API serialization a provider speaks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -204,19 +207,19 @@ impl GlobalConfig {
             Ok(content) => content
                 .parse::<toml_edit::DocumentMut>()
                 .with_context(|| format!("Failed to parse {}", path.display()))?,
-            Err(_) => toml_edit::DocumentMut::new(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                toml_edit::DocumentMut::new()
+            }
+            Err(error) => {
+                return Err(error).with_context(|| format!("Failed to read {}", path.display()));
+            }
         };
         for key in ["providers", "models", "sorting"] {
             if let Some(table) = rendered.as_table().get(key).cloned() {
                 document.as_table_mut().insert(key, table);
             }
         }
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("Failed to create {}", parent.display()))?;
-        }
-        std::fs::write(path, document.to_string())
-            .with_context(|| format!("Failed to write {}", path.display()))?;
+        datalith_vault::file_ops::write_atomic(path, document.to_string().as_bytes())?;
         Ok(())
     }
 
@@ -249,6 +252,17 @@ impl GlobalConfig {
                 );
             }
         }
+        SortSettings::new(
+            self.sorting
+                .min_confidence
+                .unwrap_or(DEFAULT_MIN_CONFIDENCE),
+            self.sorting.max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
+            self.sorting
+                .sample_current
+                .unwrap_or(DEFAULT_SAMPLE_CURRENT),
+            self.sorting.sample_child.unwrap_or(DEFAULT_SAMPLE_CHILD),
+        )
+        .with_context(|| format!("{}: invalid sorting settings", path.display()))?;
         Ok(())
     }
 }
@@ -343,17 +357,21 @@ impl AiConfig {
                 model.provider
             );
         };
+        let settings = SortSettings::new(
+            sorting.min_confidence.unwrap_or(DEFAULT_MIN_CONFIDENCE),
+            sorting.max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
+            sorting.sample_current.unwrap_or(DEFAULT_SAMPLE_CURRENT),
+            sorting.sample_child.unwrap_or(DEFAULT_SAMPLE_CHILD),
+        )
+        .with_context(|| {
+            format!("Invalid sorting settings in {global_path} (the vault file may also set them)")
+        })?;
         Ok(Self {
             provider_name: model.provider.clone(),
             provider,
             model_alias,
             model_id: model.model_id,
-            settings: SortSettings {
-                min_confidence: sorting.min_confidence.unwrap_or(0.6),
-                max_depth: sorting.max_depth.unwrap_or(6),
-                sample_current: sorting.sample_current.unwrap_or(5),
-                sample_child: sorting.sample_child.unwrap_or(3),
-            },
+            settings,
         })
     }
 
@@ -671,6 +689,62 @@ mod tests {
         assert!(content.contains("model = \"new\""));
         assert!(!content.contains("old"));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_nan_min_confidence_is_rejected() {
+        let global = config_file(
+            "nan-confidence",
+            "[providers.lmstudio]\nkind = \"systemone\"\nbase_url = \"http://localhost:1234/v1\"\n\n\
+             [models.d1]\nprovider = \"lmstudio\"\nmodel_id = \"d1-2b\"\ntype = \"decision\"\n\n\
+             [sorting]\nmodel = \"d1\"\nmin_confidence = nan\n",
+            false,
+        );
+
+        let error =
+            AiConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
+
+        assert!(error.is_err());
+        let _ = fs::remove_dir_all(global);
+    }
+
+    #[test]
+    fn an_unbounded_depth_or_sample_count_is_rejected() {
+        let global = config_file(
+            "unbounded",
+            "[providers.lmstudio]\nkind = \"systemone\"\nbase_url = \"http://localhost:1234/v1\"\n\n\
+             [models.d1]\nprovider = \"lmstudio\"\nmodel_id = \"d1-2b\"\ntype = \"decision\"\n\n\
+             [sorting]\nmodel = \"d1\"\nmax_depth = 9999\n",
+            false,
+        );
+
+        let error =
+            AiConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
+
+        assert!(error.is_err());
+        let _ = fs::remove_dir_all(global);
+    }
+
+    #[test]
+    fn a_vault_file_with_nan_confidence_is_rejected() {
+        let global = config_file(
+            "vault-nan",
+            "[providers.lmstudio]\nkind = \"systemone\"\nbase_url = \"http://localhost:1234/v1\"\n\n\
+             [models.d1]\nprovider = \"lmstudio\"\nmodel_id = \"d1-2b\"\ntype = \"decision\"\n\n\
+             [sorting]\nmodel = \"d1\"\n",
+            false,
+        );
+        let vault_root = config_file("vault-nan-vault", "[sorting]\nmin_confidence = nan\n", true);
+
+        let error = AiConfig::load_with_global(
+            Some(&global_path(&global)),
+            Some(&vault_root),
+            &Overrides::default(),
+        );
+
+        assert!(error.is_err());
+        let _ = fs::remove_dir_all(global);
+        let _ = fs::remove_dir_all(vault_root);
     }
 
     #[test]
