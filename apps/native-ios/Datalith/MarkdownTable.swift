@@ -55,7 +55,7 @@ final class MarkdownTable: NSTextAttachment {
 
 final class ReaderTextView: UITextView {
   var restorePosition: ((ReaderTextView) -> Void)?
-  private var tables: [(range: NSRange, scroll: UIScrollView, size: CGSize)] = []
+  private var tables: [(range: NSRange, scroll: UIView, size: CGSize)] = []
 
   func installTables() {
     for table in tables { table.scroll.removeFromSuperview() }
@@ -64,10 +64,17 @@ final class ReaderTextView: UITextView {
       .attachment, in: NSRange(location: 0, length: attributedText.length)
     ) {
       attachment, range, _ in
-      guard let table = attachment as? MarkdownTable else { return }
-      let scroll = table.makeScrollView()
+      guard let attachment = attachment as? NSTextAttachment else { return }
+      let scroll: UIView
+      if let table = attachment as? MarkdownTable {
+        scroll = table.makeScrollView()
+      } else if let card = attachment as? PropertyAttachment {
+        scroll = card.card
+      } else {
+        return
+      }
       addSubview(scroll)
-      tables.append((range, scroll, table.bounds.size))
+      tables.append((range, scroll, attachment.bounds.size))
     }
     setNeedsLayout()
   }

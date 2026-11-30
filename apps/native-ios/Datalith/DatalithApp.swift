@@ -56,6 +56,10 @@ struct DatalithApp: App {
     }
     .commands {
       CommandGroup(after: .textEditing) {
+        Button("Edit document") { model.beginEditing(at: model.caret) }
+          .keyboardShortcut("e", modifiers: .command)
+          .disabled(
+            model.editing || model.drawer || model.searching || !model.hasText || !model.writable)
         Button("Search vault") { model.showSearch() }.keyboardShortcut("k", modifiers: .command)
           .disabled(model.editing || model.service == nil)
       }

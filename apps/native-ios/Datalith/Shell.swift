@@ -1,3 +1,4 @@
+import SafariServices
 import SwiftUI
 
 struct Shell: View {
@@ -19,20 +20,24 @@ struct Shell: View {
       ZStack(alignment: .leading) {
         HStack(spacing: 0) {
           if dock {
-            sidebar(docked: true).frame(width: width)
+            sidebar(docked: true, viewportWidth: geo.size.width).frame(width: width)
             Theme.border.frame(width: 1)
           }
           content(wide: wide)
         }
-        if !wide && reveal > 0 {
-          Button {
-            settle { model.drawer = false }
-          } label: {
-            Color.black.opacity(0.28 * reveal / width).ignoresSafeArea()
-          }.buttonStyle(.plain).accessibilityLabel("Close sidebar").accessibilityIdentifier(
-            "closeSidebar")
-          sidebar(docked: false).frame(width: width).offset(x: reveal - width)
-            .shadow(color: .black.opacity(0.13), radius: 8)
+        if !wide {
+          if reveal > 0 {
+            Button {
+              settle { model.drawer = false }
+            } label: {
+              Color.black.opacity(0.28 * reveal / width).ignoresSafeArea()
+            }.buttonStyle(.plain).accessibilityLabel("Close sidebar").accessibilityIdentifier(
+              "closeSidebar")
+          }
+          sidebar(docked: false, viewportWidth: geo.size.width).frame(width: width)
+            .offset(x: reveal - width)
+            .shadow(color: .black.opacity(reveal > 0 ? 0.13 : 0), radius: 8)
+            .allowsHitTesting(reveal > 0).accessibilityHidden(reveal == 0)
         }
       }
       .background {
@@ -69,6 +74,12 @@ struct Shell: View {
         isPresented: Binding(
           get: { model.browserSheet != nil }, set: { if !$0 { model.browserSheet = nil } })
       ) { BrowserSheets(model: model) }
+      .sheet(
+        isPresented: Binding(
+          get: { model.safariURL != nil }, set: { if !$0 { model.safariURL = nil } })
+      ) {
+        if let url = model.safariURL { SafariPage(url: url).ignoresSafeArea() }
+      }
       .overlay(alignment: .bottom) {
         if let toast = model.toast {
           ToastView(toast: toast) {
@@ -90,9 +101,9 @@ struct Shell: View {
 
   private func settle(_ change: () -> Void) { withAnimation(.easeOut(duration: 0.2), change) }
 
-  private func sidebar(docked: Bool) -> some View {
+  private func sidebar(docked: Bool, viewportWidth: CGFloat) -> some View {
     Sidebar(
-      model: model,
+      model: model, viewportWidth: viewportWidth,
       allowsTap: { Date() >= suppressTapUntil && (docked || (model.drawer && translation == 0)) }
     )
     .background(Theme.sidebar.ignoresSafeArea())
@@ -112,8 +123,8 @@ struct Shell: View {
         if model.searching {
           SearchPanel(model: model)
         } else if model.editing {
-          NoteEditor(model: model)
-        } else if model.documentKind == .note, model.path != nil {
+          NoteEditor(model: model).id(model.path)
+        } else if model.hasText, model.path != nil {
           NoteReader(model: model).id(model.path).frame(maxWidth: 700)
         } else if model.path != nil {
           Text("Preview unavailable").foregroundStyle(Theme.muted)
@@ -179,4 +190,12 @@ struct Shell: View {
     }
     .accessibilityAction(named: "Search vault") { model.showSearch() }
   }
+}
+
+private struct SafariPage: UIViewControllerRepresentable {
+  let url: URL
+  func makeUIViewController(context: Context) -> SFSafariViewController {
+    SFSafariViewController(url: url)
+  }
+  func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }

@@ -2,23 +2,87 @@ import SwiftUI
 
 struct NoteEditor: View {
   let model: AppModel
+  @ScaledMetric(relativeTo: .body) private var toolbarLineHeight: CGFloat = 21
   @State private var controls = EditorControls()
 
   var body: some View {
     VStack(spacing: 0) {
       SourceEditor(model: model, controls: controls)
-      if controls.needsFallback {
-        AccessoryFallback(controls: controls)
-          .frame(height: EditorBar.height).background(.bar)
-      }
+      EditorToolbar(controls: controls)
+        .frame(height: max(48, toolbarLineHeight + 20))
+        .background(.bar)
     }
-
   }
 }
 
 @Observable @MainActor
 final class EditorControls {
-  var needsFallback = false
+  struct Completion {
+    let label: String
+    let target: String
+    let folder: String?
+  }
+  var completions: [Completion] = []
+  @ObservationIgnored var queryTask: Task<Void, Never>?
+  @ObservationIgnored var context: WikiContext?
+
+  struct WikiContext: Equatable {
+    let range: NSRange
+    let query: String
+
+    @MainActor init?(_ editor: UITextView) {
+      let text = editor.text as NSString
+      let caret = editor.selectedRange
+      guard caret.length == 0, caret.location <= text.length else { return nil }
+      var start = 0
+      text.getLineStart(&start, end: nil, contentsEnd: nil, for: caret)
+      let open = text.range(
+        of: "[[", options: .backwards,
+        range: NSRange(location: start, length: caret.location - start))
+      guard open.location != NSNotFound else { return nil }
+      let prefix = text.substring(
+        with: NSRange(location: NSMaxRange(open), length: caret.location - NSMaxRange(open)))
+      query = prefix.trimmingCharacters(in: .whitespaces)
+      guard query.count >= 3, !query.contains("]]"), !query.contains("|"), !query.contains("#")
+      else { return nil }
+      let closed =
+        caret.location + 2 <= text.length
+        && text.substring(with: NSRange(location: caret.location, length: 2)) == "]]"
+      range = NSRange(
+        location: open.location, length: caret.location - open.location + (closed ? 2 : 0))
+    }
+  }
+
+  func updateSuggestions(_ view: UITextView, model: AppModel) {
+    let next = model.documentKind == .note ? WikiContext(view) : nil
+    guard next != context else { return }
+    queryTask?.cancel()
+    context = next
+    completions = []
+    guard let next, let service = model.service, let file = model.path else { return }
+    queryTask = Task {
+      let matches = await service.suggestions(next.query, from: file)
+      var items: [Completion] = []
+      for match in matches {
+        guard !Task.isCancelled, let target = await service.insertionTarget(for: match) else {
+          return
+        }
+        let folder = match.path.parentKey
+        items.append(
+          Completion(
+            label: match.label, target: target,
+            folder: target == match.label ? nil : (folder.isEmpty ? "/" : folder)))
+      }
+      if !Task.isCancelled && context == next { completions = items }
+    }
+  }
+
+  func accept(_ item: Completion) {
+    guard let editor, let context, WikiContext(editor) == context else { return }
+    replace(editor, context.range, "[[" + item.target + "]]")
+    editor.selectedRange = NSRange(
+      location: context.range.location + item.target.utf16.count + 4, length: 0)
+  }
   @ObservationIgnored weak var editor: UITextView?
   var finish: () -> Void = {}
 
@@ -40,15 +104,31 @@ final class EditorControls {
     let range = editor.selectedRange
     if action == "Heading" || action == "Task" {
       let line = source.lineRange(for: NSRange(location: range.location, length: 0))
-      let prefix = action == "Heading" ? "# " : "- [ ] "
-      replace(editor, NSRange(location: line.location, length: 0), prefix)
+      let text = source.substring(with: line)
+      let heading = text.prefix { $0 == "#" }.count
+      let old =
+        action == "Heading" && heading > 0 && text.dropFirst(heading).first == " " ? heading + 1 : 0
+      let prefix =
+        action == "Task"
+        ? "- [ ] " : old >= 4 ? "" : String(repeating: "#", count: max(1, old)) + " "
+      replace(editor, NSRange(location: line.location, length: old), prefix)
+      let location = max(line.location, range.location - old) + prefix.utf16.count
       editor.selectedRange = NSRange(
-        location: range.location + prefix.utf16.count, length: range.length)
+        location: location, length: min(range.length, (editor.text as NSString).length - location))
     } else {
       let markers = action == "Bold" ? ("**", "**") : action == "Italic" ? ("*", "*") : ("[[", "]]")
-      replace(editor, range, markers.0 + source.substring(with: range) + markers.1)
-      editor.selectedRange = NSRange(
-        location: range.location + markers.0.utf16.count, length: range.length)
+      let selected = source.substring(with: range)
+      if selected.utf16.count >= markers.0.count + markers.1.count,
+        selected.hasPrefix(markers.0), selected.hasSuffix(markers.1)
+      {
+        let inner = String(selected.dropFirst(markers.0.count).dropLast(markers.1.count))
+        replace(editor, range, inner)
+        editor.selectedRange = NSRange(location: range.location, length: inner.utf16.count)
+      } else {
+        replace(editor, range, markers.0 + selected + markers.1)
+        editor.selectedRange = NSRange(
+          location: range.location + markers.0.utf16.count, length: range.length)
+      }
     }
     editor.scrollRangeToVisible(editor.selectedRange)
   }
@@ -62,101 +142,80 @@ final class EditorControls {
   }
 }
 
-private final class EditorBar: UIInputView {
-  static var height: CGFloat { max(48, UIFont.preferredFont(forTextStyle: .body).lineHeight + 20) }
-  override var intrinsicContentSize: CGSize {
-    CGSize(width: UIView.noIntrinsicMetric, height: Self.height)
-  }
-
-  init(controls: EditorControls) {
-    super.init(
-      frame: CGRect(x: 0, y: 0, width: 360, height: Self.height), inputViewStyle: .keyboard)
-    allowsSelfSizing = true
-    let scroll = UIScrollView()
-    scroll.showsHorizontalScrollIndicator = false
-    let stack = UIStackView()
-    let done = Self.button("Done", icon: "check", controls: controls)
-    addSubview(scroll)
-    addSubview(done)
-    scroll.addSubview(stack)
-    [scroll, done, stack].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
-    for (name, title, icon) in [
-      ("Heading", "H", ""), ("Bold", "B", ""), ("Italic", "I", ""),
-      ("Task", "", "todo"), ("Wikilink", "[[ ]]", ""),
-      ("Undo", "", "undo"), ("Redo", "", "undo"),
-    ] {
-      stack.addArrangedSubview(Self.button(name, title: title, icon: icon, controls: controls))
-    }
-    NSLayoutConstraint.activate([
-      scroll.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
-      scroll.topAnchor.constraint(equalTo: topAnchor),
-      scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
-      scroll.trailingAnchor.constraint(equalTo: done.leadingAnchor),
-      done.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -4),
-      done.centerYAnchor.constraint(equalTo: centerYAnchor),
-      stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
-      stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
-      stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
-      stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-      stack.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor),
-    ])
-  }
-  required init?(coder: NSCoder) { nil }
-
-  private static func button(
-    _ name: String, title: String = "", icon: String, controls: EditorControls
-  ) -> UIButton {
-    let button = UIButton(type: .system)
-    if icon.isEmpty {
-      button.setTitle(title, for: .normal)
-    } else if let image = UIImage(named: icon) {
-      let size = UIFontMetrics.default.scaledValue(for: 17)
-      var symbol = UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { _ in
-        image.draw(in: CGRect(x: 0, y: 0, width: size, height: size))
-      }
-      if name == "Redo" { symbol = symbol.withHorizontallyFlippedOrientation() }
-      button.setImage(symbol.withRenderingMode(.alwaysTemplate), for: .normal)
-    }
-    button.titleLabel?.font = UIFont.preferredFont(forTextStyle: .body)
-      .withTraits(name == "Bold" ? .traitBold : name == "Italic" ? .traitItalic : [])
-    button.titleLabel?.adjustsFontForContentSizeCategory = true
-    button.tintColor =
-      name == "Done" ? Theme.ui("accent.background", fallback: .systemBlue) : .label
-    button.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-    button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-    button.accessibilityLabel = name
-    button.accessibilityIdentifier = "editor." + name.lowercased()
-    button.addAction(UIAction { _ in controls.apply(name) }, for: .touchUpInside)
-    return button
-  }
-}
-
-private struct AccessoryFallback: UIViewRepresentable {
+private struct EditorToolbar: View {
   let controls: EditorControls
-  func makeUIView(context: Context) -> EditorBar { EditorBar(controls: controls) }
-  func updateUIView(_ view: EditorBar, context: Context) {}
+  private let keys = ["Heading", "Bold", "Italic", "Wikilink", "Task", "Undo", "Redo"]
+  var body: some View {
+    HStack(spacing: 0) {
+      ScrollView(.horizontal) {
+        HStack(spacing: 0) {
+          if controls.completions.isEmpty {
+            ForEach(keys, id: \.self) { name in
+              Button {
+                controls.apply(name)
+              } label: {
+                Group {
+                  switch name {
+                  case "Heading": Text("H")
+                  case "Bold": Text("B").bold()
+                  case "Italic": Text("I").italic()
+                  case "Wikilink": Text("[[ ]]")
+                  case "Task": Pixel("todo")
+                  default: Pixel("undo", flip: name == "Redo")
+                  }
+                }.frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+              }.accessibilityLabel(name).accessibilityIdentifier("editor." + name.lowercased())
+            }
+          } else {
+            ForEach(controls.completions, id: \.target) { item in
+              Button {
+                controls.accept(item)
+              } label: {
+                HStack(spacing: 4) {
+                  Text(item.label)
+                  if let folder = item.folder { Text(folder).foregroundStyle(Theme.muted) }
+                }.padding(.horizontal, 12).padding(.vertical, 4)
+                  .background(Theme.panel, in: Capsule())
+              }.frame(minHeight: 44)
+            }
+          }
+        }
+      }.scrollIndicators(.hidden)
+      Button {
+        controls.finish()
+      } label: {
+        Pixel("check").foregroundStyle(Theme.accent).frame(minWidth: 48, minHeight: 44)
+          .contentShape(Rectangle())
+      }.accessibilityLabel("Done").accessibilityIdentifier("editor.done")
+    }.buttonStyle(.plain)
+  }
 }
 
 private final class CaretTextView: UITextView {
   var initialCaretY: CGFloat?
+  weak var controls: EditorControls?
   private var lastViewport = CGSize.zero
-  private var lastOverlap: CGFloat = -1
 
+  override var keyCommands: [UIKeyCommand]? {
+    [
+      ("b", "Bold"), ("i", "Italic"), ("k", "Wikilink"), ("e", "Done"),
+      (UIKeyCommand.inputEscape, "Done"),
+    ].map {
+      let command = UIKeyCommand(
+        input: $0.0, modifierFlags: $0.0 == UIKeyCommand.inputEscape ? [] : .command,
+        action: #selector(handleShortcut(_:)))
+      command.discoverabilityTitle = $0.1
+      command.wantsPriorityOverSystemBehavior = true
+      return command
+    }
+  }
+  @objc private func handleShortcut(_ key: UIKeyCommand) {
+    if let action = key.discoverabilityTitle { controls?.apply(action) }
+  }
   override func layoutSubviews() {
     super.layoutSubviews()
-    guard window != nil else { return }
-    let overlap: CGFloat
-    if let bar = inputAccessoryView, bar.window != nil {
-      let top = convert(bar.bounds, from: bar).minY
-      overlap = min(bounds.height, max(0, bounds.maxY - top))
-    } else {
-      overlap = 0
-    }
-    guard lastViewport != bounds.size || abs(lastOverlap - overlap) > 0.5 else { return }
+    guard lastViewport != bounds.size, window != nil else { return }
     lastViewport = bounds.size
-    lastOverlap = overlap
-    contentInset.bottom = overlap
-    verticalScrollIndicatorInsets.bottom = overlap
     revealCaret()
   }
 
@@ -164,7 +223,7 @@ private final class CaretTextView: UITextView {
     guard let selection = selectedTextRange, isFirstResponder else { return }
     if let y = initialCaretY, bounds.width > 0, bounds.height > 0 {
       initialCaretY = nil
-      layoutManager.ensureLayout(for: textContainer)
+      if let manager = textLayoutManager { manager.ensureLayout(for: manager.documentRange) }
       let rect = caretRect(for: selection.end)
       let viewportY = min(y, max(0, bounds.height - adjustedContentInset.bottom - rect.height - 5))
       let bottom = max(0, contentSize.height - bounds.height + adjustedContentInset.bottom)
@@ -189,19 +248,19 @@ private struct SourceEditor: UIViewRepresentable {
       self.model = model
       self.controls = controls
     }
-    func textViewDidBeginEditing(_ textView: UITextView) { controls.needsFallback = false }
-    func textViewDidEndEditing(_ textView: UITextView) { controls.needsFallback = true }
     func textViewDidChangeSelection(_ textView: UITextView) {
+      controls.updateSuggestions(textView, model: model)
       DispatchQueue.main.async { (textView as? CaretTextView)?.revealCaret() }
     }
     func textViewDidChange(_ view: UITextView) {
       model.edited(view.text)
+      controls.updateSuggestions(view, model: model)
       if view.markedTextRange == nil { style(view) }
     }
     func textView(
       _ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String
     ) -> Bool {
-      guard text == "\n", range.length == 0 else { return true }
+      guard model.documentKind == .note, text == "\n", range.length == 0 else { return true }
       let source = view.text as NSString
       let line = source.lineRange(for: range)
       let before = source.substring(
@@ -227,9 +286,17 @@ private struct SourceEditor: UIViewRepresentable {
     func style(_ view: UITextView) {
       let storage = view.textStorage
       let all = NSRange(location: 0, length: storage.length)
-      let body = UIFont.preferredFont(forTextStyle: .body)
+      let preferred = UIFont.preferredFont(forTextStyle: .body)
+      let body =
+        model.documentKind == .note
+        ? preferred : UIFont.monospacedSystemFont(ofSize: preferred.pointSize, weight: .regular)
       storage.beginEditing()
       storage.setAttributes([.font: body, .foregroundColor: UIColor.label], range: all)
+      defer {
+        storage.endEditing()
+        view.typingAttributes = [.font: body, .foregroundColor: UIColor.label]
+      }
+      guard model.documentKind == .note else { return }
       let text = storage.string
       for match in text.matches(of: /(?m)^(#{1,6}) .+$/) {
         storage.addAttribute(
@@ -240,45 +307,37 @@ private struct SourceEditor: UIViewRepresentable {
         storage.addAttribute(
           .foregroundColor, value: UIColor.secondaryLabel, range: NSRange(match.range, in: text))
       }
-      storage.endEditing()
-      view.typingAttributes = [.font: body, .foregroundColor: UIColor.label]
+      if text.hasPrefix("---"), let end = text.range(of: "\n---") {
+        storage.addAttributes(
+          [
+            .font: UIFont.monospacedSystemFont(ofSize: body.pointSize, weight: .regular),
+            .foregroundColor: Theme.ui("muted.foreground", fallback: .secondaryLabel),
+          ],
+          range: NSRange(text.startIndex..<end.upperBound, in: text))
+      }
     }
   }
 
   func makeCoordinator() -> Coordinator { Coordinator(model, controls) }
   func makeUIView(context: Context) -> UITextView {
-    let view = CaretTextView(frame: .zero, textContainer: nil)
+    let view = CaretTextView(usingTextLayoutManager: true)
     view.initialCaretY = model.editorAnchorY
     view.contentInsetAdjustmentBehavior = .never
     view.isEditable = true
     view.backgroundColor = .clear
-    view.accessibilityLabel = "Markdown source"
+    view.accessibilityLabel = model.documentKind == .note ? "Markdown source" : "Plain text source"
     view.accessibilityIdentifier = "noteEditor"
     view.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 24, right: 16)
     view.keyboardDismissMode = .interactive
     view.smartQuotesType = .no
     view.smartDashesType = .no
     view.autocapitalizationType = .sentences
-    view.inputAccessoryView = EditorBar(controls: controls)
+    view.controls = controls
+    view.clipsToBounds = true
     view.text = model.source
     view.delegate = context.coordinator
     controls.editor = view
-    controls.finish = { [weak view] in
-      if let view, var position = view.selectedTextRange?.end {
-        let visible = view.bounds.inset(by: view.adjustedContentInset)
-        if !visible.intersects(view.caretRect(for: position)),
-          let top = view.closestPosition(
-            to: CGPoint(x: view.textContainerInset.left, y: visible.minY + 1))
-        {
-          position = top
-        }
-        model.readingAnchor = (
-          view.offset(from: view.beginningOfDocument, to: position),
-          view.caretRect(for: position).minY - view.bounds.minY
-        )
-      }
-      Task { await model.done() }
-    }
+    controls.finish = { [model] in Task { await model.done() } }
     view.selectedRange = NSRange(location: min(model.caret, view.text.utf16.count), length: 0)
     DispatchQueue.main.async {
       view.becomeFirstResponder()

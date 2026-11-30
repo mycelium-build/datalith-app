@@ -18,6 +18,8 @@ final class AppModel {
   var expanded: Set<String> = []
   var path: String?
   var documentKind: NodeKind = .note
+  var hasText = false
+  var safariURL: URL?
   var source = ""
   var blocks: [Block] = []
   var back: [String] = []
@@ -29,7 +31,6 @@ final class AppModel {
   var editing = false
   var caret = 0
   var editorAnchorY: CGFloat?
-  @ObservationIgnored var readingAnchor: (offset: Int, y: CGFloat)?
   @ObservationIgnored var readerOffset: CGFloat = 0
   var loading = false
   var catalogRevision = 0
@@ -115,6 +116,7 @@ final class AppModel {
       expanded = Set(UserDefaults.standard.stringArray(forKey: treeKey) ?? [])
       path = nil
       source = ""
+      hasText = false
       dirty = false
       blocks = []
       back = []
@@ -159,13 +161,13 @@ final class AppModel {
         let tree = try await session.tree()
         if service === session { nodes = tree }
       }
-      guard service === session, !loading, !dirty, documentKind == .note,
+      guard service === session, !loading, !dirty, hasText,
         let file = path, paths.contains(file)
       else { return }
       let original = source
-      let (text, rendered) = try await session.read(file)
+      let (text, rendered) = try await session.read(file, markdown: documentKind == .note)
       guard service === session, file == path, !dirty, !loading, original == source else { return }
-      if text != source {
+      if let text, text != source {
         source = text
         blocks = rendered
       }
@@ -198,8 +200,10 @@ final class AppModel {
     guard await flush() else { return }
     do {
       let kind = kind(of: file, in: nodes) ?? .other
-      let (text, rendered) = kind == .note ? try await service.read(file) : ("", [])
-      await service.observe(kind == .note ? file : nil)
+      let (text, rendered): (String?, [Block]) =
+        kind == .image
+        ? (nil, []) : try await service.read(file, markdown: kind == .note)
+      await service.observe(text == nil ? nil : file)
       switch route {
       case .replace:
         back = []
@@ -216,13 +220,16 @@ final class AppModel {
       }
       path = file
       documentKind = kind
-      source = text
+      hasText = text != nil
+      source = text ?? ""
       blocks = rendered
-      readingAnchor = nil
       readerOffset = 0
       caret = 0
       dirty = false
-      editing = false
+      editing =
+        hasText && writable
+        && (kind != .note || UserDefaults.standard.string(forKey: "defaultOpenMode") == "editing")
+      editorAnchorY = nil
       searching = false
       drawer = false
       revealParent(of: file)
@@ -240,14 +247,18 @@ final class AppModel {
 
   func follow(_ authored: String) async {
     let target = authored.removingPercentEncoding ?? authored
-    guard let session = service, let destination = await session.resolve(target),
-      session === service
-    else { return }
-    await navigate(destination, via: .follow)
+    guard let session = service, let file = path else { return }
+    let destination = await session.resolve(target, from: file)
+    guard session === service, path == file else { return }
+    if let destination {
+      await navigate(destination, via: .follow)
+    } else {
+      showToast("Link target not found: " + target)
+    }
   }
 
   func beginEditing(at offset: Int, viewportY: CGFloat? = nil) {
-    guard writable, !loading else { return }
+    guard writable, hasText, !loading else { return }
     editorAnchorY = viewportY
     caret = min(max(0, offset), source.utf16.count)
     editing = true
@@ -295,7 +306,7 @@ final class AppModel {
     loading = true
     defer { loading = false }
     guard await flush() else { return }
-    blocks = await service.render(source)
+    blocks = documentKind == .note ? await service.render(source) : []
     editing = false
   }
 
@@ -325,9 +336,12 @@ final class AppModel {
       if let current = path {
         let updated = remap(current)
         path = updated
-        if documentKind == .note {
+        if hasText {
           await service.observe(updated)
-          (source, blocks) = try await service.read(updated)
+          let document = try await service.read(updated, markdown: documentKind == .note)
+          source = document.0 ?? ""
+          hasText = document.0 != nil
+          blocks = document.1
         }
       }
     case .duplicated: break

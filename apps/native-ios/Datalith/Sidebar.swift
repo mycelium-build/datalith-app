@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Sidebar: View {
   @Bindable var model: AppModel
+  let viewportWidth: CGFloat
   let allowsTap: () -> Bool
 
   struct Row: Identifiable {
@@ -53,13 +54,13 @@ struct Sidebar: View {
                 .accessibilityAction(named: "New item") { actions(nil) }
             }.frame(minHeight: geo.size.height, alignment: .top)
           }
-          .task(id: Reveal(path: model.path, viewport: geo.size, drawer: model.drawer)) {
+          .task(id: Reveal(path: model.path, width: viewportWidth)) {
             guard let path = model.path else { return }
             model.revealParent(of: path)
             await Task.yield()
             if !Task.isCancelled { proxy.scrollTo(path, anchor: .center) }
           }
-        }
+        }.id(model.currentVaultID)
       }
       Divider()
       HStack {
@@ -79,8 +80,7 @@ struct Sidebar: View {
 
   private struct Reveal: Equatable {
     let path: String?
-    let viewport: CGSize
-    let drawer: Bool
+    let width: CGFloat
   }
 
   private func treeRow(_ row: Row) -> some View {
@@ -114,8 +114,7 @@ struct Sidebar: View {
       }
     )
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(node.name)
-    .accessibilityValue(folder ? (expanded ? "Expanded" : "Collapsed") : "")
+    .accessibilityLabel(folder ? node.name + (expanded ? ", expanded" : ", collapsed") : node.name)
     .accessibilityAddTraits(.isButton)
     .accessibilityAddTraits(node.path == model.path ? .isSelected : [])
     .accessibilityIdentifier("tree." + node.path)

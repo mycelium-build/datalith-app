@@ -36,6 +36,7 @@ actor VaultService {
   static let documentation = URL(fileURLWithPath: "/datalith-embedded:/documentation")
   let url: URL
   private let scoped: Bool
+  private var plainEncoding: (path: String, encoding: String.Encoding, prefix: Data)?
   private var vault: Vault?
   private var listener: CatalogEvents?
   private var observation: DocumentObservation?
@@ -71,7 +72,29 @@ actor VaultService {
 
   func tree() throws -> [TreeNode] { try vault?.tree() ?? [] }
   func search(_ query: String) -> [SearchHit] { vault?.search(query: query) ?? [] }
-  func resolve(_ target: String) -> String? { vault?.resolve(target: target) }
+  func resolve(_ authored: String, from file: String) -> String? {
+    let target = String(authored.prefix(while: { $0 != "#" }))
+    guard !target.isEmpty else { return nil }
+    if target.hasPrefix("./") || target.hasPrefix("../") {
+      let parent = url.appendingPathComponent(file).deletingLastPathComponent()
+      let candidate = parent.appendingPathComponent(target).standardizedFileURL.path
+      let prefix = url.standardizedFileURL.path + "/"
+      if candidate.hasPrefix(prefix),
+        let relative = vault?.resolve(target: String(candidate.dropFirst(prefix.count)))
+      {
+        return relative
+      }
+    }
+    return vault?.resolve(target: target)
+  }
+
+  func suggestions(_ query: String, from file: String) -> [Suggestion] {
+    vault?.suggest(prefix: query, current: file) ?? []
+  }
+
+  func insertionTarget(for item: Suggestion) -> String? {
+    vault?.wikiLinkTarget(path: item.path, label: item.label)
+  }
   func observe(_ path: String?) {
     guard url != Self.documentation, let path, let listener else {
       observation = nil
@@ -89,11 +112,50 @@ actor VaultService {
     listener.changed(paths: [path], structureChanged: false)
   }
 
-  func read(_ path: String) throws -> (String, [Block]) {
+  func read(_ path: String, markdown: Bool) throws -> (String?, [Block]) {
     guard let vault else { throw CocoaError(.fileNoSuchFile) }
+    if !markdown {
+      let bytes = try vault.readBytes(path: path)
+      let signatures: [(String.Encoding, [UInt8])] = [
+        (.utf32LittleEndian, [0xff, 0xfe, 0, 0]), (.utf32BigEndian, [0, 0, 0xfe, 0xff]),
+        (.utf16LittleEndian, [0xff, 0xfe]), (.utf16BigEndian, [0xfe, 0xff]),
+        (.utf8, [0xef, 0xbb, 0xbf]),
+      ]
+      var (encoding, signature) = signatures.first { bytes.starts(with: $0.1) } ?? (.utf8, [])
+      let payload = bytes.dropFirst(signature.count)
+      var decoded = String(data: payload, encoding: encoding)
+      if decoded == nil, signature.isEmpty, !bytes.contains(0) {
+        var detected: NSString?
+        let candidate = String.Encoding(
+          rawValue: NSString.stringEncoding(
+            for: bytes,
+            encodingOptions: [.allowLossyKey: false], convertedString: &detected,
+            usedLossyConversion: nil))
+        if let text = detected as String?, text.data(using: candidate) == bytes {
+          decoded = text
+          encoding = candidate
+        }
+      }
+      guard let decoded, !decoded.utf8.contains(0) else { return (nil, []) }
+      plainEncoding = (path, encoding, Data(signature))
+      return (decoded, [])
+    }
     let text = try vault.read(path: path)
     return (text, renderMarkdown(text: text))
   }
+  func unresolvedLinks(in blocks: [Block], note: String) -> Set<String> {
+    let inline = blocks.flatMap(\.spans).filter { $0.wiki && !$0.image }.compactMap(\.target)
+    let properties = blocks.flatMap(\.properties).flatMap(\.values).compactMap { value -> String? in
+      guard case .link(_, let target) = value, URL(string: target)?.scheme == nil else {
+        return nil
+      }
+      return target
+    }
+    return Set(inline + properties).filter {
+      resolve($0.removingPercentEncoding ?? $0, from: note) == nil
+    }
+  }
+
   func images(in blocks: [Block], note: String) -> [String: UIImage] {
     let root = url.resolvingSymlinksInPath().standardizedFileURL
     let parent = root.appendingPathComponent(note).deletingLastPathComponent()
@@ -152,6 +214,13 @@ actor VaultService {
   func render(_ text: String) -> [Block] { renderMarkdown(text: text) }
   func write(_ text: String, to path: String) throws {
     guard let vault else { throw CocoaError(.fileNoSuchFile) }
-    try vault.write(path: path, text: text)
+    if let format = plainEncoding, format.path == path {
+      guard let bytes = text.data(using: format.encoding) else {
+        throw CocoaError(.fileWriteInapplicableStringEncoding)
+      }
+      try vault.writeBytes(path: path, bytes: format.prefix + bytes)
+    } else {
+      try vault.write(path: path, text: text)
+    }
   }
 }

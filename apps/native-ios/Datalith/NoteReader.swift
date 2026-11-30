@@ -12,25 +12,43 @@ extension UIFont {
 
 private let sourceOffset = NSAttributedString.Key("DatalithSourceOffset")
 private let sourceLength = NSAttributedString.Key("DatalithSourceLength")
+private let inertImage = NSAttributedString.Key("DatalithImage")
 private let linkTarget = NSAttributedString.Key("DatalithTarget")
 
 struct NoteReader: View {
   let model: AppModel
   @State private var images: [String: UIImage] = [:]
+  @State private var unresolved: Set<String> = []
+  @State private var revision = 0
+  private struct Resources: Equatable {
+    let source: String
+    let catalog: Int
+  }
   var body: some View {
     GeometryReader { geo in
-      ReadingText(images: images, width: geo.size.width, model: model)
+      ReadingText(
+        images: images, unresolved: unresolved, revision: revision, width: geo.size.width,
+        model: model)
     }
-    .task(id: model.source) {
+    .task(id: Resources(source: model.source, catalog: model.catalogRevision)) {
       guard let file = model.path, let service = model.service else { return }
       let loaded = await service.images(in: model.blocks, note: file)
-      if !Task.isCancelled { images = loaded }
+      let missing = await service.unresolvedLinks(in: model.blocks, note: file)
+      if !Task.isCancelled {
+        if images.keys != loaded.keys || !loaded.isEmpty || missing != unresolved {
+          images = loaded
+          unresolved = missing
+          revision += 1
+        }
+      }
     }
   }
 }
 
 private struct ReadingText: UIViewRepresentable {
   let images: [String: UIImage]
+  let unresolved: Set<String>
+  let revision: Int
   let width: CGFloat
   let model: AppModel
   @Environment(\.dynamicTypeSize) private var size
@@ -39,7 +57,7 @@ private struct ReadingText: UIViewRepresentable {
     let model: AppModel
     var lastSource: String?
     var lastSize: DynamicTypeSize?
-    var imageCount = 0
+    var revision = -1
     var width: CGFloat = 0
     let path: String?
     init(_ model: AppModel) {
@@ -48,7 +66,7 @@ private struct ReadingText: UIViewRepresentable {
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-      if model.path == path, !model.editing, model.readingAnchor == nil,
+      if model.path == path, !model.editing,
         scrollView.isDragging || scrollView.isDecelerating
       {
         model.readerOffset = scrollView.contentOffset.y
@@ -67,9 +85,22 @@ private struct ReadingText: UIViewRepresentable {
       if (view as? ReaderTextView)?.containsTable(at: point) == true { return }
       guard let position = view.closestPosition(to: point) else { return }
       let offset = view.offset(from: view.beginningOfDocument, to: position)
-      let index = min(view.attributedText.length - 1, offset)
+      // closestPosition returns an insertion boundary, which can be the newline
+      // after an attachment when its right half is tapped. Hit-test the actual glyph.
+      let containerPoint = CGPoint(
+        x: point.x - view.textContainerInset.left,
+        y: point.y - view.textContainerInset.top)
+      let glyph = view.layoutManager.glyphIndex(for: containerPoint, in: view.textContainer)
+      guard glyph < view.layoutManager.numberOfGlyphs else { return }
+      let glyphBounds = view.layoutManager.boundingRect(
+        forGlyphRange: NSRange(location: glyph, length: 1), in: view.textContainer)
+      let index =
+        glyphBounds.contains(containerPoint)
+        ? view.layoutManager.characterIndexForGlyph(at: glyph)
+        : min(view.attributedText.length - 1, offset)
       var run = NSRange()
       let attributes = view.attributedText.attributes(at: index, effectiveRange: &run)
+      if attributes[inertImage] != nil { return }
       if let target = attributes[linkTarget] as? String {
         activate(target)
       } else if let start = attributes[sourceOffset] as? Int {
@@ -85,7 +116,11 @@ private struct ReadingText: UIViewRepresentable {
       if let url = URL(string: target),
         ["https", "http", "mailto", "tel", "sms"].contains(url.scheme?.lowercased() ?? "")
       {
-        UIApplication.shared.open(url)
+        if ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
+          model.safariURL = url
+        } else {
+          UIApplication.shared.open(url)
+        }
       } else {
         Task { await model.follow(target) }
       }
@@ -140,15 +175,22 @@ private struct ReadingText: UIViewRepresentable {
   func updateUIView(_ view: ReaderTextView, context: Context) {
     let c = context.coordinator
     guard
-      c.lastSource != model.source || c.lastSize != size || c.imageCount != images.count
+      c.lastSource != model.source || c.lastSize != size || c.revision != revision
         || c.width != width
     else { return }
     c.lastSource = model.source
     c.lastSize = size
-    c.imageCount = images.count
+    c.revision = revision
     c.width = width
-    view.attributedText = richText(traits: view.traitCollection) {
+    view.attributedText = richText(
+      traits: view.traitCollection,
+      edit: { [weak view] offset in
+        model.readerOffset = view?.contentOffset.y ?? 0
+        model.beginEditing(at: offset)
+      }, follow: { [weak c] in c?.activate($0) }
+    ) {
       [weak view, weak c] text, index in
+      guard text.attribute(inertImage, at: index, effectiveRange: nil) == nil else { return }
       if let target = text.attribute(linkTarget, at: index, effectiveRange: nil) as? String {
         c?.activate(target)
       } else {
@@ -160,54 +202,38 @@ private struct ReadingText: UIViewRepresentable {
       }
     }
     view.installTables()
-    if let anchor = model.readingAnchor {
-      view.restorePosition = { view in
-        view.layoutManager.ensureLayout(for: view.textContainer)
-        let text = view.attributedText!
-        var nearest = 0
-        text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) {
-          attributes, range, stop in
-          guard let start = attributes[sourceOffset] as? Int else { return }
-          if start > anchor.offset {
-            stop.pointee = true
-            return
-          }
-          let distance = anchor.offset - start
-          nearest = range.location + min(distance, range.length)
-          if let length = attributes[sourceLength] as? Int, length > 0, distance < length {
-            stop.pointee = true
-          }
-        }
-        guard let position = view.position(from: view.beginningOfDocument, offset: nearest) else {
-          return
-        }
-        let rect = view.caretRect(for: position)
-        let used = view.layoutManager.usedRect(for: view.textContainer)
-        let limit = max(
-          0,
-          used.maxY + view.textContainerInset.top + view.textContainerInset.bottom
-            - view.bounds.height)
-        let offset = min(limit, max(0, rect.minY - anchor.y))
-        view.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
-        model.readerOffset = offset
-        model.readingAnchor = nil
-      }
-    } else if model.readerOffset > 0 {
+    if model.readerOffset > 0 {
       let offset = model.readerOffset
-      view.restorePosition = { $0.setContentOffset(CGPoint(x: 0, y: offset), animated: false) }
+      view.restorePosition = {
+        $0.layoutManager.ensureLayout(for: $0.textContainer)
+        $0.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+      }
     }
   }
 
   private func richText(
-    traits: UITraitCollection, activate: @escaping (NSAttributedString, Int) -> Void
+    traits: UITraitCollection, edit: @escaping (Int) -> Void, follow: @escaping (String) -> Void,
+    activate: @escaping (NSAttributedString, Int) -> Void
   ) -> NSAttributedString {
     let result = NSMutableAttributedString()
     let ink = Theme.ui("foreground", fallback: .label)
     let muted = Theme.ui("muted.foreground", fallback: .secondaryLabel)
+    let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+    if model.source.isEmpty || model.documentKind != .note {
+      let empty = model.source.isEmpty
+      return NSAttributedString(
+        string: empty ? (model.writable ? "Tap to write" : "") : model.source,
+        attributes: [
+          .font: model.documentKind == .note
+            ? body : UIFont.monospacedSystemFont(ofSize: body.pointSize, weight: .regular),
+          .foregroundColor: empty ? muted : ink, sourceOffset: 0,
+          sourceLength: model.source.utf16.count,
+        ])
+    }
     for (index, block) in model.blocks.enumerated() {
       let paragraph = NSMutableParagraphStyle()
       paragraph.paragraphSpacing = block.kind == .frontmatter ? 3 : block.kind == .listItem ? 4 : 12
-      paragraph.lineSpacing = 2
+      paragraph.lineHeightMultiple = 1.2
       paragraph.firstLineHeadIndent =
         CGFloat(block.quoteDepth) * 12 + (block.kind == .listItem ? CGFloat(block.level) * 14 : 0)
       paragraph.headIndent = paragraph.firstLineHeadIndent + (block.kind == .listItem ? 18 : 0)
@@ -225,6 +251,14 @@ private struct ReadingText: UIViewRepresentable {
       ]
       func append(_ text: String) {
         result.append(NSAttributedString(string: text, attributes: base))
+      }
+      if block.kind == .frontmatter {
+        let card = PropertyAttachment(
+          block: block, width: max(1, width - 46), bodySize: body.pointSize,
+          unresolved: unresolved, edit: edit, follow: follow)
+        result.append(NSAttributedString(attachment: card, attributes: base))
+        if index < model.blocks.count - 1 { append("\n") }
+        continue
       }
       if block.quoteDepth > 0 { append("▏") }
       if block.kind == .listItem {
@@ -247,9 +281,15 @@ private struct ReadingText: UIViewRepresentable {
         attributes[sourceOffset] = Int(span.source.location)
         attributes[sourceLength] = Int(span.source.length)
         if span.code { attributes[.backgroundColor] = UIColor.secondarySystemFill }
-        if let target = span.target {
+        if !span.image, let target = span.target {
           attributes[linkTarget] = target
-          attributes[.link] = URL(string: "datalith-link:open")
+          if unresolved.contains(target) {
+            attributes[.foregroundColor] = muted
+            attributes[.underlineStyle] =
+              NSUnderlineStyle.patternDash.rawValue | NSUnderlineStyle.single.rawValue
+          } else {
+            attributes[.link] = URL(string: "datalith-link:open")
+          }
         }
         var label = span.text.isEmpty && span.image ? span.target ?? "" : span.text
         if span.image, let key = span.target, let image = images[key] {
@@ -262,14 +302,14 @@ private struct ReadingText: UIViewRepresentable {
           attributes[.attachment] = attachment
           label = "\u{fffc}"
         }
-        if block.kind == .frontmatter, let first = label.firstIndex(of: "\n"),
-          let last = label.range(of: "\n---", options: .backwards),
-          label.index(after: first) <= last.lowerBound
-        {
-          let start = label.index(after: first)
-          attributes[sourceOffset] = Int(span.source.location) + label[..<start].utf16.count
-          label = String(label[start..<last.lowerBound])
-          attributes[sourceLength] = label.utf16.count
+        if span.image {
+          attributes[inertImage] = true
+          if attributes[.attachment] == nil {
+            label = span.target ?? span.text
+            attributes[.foregroundColor] = muted
+            attributes[.backgroundColor] = Theme.ui(
+              "muted.background", fallback: .secondarySystemFill)
+          }
         }
         let attributed = NSAttributedString(string: label, attributes: attributes)
         if block.kind == .table {
