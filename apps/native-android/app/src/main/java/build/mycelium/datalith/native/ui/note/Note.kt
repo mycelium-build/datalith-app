@@ -26,6 +26,8 @@ import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
+import build.mycelium.datalith.native.shell.TaskCheckbox
+import build.mycelium.datalith.native.shell.taskLabelAlignment
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.ui.files.ReadOnlyChip
 import build.mycelium.datalith.native.workspace.*
@@ -456,12 +458,11 @@ private fun BlockView(
     ) {
         if (block.kind == BlockKind.LIST_ITEM) {
             if (block.checked != null)
-                Checkbox(
-                    block.checked == true,
-                    if (readOnly) null else ({ toggle(block) }),
-                    Modifier.sizeIn(minWidth = 40.dp, minHeight = 40.dp),
+                TaskCheckbox(
+                    checked = block.checked == true,
                     enabled = !readOnly,
-                )
+                    label = annotated.text,
+                ) { toggle(block) }
             else
                 Text(
                     block.ordinal?.let { "$it. " } ?: "•  ",
@@ -486,7 +487,7 @@ private fun BlockView(
             }
         Text(
             annotated,
-            Modifier.fillMaxWidth()
+            Modifier.then(if (block.checked != null) taskLabelAlignment() else Modifier).fillMaxWidth()
                 .onGloballyPositioned { y = it.positionInWindow().y }
                 .semantics {
                     if (!readOnly)
