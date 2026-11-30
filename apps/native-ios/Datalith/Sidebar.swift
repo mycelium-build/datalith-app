@@ -54,8 +54,10 @@ struct Sidebar: View {
             }.frame(minHeight: geo.size.height, alignment: .top)
           }
           .task(id: Reveal(path: model.path, viewport: geo.size, drawer: model.drawer)) {
+            guard let path = model.path else { return }
+            model.revealParent(of: path)
             await Task.yield()
-            if !Task.isCancelled, let path = model.path { proxy.scrollTo(path, anchor: .center) }
+            if !Task.isCancelled { proxy.scrollTo(path, anchor: .center) }
           }
         }
       }
