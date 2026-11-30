@@ -106,3 +106,34 @@ pub fn long_press_area(
     .left_0()
     .size_full()
 }
+
+/// Covers its parent and calls `action` the moment a finger lands inside it,
+/// before GPUI knows whether the touch is a tap, a pan or a long press.
+///
+/// GPUI turns a touch into a click only when the finger lifts, so a row
+/// cannot show it is pressed from its click alone. It offers every touch as a
+/// drag when it starts, which this listens to without claiming it: the touch
+/// goes on to become whatever it becomes. Give the parent `relative()`.
+pub fn touch_down_area(
+    action: impl Fn(&mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
+) -> impl gpui_kit::IntoElement {
+    use gpui_kit::{DispatchPhase, TouchDragEvent, TouchPhase};
+    gpui_kit::canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            let bounds = bounds.intersect(&window.content_mask().bounds);
+            window.on_mouse_event(move |event: &TouchDragEvent, phase, window, cx| {
+                if phase == DispatchPhase::Bubble
+                    && event.phase == TouchPhase::Started
+                    && bounds.contains(&event.start_position)
+                {
+                    action(window, cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}

@@ -18,6 +18,7 @@ pub mod contexts;
 pub mod editors;
 pub mod handler;
 pub mod icons;
+pub mod motion;
 pub mod notifications;
 pub mod registry;
 pub mod scroll;
