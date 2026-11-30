@@ -15,7 +15,21 @@ import uniffi.datalith_android_ffi.*
 enum class Sheet {
     Vaults,
     Remove,
+    Actions,
+    Name,
+    Move,
+    Link,
 }
+
+enum class FileAction(val label: String, val defaultName: String, val extension: String) {
+    Note("New note", "Untitled", ".md"),
+    Todo("New todo", "Untitled", ".todotxt"),
+    Base("New base", "Untitled", ".base"),
+    Folder("New folder", "New folder", ""),
+    Rename("Rename", "", ""),
+}
+
+data class Undo(val path: String, val item: DeletedItem)
 
 enum class Navigation {
     Browse,
@@ -43,8 +57,18 @@ data class WorkspaceState(
     val query: String = "",
     val hits: List<Hit> = emptyList(),
     val searching: Boolean = false,
+    val failedVault: Recent? = null,
+    val target: String = "",
+    val fileAction: FileAction = FileAction.Note,
+    val formError: String? = null,
+    val folders: List<String> = emptyList(),
+    val undo: Undo? = null,
+    val link: String = "",
+    val wiki: Boolean = false,
+    val recentFiles: List<String> = emptyList(),
     val hint: Boolean = false,
     val error: String? = null,
+    val readOnly: Boolean = false,
 )
 
 class Workspace(app: Application) : AndroidViewModel(app) {
@@ -97,7 +121,32 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             return
         }
         save()
-        val next = VaultRepository.open(getApplication(), grant)
+        val recent = prefs.recents()
+        val next =
+            try {
+                VaultRepository.open(getApplication(), grant)
+            } catch (e: Exception) {
+                repo?.close()
+                repo = null
+                val failed =
+                    recent.find { it.uri == grant }
+                        ?: Recent(
+                            grant,
+                            android.net.Uri.parse(grant)
+                                .lastPathSegment
+                                .orEmpty()
+                                .substringAfterLast('/'),
+                        )
+                update {
+                    WorkspaceState(
+                        loading = false,
+                        failedVault = failed,
+                        recents = recent,
+                        drawer = true,
+                    )
+                }
+                return
+            }
         val expanded = prefs.expanded(grant)
         val tree =
             try {
@@ -106,17 +155,29 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 next.close()
                 throw e
             }
+        searches?.cancel()
+        suggestions?.cancel()
+        s.undo?.item?.close()
         val old = repo
         repo = next
         update {
-            WorkspaceState(loading = false, vault = next.recent, expanded = expanded, rows = tree)
+            WorkspaceState(
+                loading = false,
+                vault = next.recent,
+                readOnly = next.readOnly,
+                expanded = expanded,
+                rows = tree,
+            )
         }
         old?.close()
         prefs.select(next.recent)
         val recents = prefs.recents()
-        val last = prefs.last(grant)
+        val last =
+            prefs.last(grant)
+                ?: "Welcome.md".takeIf { next.recent == VaultRepository.documentation }
         val hint = last == null && prefs.showHint()
-        update { it.copy(recents = recents, hint = hint) }
+        val files = prefs.recentFiles(grant)
+        update { it.copy(recents = recents, recentFiles = files, hint = hint) }
         next.events(
             object : ChangeListener {
                 override fun changed(paths: List<String>, structureChanged: Boolean) {
@@ -192,9 +253,138 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         action {
             s.removeUri?.let { prefs.remove(it) }
             val recent = prefs.recents()
-            update { it.copy(recents = recent, sheet = Sheet.Vaults) }
+            update {
+                if (it.failedVault?.uri == it.removeUri && it.failedVault != null)
+                    WorkspaceState(loading = false, recents = recent, sheet = Sheet.Vaults)
+                else it.copy(recents = recent, sheet = Sheet.Vaults)
+            }
         }
     }
+
+    fun rowActions(path: String) = update { it.copy(sheet = Sheet.Actions, target = path) }
+
+    fun name(action: FileAction, target: String) = update {
+        it.copy(sheet = Sheet.Name, target = target, fileAction = action, formError = null)
+    }
+
+    private fun parentOfTarget() =
+        if (s.rows.any { it.entry.path == s.target && it.entry.kind == EntryKind.FOLDER }) s.target
+        else s.target.substringBeforeLast('/', "")
+
+    private fun child(parent: String, name: String) =
+        if (parent.isEmpty()) name else "$parent/$name"
+
+    fun submit(input: String) = action {
+        val vault = repo ?: return@action
+        if (s.readOnly || s.sheet != Sheet.Name) return@action
+        try {
+            val name = input.trim()
+            require(name.isNotEmpty() && !name.startsWith('.') && '/' !in name && '\\' !in name) {
+                "Enter a file or folder name"
+            }
+            val action = s.fileAction
+            if (action == FileAction.Rename) {
+                val to = child(s.target.substringBeforeLast('/', ""), name)
+                if (to != s.target) rename(s.target, to)
+            } else {
+                val path =
+                    child(
+                        parentOfTarget(),
+                        if (name.endsWith(action.extension, true)) name else name + action.extension,
+                    )
+                vault.create(path, action == FileAction.Folder)
+                if (action == FileAction.Folder) {
+                    val expanded = s.expanded + path + parentOfTarget()
+                    prefs.expand(vault.recent.uri, expanded)
+                    update { it.copy(expanded = expanded, drawer = true) }
+                } else navigate(path, Navigation.Browse)
+            }
+            refreshTree()
+            sheet(null)
+        } catch (e: Exception) {
+            update { it.copy(formError = e.localizedMessage ?: "Cannot use that name") }
+        }
+    }
+
+    private suspend fun rewritePaths(from: String, to: String?) {
+        val vault = repo ?: return
+        fun map(path: String) =
+            if (path == from || path.startsWith("$from/")) to?.plus(path.removePrefix(from))
+            else path
+        prefs.rewrite(vault.recent.uri, from, to)
+        val current = s.document?.path?.let(::map)?.let { vault.document(it) }
+        val recent = prefs.recentFiles(vault.recent.uri)
+        val expanded = prefs.expanded(vault.recent.uri)
+        update {
+            it.copy(
+                document = current,
+                recentFiles = recent,
+                expanded = expanded,
+                back = it.back.mapNotNull(::map),
+                forward = it.forward.mapNotNull(::map),
+            )
+        }
+    }
+
+    private suspend fun rename(from: String, to: String) {
+        val vault = repo ?: return
+        val parent = to.substringBeforeLast('/', "")
+        require(vault.tree(emptySet(), parent).none { it.entry.path == to }) {
+            "An item with that name already exists"
+        }
+        val rewritten = vault.rename(from, to)
+        rewritePaths(from, to)
+        if (!rewritten) update { it.copy(error = "Some links could not be updated") }
+    }
+
+    fun destinations() = action {
+        val folders =
+            repo?.folders().orEmpty().filterNot { it == s.target || it.startsWith(s.target + "/") }
+        update { it.copy(folders = folders, sheet = Sheet.Move) }
+    }
+
+    fun move(from: String, parent: String) = action {
+        if (s.readOnly) return@action
+        val to = child(parent, from.substringAfterLast('/'))
+        if (to != from) rename(from, to)
+        refreshTree()
+        sheet(null)
+    }
+
+    fun duplicate() = action {
+        val vault = repo ?: return@action
+        if (s.readOnly) return@action
+        vault.duplicate(s.target)
+        refreshTree()
+        sheet(null)
+    }
+
+    fun delete() = action {
+        val vault = repo ?: return@action
+        if (s.readOnly || s.sheet != Sheet.Actions) return@action
+        val path = s.target
+        val item = vault.delete(path)
+        s.undo?.item?.close()
+        update { it.copy(sheet = null, undo = Undo(path, item)) }
+        rewritePaths(path, null)
+        refreshTree()
+    }
+
+    fun finishUndo(toast: Undo, restore: Boolean) = action {
+        if (s.undo !== toast) return@action
+        if (restore) repo?.restore(toast.item)
+        toast.item.close()
+        update { it.copy(undo = null) }
+        refreshTree()
+    }
+
+    fun link(target: String, wiki: Boolean) = update {
+        it.copy(sheet = Sheet.Link, link = target, wiki = wiki)
+    }
+
+    suspend fun render(text: String) = repo?.render(text).orEmpty()
+
+    suspend fun image(path: String) = repo?.image(path)
 
     fun settings() = update { it.copy(settings = true, drawer = false) }
 
@@ -244,9 +434,12 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             )
         }
         prefs.opened(vault.recent.uri, path)
+        val recent = prefs.recentFiles(vault.recent.uri)
+        update { it.copy(recentFiles = recent) }
     }
 
     fun startEdit(offset: Int) {
+        if (s.readOnly) return
         val doc = s.document ?: return
         update {
             it.copy(
@@ -315,6 +508,20 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    fun format(left: String, right: String) {
+        val field = s.editor ?: return
+        val start = field.selection.min
+        val end = field.selection.max
+        val replacement = left + field.text.substring(start, end) + right
+        val caret =
+            when {
+                right == "]()" -> start + replacement.length - 1
+                start == end -> start + left.length
+                else -> start + replacement.length
+            }
+        change(TextFieldValue(field.text.replaceRange(start, end, replacement), TextRange(caret)))
+    }
+
     fun suggest(target: String) {
         val field = s.editor ?: return
         val prefix = wikiPrefix(field) ?: return
@@ -367,6 +574,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggle(block: Block) {
+        if (s.readOnly) return
         action {
             val doc = s.document ?: return@action
             val offset = block.checkboxOffset ?: return@action
@@ -392,13 +600,22 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             searches =
                 viewModelScope.launch {
                     delay(120)
-                    val hits = repo?.search(text).orEmpty()
+                    val hits =
+                        try {
+                            repo?.search(text).orEmpty()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            showError(e)
+                            emptyList()
+                        }
                     if (s.search && s.query == text)
                         update { it.copy(hits = hits, searching = false) }
                 }
     }
 
     override fun onCleared() {
+        s.undo?.item?.close()
         repo?.let { vault -> CoroutineScope(Dispatchers.IO).launch { vault.close() } }
         super.onCleared()
     }

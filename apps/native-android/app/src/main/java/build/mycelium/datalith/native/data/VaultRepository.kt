@@ -13,22 +13,38 @@ data class Document(val path: String, val source: String, val blocks: List<Block
 class VaultRepository
 private constructor(
     val recent: Recent,
-    private val provider: SafProvider,
+    val readOnly: Boolean,
+    private val provider: SafProvider?,
     private val vault: Vault,
 ) {
     companion object {
+        val documentation = Recent("datalith:documentation", "Datalith Documentation")
+
         suspend fun open(context: Context, grant: String) =
             withContext(Dispatchers.IO) {
-                val provider = SafProvider(context.contentResolver, Uri.parse(grant))
+                if (grant == documentation.uri)
+                    return@withContext VaultRepository(
+                        documentation,
+                        true,
+                        null,
+                        Vault.documentation(context.cacheDir.path),
+                    )
+                val uri = Uri.parse(grant)
+                val permission =
+                    context.contentResolver.persistedUriPermissions.firstOrNull {
+                        it.uri == uri && it.isReadPermission
+                    } ?: throw SecurityException("Folder access was revoked")
+                val provider = SafProvider(context.contentResolver, uri)
                 VaultRepository(
                     Recent(grant, provider.vaultName()),
+                    !permission.isWritePermission,
                     provider,
                     Vault.open(grant, provider, context.cacheDir.path),
                 )
             }
     }
 
-    suspend fun tree(expanded: Set<String>) =
+    suspend fun tree(expanded: Set<String>, root: String = "") =
         withContext(Dispatchers.IO) {
             buildList {
                 fun children(folder: String, depth: Int) {
@@ -38,7 +54,7 @@ private constructor(
                             children(entry.path, depth + 1)
                     }
                 }
-                children("", 0)
+                children(root, 0)
             }
         }
 
@@ -50,6 +66,40 @@ private constructor(
                 text,
                 if (path.endsWith(".md", true)) vault.renderMarkdown(text) else emptyList(),
             )
+        }
+
+    suspend fun create(path: String, folder: Boolean) =
+        withContext(Dispatchers.IO) {
+            if (folder) vault.createFolder(path) else vault.createNote(path)
+        }
+
+    suspend fun rename(from: String, to: String) =
+        withContext(Dispatchers.IO) { vault.rename(from, to) }
+
+    suspend fun duplicate(path: String) = withContext(Dispatchers.IO) { vault.duplicate(path) }
+
+    suspend fun delete(path: String) = withContext(Dispatchers.IO) { vault.delete(path) }
+
+    suspend fun restore(item: DeletedItem) = withContext(Dispatchers.IO) { vault.restore(item) }
+
+    suspend fun folders() =
+        withContext(Dispatchers.IO) {
+            buildList {
+                fun children(parent: String) {
+                    for (e in vault.tree(parent)) if (e.kind == EntryKind.FOLDER) {
+                        add(e.path)
+                        children(e.path)
+                    }
+                }
+                add("")
+                children("")
+            }
+        }
+
+    suspend fun image(path: String) =
+        withContext(Dispatchers.IO) {
+            val bytes = vault.readBytes(path)
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         }
 
     suspend fun render(text: String) = withContext(Dispatchers.IO) { vault.renderMarkdown(text) }
@@ -67,13 +117,13 @@ private constructor(
     suspend fun events(listener: ChangeListener) =
         withContext(Dispatchers.IO) { vault.events(listener) }
 
-    fun onProviderChange(listener: () -> Unit) = provider.listen(listener)
+    fun onProviderChange(listener: () -> Unit) = provider?.listen(listener)
 
     suspend fun refresh() = withContext(Dispatchers.IO) { vault.refresh() }
 
     suspend fun close() =
         withContext(Dispatchers.IO) {
-            provider.close()
+            provider?.close()
             vault.close()
         }
 }

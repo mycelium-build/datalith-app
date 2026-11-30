@@ -1,22 +1,54 @@
 package build.mycelium.datalith.native.ui.files
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
+import build.mycelium.datalith.native.data.*
 import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.workspace.*
+import kotlinx.coroutines.delay
 import uniffi.datalith_android_ffi.EntryKind
 
+fun entryIcon(kind: EntryKind) =
+    when (kind) {
+        EntryKind.FOLDER -> R.drawable.folder
+        EntryKind.NOTE -> R.drawable.note
+        EntryKind.TODO -> R.drawable.todo
+        EntryKind.BASE -> R.drawable.base
+        EntryKind.OTHER -> R.drawable.file
+    }
+
+@Composable
+fun ReadOnlyChip() {
+    Text(
+        "Read only",
+        Modifier.background(colors.hairline, RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        color = colors.muted,
+        fontSize = 12.sp,
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier) {
     Column(modifier.fillMaxHeight().background(colors.drawer)) {
@@ -26,6 +58,7 @@ fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier) {
                 .clickable { vm.sheet(Sheet.Vaults) }
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 s.vault?.name.orEmpty(),
@@ -34,23 +67,111 @@ fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier) {
                 color = colors.fg,
                 fontSize = 16.sp,
             )
+            if (s.readOnly) ReadOnlyChip()
             Glyph(R.drawable.chevron_down, "Switch vault")
         }
+        if (s.rows.isEmpty())
+            Text(
+                "No files yet",
+                Modifier.padding(16.dp),
+                fontFamily = pixel,
+                color = colors.muted,
+                fontSize = 13.sp,
+            )
         val scroll = rememberLazyListState()
         val active = s.rows.indexOfFirst { it.entry.path == s.document?.path }
-        LaunchedEffect(active, s.drawer) { if (active >= 0) scroll.scrollToItem(active) }
-        LazyColumn(state = scroll) {
+        LaunchedEffect(s.drawer, active) {
+            if (
+                active >= 0 &&
+                    scroll.layoutInfo.visibleItemsInfo.none {
+                        it.index == active &&
+                            it.offset >= 0 &&
+                            it.offset + it.size <= scroll.layoutInfo.viewportEndOffset
+                    }
+            )
+                scroll.scrollToItem(active)
+        }
+        var dragged by remember { mutableStateOf<String?>(null) }
+        var position by remember { mutableFloatStateOf(0f) }
+        fun target(): String? {
+            val item =
+                scroll.layoutInfo.visibleItemsInfo.find {
+                    position >= it.offset && position < it.offset + it.size
+                }
+            if (item == null)
+                return "".takeIf { position >= 0 && position < scroll.layoutInfo.viewportEndOffset }
+            val row = s.rows.getOrNull(item.index)?.entry ?: return null
+            return row.path.takeIf {
+                row.kind == EntryKind.FOLDER && it != dragged && !it.startsWith("$dragged/")
+            }
+        }
+        val edge = with(LocalDensity.current) { 40.dp.toPx() }
+        LaunchedEffect(dragged, position) {
+            if (dragged != null) {
+                val distance =
+                    when {
+                        position < edge -> -edge / 4
+                        position > scroll.layoutInfo.viewportEndOffset - edge -> edge / 4
+                        else -> 0f
+                    }
+                while (distance != 0f && scroll.scrollBy(distance) != 0f) delay(24)
+            }
+        }
+        val drop = if (dragged != null) target() else null
+        LazyColumn(
+            Modifier.fillMaxSize().pointerInput(s.rows, s.readOnly) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val item =
+                        scroll.layoutInfo.visibleItemsInfo.find {
+                            down.position.y >= it.offset && down.position.y < it.offset + it.size
+                        } ?: return@awaitEachGesture
+                    val path = s.rows[item.index].entry.path
+                    val hold = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                    try {
+                        do {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes.first()
+                            change.consume()
+                            if (
+                                !s.readOnly &&
+                                    (change.position - hold.position).getDistance() >
+                                        viewConfiguration.touchSlop
+                            )
+                                dragged = path
+                            position = change.position.y
+                            if (!change.pressed) {
+                                if (dragged == null) vm.rowActions(path)
+                                else target()?.let { vm.move(path, it) }
+                            }
+                        } while (change.pressed)
+                    } finally {
+                        dragged = null
+                    }
+                }
+            },
+            state = scroll,
+        ) {
             items(s.rows, key = { it.entry.path }) { row ->
                 val e = row.entry
-                val folder = e.kind == EntryKind.FOLDER
-                val selected = e.path == s.document?.path
+                val selected = e.path == s.document?.path || e.path == dragged || e.path == drop
                 Row(
                     Modifier.fillMaxWidth()
-                        .background(
-                            if (selected) colors.accent.copy(alpha = .12f) else Color.Transparent
+                        .then(
+                            if (selected)
+                                Modifier.background(colors.accent.copy(alpha = .12f))
+                                    .border(1.dp, colors.accent)
+                            else Modifier
                         )
-                        .clickable { if (folder) vm.expand(e.path) else vm.open(e.path) }
-                        .heightIn(min = 44.dp)
+                        .semantics {
+                            onLongClick {
+                                vm.rowActions(e.path)
+                                true
+                            }
+                        }
+                        .clickable {
+                            if (e.kind == EntryKind.FOLDER) vm.expand(e.path) else vm.open(e.path)
+                        }
+                        .heightIn(min = 48.dp)
                         .padding(
                             start = (16 + 16 * row.depth).dp,
                             end = 16.dp,
@@ -60,19 +181,10 @@ fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (folder)
-                        Glyph(
-                            if (e.path in s.expanded) R.drawable.chevron_down
-                            else R.drawable.chevron_right
-                        )
                     Glyph(
-                        when (e.kind) {
-                            EntryKind.FOLDER -> R.drawable.folder
-                            EntryKind.NOTE -> R.drawable.note
-                            EntryKind.BASE -> R.drawable.base
-                            EntryKind.TODO -> R.drawable.todo
-                            else -> R.drawable.file
-                        }
+                        if (e.kind == EntryKind.FOLDER && e.path in s.expanded)
+                            R.drawable.folder_open
+                        else entryIcon(e.kind)
                     )
                     Text(
                         e.name,
@@ -88,11 +200,36 @@ fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Action(
+    label: String,
+    icon: Int,
+    tint: Color = colors.fg,
+    hold: (() -> Unit)? = null,
+    click: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .combinedClickable(onClick = click, onLongClick = hold)
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Glyph(icon, tint = tint)
+        Text(label, color = tint, fontSize = 16.sp)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VaultSheet(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    val uriHandler = LocalUriHandler.current
     ModalBottomSheet(
         onDismissRequest = { vm.sheet(null) },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = colors.bg,
         shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         scrimColor = Color.Black.copy(alpha = .32f),
@@ -100,46 +237,117 @@ fun VaultSheet(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
             BottomSheetDefaults.DragHandle(width = 32.dp, height = 4.dp, color = colors.faint)
         },
     ) {
-        if (s.sheet == Sheet.Remove)
-            Text(
-                "Remove from recents",
-                Modifier.fillMaxWidth().clickable { vm.remove() }.padding(16.dp),
-                fontSize = 16.sp,
-            )
-        else {
-            s.recents.forEach { recent ->
-                Row(
-                    Modifier.fillMaxWidth()
-                        .combinedClickable(
-                            onClick = {
-                                vm.sheet(null)
-                                vm.openVault(recent.uri)
-                            },
-                            onLongClick = { vm.sheet(Sheet.Remove, recent.uri) },
-                        )
-                        .heightIn(min = 52.dp)
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Glyph(R.drawable.folder)
-                    Text(recent.name, fontSize = 16.sp, color = colors.fg)
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth()
-                    .clickable {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding()) {
+            when (s.sheet) {
+                Sheet.Remove -> Action("Remove from recents", R.drawable.close) { vm.remove() }
+                Sheet.Vaults -> {
+                    for (r in s.recents + VaultRepository.documentation) Action(
+                        r.name,
+                        if (s.vault == r) R.drawable.check else R.drawable.folder,
+                        hold =
+                            if (r == VaultRepository.documentation) null
+                            else ({ vm.sheet(Sheet.Remove, r.uri) }),
+                    ) {
+                        vm.sheet(null)
+                        vm.openVault(r.uri)
+                    }
+                    Action("Open folder…", R.drawable.folder_open) {
                         vm.sheet(null)
                         picker()
                     }
-                    .heightIn(min = 52.dp)
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Glyph(R.drawable.folder_open)
-                Text("Open folder…", fontSize = 16.sp, color = colors.fg)
+                }
+                Sheet.Actions -> {
+                    val folder =
+                        s.rows.any {
+                            it.entry.path == s.target && it.entry.kind == EntryKind.FOLDER
+                        }
+                    if (!s.readOnly) {
+                        for ((action, icon) in creationActions) Action(action.label, icon) {
+                            vm.name(action, s.target)
+                        }
+                        HorizontalDivider(color = colors.hairline)
+                        Action("Rename", R.drawable.note) { vm.name(FileAction.Rename, s.target) }
+                        Action("Move to…", R.drawable.folder_open) { vm.destinations() }
+                        if (!folder) Action("Duplicate", R.drawable.file) { vm.duplicate() }
+                        HorizontalDivider(color = colors.hairline)
+                    }
+                    Action("Copy vault-relative path", R.drawable.file) {
+                        clipboard.setText(AnnotatedString(s.target))
+                        vm.sheet(null)
+                    }
+                    if (!s.readOnly) {
+                        HorizontalDivider(color = colors.hairline)
+                        Action("Delete", R.drawable.close, MaterialTheme.colorScheme.error) {
+                            vm.delete()
+                        }
+                    }
+                }
+                Sheet.Name -> NameField(s, vm)
+                Sheet.Move ->
+                    for (folder in s.folders) Action(
+                        folder.ifEmpty { s.vault?.name.orEmpty() },
+                        R.drawable.folder,
+                    ) {
+                        vm.move(s.target, folder)
+                    }
+                Sheet.Link -> {
+                    Action("Open", R.drawable.arrow_right) {
+                        vm.sheet(null)
+                        if (s.wiki) vm.follow(s.link)
+                        else
+                            runCatching { uriHandler.openUri(s.link) }
+                                .onFailure { vm.showError(Exception(it)) }
+                    }
+                    Action("Copy link", R.drawable.file) {
+                        clipboard.setText(AnnotatedString(s.link))
+                        vm.sheet(null)
+                    }
+                }
+                null -> Unit
             }
         }
+    }
+}
+
+private val creationActions =
+    listOf(
+        FileAction.Note to R.drawable.note,
+        FileAction.Todo to R.drawable.todo,
+        FileAction.Base to R.drawable.base,
+        FileAction.Folder to R.drawable.folder,
+    )
+
+@Composable
+private fun NameField(s: WorkspaceState, vm: Workspace) {
+    val renaming = s.fileAction == FileAction.Rename
+    val folder = s.rows.any { it.entry.path == s.target && it.entry.kind == EntryKind.FOLDER }
+    val initial = if (renaming) s.target.substringAfterLast('/') else s.fileAction.defaultName
+    val selection =
+        if (renaming && !folder) initial.substringBeforeLast('.').length else initial.length
+    var value by
+        remember(s.fileAction, s.target) {
+            mutableStateOf(TextFieldValue(initial, TextRange(0, selection)))
+        }
+    val focus = remember { FocusRequester() }
+    val ime = LocalSoftwareKeyboardController.current
+    Column(
+        Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(s.fileAction.label, fontFamily = pixel, fontSize = 16.sp, color = colors.fg)
+        BasicTextField(
+            value,
+            { value = it },
+            Modifier.fillMaxWidth().focusRequester(focus).heightIn(min = 48.dp),
+            singleLine = true,
+            textStyle = TextStyle(color = colors.fg, fontSize = 18.sp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { vm.submit(value.text) }),
+        )
+        if (s.formError != null) Text(s.formError, color = colors.muted, fontSize = 14.sp)
+    }
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        ime?.show()
     }
 }

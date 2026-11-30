@@ -28,6 +28,7 @@ class Prefs(private val context: Context) {
     suspend fun select(recent: Recent) {
         context.store.edit {
             it[currentKey] = recent.uri
+            if (recent == VaultRepository.documentation) return@edit
             it[recentKey] =
                 encode(listOf(recent) + decode(it[recentKey]).filter { r -> r.uri != recent.uri })
         }
@@ -35,6 +36,7 @@ class Prefs(private val context: Context) {
 
     suspend fun remove(uri: String) {
         context.store.edit {
+            if (it[currentKey] == uri) it.remove(currentKey)
             it[recentKey] = encode(decode(it[recentKey]).filter { r -> r.uri != uri })
         }
     }
@@ -51,8 +53,34 @@ class Prefs(private val context: Context) {
 
     suspend fun last(uri: String) = context.store.data.first()[stringPreferencesKey("last/$uri")]
 
+    private fun paths(raw: String?): List<String> {
+        val array = JSONArray(raw ?: "[]")
+        return (0 until array.length()).map(array::getString)
+    }
+
+    suspend fun recentFiles(uri: String) =
+        paths(context.store.data.first()[stringPreferencesKey("files/$uri")])
+
+    suspend fun rewrite(uri: String, from: String, to: String?) {
+        fun map(path: String) =
+            if (path == from || path.startsWith("$from/")) to?.plus(path.removePrefix(from))
+            else path
+        context.store.edit {
+            val files = stringPreferencesKey("files/$uri")
+            val last = stringPreferencesKey("last/$uri")
+            val expanded = stringSetPreferencesKey("expanded/$uri")
+            it[files] = JSONArray(paths(it[files]).mapNotNull(::map).distinct()).toString()
+            it[expanded] = it[expanded].orEmpty().mapNotNull(::map).toSet()
+            it[last]?.let { path -> map(path)?.let { next -> it[last] = next } ?: it.remove(last) }
+        }
+    }
+
     suspend fun opened(uri: String, path: String) {
-        context.store.edit { it[stringPreferencesKey("last/$uri")] = path }
+        context.store.edit {
+            it[stringPreferencesKey("last/$uri")] = path
+            val key = stringPreferencesKey("files/$uri")
+            it[key] = JSONArray((listOf(path) + paths(it[key])).distinct().take(10)).toString()
+        }
     }
 
     suspend fun showHint(): Boolean {

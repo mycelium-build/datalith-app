@@ -56,6 +56,15 @@ fun BottomBar(s: WorkspaceState, vm: Workspace, wide: Boolean, toggleDock: () ->
                 vm.history(true)
             }
             if (wide) Tool(R.drawable.menu, "Toggle sidebar", click = toggleDock)
+            if (!s.readOnly) {
+                val browse = s.drawer || s.document == null
+                Tool(R.drawable.note, "New note") { vm.name(FileAction.Note, "") }
+                if (browse) Tool(R.drawable.folder, "New folder") { vm.name(FileAction.Folder, "") }
+                else
+                    Tool(R.drawable.file, "Rename") {
+                        vm.name(FileAction.Rename, s.document!!.path)
+                    }
+            }
             if (s.drawer || s.document == null || wide)
                 Tool(R.drawable.gear, "Settings") { vm.settings() }
         }
@@ -70,7 +79,13 @@ fun KeyboardBar(s: WorkspaceState, vm: Workspace) {
                 s.suggestions.forEach {
                     Text(
                         it,
-                        Modifier.clickable { vm.suggest(it) }.padding(12.dp),
+                        Modifier.padding(4.dp)
+                            .background(
+                                colors.hairline,
+                                androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                            )
+                            .clickable { vm.suggest(it) }
+                            .padding(10.dp),
                         color = colors.accent,
                         fontSize = 14.sp,
                     )
@@ -81,14 +96,20 @@ fun KeyboardBar(s: WorkspaceState, vm: Workspace) {
                 Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                for (command in listOf("[[" to "[[", "#" to "#", "- [ ]" to "- [ ] ")) {
+                for (command in listOf("B", "I", "Link", "[[", "- [ ]")) {
                     Box(
                         Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clickable {
-                            vm.insert(command.second)
+                            when (command) {
+                                "B" -> vm.format("**", "**")
+                                "I" -> vm.format("*", "*")
+                                "Link" -> vm.format("[", "]()")
+                                "[[" -> vm.insert("[[")
+                                else -> vm.insert("- [ ] ")
+                            }
                         },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(command.first, fontSize = 15.sp, color = colors.muted)
+                        Text(command, fontSize = 15.sp, color = colors.muted)
                     }
                 }
                 Tool(R.drawable.arrow_right, "Indent") { vm.indent(false) }

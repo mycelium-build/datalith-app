@@ -131,7 +131,11 @@ class SafProvider(private val resolver: ContentResolver, private val tree: Uri) 
     @Synchronized
     override fun save(path: String, expected: ByteArray?, content: ByteArray) {
         val document =
-            if (expected == null) create(path, "text/markdown")
+            if (expected == null)
+                create(
+                    path,
+                    if (path.endsWith(".md", true)) "text/markdown" else "application/octet-stream",
+                )
             else
                 uri(id(path)).also {
                     if (!bytes(it).contentEquals(expected))
@@ -153,9 +157,18 @@ class SafProvider(private val resolver: ContentResolver, private val tree: Uri) 
         val name = to.substringAfterLast('/')
         if (name in list(destination)) throw IOException("$name already exists")
         val source = uri(id(from))
-        if (destination != parent(from)) throw IOException("Moving across folders is unavailable")
-        DocumentsContract.renameDocument(resolver, source, name)
-            ?: throw IOException("Cannot rename $from")
+        if (destination == parent(from)) {
+            DocumentsContract.renameDocument(resolver, source, name)
+                ?: throw IOException("Cannot rename $from")
+        } else {
+            require(from.substringAfterLast('/') == name) { "Move and rename separately" }
+            DocumentsContract.moveDocument(
+                resolver,
+                source,
+                uri(id(parent(from))),
+                uri(id(destination)),
+            ) ?: throw IOException("Cannot move $from")
+        }
         cache.clear()
     }
 }
