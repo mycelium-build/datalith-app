@@ -183,13 +183,20 @@ impl Vault {
     /// # Errors
     /// Returns an error if the destination cannot be written.
     pub fn write(&self, path: &str, text: &str) -> Result<(), VaultError> {
+        self.write_bytes(path, text.as_bytes())
+    }
+
+    /// Preserves the encoding of plain-text documents on atomic replacement.
+    /// # Errors
+    /// Returns an error if the destination cannot be written.
+    pub fn write_bytes(&self, path: &str, bytes: &[u8]) -> Result<(), VaultError> {
         self.ensure_writable()?;
         let path = self.file(path)?;
         let mut file =
             tempfile::NamedTempFile::new_in(path.parent().ok_or(VaultError::InvalidPath)?)?;
         file.as_file()
             .set_permissions(path.metadata()?.permissions())?;
-        file.write_all(text.as_bytes())?;
+        file.write_all(bytes)?;
         file.persist(&path).map_err(|error| error.error)?;
         self.catalog.refresh_paths(vec![path]);
         Ok(())
@@ -254,15 +261,23 @@ impl Vault {
     }
 
     #[must_use]
-    pub fn suggest(&self, prefix: &str) -> Vec<Suggestion> {
+    pub fn suggest(&self, prefix: &str, current: &str) -> Vec<Suggestion> {
+        if prefix.trim().chars().count() < 3 {
+            return Vec::new();
+        }
         self.catalog
-            .suggest_wiki_links(prefix, None, 25)
+            .suggest_wiki_links(prefix.trim(), Some(&self.root.join(current)), 16)
             .into_iter()
             .map(|hit| Suggestion {
                 path: hit.path,
                 label: hit.label,
             })
             .collect()
+    }
+
+    #[must_use]
+    pub fn wiki_link_target(&self, path: &str, label: &str) -> String {
+        self.catalog.wiki_link_target(path, label)
     }
 }
 

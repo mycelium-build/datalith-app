@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::ops::Range;
 
-use datalith_core::markdown::{MarkdownBlock, MarkdownInline, parse_markdown};
+use datalith_core::markdown::{FrontmatterValue, MarkdownBlock, MarkdownInline, parse_markdown};
 use pulldown_cmark::{Event, Options, Parser, Tag};
 
 use crate::{TextRange, units};
@@ -39,6 +39,20 @@ pub struct InlineSpan {
     pub column: u32,
 }
 
+#[derive(uniffi::Record)]
+pub struct NoteProperty {
+    pub key: String,
+    pub source_offset: u64,
+    pub values: Vec<PropertyValue>,
+}
+
+#[derive(uniffi::Enum)]
+pub enum PropertyValue {
+    Text { text: String },
+    Boolean { checked: bool },
+    Link { label: String, target: String },
+}
+
 #[derive(Default, uniffi::Record)]
 pub struct Block {
     pub kind: BlockKind,
@@ -48,6 +62,8 @@ pub struct Block {
     pub quote_depth: u32,
     pub number: Option<u64>,
     pub task: Option<bool>,
+    pub properties: Vec<NoteProperty>,
+    pub property_error: Option<String>,
 }
 
 struct Leaf {
@@ -344,12 +360,38 @@ impl<'a> Positions<'a> {
     }
 }
 
+// The shared parser supplies typed values but no locations. Map a row back to
+// its YAML key line for tap-to-edit, falling back to the frontmatter opening.
+fn property_offset(raw: &str, key: &str) -> u64 {
+    let double_quoted = format!("\"{}\"", key.replace('\\', "\\\\").replace('"', "\\\""));
+    let single_quoted = format!("'{}'", key.replace('\'', "''"));
+    let mut offset = 0_u64;
+    let mut best = None;
+    for line in raw.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        let indent = line.len().saturating_sub(trimmed.len());
+        if [key, &double_quoted, &single_quoted].iter().any(|prefix| {
+            trimmed
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.trim_start().starts_with(':'))
+        }) && best.is_none_or(|(depth, _)| indent < depth)
+        {
+            best = Some((indent, offset));
+            if indent == 0 {
+                break;
+            }
+        }
+        offset = offset.saturating_add(units(line));
+    }
+    best.map_or(0, |(_, offset)| offset)
+}
+
 #[must_use]
 #[uniffi::export]
 pub fn render_markdown(text: &str) -> Vec<Block> {
     let doc = parse_markdown(text);
     let mut result = Vec::new();
-    let body = if doc.frontmatter.is_some()
+    let body = if let Some(frontmatter) = doc.frontmatter
         && let Some(end) = text.find("\n---")
     {
         let length = end.saturating_add(4);
@@ -360,6 +402,28 @@ pub fn render_markdown(text: &str) -> Vec<Block> {
         };
         result.push(Block {
             kind: BlockKind::Frontmatter,
+            property_error: frontmatter.error,
+            properties: frontmatter
+                .properties
+                .into_iter()
+                .map(|property| NoteProperty {
+                    source_offset: property_offset(raw, &property.key),
+                    key: property.key,
+                    values: property
+                        .values
+                        .into_iter()
+                        .map(|value| match value {
+                            FrontmatterValue::Text(text) => PropertyValue::Text { text },
+                            FrontmatterValue::Boolean(checked) => {
+                                PropertyValue::Boolean { checked }
+                            }
+                            FrontmatterValue::Link { label, target } => {
+                                PropertyValue::Link { label, target }
+                            }
+                        })
+                        .collect(),
+                })
+                .collect(),
             source,
             spans: vec![InlineSpan {
                 text: raw.into(),
