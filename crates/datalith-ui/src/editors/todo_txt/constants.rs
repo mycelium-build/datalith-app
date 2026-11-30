@@ -1,5 +1,16 @@
-pub(super) const TODO_ROW_HEIGHT: f32 = 32.0;
-pub(super) const TODO_NEW_ROW_HEIGHT: f32 = 36.0;
+pub(super) const TODO_ROW_HEIGHT: f32 = if cfg!(any(target_os = "android", target_os = "ios")) {
+    52.
+} else {
+    32.
+};
+/// The second line of a task on a touch screen that has a priority, a
+/// project or a context: its tags, each a filter.
+pub(super) const TODO_TAGS_HEIGHT: f32 = 22.;
+pub(super) const TODO_NEW_ROW_HEIGHT: f32 = if cfg!(any(target_os = "android", target_os = "ios")) {
+    48.
+} else {
+    36.
+};
 
 pub(super) const TODO_HEADER_HEIGHT: f32 = 40.0;
 

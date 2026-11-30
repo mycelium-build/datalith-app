@@ -1,14 +1,33 @@
 use gpui_kit::{
-    BorderStyle, Bounds, Corners, Edges, Hsla, PathBuilder, Pixels, Point, Rgba, Window, point, px,
-    quad, size,
+    App, BorderStyle, Bounds, Corners, Edges, Font, Hsla, PathBuilder, Pixels, Point, Rgba,
+    SharedString, TextAlign, TextRun, Window, point, px, quad, size,
 };
 
 use datalith_core::base::GraphColor;
 
 use super::camera::Camera;
-use super::model::{GraphFocus, GraphSnapshot, IncidentDirection};
+use super::model::{GraphFocus, GraphSnapshot, IncidentDirection, visible_labels};
 
 pub(super) const HOVER_DIM_OPACITY: f32 = 0.16;
+/// A name longer than this many characters is cut short.
+const LABEL_CHARACTERS: usize = 28;
+/// How many of the largest nodes on screen a phone names at any zoom.
+const LANDMARKS: usize = 8;
+/// A crisp name is drawn once it would be this opaque faded.
+const CRISP_LABEL_FROM: f32 = 0.3;
+/// The room left around a name before another may be drawn next to it.
+const LABEL_GAP: f32 = 4.0;
+
+/// The theme the graph is drawn in, and the font its names are set in.
+#[derive(Clone)]
+pub(super) struct GraphStyle {
+    pub(super) theme: gpui_kit::component::Theme,
+    pub(super) label_font: Font,
+    pub(super) label_size: Pixels,
+    /// Names are drawn whole or not at all, never faded: on a phone a pale
+    /// name is hard to read, and the room it takes keeps a clear one out.
+    pub(super) crisp_labels: bool,
+}
 
 pub(super) fn graph_color(color: GraphColor) -> Hsla {
     Rgba {
@@ -51,9 +70,11 @@ pub(super) fn paint_graph(
     snapshot: &GraphSnapshot,
     camera: Camera,
     hovered_node: Option<usize>,
-    theme: &gpui_kit::component::Theme,
+    style: &GraphStyle,
     window: &mut Window,
+    cx: &mut App,
 ) {
+    let theme = &style.theme;
     let viewport = point(f32::from(bounds.size.width), f32::from(bounds.size.height));
     let focus = hovered_node.map(|source| GraphFocus::new(snapshot, source));
     let edge_color = snapshot
@@ -88,6 +109,102 @@ pub(super) fn paint_graph(
         paint_arrows(&mut context, snapshot, hovered_node);
     }
     paint_nodes(&mut context, snapshot, hovered_node);
+    paint_labels(&mut context, snapshot, hovered_node, style, cx);
+}
+
+/// Draws the names that fit under their nodes, the most important first, and
+/// leaves out any that would cover one already drawn.
+fn paint_labels(
+    context: &mut PaintContext,
+    snapshot: &GraphSnapshot,
+    hovered_node: Option<usize>,
+    style: &GraphStyle,
+    cx: &mut App,
+) {
+    let line_height = px(f32::from(style.label_size) * 1.3);
+    let mut placed: Vec<Bounds<Pixels>> = Vec::new();
+    let names = visible_labels(
+        &snapshot.nodes,
+        context.camera,
+        context.viewport,
+        context.focus.as_ref(),
+        if style.crisp_labels { LANDMARKS } else { 0 },
+    );
+    for (index, opacity) in names {
+        let opacity = match style.crisp_labels {
+            true if opacity < CRISP_LABEL_FROM => continue,
+            true => 1.0,
+            false => opacity,
+        };
+        let Some(node) = snapshot.nodes.get(index) else {
+            continue;
+        };
+        let text = short_label(&node.label);
+        let run = TextRun {
+            len: text.len(),
+            font: style.label_font.clone(),
+            color: style.theme.foreground.opacity(opacity),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let line = context
+            .window
+            .text_system()
+            .shape_line(text, style.label_size, &[run], None);
+        let center = screen_point(
+            node.position,
+            context.camera,
+            context.viewport,
+            context.bounds.origin,
+        );
+        let scale = if hovered_node == Some(index) {
+            node.hover_size
+        } else {
+            1.0
+        };
+        let radius = (node.radius * scale * context.camera.zoom).max(1.0);
+        let width = line.width();
+        let origin = point(
+            px(f32::from(center.x) - f32::from(width) / 2.0),
+            px(f32::from(center.y) + radius + 3.0),
+        );
+        let bounds = Bounds::new(origin, size(width, line_height));
+        let room = bounds.dilate(px(LABEL_GAP / 2.0));
+        if placed.iter().any(|other| other.intersects(&room)) {
+            continue;
+        }
+        placed.push(room);
+        // A backdrop keeps the name readable over the links behind it.
+        let backdrop = Bounds::new(
+            point(px(f32::from(origin.x) - 3.0), origin.y),
+            size(px(f32::from(width) + 6.0), line_height),
+        );
+        context.window.paint_quad(quad(
+            backdrop,
+            Corners::all(px(4.0)),
+            context.theme.background.opacity(0.7 * opacity),
+            Edges::default(),
+            Hsla::transparent_black(),
+            BorderStyle::default(),
+        ));
+        let _ = line.paint(
+            origin,
+            line_height,
+            TextAlign::Left,
+            None,
+            context.window,
+            cx,
+        );
+    }
+}
+
+fn short_label(label: &str) -> SharedString {
+    if label.chars().nth(LABEL_CHARACTERS).is_none() {
+        return SharedString::from(label.to_owned());
+    }
+    let short: String = label.chars().take(LABEL_CHARACTERS).collect();
+    format!("{}…", short.trim_end()).into()
 }
 
 fn paint_edges(context: &mut PaintContext, snapshot: &GraphSnapshot) {

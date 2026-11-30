@@ -27,7 +27,7 @@ use super::priority::{PRIORITY_VALUES, PriorityTrigger};
 
 use crate::contexts::DATE_CONTEXT;
 
-fn element_id(name: &'static str, index: usize) -> ElementId {
+pub(super) fn element_id(name: &'static str, index: usize) -> ElementId {
     ElementId::NamedInteger(name.into(), u64::value_from(index).unwrap_or_saturate())
 }
 
@@ -49,6 +49,9 @@ impl TodoTxtState {
         let has_subtasks = !task.subtasks.is_empty();
         let is_expanded = self.workspace.is_expanded(flat_index);
         let read_only = self.workspace.is_read_only();
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            return self.touch_task(flat_index, task, indent.min(32.), cx);
+        }
 
         let row_bg = if is_selected {
             cx.theme().list_active
@@ -168,7 +171,12 @@ impl TodoTxtState {
             .into_any_element()
     }
 
-    fn render_date_cell(&self, flat_index: usize, task: &Task, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn render_date_cell(
+        &self,
+        flat_index: usize,
+        task: &Task,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let Some(date_entity) = self.date_inputs.get(&flat_index) else {
             return div()
                 .flex_shrink_0()
@@ -188,6 +196,10 @@ impl TodoTxtState {
             .readonly(self.workspace.is_read_only())
             .text_color(date_color);
         let fi = flat_index;
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let date_input = div()
+            .child(date_input)
+            .child(crate::text_input::registration(date_entity));
         div()
             .id(element_id("todo-date-wrap", fi))
             .flex_shrink_0()
@@ -209,7 +221,7 @@ impl TodoTxtState {
             .into_any_element()
     }
 
-    fn render_description_cell(
+    pub(super) fn render_description_cell(
         &self,
         flat_index: usize,
         task: &Task,
@@ -227,6 +239,10 @@ impl TodoTxtState {
         if task.completed {
             desc_input = desc_input.text_color(cx.theme().muted_foreground);
         }
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let desc_input = div()
+            .child(desc_input)
+            .child(crate::text_input::registration(desc_entity));
         div()
             .id(element_id("todo-desc-wrap", fi))
             .flex_1()

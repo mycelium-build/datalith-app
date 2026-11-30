@@ -8,6 +8,7 @@ use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::{ActiveTheme, Icon, IconName, IndexPath, h_flex, v_flex, v_virtual_list};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, DismissEvent, Element, ElementId, Entity, Focusable,
     InteractiveElement, IntoElement, ListSizingBehavior, ParentElement, Render, RenderOnce, Styled,
@@ -59,6 +60,20 @@ impl Render for TodoTxtState {
             && let Some(e) = self.desc_inputs.get(&focus_idx)
         {
             e.focus_handle(cx).focus(window, cx);
+            if cfg!(any(target_os = "ios", target_os = "android")) {
+                // A new subtask's placeholder text goes as the first letter
+                // is typed. The row turns into its field on the next frame,
+                // once the focus has landed.
+                e.update(cx, |input, cx| input.select_all(window, cx));
+                cx.notify();
+            }
+        }
+        self.follow_touch_focus(&visible, window, cx);
+        if let Some(task) = self.pending_reveal.take()
+            && let Some(row) = visible.iter().position(|&(index, _)| index == task)
+        {
+            self.scroll_handle
+                .scroll_to_item(row, gpui_kit::ScrollStrategy::Center);
         }
         if self.pending_focus_search {
             self.pending_focus_search = false;
@@ -69,6 +84,7 @@ impl Render for TodoTxtState {
         let error_banner = self.render_error_banner(cx);
         let task_list = self.render_task_list(&visible, cx);
         let new_row = self.render_new_task_row(cx);
+        let sheet = self.render_sheet(cx);
 
         let total = self.workspace.task_count();
         let completed = self.workspace.completed_count();
@@ -111,18 +127,20 @@ impl Render for TodoTxtState {
             .child(task_list)
             .child(new_row)
             .child(div().flex_1().min_h_0())
+            // A pull down with the list at its top reveals search; not over
+            // the sheet of a task, which scrolls on its own.
+            .when(sheet.is_none(), |el| {
+                el.relative().child(crate::gesture::scroll_region(
+                    self.scroll_handle.base_handle(),
+                    gpui_kit::Axis::Vertical,
+                ))
+            })
+            .children(sheet)
     }
 }
 
 impl TodoTxtState {
-    fn render_header(&self, cx: &Context<Self>) -> AnyElement {
-        let search = Input::new(&self.search_input)
-            .cleanable(true)
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground);
-        let filter_select = self.render_select(PreviewSelectKind::Filter, cx);
-        let sort_select = self.render_select(PreviewSelectKind::Sort, cx);
-
+    fn header_buttons(&self, cx: &Context<Self>) -> (Icon, Option<Button>) {
         let sort_icon = if self.workspace.sort_descending() {
             Icon::new(DatalithIcon::ArrowDownAz).size_4()
         } else {
@@ -138,6 +156,27 @@ impl TodoTxtState {
                 }))
         });
 
+        (sort_icon, add_button)
+    }
+    fn render_header(&self, cx: &Context<Self>) -> AnyElement {
+        let search = Input::new(&self.search_input)
+            .cleanable(true)
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground);
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let search = div()
+            .child(search)
+            .child(crate::text_input::registration(&self.search_input));
+        let filter_select = self.render_select(PreviewSelectKind::Filter, cx);
+        let sort_select = self.render_select(PreviewSelectKind::Sort, cx);
+
+        let (sort_icon, add_button) = self.header_buttons(cx);
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            // The bar of the screen holds New task, Filter and Sort: the
+            // header keeps the one thing typed, the search.
+            drop((add_button, sort_icon, filter_select, sort_select));
+            return div().px_2().pb_1().child(search).into_any_element();
+        }
         h_flex()
             .h(px(TODO_HEADER_HEIGHT))
             .w_full()
@@ -217,7 +256,12 @@ impl TodoTxtState {
         )
     }
 
-    fn choose_filter(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_filter(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.filter_select.update(cx, |state, cx| {
             state.set_selected_index(Some(IndexPath::new(index)), window, cx);
         });
@@ -226,7 +270,12 @@ impl TodoTxtState {
         cx.notify();
     }
 
-    fn choose_sort(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_sort(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.sort_select.update(cx, |state, cx| {
             state.set_selected_index(Some(IndexPath::new(index)), window, cx);
         });
@@ -249,6 +298,30 @@ impl TodoTxtState {
     }
 
     fn render_error_banner(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        if self.workspace.has_draft() {
+            return Some(
+                h_flex()
+                    .child("Unsaved local edits")
+                    .child(
+                        Button::new("retry-task-save")
+                            .label("Retry")
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.workspace.resolve_draft(false);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("keep-task-copy")
+                            .label("Keep both")
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.workspace.resolve_draft(true);
+                                s.refresh_item_sizes();
+                                cx.notify();
+                            })),
+                    )
+                    .into_any_element(),
+            );
+        }
         if self.workspace.parse_error_count() == 0 {
             return None;
         }
@@ -304,10 +377,10 @@ impl TodoTxtState {
                         range
                             .map(|i| {
                                 let Some(&(flat_index, _)) = visible_owned.get(i) else {
-                                    return div().h(px(TODO_ROW_HEIGHT)).into_any();
+                                    return div().h(px(state.touch_row_height())).into_any();
                                 };
                                 let Some(task) = state.workspace.task(flat_index) else {
-                                    return div().h(px(TODO_ROW_HEIGHT)).into_any();
+                                    return div().h(px(state.touch_row_height())).into_any();
                                 };
                                 let depth = task.indent_level;
                                 let is_selected = selected == Some(i);
@@ -316,6 +389,7 @@ impl TodoTxtState {
                             .collect()
                     },
                 )
+                .w_full()
                 .with_sizing_behavior(ListSizingBehavior::Infer)
                 .flex_shrink_1()
                 .min_h_0()
@@ -326,32 +400,50 @@ impl TodoTxtState {
     }
 
     fn render_new_task_row(&self, cx: &Context<Self>) -> AnyElement {
+        // The details of a task hold the bottom of the screen meanwhile.
+        if self.touch_sheet.is_some() {
+            return div().into_any_element();
+        }
         if self.workspace.is_read_only() {
             return div()
-                .h(px(TODO_NEW_ROW_HEIGHT))
+                .h(px(TODO_NEW_ROW_HEIGHT * self.touch_scale))
                 .w_full()
                 .flex_shrink_0()
                 .into_any_element();
         }
+        let input = Input::new(&self.new_task_input)
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .appearance(false);
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let input = div()
+            .child(input)
+            .child(crate::text_input::registration(&self.new_task_input));
+        let touch = cfg!(any(target_os = "ios", target_os = "android"));
         h_flex()
-            .h(px(TODO_NEW_ROW_HEIGHT))
+            .h(px(TODO_NEW_ROW_HEIGHT * self.touch_scale))
             .w_full()
             .flex_shrink_0()
             .items_center()
-            .gap_2()
+            .map(|row| if touch { row.gap_1() } else { row.gap_2() })
             .border_t_1()
             .border_color(cx.theme().border)
-            .child(div().w(px(TODO_INDENT_PX)))
+            .child(if touch {
+                // In the column of the boxes: where the next task will be.
+                div()
+                    .flex_none()
+                    .w(px(self.check_column()))
+                    .flex()
+                    .justify_center()
+                    .child(Icon::new(IconName::Plus).text_color(cx.theme().muted_foreground))
+            } else {
+                div().w(px(TODO_INDENT_PX))
+            })
             .child(
                 div()
                     .flex_1()
                     .id("new-task-input-wrap")
-                    .child(
-                        Input::new(&self.new_task_input)
-                            .bg(cx.theme().background)
-                            .text_color(cx.theme().foreground)
-                            .appearance(false),
-                    )
+                    .child(input)
                     // Enter adds the task through the input's PressEnter event.
                     .on_action(cx.listener(|this, _: &PreviousTask, window, cx| {
                         let visible = this.workspace.visible_tasks();

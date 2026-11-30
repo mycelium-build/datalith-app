@@ -10,6 +10,7 @@ use crate::handler::ReloadOutcome;
 
 pub struct TodoTxtWorkspace {
     todo: TodoTxt,
+    external: Option<datalith_vault::draft::Edit>,
     path: PathBuf,
     search_query: String,
     filter: FilterKind,
@@ -26,18 +27,30 @@ impl TodoTxtWorkspace {
     pub fn open(path: &Path) -> Self {
         let path = path.to_path_buf();
         let read_only = datalith_vault::source::is_read_only(&path);
+        let provider = datalith_vault::source::is_provider(&path);
+        let mut external = None;
         let mut todo = {
             let options = TodoOptions {
-                file_path: (!read_only).then(|| path.to_string_lossy().to_string()),
-                auto_save: !read_only,
+                file_path: (!read_only && !provider).then(|| path.to_string_lossy().to_string()),
+                auto_save: !read_only && !provider,
                 ..Default::default()
             };
             // `TodoTxt::new` only fails when a configured extension fails to initialize; the default options register no extensions.
             #[allow(clippy::expect_used)]
             TodoTxt::new(options).expect("Failed to create TodoTxt")
         };
-        let parse_errors = if read_only {
-            match datalith_vault::source::read_to_string(&path) {
+        let parse_errors = if read_only || provider {
+            match (|| -> anyhow::Result<String> {
+                let contents = datalith_vault::source::read_to_string(&path)?;
+                if provider {
+                    let edit = datalith_vault::draft::Edit::open(&path, contents.clone())?;
+                    let restored = edit.pending.clone();
+                    external = Some(edit);
+                    Ok(restored.unwrap_or(contents))
+                } else {
+                    Ok(contents)
+                }
+            })() {
                 Ok(contents) => match TodoTxtParser::new().parse_file(&contents) {
                     Ok(tasks) => {
                         todo.tasks = tasks;
@@ -62,6 +75,7 @@ impl TodoTxtWorkspace {
             .collect();
         Self {
             todo,
+            external,
             path,
             search_query: String::new(),
             filter: FilterKind::All,
@@ -69,8 +83,8 @@ impl TodoTxtWorkspace {
             sort_descending: false,
             expanded,
             selected: None,
+            read_only: read_only || (provider && !parse_errors.is_empty()),
             parse_errors,
-            read_only,
         }
     }
 
@@ -81,6 +95,7 @@ impl TodoTxtWorkspace {
         Ok(Self {
             todo,
             path: PathBuf::new(),
+            external: None,
             search_query: String::new(),
             filter: FilterKind::All,
             sort: Some(SortKind::DateCreated),
@@ -133,6 +148,11 @@ impl TodoTxtWorkspace {
         self.read_only
     }
 
+    /// What the list is searched for: a word, or a tag a tap chose.
+    #[must_use]
+    pub fn search_query(&self) -> &str {
+        &self.search_query
+    }
     pub fn set_search_query(&mut self, query: String) {
         self.search_query = query;
     }
@@ -154,6 +174,15 @@ impl TodoTxtWorkspace {
     pub fn reload_from_disk(&mut self) -> anyhow::Result<ReloadOutcome> {
         if self.read_only {
             return Ok(ReloadOutcome::Unchanged);
+        }
+        if let Some(edit) = &mut self.external {
+            let Some(text) = edit.refresh()? else {
+                return Ok(ReloadOutcome::Unchanged);
+            };
+            self.todo.tasks = TodoTxtParser::new().parse_file(&text)?;
+            self.selected = None;
+            self.expanded.clear();
+            return Ok(ReloadOutcome::Reloaded);
         }
         let disk_content = datalith_vault::source::read_to_string(&self.path)?;
         let current_content = TodoTxtSerializer::new()
@@ -183,6 +212,32 @@ impl TodoTxtWorkspace {
         Ok(ReloadOutcome::Reloaded)
     }
 
+    fn persist_external(&mut self) -> anyhow::Result<()> {
+        if let Some(edit) = &mut self.external {
+            let text = TodoTxtSerializer::new().serialize_tasks(&self.todo.tasks)?;
+            edit.save(&text)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn has_draft(&self) -> bool {
+        self.external.as_ref().is_some_and(|e| e.pending.is_some())
+    }
+    pub(crate) fn resolve_draft(&mut self, copy: bool) {
+        let result = if copy {
+            self.external
+                .as_mut()
+                .map(datalith_vault::draft::Edit::keep_both)
+                .transpose()
+                .map(|_| {
+                    *self = Self::open(&self.path);
+                })
+        } else {
+            self.persist_external()
+        };
+        if let Err(e) = result {
+            self.parse_errors.push(e.to_string());
+        }
+    }
     pub fn add_task(&mut self, description: &str) {
         if self.read_only {
             return;
@@ -191,8 +246,21 @@ impl TodoTxtWorkspace {
         if description.is_empty() {
             return;
         }
-        if let Err(error) = self.todo.add(format!("{} {description}", today_string())) {
+        // A priority typed first stays first: todo.txt puts it before the
+        // creation date.
+        let line = match description.as_bytes() {
+            [b'(', letter, b')', b' ', ..] if letter.is_ascii_uppercase() => format!(
+                "{} {} {}",
+                description.get(..3).unwrap_or_default(),
+                today_string(),
+                description.get(4..).unwrap_or_default().trim_start()
+            ),
+            _ => format!("{} {description}", today_string()),
+        };
+        if let Err(error) = self.todo.add(line) {
             self.parse_errors.push(format!("Add task failed: {error}"));
+        } else if let Err(e) = self.persist_external() {
+            self.parse_errors.push(e.to_string());
         }
     }
 
@@ -207,7 +275,7 @@ impl TodoTxtWorkspace {
                 self.todo.mark([index_as_i64(index)])?;
             }
         }
-        Ok(())
+        self.persist_external()
     }
 
     pub fn add_subtask(&mut self, parent_index: usize) -> MutationOutcome {
@@ -224,10 +292,16 @@ impl TodoTxtWorkspace {
             " ".repeat(parent.indent_level.saturating_add(1)),
             today_string()
         );
+        // Inserting re-reads every task from its raw line: lines edited
+        // since the file was read must be current, or the edits are lost.
+        self.sync_raw_lines();
         if let Err(error) = self.todo.insert(index_as_i64(insert_at), raw) {
             self.parse_errors
                 .push(format!("Add subtask failed: {error}"));
             return MutationOutcome::default();
+        }
+        if let Err(e) = self.persist_external() {
+            self.parse_errors.push(e.to_string());
         }
         self.shift_expanded_after_insert(insert_at);
         self.expanded.insert(parent_index);
@@ -239,12 +313,39 @@ impl TodoTxtWorkspace {
         }
     }
 
+    /// Rewrites each task's raw line from what the task now holds.
+    fn sync_raw_lines(&mut self) {
+        let serializer = TodoTxtSerializer::new();
+        let lines: Option<Vec<String>> = self
+            .todo
+            .list()
+            .iter()
+            .map(|task| {
+                serializer
+                    .serialize_task(task)
+                    .ok()
+                    .and_then(|lines| lines.into_iter().next())
+            })
+            .collect();
+        for (index, line) in lines.into_iter().flatten().enumerate() {
+            let patch = TaskPatch {
+                raw: Some(line),
+                ..Default::default()
+            };
+            if let Err(error) = self.todo.update(index_as_i64(index), patch) {
+                self.parse_errors.push(format!("Save failed: {error}"));
+                return;
+            }
+        }
+    }
+
     pub fn delete_task(&mut self, index: usize) -> anyhow::Result<MutationOutcome> {
         if self.read_only {
             return Ok(MutationOutcome::default());
         }
         let old_len = self.task_count();
         self.todo.remove([index_as_i64(index)])?;
+        self.persist_external()?;
         let new_len = self.task_count();
         let removed = old_len.saturating_sub(new_len);
 
@@ -333,6 +434,8 @@ impl TodoTxtWorkspace {
         }
         if let Err(error) = self.todo.update(index_as_i64(index), patch) {
             self.parse_errors.push(format!("Save failed: {error}"));
+        } else if let Err(e) = self.persist_external() {
+            self.parse_errors.push(e.to_string());
         }
     }
 
@@ -437,9 +540,12 @@ mod tests {
     use crate::todo_txt::FocusTarget;
 
     fn workspace(contents: &str) -> (TodoTxtWorkspace, PathBuf) {
+        // Tests run in parallel and the clock is coarse: number each file.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let path = std::env::temp_dir().join(format!(
-            "datalith-todo-{}-{}.txt",
+            "datalith-todo-{}-{}-{}.txt",
             std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
@@ -469,6 +575,37 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![0, 1]
         );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_priority_typed_first_is_the_new_tasks_priority() {
+        let (mut workspace, path) = workspace("");
+        workspace.add_task("(A) Pay the bill @computer");
+        workspace.add_task("(not a priority) Read");
+        let tasks = workspace.tasks();
+        assert_eq!(tasks[0].priority.map(Priority::as_char), Some('A'));
+        assert_eq!(tasks[0].description, "Pay the bill @computer");
+        assert!(tasks[0].creation_date.is_some());
+        assert_eq!(tasks[1].priority, None);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn an_edit_survives_a_new_subtask() {
+        let (mut workspace, path) = workspace(
+            "(A) 2026-11-18 Call the plumber @phone +house\nx 2026-11-19 2026-11-17 Return books\n",
+        );
+        workspace.update_description(0, "Call the plumber @phone +house on Sunday");
+        workspace.toggle_complete(1).unwrap();
+        workspace.add_subtask(0);
+        assert!(workspace.task(2).is_some_and(|t| !t.completed));
+        assert_eq!(
+            workspace.task(0).map(|t| t.description.as_str()),
+            Some("Call the plumber @phone +house on Sunday")
+        );
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("on Sunday"), "{saved}");
         let _ = std::fs::remove_file(path);
     }
 

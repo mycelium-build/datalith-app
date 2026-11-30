@@ -19,3 +19,8 @@ pub(super) const MD_PARAGRAPH_MARGIN: f32 = 16.0;
 
 pub(super) const MD_BLOCKQUOTE_PADDING: f32 = 4.0;
 pub(super) const MD_BLOCKQUOTE_BORDER: f32 = 3.0;
+
+/// The body's line height on a touch screen, read at arm's length.
+pub(super) const MD_TOUCH_LINE_HEIGHT: f32 = 1.5;
+/// The width a task's checkbox takes on a touch screen, to be hit by a thumb.
+pub(super) const MD_TOUCH_CHECKBOX_WIDTH: f32 = 32.0;

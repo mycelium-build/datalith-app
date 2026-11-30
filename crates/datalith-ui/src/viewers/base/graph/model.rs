@@ -204,39 +204,61 @@ pub(super) fn hit_test_nodes(nodes: &[ViewNode], world: Point<f32>) -> Option<us
     })
 }
 
-pub(super) const ALL_LABELS_MIN_ZOOM: f32 = 2.5;
-pub(super) const NODE_LABEL_WIDTH: f32 = 240.0;
+/// A node's name starts to appear once the node is drawn this large, in
+/// pixels of radius, and is fully shown at [`LABEL_SHOWN_RADIUS`]: zooming in
+/// names the hubs first, then every note.
+pub(super) const LABEL_FADE_RADIUS: f32 = 5.0;
+pub(super) const LABEL_SHOWN_RADIUS: f32 = 8.0;
+/// No more names than this are drawn at once.
+pub(super) const MAX_LABELS: usize = 160;
 
-pub(super) fn label_node_indices(
+/// The names to draw, as `(node, opacity)`, most important first: the focused
+/// note, its neighbours, then the nodes drawn largest. Only nodes on screen
+/// are named; while a note has the focus, only it and its neighbours are,
+/// at any zoom. Without a focus, the `landmarks` largest nodes on screen are
+/// named however small they are drawn, so a whole graph still says where
+/// its hubs are.
+pub(super) fn visible_labels(
     nodes: &[ViewNode],
     camera: super::camera::Camera,
     viewport: Point<f32>,
-    hovered_node: Option<usize>,
-) -> Vec<usize> {
-    if camera.zoom < ALL_LABELS_MIN_ZOOM {
-        return hovered_node
-            .filter(|index| *index < nodes.len())
-            .into_iter()
-            .collect();
-    }
-
-    nodes
+    focus: Option<&GraphFocus>,
+    landmarks: usize,
+) -> Vec<(usize, f32)> {
+    let span = LABEL_SHOWN_RADIUS - LABEL_FADE_RADIUS;
+    let mut labels: Vec<(usize, f32, f32)> = nodes
         .iter()
         .enumerate()
         .filter_map(|(index, node)| {
             let center = camera.world_to_screen(node.position, viewport);
-            let radius = node.radius
-                * if hovered_node == Some(index) {
-                    node.hover_size
-                } else {
-                    1.0
-                }
-                * camera.zoom;
-            (center.x + radius >= 0.0
+            let radius = node.radius * camera.zoom;
+            let on_screen = center.x + radius >= 0.0
                 && center.x - radius <= viewport.x
                 && center.y + radius >= 0.0
-                && center.y - radius <= viewport.y)
-                .then_some(index)
+                && center.y - radius <= viewport.y;
+            if !on_screen {
+                return None;
+            }
+            let shown = ((radius - LABEL_FADE_RADIUS) / span).clamp(0.0, 1.0);
+            let (opacity, rank) = match focus {
+                Some(focus) if focus.source == index => (1.0, f32::INFINITY),
+                Some(focus) if focus.includes_node(index) => (1.0, f32::MAX),
+                Some(_) => (0.0, radius),
+                None => (shown, radius),
+            };
+            (opacity > 0.01 || (focus.is_none() && landmarks > 0)).then_some((index, opacity, rank))
         })
+        .collect();
+    labels.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
+    if focus.is_none() {
+        for label in labels.iter_mut().take(landmarks) {
+            label.1 = 1.0;
+        }
+    }
+    labels.retain(|label| label.1 > 0.01);
+    labels.truncate(MAX_LABELS);
+    labels
+        .into_iter()
+        .map(|(index, opacity, _)| (index, opacity))
         .collect()
 }

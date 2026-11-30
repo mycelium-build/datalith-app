@@ -1,15 +1,16 @@
 //! Kanban board: columns from the `groupBy` values, cards draggable by row.
 
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{
-    ActiveTheme, Sizable,
+    ActiveTheme, ElementExt, Sizable,
     button::{Button, ButtonVariants},
     h_flex, v_flex,
 };
 use gpui_kit::{
     AnyElement, AppContext, Context, ElementId, Entity, InteractiveElement, IntoElement,
-    ParentElement, Render, ScrollHandle, StatefulInteractiveElement, Styled, Window, div,
-    prelude::FluentBuilder, px,
+    ParentElement, Pixels, Render, ScrollHandle, StatefulInteractiveElement, Styled, Subscription,
+    Window, div, prelude::FluentBuilder, px,
 };
 
 use datalith_core::base::BaseView;
@@ -23,9 +24,34 @@ use super::{BaseViewState, centered_message};
 
 use std::path::{Path, PathBuf};
 
+mod gestures;
+
+/// How much wider than its configured width a column may grow when it is
+/// the only one shown.
+const LONE_COLUMN_GROWTH: f32 = 1.4;
+/// The space around and between the columns of a board.
+const BOARD_GAP: f32 = 12.;
+
 pub(super) struct KanbanState {
     pub(super) h_scroll_handle: ScrollHandle,
     column_scroll_handles: Vec<ScrollHandle>,
+    viewport_width: Pixels,
+    /// Where the board sits in the window, for what a finger drags over it.
+    viewport_origin: gpui_kit::Point<Pixels>,
+    active_column: Option<serde_json::Value>,
+    /// Swipes, lifted cards and the move sheet of a touch screen.
+    touch: gestures::BoardTouch,
+    /// The card being named at the top of a column, on a touch screen.
+    new_card: Option<NewCard>,
+}
+
+/// A card typed into its column before it exists: Return or leaving the
+/// field creates the note, an empty field or Back drops it.
+struct NewCard {
+    /// The group value of the column it goes in.
+    raw: serde_json::Value,
+    input: Entity<InputState>,
+    _subscription: Subscription,
 }
 
 impl KanbanState {
@@ -33,6 +59,11 @@ impl KanbanState {
         Self {
             h_scroll_handle: ScrollHandle::new(),
             column_scroll_handles: Vec::new(),
+            viewport_width: px(0.),
+            viewport_origin: gpui_kit::Point::default(),
+            active_column: None,
+            touch: gestures::BoardTouch::new(),
+            new_card: None,
         }
     }
 
@@ -160,6 +191,118 @@ fn card_draggable(state: &BaseViewState, view: &BaseView, row: &BaseRow) -> bool
 }
 
 impl BaseViewState {
+    /// Whether a touch screen is too narrow for two columns and shows one.
+    pub(super) fn shows_one_column(&self, view: &BaseView) -> bool {
+        cfg!(any(target_os = "ios", target_os = "android"))
+            && !self.preview
+            && self
+                .kanban
+                .as_ref()
+                .zip(view.as_kanban())
+                .is_some_and(|(board, config)| {
+                    board.viewport_width < px(config.column_width.mul_add(2., 36.))
+                })
+    }
+
+    /// Whether a card can be added to a column of this board.
+    pub(super) fn can_create_card(&self, view: &BaseView) -> bool {
+        if self.preview {
+            return false;
+        }
+        let writable = self
+            .catalog
+            .as_ref()
+            .is_some_and(|catalog| !source::is_read_only(&catalog.root()));
+        let grouped = is_folder_group(view)
+            || view.as_kanban().is_some_and(|config| {
+                let source = &config.group.property.source;
+                !source.starts_with("file.") && !source.starts_with("formula.")
+            });
+        writable && grouped
+    }
+
+    /// Opens the field that names a new card in the one column a narrow
+    /// touch screen shows.
+    pub(super) fn begin_card_in_shown_column(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let BaseStatus::Ready(snapshot) = &self.status else {
+            return;
+        };
+        let Some(view) = snapshot.definition.views.get(snapshot.view_index) else {
+            return;
+        };
+        let columns = build_columns(snapshot, view);
+        let active = self.kanban.as_ref().and_then(|b| b.active_column.as_ref());
+        let Some(column) = columns
+            .iter()
+            .find(|col| Some(&col.raw) == active)
+            .or_else(|| columns.first())
+        else {
+            return;
+        };
+        let (raw, ordinal) = (column.raw.clone(), column.ordinal);
+        self.begin_new_card(raw, ordinal, window, cx);
+    }
+
+    /// Puts a field at the top of a column, focused, where the title of a new
+    /// card is typed. The card is created when the title is entered.
+    fn begin_new_card(
+        &mut self,
+        raw: serde_json::Value,
+        ordinal: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.preview {
+            return;
+        }
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Card title"));
+        let subscription = cx.subscribe_in(&input, window, |state, _, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                state.commit_new_card(window, cx);
+            }
+        });
+        gpui_kit::Focusable::focus_handle(input.read(cx), cx).focus(window, cx);
+        window.request_virtual_keyboard();
+        let Some(board) = self.kanban.as_mut() else {
+            return;
+        };
+        board.touch.close_sheet();
+        if let Some(handle) = board.column_scroll_handles.get(ordinal) {
+            handle.set_offset(gpui_kit::Point::default());
+        }
+        board.new_card = Some(NewCard {
+            raw,
+            input,
+            _subscription: subscription,
+        });
+        cx.notify();
+    }
+
+    /// Creates the card typed in the new card field, if it has a title.
+    fn commit_new_card(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(new_card) = self.kanban.as_mut().and_then(|board| board.new_card.take()) else {
+            return;
+        };
+        let title = new_card.input.read(cx).value().trim().to_owned();
+        window.dismiss_virtual_keyboard();
+        if title.is_empty() {
+            cx.notify();
+        } else {
+            self.create_kanban_card(&new_card.raw, Some(&title), cx);
+        }
+    }
+
+    /// Drops the new card field without creating anything.
+    pub(super) fn cancel_new_card(&mut self) -> bool {
+        self.kanban
+            .as_mut()
+            .is_some_and(|board| board.new_card.take().is_some())
+    }
+
     pub(super) fn render_kanban(
         &self,
         snapshot: &BaseSnapshot,
@@ -174,19 +317,59 @@ impl BaseViewState {
         };
         let column_width = config.column_width;
         let columns = build_columns(snapshot, view);
-        let column_handles = kanban_state.column_scroll_handles.clone();
+        if cfg!(any(target_os = "ios", target_os = "android")) && !self.preview {
+            let width = kanban_state.viewport_width;
+            let viewport = kanban_viewport(width, kanban_state.viewport_origin, cx);
+            let one_column = width < px(column_width.mul_add(2., 36.)) && !columns.is_empty();
+            let content = if one_column {
+                self.render_touch_board(snapshot, view, &config, &columns, kanban_state, cx)
+            } else {
+                self.kanban_board(snapshot, view, &config, &columns, kanban_state, cx)
+            };
+            return viewport
+                .child(content)
+                .child(self.board_region(&columns, kanban_state, one_column))
+                .children(Self::board_overlays(
+                    snapshot,
+                    view,
+                    &columns,
+                    kanban_state,
+                    one_column,
+                    cx,
+                ))
+                .into_any_element();
+        }
+        self.kanban_board(snapshot, view, &config, &columns, kanban_state, cx)
+    }
+
+    fn kanban_board(
+        &self,
+        snapshot: &BaseSnapshot,
+        view: &BaseView,
+        config: &datalith_core::base::KanbanConfig,
+        columns: &[Column],
+        kanban_state: &KanbanState,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let column_width = config.column_width;
+        let column_handles = &kanban_state.column_scroll_handles;
+        // As wide as its columns, so the scroll reaches the last of them.
+        let count = f32::from(u16::try_from(columns.len()).unwrap_or(u16::MAX));
         let board = h_flex()
-            .gap_3()
-            .p_3()
+            .gap(px(BOARD_GAP))
+            .p(px(BOARD_GAP))
+            .flex_shrink_0()
+            .min_w(px(count.mul_add(column_width + BOARD_GAP, BOARD_GAP)))
             .h_full()
             .children(columns.iter().map(|column| {
                 render_column(
                     column,
                     snapshot,
                     view,
-                    &config,
+                    config,
                     column_width,
                     column_handles.get(column.ordinal),
+                    false,
                     self,
                     cx,
                 )
@@ -280,7 +463,17 @@ impl BaseViewState {
         }
     }
 
-    fn create_kanban_card(&mut self, raw: &serde_json::Value, cx: &mut Context<Self>) {
+    /// Creates a note in the column `raw`, named `title` or "New Note".
+    ///
+    /// A board grouped by folder puts it in that folder. Otherwise it goes
+    /// beside the column's cards (or the board's), where the Base's folder
+    /// filters still find it.
+    fn create_kanban_card(
+        &mut self,
+        raw: &serde_json::Value,
+        title: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
         if self.preview {
             return;
         }
@@ -304,10 +497,12 @@ impl BaseViewState {
             if group_source.starts_with("file.") || group_source.starts_with("formula.") {
                 return;
             }
-            catalog.root()
+            card_folder(&snapshot, &view, raw)
+                .map_or_else(|| catalog.root(), |folder| catalog.root().join(folder))
         };
-        let target = target_dir.join("New Note.md");
-        let Ok(created) = file_ops::create(&target, "New Note.md", "") else {
+        let name = title.map_or_else(|| "New Note.md".to_owned(), card_file_name);
+        let target = target_dir.join(&name);
+        let Ok(created) = file_ops::create(&target, &name, "") else {
             cx.notify();
             return;
         };
@@ -330,6 +525,9 @@ fn render_column(
     config: &datalith_core::base::KanbanConfig,
     column_width: f32,
     scroll_handle: Option<&ScrollHandle>,
+    // The column fills a narrow touch screen by itself, under a strip that
+    // already names it.
+    alone: bool,
     state: &BaseViewState,
     cx: &Context<BaseViewState>,
 ) -> AnyElement {
@@ -337,6 +535,7 @@ fn render_column(
     let cards = column.rows.iter().map(|index| {
         render_card(
             *index,
+            column.ordinal,
             snapshot,
             view,
             config,
@@ -346,7 +545,20 @@ fn render_column(
             cx,
         )
     });
-    let cards_list = v_flex().gap_2().p_2().children(cards);
+    // Alone on a phone, the margins are points: they must not grow with the
+    // text and squeeze the cards.
+    let new_card = state
+        .kanban
+        .as_ref()
+        .and_then(|board| board.new_card.as_ref())
+        .filter(|new_card| new_card.raw == column.raw)
+        .map(|new_card| new_card_field(&new_card.input, cx));
+    let adding = new_card.is_some();
+    let cards_list = v_flex()
+        .gap_2()
+        .map(|list| if alone { list.p(px(8.)) } else { list.p_2() })
+        .children(new_card)
+        .children(cards);
     let body = match scroll_handle {
         Some(handle) => div()
             .id(ElementId::Name(
@@ -355,6 +567,9 @@ fn render_column(
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            // A sideways swipe the board leaves alone (to the sidebar) must
+            // not scroll the column instead.
+            .restrict_scroll_to_axis()
             .track_scroll(handle)
             .child(cards_list)
             .into_any_element(),
@@ -362,6 +577,7 @@ fn render_column(
     };
     let raw = column.raw.clone();
     let drop_raw = raw.clone();
+    let ordinal = column.ordinal;
     v_flex()
         .id(ElementId::Name(
             format!("base-kanban-column-{}", column.ordinal).into(),
@@ -369,40 +585,66 @@ fn render_column(
         .w(px(column_width))
         .flex_shrink_0()
         .h_full()
-        .rounded(px(6.))
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().secondary)
+        .when(!alone, |column| {
+            column
+                .rounded(px(6.))
+                .border_1()
+                .border_color(cx.theme().border)
+        })
+        // Alone, the column is the screen: the cards sit on its background.
+        .when(!alone, |column| column.bg(cx.theme().secondary))
         .drag_over::<DragCard>(|style, _drag, _window, cx| style.bg(cx.theme().drop_target))
         .on_drop(cx.listener(move |state, drag: &DragCard, _window, cx| {
             state.drop_card_on_column(&drag.path, &drop_raw, cx);
         }))
-        .child(
-            div()
-                .px_3()
-                .py_2()
-                .text_color(cx.theme().muted_foreground)
-                .child(format!("{} ({})", column.label, column.count)),
-        )
+        .when(!alone, |el| {
+            if cfg!(any(target_os = "ios", target_os = "android")) {
+                el.child(gestures::column_heading(column, cx))
+            } else {
+                el.child(
+                    div()
+                        .px_3()
+                        .py_2()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!("{} ({})", column.label, column.count)),
+                )
+            }
+        })
         .child(body)
-        .child(
-            Button::new(ElementId::Name(
-                format!("base-kanban-new-{}", column.ordinal).into(),
-            ))
-            .ghost()
-            .small()
-            .label("+ New")
-            .on_click(cx.listener(move |state, _, _, cx| {
-                state.create_kanban_card(&raw, cx);
-            }))
-            .into_any_element(),
-        )
+        // Alone on a touch screen, the bar of the screen adds the card; a
+        // column already naming one leaves the room to the keyboard.
+        .when(!alone && !adding, |el| {
+            el.child(
+                Button::new(ElementId::Name(
+                    format!("base-kanban-new-{}", column.ordinal).into(),
+                ))
+                .ghost()
+                .map(|button| {
+                    if cfg!(any(target_os = "ios", target_os = "android")) {
+                        button.h(px(48.))
+                    } else {
+                        button.small()
+                    }
+                })
+                .label("+ New")
+                .on_click(cx.listener(move |state, _, window, cx| {
+                    // A touch screen names the card where it will be.
+                    if cfg!(any(target_os = "ios", target_os = "android")) {
+                        state.begin_new_card(raw.clone(), ordinal, window, cx);
+                    } else {
+                        state.create_kanban_card(&raw, None, cx);
+                    }
+                }))
+                .into_any_element(),
+            )
+        })
         .into_any_element()
 }
 
 #[allow(clippy::too_many_arguments)]
 fn render_card(
     index: usize,
+    ordinal: usize,
     snapshot: &BaseSnapshot,
     view: &BaseView,
     config: &datalith_core::base::KanbanConfig,
@@ -414,6 +656,19 @@ fn render_card(
     let Some(row) = snapshot.rows.get(index) else {
         return div().into_any_element();
     };
+    if cfg!(any(target_os = "ios", target_os = "android")) && !state.preview {
+        return gestures::render_touch_card(
+            index,
+            ordinal,
+            row,
+            snapshot,
+            view,
+            config,
+            column_width,
+            state,
+            cx,
+        );
+    }
     let card_width = (column_width - 16.0).max(120.0);
     let image = row
         .image
@@ -491,10 +746,102 @@ fn render_card(
     card.child(body).into_any_element()
 }
 
+fn kanban_viewport(
+    width: Pixels,
+    origin: gpui_kit::Point<Pixels>,
+    cx: &Context<BaseViewState>,
+) -> gpui_kit::Div {
+    let entity = cx.entity();
+    div()
+        .relative()
+        .size_full()
+        .on_prepaint(move |bounds, window, cx| {
+            let measured = bounds.size.width;
+            if measured != width || bounds.origin != origin {
+                window.defer(cx, move |_, cx| {
+                    entity.update(cx, |state, cx| {
+                        if let Some(board) = state.kanban.as_mut()
+                            && (board.viewport_width != measured
+                                || board.viewport_origin != bounds.origin)
+                        {
+                            board.viewport_width = measured;
+                            board.viewport_origin = bounds.origin;
+                            cx.notify();
+                        }
+                    });
+                });
+            }
+        })
+}
+
+/// The field a new card's title is typed in, drawn as the card it becomes.
+/// The keyboards of touch screens type into it through the app's text
+/// input layer, which `UIKit` needs to show one at all.
+fn new_card_field(input: &Entity<InputState>, cx: &Context<BaseViewState>) -> AnyElement {
+    div()
+        .relative()
+        .w_full()
+        .flex_shrink_0()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(cx.theme().ring)
+        .bg(cx.theme().background)
+        .p(px(4.))
+        .child(Input::new(input).appearance(false).text_base())
+        .child(crate::text_input::registration(input))
+        .into_any_element()
+}
+
+/// The folder, relative to the vault, a new card of the column `raw` goes in:
+/// that of the column's first card, else of the board's.
+fn card_folder(
+    snapshot: &BaseSnapshot,
+    view: &BaseView,
+    raw: &serde_json::Value,
+) -> Option<PathBuf> {
+    let columns = build_columns(snapshot, view);
+    let row = columns
+        .iter()
+        .find(|column| column.raw == *raw)
+        .and_then(|column| column.rows.first())
+        .or_else(|| columns.iter().find_map(|column| column.rows.first()))
+        .and_then(|index| snapshot.rows.get(*index))?;
+    row.path.parent().map(Path::to_path_buf)
+}
+
+/// The file name of a note titled `title`: the characters a path cannot hold
+/// become dashes, and `.md` is added.
+fn card_file_name(title: &str) -> String {
+    let stem: String = title
+        .trim()
+        .trim_start_matches('.')
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+            c if c.is_control() => '-',
+            c => c,
+        })
+        .collect();
+    let stem = stem.trim();
+    if stem.is_empty() {
+        "New Note.md".to_owned()
+    } else {
+        format!("{stem}.md")
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::folder_drop_destination;
+    use super::{card_file_name, folder_drop_destination};
     use std::path::Path;
+
+    #[test]
+    fn a_card_title_becomes_a_safe_file_name() {
+        assert_eq!(card_file_name("Buy milk"), "Buy milk.md");
+        assert_eq!(card_file_name("  a/b: c?  "), "a-b- c-.md");
+        assert_eq!(card_file_name(".hidden"), "hidden.md");
+        assert_eq!(card_file_name("..."), "New Note.md");
+    }
 
     #[test]
     fn dropping_in_current_folder_keeps_filename() {

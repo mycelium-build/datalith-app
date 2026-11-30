@@ -33,7 +33,30 @@ fn today_string() -> String {
     time::OffsetDateTime::now_utc().date().to_string()
 }
 
+/// The words of a task's text without its `@contexts` and `+projects`, which
+/// a touch screen shows as tags of their own.
+#[must_use]
+pub fn title_without_tags(description: &str) -> String {
+    description
+        .split_whitespace()
+        .filter(|word| !is_tag(word))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn is_tag(word: &str) -> bool {
+    word.len() > 1 && (word.starts_with('@') || word.starts_with('+'))
+}
+
 fn matches_task(task: &txtodo::Task, query: &str) -> bool {
+    // A whole tag matches its tag only: `@home` is not `@homework`.
+    if !query.contains(char::is_whitespace) && is_tag(query) {
+        let (tags, name) = query.strip_prefix('@').map_or_else(
+            || (&task.projects, query.get(1..).unwrap_or_default()),
+            |name| (&task.contexts, name),
+        );
+        return tags.iter().any(|tag| tag.to_lowercase() == name);
+    }
     task.description.to_lowercase().contains(query)
         || task
             .priority
@@ -63,6 +86,27 @@ mod tests {
     #[test]
     fn parse_valid_date() {
         assert!(parse_date("2024-01-15").is_some());
+    }
+
+    #[test]
+    fn a_title_leaves_its_tags_to_the_tags() {
+        assert_eq!(
+            title_without_tags("Call mom @phone +family tonight"),
+            "Call mom tonight"
+        );
+        assert_eq!(title_without_tags("1 + 1 @ home"), "1 + 1 @ home");
+    }
+
+    #[test]
+    fn a_tag_query_matches_the_whole_tag() {
+        let parser = txtodo::TodoTxtParser::new();
+        let home = parser.parse_line("Fix sink @home +house").unwrap();
+        let work = parser.parse_line("Write report @homework").unwrap();
+        assert!(matches_task(&home, "@home"));
+        assert!(!matches_task(&work, "@home"));
+        assert!(matches_task(&home, "+house"));
+        assert!(matches_task(&work, "report"));
+        assert!(matches_task(&home, "sink"));
     }
 
     #[test]

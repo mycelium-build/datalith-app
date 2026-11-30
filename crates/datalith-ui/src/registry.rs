@@ -160,7 +160,9 @@ pub fn default_registry() -> FileRegistry {
                 let editor = editor?;
                 let state = editor.input()?.clone();
                 Some(ViewerKind::Markdown(
-                    MarkdownViewer::new(state, path.to_path_buf()).with_keyboard(cx),
+                    MarkdownViewer::new(state, path.to_path_buf())
+                        .with_keyboard(cx)
+                        .writable(!datalith_vault::source::is_read_only(path)),
                 ))
             }),
             reload_adapter: Some(reload_text),

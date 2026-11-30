@@ -3,6 +3,7 @@ mod priority;
 mod render;
 mod state;
 mod task_row;
+mod touch;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -143,12 +144,17 @@ impl TodoTxtEditor {
                 cx,
             );
 
-            TodoTxtState {
+            let mut state = TodoTxtState {
                 appearance: None,
                 workspace,
                 priority_picker_open: None,
+                touch_active: None,
+                touch_sheet: None,
+                touch_keyboard: false,
+                touch_scale: 1.,
                 pending_focus_desc: None,
                 pending_focus_search: false,
+                pending_reveal: None,
                 editor_focus,
                 search_input,
                 filter_select,
@@ -161,7 +167,12 @@ impl TodoTxtEditor {
                 scroll_handle: VirtualListScrollHandle::new(),
                 item_sizes,
                 _subscriptions: subscriptions,
-            }
+            };
+            // Sized for their line of tags from the first frame: otherwise a
+            // touch screen at the default text size, which never changes the
+            // scale, clips every tag until something else resizes the rows.
+            state.refresh_item_sizes();
+            state
         })
     }
 
@@ -178,13 +189,14 @@ impl TodoTxtEditor {
         subscriptions.push(cx.subscribe_in(
             search_input,
             window,
-            |this: &mut TodoTxtState, _input, event, _window, cx| {
+            |this: &mut TodoTxtState, _input, event, window, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.workspace
                         .set_search_query(this.search_input.read(cx).value().to_string());
                     this.refresh_item_sizes();
                     cx.notify();
                 }
+                state::put_keyboard_away_on_return(event, window);
             },
         ));
 
@@ -219,6 +231,11 @@ impl TodoTxtEditor {
             window,
             |this: &mut TodoTxtState, _input, event, window, cx| {
                 if let InputEvent::PressEnter { .. } = event {
+                    // Return on an empty field ends the run of new tasks,
+                    // as in the task apps of phones: the keyboard goes away.
+                    if this.new_task_input.read(cx).value().trim().is_empty() {
+                        state::put_keyboard_away_on_return(event, window);
+                    }
                     this.add_task(window, cx);
                 }
             },
@@ -237,6 +254,59 @@ impl TodoTxtEditor {
 
     pub fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.state.read(cx).search_input.focus_handle(cx)
+    }
+
+    /// What the list shows, for the bar of a touch screen.
+    pub(crate) fn touch_context(&self, cx: &App) -> crate::handler::TouchContext {
+        let state = self.state.read(cx);
+        crate::handler::TouchContext::Tasks {
+            writable: !state.workspace.is_read_only(),
+            sheet: state.touch_sheet.is_some(),
+        }
+    }
+
+    /// The filters and sort orders, and which are chosen.
+    pub(crate) fn choices(&self, cx: &App) -> crate::handler::TaskChoices {
+        let state = self.state.read(cx);
+        let chosen = |select: &Entity<SelectState<Vec<String>>>| {
+            select
+                .read(cx)
+                .selected_index(cx)
+                .map_or(0, |index| index.row)
+        };
+        crate::handler::TaskChoices {
+            filters: FilterKind::ALL.iter().map(|kind| kind.label()).collect(),
+            filter: chosen(&state.filter_select),
+            sorts: SortKind::ALL.iter().map(|kind| kind.label()).collect(),
+            sort: chosen(&state.sort_select),
+        }
+    }
+
+    /// Runs a command of the touch bar.
+    pub(crate) fn touch_command(
+        &self,
+        command: crate::handler::TouchCommand,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        use crate::handler::TouchCommand;
+        self.state.update(cx, |state, cx| match command {
+            TouchCommand::TaskFilter(index) => state.choose_filter(index, window, cx),
+            TouchCommand::TaskSort(index) => state.choose_sort(index, window, cx),
+            TouchCommand::ReverseTaskSort => {
+                state.workspace.toggle_sort_direction();
+                state.refresh_item_sizes();
+                cx.notify();
+            }
+            _ => {}
+        });
+    }
+
+    /// Closes the details of a task, for the system Back. Returns whether
+    /// they were open.
+    pub(crate) fn dismiss_sheet(&self, window: &mut Window, cx: &mut App) -> bool {
+        self.state
+            .update(cx, |state, cx| state.close_sheet(window, cx))
     }
 
     pub(crate) fn reload_from_disk(&self, cx: &mut App) -> anyhow::Result<ReloadOutcome> {

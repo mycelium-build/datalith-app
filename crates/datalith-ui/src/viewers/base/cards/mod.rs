@@ -19,6 +19,7 @@ const CARD_MIN_WIDTH: f32 = 120.0;
 const GRID_PADDING: f32 = 16.0;
 
 mod image;
+mod touch;
 
 pub(super) use image::{
     CardImage, collect_card_image_targets, render_card_image, resolve_card_image,
@@ -101,16 +102,36 @@ impl BaseViewState {
             return super::centered_message("Cards view state is missing", cx);
         };
         let entity = cx.entity();
+        let touch = cfg!(any(target_os = "ios", target_os = "android")) && !self.preview;
+        let mut metrics = touch.then(|| touch::Metrics::new(snapshot, view, cx));
         // Empty until on_prepaint measures the viewport width.
         let viewport_width = cards_state.viewport_width;
         let list = if viewport_width == px(0.) {
             None
         } else {
-            let columns = columns_for(cards_config.card_size, viewport_width);
+            let columns = if touch {
+                touch::columns(
+                    cards_config.card_size,
+                    viewport_width,
+                    crate::touch::accessibility_text(cx),
+                )
+            } else {
+                columns_for(cards_config.card_size, viewport_width)
+            };
+            if let Some(metrics) = metrics.as_mut() {
+                metrics.set_columns(columns);
+            }
             let card_width = card_width_for(cards_config.card_size, viewport_width, columns);
             let measured = same_card_width(cards_state.auto_width, card_width)
                 .then_some(&cards_state.auto_body_heights);
-            let item_sizes = card_row_sizes(snapshot, columns, card_width, measured);
+            let item_sizes = card_row_sizes(
+                snapshot,
+                columns,
+                card_width,
+                measured,
+                metrics.as_ref(),
+                cx,
+            );
             let handler = self.handler.clone();
             let fullscreen_entity = entity.clone();
             let list_entity = entity.clone();
@@ -137,9 +158,23 @@ impl BaseViewState {
                         };
                         let items = flatten_card_items(
                             &snapshot.items,
-                            !snapshot.summaries.is_empty(),
+                            metrics.is_none() && !snapshot.summaries.is_empty(),
                             columns,
                         );
+                        if let Some(metrics) = &metrics {
+                            let selected = state
+                                .touch_rows
+                                .get(&view.name)
+                                .and_then(|rows| rows.detail.as_deref());
+                            return touch::render_items(
+                                &items,
+                                visible_range,
+                                card_width,
+                                metrics,
+                                selected,
+                                &context,
+                            );
+                        }
                         visible_range
                             .filter_map(|item_index| {
                                 let item = items.get(item_index)?;
@@ -191,15 +226,55 @@ impl BaseViewState {
                 }
             });
         if let Some(list) = list {
-            viewport = viewport.child(div().size_full().p_4().child(list)).child(
-                div().absolute().inset_0().child(
-                    Scrollbar::vertical(&cards_state.scroll_handle)
-                        .mode(ScrollbarMode::Always)
-                        .viewport_from_layout(),
-                ),
-            );
+            // The margins are points, like the width that `content_width`
+            // takes them from: in rems they grow with the text and clip the
+            // last column.
+            viewport = viewport
+                .child(div().size_full().p(px(GRID_PADDING)).child(list))
+                // At its top, a pull down reveals search.
+                .child(crate::gesture::scroll_region(
+                    &cards_state.scroll_handle,
+                    gpui_kit::Axis::Vertical,
+                ))
+                .child(
+                    div().absolute().inset_0().child(
+                        Scrollbar::vertical(&cards_state.scroll_handle)
+                            // A touch screen shows where it is while scrolling.
+                            .mode(if touch {
+                                ScrollbarMode::Scrolling
+                            } else {
+                                ScrollbarMode::Always
+                            })
+                            .viewport_from_layout(),
+                    ),
+                );
         }
-        viewport.into_any_element()
+        // A long press opens the card's sheet under the gallery, as a table
+        // row's does; Back or its Close button puts it away.
+        let sheet = touch
+            .then(|| {
+                let rows = self.touch_rows.get(&view.name)?;
+                let path = rows.detail.as_ref()?;
+                let row = snapshot.rows.iter().find(|row| row.path == *path)?;
+                Some(self.touch_detail(snapshot, view, row, cx))
+            })
+            .flatten();
+        if sheet.is_none() {
+            return viewport.into_any_element();
+        }
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .child(viewport)
+            .children(sheet)
+            .into_any_element()
+    }
+
+    /// Opens the sheet of a card's properties, editable as a table's cells.
+    fn show_card_sheet(&mut self, view: &str, path: std::path::PathBuf) {
+        self.touch_rows.entry(view.to_owned()).or_default().detail = Some(path);
+        // The sheet edits through the table's cell editor.
+        self.table.get_or_insert_with(super::table::TableState::new);
     }
 }
 
@@ -278,10 +353,32 @@ fn card_row_sizes(
     columns: usize,
     card_width: f32,
     measured: Option<&HashMap<usize, f32>>,
+    touch: Option<&touch::Metrics>,
+    cx: &App,
 ) -> Vec<Size<Pixels>> {
     let Some(view) = snapshot.definition.views.get(snapshot.view_index) else {
         return Vec::new();
     };
+    if let Some(metrics) = touch {
+        // A touch gallery leaves the summaries to the table.
+        return flatten_card_items(&snapshot.items, false, columns)
+            .iter()
+            .map(|item| {
+                size(
+                    px(1.0),
+                    px(match item {
+                        CardItem::GlobalSummary => 0.0,
+                        CardItem::Header { .. } => metrics.header_height(),
+                        // The card, then the gap to the next row.
+                        CardItem::GridRow(indices) => {
+                            let text = metrics.row_text(snapshot, view, indices, card_width, cx);
+                            metrics.card_height(card_width, text) + CARD_GAP
+                        }
+                    }),
+                )
+            })
+            .collect();
+    }
     let image_height = view
         .as_cards()
         .and_then(|cards| Some((cards, cards.image.as_ref()?)))
