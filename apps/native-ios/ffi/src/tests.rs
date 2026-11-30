@@ -31,8 +31,14 @@ fn desktop_search_parity() -> Result<()> {
         root.to_str().context("root")?,
         temp.path().to_str().context("temp")?,
     )?;
+    let desktop_root = temp.path().join("desktop-docs");
+    copy_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/vault"),
+        &desktop_root,
+    )?;
+    let desktop_catalog = VaultCatalog::open(&desktop_root, registered_file_types())?;
     let start = Instant::now();
-    while vault.catalog.state() == datalith_vault::CatalogState::Syncing {
+    while vault.is_indexing() || desktop_catalog.state() == datalith_vault::CatalogState::Syncing {
         ensure!(
             start.elapsed() < Duration::from_secs(60),
             "catalog timed out"
@@ -41,13 +47,37 @@ fn desktop_search_parity() -> Result<()> {
     }
     for query in ["vault", "Markdown", "project"] {
         let hits = vault.search(query);
-        let desktop = vault.catalog.search(query);
-        ensure!(!hits.is_empty());
+        let desktop = desktop_catalog.search(query);
+        ensure!(!hits.is_empty(), "expected matches for {query}");
+        for hit in hits.iter().take(3) {
+            println!("{query}: {} {:.2}", hit.path, hit.score);
+        }
         ensure!(
             hits.iter()
-                .map(|h| (vault.root.join(&h.path), h.score.to_bits()))
-                .eq(desktop.into_iter().map(|h| (h.path, h.score.to_bits())))
+                .map(|h| (desktop_root.join(&h.path), h.score.to_bits()))
+                .eq(desktop.into_iter().map(|h| (h.path, h.score.to_bits()))),
+            "ranked paths or scores differ for {query}"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn search_refreshes_after_writes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    std::fs::write(root.join("Basics.md"), "Initial")?;
+    let vault = Vault::open(
+        root.to_str().context("root")?,
+        root.to_str().context("temp")?,
+    )?;
+    let start = Instant::now();
+    while vault.is_indexing() {
+        ensure!(
+            start.elapsed() < Duration::from_secs(60),
+            "catalog timed out"
+        );
+        std::thread::sleep(Duration::from_millis(20));
     }
     vault.write("Basics.md", "Heliotrope")?;
     ensure!(

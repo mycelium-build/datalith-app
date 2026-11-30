@@ -223,6 +223,11 @@ impl Vault {
     }
 
     #[must_use]
+    pub fn is_indexing(&self) -> bool {
+        self.catalog.state() == datalith_vault::CatalogState::Syncing
+    }
+
+    #[must_use]
     pub fn search(&self, query: &str) -> Vec<SearchHit> {
         let query = query.trim();
         if query.len() < 3 {
