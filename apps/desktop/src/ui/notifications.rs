@@ -236,6 +236,24 @@ pub fn settings_save_failed(action: &str, error: &anyhow::Error) -> Notification
     Notification::error(format!("Failed to save {action}: {error}")).autohide(false)
 }
 
+pub fn ai_config_load_failed(error: &anyhow::Error) -> Notification {
+    Notification::error(format!("Failed to load AI config: {error}")).autohide(false)
+}
+
+pub fn ai_config_save_failed(error: &anyhow::Error) -> Notification {
+    Notification::error(format!("Failed to save AI config: {error}")).autohide(false)
+}
+
+pub fn ai_config_keychain_failed(error: &anyhow::Error) -> Notification {
+    Notification::error(format!("Failed to update AI config key: {error}")).autohide(false)
+}
+
+/// A rejected AI settings change:
+/// a name collision, a missing field, or a combination the registry cannot serve.
+pub fn ai_settings_change_rejected(message: &str) -> Notification {
+    Notification::error(message).autohide(false)
+}
+
 pub fn workspace_load_failed(error: &anyhow::Error) -> Notification {
     Notification::error(format!("Failed to load workspace: {error}")).autohide(false)
 }

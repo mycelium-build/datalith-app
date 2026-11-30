@@ -1,7 +1,7 @@
 //! The model edit dialog: create, edit and delete a model, linking it to a provider and a capability.
 
 use gpui_kit::component::{
-    Sizable,
+    Sizable, WindowExt as _,
     button::Button,
     input::{Input, InputState},
     menu::{DropdownMenu as _, PopupMenuItem},
@@ -15,11 +15,10 @@ use datalith_ai::{ApiKind, Capability, GlobalConfig, Model};
 use datalith_ui::modal::Dialog;
 
 use super::dialog::field;
-use super::{
-    ModelEdit, ModelTarget, cached_config, capability_label, kind_label, load_config, report,
-};
+use super::{ModelEdit, ModelTarget, cached_config, capability_label, kind_label, load_config};
 use crate::app::ai;
 use crate::ui::DatalithView;
+use crate::ui::notifications;
 use crate::ui::settings::SettingsView;
 
 impl SettingsView {
@@ -95,29 +94,45 @@ impl SettingsView {
         let alias = edit.alias.read(cx).value().trim().to_string();
         let model_id = edit.model_id.read(cx).value().trim().to_string();
         if alias.is_empty() {
-            report(window, cx, "the model needs an alias");
+            window.push_notification(
+                notifications::ai_settings_change_rejected("the model needs an alias"),
+                cx,
+            );
             return;
         }
         if model_id.is_empty() {
-            report(window, cx, "the model needs a model id");
+            window.push_notification(
+                notifications::ai_settings_change_rejected("the model needs a model id"),
+                cx,
+            );
             return;
         }
         let Some(mut config) = load_config(window, cx) else {
             return;
         };
         if config.models.contains_key(&alias) && edit.original.as_deref() != Some(alias.as_str()) {
-            report(window, cx, &format!("a model named {alias} already exists"));
+            window.push_notification(
+                notifications::ai_settings_change_rejected(&format!(
+                    "a model named {alias} already exists"
+                )),
+                cx,
+            );
             return;
         }
         let Some(provider) = config.providers.get(&edit.provider).cloned() else {
-            report(window, cx, "the model needs a provider");
+            window.push_notification(
+                notifications::ai_settings_change_rejected("the model needs a provider"),
+                cx,
+            );
             return;
         };
         if !edit.capability.served_by(provider.kind) {
-            report(
-                window,
+            window.push_notification(
+                notifications::ai_settings_change_rejected(&format!(
+                    "provider {} cannot serve that capability",
+                    edit.provider
+                )),
                 cx,
-                &format!("provider {} cannot serve that capability", edit.provider),
             );
             return;
         }
@@ -138,7 +153,7 @@ impl SettingsView {
             },
         );
         if let Err(error) = ai::save_config(&config) {
-            report(window, cx, &error.to_string());
+            window.push_notification(notifications::ai_config_save_failed(&error), cx);
             return;
         }
         self.model_edit = None;
@@ -163,7 +178,12 @@ impl SettingsView {
             return;
         };
         if config.sorting.model.as_deref() == Some(alias) {
-            report(window, cx, &format!("model {alias} is used by sorting"));
+            window.push_notification(
+                notifications::ai_settings_change_rejected(&format!(
+                    "model {alias} is used by sorting"
+                )),
+                cx,
+            );
             return;
         }
         let Some(model) = config.models.remove(alias) else {
@@ -171,7 +191,7 @@ impl SettingsView {
         };
         drop(model);
         if let Err(error) = ai::save_config(&config) {
-            report(window, cx, &error.to_string());
+            window.push_notification(notifications::ai_config_save_failed(&error), cx);
             return;
         }
         cx.notify();

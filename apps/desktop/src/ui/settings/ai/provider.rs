@@ -1,7 +1,7 @@
 //! The provider edit dialog: create, edit and delete a provider, and keep its API key in the OS keychain.
 
 use gpui_kit::component::{
-    Sizable,
+    Sizable, WindowExt as _,
     button::{Button, ButtonVariants as _},
     input::{Input, InputState},
     menu::{DropdownMenu as _, PopupMenuItem},
@@ -14,9 +14,10 @@ use datalith_ai::{ApiKind, Provider, keys};
 use datalith_ui::modal::Dialog;
 
 use super::dialog::{field, hint};
-use super::{ProviderEdit, ProviderTarget, kind_label, load_config, report};
+use super::{ProviderEdit, ProviderTarget, kind_label, load_config};
 use crate::app::ai;
 use crate::ui::DatalithView;
+use crate::ui::notifications;
 use crate::ui::settings::SettingsView;
 
 impl SettingsView {
@@ -93,21 +94,28 @@ impl SettingsView {
         let base_url = edit.base_url.read(cx).value().trim().to_string();
         let key = edit.key.read(cx).value().trim().to_string();
         if name.is_empty() {
-            report(window, cx, "the provider needs a name");
+            window.push_notification(
+                notifications::ai_settings_change_rejected("the provider needs a name"),
+                cx,
+            );
             return;
         }
         if base_url.is_empty() {
-            report(window, cx, "the provider needs a base URL");
+            window.push_notification(
+                notifications::ai_settings_change_rejected("the provider needs a base URL"),
+                cx,
+            );
             return;
         }
         let Some(mut config) = load_config(window, cx) else {
             return;
         };
         if config.providers.contains_key(&name) && edit.original.as_deref() != Some(name.as_str()) {
-            report(
-                window,
+            window.push_notification(
+                notifications::ai_settings_change_rejected(&format!(
+                    "a provider named {name} already exists"
+                )),
                 cx,
-                &format!("a provider named {name} already exists"),
             );
             return;
         }
@@ -117,10 +125,11 @@ impl SettingsView {
                 &model.provider == original && !model.capability.served_by(edit.kind)
             })
         {
-            report(
-                window,
+            window.push_notification(
+                notifications::ai_settings_change_rejected(&format!(
+                    "provider {name} cannot serve model {alias}"
+                )),
                 cx,
-                &format!("provider {name} cannot serve model {alias}"),
             );
             return;
         }
@@ -134,14 +143,14 @@ impl SettingsView {
                 }
             }
             if let Err(error) = keys::rename(original, &name) {
-                report(window, cx, &error.to_string());
+                window.push_notification(notifications::ai_config_keychain_failed(&error), cx);
                 return;
             }
         }
         if !key.is_empty()
             && let Err(error) = keys::set(&name, &key)
         {
-            report(window, cx, &error.to_string());
+            window.push_notification(notifications::ai_config_keychain_failed(&error), cx);
             return;
         }
         config.providers.insert(
@@ -152,7 +161,7 @@ impl SettingsView {
             },
         );
         if let Err(error) = ai::save_config(&config) {
-            report(window, cx, &error.to_string());
+            window.push_notification(notifications::ai_config_save_failed(&error), cx);
             return;
         }
         self.provider_edit = None;
@@ -169,7 +178,7 @@ impl SettingsView {
             return;
         };
         if let Err(error) = keys::delete(original) {
-            report(window, cx, &error.to_string());
+            window.push_notification(notifications::ai_config_keychain_failed(&error), cx);
             return;
         }
         edit.key.update(cx, |key, cx| key.set_value("", window, cx));
@@ -198,10 +207,11 @@ impl SettingsView {
             .find(|(_, model)| model.provider == name)
             .map(|(alias, _)| alias.clone())
         {
-            report(
-                window,
+            window.push_notification(
+                notifications::ai_settings_change_rejected(&format!(
+                    "provider {name} is used by model {alias}"
+                )),
                 cx,
-                &format!("provider {name} is used by model {alias}"),
             );
             return;
         }
@@ -210,11 +220,11 @@ impl SettingsView {
         };
         drop(provider);
         if let Err(error) = ai::save_config(&config) {
-            report(window, cx, &error.to_string());
+            window.push_notification(notifications::ai_config_save_failed(&error), cx);
             return;
         }
         if let Err(error) = keys::delete(name) {
-            report(window, cx, &error.to_string());
+            window.push_notification(notifications::ai_config_keychain_failed(&error), cx);
         }
         cx.notify();
     }
