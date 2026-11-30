@@ -65,6 +65,25 @@ pub fn run_android(app: Application, files: &Path) {
     launch(app, files.join("Documents"));
 }
 
+/// A sample of a touch from the Android backend, before GPUI sees it: the
+/// pointer, its `AMOTION_EVENT_ACTION_*`, where it is in logical pixels and
+/// when the screen took it, in nanoseconds.
+pub fn android_touch(pointer: i32, action: u32, x: f32, y: f32, nanoseconds: i64) {
+    let phase = match action {
+        0 => gpui_kit::TouchPhase::Started,
+        1 => gpui_kit::TouchPhase::Ended,
+        2 => gpui_kit::TouchPhase::Moved,
+        _ => gpui_kit::TouchPhase::Cancelled,
+    };
+    let time = std::time::Duration::from_nanos(u64::try_from(nanoseconds).unwrap_or_default());
+    datalith_ui::fling::touch(
+        u64::from(pointer.unsigned_abs()),
+        phase,
+        gpui_kit::point(x, y),
+        time.as_secs_f64(),
+    );
+}
+
 fn launch(app: Application, documents: PathBuf) {
     #[cfg(target_os = "ios")]
     let private = dirs::data_local_dir()

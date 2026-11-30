@@ -57,8 +57,8 @@
 use std::cell::Cell;
 
 use gpui_kit::{
-    App, Axis, DispatchPhase, IntoElement, Pixels, Point, ScrollDelta, ScrollEvent, ScrollHandle,
-    ScrollSource, Styled as _, TouchPhase, Window, canvas,
+    App, Axis, DispatchPhase, IntoElement, MouseDownEvent, MouseUpEvent, Pixels, Point,
+    ScrollDelta, ScrollEvent, ScrollHandle, ScrollSource, Styled as _, TouchPhase, Window, canvas,
 };
 
 /// The way a finger moves.
@@ -281,7 +281,10 @@ pub fn arbiter(
         |_, _, _| {},
         move |_, (), window, _| {
             window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
-                if phase != DispatchPhase::Capture || event.source != ScrollSource::Touch {
+                if phase != DispatchPhase::Capture
+                    || event.source != ScrollSource::Touch
+                    || crate::fling::dispatching()
+                {
                     return;
                 }
                 let answers = ANSWERS.with(|cell| cell.replace(Answers::default()));
@@ -364,15 +367,34 @@ pub fn arbiter(
                         tap(event.position, window, cx);
                     }
                     stream = Stream::Idle;
+                } else if stream == Stream::Passed && crate::fling::follow(event, window) {
+                    // GPUI's coast, replaced by one at the host's velocity.
+                    cx.stop_propagation();
                 }
                 STREAM.with(|cell| cell.set((stream, event.position)));
             });
+            drop_caught_taps(window);
         },
     )
     .absolute()
     .top_0()
     .left_0()
     .size_full()
+}
+
+/// A finger that lands on a coast stops it: it is no tap.
+fn drop_caught_taps(window: &mut Window) {
+    window.on_mouse_event(|_: &MouseDownEvent, phase, _, cx| {
+        if phase == DispatchPhase::Capture && crate::fling::caught() {
+            cx.stop_propagation();
+        }
+    });
+    window.on_mouse_event(|_: &MouseUpEvent, phase, _, cx| {
+        if phase == DispatchPhase::Capture && crate::fling::caught() {
+            crate::fling::forget_catch();
+            cx.stop_propagation();
+        }
+    });
 }
 
 /// How far a step of a pan moves.
@@ -385,7 +407,7 @@ fn delta_of(event: &ScrollEvent) -> Point<Pixels> {
 
 /// Presses and releases at `position`, once the step being dispatched is done.
 fn tap(position: Point<Pixels>, window: &Window, cx: &mut App) {
-    use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
+    use gpui_kit::{Modifiers, MouseButton, PlatformInput};
     window.defer(cx, move |window, cx| {
         window.dispatch_event(
             PlatformInput::MouseDown(MouseDownEvent {

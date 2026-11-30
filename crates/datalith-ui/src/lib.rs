@@ -28,6 +28,7 @@ mod todo_txt;
 pub mod touch;
 pub mod viewers;
 
+pub mod fling;
 pub mod fonts;
 pub mod gesture;
 pub const BASE_FONT_SIZE: f32 = 16.0;

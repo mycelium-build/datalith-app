@@ -1,0 +1,55 @@
+diff --git a/src/android/jni.rs b/src/android/jni.rs
+--- a/src/android/jni.rs
++++ b/src/android/jni.rs
+@@ -665,7 +665,23 @@
+ }
+ 
+ // ── input event processing ────────────────────────────────────────────────────
++
++/// Receives each sample of a touch before GPUI sees it: the pointer ID, the
++/// `AMOTION_EVENT_ACTION_*` action, the position in logical pixels and the
++/// time the screen took it, in nanoseconds of `System.nanoTime()`. A move
++/// carries the samples batched since the previous one first.
++///
++/// GPUI times touches when they reach it, once a frame and late when a frame
++/// runs long; an app that needs a finger's true speed, for a fling, reads it
++/// here.
++pub type TouchObserver = fn(i32, u32, f32, f32, i64);
++static TOUCH_OBSERVER: OnceLock<TouchObserver> = OnceLock::new();
+ 
++/// Sets the [`TouchObserver`], once.
++pub fn observe_touches(observer: TouchObserver) {
++    let _ = TOUCH_OBSERVER.set(observer);
++}
++
+ /// Process input events from the `AndroidApp` and dispatch them to the window.
+ fn process_input_events(app: &AndroidApp) {
+     let platform = match PLATFORM.get() {
+@@ -791,6 +807,27 @@
+                                     touch.id, touch.x, touch.y, touch.action,
+                                 );
+ 
++                                if let Some(observe) = TOUCH_OBSERVER.get() {
++                                    let scale = win.scale_factor();
++                                    if touch_action == AMOTION_EVENT_ACTION_MOVE {
++                                        for past in pointer.history() {
++                                            observe(
++                                                touch.id,
++                                                touch_action,
++                                                past.x() / scale,
++                                                past.y() / scale,
++                                                past.event_time(),
++                                            );
++                                        }
++                                    }
++                                    observe(
++                                        touch.id,
++                                        touch_action,
++                                        touch.x / scale,
++                                        touch.y / scale,
++                                        motion_event.event_time(),
++                                    );
++                                }
+                                 win.handle_touch(touch);
+                             }
+ 

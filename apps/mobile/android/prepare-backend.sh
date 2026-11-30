@@ -32,3 +32,7 @@ fi
 if ! git -C "$backend" apply --reverse --check "$PWD/android-pinch.patch" 2>/dev/null; then
     git -C "$backend" apply "$PWD/android-pinch.patch"
 fi
+# Hand the app each touch with the time the screen sampled it, for flings.
+if ! git -C "$backend" apply --reverse --check "$PWD/android-touch-time.patch" 2>/dev/null; then
+    git -C "$backend" apply "$PWD/android-touch-time.patch"
+fi

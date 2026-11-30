@@ -108,6 +108,20 @@ pub extern "C" fn datalith_mobile_command(id: *const c_char) {
     dispatch(&id);
 }
 
+/// Called by `Controls.m` with each sample of a touch, before GPUI sees it:
+/// the touch, its phase (began, moved, ended, cancelled), where it is in
+/// points and when the screen took it, in seconds of the system uptime.
+#[unsafe(no_mangle)]
+pub extern "C" fn datalith_touch(finger: u64, phase: i32, x: f32, y: f32, seconds: f64) {
+    let phase = match phase {
+        0 => TouchPhase::Started,
+        1 => TouchPhase::Moved,
+        2 => TouchPhase::Ended,
+        _ => TouchPhase::Cancelled,
+    };
+    datalith_ui::fling::touch(finger, phase, point(x, y), seconds);
+}
+
 /// Sends the bar model to `UIKit` when it changes. Called during main-thread
 /// layout; `UIKit` schedules and coalesces the update.
 pub fn update(controls: &ScreenControls, background: gpui_kit::Hsla) {

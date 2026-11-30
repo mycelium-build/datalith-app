@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import <UIKit/UIGestureRecognizerSubclass.h>
 
 // Rust sends a ScreenControls model as JSON (see workspace/controls.rs) and
 // receives stable command ids back. Labels are display text only.
@@ -86,6 +87,51 @@ static UIBarButtonItem *item(NSDictionary *entry) {
 }
 @end
 static DatalithPinch *pinchTarget;
+
+// GPUI times a touch when it reaches it, once a frame and late when a frame
+// runs long, so the speed a flick lifted at came out uneven. This recognizer
+// never recognizes anything: it hands Rust each sample of each touch, the
+// coalesced ones included, with the time the screen took it, before GPUI
+// sees the touch.
+extern void datalith_touch(uint64_t finger, int32_t phase, float x, float y, double seconds);
+@interface DatalithTouchClock : UIGestureRecognizer
+@end
+@implementation DatalithTouchClock {
+    NSMutableSet<UITouch *> *down;
+}
+- (void)report:(NSSet<UITouch *> *)touches event:(UIEvent *)event phase:(int32_t)phase {
+    if (!down) down = [NSMutableSet set];
+    for (UITouch *touch in touches) {
+        NSArray<UITouch *> *samples = phase == 1 ? [event coalescedTouchesForTouch:touch] : nil;
+        for (UITouch *sample in samples.count ? samples : @[touch]) {
+            CGPoint at = [sample locationInView:self.view];
+            datalith_touch((uint64_t)(uintptr_t)(__bridge void *)touch, phase, at.x, at.y, sample.timestamp);
+        }
+        if (phase == 0) [down addObject:touch]; else if (phase >= 2) [down removeObject:touch];
+    }
+    if (phase >= 2 && down.count == 0) self.state = UIGestureRecognizerStateFailed;
+}
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self report:touches event:event phase:0];
+}
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self report:touches event:event phase:1];
+}
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self report:touches event:event phase:2];
+}
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self report:touches event:event phase:3];
+}
+// Another recognizer may take the touches: those it took end here.
+- (void)reset {
+    [super reset];
+    for (UITouch *touch in down) datalith_touch((uint64_t)(uintptr_t)(__bridge void *)touch, 3, 0, 0, 0);
+    [down removeAllObjects];
+}
+- (BOOL)canPreventGestureRecognizer:(UIGestureRecognizer *)other { return NO; }
+- (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer *)other { return NO; }
+@end
 
 @interface DatalithNavigation : UINavigationController
 @end
@@ -234,6 +280,10 @@ void datalith_install_controls(void *pointer) {
         surface = content;
         window.rootViewController = navigation;
         removeShortcutBar(view);
+        DatalithTouchClock *clock = [DatalithTouchClock new];
+        clock.cancelsTouchesInView = NO;
+        clock.delaysTouchesEnded = NO;
+        [view addGestureRecognizer:clock];
         pinchTarget = [DatalithPinch new];
         UIPinchGestureRecognizer *pinch = [[UIPinchGestureRecognizer alloc] initWithTarget:pinchTarget
             action:@selector(pinched:)];
