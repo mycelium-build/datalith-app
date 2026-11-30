@@ -1,3 +1,5 @@
+mod theme;
+pub use theme::*;
 mod base;
 pub use base::*;
 mod graph;
