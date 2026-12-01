@@ -7,14 +7,22 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
+import build.mycelium.datalith.native.data.BaseDocument
+import build.mycelium.datalith.native.data.Document
 import build.mycelium.datalith.native.shell.AdaptiveSheet
 import build.mycelium.datalith.native.shell.LocalWindowLayout
 import build.mycelium.datalith.native.shell.WindowLayout
 import build.mycelium.datalith.native.theme.DatalithTheme
 import build.mycelium.datalith.native.ui.base.*
+import build.mycelium.datalith.native.ui.graph.GraphControls
 import build.mycelium.datalith.native.ui.todo.TaskRow
 import build.mycelium.datalith.native.workspace.*
 import kotlinx.coroutines.flow.filterNotNull
@@ -33,6 +41,65 @@ class InteractionTest {
         ui.activityRule.scenario.onActivity { vm = ViewModelProvider(it)[Workspace::class.java] }
         val appearance = runBlocking { vm.appearance.filterNotNull().first() }
         ui.setContent { DatalithTheme(appearance) { content(vm) } }
+    }
+
+    @Test
+    fun horizontalTableScrollKeepsGroupAndRowPositions() {
+        val columns = listOf("Title", "Author", "Status", "Rating").map { BaseColumn(it, it) }
+        val groups =
+            listOf("backlog", "reading").map { group ->
+                val cells =
+                    listOf("Book in $group", "Author", group, "4").map {
+                        BaseCell(CellType.TEXT, false, it, emptyList())
+                    }
+                BaseGroup(
+                    group,
+                    1uL,
+                    group,
+                    listOf(BaseAggregate("Rating", "Rating", "average", "4")),
+                    listOf(ViewRow("$group.md", cells, null, false)),
+                )
+            }
+        val page = BasePage(columns, groups, emptyList(), 44, "Status")
+        val base =
+            BaseDocument(
+                selected = BaseViewInfo("Library", BaseLayout.TABLE),
+                page = page,
+                widthSamples = columns.map { it.label },
+            )
+        val state =
+            WorkspaceState(document = Document("Library.base", "", emptyList(), base = base))
+        screen { vm ->
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, 2f)
+            ) {
+                Box(Modifier.width(300.dp)) {
+                    Base(
+                        state,
+                        vm,
+                        {},
+                        {},
+                        {},
+                        remember { KanbanInteraction() },
+                        GraphControls(rememberSaveableStateHolder()),
+                        false,
+                        false,
+                    )
+                }
+            }
+        }
+        val names = listOf("backlog (1)", "Book in backlog", "reading (1)", "Book in reading")
+        fun positions() = names.map { ui.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
+        val before = positions()
+        val scroll = state.viewport.scroll
+        val end = ui.runOnIdle { scroll.maxValue }
+        assertTrue(end > 1)
+        for (offset in listOf(end / 2, end, 0)) {
+            runBlocking { scroll.scrollTo(offset) }
+            ui.waitForIdle()
+            assertEquals(offset, scroll.value)
+            assertEquals(before, positions())
+        }
     }
 
     @Test

@@ -14,12 +14,15 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
@@ -183,7 +186,7 @@ internal fun Base(
                         item("group-$g") {
                             val title = "$heading (${group.count})"
                             if (layout == BaseLayout.TABLE)
-                                AggregateBand(page, group.aggregates, sticky, widths, scroll, title)
+                                AggregateBand(page, group.aggregates, widths, scroll, title)
                             else {
                                 GroupHeading(title)
                                 if (group.aggregates.isNotEmpty()) SummaryLine(group.aggregates)
@@ -285,7 +288,7 @@ internal fun Base(
                     }
                 }
                 if (layout == BaseLayout.TABLE)
-                    item("footer") { AggregateBand(page, page.footer, sticky, widths, scroll) }
+                    item("footer") { AggregateBand(page, page.footer, widths, scroll) }
             }
         }
         // Sticky cells and group bands participate in the same pan as the table body.
@@ -383,114 +386,86 @@ internal fun Message(message: String) {
 }
 
 @Composable
-private fun GroupHeading(title: String?, trailing: @Composable (() -> Unit)? = null) {
-    Row(
+private fun GroupHeading(title: String?, trailing: @Composable () -> Unit = {}) {
+    FlowRow(
         Modifier.fillMaxWidth()
             .background(colors.fg.copy(alpha = .04f))
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (title != null)
             Text(
                 title,
-                Modifier.weight(1f),
+                Modifier.align(Alignment.CenterVertically),
                 color = colors.muted,
                 fontFamily = fonts.headings,
                 fontSize = 14.sp,
+                style =
+                    LocalTextStyle.current.copy(
+                        lineBreak = LineBreak.Heading,
+                        hyphens = Hyphens.None,
+                    ),
             )
-        trailing?.invoke()
+        trailing()
     }
 }
 
+// Summaries stay pinned. Only the data columns move when a summary is tapped.
 @Composable
 private fun AggregateBand(
     page: BasePage,
     aggregates: List<BaseAggregate>,
-    sticky: Dp,
     widths: List<Dp>,
     scroll: ScrollState,
     heading: String? = null,
 ) {
-    if (aggregates.isEmpty()) {
-        heading?.let { GroupHeading(it) }
-        return
-    }
-    val slots = remember(aggregates) { aggregates.associateBy { it.key } }
-    val scope = rememberCoroutineScope()
-    BoxWithConstraints(Modifier.fillMaxWidth().background(colors.fg.copy(alpha = .04f))) {
-        val density = LocalDensity.current
-        val viewport = with(density) { (maxWidth - sticky).roundToPx() }
-        val offsets =
-            remember(widths, density) {
-                widths.drop(1).runningFold(0) { start, width ->
-                    start + with(density) { width.roundToPx() }
-                }
+    if (heading == null && aggregates.isEmpty()) return
+    val density = LocalDensity.current
+    val offsets =
+        remember(widths, density) {
+            widths.drop(1).runningFold(0) { start, width ->
+                start + with(density) { width.roundToPx() }
             }
-        val indices =
-            remember(slots, page.columns) {
-                page.columns.indices.filter { page.columns[it].key in slots }
-            }
-        val measure = rememberTextMeasurer()
-        // A cell's padding can peek into the viewport while its entire value is still clipped.
-        val inset = with(density) { 8.dp.roundToPx() }
-        val valueWidths =
-            remember(indices, slots, page.columns, measure, viewport, inset) {
-                indices.associateWith { i ->
-                    val value = slots.getValue(page.columns[i].key).value
-                    measure
-                        .measure(value, TextStyle(fontSize = 14.sp), maxLines = 1)
-                        .size
-                        .width
-                        .coerceAtMost((viewport - inset * 2).coerceAtLeast(0))
-                }
-            }
-        val hidden by
-            remember(indices, offsets, valueWidths, inset, viewport, scroll) {
-                derivedStateOf {
-                    indices.isNotEmpty() &&
-                        indices.none { i ->
-                            if (i == 0) true
-                            else {
-                                val start = offsets[i - 1] + inset
-                                start >= scroll.value &&
-                                    start + valueWidths.getValue(i) <= scroll.value + viewport
-                            }
-                        }
-                }
-            }
-        if (hidden) {
-            val i = indices.first()
-            val offset = offsets[i - 1]
-            val summary = slots.getValue(page.columns[i].key)
-            GroupHeading(heading) {
-                Text(
-                    "Σ ${page.columns[i].label} ${summary.value} " +
-                        if (offset >= scroll.value) "→" else "←",
-                    Modifier.background(colors.hairline, RoundedCornerShape(8.dp))
-                        .clickable(onClickLabel = "Show ${page.columns[i].label}") {
-                            scope.launch { scroll.animateScrollTo(offset) }
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    color = colors.muted,
-                    fontSize = 13.sp,
-                )
-            }
-            return@BoxWithConstraints
         }
-        Column {
-            heading?.let { GroupHeading(it) }
-            TableLine(sticky, widths, scroll, 28.dp) { i ->
-                slots[page.columns[i].key]?.let { value ->
-                    Column {
-                        Text(
-                            "${page.columns[i].label} · ${value.operation}",
-                            fontSize = 12.sp,
-                            color = colors.muted,
-                        )
-                        Text(value.value, fontSize = 14.sp, color = colors.fg)
-                    }
+    val summaries = remember(aggregates) { aggregates.associateBy { it.key } }
+    val scope = rememberCoroutineScope()
+    GroupHeading(heading) {
+        page.columns.forEachIndexed { column, field ->
+            val summary = summaries[field.key] ?: return@forEachIndexed
+            val label = field.label
+            val target = offsets.getOrNull(column - 1)
+            Column(
+                Modifier.background(colors.hairline, RoundedCornerShape(8.dp))
+                    .then(
+                        if (target != null)
+                            Modifier.clickable(onClickLabel = "Show $label") {
+                                scope.launch { scroll.animateScrollTo(target) }
+                            }
+                        else Modifier
+                    )
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        "Σ $label ${summary.value}",
+                        Modifier.weight(1f, fill = false),
+                        color = colors.fg,
+                        fontSize = 13.sp,
+                    )
+                    if (target != null)
+                        Box(
+                            Modifier.graphicsLayer {
+                                scaleX = if (scroll.value > target) -1f else 1f
+                            }
+                        ) {
+                            Glyph(R.drawable.arrow_right)
+                        }
                 }
+                Text(summary.operation, color = colors.muted, fontSize = 12.sp)
             }
         }
     }
