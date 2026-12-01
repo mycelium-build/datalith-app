@@ -68,6 +68,9 @@ pub struct Workspace {
     /// A row just created, moved or restored, which flashes once.
     pub(super) flash: Option<(PathBuf, std::time::Instant)>,
     local_root: Option<PathBuf>,
+    /// The grants of recent vaults whose access went stale, as last checked.
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    stale_vaults: std::collections::HashSet<String>,
     #[cfg(any(target_os = "ios", target_os = "android"))]
     external: Option<crate::external_folder::Folder>,
     pub(super) search: search::SearchState,
@@ -140,6 +143,8 @@ impl Workspace {
             preferences: Preferences::load(),
             choice: None,
             local_root: None,
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            stale_vaults: std::collections::HashSet::new(),
             #[cfg(any(target_os = "ios", target_os = "android"))]
             external: None,
             search,

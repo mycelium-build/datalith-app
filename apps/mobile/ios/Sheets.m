@@ -127,10 +127,13 @@ static void finish(UIViewController *controller, uint64_t identifier, NSString *
     content.imageProperties.reservedLayoutSize = CGSizeMake(glyph, glyph);
     BOOL destructive = [row[@"destructive"] boolValue];
     BOOL disabled = [row[@"disabled"] boolValue];
-    UIColor *color = destructive ? UIColor.systemRedColor : disabled ? UIColor.tertiaryLabelColor : UIColor.labelColor;
+    // A vault whose access went stale: quieter, but a tap still asks for it.
+    BOOL muted = [row[@"muted"] boolValue];
+    UIColor *color = destructive ? UIColor.systemRedColor
+        : disabled ? UIColor.tertiaryLabelColor : muted ? UIColor.secondaryLabelColor : UIColor.labelColor;
     content.textProperties.color = color;
     content.imageProperties.tintColor = destructive ? UIColor.systemRedColor
-        : disabled ? UIColor.tertiaryLabelColor : UIColor.secondaryLabelColor;
+        : (disabled || muted) ? UIColor.tertiaryLabelColor : UIColor.secondaryLabelColor;
     cell.contentConfiguration = content;
     cell.indentationWidth = 16;
     cell.indentationLevel = [row[@"depth"] integerValue];
@@ -156,7 +159,7 @@ static void finish(UIViewController *controller, uint64_t identifier, NSString *
     NSMutableArray *values = [NSMutableArray array];
     if ([row[@"locked"] boolValue]) [values addObject:@"Read only"];
     if ([row[@"checked"] boolValue]) [values addObject:@"Selected"];
-
+    if (muted) [values addObject:@"Access expired"];
     cell.accessibilityValue = values.count ? [values componentsJoinedByString:@", "] : nil;
     cell.accessibilityTraits = disabled ? UIAccessibilityTraitNotEnabled : UIAccessibilityTraitButton;
     return cell;

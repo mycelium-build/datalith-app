@@ -404,3 +404,12 @@ extern "system" fn Java_build_mycelium_datalith_DatalithActivity_textSizeChanged
 ) {
     crate::commands::text_size_changed();
 }
+
+/// Whether the folder of `grant` can still be opened: the grant is still
+/// held and the folder still there. It asks the provider: call it away from
+/// the main thread.
+pub fn available(grant: &str) -> bool {
+    Provider(grant.into())
+        .is_directory(Path::new(""))
+        .unwrap_or(false)
+}

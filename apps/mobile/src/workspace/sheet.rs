@@ -119,6 +119,8 @@ pub struct Row {
     pub checked: bool,
     /// Shown but inert, as a folder a file already sits in.
     pub disabled: bool,
+    /// Shown quieter but still chosen: a vault whose access went stale.
+    pub muted: bool,
     /// A lock: read only.
     pub locked: bool,
     /// Can be removed: a swipe left on iOS, a long press on Android.

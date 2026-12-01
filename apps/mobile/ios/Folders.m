@@ -57,6 +57,25 @@ void datalith_release_folder(void *handle) {
 }
 void datalith_free_folder_string(char *string) { free(string); }
 
+// Whether a bookmark still opens a readable folder. Called off the main
+// thread: resolving may wait on Files. Access is balanced, so a vault open
+// on that folder keeps its own.
+bool datalith_folder_available(const char *encoded) {
+    @autoreleasepool {
+        NSData *data = [[NSData alloc] initWithBase64EncodedString:[NSString stringWithUTF8String:encoded] options:0];
+        if (!data) return false;
+        BOOL stale = NO;
+        NSURL *url = [NSURL URLByResolvingBookmarkData:data options:NSURLBookmarkResolutionWithoutUI
+            relativeToURL:nil bookmarkDataIsStale:&stale error:nil];
+        if (!url.isFileURL || ![url startAccessingSecurityScopedResource]) return false;
+        BOOL directory = NO;
+        BOOL readable = [[NSFileManager defaultManager] fileExistsAtPath:url.path isDirectory:&directory]
+            && directory && [[NSFileManager defaultManager] isReadableFileAtPath:url.path];
+        [url stopAccessingSecurityScopedResource];
+        return readable;
+    }
+}
+
 // The callback runs synchronously on the coordinating thread. Both URLs may
 // be adjusted by a file presenter, especially when moving an iCloud document.
 typedef void (*FolderAccess)(void *, const char *, const char *);

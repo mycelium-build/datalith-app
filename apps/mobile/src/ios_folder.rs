@@ -15,6 +15,7 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn datalith_release_folder(url: *mut c_void);
     fn datalith_free_folder_string(string: *mut c_char);
+    fn datalith_folder_available(encoded: *const c_char) -> bool;
 }
 
 pub struct Scope(NonNull<c_void>);
@@ -108,4 +109,14 @@ extern "C" fn datalith_folder_picked(bookmark: *const c_char, error: *const c_ch
     };
     PICKED.with_borrow_mut(|slot| *slot = Some(result));
     super::ios::dispatch(super::ios::FOLDER_PICKED);
+}
+
+/// Whether the folder of `bookmark` can still be opened: the bookmark
+/// resolves and the folder can be read. Resolving may wait on Files: call it
+/// away from the main thread.
+pub fn available(bookmark: &str) -> bool {
+    let Ok(encoded) = CString::new(bookmark) else {
+        return false;
+    };
+    unsafe { datalith_folder_available(encoded.as_ptr()) }
 }

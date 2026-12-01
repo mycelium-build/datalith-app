@@ -83,6 +83,7 @@ pub(super) struct Preferences {
     pub(super) sessions: std::collections::BTreeMap<String, super::session::Session>,
     bookmark: Option<String>,
     external_active: bool,
+    /// The folders opened as vaults, the last used first.
     recent: Vec<RecentFolder>,
 }
 impl Default for Preferences {
@@ -99,6 +100,20 @@ impl Default for Preferences {
             external_active: false,
             recent: Vec::new(),
         }
+    }
+}
+
+impl Preferences {
+    /// A folder was opened as a vault: it goes first. A renewed grant for
+    /// the same folder is the same vault.
+    #[cfg_attr(
+        not(any(target_os = "ios", target_os = "android")),
+        allow(dead_code, reason = "folders are opened from a mobile host")
+    )]
+    fn used_recent(&mut self, recent: RecentFolder) {
+        self.recent
+            .retain(|r| r.id != recent.id && r.grant != recent.grant);
+        self.recent.insert(0, recent);
     }
 }
 
@@ -866,6 +881,18 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.forget_folder(id, w, cx);
+        self.redraw_vault_sheet(cx);
+    }
+
+    /// Redraws the vault switcher in place, while it is on screen.
+    fn redraw_vault_sheet(&mut self, cx: &mut Context<Self>) {
+        use super::sheet::Purpose;
+        if !matches!(
+            self.sheet.as_ref().map(|s| &s.purpose),
+            Some(Purpose::Vaults)
+        ) {
+            return;
+        }
         let (sheet, picks) = self.vault_sheet();
         if let Some(open) = self.sheet.as_mut() {
             let id = open.sheet.id;
@@ -877,6 +904,49 @@ impl Workspace {
             }
         }
         cx.notify();
+    }
+
+    /// Checks, away from the main thread, whether each recent vault can
+    /// still be opened, then mutes in the switcher those that cannot. The
+    /// switcher shows the last answers at once, and redraws with new ones.
+    fn check_recent_vaults(&self, cx: &Context<Self>) {
+        let grants: Vec<String> = self
+            .preferences
+            .recent
+            .iter()
+            .filter(|r| self.root.as_ref() != Some(&r.id))
+            .map(|r| r.grant.clone())
+            .collect();
+        if grants.is_empty() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let checked = cx
+                .background_spawn(async move {
+                    grants
+                        .into_iter()
+                        .map(|grant| {
+                            let stale = !crate::external_folder::available(&grant);
+                            (grant, stale)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                let mut changed = false;
+                for (grant, stale) in checked {
+                    changed |= if stale {
+                        s.stale_vaults.insert(grant)
+                    } else {
+                        s.stale_vaults.remove(&grant)
+                    };
+                }
+                if changed {
+                    s.redraw_vault_sheet(cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// The system's folder picker, to open a folder as a vault.
@@ -937,6 +1007,7 @@ impl Workspace {
             return;
         };
         let recent = self.preferences.recent.remove(ix);
+        self.stale_vaults.remove(&recent.grant);
         // The vault on screen goes: the next recent one opens, else the
         // app's own.
         if self.root.as_deref() == Some(id) {
@@ -1011,17 +1082,13 @@ impl Workspace {
             self.root.as_ref() == Some(&folder.path),
             "Could not open external vault"
         );
-        self.preferences
-            .recent
-            .retain(|r| r.id != folder.path && r.grant != bookmark);
-        self.preferences.recent.insert(
-            0,
-            RecentFolder {
-                grant: folder.bookmark.clone(),
-                id: folder.path.clone(),
-                label: folder.label.clone(),
-            },
-        );
+        self.stale_vaults.remove(bookmark);
+        self.stale_vaults.remove(&folder.bookmark);
+        self.preferences.used_recent(RecentFolder {
+            grant: folder.bookmark.clone(),
+            id: folder.path.clone(),
+            label: folder.label.clone(),
+        });
         self.preferences.bookmark = Some(folder.bookmark.clone());
         self.external = Some(folder);
         self.save_preferences(cx);
@@ -1038,6 +1105,8 @@ impl Workspace {
         use super::sheet::{Open, Purpose};
         let (sheet, picks) = self.vault_sheet();
         self.present_sheet(Open::new(Purpose::Vaults, sheet, picks), cx);
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        self.check_recent_vaults(cx);
     }
 
     fn vault_sheet(&self) -> (super::sheet::Sheet, Vec<super::sheet::Pick>) {
@@ -1070,13 +1139,13 @@ impl Workspace {
         }
         #[cfg(any(target_os = "ios", target_os = "android"))]
         for recent in &self.preferences.recent {
+            let current = self.root.as_ref() == Some(&recent.id);
             notes.push(Row {
                 removable: true,
-                ..vault(
-                    recent.label.clone(),
-                    "folder",
-                    self.root.as_ref() == Some(&recent.id),
-                )
+                // Its access went stale: a tap asks for the folder again in
+                // the system's picker.
+                muted: !current && self.stale_vaults.contains(&recent.grant),
+                ..vault(recent.label.clone(), "folder", current)
             });
             picks.push(Pick::Recent {
                 grant: recent.grant.clone(),
@@ -1178,6 +1247,34 @@ mod tests {
             NOTICES
                 .iter()
                 .all(|(name, text)| !name.is_empty() && !text.is_empty())
+        );
+    }
+
+    #[test]
+    fn the_vault_used_last_comes_first() {
+        let folder = |name: &str| RecentFolder {
+            grant: format!("grant:{name}"),
+            id: PathBuf::from(format!("/{name}")),
+            label: name.to_owned(),
+        };
+        let order = |prefs: &Preferences| -> Vec<String> {
+            prefs.recent.iter().map(|r| r.label.clone()).collect()
+        };
+        let mut prefs = Preferences::default();
+        prefs.used_recent(folder("Notes"));
+        prefs.used_recent(folder("Work"));
+        assert_eq!(order(&prefs), ["Work", "Notes"]);
+        prefs.used_recent(folder("Notes"));
+        assert_eq!(order(&prefs), ["Notes", "Work"]);
+        // A renewed grant for the same folder is the same vault.
+        prefs.used_recent(RecentFolder {
+            grant: "grant:renewed".into(),
+            ..folder("Work")
+        });
+        assert_eq!(order(&prefs), ["Work", "Notes"]);
+        assert_eq!(
+            prefs.recent.first().map(|r| r.grant.as_str()),
+            Some("grant:renewed")
         );
     }
 

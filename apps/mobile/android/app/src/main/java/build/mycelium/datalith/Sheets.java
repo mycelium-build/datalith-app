@@ -338,13 +338,16 @@ final class Sheets {
                             Palette palette, Answer answer) {
         boolean destructive = row.optBoolean("destructive");
         boolean disabled = row.optBoolean("disabled");
-        int color = destructive ? palette.danger : palette.foreground;
+        // A vault whose access went stale: quieter, but a tap still asks for it.
+        boolean muted = row.optBoolean("muted");
+        int color = destructive ? palette.danger : muted ? palette.muted : palette.foreground;
         LinearLayout line = new LinearLayout(activity);
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.setMinimumHeight(dp(activity, 52));
         int depth = row.optInt("depth");
         line.setPaddingRelative(dp(activity, 24 + 16 * depth), dp(activity, 8), dp(activity, 24), dp(activity, 8));
         ImageView icon = pixelView(activity, row.optJSONObject("icon"), destructive ? palette.danger : palette.muted, 16);
+        if (muted) icon.setAlpha(0.5f);
         ((LinearLayout.LayoutParams) icon.getLayoutParams()).setMarginEnd(dp(activity, 16));
         line.addView(icon);
         TextView label = new TextView(activity);
@@ -367,7 +370,7 @@ final class Sheets {
         StringBuilder spoken = new StringBuilder(text);
         if (row.optBoolean("checked")) spoken.append(", selected");
         if (row.optBoolean("locked")) spoken.append(", read only");
-
+        if (muted) spoken.append(", access expired");
         line.setContentDescription(spoken);
         if (disabled) {
             line.setAlpha(0.38f);
