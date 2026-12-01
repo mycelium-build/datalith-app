@@ -139,7 +139,8 @@ struct TaskForm: View {
           Button("Delete", role: .destructive) { state.delete(model) }.foregroundStyle(Theme.danger)
         }
       }
-    }.disabled(!model.todoWritable).themedSheet()
+    }.accessibilityIdentifier("todo.taskForm").scrollDismissesKeyboard(.immediately)
+      .disabled(!model.todoWritable).themedSheet()
       .tint(Theme.accent).onAppear { focused = state.focusDescription }
   }
 }

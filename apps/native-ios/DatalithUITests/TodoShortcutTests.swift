@@ -85,6 +85,11 @@ final class TodoShortcutTests: XCTestCase {
   }
 
   func testTourSubtaskSurvivesDeletingItsNewSibling() throws {
+    if UIDevice.current.userInterfaceIdiom == .pad {
+      let orientation = XCUIDevice.shared.orientation
+      XCUIDevice.shared.orientation = .landscapeLeft
+      addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = orientation }
+    }
     let source = "(C) Try the search with ⌘⇧F @guide\n    Or use Overview.base\n(D) Discover the formats\n"
     let (app, file) = try launch(source)
     app.buttons["todo.row.0"].tap()
@@ -95,7 +100,15 @@ final class TodoShortcutTests: XCTestCase {
     XCTAssertEqual(lines[1], "    Or use Overview.base")
     XCTAssertTrue(lines[2].hasPrefix("    "))
     XCTAssertFalse(lines[2].hasPrefix("     "))
-    app.buttons["Delete"].tap()
+    let sheet = XCTAttachment(screenshot: app.screenshot())
+    sheet.name = "New Tour subtask before scrolling"
+    sheet.lifetime = .keepAlways
+    add(sheet)
+    let delete = app.buttons["Delete"]
+    let form = app.collectionViews["todo.taskForm"]
+    for _ in 0..<4 where !delete.isHittable { form.swipeUp() }
+    XCTAssertTrue(delete.isHittable)
+    delete.tap()
     onDisk(file, contains: "Or use Overview.base\n(D)")
     let restored = try String(contentsOf: file, encoding: .utf8)
     XCTAssertEqual(restored, source)
