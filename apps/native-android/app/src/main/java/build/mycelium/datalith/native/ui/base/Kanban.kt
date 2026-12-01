@@ -112,9 +112,15 @@ internal fun Kanban(
 ) {
     val groups = page.groups
     val geometry = remember { BoardGeometry() }
-    val pager = rememberPagerState { groups.size }
-    val strip = rememberLazyListState()
-    val desktop = rememberLazyListState()
+    val count by rememberUpdatedState(groups.size)
+    val pager =
+        remember(s.viewport) {
+            PagerState(s.viewport.page.coerceIn(0, (groups.size - 1).coerceAtLeast(0))) { count }
+        }
+    val pageIndex = pager.currentPage
+    SideEffect { s.viewport.page = pageIndex }
+    val strip = s.viewport.list("tabs")
+    val desktop = s.viewport.list("columns")
     val scope = rememberCoroutineScope()
     val lift = geometry.lift
     val current =
@@ -314,6 +320,7 @@ internal fun Kanban(
                 val column: @Composable (BaseGroup) -> Unit = { group ->
                     BoardColumn(
                         group,
+                        s.viewport.list("column/${group.valueJson}"),
                         wide,
                         target == group.valueJson,
                         lift?.card?.row?.path,
@@ -449,6 +456,7 @@ private fun Modifier.selectTab(current: Boolean, selected: Boolean, click: () ->
 @Composable
 private fun BoardColumn(
     group: BaseGroup,
+    list: LazyListState,
     wide: Boolean,
     tinted: Boolean,
     lifted: String?,
@@ -457,7 +465,6 @@ private fun BoardColumn(
     geometry: BoardGeometry,
 ) {
     val id = group.valueJson
-    val list = rememberLazyListState()
     var width by remember { mutableIntStateOf(0) }
     val padding = with(LocalDensity.current) { 32.dp.roundToPx() }
     val editing = board.editingKey == id

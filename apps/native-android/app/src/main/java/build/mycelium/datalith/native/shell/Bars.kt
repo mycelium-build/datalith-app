@@ -65,10 +65,14 @@ fun BottomBar(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Tool(R.drawable.arrow_left, "Back", !s.drawer && s.back.isNotEmpty()) {
+                Tool(R.drawable.arrow_left, "Back", !s.drawer && s.history.back.isNotEmpty()) {
                     vm.history(false)
                 }
-                Tool(R.drawable.arrow_right, "Forward", !s.drawer && s.forward.isNotEmpty()) {
+                Tool(
+                    R.drawable.arrow_right,
+                    "Forward",
+                    !s.drawer && s.history.forward.isNotEmpty(),
+                ) {
                     vm.history(true)
                 }
                 if (wide) Tool(R.drawable.menu, "Toggle sidebar", click = toggleDock)

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.SaveableStateHolder
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
@@ -36,25 +35,6 @@ internal class GraphControls(val savedViews: SaveableStateHolder) {
 
 internal class CameraState(camera: GraphCamera? = null, var fitted: Boolean = camera == null) {
     var value by mutableStateOf(camera)
-
-    companion object {
-        val Saver =
-            listSaver<CameraState, Float>(
-                save = {
-                    it.value
-                        ?.let { c ->
-                            listOf(c.center.x, c.center.y, c.zoom, if (it.fitted) 1f else 0f)
-                        }
-                        .orEmpty()
-                },
-                restore = {
-                    CameraState(
-                        if (it.isEmpty()) null else GraphCamera(Offset(it[0], it[1]), it[2]),
-                        it.isEmpty() || it.getOrNull(3) == 1f,
-                    )
-                },
-            )
-    }
 }
 
 internal data class Pin(val index: Int, val target: Offset? = null, val release: Boolean = false)
@@ -115,6 +95,7 @@ internal class GraphScene(session: GraphSession, val camera: CameraState) {
 @Composable
 internal fun BaseGraph(
     page: GraphSession,
+    camera: CameraState,
     controls: GraphControls,
     drawerVisible: Boolean,
     open: (String) -> Unit,
@@ -126,8 +107,7 @@ internal fun BaseGraph(
         }
         return
     }
-    val camera = rememberSaveable(saver = CameraState.Saver) { CameraState() }
-    val scene = remember(page) { GraphScene(page, camera) }
+    val scene = remember(page, camera) { GraphScene(page, camera) }
     val scope = rememberCoroutineScope()
     val onError by rememberUpdatedState(error)
     LaunchedEffect(scene, drawerVisible) {

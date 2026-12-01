@@ -40,15 +40,6 @@ data class TaskEditor(val id: Int, val field: TextFieldValue, val focusOnOpen: B
 
 data class TaskUndo(val path: String, val deletion: TodoDeletion, val collapsed: List<Int>)
 
-data class HistoryEntry(val path: String, val view: String?)
-
-enum class Navigation {
-    Browse,
-    Link,
-    Back,
-    Forward,
-}
-
 data class WorkspaceState(
     val loading: Boolean = true,
     val vault: Recent? = null,
@@ -63,8 +54,8 @@ data class WorkspaceState(
     val sheet: Sheet? = null,
     val removeUri: String? = null,
     val settings: Boolean = false,
-    val back: List<HistoryEntry> = emptyList(),
-    val forward: List<HistoryEntry> = emptyList(),
+    val history: LinkHistory = LinkHistory(),
+    val viewport: DocumentViewport = DocumentViewport(),
     val query: String = "",
     val hits: List<Hit> = emptyList(),
     val searching: Boolean = false,
@@ -117,6 +108,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     private fun update(fn: (WorkspaceState) -> WorkspaceState) = mutable.update(fn)
 
     private val baseViews = mutableMapOf<String, String>()
+    private val basePositions = android.util.LruCache<Pair<String, String>, ViewPosition>(50)
     private val operations = Mutex()
     private var autosave: Job? = null
     private var searches: Job? = null
@@ -221,7 +213,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             if (destination != null) navigate(destination, Navigation.Browse)
             return
         }
-        save()
+        saveBeforeLeavingVault()
         baseQuery?.cancel()
         val recent = prefs.recents()
         val next =
@@ -273,11 +265,12 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             )
         }
         baseViews.clear()
+        basePositions.evictAll()
         old?.close()
         prefs.select(next.recent)
         val recents = prefs.recents()
         val savedPath = prefs.last(grant)
-        val missing = refreshRecentFiles()
+        val missing = refreshRecentFiles(restoring = true)
         val last =
             destination
                 ?: prefs.last(grant)
@@ -346,18 +339,22 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         }
         // Query once after registering so cursor notification URIs are observed.
         refreshTree()
-        if (last != null) navigate(last, Navigation.Browse)
+        if (last != null) {
+            val entry = prefs.lastEntry(grant)?.takeIf { it.path == last }
+            navigate(last, Navigation.Browse, entry)
+        }
     }
 
-    private suspend fun refreshRecentFiles(): Set<String> {
+    private suspend fun refreshRecentFiles(restoring: Boolean = false): Set<String> {
         val vault = repo ?: return emptySet()
-        val uri = vault.recent.uri
-        val files = prefs.recentFiles(uri)
-        val paths = (files + listOfNotNull(prefs.last(uri))).distinct()
-        val missing = vault.missingFiles(paths)
-        for (path in missing) prefs.rewrite(uri, path, null)
-        update { it.copy(recentFiles = files - missing) }
-        return missing
+        val files =
+            prefs.checkedFiles(
+                vault.recent.uri,
+                if (restoring) null else s.history,
+                vault::missingFiles,
+            )
+        update { it.copy(recentFiles = files.recents, history = files.history) }
+        return files.missing
     }
 
     private suspend fun refreshTree() {
@@ -455,7 +452,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         fun map(path: String) =
             if (path == from || path.startsWith("$from/")) to?.plus(path.removePrefix(from))
             else path
-        prefs.rewrite(vault.recent.uri, from, to)
+        prefs.rewrite(vault.recent.uri, ::map)
         val current =
             s.document?.path?.let(::map)?.let {
                 vault.document(it, s.todoQuery, baseViews[it], previous = s.document?.base)
@@ -467,14 +464,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 document = current,
                 recentFiles = recent,
                 expanded = expanded,
-                back =
-                    it.back.mapNotNull { entry ->
-                        map(entry.path)?.let { path -> entry.copy(path = path) }
-                    },
-                forward =
-                    it.forward.mapNotNull { entry ->
-                        map(entry.path)?.let { path -> entry.copy(path = path) }
-                    },
+                history = it.history.mapPaths(::map),
             )
         }
     }
@@ -593,28 +583,36 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     fun history(forward: Boolean) {
         action {
-            (if (forward) s.forward else s.back).lastOrNull()?.let {
-                navigate(it.path, if (forward) Navigation.Forward else Navigation.Back, it.view)
+            (if (forward) s.history.forward else s.history.back).lastOrNull()?.let {
+                navigate(it.path, if (forward) Navigation.Forward else Navigation.Back, it)
             }
         }
     }
 
-    private suspend fun navigate(path: String, kind: Navigation, view: String? = baseViews[path]) {
+    private suspend fun navigate(path: String, kind: Navigation, entry: HistoryEntry? = null) {
         val vault = repo ?: return
         if (!isReadablePath(path)) {
             rowActions(path)
             return
         }
-        val current = s.document?.let { HistoryEntry(it.path, it.base?.selected?.name) }
+        val current = currentEntry()
         save()
-        val doc = vault.document(path, view = view, metadataOnly = true)
+        val doc = vault.document(path, view = entry?.view ?: baseViews[path], metadataOnly = true)
         doc.base?.selected?.let { baseViews[path] = it.name }
         baseQuery?.cancel()
         val editor =
             if (!vault.readOnly && path.endsWith(".md", true) && settingsStore.openInEditor())
                 TextFieldValue(doc.source)
             else null
-        val previous = listOfNotNull(current)
+        val history = s.history.navigate(kind, current)
+        val view = doc.base?.selected?.name
+        val position =
+            entry?.takeIf { it.view == view }?.position
+                ?: current?.takeIf { it.path == path && it.view == view }?.position
+                ?: view?.let { basePositions.get(path to it) }
+        val visit = HistoryEntry(path, view, position ?: ViewPosition())
+        val viewport = DocumentViewport(visit.position)
+        prefs.opened(vault.recent.uri, visit, history)
         update {
             it.copy(
                 document = doc,
@@ -624,26 +622,21 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 drawer = false,
                 search = false,
                 suggestions = emptyList(),
-                back =
-                    when (kind) {
-                        Navigation.Back -> it.back.dropLast(1)
-                        Navigation.Link,
-                        Navigation.Forward -> it.back + previous
-                        else -> it.back
-                    },
-                forward =
-                    when (kind) {
-                        Navigation.Back -> it.forward + previous
-                        Navigation.Forward -> it.forward.dropLast(1)
-                        Navigation.Link -> emptyList()
-                        else -> it.forward
-                    },
+                history = history,
+                viewport = viewport,
             )
         }
         if (doc.base?.loading == true) queryBase(vault, doc)
-        prefs.opened(vault.recent.uri, path)
         val recent = prefs.recentFiles(vault.recent.uri)
         update { it.copy(recentFiles = recent) }
+    }
+
+    private fun currentEntry(): HistoryEntry? {
+        val doc = s.document ?: return null
+        val view = doc.base?.selected?.name
+        val position = s.viewport.snapshot()
+        if (view != null) basePositions.put(doc.path to view, position)
+        return HistoryEntry(doc.path, view, position)
     }
 
     fun openBaseRow(path: String) = action {
@@ -682,9 +675,11 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         val vault = repo ?: return
         sheet(null)
         if (selected == base.selected) return
+        currentEntry()
+        val viewport = DocumentViewport(basePositions.get(doc.path to name) ?: ViewPosition())
         baseViews[doc.path] = name
         val loading = doc.copy(base = BaseDocument(base.views, selected, loading = true))
-        update { it.copy(document = loading) }
+        update { it.copy(document = loading, viewport = viewport) }
         queryBase(vault, loading)
     }
 
@@ -867,8 +862,14 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         update { it.copy(document = doc.copy(source = editor.text)) }
     }
 
+    private suspend fun saveBeforeLeavingVault() {
+        save()
+        val uri = s.vault?.uri ?: return
+        currentEntry()?.let { prefs.rememberPosition(uri, it) }
+    }
+
     fun pause() {
-        action { save() }
+        action { saveBeforeLeavingVault() }
     }
 
     fun done() {
@@ -1097,7 +1098,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             s.search -> search(false)
             s.drawer -> drawer(false)
             s.editor != null -> done()
-            s.back.isNotEmpty() -> history(false)
+            s.history.back.isNotEmpty() -> history(false)
             else -> background()
         }
     }

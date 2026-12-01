@@ -69,7 +69,13 @@ internal fun Base(
                 graph.savedViews.SaveableStateProvider(
                     arrayListOf(s.vault?.uri.orEmpty(), doc.path, base.selected.name)
                 ) {
-                    BaseGraph(base.graph, graph, drawerVisible, vm::openBaseRow) {
+                    BaseGraph(
+                        base.graph,
+                        s.viewport.camera,
+                        graph,
+                        drawerVisible,
+                        vm::openBaseRow,
+                    ) {
                         vm.showError(it, "Couldn’t lay out this graph")
                     }
                 }
@@ -81,12 +87,12 @@ internal fun Base(
         Kanban(s, vm, board, page, wide) { BaseHeader(doc.path, s.readOnly, base.selected, vm) }
         return
     }
-    val list = rememberLazyListState()
+    val list = s.viewport.list("rows")
     DisposableEffect(list) {
         reportTop { !list.canScrollBackward }
         onDispose { reportTop { true } }
     }
-    val scroll = rememberScrollState()
+    val scroll = s.viewport.scroll
     val editor = rememberCellEditor(doc.path, vm)
     val canEdit = !s.readOnly
     val scheme = colors

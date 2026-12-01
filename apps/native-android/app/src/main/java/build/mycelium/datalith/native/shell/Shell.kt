@@ -121,11 +121,8 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
     val density = LocalDensity.current
     val image = build.mycelium.datalith.native.data.isImagePath(s.document?.path.orEmpty())
     val pan = remember(s.vault, s.document?.path) { build.mycelium.datalith.native.ui.ImagePan() }
-    val scroll = key(s.document?.path) { rememberScrollState() }
-    val documentList =
-        key(s.vault?.uri, s.document?.path, s.document?.base?.selected?.name) {
-            rememberLazyListState()
-        }
+    val scroll = s.viewport.scroll
+    val documentList = s.viewport.list("todo")
     val baseStates = rememberSaveableStateHolder()
     var baseAtTop by remember { mutableStateOf({ true }) }
     val graphCameras = rememberSaveableStateHolder()
