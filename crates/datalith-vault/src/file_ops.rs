@@ -12,6 +12,12 @@ use datalith_core::links;
 /// The content of a new base: one table of every file.
 pub const NEW_BASE_CONTENT: &str = "views:\n  - type: table\n    name: All files\n";
 
+/// The names new items start with, before a number makes them unique.
+pub const NEW_NOTE_NAME: &str = "New Note";
+pub const NEW_TODO_LIST_NAME: &str = "New Todo List";
+pub const NEW_BASE_NAME: &str = "New Base";
+pub const NEW_FOLDER_NAME: &str = "New Folder";
+
 /// Creates a file named after `base_name`, made unique, in `target` or its folder.
 ///
 /// # Errors
@@ -34,7 +40,7 @@ pub fn create_folder(target: &Path) -> Result<PathBuf> {
     source::ensure_writable(target)?;
 
     let directory = parent_dir(target);
-    let path = unique_path(&directory, "New Folder");
+    let path = unique_path(&directory, NEW_FOLDER_NAME);
     source::create_dir(&path)
         .with_context(|| format!("Failed to create folder {}", path.display()))?;
     Ok(path)

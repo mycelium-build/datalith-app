@@ -70,20 +70,21 @@ pub struct Naming {
     pub target: PathBuf,
 }
 
-/// The name a new item starts with, ready to be typed over: "Untitled", or
-/// "Untitled 2" when that is taken in `dir`.
+/// The name a new item starts with, ready to be typed over: the desktop's,
+/// as "New Note", numbered as the desktop numbers it when taken in `dir`.
 fn default_name(kind: NameKind, dir: &Path) -> String {
-    let file = |stem: &str| {
-        kind.extension()
-            .map_or_else(|| stem.to_owned(), |ext| format!("{stem}.{ext}"))
+    let base = match kind {
+        NameKind::Note => file_ops::NEW_NOTE_NAME,
+        NameKind::Todo => file_ops::NEW_TODO_LIST_NAME,
+        NameKind::Base => file_ops::NEW_BASE_NAME,
+        NameKind::Folder | NameKind::Rename => file_ops::NEW_FOLDER_NAME,
     };
-    let mut stem = "Untitled".to_owned();
-    let mut n: u32 = 1;
-    while source::exists(&dir.join(file(&stem))) && n < 1000 {
-        n = n.saturating_add(1);
-        stem = format!("Untitled {n}");
-    }
-    stem
+    let Some(ext) = kind.extension() else {
+        return name(&datalith_vault::path::unique_path(dir, base));
+    };
+    datalith_vault::path::unique_path(dir, &format!("{base}.{ext}"))
+        .file_stem()
+        .map_or_else(|| base.to_owned(), |s| s.to_string_lossy().into_owned())
 }
 
 /// A single, visible file or folder name.
@@ -795,15 +796,17 @@ mod tests {
     }
 
     #[test]
-    fn a_new_item_starts_untitled_and_never_taken() -> anyhow::Result<()> {
+    fn a_new_item_is_named_as_on_the_desktop_and_never_taken() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        anyhow::ensure!(default_name(NameKind::Note, dir.path()) == "Untitled");
-        std::fs::write(dir.path().join("Untitled.md"), "")?;
-        anyhow::ensure!(default_name(NameKind::Note, dir.path()) == "Untitled 2");
-        // A list of the same name is another file.
-        anyhow::ensure!(default_name(NameKind::Todo, dir.path()) == "Untitled");
-        std::fs::create_dir(dir.path().join("Untitled"))?;
-        anyhow::ensure!(default_name(NameKind::Folder, dir.path()) == "Untitled 2");
+        anyhow::ensure!(default_name(NameKind::Note, dir.path()) == "New Note");
+        std::fs::write(dir.path().join("New Note.md"), "")?;
+        anyhow::ensure!(default_name(NameKind::Note, dir.path()) == "New Note 1");
+        std::fs::write(dir.path().join("New Note 1.md"), "")?;
+        anyhow::ensure!(default_name(NameKind::Note, dir.path()) == "New Note 2");
+        anyhow::ensure!(default_name(NameKind::Todo, dir.path()) == "New Todo List");
+        anyhow::ensure!(default_name(NameKind::Base, dir.path()) == "New Base");
+        std::fs::create_dir(dir.path().join("New Folder"))?;
+        anyhow::ensure!(default_name(NameKind::Folder, dir.path()) == "New Folder 1");
         Ok(())
     }
 

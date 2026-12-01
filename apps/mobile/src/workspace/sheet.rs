@@ -389,7 +389,7 @@ mod tests {
     #[test]
     fn a_rename_selects_the_name_without_its_extension() {
         assert_eq!(stem_selection("Welcome.md"), [0, 7]);
-        assert_eq!(stem_selection("Untitled"), [0, 8]);
+        assert_eq!(stem_selection("New Note"), [0, 8]);
         assert_eq!(stem_selection("archive.tar.gz"), [0, 11]);
         assert_eq!(stem_selection(".hidden"), [0, 7]);
         // Counted in UTF-16, as UIKit and Android count.

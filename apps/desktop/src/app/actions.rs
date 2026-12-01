@@ -217,15 +217,25 @@ fn on_selection<A>(run: fn(&A, Option<PathBuf>, &mut App)) -> impl Fn(&A, &mut A
 }
 
 pub fn handle_new_file(_: &NewFile, target: Option<PathBuf>, cx: &mut App) {
-    create_file(cx, target, "New Note.md", "");
+    create_file(cx, target, &format!("{}.md", file_ops::NEW_NOTE_NAME), "");
 }
 
 pub fn handle_new_todo_list(_: &NewTodoList, target: Option<PathBuf>, cx: &mut App) {
-    create_file(cx, target, "New Todo List.todotxt", "");
+    create_file(
+        cx,
+        target,
+        &format!("{}.todotxt", file_ops::NEW_TODO_LIST_NAME),
+        "",
+    );
 }
 
 pub fn handle_new_base(_: &NewBase, target: Option<PathBuf>, cx: &mut App) {
-    create_file(cx, target, "New Base.base", file_ops::NEW_BASE_CONTENT);
+    create_file(
+        cx,
+        target,
+        &format!("{}.base", file_ops::NEW_BASE_NAME),
+        file_ops::NEW_BASE_CONTENT,
+    );
 }
 
 /// Creates a file next to the selection, opens it, and starts renaming it.
