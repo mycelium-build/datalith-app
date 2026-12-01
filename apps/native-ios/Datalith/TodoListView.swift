@@ -115,6 +115,7 @@ struct TodoListView: View {
     return HStack(alignment: .top, spacing: 0) {
       if row.hasChildren {
         Button {
+          guard !model.rowTouchMoved else { return }
           state.toggle(row.line)
         } label: {
           Pixel(state.query.collapsed.contains(row.line) ? "chevron-right" : "chevron-down")
@@ -125,7 +126,8 @@ struct TodoListView: View {
         Color.clear.frame(width: 44, height: 1).accessibilityHidden(true)
       }
       Button {
-        state.apply(.toggle(line: row.line), to: model)
+        guard !model.rowTouchMoved else { return }
+          state.apply(.toggle(line: row.line), to: model)
       } label: {
         TaskCheckbox(checked: row.completed, size: checkboxSize)
           .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
@@ -134,7 +136,7 @@ struct TodoListView: View {
         .accessibilityValue(row.description).accessibilityIdentifier("todo.check.\(row.line)")
       layout {
         Button {
-          state.open(row, source: model.source)
+          if !model.rowTouchMoved { state.open(row, source: model.source) }
         } label: {
           let heading =
             size.isAccessibilitySize
@@ -152,11 +154,12 @@ struct TodoListView: View {
           TodoWrap {
             if let date = row.date {
               Text(date).font(.caption).foregroundStyle(Theme.muted)
-                .onTapGesture { state.open(row, source: model.source) }
+                .onTapGesture { if !model.rowTouchMoved { state.open(row, source: model.source) } }
             }
             ForEach(row.tags, id: \.self) { tag in
               Button {
-                if !state.query.tags.contains(tag) { state.query.tags.append(tag) }
+                guard !model.rowTouchMoved else { return }
+          if !state.query.tags.contains(tag) { state.query.tags.append(tag) }
               } label: {
                 pill(tag).frame(minHeight: 44).contentShape(Rectangle())
               }.buttonStyle(.plain)
@@ -167,7 +170,7 @@ struct TodoListView: View {
     }.padding(.leading, 6 + indent).padding(.trailing, 12)
       .padding(.vertical, 3).multilineTextAlignment(.leading)
       .background {
-        Color.clear.contentShape(Rectangle()).onTapGesture { state.open(row, source: model.source) }
+        Color.clear.contentShape(Rectangle()).onTapGesture { if !model.rowTouchMoved { state.open(row, source: model.source) } }
           .accessibilityHidden(true)
       }
   }

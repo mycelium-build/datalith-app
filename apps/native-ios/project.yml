@@ -49,7 +49,7 @@ targets:
   DatalithUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [DatalithUITests]
+    sources: [DatalithUITests, Datalith/EmphasisEdit.swift]
     dependencies:
       - target: Datalith
     settings:
@@ -58,7 +58,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: Datalith
         SWIFT_OBJC_BRIDGING_HEADER: DatalithUITests/KeyboardTestInput.h
-        TARGETED_DEVICE_FAMILY: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
 schemes:
   Datalith:

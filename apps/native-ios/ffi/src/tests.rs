@@ -470,6 +470,28 @@ mod base_views;
 
 #[test]
 fn subtasks_append_after_descendants_and_delete_in_isolation() -> Result<()> {
+    // Existing direct children can use different indent widths in a hand-edited file.
+    let mixed = "Parent\n    First\n  Second\nNext";
+    let appended = change_todo(mixed, TodoEdit::Subtask { line: 0 })?;
+    let page = todo_page(&appended.source, &TodoQuery::default());
+    ensure!(
+        page.rows
+            .iter()
+            .find(|r| r.line == appended.line)
+            .context("new sibling")?
+            .depth
+            == 1
+    );
+    ensure!(
+        change_todo(
+            &appended.source,
+            TodoEdit::Delete {
+                line: appended.line
+            }
+        )?
+        .source
+            == mixed
+    );
     for unit in ["    ", "\t"] {
         let tour = format!(
             "(C) Try the search @guide\r\n{unit}Or use Overview.base\r\n{unit}{unit}Nested\r\n\r\nNext\r\n"

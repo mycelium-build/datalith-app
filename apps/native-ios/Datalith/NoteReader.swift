@@ -22,7 +22,7 @@ struct NoteReader: View {
   @State private var unresolved: Set<String> = []
   @State private var revision = 0
   private struct Resources: Equatable {
-    let source: String
+    let source: String?
     let catalog: Int
   }
   var body: some View {
@@ -31,8 +31,8 @@ struct NoteReader: View {
         images: images, unresolved: unresolved, revision: revision, width: geo.size.width,
         model: model)
     }
-    .task(id: Resources(source: model.source, catalog: model.catalogRevision)) {
-      guard let file = model.path, let service = model.service else { return }
+    .task(id: Resources(source: model.editing ? nil : model.source, catalog: model.catalogRevision)) {
+      guard !model.editing, let file = model.path, let service = model.service else { return }
       let loaded = await service.images(in: model.blocks, note: file)
       let missing = await service.unresolvedLinks(in: model.blocks, note: file)
       if !Task.isCancelled {
@@ -70,14 +70,14 @@ private struct ReadingText: UIViewRepresentable {
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-      (scrollView as? ReaderTextView)?.restoredWindowOffset = nil
+      (scrollView as? ReaderTextView)?.restoredOffset = nil
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
       if model.path == path, !model.editing,
         scrollView.isDragging || scrollView.isDecelerating
       {
-        model.readerOffset = (scrollView as? ReaderTextView)?.windowOffset
+        model.readerOffset = (scrollView as? ReaderTextView)?.contentOffset.y
       }
     }
 
@@ -113,7 +113,7 @@ private struct ReadingText: UIViewRepresentable {
         activate(target)
       } else if let start = attributes[sourceOffset] as? Int {
         let length = attributes[sourceLength] as? Int ?? run.length
-        model.readerOffset = view.windowOffset
+        model.readerOffset = view.contentOffset.y
         model.beginEditing(
           at: start + min(length, max(0, offset - run.location)),
           viewportY: view.caretRect(for: position).minY - view.bounds.minY)
@@ -181,6 +181,7 @@ private struct ReadingText: UIViewRepresentable {
   }
 
   func updateUIView(_ view: ReaderTextView, context: Context) {
+    guard !model.editing else { return }
     let c = context.coordinator
     guard
       c.lastSource != model.source || c.lastScheme != scheme || c.lastSize != size || c.revision != revision
@@ -194,7 +195,7 @@ private struct ReadingText: UIViewRepresentable {
     view.attributedText = richText(
       traits: view.traitCollection,
       edit: { [weak view] offset in
-        model.readerOffset = view?.windowOffset
+        model.readerOffset = view?.contentOffset.y
         model.beginEditing(at: offset)
       }, follow: { [weak c] in c?.activate($0) }
     ) {
@@ -205,7 +206,7 @@ private struct ReadingText: UIViewRepresentable {
       } else {
         var run = NSRange()
         if let source = text.attribute(sourceOffset, at: index, effectiveRange: &run) as? Int {
-          c?.model.readerOffset = view?.windowOffset
+          c?.model.readerOffset = view?.contentOffset.y
           c?.model.beginEditing(at: source + index - run.location)
         }
       }
@@ -216,11 +217,11 @@ private struct ReadingText: UIViewRepresentable {
       if let target = attributes[linkTarget] as? String {
         c.activate(target)
       } else if let start = attributes[sourceOffset] as? Int {
-        c.model.readerOffset = view.windowOffset
+        c.model.readerOffset = view.contentOffset.y
         c.model.beginEditing(at: start)
       }
     }
-    view.restoredWindowOffset = model.readerOffset
+    view.restoredOffset = model.readerOffset
     view.setNeedsLayout()
   }
 

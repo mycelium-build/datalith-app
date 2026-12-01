@@ -104,7 +104,7 @@ struct SearchPanel: View {
   }
 
   private func row(path: String, name: String, folder: String?, hit: SearchHit?) -> some View {
-    Button { open(path) } label: {
+    Button { if !model.rowTouchMoved { open(path) } } label: {
       HStack(alignment: .top, spacing: 8) {
         Pixel(model.filesByPath[path]?.icon ?? "file").foregroundStyle(Theme.ink)
         VStack(alignment: .leading, spacing: 4) {
@@ -113,7 +113,7 @@ struct SearchPanel: View {
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
           layout {
             Text(name).fontWeight(.semibold)
-            if let folder { Text(folder).font(.caption).foregroundStyle(Theme.muted) }
+            if let folder { Text(folder).font(.caption).lineLimit(1).foregroundStyle(Theme.muted) }
             if let hit {
               if !size.isAccessibilitySize { Spacer(minLength: 0) }
               badge(hit)
@@ -121,7 +121,7 @@ struct SearchPanel: View {
           }
           if let hit, !hit.snippet.isEmpty {
             Text(snippet(hit)).font(.subheadline).foregroundStyle(Theme.muted)
-              .lineLimit(size.isAccessibilitySize ? nil : 1)
+              .lineLimit(1).truncationMode(.tail)
           }
         }
       }.multilineTextAlignment(.leading).padding(.horizontal, 16).padding(.vertical, 6)

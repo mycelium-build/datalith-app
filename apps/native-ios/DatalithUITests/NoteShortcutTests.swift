@@ -2,12 +2,12 @@ import XCTest
 
 @MainActor
 final class NoteShortcutTests: XCTestCase {
-  private func launchNote(editing: Bool) throws -> XCUIApplication {
+  private func launchNote(editing: Bool, text: String = "anchor") throws -> XCUIApplication {
     continueAfterFailure = false
     let vault = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: false)
     addTeardownBlock { try FileManager.default.removeItem(at: vault) }
-    try "anchor".write(
+    try text.write(
       to: vault.appendingPathComponent("Shortcut.md"), atomically: true, encoding: .utf8)
 
     for folder in ["North", "South"] {
@@ -42,6 +42,19 @@ final class NoteShortcutTests: XCTestCase {
 
   private func pressHardwareKey(_ key: UIKeyboardHIDUsage) throws {
     try XCUIDevice.shared.pressKeyboardUsage(UInt32(key.rawValue))
+  }
+
+  func testFormattingBarTogglesDoubleTappedWord() throws {
+    let app = try launchNote(editing: true, text: "Formatme")
+    let editor = app.textViews["noteEditor"]
+    for (control, marker) in [("bold", "**"), ("italic", "*")] {
+      editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 42, dy: 28)).doubleTap()
+      let button = app.buttons["editor." + control]
+      button.tap()
+      XCTAssertEqual(editor.value as? String, marker + "Formatme" + marker)
+      button.tap()
+      XCTAssertEqual(editor.value as? String, "Formatme")
+    }
   }
 
   func testCommandBInsertsBoldDelimiters() throws {

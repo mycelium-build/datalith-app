@@ -13,6 +13,7 @@ struct ShellPan: UIViewRepresentable {
   let drawerWidth: CGFloat
   let editing: Bool
   let searching: Bool
+  var rowTouchMoved: (Bool) -> Void
   var moved: (ShellAxis, CGFloat) -> Void
   var ended: (ShellAxis, CGFloat, CGFloat, Bool) -> Void
 
@@ -63,6 +64,7 @@ final class AxisPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
       state = .failed
       return
     }
+    config.rowTouchMoved(false)
     origin = touch.location(in: marker)
     guard marker.bounds.contains(origin) else {
       state = .failed
@@ -89,12 +91,13 @@ final class AxisPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
     let dy = point.y - origin.y
     if axis == nil {
       guard max(abs(dx), abs(dy)) >= 10 else { return }
+      config.rowTouchMoved(true)
       guard axisLockedHorizontal || touch.timestamp - beganAt < 0.45 else {
         state = .failed
         return
       }
       if axisLockedHorizontal || abs(dx) > abs(dy) {
-        guard !config.wide, !config.searching, config.drawer ? dx < 0 : dx > 0 else {
+        guard !config.wide, config.drawer ? dx < 0 : dx > 0 else {
           state = .failed
           return
         }
@@ -146,6 +149,11 @@ final class AxisPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
   override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
     if let axis { config?.ended(axis, 0, 0, true) }
     state = .cancelled
+  }
+  override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool {
+    // Scroll views begin tracking buttons before the axis is known. Keep receiving
+    // the touch until the shell has either claimed its axis or failed.
+    false
   }
   override func reset() {
     super.reset()

@@ -57,10 +57,7 @@ final class MarkdownTable: NSTextAttachment {
 }
 
 final class ReaderTextView: UITextView {
-  // The keyboard, toolbar and accessibility title can settle in separate layout passes.
-  // Anchor document coordinates to the window until the next user scroll.
-  var restoredWindowOffset: CGFloat?
-  var windowOffset: CGFloat { contentOffset.y - convert(bounds.origin, to: window).y }
+  var restoredOffset: CGFloat?
   private var overlays: [(range: NSRange, view: UIView, size: CGSize?)] = []
 
   func installAttachments(activate: @escaping (Int) -> Void) {
@@ -101,10 +98,9 @@ final class ReaderTextView: UITextView {
   override func layoutSubviews() {
     super.layoutSubviews()
     guard bounds.width > 0, bounds.height > 0 else { return }
-    if let restoredWindowOffset, window != nil, !isTracking, !isDecelerating {
+    if let restoredOffset, window != nil, !isTracking, !isDecelerating {
       layoutManager.ensureLayout(for: textContainer)
-      let origin = convert(bounds.origin, to: window).y
-      let target = min(max(0, contentSize.height - bounds.height), max(0, restoredWindowOffset + origin))
+      let target = min(max(0, contentSize.height - bounds.height), max(0, restoredOffset))
       if abs(contentOffset.y - target) > 0.1 { contentOffset.y = target }
     }
     for overlay in overlays {

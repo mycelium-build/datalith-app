@@ -54,6 +54,7 @@ final class AppModel {
   var back: [String] = []
   var forward: [String] = []
   var writable = false
+  @ObservationIgnored var rowTouchMoved = false
   var drawer = false
   var docked = true
   var searching = false
@@ -136,8 +137,7 @@ final class AppModel {
       } else {
         let saved = try await next.bookmark(id: savedID ?? matching.first?.id ?? UUID().uuidString)
         let previousIDs = Set(matching.map(\.id))
-        recent.removeAll { $0.id == saved.id || previousIDs.contains($0.id) }
-        recent.insert(saved, at: 0)
+        recent = [saved] + recent.filter { $0.id != saved.id && !previousIDs.contains($0.id) }
         currentVaultID = saved.id
         saveRecents()
       }

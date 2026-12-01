@@ -115,8 +115,12 @@ final class EditorControls {
       let location = max(line.location, range.location - old) + prefix.utf16.count
       editor.selectedRange = NSRange(
         location: location, length: min(range.length, (editor.text as NSString).length - location))
+    } else if action == "Bold" || action == "Italic" {
+      let edit = EmphasisEdit(source: source, selection: range, marker: action == "Bold" ? "**" : "*")
+      replace(editor, edit.range, edit.text)
+      editor.selectedRange = edit.selection
     } else {
-      let markers = action == "Bold" ? ("**", "**") : action == "Italic" ? ("*", "*") : ("[[", "]]")
+      let markers = ("[[", "]]")
       let selected = source.substring(with: range)
       if selected.utf16.count >= markers.0.count + markers.1.count,
         selected.hasPrefix(markers.0), selected.hasSuffix(markers.1)

@@ -90,7 +90,9 @@ struct BrowserSheets: View {
             }
             .accessibilityAddTraits(model.currentVaultID == item.id ? .isSelected : [])
             .swipeActions {
-              Button("Remove", role: .destructive) { Task { await model.removeRecent(item) } }
+              // A destructive swipe tells UIKit the row disappeared synchronously.
+              // Switching the active vault must finish (and can fail) before removal.
+              Button("Remove") { Task { await model.removeRecent(item) } }.tint(Theme.danger)
             }
           }
         }

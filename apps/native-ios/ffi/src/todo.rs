@@ -345,7 +345,8 @@ fn child_indent(lines: &[String], parent: usize, end: usize, prefix: &str) -> St
         .get(parent.saturating_add(1)..end)
         .unwrap_or_default()
         .iter()
-        .find(|line| !line.trim().is_empty())
+        .filter(|line| !line.trim().is_empty())
+        .min_by_key(|line| indentation(line).len())
     {
         return indentation(child).into();
     }

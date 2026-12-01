@@ -5,7 +5,6 @@ struct Shell: View {
   @Bindable var model: AppModel
   @Environment(\.horizontalSizeClass) private var horizontalSize
   @State private var translation: CGFloat = 0
-  @State private var suppressTapUntil = Date.distantPast
   @Environment(\.dynamicTypeSize) private var size
   @State private var pull: CGFloat = 0
   @State private var editorControls = EditorControls()
@@ -51,10 +50,10 @@ struct Shell: View {
           blocked: model.browserSheet != nil || model.picker || model.todo.sheet != nil, wide: wide, drawer: model.drawer,
           dockWidth: dock ? width : 0,
           drawerWidth: width, editing: model.editing || model.todo.addFocused, searching: model.searching,
+          rowTouchMoved: { model.rowTouchMoved = $0 },
           moved: { axis, delta in
             switch axis {
             case .drawer:
-              suppressTapUntil = Date().addingTimeInterval(0.25)
               translation = delta
             case .search: pull = min(78, max(0, delta))
             case .dismissSearch: break
@@ -67,6 +66,7 @@ struct Shell: View {
                 case .drawer:
                   let initial = model.drawer ? width : 0
                   model.drawer = initial + delta + speed * 0.16 > width / 2
+                  if model.drawer { model.searching = false }
                 case .search: if delta >= 64 { model.showSearch() }
                 case .dismissSearch: if delta < -58 { model.searching = false }
                 }
@@ -111,7 +111,7 @@ struct Shell: View {
   private func sidebar(docked: Bool, viewportWidth: CGFloat) -> some View {
     Sidebar(
       model: model, viewportWidth: viewportWidth,
-      allowsTap: { Date() >= suppressTapUntil && (docked || (model.drawer && translation == 0)) }
+      allowsTap: { !model.rowTouchMoved && (docked || (model.drawer && translation == 0)) }
     )
     .background(Theme.sidebar.ignoresSafeArea())
   }
@@ -131,6 +131,11 @@ struct Shell: View {
           SearchPanel(model: model)
         } else if model.documentKind == .todo, model.hasText, model.path != nil {
           TodoListView(model: model, state: model.todo).id(model.path)
+        } else if model.documentKind == .note, model.hasText, model.path != nil {
+          NoteReader(model: model).id(model.path).frame(maxWidth: 700)
+            .opacity(model.editing ? 0 : 1).allowsHitTesting(!model.editing)
+            .accessibilityHidden(model.editing)
+          if model.editing { NoteEditor(model: model, controls: editorControls).id(model.path) }
         } else if model.editing {
           NoteEditor(model: model, controls: editorControls).id(model.path)
         } else if model.hasText, model.path != nil {
