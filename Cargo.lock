@@ -1862,14 +1862,19 @@ name = "datalith-native-ios-ffi"
 version = "1.1.2"
 dependencies = [
  "anyhow",
+ "conv",
  "datalith-core",
  "datalith-vault",
+ "percent-encoding",
+ "pollster 1.0.1",
  "pulldown-cmark",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "time",
  "txtodo",
  "uniffi",
+ "yaml_serde",
 ]
 
 [[package]]

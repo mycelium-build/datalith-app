@@ -231,6 +231,7 @@ fn documentation_uses_virtual_resources_and_rejects_mutations() -> Result<()> {
     ensure!(vault.write("Welcome.md", "replacement").is_err());
     ensure!(vault.create("", "Other", NodeKind::Note).is_err());
     ensure!(vault.delete("Welcome.md").is_err());
+    base_views::check_read_only_base(&vault)?;
     Ok(())
 }
 
@@ -464,3 +465,5 @@ fn read_only_todo_in_a_writable_vault_rejects_atomic_replacement() -> Result<()>
     ensure!(vault.read("Tour.todotxt")? == TOUR);
     Ok(())
 }
+
+mod base_views;

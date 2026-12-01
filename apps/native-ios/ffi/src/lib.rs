@@ -1,4 +1,6 @@
 //! Native vault sessions. Paths crossing this boundary are relative to the selected folder.
+mod base;
+pub use base::*;
 mod file_actions;
 mod markdown;
 mod todo;
@@ -81,6 +83,7 @@ pub trait CatalogListener: Send + Sync {
 pub struct Vault {
     root: PathBuf,
     catalog: VaultCatalog,
+    base_edits: std::sync::Mutex<()>,
 }
 
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -135,7 +138,11 @@ impl Vault {
                 message: format!("{error:#}"),
             }
         })?;
-        Ok(Arc::new(Self { root, catalog }))
+        Ok(Arc::new(Self {
+            root,
+            catalog,
+            base_edits: std::sync::Mutex::default(),
+        }))
     }
 
     #[must_use]

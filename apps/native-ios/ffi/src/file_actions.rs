@@ -11,7 +11,7 @@ pub struct DeletedItem {
     deleted: file_ops::Deleted,
 }
 
-fn failure(error: impl std::fmt::Display) -> VaultError {
+pub fn failure(error: impl std::fmt::Display) -> VaultError {
     VaultError::File {
         message: error.to_string(),
     }
@@ -41,7 +41,7 @@ impl Vault {
         Ok(path)
     }
 
-    fn folder(&self, key: &str) -> Result<PathBuf, VaultError> {
+    pub(crate) fn folder(&self, key: &str) -> Result<PathBuf, VaultError> {
         self.ensure_writable()?;
         if key.is_empty() {
             return Ok(self.root.clone());
@@ -53,14 +53,14 @@ impl Vault {
         Ok(path)
     }
 
-    fn record_path(&self, path: PathBuf) -> Result<String, VaultError> {
+    pub(crate) fn record_path(&self, path: PathBuf) -> Result<String, VaultError> {
         let key = relative(&self.root, &path).ok_or(VaultError::InvalidPath)?;
         self.catalog.refresh_paths(vec![path]);
         Ok(key)
     }
 }
 
-fn destination(folder: &Path, name: &str) -> Result<PathBuf, VaultError> {
+pub fn validate_name(name: &str) -> Result<(), VaultError> {
     if name.trim().is_empty()
         || name.starts_with('.')
         || name.contains(['/', '\\', ':'])
@@ -68,6 +68,11 @@ fn destination(folder: &Path, name: &str) -> Result<PathBuf, VaultError> {
     {
         return Err(failure("Enter a valid name"));
     }
+    Ok(())
+}
+
+fn destination(folder: &Path, name: &str) -> Result<PathBuf, VaultError> {
+    validate_name(name)?;
     let path = folder.join(name);
     if path.symlink_metadata().is_ok() {
         return Err(failure("That name is already in use"));
