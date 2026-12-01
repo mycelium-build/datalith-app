@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 @main
 struct DatalithApp: App {
+  @UIApplicationDelegateAdaptor(MenuDelegate.self) private var menus
   @State private var model = AppModel()
   @Environment(\.scenePhase) private var phase
 
@@ -57,6 +58,53 @@ struct DatalithApp: App {
   }
 }
 
+/// The native menu asks the current responder for its shortcuts when opened,
+/// so a sheet, cell editor or note can each supply its own commands.
+protocol DocumentShortcutSource: AnyObject {}
+
+private extension UIView {
+  var focusedDescendant: UIView? {
+    if isFirstResponder { return self }
+    return subviews.lazy.compactMap(\.focusedDescendant).first
+  }
+}
+
+private extension UIViewController {
+  var documentHost: UIViewController? {
+    if self is DocumentShortcutSource { return self }
+    return children.lazy.compactMap(\.documentHost).first
+  }
+}
+
+private final class MenuDelegate: UIResponder, UIApplicationDelegate {
+  override func buildMenu(with builder: UIMenuBuilder) {
+    super.buildMenu(with: builder)
+    guard builder.system == .main else { return }
+    let shortcuts = UIDeferredMenuElement.uncached { completion in
+      let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        .first { $0.activationState == .foregroundActive }?.keyWindow
+      var responder: UIResponder? = window?.focusedDescendant
+      var sources: [UIResponder] = []
+      while let current = responder {
+        if current is DocumentShortcutSource { sources.append(current) }
+        responder = current.next
+      }
+      if let host = window?.rootViewController?.documentHost, !sources.contains(host) {
+        sources.append(host)
+      }
+      var commands: [UIKeyCommand] = []
+      for command in sources.flatMap({ $0.keyCommands ?? [] }) where !commands.contains(where: {
+        $0.input == command.input && $0.modifierFlags == command.modifierFlags
+      }) {
+        command.title = command.discoverabilityTitle ?? command.title
+        commands.append(command)
+      }
+      completion(commands)
+    }
+    builder.insertSibling(UIMenu(title: "Document", children: [shortcuts]), afterMenu: .edit)
+  }
+}
+
 /// Keep document shortcuts on an ancestor of both UIKit text responders and the SwiftUI
 /// reader. Reading and an empty vault have no focused text field to publish commands.
 private struct ShellHost: UIViewControllerRepresentable {
@@ -67,7 +115,7 @@ private struct ShellHost: UIViewControllerRepresentable {
   func updateUIViewController(_ controller: DocumentController, context: Context) {}
 }
 
-private final class DocumentController: UIHostingController<Shell> {
+private final class DocumentController: UIHostingController<Shell>, DocumentShortcutSource {
   override var keyCommands: [UIKeyCommand]? {
     let model = rootView.model
     guard !model.settings, model.browserSheet == nil, !model.picker, model.safariURL == nil,

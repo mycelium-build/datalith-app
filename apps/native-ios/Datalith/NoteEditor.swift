@@ -198,7 +198,7 @@ private struct EditorToolbar: View {
   }
 }
 
-private final class CaretTextView: UITextView {
+private final class CaretTextView: UITextView, DocumentShortcutSource {
   var initialCaretY: CGFloat?
   var focusOnOpen = false
   weak var controls: EditorControls?

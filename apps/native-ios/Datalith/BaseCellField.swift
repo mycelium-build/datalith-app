@@ -6,7 +6,7 @@ struct BaseCellField: UIViewRepresentable {
   let numeric: Bool
   let commit: () -> Void
 
-  final class Field: UITextField, UITextFieldDelegate, UIGestureRecognizerDelegate {
+  final class Field: UITextField, UITextFieldDelegate, UIGestureRecognizerDelegate, DocumentShortcutSource {
     var submit: () -> Void = {}
     var cancel: () -> Void = {}
     var change: (String) -> Void = { _ in }

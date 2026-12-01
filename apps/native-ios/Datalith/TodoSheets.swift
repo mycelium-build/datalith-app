@@ -56,7 +56,7 @@ struct TodoTaskSheet: UIViewControllerRepresentable {
   func updateUIViewController(_ controller: TaskController, context: Context) {}
 }
 
-final class TaskController: UIHostingController<TaskForm> {
+final class TaskController: UIHostingController<TaskForm>, DocumentShortcutSource {
   override var keyCommands: [UIKeyCommand]? {
     guard rootView.model.todoWritable else { return nil }
     return [

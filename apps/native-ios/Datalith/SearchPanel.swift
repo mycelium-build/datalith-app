@@ -161,7 +161,7 @@ private struct SearchField: UIViewRepresentable {
   let close: () -> Void
   let openSelection: () -> Bool
 
-  final class Field: UITextField, UITextFieldDelegate {
+  final class Field: UITextField, UITextFieldDelegate, DocumentShortcutSource {
     var update: (String) -> Void = { _ in }
     var moveSelection: (Int) -> Void = { _ in }
     var closeSearch: () -> Void = {}
