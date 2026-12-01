@@ -28,8 +28,11 @@ final class VaultRemovalTests: XCTestCase {
     stale.tap()
     let picker = app.buttons["DOCPicker.actionButton"]
     XCTAssertTrue(picker.waitForExistence(timeout: 8))
-    try XCUIDevice.shared.pressKeyboardUsage(UInt32(UIKeyboardHIDUsage.keyboardEscape.rawValue))
-    if !picker.waitForNonExistence(timeout: 2) {
+    if app.frame.width >= 700 {
+      // The regular-width Files picker has its close control in the leading
+      // sidebar, outside the remote browsing view's accessibility hierarchy.
+      app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 32, dy: 64)).tap()
+    } else {
       let browser = app.otherElements["Browse View (Picker)"]
       let grip = browser.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01))
       grip.press(
