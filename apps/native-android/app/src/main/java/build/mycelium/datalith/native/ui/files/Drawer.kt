@@ -463,7 +463,7 @@ private fun NameField(s: WorkspaceState, vm: Workspace) {
             keyboardActions = KeyboardActions(onDone = { vm.submit(value.text) }),
         )
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(LocalView.current) {
         focus.requestFocus()
         ime?.show()
     }

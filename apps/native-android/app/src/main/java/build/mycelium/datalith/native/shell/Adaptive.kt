@@ -8,7 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.windowsizeclass.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
@@ -97,6 +97,26 @@ private fun ModalWindow(dismiss: () -> Unit) {
     SideEffect { window.systemBarIcons(light, surface.luminance() > .179f) }
 }
 
+// Dialog and ModalBottomSheet use separate Android windows. Snapshot the outgoing
+// form before its composition is disposed, including nested fields and list positions.
+private class SheetFormState(val restored: Map<String, List<Any?>>? = null) {
+    var registry: SaveableStateRegistry? = null
+
+    fun attach(parent: SaveableStateRegistry?): SaveableStateRegistry =
+        SaveableStateRegistry(registry?.performSave() ?: restored) { value ->
+                parent?.canBeSaved(value) ?: true
+            }
+            .also { registry = it }
+
+    companion object {
+        val Saver =
+            Saver<SheetFormState, HashMap<String, List<Any?>>>(
+                save = { HashMap(it.registry?.performSave() ?: it.restored.orEmpty()) },
+                restore = { SheetFormState(it) },
+            )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AdaptiveSheet(
@@ -105,7 +125,13 @@ internal fun AdaptiveSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val layout = LocalWindowLayout.current
-    val saved = rememberSaveableStateHolder()
+    val centered = layout.wide || layout.tabletop
+    val owner = rememberSaveable(saver = SheetFormState.Saver) { SheetFormState() }
+    val parent = LocalSaveableStateRegistry.current
+    val registry = remember(centered, parent) { owner.attach(parent) }
+    val latestContent by rememberUpdatedState(content)
+    // The form belongs to the sheet, even when a resize replaces its host window.
+    val form = remember { movableContentOf { Column(content = latestContent) } }
     val body: @Composable ColumnScope.() -> Unit = {
         ModalWindow(onDismissRequest)
         val escape: (KeyEvent) -> Boolean = { event ->
@@ -116,10 +142,10 @@ internal fun AdaptiveSheet(
             }
         }
         Column(Modifier.onPreInterceptKeyBeforeSoftKeyboard(escape).onPreviewKeyEvent(escape)) {
-            saved.SaveableStateProvider("body") { content() }
+            CompositionLocalProvider(LocalSaveableStateRegistry provides registry) { form() }
         }
     }
-    if (layout.wide || layout.tabletop) {
+    if (centered) {
         Dialog(
             onDismissRequest,
             DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),

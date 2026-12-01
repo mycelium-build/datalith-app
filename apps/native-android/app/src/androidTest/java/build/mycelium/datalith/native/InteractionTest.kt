@@ -2,10 +2,17 @@ package build.mycelium.datalith.native
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TextField
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
+import build.mycelium.datalith.native.shell.AdaptiveSheet
+import build.mycelium.datalith.native.shell.LocalWindowLayout
+import build.mycelium.datalith.native.shell.WindowLayout
 import build.mycelium.datalith.native.theme.DatalithTheme
 import build.mycelium.datalith.native.ui.base.*
 import build.mycelium.datalith.native.ui.todo.TaskRow
@@ -63,6 +70,26 @@ class InteractionTest {
             up()
         }
         ui.runOnIdle { assertEquals(listOf("Deep Work.md" to "Backlog"), moves) }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test
+    fun draftSurvivesMovingBetweenSheetAndDialog() {
+        var width by mutableStateOf(WindowWidthSizeClass.Compact)
+        screen {
+            CompositionLocalProvider(LocalWindowLayout provides WindowLayout(width, null)) {
+                AdaptiveSheet(onDismissRequest = {}) {
+                    var title by rememberSaveable { mutableStateOf("") }
+                    TextField(title, { title = it })
+                }
+            }
+        }
+        val field = ui.onNode(hasSetTextAction())
+        field.performTextInput("M9 unsaved title")
+        ui.runOnIdle { width = WindowWidthSizeClass.Expanded }
+        field.assertTextEquals("M9 unsaved title")
+        ui.runOnIdle { width = WindowWidthSizeClass.Compact }
+        field.assertTextEquals("M9 unsaved title")
     }
 
     @Test

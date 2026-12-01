@@ -98,7 +98,7 @@ internal fun FindNode(nodes: List<GraphNode>, close: () -> Unit, choose: (Int) -
             label = { Text("Find node") },
             leadingIcon = { Glyph(R.drawable.search) },
         )
-        LaunchedEffect(Unit) { focus.requestFocus() }
+        LaunchedEffect(androidx.compose.ui.platform.LocalView.current) { focus.requestFocus() }
         LazyColumn(
             Modifier.fillMaxWidth().imePadding(),
             contentPadding = PaddingValues(vertical = 8.dp),
