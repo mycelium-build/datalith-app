@@ -19,6 +19,7 @@ final class GraphScene {
   @ObservationIgnored var redraw: (() -> Void)?
   @ObservationIgnored var wake: (() -> Void)?
   private var tracksFit = true
+  private var followsSelection = false
   private var flight: (start: GraphTransform, time: CFTimeInterval, index: Int)?
 
   init(source: GraphSnapshot, data: GraphData) {
@@ -40,6 +41,7 @@ final class GraphScene {
   func fit() {
     flight = nil
     tracksFit = true
+    followsSelection = false
     let fit = simulation.fit(
       viewport: GraphPoint(x: Float(viewport.width), y: Float(viewport.height)))
     camera = GraphTransform(pan: fit.pan.cg, zoom: CGFloat(fit.zoom))
@@ -47,6 +49,7 @@ final class GraphScene {
 
   func beginInteraction() {
     tracksFit = false
+    followsSelection = false
     flight = nil
   }
 
@@ -63,6 +66,7 @@ final class GraphScene {
   func find(_ index: Int, animated: Bool) {
     beginInteraction()
     select(index)
+    followsSelection = true
     if animated {
       flight = (camera, CACurrentMediaTime(), index)
       wake?()
@@ -91,6 +95,9 @@ final class GraphScene {
           y: ease(flight.start.pan.y, goal.pan.y)),
         zoom: ease(flight.start.zoom, goal.zoom))
       if t >= 1 { self.flight = nil }
+    } else if followsSelection, let selected {
+      // The physics simulation can still move the node after the camera flight ends.
+      camera = centered(on: selected, zoom: camera.zoom)
     }
     return active || flight != nil
   }

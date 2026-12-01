@@ -2,7 +2,22 @@ import XCTest
 
 @MainActor
 final class BoardGraphTests: XCTestCase {
-  private func launch(graph: Bool = false, secondCard: Bool = false) throws -> (XCUIApplication, URL) {
+  // Zero forces keep the node positions deterministic during physical gesture assertions.
+  private let stationaryGraph = """
+    - type: graph
+      name: Wiki
+      display:
+        node: {size: 3}
+        orphan: {show: true, node: {size: 3}}
+      physics:
+        center: {strength: 0}
+        repulsion: {strength: 0}
+        link: {strength: 0}
+    """
+
+  private func launch(
+    graph: String? = nil, secondCard: Bool = false, textSize: UIContentSizeCategory? = nil
+  ) throws -> (XCUIApplication, URL) {
     continueAfterFailure = false
     let vault = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: false)
@@ -13,19 +28,7 @@ final class BoardGraphTests: XCTestCase {
         groupBy: {property: status, direction: ASC}
         order: [file.name, status]
       """
-    // Zero forces keep the node positions deterministic during physical gesture assertions.
-    let wiki = """
-      - type: graph
-        name: Wiki
-        display:
-          node: {size: 3}
-          orphan: {show: true, node: {size: 3}}
-        physics:
-          center: {strength: 0}
-          repulsion: {strength: 0}
-          link: {strength: 0}
-      """
-    let yaml = "filters: 'file.ext == \"md\"'\nviews:\n" + (graph ? wiki : board)
+    let yaml = "filters: 'file.ext == \"md\"'\nviews:\n" + (graph ?? board)
     try yaml.write(
       to: vault.appendingPathComponent("Overview.base"), atomically: true, encoding: .utf8)
     var notes = [("Atlas", "backlog", "[[Birch]]"), ("Birch", "reading", "")]
@@ -37,9 +40,10 @@ final class BoardGraphTests: XCTestCase {
     }
     let app = XCUIApplication()
     app.launchArguments = ["-DatalithVault", vault.path, "-DatalithDocument", "Overview.base"]
+    if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize.rawValue] }
     app.launch()
     addTeardownBlock { @MainActor in app.terminate() }
-    let action = graph ? "graph.find" : "kanban.new"
+    let action = graph != nil ? "graph.find" : "kanban.new"
     XCTAssertTrue(app.buttons[action].waitForExistence(timeout: 12))
     return (app, vault)
   }
@@ -141,7 +145,7 @@ final class BoardGraphTests: XCTestCase {
   }
 
   func testLongPressSelectsGraphNodeWithoutOpeningIt() throws {
-    let (app, _) = try launch(graph: true)
+    let (app, _) = try launch(graph: stationaryGraph)
     let node = app.buttons["graph.node.Atlas.md"]
     XCTAssertTrue(node.waitForExistence(timeout: 5))
     node.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.8)
@@ -150,7 +154,7 @@ final class BoardGraphTests: XCTestCase {
   }
 
   func testGraphTapOpensNoteInHistory() throws {
-    let (app, _) = try launch(graph: true)
+    let (app, _) = try launch(graph: stationaryGraph)
     let node = app.buttons["graph.node.Atlas.md"]
     XCTAssertTrue(node.waitForExistence(timeout: 5))
     node.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -180,16 +184,40 @@ final class BoardGraphTests: XCTestCase {
   }
 
   func testFindSelectsAndCentersMatchingNode() throws {
-    let (app, _) = try launch(graph: true)
+    let classified = """
+      - type: graph
+        name: Wiki
+        classes:
+          - name: Reading queue
+            filters: 'status == "reading"'
+            node: {color: 'oklch(70% 0.15 250)'}
+          - name: Unread books
+            filters: 'status == "backlog"'
+            node: {color: 'oklch(72% 0.15 55)'}
+        display:
+          node: {size: 3}
+          orphan: {show: true, node: {size: 3}}
+      """
+    let (app, _) = try launch(graph: classified, textSize: .accessibilityExtraExtraExtraLarge)
+    app.buttons["graph.fit"].tap()
+    let canvas = app.descendants(matching: .any)["graph.canvas"].firstMatch.frame
+    let legend = app.staticTexts["Reading queue"].firstMatch
+    XCTAssertLessThanOrEqual(canvas.maxY, legend.frame.minY)
+    for name in ["Atlas.md", "Birch.md"] {
+      let node = app.buttons["graph.node." + name].frame
+      XCTAssertTrue(canvas.contains(CGPoint(x: node.midX, y: node.midY)))
+    }
     let node = findAtlas(app)
-    let picker = app.buttons["base.viewPicker"].frame
-    let bottomBar = app.buttons["graph.fit"].frame
-    XCTAssertEqual(node.frame.midY, (picker.maxY + bottomBar.minY) / 2, accuracy: 36)
+    let centred = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+      let frame = node.frame
+      return abs(frame.midX - canvas.midX) < 2 && abs(frame.midY - canvas.midY) < 2
+    }, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [centred], timeout: 5), .completed)
     XCTAssertTrue(node.isHittable)
   }
 
   func testPinchChangesNodeScaleAndFitRestoresOverview() throws {
-    let (app, _) = try launch(graph: true)
+    let (app, _) = try launch(graph: stationaryGraph)
     let node = findAtlas(app)
     let before = node.frame.width
     node.pinch(withScale: 2, velocity: 2)
@@ -199,7 +227,7 @@ final class BoardGraphTests: XCTestCase {
   }
 
   func testOneFingerNodeDragLeavesCameraAndHistoryAlone() throws {
-    let (app, _) = try launch(graph: true)
+    let (app, _) = try launch(graph: stationaryGraph)
     let atlas = app.buttons["graph.node.Atlas.md"]
     let birch = app.buttons["graph.node.Birch.md"]
     XCTAssertTrue(atlas.waitForExistence(timeout: 5))
