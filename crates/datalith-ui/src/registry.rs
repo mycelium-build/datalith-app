@@ -190,9 +190,7 @@ pub fn default_registry() -> FileRegistry {
         FileTypeConfig {
             icon: DatalithIcon::Todo,
             editor_factory: Some(|path, window, cx| {
-                EditorKind::TodoTxt(TodoTxtEditor::new(TodoTxtEditor::new_state(
-                    path, window, cx,
-                )))
+                EditorKind::TodoTxt(TodoTxtEditor::for_document(path, window, cx))
             }),
             viewer_factory: None,
             reload_adapter: Some(reload_todo_txt),

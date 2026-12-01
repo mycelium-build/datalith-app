@@ -276,8 +276,11 @@ impl DatalithView {
                 FileHandlerEvent::LinkClicked(url, new_tab) => {
                     view.open_link_target(url, *new_tab, &link_source, window, cx);
                 }
-                // Only a touch screen edits a note where it is tapped.
-                FileHandlerEvent::EditRequested { .. } => {}
+                // Touch hosts present the picker and edit the tapped line.
+                FileHandlerEvent::EditRequested { .. }
+                | FileHandlerEvent::ChooseBaseView { .. }
+                | FileHandlerEvent::TaskDeleted(_)
+                | FileHandlerEvent::PickTaskDate { .. } => {}
             },
         );
         let tab = Tab::Document(DocumentTab {

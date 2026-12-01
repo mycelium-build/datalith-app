@@ -1,7 +1,7 @@
 //! Native hosts send semantic events to the GPUI window. An incoming URL can
 //! arrive before the first window is attached on a cold start.
 //!
-//! Rust asks the hosts for what they draw natively: a value picker, a sheet
+//! Rust asks the hosts for what they draw natively: a sheet
 //! (see `workspace::sheet`), the toast, a haptic, a copy to the clipboard.
 use crate::workspace::Workspace;
 use crate::workspace::sheet::{self, Haptic, Sheet, Toast};
@@ -14,7 +14,6 @@ use std::sync::LazyLock;
 )]
 enum Event {
     Link(String),
-    Choice(i32),
     /// Something was done with the sheet of this id.
     Sheet(u64, sheet::Event),
     /// The action of the toast of this id was tapped.
@@ -32,10 +31,6 @@ static EVENTS: LazyLock<(async_channel::Sender<Event>, async_channel::Receiver<E
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub fn link(url: String) {
     let _ = EVENTS.0.try_send(Event::Link(url));
-}
-#[cfg(any(target_os = "ios", target_os = "android"))]
-pub fn choice(index: i32) {
-    let _ = EVENTS.0.try_send(Event::Choice(index));
 }
 /// A host reports what was done with a sheet: see [`sheet::Event::parse`].
 #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -64,7 +59,6 @@ pub fn attach(view: &Entity<Workspace>, w: &Window, cx: &gpui_kit::App) {
             if view
                 .update_in(cx, |state, w, cx| match event {
                     Event::Link(url) => state.open_link(&url, w, cx),
-                    Event::Choice(index) => state.accept_choice(index, w, cx),
                     Event::Sheet(id, event) => state.sheet_answered(id, event, w, cx),
                     Event::Toast(id) => state.toast_answered(id, w, cx),
                     #[cfg(target_os = "android")]
@@ -89,7 +83,6 @@ pub fn attach(view: &Entity<Workspace>, w: &Window, cx: &gpui_kit::App) {
 mod host {
     use std::ffi::{CStr, CString, c_char};
     unsafe extern "C" {
-        fn datalith_choose(title: *const c_char, json: *const c_char, selected: i32);
         fn datalith_sheet_present(json: *const c_char);
         fn datalith_sheet_update(json: *const c_char);
         fn datalith_sheet_close();
@@ -98,12 +91,6 @@ mod host {
         fn datalith_copy_text(text: *const c_char);
     }
 
-    pub fn show(title: &str, items: &[String], selected: i32) -> anyhow::Result<()> {
-        let title = CString::new(title)?;
-        let json = CString::new(serde_json::to_string(items)?)?;
-        unsafe { datalith_choose(title.as_ptr(), json.as_ptr(), selected) };
-        Ok(())
-    }
     pub fn present(json: &str) -> anyhow::Result<()> {
         let json = CString::new(json)?;
         unsafe { datalith_sheet_present(json.as_ptr()) };
@@ -133,10 +120,6 @@ mod host {
         Ok(())
     }
 
-    #[unsafe(no_mangle)]
-    extern "C" fn datalith_chose(index: i32) {
-        super::choice(index);
-    }
     /// `kind` is `row`, `remove`, `submit` or `dismiss`; `text` is what was
     /// submitted, or null.
     #[unsafe(no_mangle)]
@@ -168,7 +151,6 @@ mod host {
 #[cfg(target_os = "android")]
 mod host {
     use crate::android_folder::call_activity;
-    pub use crate::android_folder::show_options as show;
 
     pub fn present(json: &str) -> anyhow::Result<()> {
         call_activity("presentSheet", Some(json))
@@ -195,9 +177,6 @@ mod host {
     fn missing() -> anyhow::Result<()> {
         anyhow::bail!("A mobile host is required")
     }
-    pub fn show(_: &str, _: &[String], _: i32) -> anyhow::Result<()> {
-        missing()
-    }
     pub fn present(_: &str) -> anyhow::Result<()> {
         missing()
     }
@@ -216,12 +195,6 @@ mod host {
     pub fn copy_text(_: &str) -> anyhow::Result<()> {
         missing()
     }
-}
-
-/// Picks one value in the platform's list: the chosen index comes back as
-/// a [`Workspace::accept_choice`].
-pub fn show(title: &str, items: &[String], selected: i32) -> anyhow::Result<()> {
-    host::show(title, items, selected)
 }
 
 /// Presents a sheet. What is done with it comes back as a

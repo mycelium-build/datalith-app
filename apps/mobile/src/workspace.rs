@@ -52,7 +52,6 @@ pub struct Workspace {
     /// in the order they were opened.
     page_trail: Vec<Page>,
     preferences: Preferences,
-    choice: Option<(Choice, Vec<String>)>,
     /// The native sheet on screen, and what its answer needs.
     sheet: Option<sheet::Open>,
     /// The id of the latest sheet shown.
@@ -62,7 +61,7 @@ pub struct Workspace {
     after_sheet: Option<(PathBuf, bool)>,
     /// The id of the latest toast, and of the one that can undo a delete.
     toast_id: u64,
-    toast_undo: Option<u64>,
+    toast_undo: Option<files::ToastUndo>,
     /// The row a finger is on, which shows it is pressed.
     pub(super) press: Option<Press>,
     /// A row just created, moved or restored, which flashes once.
@@ -138,7 +137,6 @@ impl Workspace {
             press: None,
             flash: None,
             preferences: Preferences::load(),
-            choice: None,
             #[cfg(any(target_os = "ios", target_os = "android"))]
             stale_vaults: std::collections::HashSet::new(),
             #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -491,6 +489,35 @@ impl Workspace {
                     }
                     return;
                 }
+                FileHandlerEvent::PickTaskDate {
+                    index,
+                    description,
+                    date,
+                } => {
+                    let purpose = sheet::Purpose::TaskDate {
+                        path: from.clone(),
+                        index: *index,
+                        description: description.clone(),
+                    };
+                    let model = sheet::Sheet {
+                        calendar: Some(date.clone()),
+                        ..sheet::Sheet::default()
+                    };
+                    view.present_sheet(sheet::Open::new(purpose, model, Vec::new()), cx);
+                    return;
+                }
+                FileHandlerEvent::TaskDeleted(deletion) => {
+                    view.show_toast(
+                        "Task deleted".into(),
+                        Some(files::ToastUndo::Task(deletion.clone())),
+                        cx,
+                    );
+                    return;
+                }
+                FileHandlerEvent::ChooseBaseView { views, active } => {
+                    view.show_base_views(&from, views, active.as_deref(), window, cx);
+                    return;
+                }
                 FileHandlerEvent::EditRequested { offset, top } => {
                     view.edit_at(*offset, *top, window, cx);
                     return;
@@ -669,12 +696,12 @@ impl Workspace {
         if self.close_cover(window, cx) {
             return true;
         }
-        self.focus.focus(window, cx);
-        if let Some(doc) = self.current()
-            && doc
-                .handler
+        let dismissed = self.current().is_some_and(|doc| {
+            doc.handler
                 .update(cx, |h, cx| h.dismiss_view_control(window, cx))
-        {
+        });
+        self.focus.focus(window, cx);
+        if dismissed {
             return true;
         }
         if self.history_reaches(false, cx) {
@@ -949,7 +976,7 @@ impl Workspace {
                     TouchContext::Document => controls::View::Note,
                     TouchContext::Tasks { .. } => controls::View::Tasks,
                     TouchContext::Rows { .. } => controls::View::Rows,
-                    TouchContext::Board { create } => controls::View::Board { create },
+                    TouchContext::Board { create, .. } => controls::View::Board { create },
                     TouchContext::Graph => controls::View::Graph,
                 },
                 tap_to_edit: Self::markdown_note(doc, cx),
@@ -1077,15 +1104,28 @@ impl Workspace {
     /// editing bar that replaces it, for a search being typed, or for a
     /// sheet that has its own actions.
     fn bar_aside(&self, keyboard: bool, searching: bool, cx: &gpui_kit::App) -> bool {
-        keyboard
-            || searching
-            || self.editing(cx).is_some()
-            || self.current().is_some_and(|doc| {
-                matches!(
-                    doc.handler.read(cx).touch_context(cx),
-                    TouchContext::Rows { sheet: true } | TouchContext::Tasks { sheet: true, .. }
-                )
-            })
+        keyboard || searching || self.editing(cx).is_some() || self.document_sheet_open(cx)
+    }
+
+    #[cfg(target_os = "android")]
+    fn android_chrome(cx: &mut Context<Self>) {
+        crate::android_folder::set_system_bars(cx.theme().background, !cx.theme().is_dark());
+        // The Activity registers after native startup, so the first read of
+        // the system text size can miss it: read it once more when it answers.
+        if crate::android_folder::text_size_first_available() {
+            Self::system_text_size_changed(cx);
+        }
+    }
+
+    fn document_sheet_open(&self, cx: &gpui_kit::App) -> bool {
+        self.current().is_some_and(|doc| {
+            matches!(
+                doc.handler.read(cx).touch_context(cx),
+                TouchContext::Rows { sheet: true }
+                    | TouchContext::Tasks { sheet: true, .. }
+                    | TouchContext::Board { sheet: true, .. }
+            )
+        })
     }
 
     /// The document pane. With `bar`, the editing bar closes the pane;
@@ -1120,7 +1160,9 @@ impl Workspace {
             // Android's bars float over the content: what ends the document,
             // such as the field that adds a task, stays clear of them.
             #[cfg(not(target_os = "ios"))]
-            let body = body.when(bar.is_none() && !keyboard, |el| el.pb(bar::clearance(cx)));
+            let body = body.when(!self.bar_aside(keyboard, false, cx), |el| {
+                el.pb(bar::clearance(cx))
+            });
             detail
                 .child(body)
                 .children(bar.map(|editing| keyboard_bar::render(editing, keyboard, cx)))
@@ -1372,18 +1414,15 @@ impl Render for Workspace {
         #[cfg(target_os = "ios")]
         super::ios::update(&controls, cx.theme().background);
         #[cfg(not(target_os = "ios"))]
-        {
-            panel = panel.children(bar::top(&controls, cx));
+        if !self.shell.search_open {
+            panel = panel.children(bar::top(
+                &controls,
+                surface == Surface::Document && self.document_sheet_open(cx),
+                cx,
+            ));
         }
         #[cfg(target_os = "android")]
-        {
-            crate::android_folder::set_system_bars(cx.theme().background, !cx.theme().is_dark());
-            // The Activity registers after native startup, so the first read of
-            // the system text size can miss it: read it once more when it answers.
-            if crate::android_folder::text_size_first_available() {
-                Self::system_text_size_changed(cx);
-            }
-        }
+        Self::android_chrome(cx);
         let (fold_x, fold_y) = Self::fold_center(viewport);
         let to_fold = match fold {
             Fold::Flat => 0.,

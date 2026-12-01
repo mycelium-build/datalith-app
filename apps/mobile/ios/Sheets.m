@@ -67,12 +67,14 @@ static void finish(UIViewController *controller, uint64_t identifier, NSString *
 @interface DatalithRowSheet : UITableViewController <DatalithSheetContent, UIAdaptivePresentationControllerDelegate>
 @property(nonatomic) uint64_t identifier;
 @property(nonatomic, copy) NSArray<NSArray<NSDictionary *> *> *sections;
+@property(nonatomic, copy) NSArray<NSString *> *sectionTitles;
 @end
 
 @implementation DatalithRowSheet
 - (void)apply:(NSDictionary *)model {
     NSArray *sections = model[@"sections"];
     self.sections = [sections isKindOfClass:NSArray.class] ? sections : @[];
+    self.sectionTitles = model[@"section_titles"];
     NSString *title = string(model[@"title"]);
     BOOL large = [model[@"large"] boolValue];
     // A tree of folders reads as a page with a title; the actions on an item
@@ -109,6 +111,11 @@ static void finish(UIViewController *controller, uint64_t identifier, NSString *
     NSInteger index = 0;
     for (NSInteger section = 0; section < path.section; section++) index += self.sections[section].count;
     return index + path.row;
+}
+- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section {
+    if (section >= self.sectionTitles.count) return nil;
+    NSString *title = self.sectionTitles[section];
+    return title.length ? title : nil;
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return self.sections.count; }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
@@ -168,7 +175,12 @@ static void finish(UIViewController *controller, uint64_t identifier, NSString *
     return [[self rowAt:path][@"disabled"] boolValue] ? nil : path;
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
-    finish(self, self.identifier, @"row", [self flatIndex:path]);
+    if ([[self rowAt:path][@"toggle"] boolValue]) {
+        [table deselectRowAtIndexPath:path animated:YES];
+        sheetEvent(self.identifier, @"toggle", [self flatIndex:path], nil);
+    } else {
+        finish(self, self.identifier, @"row", [self flatIndex:path]);
+    }
 }
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)table
     trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)path {

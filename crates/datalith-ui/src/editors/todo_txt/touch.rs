@@ -294,13 +294,40 @@ impl TodoTxtState {
         true
     }
 
+    #[cfg_attr(target_os = "android", allow(clippy::unused_self))]
     fn sheet_date(&self, index: usize, task: &Task, cx: &Context<Self>) -> AnyElement {
+        #[cfg(not(target_os = "android"))]
         let field = div()
             .px_2()
             .rounded(cx.theme().radius)
             .border_1()
             .border_color(cx.theme().border)
             .child(self.render_date_cell(index, task, cx));
+        #[cfg(target_os = "android")]
+        let field = {
+            let date = task
+                .creation_date
+                .map_or_else(String::new, |d| d.to_string());
+            let description = task.description.clone();
+            Button::new("pick-task-date")
+                .label(if date.is_empty() {
+                    "Set date".into()
+                } else {
+                    date.clone()
+                })
+                .on_click(cx.listener(move |s, _, w, cx| {
+                    w.dismiss_virtual_keyboard();
+                    if let Some(handler) = &s.handler {
+                        let _ = handler.update(cx, |_, cx| {
+                            cx.emit(crate::handler::FileHandlerEvent::PickTaskDate {
+                                index,
+                                description: description.clone(),
+                                date: date.clone(),
+                            });
+                        });
+                    }
+                }))
+        };
         h_flex()
             .gap_2()
             .items_center()

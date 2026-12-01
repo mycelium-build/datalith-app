@@ -7,7 +7,6 @@ mod preview;
 mod snapshot;
 mod table;
 mod touch;
-mod touch_choice;
 mod touch_table;
 mod touch_views;
 
@@ -49,7 +48,7 @@ pub struct BaseViewer {
 impl BaseViewer {
     pub(crate) fn dismiss_control(&self, cx: &mut App) -> bool {
         self.state.update(cx, |s, cx| {
-            let dismissed = if std::mem::take(&mut s.choosing_view) || s.dismiss_board_control() {
+            let dismissed = if s.take_edit().is_some() || s.dismiss_board_control() {
                 true
             } else if let Some(graph) = s.graph.clone()
                 && graph.update(cx, graph::GraphState::close_note_choice)
@@ -80,11 +79,7 @@ impl BaseViewer {
         use crate::handler::TouchContext;
         let state = self.state.read(cx);
         let rows = TouchContext::Rows {
-            sheet: state
-                .selected_view
-                .as_ref()
-                .and_then(|name| state.touch_rows.get(name))
-                .is_some_and(|rows| rows.detail.is_some()),
+            sheet: state.row_detail_open(),
         };
         let BaseStatus::Ready(snapshot) = &state.status else {
             return rows;
@@ -93,9 +88,23 @@ impl BaseViewer {
             Some(view) if view.view_type == ViewType::Graph => TouchContext::Graph,
             Some(view) if view.view_type == ViewType::Kanban => TouchContext::Board {
                 create: state.shows_one_column(view) && state.can_create_card(view),
+                sheet: state.board_sheet_open(),
             },
             _ => rows,
         }
+    }
+
+    pub(crate) fn pick_view(&self, name: String, cx: &mut App) {
+        self.state.update(cx, |state, cx| {
+            if state.selected_view.as_ref() != Some(&name)
+                && state
+                    .definition
+                    .as_ref()
+                    .is_some_and(|d| d.views.iter().any(|v| v.name == name))
+            {
+                state.select_view(name, cx);
+            }
+        });
     }
 
     /// Runs a command of the touch bar.
@@ -179,8 +188,6 @@ pub struct BaseViewState {
     /// graph camera/simulation reset only when this changes.
     last_source: String,
     selected_view: Option<String>,
-    /// The views of a touch screen are dropped down to choose one.
-    choosing_view: bool,
     touch_rows: std::collections::HashMap<String, touch::Rows>,
     view_states: std::collections::HashMap<String, touch::SavedView>,
     active_state: Option<String>,
@@ -214,7 +221,6 @@ impl BaseViewState {
             fullscreen_image: None,
             last_source: String::new(),
             selected_view: None,
-            choosing_view: false,
             touch_rows: std::collections::HashMap::new(),
             view_states: std::collections::HashMap::new(),
             active_state: None,
@@ -379,6 +385,13 @@ impl BaseViewState {
             table.edit = Some(edit);
         }
         cx.notify();
+    }
+
+    fn row_detail_open(&self) -> bool {
+        self.selected_view
+            .as_ref()
+            .and_then(|name| self.touch_rows.get(name))
+            .is_some_and(|rows| rows.detail.is_some())
     }
 
     fn clear_edits(&mut self) {
@@ -785,14 +798,6 @@ impl Render for BaseViewState {
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(cards::hide_fullscreen_image))
             .child(root_content);
-        if cfg!(any(target_os = "ios", target_os = "android"))
-            && !self.preview
-            && let Some(definition) = &self.definition
-            && let Some(choice) =
-                self.touch_view_choice(definition, self.selected_view.as_deref(), window, cx)
-        {
-            root = root.child(choice);
-        }
         if let Some(preview) = cards::render_fullscreen_image(self.fullscreen_image.as_ref(), cx) {
             root = root.child(preview);
         }

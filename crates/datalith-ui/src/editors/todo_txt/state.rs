@@ -22,6 +22,7 @@ type DescriptionState = gpui_kit::component::input::TextareaState;
 pub struct TodoTxtState {
     pub(super) appearance: Option<Rc<Theme>>,
     pub(super) workspace: TodoTxtWorkspace,
+    pub(super) handler: Option<gpui_kit::WeakEntity<crate::handler::FileHandler>>,
     pub(super) priority_picker_open: Option<usize>,
     /// The task whose details sheet a touch screen shows.
     pub(super) touch_sheet: Option<usize>,
@@ -166,7 +167,21 @@ impl TodoTxtState {
         if self.workspace.is_read_only() {
             return;
         }
-        let outcome = match self.workspace.delete_task(index) {
+        let result = if cfg!(any(target_os = "android", target_os = "ios"))
+            && let Some(handler) = &self.handler
+        {
+            self.workspace
+                .delete_with_undo(index)
+                .map(|(outcome, deletion)| {
+                    let _ = handler.update(cx, |_, cx| {
+                        cx.emit(crate::handler::FileHandlerEvent::TaskDeleted(deletion));
+                    });
+                    outcome
+                })
+        } else {
+            self.workspace.delete_task(index)
+        };
+        let outcome = match result {
             Ok(outcome) => outcome,
             Err(error) => {
                 window

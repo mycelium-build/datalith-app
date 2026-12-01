@@ -288,7 +288,11 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Facts {
         let surface = self.surface();
-        let sidebar = sidebar_kind(fold, panes, surface);
+        let sidebar = if surface == Surface::Document && self.document_sheet_open(cx) {
+            None
+        } else {
+            sidebar_kind(fold, panes, surface)
+        };
         let width = f32::from(width);
         let sidebar_width = match sidebar {
             Some(Sidebar::Dock) => {

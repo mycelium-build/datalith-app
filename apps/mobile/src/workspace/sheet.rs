@@ -117,6 +117,8 @@ pub struct Row {
     pub destructive: bool,
     /// The current choice, with a check.
     pub checked: bool,
+    /// A check that changes in place, for multi-select options.
+    pub toggle: bool,
     /// Shown but inert, as a folder a file already sits in.
     pub disabled: bool,
     /// Shown quieter but still chosen: a vault whose access went stale.
@@ -194,7 +196,10 @@ pub struct Sheet {
     pub large: bool,
     /// Groups of rows, set apart.
     pub sections: Vec<Vec<Row>>,
+    pub section_titles: Vec<String>,
     pub field: Option<Field>,
+    /// A native date chooser, with an ISO date or an empty initial value.
+    pub calendar: Option<String>,
     pub palette: Option<Palette>,
 }
 
@@ -213,6 +218,8 @@ impl Sheet {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pick {
     Command(Command, Option<PathBuf>),
+    Task(datalith_ui::handler::TouchCommand),
+    BaseView(String),
     /// A vault opened by its path: the documentation.
     Vault(PathBuf),
     /// A folder opened before, by its grant.
@@ -242,6 +249,12 @@ pub enum Purpose {
     /// The actions on one item, or on the vault's top level for `None`.
     Actions(Option<PathBuf>),
     Vaults,
+    DocumentOptions(PathBuf),
+    TaskDate {
+        path: PathBuf,
+        index: usize,
+        description: String,
+    },
     /// A name for something to create, or for a rename.
     Name(super::files::Naming),
     /// Where to move an item.
@@ -276,6 +289,9 @@ pub enum Event {
     /// The row at this place, counting through every section, was chosen.
     /// The host has dismissed the sheet.
     Row(usize),
+    /// A multi-select row changed while its sheet stays open.
+    Toggle(usize),
+    Date(String),
     /// The row at this place is removed: a recent vault forgotten.
     Remove(usize),
     /// Return in the name field.
@@ -294,6 +310,8 @@ impl Event {
         let index = usize::try_from(index).ok();
         Some(match kind {
             "row" => Self::Row(index?),
+            "toggle" => Self::Toggle(index?),
+            "date" => Self::Date(text),
             "remove" => Self::Remove(index?),
             "submit" => Self::Submit(text),
             "dismiss" => Self::Dismissed,

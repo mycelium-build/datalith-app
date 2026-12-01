@@ -9,6 +9,12 @@ use gpui_kit::{Context, Window};
 use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 
+/// The action carried by the current Undo toast.
+pub(super) enum ToastUndo {
+    File,
+    Task(datalith_ui::handler::TaskDeletion),
+}
+
 /// What a name sheet names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NameKind {
@@ -304,7 +310,7 @@ impl Workspace {
         #[cfg(not(target_os = "android"))]
         let confirmed = false;
         match crate::commands::copy_text(&relative) {
-            Ok(()) if !confirmed => self.show_toast("Path copied".into(), false, cx),
+            Ok(()) if !confirmed => self.show_toast("Path copied".into(), None, cx),
             Ok(()) => {}
             Err(e) => self.message = Some(e.to_string()),
         }
@@ -524,6 +530,32 @@ impl Workspace {
         self.changed_files(vec![path.to_owned()], cx);
     }
 
+    fn toggle_sheet_row(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.sheet.as_mut() else {
+            return;
+        };
+        let Some(row) = open
+            .sheet
+            .sections
+            .iter_mut()
+            .flatten()
+            .nth(ix)
+            .filter(|r| r.toggle)
+        else {
+            return;
+        };
+        let Some(pick) = open.picks.get(ix).cloned() else {
+            return;
+        };
+        let purpose = open.purpose.clone();
+        row.checked = !row.checked;
+        open.sheet.dress(cx);
+        if let Err(e) = crate::commands::update_sheet(&open.sheet) {
+            self.message = Some(e.to_string());
+        }
+        self.pick(pick, &purpose, w, cx);
+    }
+
     /// The host says what was done with the sheet of `id`.
     pub(crate) fn sheet_answered(
         &mut self,
@@ -549,6 +581,30 @@ impl Workspace {
                     self.pick(pick, &open.purpose, w, cx);
                 }
             }
+            sheet::Event::Date(date) => {
+                if let Some(Open {
+                    purpose:
+                        Purpose::TaskDate {
+                            path,
+                            index,
+                            description,
+                        },
+                    ..
+                }) = self.sheet.take()
+                    && self.active.as_ref() == Some(&path)
+                {
+                    self.touch_command(
+                        datalith_ui::handler::TouchCommand::SetTaskDate {
+                            index,
+                            description,
+                            date,
+                        },
+                        w,
+                        cx,
+                    );
+                }
+            }
+            sheet::Event::Toggle(ix) => self.toggle_sheet_row(ix, w, cx),
             sheet::Event::Remove(ix) => {
                 #[cfg(any(target_os = "ios", target_os = "android"))]
                 if let Some(Pick::Recent { id, .. }) =
@@ -613,6 +669,21 @@ impl Workspace {
     fn pick(&mut self, pick: Pick, purpose: &Purpose, w: &mut Window, cx: &mut Context<Self>) {
         match pick {
             Pick::Command(command, target) => self.run_in_place(command, target, w, cx),
+            Pick::Task(command) => {
+                if let Purpose::DocumentOptions(path) = purpose
+                    && self.active.as_ref() == Some(path)
+                {
+                    self.touch_command(command, w, cx);
+                }
+            }
+            Pick::BaseView(name) => {
+                if let Purpose::DocumentOptions(path) = purpose
+                    && let Some(doc) = self.current().filter(|doc| &doc.path == path)
+                {
+                    doc.handler
+                        .update(cx, |handler, cx| handler.pick_base_view(name, cx));
+                }
+            }
             Pick::MoveTo(dir) => {
                 if let Purpose::Move(target) = purpose {
                     self.move_into(target, &dir, w, cx);
@@ -660,16 +731,21 @@ impl Workspace {
     }
 
     /// Shows the toast above the bar: `message`, and Undo when `undo`.
-    pub(super) fn show_toast(&mut self, message: String, undo: bool, cx: &Context<Self>) {
+    pub(super) fn show_toast(
+        &mut self,
+        message: String,
+        undo: Option<ToastUndo>,
+        cx: &Context<Self>,
+    ) {
         self.toast_id = self.toast_id.wrapping_add(1);
         let toast = Toast {
             id: self.toast_id,
             message,
-            action: undo.then_some("Undo"),
+            action: undo.as_ref().map(|_| "Undo"),
             bottom: Self::toast_clearance(cx),
             palette: Some(sheet::Palette::of(cx)),
         };
-        self.toast_undo = undo.then_some(self.toast_id);
+        self.toast_undo = undo;
         if let Err(e) = crate::commands::toast(&toast) {
             self.message = Some(e.to_string());
         }
@@ -694,9 +770,19 @@ impl Workspace {
 
     /// The toast's action was tapped: Undo, if it is still the latest one.
     pub(crate) fn toast_answered(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
-        if self.toast_undo == Some(id) {
-            self.toast_undo = None;
-            self.undo(w, cx);
+        if id != self.toast_id {
+            return;
+        }
+        match self.toast_undo.take() {
+            Some(ToastUndo::File) => self.undo(w, cx),
+            Some(ToastUndo::Task(deletion)) => match deletion.restore() {
+                Ok(path) => {
+                    self.refresh_document(path, w, cx);
+                    self.changed_files(vec![path.to_owned()], cx);
+                }
+                Err(error) => self.show_toast(error.to_string(), None, cx),
+            },
+            None => {}
         }
     }
 
@@ -759,7 +845,7 @@ impl Workspace {
                 self.deleted = Some(deleted);
                 let folder = source::is_dir(path);
                 let label = if folder { name(path) } else { title(path) };
-                self.show_toast(format!("“{label}” deleted"), true, cx);
+                self.show_toast(format!("“{label}” deleted"), Some(ToastUndo::File), cx);
                 self.changed_files(vec![path.to_owned()], cx);
             }
             Err(err) => {

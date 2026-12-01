@@ -4,7 +4,7 @@ mod workspace;
 
 pub use filter::FilterKind;
 pub use sort::SortKind;
-pub use workspace::TodoTxtWorkspace;
+pub use workspace::{TaskDeletion, TodoTxtWorkspace};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FocusTarget {

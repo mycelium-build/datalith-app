@@ -9,6 +9,30 @@ use txtodo::{Priority, Task, TaskPatch, TodoOptions, TodoTxt, TodoTxtParser, Tod
 use super::{FilterKind, FocusTarget, MutationOutcome, SortKind, matches_task, today_string};
 use crate::handler::ReloadOutcome;
 
+/// The versions on either side of one deletion. Restore via the same
+/// compare-and-save used for document edits so a later edit always wins.
+#[derive(Clone, Debug)]
+pub struct TaskDeletion {
+    path: PathBuf,
+    before: std::sync::Arc<str>,
+    after: std::sync::Arc<str>,
+}
+
+impl TaskDeletion {
+    /// Restores the original bytes, including indentation and line endings.
+    ///
+    /// # Errors
+    /// Returns an error if storage failed or the document changed since deletion.
+    pub fn restore(&self) -> anyhow::Result<&Path> {
+        datalith_vault::source::save_version(
+            &self.path,
+            Some(self.after.as_bytes()),
+            self.before.as_bytes(),
+        )?;
+        Ok(&self.path)
+    }
+}
+
 pub struct TodoTxtWorkspace {
     todo: TodoTxt,
     external: Option<datalith_vault::draft::Edit>,
@@ -418,6 +442,23 @@ impl TodoTxtWorkspace {
         }
     }
 
+    pub(crate) fn delete_with_undo(
+        &mut self,
+        index: usize,
+    ) -> anyhow::Result<(MutationOutcome, TaskDeletion)> {
+        let before = datalith_vault::source::read_to_string(&self.path)?;
+        let outcome = self.delete_task(index)?;
+        let after = TodoTxtSerializer::new().serialize_tasks(&self.todo.tasks)?;
+        Ok((
+            outcome,
+            TaskDeletion {
+                path: self.path.clone(),
+                before: before.into(),
+                after: after.into(),
+            },
+        ))
+    }
+
     pub fn delete_task(&mut self, index: usize) -> anyhow::Result<MutationOutcome> {
         if self.read_only {
             return Ok(MutationOutcome::default());
@@ -658,6 +699,20 @@ x Done +a-b @shop",
         ws.toggle_tag("+a-b".into());
         ws.toggle_priority('A');
         assert_eq!(ws.visible_tasks().len(), 3);
+    }
+
+    #[test]
+    fn undo_restores_the_original_subtree_and_refuses_a_later_edit() {
+        let original = "Keep this\r\nParent +a\r\n    Child @b\r\n";
+        let (mut ws, path) = workspace(original);
+        let (_, deletion) = ws.delete_with_undo(1).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("Parent"));
+        deletion.restore().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        std::fs::write(&path, "Another edit").unwrap();
+        assert!(deletion.restore().is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "Another edit");
+        std::fs::remove_file(path).unwrap();
     }
 
     fn workspace(contents: &str) -> (TodoTxtWorkspace, PathBuf) {

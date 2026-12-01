@@ -72,7 +72,20 @@ impl TodoTxtEditor {
     }
 
     pub fn new_state(path: &Path, window: &mut Window, cx: &mut App) -> Entity<TodoTxtState> {
-        Self::from_workspace(TodoTxtWorkspace::open(path), window, cx)
+        Self::from_workspace(TodoTxtWorkspace::open(path), None, window, cx)
+    }
+
+    pub(crate) fn for_document(
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<FileHandler>,
+    ) -> Self {
+        Self::new(Self::from_workspace(
+            TodoTxtWorkspace::open(path),
+            Some(cx.entity().downgrade()),
+            window,
+            cx,
+        ))
     }
 
     /// Builds an in-memory task list for the theme preview.
@@ -86,6 +99,7 @@ impl TodoTxtEditor {
     ) -> anyhow::Result<Entity<TodoTxtState>> {
         Ok(Self::from_workspace(
             TodoTxtWorkspace::from_content(content)?,
+            None,
             window,
             cx,
         ))
@@ -93,6 +107,7 @@ impl TodoTxtEditor {
 
     fn from_workspace(
         workspace: TodoTxtWorkspace,
+        handler: Option<gpui_kit::WeakEntity<FileHandler>>,
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<TodoTxtState> {
@@ -147,6 +162,7 @@ impl TodoTxtEditor {
             let mut state = TodoTxtState {
                 appearance: None,
                 workspace,
+                handler,
                 priority_picker_open: None,
                 touch_sheet: None,
                 sheet_drag: None,
@@ -309,6 +325,21 @@ impl TodoTxtEditor {
                 state.toggle_touch_filter(command, cx);
             }
             TouchCommand::TaskSort(index) => state.choose_sort(index, window, cx),
+            TouchCommand::SetTaskDate {
+                index,
+                description,
+                date,
+            } => {
+                if state.touch_sheet == Some(index)
+                    && state
+                        .workspace
+                        .task(index)
+                        .is_some_and(|task| task.description == description)
+                    && (date.is_empty() || crate::todo_txt::parse_date(&date).is_some())
+                {
+                    state.commit_date(index, &date, cx);
+                }
+            }
             TouchCommand::ReverseTaskSort => {
                 state.workspace.toggle_sort_direction();
                 state.refresh_item_sizes();

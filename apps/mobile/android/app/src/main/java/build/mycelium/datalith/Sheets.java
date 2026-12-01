@@ -203,6 +203,26 @@ final class Sheets {
         }
     }
 
+    private static void showCalendar(Activity activity, long id, String initial, Palette palette, Answer answer) {
+        java.time.LocalDate start;
+        try { start = java.time.LocalDate.parse(initial); }
+        catch (java.time.format.DateTimeParseException empty) { start = java.time.LocalDate.now(); }
+        String[] result = {null};
+        int style = android.graphics.Color.luminance(palette.background) > 0.5
+            ? android.R.style.Theme_DeviceDefault_Light_Dialog_Alert : android.R.style.Theme_DeviceDefault_Dialog_Alert;
+        android.app.DatePickerDialog calendar = new android.app.DatePickerDialog(activity, style,
+            (picker, year, month, day) -> result[0] = java.time.LocalDate.of(year, month + 1, day).toString(),
+            start.getYear(), start.getMonthValue() - 1, start.getDayOfMonth());
+        if (!initial.isEmpty()) calendar.setButton(Dialog.BUTTON_NEUTRAL, "Clear date", (d, which) -> result[0] = "");
+        calendar.setOnDismissListener(d -> {
+            if (dialog == calendar) dialog = null;
+            answer.send(id, result[0] == null ? "dismiss" : "date", -1, result[0]);
+        });
+        shownId = id;
+        dialog = calendar;
+        calendar.show();
+    }
+
     static void present(Activity activity, String json, Answer answer) {
         activity.runOnUiThread(() -> {
             JSONObject model;
@@ -213,6 +233,10 @@ final class Sheets {
                 return;
             }
             Palette palette = Palette.of(model);
+            if (!model.isNull("calendar")) {
+                showCalendar(activity, id, model.optString("calendar"), palette, answer);
+                return;
+            }
             Dialog sheet = new Dialog(activity);
             sheet.requestWindowFeature(Window.FEATURE_NO_TITLE);
             pendingKind = null;
@@ -313,6 +337,7 @@ final class Sheets {
         java.util.function.Consumer<JSONObject> fillRows = next -> {
             rows.removeAllViews();
             JSONArray sections = next.optJSONArray("sections");
+            JSONArray titles = next.optJSONArray("section_titles");
             int flat = 0;
             for (int s = 0; sections != null && s < sections.length(); s++) {
                 JSONArray section = sections.optJSONArray(s);
@@ -323,6 +348,15 @@ final class Sheets {
                     LinearLayout.LayoutParams hair = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(activity, 1)));
                     hair.topMargin = hair.bottomMargin = dp(activity, 4);
                     rows.addView(line, hair);
+                }
+                String sectionTitle = titles == null ? "" : titles.optString(s);
+                if (!sectionTitle.isEmpty()) {
+                    TextView heading = new TextView(activity);
+                    heading.setText(sectionTitle);
+                    heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                    heading.setTextColor(palette.muted);
+                    heading.setPadding(dp(activity, 24), dp(activity, 8), dp(activity, 24), 0);
+                    rows.addView(heading);
                 }
                 for (int r = 0; r < section.length(); r++, flat++) {
                     JSONObject row = section.optJSONObject(r);
@@ -382,6 +416,10 @@ final class Sheets {
         line.setBackgroundResource(ripple.resourceId);
         line.setClickable(true);
         line.setOnClickListener(v -> {
+            if (row.optBoolean("toggle")) {
+                answer.send(id, "toggle", index, null);
+                return;
+            }
             pendingKind = "row";
             pendingIndex = index;
             sheet.dismiss();

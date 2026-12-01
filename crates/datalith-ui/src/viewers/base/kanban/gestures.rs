@@ -697,6 +697,12 @@ impl BaseViewState {
         changed
     }
 
+    pub(in super::super) fn board_sheet_open(&self) -> bool {
+        self.kanban
+            .as_ref()
+            .is_some_and(|board| board.touch.sheet.is_some())
+    }
+
     /// Closes the move sheet or the new card field, or puts back a lifted card.
     pub(in super::super) fn dismiss_board_control(&mut self) -> bool {
         self.cancel_new_card()

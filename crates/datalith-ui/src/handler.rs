@@ -34,7 +34,19 @@ pub enum ViewMode {
     View,
 }
 
+pub use crate::todo_txt::TaskDeletion;
+
 pub enum FileHandlerEvent {
+    TaskDeleted(TaskDeletion),
+    PickTaskDate {
+        index: usize,
+        description: String,
+        date: String,
+    },
+    ChooseBaseView {
+        views: Vec<(String, datalith_core::base::ViewType)>,
+        active: Option<String>,
+    },
     LinkClicked(String, bool),
     VaultFileRequested(std::path::PathBuf, bool),
     /// A tap on a note being read, on a touch screen: edit it with the
@@ -376,7 +388,7 @@ pub enum TouchContext {
     Rows { sheet: bool },
     /// A Base showing one column of a board. `create`: a card can be added
     /// to it.
-    Board { create: bool },
+    Board { create: bool, sheet: bool },
     /// A Base showing a graph.
     Graph,
 }
@@ -386,6 +398,11 @@ pub enum TouchContext {
 pub enum TouchCommand {
     TaskFilter(usize),
     TaskPriority(char),
+    SetTaskDate {
+        index: usize,
+        description: String,
+        date: String,
+    },
     TaskTag(String),
     TaskSort(usize),
     ReverseTaskSort,
@@ -434,6 +451,13 @@ impl FileHandler {
             tasks.touch_command(command, window, cx);
         } else if let Some(ViewerKind::Base(base)) = &self.viewer {
             base.touch_command(&command, window, cx);
+        }
+    }
+
+    /// Selects the named view when the Base picker returns.
+    pub fn pick_base_view(&self, name: String, cx: &mut App) {
+        if let Some(ViewerKind::Base(base)) = &self.viewer {
+            base.pick_view(name, cx);
         }
     }
 

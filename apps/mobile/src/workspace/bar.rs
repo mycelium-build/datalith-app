@@ -131,9 +131,13 @@ fn icon(command: Command) -> Icon {
 }
 
 /// The top bar of a document: its title and its primary action. A folder
-/// has none, its own header names it; a page is left with the system Back.
-pub(super) fn top(controls: &ScreenControls, cx: &Context<Workspace>) -> Option<impl IntoElement> {
-    if !controls.browsing || (controls.title.is_none() && controls.primary.is_none()) {
+/// names itself in the browser header. Settings pages use their own title.
+pub(super) fn top(
+    controls: &ScreenControls,
+    sheet_open: bool,
+    cx: &Context<Workspace>,
+) -> Option<impl IntoElement> {
+    if controls.title.is_none() && controls.primary.is_none() {
         return None;
     }
     let title = controls.title.clone().unwrap_or_default();
@@ -161,6 +165,19 @@ pub(super) fn top(controls: &ScreenControls, cx: &Context<Workspace>) -> Option<
                     icon(Command::ToggleMode)
                 })
                 .on_click(cx.listener(|v, _, w, cx| v.run(Command::ToggleMode, None, w, cx))),
+        );
+    }
+    if sheet_open {
+        bar = bar.relative().child(
+            div()
+                .id("document-sheet-header")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .bg(gpui_kit::black().opacity(datalith_ui::touch::SCRIM))
+                .on_click(cx.listener(|s, _, w, cx| {
+                    s.back(w, cx);
+                })),
         );
     }
     Some(bar)

@@ -11,7 +11,6 @@ public final class DatalithActivity extends GpuiInputActivity {
     private static native void folderPicked(String uri, String error);
 
     private static native void openLink(String url);
-    private static native void choseOption(int index);
     /** Tells Rust the font size setting changed: the app reads {@link #preferredTextSize} again. */
     private static native void textSizeChanged();
     /** Tells Rust whether animations are off, as iOS does on its Reduce Motion notification. */
@@ -103,18 +102,8 @@ public final class DatalithActivity extends GpuiInputActivity {
         return 16f * getResources().getConfiguration().fontScale;
     }
 
-    /** Whether the app shows a light theme; dialogs follow it. */
-    private volatile boolean lightTheme = true;
-
-    /** The device's own alert style (One UI on Samsung), light or dark like the app. */
-    private int dialogTheme() {
-        return lightTheme ? android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
-            : android.R.style.Theme_DeviceDefault_Dialog_Alert;
-    }
-
     /** Paints the status and navigation bars with the theme background and picks icons that contrast with it. */
     public void setSystemBars(int background, boolean lightBackground) {
-        lightTheme = lightBackground;
         runOnUiThread(() -> {
             android.view.Window window = getWindow();
             window.setStatusBarColor(background);
@@ -125,17 +114,6 @@ public final class DatalithActivity extends GpuiInputActivity {
                 | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
             controller.setSystemBarsAppearance(lightBackground ? light : 0, light);
         });
-    }
-
-    public void chooseOption(String title, String[] options, int selected) {
-        runOnUiThread(() -> new android.app.AlertDialog.Builder(this, dialogTheme())
-            .setTitle(title)
-            .setSingleChoiceItems(options, selected, (dialog, index) -> {
-                dialog.dismiss();
-                choseOption(index);
-            })
-            .setNegativeButton(android.R.string.cancel, (dialog, button) -> choseOption(-1))
-            .setOnCancelListener(dialog -> choseOption(-1)).show());
     }
 
     /** Reports what was done with a sheet: see {@code sheet::Event::parse} in Rust. */
