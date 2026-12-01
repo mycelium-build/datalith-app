@@ -1867,6 +1867,8 @@ dependencies = [
  "pulldown-cmark",
  "tempfile",
  "thiserror 2.0.21",
+ "time",
+ "txtodo",
  "uniffi",
 ]
 

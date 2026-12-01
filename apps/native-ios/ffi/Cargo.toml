@@ -24,6 +24,8 @@ pulldown-cmark.workspace = true
 uniffi = "0.33"
 thiserror = "2"
 tempfile = "3"
+txtodo.workspace = true
+time.workspace = true
 
 [dev-dependencies]
 anyhow.workspace = true

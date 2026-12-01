@@ -1,7 +1,9 @@
 //! Native vault sessions. Paths crossing this boundary are relative to the selected folder.
 mod file_actions;
 mod markdown;
+mod todo;
 mod tree;
+pub use todo::*;
 
 use std::io::Write as _;
 use std::ops::Range;
@@ -192,6 +194,11 @@ impl Vault {
     pub fn write_bytes(&self, path: &str, bytes: &[u8]) -> Result<(), VaultError> {
         self.ensure_writable()?;
         let path = self.file(path)?;
+        if path.metadata()?.permissions().readonly() {
+            return Err(VaultError::File {
+                message: "This file is read-only".into(),
+            });
+        }
         let mut file =
             tempfile::NamedTempFile::new_in(path.parent().ok_or(VaultError::InvalidPath)?)?;
         file.as_file()
