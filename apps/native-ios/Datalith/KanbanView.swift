@@ -44,17 +44,42 @@ private struct BoardPress: UIViewRepresentable {
       return press
     }()
 
+    private lazy var activation: UITapGestureRecognizer = {
+      let tap = UITapGestureRecognizer(target: self, action: #selector(activateCard))
+      // VoiceOver delivers an activation double-tap as one UIKit tap.
+      tap.delegate = self
+      return tap
+    }()
+
     override func didMoveToWindow() {
       super.didMoveToWindow()
       press.view?.removeGestureRecognizer(press)
       window?.addGestureRecognizer(press)
+      activation.view?.removeGestureRecognizer(activation)
+      window?.addGestureRecognizer(activation)
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-      guard !UIAccessibility.isVoiceOverRunning else { return false }
       let point = touch.location(in: self)
-      return bounds.contains(point) && config?.accepts(point) == true
+      guard bounds.contains(point) else { return false }
+      if gestureRecognizer === activation {
+        guard let element = focusedCardElement(), let window else { return false }
+        let frame = window.screen.coordinateSpace.convert(element.accessibilityFrame, to: self)
+        return !frame.contains(point)
+      }
+      return !UIAccessibility.isVoiceOverRunning && config?.accepts(point) == true
     }
+
+    private func focusedCardElement() -> NSObject? {
+      guard UIAccessibility.isVoiceOverRunning, let window,
+        let element = UIAccessibility.focusedElement(using: .notificationVoiceOver) as? NSObject,
+        element.accessibilityTraits.contains(.button)
+      else { return nil }
+      let frame = window.screen.coordinateSpace.convert(element.accessibilityFrame, to: self)
+      return config?.accepts(CGPoint(x: frame.midX, y: frame.midY)) == true ? element : nil
+    }
+
+    @objc private func activateCard() { _ = focusedCardElement()?.accessibilityActivate() }
 
     @objc private func handle(_ press: UILongPressGestureRecognizer) {
       config?.action(press.state, press.location(in: self))

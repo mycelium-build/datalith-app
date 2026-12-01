@@ -49,32 +49,51 @@ final class BoardGraphTests: XCTestCase {
   }
 
   func testVoiceOverActivatesFocusedCardFromAnotherCard() throws {
+    try checkVoiceOverActivation(fromBlankSpace: false)
+  }
+
+  func testVoiceOverActivatesFocusedCardFromBlankSpace() throws {
+    try checkVoiceOverActivation(fromBlankSpace: true)
+  }
+
+  private func checkVoiceOverActivation(fromBlankSpace: Bool) throws {
     guard #available(iOS 27, *) else { throw XCTSkip("VoiceOver service requires iOS 27") }
     let orientation = XCUIDevice.shared.orientation
-    XCUIDevice.shared.orientation = .portrait
+    let testLandscape = fromBlankSpace && UIDevice.current.userInterfaceIdiom == .pad
+    XCUIDevice.shared.orientation = testLandscape ? .landscapeLeft : .portrait
     addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = orientation }
     let (app, _) = try launch(secondCard: true)
     let target = app.buttons["kanban.card.Beryl.md"]
     let other = app.buttons["kanban.card.Atlas.md"]
     XCTAssertTrue(target.isHittable && other.isHittable)
-    let origin = app.coordinate(withNormalizedOffset: .zero)
-    let targetPoint = origin.withOffset(CGVector(dx: target.frame.midX, dy: target.frame.midY))
     let voiceOver = XCUIDevice.shared.voiceOverService
     let wasEnabled = voiceOver.isEnabled
     try voiceOver.enable()
     addTeardownBlock { @MainActor in
       if !wasEnabled { try voiceOver.disable() }
     }
-    // Explore the second card, then perform the activation gesture over the first.
-    targetPoint.tap()
-    let speech = try voiceOver.currentSpeech().utterance
-    XCTAssertTrue(speech.contains("Beryl"), speech)
+
+    var speech = (try? voiceOver.currentSpeech().utterance) ?? ""
+    for _ in 0..<40 where !speech.contains("Beryl, status") {
+      speech = try voiceOver.moveForward().utterance
+    }
+    XCTAssertTrue(speech.contains("Beryl, status"), speech)
     let snapshot = XCTAttachment(string: speech + "\n" + app.debugDescription)
     snapshot.name = "Focused board card"
     snapshot.lifetime = .keepAlways
     add(snapshot)
-    other.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
-    XCTAssertTrue(app.staticTexts["documentTitle"].wait(for: \.label, toEqual: "Beryl", timeout: 5))
+
+    let title = app.staticTexts["documentTitle"]
+    if fromBlankSpace {
+      let blank = app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.78))
+      blank.tap()
+      XCTAssertEqual(title.label, "Overview")
+      XCTAssertTrue((try voiceOver.currentSpeech().utterance).contains("Beryl"))
+      blank.doubleTap()
+    } else {
+      other.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+    }
+    XCTAssertTrue(title.wait(for: \.label, toEqual: "Beryl", timeout: 5))
   }
 
   func testMoveViaCardSheetWritesGroupAndRemovesEmptyColumn() throws {
