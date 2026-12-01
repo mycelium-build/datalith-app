@@ -26,7 +26,7 @@ struct SearchPanel: View {
       HStack(spacing: 8) {
         HStack {
           Pixel("search").foregroundStyle(Theme.muted)
-          SearchField(query: $query, move: move, openSelection: {
+          SearchField(query: $query, move: move, close: { model.searching = false }, openSelection: {
             guard let selection, paths.contains(selection) else { return false }
             open(selection)
             return true
@@ -37,7 +37,6 @@ struct SearchPanel: View {
         if !size.isAccessibilitySize {
           Button("Cancel") { model.searching = false }
             .fixedSize().frame(minHeight: 44).accessibilityIdentifier("cancelSearch")
-            .keyboardShortcut(.cancelAction)
         }
       }.padding(.horizontal, 14).padding(.vertical, 8)
       Divider()
@@ -159,11 +158,13 @@ struct SearchPanel: View {
 private struct SearchField: UIViewRepresentable {
   @Binding var query: String
   let move: (Int) -> Void
+  let close: () -> Void
   let openSelection: () -> Bool
 
   final class Field: UITextField, UITextFieldDelegate {
     var update: (String) -> Void = { _ in }
     var moveSelection: (Int) -> Void = { _ in }
+    var closeSearch: () -> Void = {}
     var openSelection: () -> Bool = { false }
     override func didMoveToWindow() {
       super.didMoveToWindow()
@@ -171,7 +172,7 @@ private struct SearchField: UIViewRepresentable {
     }
     override var keyCommands: [UIKeyCommand]? {
       [(UIKeyCommand.inputUpArrow, #selector(up)), (UIKeyCommand.inputDownArrow, #selector(down)),
-       ("\r", #selector(enter))].map { input, action in
+       (UIKeyCommand.inputEscape, #selector(escape)), ("\r", #selector(enter))].map { input, action in
         let key = UIKeyCommand(input: input, modifierFlags: [], action: action)
         key.wantsPriorityOverSystemBehavior = true
         return key
@@ -179,6 +180,7 @@ private struct SearchField: UIViewRepresentable {
     }
     @objc func up() { moveSelection(-1) }
     @objc func down() { moveSelection(1) }
+    @objc func escape() { closeSearch() }
     @objc func enter() {
       if !openSelection() { resignFirstResponder() }
     }
@@ -212,6 +214,7 @@ private struct SearchField: UIViewRepresentable {
     if field.text != query { field.text = query }
     field.update = { query = $0 }
     field.moveSelection = move
+    field.closeSearch = close
     field.openSelection = openSelection
   }
   static func dismantleUIView(_ field: Field, coordinator: ()) { field.resignFirstResponder() }

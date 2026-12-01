@@ -193,6 +193,7 @@ private struct EditorToolbar: View {
 
 private final class CaretTextView: UITextView {
   var initialCaretY: CGFloat?
+  var focusOnOpen = false
   weak var controls: EditorControls?
   private var lastViewport = CGSize.zero
 
@@ -240,7 +241,12 @@ private final class CaretTextView: UITextView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    guard lastViewport != bounds.size, window != nil else { return }
+    guard window != nil else { return }
+    if focusOnOpen {
+      focusOnOpen = false
+      if !becomeFirstResponder() { focusOnOpen = true }
+    }
+    guard lastViewport != bounds.size else { return }
     lastViewport = bounds.size
     revealCaret()
   }
@@ -348,6 +354,7 @@ private struct SourceEditor: UIViewRepresentable {
   func makeUIView(context: Context) -> UITextView {
     let view = CaretTextView(usingTextLayoutManager: true)
     view.initialCaretY = model.editorAnchorY
+    view.focusOnOpen = model.focusEditorOnOpen
     view.contentInsetAdjustmentBehavior = .never
     view.isEditable = true
     view.backgroundColor = .clear
@@ -371,11 +378,6 @@ private struct SourceEditor: UIViewRepresentable {
       Task { await model.done() }
     }
     view.selectedRange = NSRange(location: min(model.caret, view.text.utf16.count), length: 0)
-    DispatchQueue.main.async {
-      guard view.window != nil, model.editing, model.focusEditorOnOpen else { return }
-      view.becomeFirstResponder()
-      view.revealCaret()
-    }
     return view
   }
   func updateUIView(_ view: UITextView, context: Context) {
