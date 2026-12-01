@@ -1,7 +1,7 @@
 import UIKit
 
 /// A TextKit attachment keeps the table in the note's vertical flow. Each column
-/// takes the width of its widest cell, independently of the reader's viewport.
+/// takes at least the width of its widest cell, sharing any spare reader width.
 final class MarkdownTable: NSTextAttachment {
   let cells: [[NSAttributedString]]
   let widths: [CGFloat]

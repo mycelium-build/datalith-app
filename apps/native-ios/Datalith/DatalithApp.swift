@@ -86,6 +86,11 @@ private final class DocumentController: UIHostingController<Shell> {
       command("k", .command, #selector(search)),
       command("f", [.command, .shift], #selector(search)),
     ]
+    if model.documentKind == .todo && model.hasText {
+      commands.append(command("f", .command, #selector(filterTasks)))
+      if model.todoWritable { commands.append(command("n", .command, #selector(addTask))) }
+      return commands
+    }
     if model.writable, model.hasText,
       traitCollection.horizontalSizeClass == .regular || !model.drawer {
       commands.append(command("e", .command, #selector(edit)))
@@ -102,6 +107,8 @@ private final class DocumentController: UIHostingController<Shell> {
     view.endEditing(true)
     Task { await rootView.model.done() }
   }
+  @objc private func filterTasks() { rootView.model.todo.showFilters(search: true) }
+  @objc private func addTask() { rootView.model.todo.focusAdd += 1 }
   @objc private func edit() { rootView.model.beginEditing(at: rootView.model.caret) }
   @objc private func search() { rootView.model.showSearch() }
   @objc private func closeSearch() { rootView.model.searching = false }

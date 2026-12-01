@@ -42,16 +42,15 @@ struct Shell: View {
           }
           sidebar(docked: false, viewportWidth: geo.size.width).frame(width: width)
             .offset(x: reveal - width)
-            .shadow(color: .black.opacity(reveal > 0 ? 0.13 : 0), radius: 8)
             .allowsHitTesting(reveal > 0).accessibilityHidden(reveal == 0)
             .accessibilityAction(.escape) { settle { model.drawer = false } }
         }
       }
       .background {
         ShellPan(
-          blocked: model.browserSheet != nil || model.picker, wide: wide, drawer: model.drawer,
+          blocked: model.browserSheet != nil || model.picker || model.todo.sheet != nil, wide: wide, drawer: model.drawer,
           dockWidth: dock ? width : 0,
-          drawerWidth: width, editing: model.editing, searching: model.searching,
+          drawerWidth: width, editing: model.editing || model.todo.addFocused, searching: model.searching,
           moved: { axis, delta in
             switch axis {
             case .drawer:
@@ -95,9 +94,7 @@ struct Shell: View {
           ToastView(toast: toast) {
             guard let undo = toast.undo else { return }
             model.toast = nil
-            Task {
-              do { try await model.perform(undo) } catch { model.errorMessage = fileMessage(error) }
-            }
+            undo()
           }.padding(.bottom, 58)
         }
       }
@@ -132,6 +129,8 @@ struct Shell: View {
         Theme.canvas.ignoresSafeArea()
         if model.searching {
           SearchPanel(model: model)
+        } else if model.documentKind == .todo, model.hasText, model.path != nil {
+          TodoListView(model: model, state: model.todo).id(model.path)
         } else if model.editing {
           NoteEditor(model: model, controls: editorControls).id(model.path)
         } else if model.hasText, model.path != nil {
@@ -188,6 +187,13 @@ struct Shell: View {
               }
             }.disabled(model.forward.isEmpty)
             Spacer()
+            if model.path != nil, model.documentKind == .todo {
+              IconAction(icon: "funnel", label: "Filter & sort", id: "todoFilter") {
+                model.todo.showFilters(search: false)
+              }.overlay(alignment: .topTrailing) {
+                if model.todo.active { Circle().fill(Theme.accent).frame(width: 7, height: 7).padding(5).allowsHitTesting(false) }
+              }
+            }
             if let path = model.path, model.writable, model.documentKind == .note {
               IconAction(icon: "note-plus", label: "New note", id: "newNote") {
                 model.browserSheet = .create(path.parentKey, .note)

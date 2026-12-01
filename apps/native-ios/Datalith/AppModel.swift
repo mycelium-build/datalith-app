@@ -45,6 +45,8 @@ final class AppModel {
   var expanded: Set<String> = []
   var path: String?
   var documentKind: NodeKind = .note
+  var todo = TodoPresentation()
+  var todoWritable = false
   var hasText = false
   var safariURL: URL?
   var source = ""
@@ -68,12 +70,8 @@ final class AppModel {
   private var didRestore = false
   private var treeKey: String { "expanded:" + (currentVaultID ?? "") }
 
-  var title: String { path.map { Self.title($0) } ?? "" }
-
-  static func title(_ path: String) -> String {
-    let url = URL(fileURLWithPath: path)
-    return url.pathExtension.lowercased() == "md"
-      ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
+  var title: String {
+    path.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? ""
   }
 
   func restore() async {
@@ -252,6 +250,9 @@ final class AppModel {
       saveRecentFiles([file] + recentFiles.filter { $0 != file && filesByPath[$0] != nil })
       path = file
       documentKind = kind
+      todo = TodoPresentation(key: (currentVaultID ?? "") + "/" + file)
+      todoWritable = kind == .todo && writable && FileManager.default.isWritableFile(
+        atPath: service.url.appendingPathComponent(file).path)
       hasText = text != nil
       source = text ?? ""
       blocks = rendered
@@ -259,7 +260,7 @@ final class AppModel {
       caret = 0
       dirty = false
       editing =
-        hasText && writable
+        hasText && writable && kind != .todo
         && (kind != .note || UserDefaults.standard.string(forKey: "defaultOpenMode") == "editing")
       focusEditorOnOpen = !searching
       editorAnchorY = nil
@@ -291,7 +292,7 @@ final class AppModel {
   }
 
   func beginEditing(at offset: Int, viewportY: CGFloat? = nil) {
-    guard writable, hasText, !loading else { return }
+    guard writable, hasText, documentKind != .todo, !loading else { return }
     focusEditorOnOpen = true
     editorAnchorY = viewportY
     caret = min(max(0, offset), source.utf16.count)
@@ -393,7 +394,12 @@ final class AppModel {
         source = ""
         blocks = []
       }
-      showToast("“" + Self.title(key) + "” deleted", undo: .restore(item, reopen))
+      showToast("“" + key.filename + "” deleted") { [weak self] in
+        Task {
+          do { try await self?.perform(.restore(item, reopen)) }
+          catch { self?.errorMessage = fileMessage(error) }
+        }
+      }
     case .restored(let file):
       if let file {
         loading = false
@@ -402,7 +408,7 @@ final class AppModel {
     }
   }
 
-  func showToast(_ message: String, undo: FileAction? = nil) {
+  func showToast(_ message: String, undo: (() -> Void)? = nil) {
     let next = VaultToast(message: message, undo: undo)
     toast = next
     UIAccessibility.post(

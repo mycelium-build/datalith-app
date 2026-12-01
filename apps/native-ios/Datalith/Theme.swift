@@ -26,7 +26,8 @@ enum Theme {
     }
   }
   static let success = ui("success.background", fallback: ui("base.green", fallback: .systemGreen))
-  static let warning = ui("warning.background", fallback: ui("base.yellow", fallback: .systemYellow))
+  static let warning = ui(
+    "warning.background", fallback: ui("base.yellow", fallback: .systemYellow))
   static let info = ui("info.background", fallback: ui("base.cyan", fallback: .systemBlue))
   static let canvas = Color(uiColor: ui("background", fallback: .systemBackground))
   static let ink = Color(uiColor: ui("foreground", fallback: .label))
@@ -36,16 +37,27 @@ enum Theme {
   // GPUI component theme/schema.rs resolves these missing tokens from the palette.
   static let primary = ui("primary.background", fallback: .systemBlue)
   static let link = ui("link", fallback: primary)
-  static let danger = Color(uiColor: ui("danger.background", fallback: ui("base.red", fallback: .systemRed)))
-  static let sidebarInk = Color(uiColor: ui("sidebar.foreground", fallback: ui("foreground", fallback: .label)))
-  static let selected = Color(uiColor: ui("selection.background", fallback: primary)).opacity(0.3)
-  static let sidebar = Color(uiColor: ui("sidebar.background", fallback: UIColor { traits in
-    let base = CIColor(color: ui("background", fallback: .systemBackground).resolvedColor(with: traits))
-    let edge = CIColor(color: ui("border", fallback: .separator).resolvedColor(with: traits))
-    func blend(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a * 0.85 + b * 0.15 }
-    return UIColor(red: blend(base.red, edge.red), green: blend(base.green, edge.green),
-                   blue: blend(base.blue, edge.blue), alpha: 1)
-  }))
+  static let danger = Color(
+    uiColor: ui("danger.background", fallback: ui("base.red", fallback: .systemRed)))
+  static let sidebarInk = Color(
+    uiColor: ui("sidebar.foreground", fallback: ui("foreground", fallback: .label)))
+  static let selected = Color(
+    uiColor: UIColor { traits in
+      let color = ui("selection.background", fallback: primary).resolvedColor(with: traits)
+      return color.withAlphaComponent(min(0.3, color.cgColor.alpha))
+    })
+  static let sidebar = Color(
+    uiColor: ui(
+      "sidebar.background",
+      fallback: UIColor { traits in
+        let base = CIColor(
+          color: ui("background", fallback: .systemBackground).resolvedColor(with: traits))
+        let edge = CIColor(color: ui("border", fallback: .separator).resolvedColor(with: traits))
+        func blend(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a * 0.85 + b * 0.15 }
+        return UIColor(
+          red: blend(base.red, edge.red), green: blend(base.green, edge.green),
+          blue: blend(base.blue, edge.blue), alpha: 1)
+      }))
   static let border = Color(uiColor: ui("border", fallback: .separator))
   static let panel = Color(uiColor: ui("popover.background", fallback: .secondarySystemBackground))
   static let pixel = Font.custom("PixeloidSans", size: 20, relativeTo: .headline)
@@ -57,7 +69,8 @@ enum Theme {
         primary.resolvedColor(with: traits).setFill()
         box.fill()
         let mark = UIImage(named: "check")?.withTintColor(
-          ui("primary.foreground", fallback: .white).resolvedColor(with: traits), renderingMode: .alwaysOriginal)
+          ui("primary.foreground", fallback: .white).resolvedColor(with: traits),
+          renderingMode: .alwaysOriginal)
         mark?.draw(in: rect.insetBy(dx: 2, dy: 2))
       } else {
         ui("muted.foreground", fallback: .secondaryLabel).resolvedColor(with: traits).setStroke()
@@ -65,7 +78,6 @@ enum Theme {
       }
     }
   }
-
 }
 
 struct Pixel: View {
@@ -104,7 +116,11 @@ struct TaskCheckbox: View {
   let size: CGFloat
   @Environment(\.colorScheme) private var scheme
   var body: some View {
-    Image(uiImage: Theme.checkbox(checked, size: size, traits: UITraitCollection(
-      userInterfaceStyle: scheme == .dark ? .dark : .light))).renderingMode(.original)
+    Image(
+      uiImage: Theme.checkbox(
+        checked, size: size,
+        traits: UITraitCollection(
+          userInterfaceStyle: scheme == .dark ? .dark : .light))
+    ).renderingMode(.original)
   }
 }

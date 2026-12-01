@@ -19,7 +19,7 @@ enum FileResult {
 struct VaultToast: Identifiable {
   let id = UUID()
   let message: String
-  let undo: FileAction?
+  let undo: (() -> Void)?
 }
 
 struct ToastView: View {
