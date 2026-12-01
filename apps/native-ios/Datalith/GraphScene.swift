@@ -9,13 +9,14 @@ extension GraphPoint {
 final class GraphScene {
   let data: GraphData
   let simulation: GraphSimulation
-  private(set) var positions: [GraphPoint]
+  private(set) var positions: [GraphPoint] { didSet { redraw?() } }
   private(set) var selected: Int?
   private(set) var focus: GraphFocus?
   private(set) var directions: [Int: GraphDirection] = [:]
-  var camera = GraphTransform()
+  var camera = GraphTransform() { didSet { redraw?() } }
   var viewport: CGSize = .zero
   var panning = false
+  @ObservationIgnored var redraw: (() -> Void)?
   @ObservationIgnored var wake: (() -> Void)?
   private var tracksFit = true
   private var flight: (start: GraphTransform, time: CFTimeInterval, index: Int)?
@@ -50,6 +51,7 @@ final class GraphScene {
   }
 
   func select(_ index: Int?) {
+    defer { redraw?() }
     selected = index
     focus = index.map { simulation.focus(selected: UInt32($0)) }
     directions = Dictionary(

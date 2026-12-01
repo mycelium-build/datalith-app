@@ -26,6 +26,17 @@ final class GraphTouchSurface: UIView {
   private var hold: Task<Void, Never>?
   private var pinch: (world: CGPoint, zoom: CGFloat, distance: CGFloat)?
 
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isOpaque = false
+    contentMode = .redraw
+    registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) {
+      (view: GraphTouchSurface, _: UITraitCollection) in view.setNeedsDisplay()
+    }
+  }
+
+  required init?(coder: NSCoder) { nil }
+
   func install(_ scene: GraphScene) {
     guard self.scene !== scene else { return }
     stop()
@@ -37,9 +48,16 @@ final class GraphTouchSurface: UIView {
     accessibilityElements = scene.data.nodes.indices.map {
       GraphNodeElement(index: $0, surface: self)
     }
+    scene.redraw = { [weak self] in self?.setNeedsDisplay() }
     scene.resize(bounds.size)
+    setNeedsDisplay()
     scene.wake = { [weak self] in self?.resume() }
     resume()
+  }
+
+  override func draw(_ rect: CGRect) {
+    guard let scene, let context = UIGraphicsGetCurrentContext() else { return }
+    scene.draw(in: context, traits: traitCollection)
   }
 
   override func layoutSubviews() {
@@ -60,6 +78,7 @@ final class GraphTouchSurface: UIView {
 
   func stop() {
     cancelTouch()
+    scene?.redraw = nil
     scene?.wake = nil
     invalidateLink()
     scene = nil

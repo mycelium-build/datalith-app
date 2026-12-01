@@ -210,15 +210,19 @@ struct Shell: View {
                   model.base.newCard = true
                 }
               }
-              if let graph = model.base.graph {
-                IconAction(icon: "maximize", label: "Fit", id: "graph.fit") { graph.fit() }
-                IconAction(icon: "search", label: "Find", id: "graph.find") {
-                  model.base.findNode = true
+              HStack(spacing: 0) {
+                if let graph = model.base.graph {
+                  IconAction(icon: "maximize", label: "Fit", id: "graph.fit") { graph.fit() }
+                  IconAction(icon: "search", label: "Find", id: "graph.find") {
+                    model.base.findNode = true
+                  }
+                }
+                if model.definitionWritable && !model.base.hasError {
+                  IconAction(icon: "pen", label: "Edit definition", id: "editDefinition") {
+                    model.beginEditing(at: 0)
+                  }
                 }
               }
-            }
-            if model.path != nil, model.definitionWritable, model.documentKind == .base, !model.base.hasError {
-              IconAction(icon: "pen", label: "Edit definition", id: "editDefinition") { model.beginEditing(at: 0) }
             }
             if let path = model.path, model.writable, model.documentKind == .note {
               IconAction(icon: "note-plus", label: "New note", id: "newNote") {

@@ -1,8 +1,8 @@
 import SwiftUI
 
 extension GraphRgba {
-  fileprivate var color: Color {
-    Color(.sRGB, red: Double(red), green: Double(green), blue: Double(blue), opacity: Double(alpha))
+  var uiColor: UIColor {
+    UIColor(red: CGFloat(red), green: CGFloat(green), blue: CGFloat(blue), alpha: CGFloat(alpha))
   }
 }
 
@@ -14,14 +14,13 @@ struct BaseGraphView: View {
 
   var body: some View {
     ZStack(alignment: .bottom) {
-      GraphDrawing(scene: scene).accessibilityHidden(true)
       GraphInput(scene: scene) { file in Task { await model.navigate(file, via: .follow) } }
       if !scene.panning && !scene.data.legend.isEmpty {
         TodoWrap(spacing: 4) {
           ForEach(scene.data.legend.indices, id: \.self) { i in
             let entry = scene.data.legend[i]
             HStack(spacing: 4) {
-              Circle().fill(entry.color?.color ?? Color(uiColor: Theme.primary))
+              Circle().fill(Color(uiColor: entry.color?.uiColor ?? Theme.primary))
                 .frame(width: 8, height: 8)
               Text(entry.name).font(.caption).foregroundStyle(Theme.muted)
             }.padding(.horizontal, 6).padding(.vertical, 3)
@@ -61,83 +60,82 @@ private struct GraphFind: View {
   }
 }
 
-private struct GraphDrawing: View {
-  let scene: GraphScene
-
-  var body: some View {
-    let camera = scene.camera
-    let size = scene.viewport
-    let centers = scene.positions.map { camera.screen($0.cg, in: size) }
-    let radii = centers.indices.map(scene.radius)
-    let selected = scene.selected
-    let focus = scene.focus
-    let directions = scene.directions
-    let data = scene.data
-    let labels = scene.simulation.labelNodes(
-      camera: scene.rustCamera,
-      viewport: GraphPoint(x: Float(size.width), y: Float(size.height)),
+extension GraphScene {
+  /// Draw from the same display link that advances the simulation. A second SwiftUI
+  /// frame scheduler can coalesce consecutive physics updates on the simulator.
+  func draw(in context: CGContext, traits: UITraitCollection) {
+    let centers = positions.map { camera.screen($0.cg, in: viewport) }
+    let radii = centers.indices.map(radius)
+    let lines = (0..<4).map { _ in CGMutablePath() }
+    let arrows = (0..<4).map { _ in CGMutablePath() }
+    for (i, edge) in data.edges.enumerated() {
+      let start = centers[Int(edge.source)]
+      let end = centers[Int(edge.target)]
+      let group: Int = switch directions[i] {
+      case nil: 0
+      case .outgoing: 1
+      case .incoming: 2
+      case .both: 3
+      }
+      lines[group].move(to: start)
+      lines[group].addLine(to: end)
+      if data.arrow {
+        let angle = atan2(end.y - start.y, end.x - start.x)
+        let transform = CGAffineTransform(translationX: end.x, y: end.y).rotated(by: angle)
+          .translatedBy(x: -radii[Int(edge.target)], y: 0)
+        let length = min(10, max(3, 6 * camera.zoom))
+        arrows[group].move(to: .zero, transform: transform)
+        arrows[group].addLine(to: CGPoint(x: -length, y: length * 0.55), transform: transform)
+        arrows[group].addLine(to: CGPoint(x: -length, y: -length * 0.55), transform: transform)
+        arrows[group].closeSubpath()
+      }
+    }
+    for (i, style) in [data.edge, data.outgoing, data.incoming, data.both].enumerated() {
+      guard !lines[i].isEmpty else { continue }
+      let fallback = i == 0 ? UIColor(Theme.border).withAlphaComponent(0.65) : Theme.info
+      let color = style.color?.uiColor ?? fallback
+      context.setAlpha(selected != nil && i == 0 ? 0.16 : 1)
+      context.setLineWidth(max(0.35, CGFloat(style.width) * camera.zoom))
+      context.setStrokeColor(color.cgColor)
+      context.addPath(lines[i])
+      context.strokePath()
+      if data.arrow {
+        context.setFillColor(color.cgColor)
+        context.addPath(arrows[i])
+        context.fillPath()
+      }
+    }
+    for (i, node) in data.nodes.enumerated() {
+      let active = selected == i
+      let color = active ? (node.hoverColor?.uiColor ?? Theme.info)
+        : (node.color?.uiColor ?? (node.orphan ? UIColor(Theme.muted) : Theme.primary))
+      let border = (active ? node.hoverBorderColor : node.borderColor)?.uiColor ?? color
+      let width = CGFloat(active ? node.hoverBorderWidth : node.borderWidth)
+      let r = radii[i]
+      let circle = CGRect(x: centers[i].x - r, y: centers[i].y - r, width: 2 * r, height: 2 * r)
+      context.setAlpha(focus?.includedNodes[i] == false ? 0.16 : 1)
+      context.setFillColor(color.cgColor)
+      context.fillEllipse(in: circle)
+      if width > 0 {
+        context.setStrokeColor(border.cgColor)
+        context.setLineWidth(max(0.35, width * camera.zoom))
+        context.strokeEllipse(in: circle)
+      }
+    }
+    let labels = simulation.labelNodes(
+      camera: rustCamera, viewport: GraphPoint(x: Float(viewport.width), y: Float(viewport.height)),
       selected: selected.map(UInt32.init))
-    Canvas { context, _ in
-      // Batch each edge style into one stroke regardless of the graph's edge count.
-      var lines = Array(repeating: Path(), count: 4)
-      var arrows = Array(repeating: Path(), count: 4)
-      for (i, edge) in data.edges.enumerated() {
-        let start = centers[Int(edge.source)]
-        let end = centers[Int(edge.target)]
-        let group: Int =
-          switch directions[i] {
-          case nil: 0
-          case .outgoing: 1
-          case .incoming: 2
-          case .both: 3
-          }
-        lines[group].move(to: start)
-        lines[group].addLine(to: end)
-        if data.arrow {
-          let angle = atan2(end.y - start.y, end.x - start.x)
-          let transform = CGAffineTransform(translationX: end.x, y: end.y).rotated(by: angle)
-            .translatedBy(x: -radii[Int(edge.target)], y: 0)
-          let length = min(10, max(3, 6 * camera.zoom))
-          var arrow = Path()
-          arrow.move(to: .zero)
-          arrow.addLine(to: CGPoint(x: -length, y: length * 0.55))
-          arrow.addLine(to: CGPoint(x: -length, y: -length * 0.55))
-          arrow.closeSubpath()
-          arrows[group].addPath(arrow, transform: transform)
-        }
-      }
-      for (i, style) in [data.edge, data.outgoing, data.incoming, data.both].enumerated() {
-        let fallback = i == 0 ? Theme.border.opacity(0.65) : Color(uiColor: Theme.info)
-        let color = (style.color?.color ?? fallback).opacity(selected != nil && i == 0 ? 0.16 : 1)
-        context.stroke(
-          lines[i], with: .color(color), lineWidth: max(0.35, CGFloat(style.width) * camera.zoom))
-        if data.arrow { context.fill(arrows[i], with: .color(color)) }
-      }
-      for (i, node) in data.nodes.enumerated() {
-        let active = selected == i
-        let color =
-          active
-          ? (node.hoverColor?.color ?? Color(uiColor: Theme.info))
-          : (node.color?.color ?? (node.orphan ? Theme.muted : Color(uiColor: Theme.primary)))
-        let border = (active ? node.hoverBorderColor : node.borderColor)?.color ?? color
-        let width = CGFloat(active ? node.hoverBorderWidth : node.borderWidth)
-        let alpha = focus?.includedNodes[i] == false ? 0.16 : 1.0
-        let r = radii[i]
-        let circle = Path(
-          ellipseIn: CGRect(x: centers[i].x - r, y: centers[i].y - r, width: 2 * r, height: 2 * r))
-        context.fill(circle, with: .color(color.opacity(alpha)))
-        if width > 0 {
-          context.stroke(
-            circle, with: .color(border.opacity(alpha)), lineWidth: max(0.35, width * camera.zoom))
-        }
-      }
-      for id in labels {
-        let i = Int(id)
-        let location = CGPoint(x: centers[i].x, y: centers[i].y + radii[i] + 6)
-        let ink = Theme.ink.opacity(focus?.includedNodes[i] == false ? 0.16 : 1)
-        context.draw(
-          Text(data.nodes[i].label).font(.caption).foregroundStyle(ink), at: location, anchor: .top)
-      }
+    let attributes: [NSAttributedString.Key: Any] = [
+      .font: UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traits),
+      .foregroundColor: UIColor(Theme.ink),
+    ]
+    for id in labels {
+      let i = Int(id)
+      let label = data.nodes[i].label as NSString
+      let width = label.size(withAttributes: attributes).width
+      context.setAlpha(focus?.includedNodes[i] == false ? 0.16 : 1)
+      label.draw(at: CGPoint(x: centers[i].x - width / 2, y: centers[i].y + radii[i] + 6),
+                 withAttributes: attributes)
     }
   }
 }
