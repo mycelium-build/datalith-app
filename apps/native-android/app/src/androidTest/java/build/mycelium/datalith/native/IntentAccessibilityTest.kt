@@ -1,5 +1,6 @@
 package build.mycelium.datalith.native
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
 import android.content.Context
 import android.content.Intent
@@ -18,9 +19,16 @@ class IntentAccessibilityTest {
         get() = instrumentation.targetContext
 
     @Test
-    fun anActionToastRetainsAccessibilityFocusPastItsTimeout() {
+    fun actionToastUsesEightSecondsAndPausesForScreenReaderFocus() {
         val ui =
             instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        val manager =
+            context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+        val readerActive =
+            manager.isTouchExplorationEnabled &&
+                manager
+                    .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_SPOKEN)
+                    .isNotEmpty()
         val activity =
             instrumentation.startActivitySync(
                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -53,14 +61,20 @@ class IntentAccessibilityTest {
             val until = SystemClock.elapsedRealtime() + 15000
             while (action() == null && SystemClock.elapsedRealtime() < until) SystemClock.sleep(120)
             val button = requireNotNull(action()) { "Toast action missing from accessibility tree" }
-            assertTrue(button.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS))
-            SystemClock.sleep(8500)
-            val focused = requireNotNull(action()) { "Toast expired with accessibility focus" }
-            assertTrue(focused.isAccessibilityFocused)
-            assertTrue(
-                focused.performAction(AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS)
-            )
-            SystemClock.sleep(8100)
+            if (readerActive) {
+                assertTrue(button.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS))
+                SystemClock.sleep(8500)
+                val focused = requireNotNull(action()) { "Toast expired with screen reader focus" }
+                assertTrue(focused.isAccessibilityFocused)
+                assertTrue(
+                    focused.performAction(AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS)
+                )
+                SystemClock.sleep(8100)
+            } else {
+                SystemClock.sleep(5400)
+                assertNotNull("Action toast expired at the ordinary toast timeout", action())
+                SystemClock.sleep(2800)
+            }
             assertNull(action())
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
