@@ -2,7 +2,7 @@ import XCTest
 
 @MainActor
 final class BoardGraphTests: XCTestCase {
-  private func launch(graph: Bool = false) throws -> (XCUIApplication, URL) {
+  private func launch(graph: Bool = false, secondCard: Bool = false) throws -> (XCUIApplication, URL) {
     continueAfterFailure = false
     let vault = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: false)
@@ -28,7 +28,9 @@ final class BoardGraphTests: XCTestCase {
     let yaml = "filters: 'file.ext == \"md\"'\nviews:\n" + (graph ? wiki : board)
     try yaml.write(
       to: vault.appendingPathComponent("Overview.base"), atomically: true, encoding: .utf8)
-    for (name, status, link) in [("Atlas", "backlog", "[[Birch]]"), ("Birch", "reading", "")] {
+    var notes = [("Atlas", "backlog", "[[Birch]]"), ("Birch", "reading", "")]
+    if secondCard { notes.append(("Beryl", "backlog", "")) }
+    for (name, status, link) in notes {
       try "---\nstatus: \(status)\n---\n\(link)\n".write(
         to: vault.appendingPathComponent(name + ".md"),
         atomically: true, encoding: .utf8)
@@ -40,6 +42,35 @@ final class BoardGraphTests: XCTestCase {
     let action = graph ? "graph.find" : "kanban.new"
     XCTAssertTrue(app.buttons[action].waitForExistence(timeout: 12))
     return (app, vault)
+  }
+
+  func testVoiceOverActivatesFocusedCardFromAnotherCard() throws {
+    guard #available(iOS 27, *) else { throw XCTSkip("VoiceOver service requires iOS 27") }
+    let orientation = XCUIDevice.shared.orientation
+    XCUIDevice.shared.orientation = .portrait
+    addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = orientation }
+    let (app, _) = try launch(secondCard: true)
+    let target = app.buttons["kanban.card.Beryl.md"]
+    let other = app.buttons["kanban.card.Atlas.md"]
+    XCTAssertTrue(target.isHittable && other.isHittable)
+    let origin = app.coordinate(withNormalizedOffset: .zero)
+    let targetPoint = origin.withOffset(CGVector(dx: target.frame.midX, dy: target.frame.midY))
+    let voiceOver = XCUIDevice.shared.voiceOverService
+    let wasEnabled = voiceOver.isEnabled
+    try voiceOver.enable()
+    addTeardownBlock { @MainActor in
+      if !wasEnabled { try voiceOver.disable() }
+    }
+    // Explore the second card, then perform the activation gesture over the first.
+    targetPoint.tap()
+    let speech = try voiceOver.currentSpeech().utterance
+    XCTAssertTrue(speech.contains("Beryl"), speech)
+    let snapshot = XCTAttachment(string: speech + "\n" + app.debugDescription)
+    snapshot.name = "Focused board card"
+    snapshot.lifetime = .keepAlways
+    add(snapshot)
+    other.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+    XCTAssertTrue(app.staticTexts["documentTitle"].wait(for: \.label, toEqual: "Beryl", timeout: 5))
   }
 
   func testMoveViaCardSheetWritesGroupAndRemovesEmptyColumn() throws {

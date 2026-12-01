@@ -51,6 +51,7 @@ private struct BoardPress: UIViewRepresentable {
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      guard !UIAccessibility.isVoiceOverRunning else { return false }
       let point = touch.location(in: self)
       return bounds.contains(point) && config?.accepts(point) == true
     }
@@ -83,6 +84,7 @@ struct KanbanView: View {
   let snapshot: BaseViewSnapshot
   let path: String
   @Environment(\.horizontalSizeClass) private var sizeClass
+  @AccessibilityFocusState(for: .voiceOver) private var focusedCard: String?
   @State private var selected: String?
   @State private var frames = BoardFrames.defaultValue
   @State private var drag: CardDrag?
@@ -178,7 +180,7 @@ struct KanbanView: View {
         ThemedList {
           Button("Open") {
             state.cardActions = nil
-            open(row)
+            open(row.path)
           }
           if row.card?.movable == true && snapshot.groups.count > 1 {
             themedSection("Move to…") {
@@ -256,15 +258,29 @@ struct KanbanView: View {
       ScrollView {
         LazyVStack(spacing: 8) {
           ForEach(rows(group), id: \.path) { row in
+            let fields = (row.card?.fields ?? []).flatMap { index in
+              [snapshot.columns[Int(index)].label, row.cells[Int(index)].display]
+            }
             Button {
-              if !model.rowTouchMoved && drag == nil && state.cardActions == nil && !moving {
-                open(row)
+              if UIAccessibility.isVoiceOverRunning, let focusedCard {
+                open(focusedCard)
+              } else if !model.rowTouchMoved && drag == nil && state.cardActions == nil && !moving {
+                open(row.path)
               }
             } label: {
               card(row)
             }.buttonStyle(.plain)
+              .accessibilityElement(children: .combine)
+              .accessibilityLabel(([title(row)] + fields).joined(separator: ", "))
+              .accessibilityAddTraits(.isButton)
               .accessibilityIdentifier("kanban.card." + row.path)
-              .accessibilityAction(named: "Card actions") { state.cardActions = row.path }
+              .accessibilityFocused($focusedCard, equals: row.path)
+              .accessibilityAction(.default) { open(focusedCard ?? row.path) }
+              .accessibilityActions {
+                if row.card?.movable == true && snapshot.groups.count > 1 {
+                  Button("Move to…") { state.cardActions = row.path }
+                }
+              }
               .boardFrame(.card(row.path))
           }
         }.padding(8)
@@ -348,7 +364,7 @@ struct KanbanView: View {
     }
   }
 
-  private func open(_ row: BaseViewRow) { Task { await model.navigate(row.path, via: .follow) } }
+  private func open(_ path: String) { Task { await model.navigate(path, via: .follow) } }
 
   private func move(_ row: BaseViewRow, to column: String) {
     guard let service = model.service, !moving else { return }
