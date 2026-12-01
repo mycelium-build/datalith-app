@@ -382,55 +382,67 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                                     }
                                 }
                             }
-                            BlockKind.IMAGE -> {
-                                val path = block.imagePath.orEmpty()
-                                val resolved =
-                                    remember(doc.path, path) {
-                                        val folder =
-                                            java.nio.file.Paths.get(doc.path).parent
-                                                ?: java.nio.file.Paths.get("")
-                                        runCatching {
-                                                folder
-                                                    .resolve(android.net.Uri.decode(path))
-                                                    .normalize()
-                                            }
-                                            .getOrNull()
-                                            ?.takeUnless { it.isAbsolute || it.startsWith("..") }
-                                            ?.toString()
-                                    }
-                                val bitmap by
-                                    produceState<android.graphics.Bitmap?>(
-                                        null,
-                                        resolved,
-                                        s.vault,
-                                    ) {
-                                        value =
-                                            resolved?.let {
-                                                runCatching { vm.image(it) }.getOrNull()
-                                            }
-                                    }
-                                val label =
-                                    block.spans.joinToString("") { it.text }.ifBlank { path }
-                                val target =
-                                    Modifier.clickable(
-                                        enabled = resolved != null,
-                                        onClickLabel = "Open image",
-                                    ) {
-                                        resolved?.let(vm::openImage)
-                                    }
-                                if (bitmap == null) Text(label, target, color = scheme.muted)
-                                else
-                                    Image(
-                                        bitmap!!.asImageBitmap(),
-                                        label,
-                                        target.widthIn(max = 680.dp),
-                                    )
-                            }
+                            BlockKind.IMAGE -> EmbeddedImage(doc.path, block, s.vault?.uri, vm)
                             else -> body(block)
                         }
                 }
                 Spacer(Modifier.height(64.dp))
             }
+        }
+    }
+}
+
+private sealed interface ImagePreview {
+    data object Loading : ImagePreview
+
+    data object Missing : ImagePreview
+
+    data object Unreadable : ImagePreview
+
+    data class Ready(val path: String, val bitmap: android.graphics.Bitmap) : ImagePreview
+}
+
+@Composable
+private fun EmbeddedImage(note: String, block: Block, vault: String?, vm: Workspace) {
+    val target = block.imagePath.orEmpty()
+    val label = block.spans.joinToString("") { it.text }.ifBlank { target }
+    key(vault, note, target) {
+        val preview by
+            produceState<ImagePreview>(ImagePreview.Loading) {
+                value =
+                    try {
+                        val path = vm.resolveImage(note, target)
+                        if (path == null) ImagePreview.Missing
+                        else
+                            vm.image(path)?.let { ImagePreview.Ready(path, it) }
+                                ?: ImagePreview.Unreadable
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        ImagePreview.Unreadable
+                    }
+            }
+        when (val image = preview) {
+            ImagePreview.Loading ->
+                CircularProgressIndicator(Modifier.size(20.dp), color = colors.muted)
+            ImagePreview.Missing,
+            ImagePreview.Unreadable ->
+                Text(
+                    if (image == ImagePreview.Missing) "Image not found · $label"
+                    else "Can’t display this image",
+                    Modifier.background(colors.hairline, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    color = colors.muted,
+                    fontSize = 14.sp,
+                )
+            is ImagePreview.Ready ->
+                Image(
+                    image.bitmap.asImageBitmap(),
+                    label,
+                    Modifier.widthIn(max = 680.dp).clickable(onClickLabel = "Open image") {
+                        vm.openImage(image.path)
+                    },
+                )
         }
     }
 }

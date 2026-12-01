@@ -260,8 +260,14 @@ impl Vault {
             .map(std::borrow::Cow::into_owned)
             .map_err(FfiError::from_error)
     }
-    pub fn search(&self, query: &str) -> Vec<Hit> {
-        hits(&self.catalog, query)
+    pub fn await_index(&self) -> Result<()> {
+        self.catalog
+            .await_initial_sync()
+            .map_err(FfiError::from_error)
+    }
+    pub fn search(&self, query: &str) -> Result<Vec<Hit>> {
+        self.await_index()?;
+        Ok(hits(&self.catalog, query))
     }
     pub fn resolve(&self, target: &str) -> Option<String> {
         self.catalog.resolve(target).map(|p| self.relative(&p))
@@ -295,6 +301,25 @@ impl Vault {
         resolved
             .map(|path| Some(self.relative(&path)))
             .ok_or_else(|| FfiError::from_error("Link target not found"))
+    }
+    pub fn resolve_image(&self, current: &str, target: &str) -> Result<Option<String>> {
+        let root = self.catalog.root();
+        let decoded = percent_encoding::percent_decode_str(target).decode_utf8_lossy();
+        let relative = path::resolve_relative_link(&self.path(current)?, &decoded, &root);
+        let from_root = self.path(decoded.trim_start_matches('/')).ok();
+        let direct = relative
+            .into_iter()
+            .chain(from_root)
+            .find(|p| source::is_file(p));
+        if let Some(path) = direct {
+            return Ok(Some(self.relative(&path)));
+        }
+        // Wiki embeds can refer to a unique attachment by filename alone.
+        if !decoded.contains(['/', '\\']) {
+            self.await_index()?;
+            return Ok(self.resolve(&decoded));
+        }
+        Ok(None)
     }
     pub fn suggest_wiki_links(&self, prefix: &str, current: &str) -> Vec<String> {
         self.catalog

@@ -65,14 +65,14 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
     )
     .unwrap();
     vault.catalog.wait_until_ready(Duration::from_secs(30));
-    let found = vault.search("search");
+    let found = vault.search("search").unwrap();
     assert!(found.windows(2).all(|p| p[0].score >= p[1].score));
     assert!(
         found
             .iter()
             .any(|h| h.path == "Search.md" && !h.excerpt.is_empty() && !h.highlights.is_empty())
     );
-    assert!(vault.search(" ab ").is_empty());
+    assert!(vault.search(" ab ").unwrap().is_empty());
     assert_eq!(vault.resolve("Search").as_deref(), Some("Search.md"));
     let welcome = vault.read("Welcome.md").unwrap();
     assert!(
@@ -97,7 +97,7 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
             .map(|h| (h.path, h.score))
             .collect::<Vec<_>>()
     };
-    assert_eq!(scores(vault.search("search")), scores(found));
+    assert_eq!(scores(vault.search("search").unwrap()), scores(found));
     let (tx, rx) = mpsc::channel();
     vault.events(Box::new(Changes(tx))).unwrap();
     vault.create_folder("Notes").unwrap();
@@ -134,6 +134,7 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
     assert!(
         vault
             .search("observatory")
+            .unwrap()
             .iter()
             .any(|h| h.path == "Notes/New.md")
     );
@@ -159,12 +160,79 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
     assert!(
         vault
             .search("androidtourfixture")
+            .unwrap()
             .iter()
             .any(|h| h.path == "Tour.todotxt")
     );
     let docs = Vault::documentation(name(cache.path())).unwrap();
     assert!(docs.write("Tour.todotxt", &tour, &added.text).is_err());
     assert_eq!(docs.read("Tour.todotxt").unwrap(), tour);
+}
+
+#[test]
+fn first_query_reconciles_provider_content_after_open_and_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let open = || {
+        Vault::open(
+            name(dir.path()),
+            Box::new(Folder(dir.path().into())),
+            name(cache.path()),
+        )
+        .unwrap()
+    };
+    let path = dir.path().join("Neutral.md");
+    std::fs::write(&path, "violet").unwrap();
+    {
+        let vault = open();
+        assert_eq!(vault.search("violet").unwrap()[0].path, "Neutral.md");
+    }
+    std::fs::write(&path, "orange").unwrap();
+    std::fs::write(dir.path().join("Another.md"), "orange").unwrap();
+    let reopened = open();
+    assert_eq!(reopened.search("orange").unwrap().len(), 2);
+    assert!(reopened.search("violet").unwrap().is_empty());
+}
+
+#[test]
+fn image_embeds_resolve_sibling_root_and_wiki_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let folders = ["notes", "covers"];
+    for folder in folders {
+        std::fs::create_dir(dir.path().join(folder)).unwrap();
+    }
+    for path in ["notes/A.md", "notes/My Cover.png", "covers/Root Cover.png"] {
+        std::fs::write(dir.path().join(path), "").unwrap();
+    }
+    let vault = Vault::open(
+        name(dir.path()),
+        Box::new(Folder(dir.path().into())),
+        name(cache.path()),
+    )
+    .unwrap();
+    for (markup, expected) in [
+        ("![sibling](My%20Cover.png)", "notes/My Cover.png"),
+        ("![sibling](<My Cover.png>)", "notes/My Cover.png"),
+        ("![root](covers/Root%20Cover.png)", "covers/Root Cover.png"),
+        ("![[Root Cover.png|cover]]", "covers/Root Cover.png"),
+    ] {
+        let blocks = markdown::render(markup);
+        let target = blocks[0].image_path.as_deref().unwrap();
+        assert_eq!(
+            vault
+                .resolve_image("notes/A.md", target)
+                .unwrap()
+                .as_deref(),
+            Some(expected)
+        );
+    }
+    assert!(
+        vault
+            .resolve_image("notes/A.md", "../../escape.png")
+            .unwrap()
+            .is_none()
+    );
 }
 
 fn copy_tree(from: &Path, to: &Path) {

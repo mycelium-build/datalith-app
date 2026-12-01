@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 
 use anyhow::{Context, Result, anyhow};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
@@ -28,6 +28,7 @@ struct CatalogInner {
     subscribers: Mutex<Vec<mpsc::Sender<CatalogEvent>>>,
     watcher: Mutex<Option<RecommendedWatcher>>,
     state: Mutex<CatalogState>,
+    initialized: Condvar,
 }
 
 #[derive(Clone)]
@@ -61,6 +62,7 @@ impl VaultCatalog {
             subscribers: Mutex::new(Vec::new()),
             watcher: Mutex::new(None),
             state: Mutex::new(CatalogState::Syncing),
+            initialized: Condvar::new(),
         });
         let catalog = Self {
             inner: inner.clone(),
@@ -125,6 +127,7 @@ impl VaultCatalog {
 
             if let Ok(mut state) = inner.state.lock() {
                 *state = CatalogState::Ready;
+                inner.initialized.notify_all();
             }
             Ok(())
         })();
@@ -133,9 +136,26 @@ impl VaultCatalog {
             eprintln!("Catalog sync failed: {e}");
             if let Ok(mut state) = inner.state.lock() {
                 *state = CatalogState::Failed;
+                inner.initialized.notify_all();
             }
             publish_event(inner, Vec::new(), false);
         }
+    }
+
+    /// Wait for both the catalog and its content index to reconcile with the source.
+    ///
+    /// # Errors
+    /// Returns an error if initial synchronization failed.
+    pub fn await_initial_sync(&self) -> Result<()> {
+        let lock_error = |_| anyhow!("Catalog state unavailable");
+        let state = self.inner.state.lock().map_err(lock_error)?;
+        let state = *self
+            .inner
+            .initialized
+            .wait_while(state, |s| *s == CatalogState::Syncing)
+            .map_err(lock_error)?;
+        anyhow::ensure!(state == CatalogState::Ready, "Vault indexing failed");
+        Ok(())
     }
 
     #[cfg(any(test, feature = "test-support"))]

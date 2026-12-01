@@ -361,6 +361,11 @@ private constructor(
     suspend fun save(path: String, expected: String, text: String) =
         withContext(Dispatchers.IO) { vault.write(path, expected, text) }
 
+    suspend fun awaitIndex() = withContext(Dispatchers.IO) { vault.awaitIndex() }
+
+    suspend fun resolveImage(note: String, target: String) =
+        withContext(Dispatchers.IO) { vault.resolveImage(note, target) }
+
     suspend fun search(query: String) = withContext(Dispatchers.IO) { vault.search(query) }
 
     suspend fun resolve(target: String) = withContext(Dispatchers.IO) { vault.resolve(target) }

@@ -59,6 +59,8 @@ data class WorkspaceState(
     val query: String = "",
     val hits: List<Hit> = emptyList(),
     val searching: Boolean = false,
+    val indexing: Boolean = false,
+    val indexFailed: Boolean = false,
     val failedVault: Recent? = null,
     val target: String = "",
     val cardGroup: String? = null,
@@ -259,10 +261,27 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             WorkspaceState(
                 loading = false,
                 vault = next.recent,
+                indexing = true,
                 readOnly = next.readOnly,
                 expanded = expanded,
                 rows = tree,
             )
+        }
+        viewModelScope.launch {
+            val failed =
+                try {
+                    next.awaitIndex()
+                    false
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("Datalith", "Vault indexing failed", e)
+                    true
+                }
+            if (repo === next) {
+                update { it.copy(indexing = false, indexFailed = failed) }
+                if (s.search) query(s.query)
+            }
         }
         baseViews.clear()
         basePositions.evictAll()
@@ -543,6 +562,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     suspend fun cover(path: String, width: Int) = repo?.cover(path, width)
 
     suspend fun media(path: String) = repo?.media(path)
+
+    suspend fun resolveImage(note: String, target: String) = repo?.resolveImage(note, target)
 
     suspend fun image(path: String) = withContext(Dispatchers.IO) { media(path)?.preview(720) }
 
@@ -1065,7 +1086,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         val valid = text.trim().toByteArray().size >= 3
         update { it.copy(query = text, hits = emptyList(), searching = valid) }
         if (s.search && text.isBlank()) action { refreshRecentFiles() }
-        if (valid)
+        if (valid && !s.indexing && !s.indexFailed)
             searches =
                 viewModelScope.launch {
                     delay(120)

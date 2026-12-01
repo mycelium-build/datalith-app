@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -83,6 +84,25 @@ fun Results(s: WorkspaceState, vm: Workspace, list: LazyListState) {
                 else -> EntryKind.OTHER
             }
         )
+    if (s.indexing || s.indexFailed) {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (s.indexing)
+                CircularProgressIndicator(
+                    Modifier.size(16.dp),
+                    color = scheme.muted,
+                    strokeWidth = 2.dp,
+                )
+            Text(
+                if (s.indexing) "Indexing your vault…" else "Couldn’t index your vault",
+                color = scheme.muted,
+            )
+        }
+        return
+    }
     if (s.query.isBlank() && s.recentFiles.isNotEmpty()) {
         LazyColumn(state = list) {
             item {
