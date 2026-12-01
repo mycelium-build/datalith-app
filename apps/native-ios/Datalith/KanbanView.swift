@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit.UIGestureRecognizerSubclass
 
 private enum BoardItem: Hashable {
   case tab(String)
@@ -24,17 +25,48 @@ extension View {
   }
 }
 
-private struct BoardPress: UIGestureRecognizerRepresentable {
+private final class BoardHold: UILongPressGestureRecognizer {
+  // SwiftUI's button recognizer tracks from touch-down. Continue timing the hold
+  // until the finger moves beyond allowableMovement or the long press begins.
+  override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+}
+
+/// Keep the gesture on the board when edge-paging scrolls the source card offscreen.
+private struct BoardPress: UIViewRepresentable {
+  let accepts: (CGPoint) -> Bool
   let action: (UIGestureRecognizer.State, CGPoint) -> Void
-  func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
-    let recognizer = UILongPressGestureRecognizer()
-    recognizer.minimumPressDuration = 0.5
-    return recognizer
+
+  final class Marker: UIView, UIGestureRecognizerDelegate {
+    var config: BoardPress?
+    private lazy var press: UILongPressGestureRecognizer = {
+      let press = BoardHold(target: self, action: #selector(handle(_:)))
+      press.delegate = self
+      return press
+    }()
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      press.view?.removeGestureRecognizer(press)
+      window?.addGestureRecognizer(press)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      let point = touch.location(in: self)
+      return bounds.contains(point) && config?.accepts(point) == true
+    }
+
+    @objc private func handle(_ press: UILongPressGestureRecognizer) {
+      config?.action(press.state, press.location(in: self))
+    }
   }
-  func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context)
-  {
-    action(recognizer.state, context.converter.localLocation)
+
+  func makeUIView(context: Context) -> Marker {
+    let view = Marker()
+    view.isUserInteractionEnabled = false
+    return view
   }
+
+  func updateUIView(_ view: Marker, context: Context) { view.config = self }
 }
 
 private struct CardDrag {
@@ -93,13 +125,14 @@ struct KanbanView: View {
             }
           }
         }
+        .background {
+          BoardPress(
+            accepts: { point in !model.drawer && !state.hasSheet && origin(at: point) != nil },
+            action: { phase, point in press(phase, at: point, bounds: geo.size) }
+          )
+        }
         .coordinateSpace(name: "kanban")
         .onPreferenceChange(BoardFrames.self) { frames = $0 }
-        .gesture(
-          BoardPress { phase, point in
-            press(phase, at: point, bounds: geo.size)
-          }
-        )
         .overlay(alignment: .topLeading) {
           if let drag, drag.moved, drag.row.card?.movable == true {
             Text(title(drag.row)).font(.subheadline.weight(.semibold)).lineLimit(1)
@@ -264,7 +297,7 @@ struct KanbanView: View {
             Text(row.cells[Int(index)].display).font(.subheadline)
           }
         }
-      }.padding(8)
+      }.lineLimit(nil).fixedSize(horizontal: false, vertical: true).padding(8)
     }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
       .background(Theme.canvas).clipShape(RoundedRectangle(cornerRadius: 6)).contentShape(
         Rectangle())
@@ -284,15 +317,17 @@ struct KanbanView: View {
     return id
   }
 
+  private func origin(at point: CGPoint) -> (BaseGroup, BaseViewRow)? {
+    guard let group = snapshot.groups.first(where: { frames[.column($0.rawJson)]?.contains(point) == true }),
+      let row = rows(group).first(where: { frames[.card($0.path)]?.contains(point) == true })
+    else { return nil }
+    return (group, row)
+  }
+
   private func press(_ phase: UIGestureRecognizer.State, at point: CGPoint, bounds: CGSize) {
     switch phase {
     case .began:
-      guard
-        let group = snapshot.groups.first(where: {
-          frames[.column($0.rawJson)]?.contains(point) == true
-        }),
-        let row = rows(group).first(where: { frames[.card($0.path)]?.contains(point) == true })
-      else { return }
+      guard let (group, row) = origin(at: point) else { return }
       drag = CardDrag(row: row, origin: group.rawJson, start: point, point: point)
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
     case .changed:

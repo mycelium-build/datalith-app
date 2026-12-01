@@ -78,6 +78,46 @@ final class BoardGraphTests: XCTestCase {
       app.buttons["kanban.tab.reading"].wait(for: \.label, toEqual: "reading (3)", timeout: 6))
   }
 
+  func testDraggingToAColumnTabMovesTheCard() throws {
+    let (app, vault) = try launch()
+    let card = app.buttons["kanban.card.Atlas.md"]
+    let tab = app.buttons["kanban.tab.reading"]
+    card.press(forDuration: 0.8, thenDragTo: tab)
+    XCTAssertTrue(tab.wait(for: \.label, toEqual: "reading (2)", timeout: 5))
+    XCTAssertFalse(app.buttons["closeSidebar"].exists)
+    let note = try String(contentsOf: vault.appendingPathComponent("Atlas.md"), encoding: .utf8)
+    XCTAssertTrue(note.contains("status: reading"))
+  }
+
+  func testDragAcrossTheBoard() throws {
+    let (app, _) = try launch()
+    let card = app.buttons["kanban.card.Atlas.md"]
+    let tab = app.buttons["kanban.tab.reading"]
+    let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    if UIDevice.current.userInterfaceIdiom == .pad {
+      if app.buttons["toggleSidebar"].exists && !app.buttons["kanban.card.Birch.md"].isHittable {
+        app.buttons["toggleSidebar"].tap()
+      }
+      card.press(forDuration: 0.8, thenDragTo: app.buttons["kanban.card.Birch.md"])
+    } else {
+      let edge = app.coordinate(withNormalizedOffset: .zero)
+        .withOffset(CGVector(dx: app.frame.maxX - 16, dy: card.frame.midY))
+      start.press(forDuration: 0.8, thenDragTo: edge, withVelocity: .slow, thenHoldForDuration: 1.2)
+    }
+    XCTAssertTrue(tab.wait(for: \.label, toEqual: "reading (2)", timeout: 5))
+    XCTAssertFalse(app.buttons["kanban.tab.backlog"].exists)
+    XCTAssertFalse(app.buttons["closeSidebar"].exists)
+  }
+
+  func testLongPressSelectsGraphNodeWithoutOpeningIt() throws {
+    let (app, _) = try launch(graph: true)
+    let node = app.buttons["graph.node.Atlas.md"]
+    XCTAssertTrue(node.waitForExistence(timeout: 5))
+    node.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.8)
+    XCTAssertTrue(node.isSelected)
+    XCTAssertFalse(app.buttons["back"].isEnabled)
+  }
+
   func testGraphTapOpensNoteInHistory() throws {
     let (app, _) = try launch(graph: true)
     let node = app.buttons["graph.node.Atlas.md"]
