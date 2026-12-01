@@ -16,7 +16,7 @@ final class PropertyAttachment: NSTextAttachment {
           ($0.key as NSString).size(withAttributes: [.font: keyFont]).width
         }.max() ?? 0))
     let content = VStack(alignment: .leading, spacing: 4) {
-      if let error = block.propertyError { Text(error).foregroundStyle(.red) }
+      if let error = block.propertyError { Text(error).foregroundStyle(Theme.danger) }
       Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 4) {
         ForEach(Array(block.properties.enumerated()), id: \.offset) { _, property in
           GridRow {
@@ -26,8 +26,8 @@ final class PropertyAttachment: NSTextAttachment {
               ForEach(Array(property.values.enumerated()), id: \.offset) { _, value in
                 switch value {
                 case .boolean(let checked):
-                  Text(checked ? "☑" : "☐").accessibilityLabel(checked ? "Checked" : "Unchecked")
-                    .disabled(true)
+                  TaskCheckbox(checked: checked, size: pointSize)
+                    .accessibilityLabel(checked ? "Checked" : "Unchecked")
                 case .text(let text): Text(text)
                 case .link(let label, let target):
                   Button {
@@ -36,7 +36,7 @@ final class PropertyAttachment: NSTextAttachment {
                     Text(label).frame(maxWidth: .infinity, alignment: .leading)
                       .contentShape(Rectangle())
                   }.buttonStyle(.plain)
-                    .foregroundStyle(unresolved.contains(target) ? Theme.muted : Theme.accent)
+                    .foregroundStyle(unresolved.contains(target) ? Theme.muted : Color(uiColor: Theme.link))
                     .accessibilityAddTraits(.isLink)
                 }
               }

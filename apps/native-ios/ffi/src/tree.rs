@@ -27,17 +27,6 @@ pub struct TreeNode {
     pub children: Vec<TreeNode>,
 }
 
-pub fn title(path: &Path) -> String {
-    if FileKind::for_path(path) == Some(FileKind::Markdown) {
-        return path
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-    }
-    display_name(path).to_owned()
-}
-
 pub fn children(root: &Path, dir: &Path) -> Result<Vec<TreeNode>, VaultError> {
     let mut nodes = Vec::new();
     for path in source::read_dir(dir)? {
@@ -62,11 +51,7 @@ pub fn children(root: &Path, dir: &Path) -> Result<Vec<TreeNode>, VaultError> {
         };
         nodes.push(TreeNode {
             path: relative(root, &path).ok_or(VaultError::InvalidPath)?,
-            name: if folder {
-                display_name(&path).to_owned()
-            } else {
-                title(&path)
-            },
+            name: display_name(&path).to_owned(),
             kind,
             children: nested,
         });

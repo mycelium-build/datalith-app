@@ -107,7 +107,7 @@ struct SearchPanel: View {
   private func row(path: String, name: String, folder: String?, hit: SearchHit?) -> some View {
     Button { open(path) } label: {
       HStack(alignment: .top, spacing: 8) {
-        Pixel(model.filesByPath[path]?.icon ?? "file").foregroundStyle(Theme.muted)
+        Pixel(model.filesByPath[path]?.icon ?? "file").foregroundStyle(Theme.ink)
         VStack(alignment: .leading, spacing: 4) {
           let layout = size.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))

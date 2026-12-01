@@ -59,7 +59,7 @@ final class AppModel {
   var focusEditorOnOpen = true
   var caret = 0
   var editorAnchorY: CGFloat?
-  @ObservationIgnored var readerOffset: CGFloat = 0
+  @ObservationIgnored var readerOffset: CGFloat?
   var loading = false
   var catalogRevision = 0
   private var dirty = false
@@ -255,7 +255,7 @@ final class AppModel {
       hasText = text != nil
       source = text ?? ""
       blocks = rendered
-      readerOffset = 0
+      readerOffset = nil
       caret = 0
       dirty = false
       editing =

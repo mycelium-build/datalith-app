@@ -96,12 +96,11 @@ struct Sidebar: View {
       }
     }
     return HStack(alignment: .firstTextBaseline, spacing: 8) {
-      if folder { Pixel(expanded ? "chevron-down" : "chevron-right") }
-      Pixel(folder && expanded ? "folder-open" : node.icon).foregroundStyle(Theme.muted)
-      Text(node.name).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+      Pixel(folder && expanded ? "folder-open" : node.icon).foregroundStyle(Theme.sidebarInk)
+      Text(node.name).foregroundStyle(Theme.sidebarInk).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
       Spacer(minLength: 0)
     }
-    .padding(.leading, CGFloat(row.depth) * 16 + (folder ? 12 : 32))
+    .padding(.leading, CGFloat(row.depth) * 16 + 12)
     .padding(.trailing, 10).padding(.vertical, 7)
     .frame(minHeight: 44).contentShape(Rectangle())
     .background(node.path == model.path ? Theme.selected : .clear)

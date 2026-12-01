@@ -66,16 +66,20 @@ private struct ReadingText: UIViewRepresentable {
       self.path = model.path
     }
 
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+      (scrollView as? ReaderTextView)?.restoredWindowOffset = nil
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
       if model.path == path, !model.editing,
         scrollView.isDragging || scrollView.isDecelerating
       {
-        model.readerOffset = scrollView.contentOffset.y
+        model.readerOffset = (scrollView as? ReaderTextView)?.windowOffset
       }
     }
 
     @MainActor @objc func tapped(_ recognizer: UITapGestureRecognizer) {
-      guard let view = recognizer.view as? UITextView, view.selectedRange.length == 0 else {
+      guard let view = recognizer.view as? ReaderTextView, view.selectedRange.length == 0 else {
         return
       }
       if view.attributedText.length == 0 {
@@ -106,7 +110,7 @@ private struct ReadingText: UIViewRepresentable {
         activate(target)
       } else if let start = attributes[sourceOffset] as? Int {
         let length = attributes[sourceLength] as? Int ?? run.length
-        model.readerOffset = view.contentOffset.y
+        model.readerOffset = view.windowOffset
         model.beginEditing(
           at: start + min(length, max(0, offset - run.location)),
           viewportY: view.caretRect(for: position).minY - view.bounds.minY)
@@ -164,7 +168,7 @@ private struct ReadingText: UIViewRepresentable {
         }
       ] : []
     view.linkTextAttributes = [
-      .foregroundColor: Theme.ui("accent.background", fallback: .link),
+      .foregroundColor: Theme.link,
       .underlineStyle: NSUnderlineStyle.single.rawValue,
     ]
     view.delegate = context.coordinator
@@ -186,7 +190,7 @@ private struct ReadingText: UIViewRepresentable {
     view.attributedText = richText(
       traits: view.traitCollection,
       edit: { [weak view] offset in
-        model.readerOffset = view?.contentOffset.y ?? 0
+        model.readerOffset = view?.windowOffset
         model.beginEditing(at: offset)
       }, follow: { [weak c] in c?.activate($0) }
     ) {
@@ -197,7 +201,7 @@ private struct ReadingText: UIViewRepresentable {
       } else {
         var run = NSRange()
         if let source = text.attribute(sourceOffset, at: index, effectiveRange: &run) as? Int {
-          c?.model.readerOffset = view?.contentOffset.y ?? 0
+          c?.model.readerOffset = view?.windowOffset
           c?.model.beginEditing(at: source + index - run.location)
         }
       }
@@ -207,13 +211,8 @@ private struct ReadingText: UIViewRepresentable {
         c?.activate(target)
       }
     }
-    if model.readerOffset > 0 {
-      let offset = model.readerOffset
-      view.restorePosition = {
-        $0.layoutManager.ensureLayout(for: $0.textContainer)
-        $0.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
-      }
-    }
+    view.restoredWindowOffset = model.readerOffset
+    view.setNeedsLayout()
   }
 
   private func richText(
@@ -248,7 +247,9 @@ private struct ReadingText: UIViewRepresentable {
         case .frontmatter: .footnote
         default: .body
         }
-      let font = UIFont.preferredFont(forTextStyle: style, compatibleWith: traits)
+      let preferred = UIFont.preferredFont(forTextStyle: style, compatibleWith: traits)
+      let font = block.kind == .heading
+        ? UIFont(name: "PixeloidSans-Bold", size: preferred.pointSize) ?? preferred : preferred
       let base: [NSAttributedString.Key: Any] = [
         .font: font,
         .foregroundColor: block.kind == .frontmatter || block.quoteDepth > 0 ? muted : ink,
@@ -268,7 +269,14 @@ private struct ReadingText: UIViewRepresentable {
       if block.quoteDepth > 0 { append("▏") }
       if block.kind == .listItem {
         if let checked = block.task {
-          append(checked ? "☑  " : "☐  ")
+          let box = NSTextAttachment()
+          box.image = Theme.checkbox(checked, size: font.pointSize, traits: traits)
+          box.bounds = CGRect(x: 0, y: -2, width: font.pointSize, height: font.pointSize)
+          var attributes = base
+          attributes[inertImage] = true
+          attributes[readerAccessibilityLabel] = checked ? "Checked" : "Unchecked"
+          result.append(NSAttributedString(attachment: box, attributes: attributes))
+          append("  ")
         } else {
           append(block.number.map { "\($0).  " } ?? "•  ")
         }
@@ -280,12 +288,12 @@ private struct ReadingText: UIViewRepresentable {
         var face =
           span.code || block.kind == .frontmatter
           ? UIFont.monospacedSystemFont(ofSize: font.pointSize, weight: .regular) : font
-        if span.bold || block.kind == .heading { face = face.withTraits(.traitBold) }
+        if span.bold && block.kind != .heading { face = face.withTraits(.traitBold) }
         if span.italic { face = face.withTraits(.traitItalic) }
         attributes[.font] = face
         attributes[sourceOffset] = Int(span.source.location)
         attributes[sourceLength] = Int(span.source.length)
-        if span.code { attributes[.backgroundColor] = UIColor.secondarySystemFill }
+        if span.code { attributes[.backgroundColor] = Theme.ui("muted.background", fallback: .secondarySystemFill) }
         if !span.image, let target = span.target {
           attributes[linkTarget] = target
           if unresolved.contains(target) {

@@ -249,7 +249,7 @@ impl Vault {
                     .filter_map(|range| utf16_range(&hit.snippet, range))
                     .collect();
                 Some(SearchHit {
-                    name: tree::title(&hit.path),
+                    name: path::display_name(&hit.path).to_owned(),
                     folder,
                     path,
                     score: hit.score,

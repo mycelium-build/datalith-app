@@ -14,11 +14,13 @@ final class MarkdownTable: NSTextAttachment {
   ) {
     self.cells = cells
     self.activate = activate
-    widths = (0..<(cells.map(\.count).max() ?? 0)).map { column in
+    let intrinsic = (0..<(cells.map(\.count).max() ?? 0)).map { column in
       ceil(
         cells.compactMap { row in row.indices.contains(column) ? row[column].size().width : nil }
           .max() ?? 0) + 20
     }
+    let extra = max(0, width - intrinsic.reduce(0, +)) / CGFloat(max(1, intrinsic.count))
+    widths = intrinsic.map { $0 + extra }
     heights = cells.map { ceil(max(lineHeight, $0.map { $0.size().height }.max() ?? 0)) + 12 }
     super.init(data: nil, ofType: nil)
     image = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { _ in }
@@ -43,7 +45,7 @@ final class MarkdownTable: NSTextAttachment {
           cell.installAccessibility()
         }
         cell.layer.borderWidth = 0.5
-        cell.layer.borderColor = UIColor.separator.cgColor
+        cell.layer.borderColor = Theme.ui("border", fallback: .separator).resolvedColor(with: scroll.traitCollection).cgColor
         scroll.addSubview(cell)
         x += width
       }
@@ -55,7 +57,10 @@ final class MarkdownTable: NSTextAttachment {
 }
 
 final class ReaderTextView: UITextView {
-  var restorePosition: ((ReaderTextView) -> Void)?
+  // The keyboard, toolbar and accessibility title can settle in separate layout passes.
+  // Anchor document coordinates to the window until the next user scroll.
+  var restoredWindowOffset: CGFloat?
+  var windowOffset: CGFloat { contentOffset.y - convert(bounds.origin, to: window).y }
   private var overlays: [(range: NSRange, view: UIView, size: CGSize?)] = []
 
   func installAttachments(activate: @escaping (Int) -> Void) {
@@ -96,9 +101,11 @@ final class ReaderTextView: UITextView {
   override func layoutSubviews() {
     super.layoutSubviews()
     guard bounds.width > 0, bounds.height > 0 else { return }
-    if let restorePosition {
-      self.restorePosition = nil
-      restorePosition(self)
+    if let restoredWindowOffset, window != nil, !isTracking, !isDecelerating {
+      layoutManager.ensureLayout(for: textContainer)
+      let origin = convert(bounds.origin, to: window).y
+      let target = min(max(0, contentSize.height - bounds.height), max(0, restoredWindowOffset + origin))
+      if abs(contentOffset.y - target) > 0.1 { contentOffset.y = target }
     }
     for overlay in overlays {
       let glyph = layoutManager.glyphRange(
