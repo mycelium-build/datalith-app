@@ -444,3 +444,23 @@ fn task_edits_persist_as_todotxt_and_preserve_unrelated_lines() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn read_only_todo_in_a_writable_vault_rejects_atomic_replacement() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("vault");
+    std::fs::create_dir(&root)?;
+    let path = root.join("Tour.todotxt");
+    std::fs::write(&path, TOUR)?;
+    let mut permissions = path.metadata()?.permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&path, permissions)?;
+    let vault = Vault::open(
+        root.to_str().context("root")?,
+        dir.path().to_str().context("data")?,
+    )?;
+    ensure!(vault.writable());
+    ensure!(vault.write("Tour.todotxt", "overwritten").is_err());
+    ensure!(vault.read("Tour.todotxt")? == TOUR);
+    Ok(())
+}
