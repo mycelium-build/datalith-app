@@ -61,13 +61,14 @@ private struct BoardPress: UIViewRepresentable {
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
       let point = touch.location(in: self)
-      guard bounds.contains(point) else { return false }
+      // On iPad the activation touch can land in the sidebar while VoiceOver
+      // still has a card focused in the document pane.
       if gestureRecognizer === activation {
         guard let element = focusedCardElement(), let window else { return false }
         let frame = window.screen.coordinateSpace.convert(element.accessibilityFrame, to: self)
         return !frame.contains(point)
       }
-      return !UIAccessibility.isVoiceOverRunning && config?.accepts(point) == true
+      return bounds.contains(point) && !UIAccessibility.isVoiceOverRunning && config?.accepts(point) == true
     }
 
     private func focusedCardElement() -> NSObject? {
