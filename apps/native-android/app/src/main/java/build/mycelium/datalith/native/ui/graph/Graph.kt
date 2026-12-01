@@ -59,7 +59,12 @@ internal class GraphScene(session: GraphSession, val camera: CameraState) {
 
     var legend by mutableStateOf(Rect.Zero)
 
-    fun fit(): GraphCamera {
+    var fitZoom by mutableFloatStateOf(1f)
+        private set
+
+    fun fit(): GraphCamera = fittedCamera().also { fitZoom = it.zoom }
+
+    private fun fittedCamera(): GraphCamera {
         val below = Offset(viewport.x, (viewport.y - legend.bottom).coerceAtLeast(0f))
         val belowCamera = fitCamera(positions, radii, below)
         if (legend.isEmpty) return belowCamera
@@ -170,7 +175,10 @@ internal fun BaseGraph(
                     viewport.x,
                     legendSize.height / density,
                 )
-            if (camera.fitted && viewport.x > 0 && viewport.y > 0) camera.value = scene.fit()
+            if (viewport.x > 0 && viewport.y > 0) {
+                val fit = scene.fit()
+                if (camera.fitted) camera.value = fit
+            }
         }
         Box(Modifier.fillMaxSize().graphTouches(scene, controls, open)) {
             GraphCanvas(scene, Modifier.fillMaxSize())

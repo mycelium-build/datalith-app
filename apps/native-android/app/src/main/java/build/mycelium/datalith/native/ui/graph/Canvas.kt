@@ -65,22 +65,20 @@ internal fun GraphCanvas(scene: GraphScene, modifier: Modifier) {
                 }
         }
     val frozen = scene.gesturePositions
-    val showLabels by
-        remember(scene) {
-            derivedStateOf { scene.focus != null || (scene.camera.value?.zoom ?: 0f) >= 2.5f }
-        }
     Box(modifier.background(scheme.bg)) {
         if (frozen != null) GestureMarks(scene, frozen, neighbors, scheme)
         Canvas(Modifier.fillMaxSize()) {
-            if (frozen != null && !showLabels) return@Canvas
+            // Read the live camera in draw: pinch samples coalesce to one thinning pass per frame.
             val camera = scene.camera.value ?: return@Canvas
+            val allLabels = camera.zoom >= 2f * scene.fitZoom.coerceAtMost(1f)
+            if (frozen != null && !allLabels && focus == null) return@Canvas
             for (i in centers.indices) {
                 centers[i] = camera.screen(scene.point(i), scene.viewport) * density
                 radii[i] = scene.radius(i) * camera.zoom * density
             }
             if (frozen == null)
                 drawMarks(scene, centers, radii, neighbors, focus, camera.zoom, scheme)
-            if (!showLabels) return@Canvas
+            if (!allLabels && focus == null) return@Canvas
             val viewport = Rect(Offset.Zero, size)
             val gap = 6.dp.toPx()
             val padding = 1.dp.toPx()
@@ -91,7 +89,7 @@ internal fun GraphCanvas(scene: GraphScene, modifier: Modifier) {
                     val c = centers[i]
                     val r = radii[i]
                     if (
-                        (camera.zoom < 2.5f && !neighbors[i]) ||
+                        (!allLabels && !neighbors[i]) ||
                             c.x + r < 0 ||
                             c.x - r > size.width ||
                             c.y + r < 0 ||
