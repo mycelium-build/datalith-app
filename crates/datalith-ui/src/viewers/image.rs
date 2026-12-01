@@ -73,6 +73,31 @@ pub fn image_source(path: &Path) -> gpui_kit::ImageSource {
     }
 }
 
+/// What the image says about the one-finger pans that start over it. Zoomed
+/// in, it keeps those that move it, until its left edge: from there a pan
+/// right opens the sidebar, as any scroller hands it off. At its size it
+/// moves nowhere: a pan right opens the sidebar, a pull down reveals search.
+fn pan_region(scroll: &gpui_kit::ScrollHandle, zoomed: bool) -> impl IntoElement {
+    use crate::gesture::{Claim, Direction, region};
+    use gpui_kit::{Axis, px};
+    let scroll = scroll.clone();
+    region(move |direction| {
+        if !zoomed {
+            return if direction == Direction::Down {
+                Claim::Free
+            } else {
+                Claim::Pass
+            };
+        }
+        let offset = scroll.offset();
+        let (axis, scrolled) = match direction.axis() {
+            Axis::Horizontal => (Axis::Horizontal, offset.x < px(-0.5)),
+            Axis::Vertical => (Axis::Vertical, offset.y < px(-0.5)),
+        };
+        Claim::scrolling(axis, scrolled, direction)
+    })
+}
+
 struct TouchImage {
     path: PathBuf,
     scale: f32,
@@ -107,25 +132,30 @@ impl Render for TouchImage {
                     cx.notify();
                 }))
         });
+        let pan = div()
+            .id("image-pan")
+            .size_full()
+            .overflow_scroll()
+            .track_scroll(&self.scroll)
+            .on_pinch(cx.listener(|s, event: &gpui_kit::PinchEvent, _, cx| {
+                s.scale = (s.scale * (1. + event.delta)).clamp(1., 8.);
+                cx.notify();
+            }))
+            .child(
+                img(image_source(&self.path))
+                    .w(gpui_kit::relative(self.scale))
+                    .h(gpui_kit::relative(self.scale))
+                    .object_fit(gpui_kit::ObjectFit::Contain),
+            );
         v_flex()
             .size_full()
             .child(
                 div()
-                    .id("image-pan")
+                    .relative()
                     .min_h_0()
                     .flex_1()
-                    .overflow_scroll()
-                    .track_scroll(&self.scroll)
-                    .on_pinch(cx.listener(|s, event: &gpui_kit::PinchEvent, _, cx| {
-                        s.scale = (s.scale * (1. + event.delta)).clamp(1., 8.);
-                        cx.notify();
-                    }))
-                    .child(
-                        img(image_source(&self.path))
-                            .w(gpui_kit::relative(self.scale))
-                            .h(gpui_kit::relative(self.scale))
-                            .object_fit(gpui_kit::ObjectFit::Contain),
-                    ),
+                    .child(pan)
+                    .child(pan_region(&self.scroll, self.scale > 1.)),
             )
             .child(h_flex().justify_center().children(controls))
     }
