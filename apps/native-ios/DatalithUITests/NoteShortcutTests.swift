@@ -111,9 +111,11 @@ final class NoteShortcutTests: XCTestCase {
     app.typeKey("k", modifierFlags: .command)
     let field = app.textFields["searchField"]
     XCTAssertTrue(field.waitForExistence(timeout: 5))
-    field.typeText("needle")
-    let row = app.buttons["result.North/Atlas.md"]
+    XCTAssertTrue(app.buttons["recent.Shortcut.md"].exists)
+    field.typeText("anchor")
+    let row = app.buttons["result.Shortcut.md"]
     XCTAssertTrue(row.waitForExistence(timeout: 5))
+    XCTAssertTrue(row.label.contains("anchor"))
     field.typeKey(.return, modifierFlags: [])
     XCTAssertTrue(row.exists)
     XCTAssertFalse(app.keyboards.firstMatch.exists)

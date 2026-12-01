@@ -58,7 +58,7 @@ struct SearchPanel: View {
                 row(path: hit.path, name: hit.name, folder: ambiguous ? folder(hit.folder) : nil, hit: hit)
               }
             }
-          }
+          }.id(trimmed.isEmpty)
         }
         .onChange(of: selection) { _, path in
           if let path { proxy.scrollTo(path) }
