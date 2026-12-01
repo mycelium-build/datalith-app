@@ -44,6 +44,64 @@ final class NoteShortcutTests: XCTestCase {
     try XCUIDevice.shared.pressKeyboardUsage(UInt32(key.rawValue))
   }
 
+  func testFirstReturnKeepsTheSettledReaderAtLargestType() throws {
+    continueAfterFailure = false
+    let vault = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: false)
+    addTeardownBlock { try FileManager.default.removeItem(at: vault) }
+    let file = "Review Fixture.md"
+    let text =
+      "# Review Fixture\n\n"
+      + (1...80).map {
+        "Paragraph \($0). The quick brown fox jumps over the lazy dog. "
+          + "This line gives the reading and editing views room to scroll.\n\n"
+      }.joined()
+    try text.write(to: vault.appendingPathComponent(file), atomically: true, encoding: .utf8)
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "-DatalithVault", vault.path, "-DatalithDocument", file, "-defaultOpenMode", "reading",
+      "-UIPreferredContentSizeCategoryName",
+      UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
+    ]
+    app.launch()
+    addTeardownBlock { @MainActor in app.terminate() }
+    let reader = app.textViews["noteReader"]
+    XCTAssertTrue(reader.waitForExistence(timeout: 10))
+    let point = reader.coordinate(withNormalizedOffset: CGVector(dx: 0.44, dy: 0.88))
+    point.press(
+      forDuration: 0.05, thenDragTo: point.withOffset(CGVector(dx: 0, dy: -399)),
+      withVelocity: XCUIGestureVelocity(887), thenHoldForDuration: 0)
+
+    // Compare the rendered lines away from the scroll indicator and system bars.
+    func pixels() throws -> Data {
+      let image = try XCTUnwrap(reader.screenshot().image.cgImage)
+      let crop = CGRect(
+        x: image.width / 8, y: image.height / 4,
+        width: image.width * 3 / 4, height: image.height / 2)
+      let body = try XCTUnwrap(image.cropping(to: crop))
+      return try XCTUnwrap(UIImage(cgImage: body).pngData())
+    }
+    var before = try pixels()
+    var stable = false
+    for _ in 0..<12 {
+      RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
+      let next = try pixels()
+      if next == before { stable = true; break }
+      before = next
+    }
+    XCTAssertTrue(stable, "The reference image must be taken after deceleration.")
+    point.tap()
+    let done = app.buttons["editor.done"]
+    XCTAssertTrue(done.waitForExistence(timeout: 5))
+    let attachment = XCTAttachment(screenshot: app.screenshot())
+    attachment.name = "First edit at largest type"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+    done.tap()
+    XCTAssertTrue(reader.waitForExistence(timeout: 5))
+    XCTAssertTrue(try pixels() == before, "The reader's visible lines moved on the first return.")
+  }
+
   func testFormattingBarTogglesDoubleTappedWord() throws {
     let app = try launchNote(editing: true, text: "Formatme")
     let editor = app.textViews["noteEditor"]
