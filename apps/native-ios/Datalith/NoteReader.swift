@@ -54,9 +54,12 @@ private struct ReadingText: UIViewRepresentable {
   let model: AppModel
   @Environment(\.dynamicTypeSize) private var size
 
+  @Environment(\.colorScheme) private var scheme
+
   final class Coordinator: NSObject, UITextViewDelegate {
     let model: AppModel
     var lastSource: String?
+    var lastScheme: ColorScheme?
     var lastSize: DynamicTypeSize?
     var revision = -1
     var width: CGFloat = 0
@@ -87,7 +90,7 @@ private struct ReadingText: UIViewRepresentable {
         return
       }
       let point = recognizer.location(in: view)
-      if (view as? ReaderTextView)?.containsTable(at: point) == true { return }
+      if view.containsTable(at: point) { return }
       guard let position = view.closestPosition(to: point) else { return }
       let offset = view.offset(from: view.beginningOfDocument, to: position)
       // closestPosition returns an insertion boundary, which can be the newline
@@ -180,10 +183,11 @@ private struct ReadingText: UIViewRepresentable {
   func updateUIView(_ view: ReaderTextView, context: Context) {
     let c = context.coordinator
     guard
-      c.lastSource != model.source || c.lastSize != size || c.revision != revision
+      c.lastSource != model.source || c.lastScheme != scheme || c.lastSize != size || c.revision != revision
         || c.width != width
     else { return }
     c.lastSource = model.source
+    c.lastScheme = scheme
     c.lastSize = size
     c.revision = revision
     c.width = width

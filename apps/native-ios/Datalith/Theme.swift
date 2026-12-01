@@ -30,6 +30,7 @@ enum Theme {
   static let info = ui("info.background", fallback: ui("base.cyan", fallback: .systemBlue))
   static let canvas = Color(uiColor: ui("background", fallback: .systemBackground))
   static let ink = Color(uiColor: ui("foreground", fallback: .label))
+  static let mutedSurface = Color(uiColor: ui("muted.background", fallback: .secondarySystemFill))
   static let muted = Color(uiColor: ui("muted.foreground", fallback: .secondaryLabel))
   static let accent = Color(uiColor: ui("accent.background", fallback: .systemBlue))
   // GPUI component theme/schema.rs resolves these missing tokens from the palette.

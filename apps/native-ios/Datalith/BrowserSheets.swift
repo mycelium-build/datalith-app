@@ -138,7 +138,7 @@ struct BrowserSheets: View {
         }
         if model.writable {
           Section {
-            Button("Delete", role: .destructive) { run(.delete(node.path)) }.foregroundStyle(.red)
+            Button("Delete", role: .destructive) { run(.delete(node.path)) }.foregroundStyle(Theme.danger)
           }
         }
       }
@@ -215,7 +215,7 @@ private struct NameSheet: View {
             do { try await submit(value) } catch { self.error = fileMessage(error) }
           }
         }.frame(height: max(44, UIFont.preferredFont(forTextStyle: .body).lineHeight + 20))
-        if let error { Text(error).foregroundStyle(.red) }
+        if let error { Text(error).foregroundStyle(Theme.danger) }
       }.padding(24)
     }.padding(.top, 12)
   }

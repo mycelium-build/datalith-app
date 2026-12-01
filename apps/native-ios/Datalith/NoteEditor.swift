@@ -317,10 +317,10 @@ private struct SourceEditor: UIViewRepresentable {
         model.documentKind == .note
         ? preferred : UIFont.monospacedSystemFont(ofSize: preferred.pointSize, weight: .regular)
       storage.beginEditing()
-      storage.setAttributes([.font: body, .foregroundColor: UIColor.label], range: all)
+      storage.setAttributes([.font: body, .foregroundColor: Theme.ui("foreground", fallback: .label)], range: all)
       defer {
         storage.endEditing()
-        view.typingAttributes = [.font: body, .foregroundColor: UIColor.label]
+        view.typingAttributes = [.font: body, .foregroundColor: Theme.ui("foreground", fallback: .label)]
       }
       guard model.documentKind == .note else { return }
       let text = storage.string
@@ -331,7 +331,7 @@ private struct SourceEditor: UIViewRepresentable {
       }
       for match in text.matches(of: /(?m)^\s*(?:#{1,6}|[-*]|[0-9]+\.) |\*\*|\[\[|\]\]|\[[ xX]\]/) {
         storage.addAttribute(
-          .foregroundColor, value: UIColor.secondaryLabel, range: NSRange(match.range, in: text))
+          .foregroundColor, value: Theme.ui("muted.foreground", fallback: .secondaryLabel), range: NSRange(match.range, in: text))
       }
       if text.hasPrefix("---"), let end = text.range(of: "\n---") {
         storage.addAttributes(
