@@ -339,7 +339,7 @@ fn columns(
         .map(|property| {
             let source = &property.source;
             let label = definition.display_label(property).into_owned();
-            let width = if view.as_table().is_some() || view.as_list().is_some() {
+            let width = if view.as_cards().is_none() {
                 let mut lines: BTreeSet<String> =
                     label.split(['\r', '\n']).map(str::to_owned).collect();
                 for row in &projection.rows {
@@ -443,26 +443,20 @@ pub(super) fn present(
         },
     };
     let writable_vault = vault.writable();
-    let rows = if view.as_graph().is_some() {
-        Vec::new()
-    } else {
-        projection
-            .rows
-            .iter()
-            .map(|row| present_row(vault, writable_vault, view, &projection, row))
-            .collect()
-    };
+    // The native graph and kanban screens can use a table of their actual query
+    // rows, including configured columns and graph rows hidden by drawing rules.
+    let rows = projection
+        .rows
+        .iter()
+        .map(|row| present_row(vault, writable_vault, view, &projection, row))
+        .collect();
     BaseViewSnapshot {
         view: BaseViewInfo {
             name: view.name.clone(),
             kind: view.view_type.into(),
         },
         layout,
-        columns: if view.as_graph().is_some() {
-            Vec::new()
-        } else {
-            columns(definition, view, &projection, metrics)
-        },
+        columns: columns(definition, view, &projection, metrics),
         groups,
         rows,
         omitted: u64::try_from(projection.total.saturating_sub(projection.rows.len()))

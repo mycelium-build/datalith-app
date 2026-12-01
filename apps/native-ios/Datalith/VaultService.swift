@@ -89,6 +89,30 @@ actor VaultService {
     return vault?.resolve(target: target)
   }
 
+  func evaluateBase(_ path: String, selected: String?, metrics: BaseMetrics) throws -> ([BaseViewInfo], String?, BaseState) {
+    guard let base = try vault?.openBase(path: path) else { throw CocoaError(.fileNoSuchFile) }
+    let views = try base.views()
+    let name = views.first(where: { $0.name == selected })?.name ?? views.first?.name
+    let result = base.evaluate(name: name ?? "", metrics: metrics)
+    return (views, name, result)
+  }
+
+  func editBase(_ path: String, view: String, cell: BaseCellID, text: String) throws {
+    guard let base = try vault?.openBase(path: path) else { throw CocoaError(.fileNoSuchFile) }
+    try base.editCell(viewName: view, path: cell.path, property: cell.property, text: text)
+  }
+
+  func cover(_ path: String) -> UIImage? {
+    guard let bytes = try? vault?.readBytes(path: path),
+      let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: 720
+      ] as CFDictionary) else { return nil }
+    return UIImage(cgImage: image)
+  }
+
   func suggestions(_ query: String, from file: String) -> [Suggestion] {
     vault?.suggest(prefix: query, current: file) ?? []
   }

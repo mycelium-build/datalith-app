@@ -86,6 +86,14 @@ private final class DocumentController: UIHostingController<Shell> {
       command("k", .command, #selector(search)),
       command("f", [.command, .shift], #selector(search)),
     ]
+    if model.documentKind == .base, model.path != nil {
+      if model.base.cell == nil {
+        commands.append(command(UIKeyCommand.inputLeftArrow, [.command, .alternate], #selector(previousView)))
+        commands.append(command(UIKeyCommand.inputRightArrow, [.command, .alternate], #selector(nextView)))
+        if model.definitionWritable { commands.append(command("e", .command, #selector(edit))) }
+      }
+      return commands
+    }
     if model.documentKind == .todo && model.hasText {
       commands.append(command("f", .command, #selector(filterTasks)))
       if model.todoWritable { commands.append(command("n", .command, #selector(addTask))) }
@@ -103,6 +111,8 @@ private final class DocumentController: UIHostingController<Shell> {
     command.wantsPriorityOverSystemBehavior = true
     return command
   }
+  @objc private func previousView() { rootView.model.base.cycle(-1) }
+  @objc private func nextView() { rootView.model.base.cycle(1) }
   @objc private func finish() {
     view.endEditing(true)
     Task { await rootView.model.done() }

@@ -45,6 +45,9 @@ final class AppModel {
   var expanded: Set<String> = []
   var path: String?
   var documentKind: NodeKind = .note
+  var base = BasePresentation()
+  var definitionWritable = false
+  private var baseViews: [String: String] = [:]
   var todo = TodoPresentation()
   var todoWritable = false
   var hasText = false
@@ -141,6 +144,7 @@ final class AppModel {
         currentVaultID = saved.id
         saveRecents()
       }
+      baseViews.removeAll()
       service = next
       toast = nil
       if remember {
@@ -248,6 +252,11 @@ final class AppModel {
         if let path { back.append(path) }
       }
       saveRecentFiles([file] + recentFiles.filter { $0 != file && filesByPath[$0] != nil })
+      if documentKind == .base, let path { baseViews[path] = base.selected }
+      base = BasePresentation()
+      base.selected = baseViews[file]
+      definitionWritable = kind == .base && writable && FileManager.default.isWritableFile(
+        atPath: service.url.appendingPathComponent(file).path)
       path = file
       documentKind = kind
       todo = TodoPresentation(key: (currentVaultID ?? "") + "/" + file)
@@ -260,7 +269,7 @@ final class AppModel {
       caret = 0
       dirty = false
       editing =
-        hasText && writable && kind != .todo
+        hasText && writable && kind != .todo && kind != .base
         && (kind != .note || UserDefaults.standard.string(forKey: "defaultOpenMode") == "editing")
       focusEditorOnOpen = !searching
       editorAnchorY = nil
@@ -293,6 +302,7 @@ final class AppModel {
 
   func beginEditing(at offset: Int, viewportY: CGFloat? = nil) {
     guard writable, hasText, documentKind != .todo, !loading else { return }
+    guard documentKind != .base || (definitionWritable && base.cell == nil) else { return }
     focusEditorOnOpen = true
     editorAnchorY = viewportY
     caret = min(max(0, offset), source.utf16.count)

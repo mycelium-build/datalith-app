@@ -47,7 +47,7 @@ struct Shell: View {
       }
       .background {
         ShellPan(
-          blocked: model.browserSheet != nil || model.picker || model.todo.sheet != nil, wide: wide, drawer: model.drawer,
+          blocked: model.browserSheet != nil || model.picker || model.todo.sheet != nil || model.base.picker || model.base.rowPath != nil, wide: wide, drawer: model.drawer,
           dockWidth: dock ? width : 0,
           drawerWidth: width, editing: model.editing || model.todo.addFocused, searching: model.searching,
           rowTouchMoved: { model.rowTouchMoved = $0 },
@@ -131,6 +131,8 @@ struct Shell: View {
           SearchPanel(model: model)
         } else if model.documentKind == .todo, model.hasText, model.path != nil {
           TodoListView(model: model, state: model.todo).id(model.path)
+        } else if model.documentKind == .base, let path = model.path, !model.editing {
+          BaseView(model: model, state: model.base, path: path).id(path)
         } else if model.documentKind == .note, model.hasText, model.path != nil {
           NoteReader(model: model).id(model.path).frame(maxWidth: 700)
             .opacity(model.editing ? 0 : 1).allowsHitTesting(!model.editing)
@@ -198,6 +200,9 @@ struct Shell: View {
               }.overlay(alignment: .topTrailing) {
                 if model.todo.active { Circle().fill(Theme.accent).frame(width: 7, height: 7).padding(5).allowsHitTesting(false) }
               }
+            }
+            if model.path != nil, model.definitionWritable, model.documentKind == .base, !model.base.hasError {
+              IconAction(icon: "pen", label: "Edit definition", id: "editDefinition") { model.beginEditing(at: 0) }
             }
             if let path = model.path, model.writable, model.documentKind == .note {
               IconAction(icon: "note-plus", label: "New note", id: "newNote") {

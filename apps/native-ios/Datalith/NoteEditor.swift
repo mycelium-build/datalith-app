@@ -8,7 +8,7 @@ struct NoteEditor: View {
   var body: some View {
     VStack(spacing: 0) {
       SourceEditor(model: model, controls: controls)
-      EditorToolbar(controls: controls)
+      EditorToolbar(controls: controls, markdown: model.documentKind == .note)
         .frame(height: max(48, toolbarLineHeight + 20))
         .background(.bar)
     }
@@ -85,6 +85,7 @@ final class EditorControls {
   }
   @ObservationIgnored weak var editor: UITextView?
   var finish: () -> Void = {}
+  var markdown = true
 
   func apply(_ action: String) {
     guard let editor else { return }
@@ -100,6 +101,7 @@ final class EditorControls {
       editor.undoManager?.redo()
       return
     }
+    guard markdown else { return }
     let source = editor.text as NSString
     let range = editor.selectedRange
     if action == "Heading" || action == "Task" {
@@ -148,13 +150,14 @@ final class EditorControls {
 
 private struct EditorToolbar: View {
   let controls: EditorControls
+  let markdown: Bool
   private let keys = ["Heading", "Bold", "Italic", "Wikilink", "Task", "Undo", "Redo"]
   var body: some View {
     HStack(spacing: 0) {
       ScrollView(.horizontal) {
         HStack(spacing: 0) {
           if controls.completions.isEmpty {
-            ForEach(keys, id: \.self) { name in
+            ForEach(markdown ? keys : ["Undo", "Redo"], id: \.self) { name in
               Button {
                 controls.apply(name)
               } label: {
@@ -332,8 +335,20 @@ private struct SourceEditor: UIViewRepresentable {
         storage.endEditing()
         view.typingAttributes = [.font: body, .foregroundColor: Theme.ui("foreground", fallback: .label)]
       }
-      guard model.documentKind == .note else { return }
       let text = storage.string
+      if model.documentKind == .base {
+        for match in text.matches(of: /(?m)^\s*(?:-\s+)?([\w.%-]+)(?=:)/) {
+          storage.addAttribute(.foregroundColor, value: Theme.link, range: NSRange(match.1.startIndex..<match.1.endIndex, in: text))
+        }
+        for match in text.matches(of: /"[^"\n]*"|'[^'\n]*'/) {
+          storage.addAttribute(.foregroundColor, value: Theme.success, range: NSRange(match.range, in: text))
+        }
+        for match in text.matches(of: /(?m)^\s*#.*$/) {
+          storage.addAttribute(.foregroundColor, value: UIColor.secondaryLabel, range: NSRange(match.range, in: text))
+        }
+        return
+      }
+      guard model.documentKind == .note else { return }
       for match in text.matches(of: /(?m)^(#{1,6}) .+$/) {
         storage.addAttribute(
           .font, value: UIFont.preferredFont(forTextStyle: .title3).withTraits(.traitBold),
@@ -362,13 +377,14 @@ private struct SourceEditor: UIViewRepresentable {
     view.contentInsetAdjustmentBehavior = .never
     view.isEditable = true
     view.backgroundColor = .clear
-    view.accessibilityLabel = model.documentKind == .note ? "Markdown source" : "Plain text source"
+    view.accessibilityLabel = model.documentKind == .note ? "Markdown source" : model.documentKind == .base ? "YAML definition" : "Plain text source"
     view.accessibilityIdentifier = "noteEditor"
     view.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 24, right: 16)
     view.keyboardDismissMode = .interactive
     view.smartQuotesType = .no
     view.smartDashesType = .no
-    view.autocapitalizationType = .sentences
+    view.autocapitalizationType = model.documentKind == .note ? .sentences : .none
+    view.autocorrectionType = model.documentKind == .base ? .no : .default
     view.controls = controls
     view.clipsToBounds = true
     view.text = model.source
@@ -376,6 +392,7 @@ private struct SourceEditor: UIViewRepresentable {
     controls.queryTask?.cancel()
     controls.context = nil
     controls.completions = []
+    controls.markdown = model.documentKind == .note
     controls.editor = view
     controls.finish = { [weak view, model] in
       view?.window?.endEditing(true)

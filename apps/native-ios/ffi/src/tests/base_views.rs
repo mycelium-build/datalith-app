@@ -111,6 +111,10 @@ fn overview_table_and_graph_golden() -> Result<()> {
             == "Basics.md"
     );
     let wiki = snapshot(&base, "Wiki")?;
+    ensure!(
+        wiki.rows.len() == 31
+            && wiki.columns.first().context("fallback column")?.source == "file.name"
+    );
     let BaseLayout::Graph { graph } = wiki.layout else {
         anyhow::bail!("missing graph")
     };
