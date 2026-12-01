@@ -132,13 +132,17 @@ fn file_name(kind: NameKind, text: &str) -> String {
 /// iPhone's main thread has a small stack.
 fn destinations(root: &Path, target: &Path) -> Vec<(PathBuf, u16, bool)> {
     let current = target.parent();
+    let filesystem = !source::is_provider(root) && !source::is_read_only(root);
     let mut found = Vec::new();
     let mut stack = vec![(root.to_owned(), 0_u16)];
     while let Some((dir, depth)) = stack.pop() {
-        let mut children: Vec<PathBuf> = source::read_dir(&dir)
+        let mut children: Vec<PathBuf> = source::read_dir_with_types(&dir)
             .unwrap_or_default()
             .into_iter()
-            .filter(|p| source::is_dir(p) && !p.is_symlink() && !name(p).starts_with('.'))
+            .filter(|(p, folder)| {
+                *folder && (!filesystem || !p.is_symlink()) && !name(p).starts_with('.')
+            })
+            .map(|(path, _)| path)
             .collect();
         children.sort_by_cached_key(|p| name(p).to_lowercase());
         stack.extend(
