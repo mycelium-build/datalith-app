@@ -203,7 +203,13 @@ impl TodoTxtState {
         div()
             .id(element_id("todo-date-wrap", fi))
             .flex_shrink_0()
-            .w(px(TODO_COL_DATE))
+            .map(|column| {
+                if cfg!(any(target_os = "ios", target_os = "android")) {
+                    column.w(gpui_kit::rems(7.)).max_w_full()
+                } else {
+                    column.w(px(TODO_COL_DATE))
+                }
+            })
             .items_center()
             .text_sm()
             .child(date_input)
@@ -231,7 +237,11 @@ impl TodoTxtState {
             return div().flex_1().into_any_element();
         };
         let fi = flat_index;
-        let mut desc_input = Input::new(desc_entity)
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let description = gpui_kit::component::input::Textarea::new(desc_entity);
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let description = Input::new(desc_entity);
+        let mut desc_input = description
             .appearance(false)
             .p_0()
             .text_color(cx.theme().foreground)

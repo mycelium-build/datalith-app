@@ -148,8 +148,8 @@ impl TodoTxtEditor {
                 appearance: None,
                 workspace,
                 priority_picker_open: None,
-                touch_active: None,
                 touch_sheet: None,
+                sheet_drag: None,
                 touch_keyboard: false,
                 touch_scale: 1.,
                 pending_focus_desc: None,
@@ -165,6 +165,7 @@ impl TodoTxtEditor {
                 desc_subs: HashMap::new(),
                 date_subs: HashMap::new(),
                 scroll_handle: VirtualListScrollHandle::new(),
+                touch_list: gpui_kit::ListState::new(total, gpui_kit::ListAlignment::Top, px(120.)),
                 item_sizes,
                 _subscriptions: subscriptions,
             };
@@ -279,6 +280,18 @@ impl TodoTxtEditor {
             filter: chosen(&state.filter_select),
             sorts: SortKind::ALL.iter().map(|kind| kind.label()).collect(),
             sort: chosen(&state.sort_select),
+            descending: state.workspace.sort_descending(),
+            priority: state.workspace.touch_priority(),
+            tags: state
+                .workspace
+                .tag_counts()
+                .into_iter()
+                .map(|(name, count)| crate::handler::TaskTag {
+                    name: name.to_owned(),
+                    count,
+                    selected: state.workspace.tag_filters().contains(name),
+                })
+                .collect(),
         }
     }
 
@@ -292,6 +305,9 @@ impl TodoTxtEditor {
         use crate::handler::TouchCommand;
         self.state.update(cx, |state, cx| match command {
             TouchCommand::TaskFilter(index) => state.choose_filter(index, window, cx),
+            TouchCommand::TaskPriority(_) | TouchCommand::TaskTag(_) => {
+                state.toggle_touch_filter(command, cx);
+            }
             TouchCommand::TaskSort(index) => state.choose_sort(index, window, cx),
             TouchCommand::ReverseTaskSort => {
                 state.workspace.toggle_sort_direction();

@@ -101,7 +101,7 @@ impl BaseViewer {
     /// Runs a command of the touch bar.
     pub(crate) fn touch_command(
         &self,
-        command: crate::handler::TouchCommand,
+        command: &crate::handler::TouchCommand,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -115,7 +115,11 @@ impl BaseViewer {
                 state.update_shown_graph(cx, graph::GraphState::toggle_note_list);
             }
             TouchCommand::GraphZoom(closer) => {
-                let factor = if closer { ZOOM_STEP } else { ZOOM_STEP.recip() };
+                let factor = if *closer {
+                    ZOOM_STEP
+                } else {
+                    ZOOM_STEP.recip()
+                };
                 state.update_shown_graph(cx, |graph, cx| graph.zoom_by(factor, cx));
             }
             _ => {}

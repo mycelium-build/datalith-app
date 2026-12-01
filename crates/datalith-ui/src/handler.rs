@@ -382,9 +382,11 @@ pub enum TouchContext {
 }
 
 /// A command a touch bar sends to the document shown.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TouchCommand {
     TaskFilter(usize),
+    TaskPriority(char),
+    TaskTag(String),
     TaskSort(usize),
     ReverseTaskSort,
     /// Adds a card to the column a board shows.
@@ -402,6 +404,15 @@ pub struct TaskChoices {
     pub filter: usize,
     pub sorts: Vec<&'static str>,
     pub sort: usize,
+    pub descending: bool,
+    pub priority: Option<char>,
+    pub tags: Vec<TaskTag>,
+}
+
+pub struct TaskTag {
+    pub name: String,
+    pub count: usize,
+    pub selected: bool,
 }
 
 impl FileHandler {
@@ -422,7 +433,7 @@ impl FileHandler {
         if let Some(EditorKind::TodoTxt(tasks)) = &self.editor {
             tasks.touch_command(command, window, cx);
         } else if let Some(ViewerKind::Base(base)) = &self.viewer {
-            base.touch_command(command, window, cx);
+            base.touch_command(&command, window, cx);
         }
     }
 

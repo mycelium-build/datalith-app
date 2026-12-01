@@ -1,5 +1,6 @@
+use std::cell::OnceCell;
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use conv::{UnwrapOrSaturate, ValueFrom};
@@ -14,12 +15,40 @@ pub struct TodoTxtWorkspace {
     path: PathBuf,
     search_query: String,
     filter: FilterKind,
+    touch_priority: Option<char>,
+    tag_filters: BTreeSet<String>,
+    /// Complete tokens for each flattened task, including inherited projects and contexts.
+    task_tags: OnceCell<Vec<Vec<String>>>,
     sort: Option<SortKind>,
     sort_descending: bool,
     expanded: HashSet<usize>,
     selected: Option<usize>,
     parse_errors: Vec<String>,
     read_only: bool,
+}
+
+/// A subtask inherits a parent's projects or contexts when it supplies none of its own.
+fn collect_tags(tasks: &[Task], inherited: &[String], all: &mut Vec<Vec<String>>) {
+    for task in tasks {
+        let mut tags = Vec::new();
+        for token in super::tags(&task.description) {
+            if !tags.iter().any(|tag| tag == token) {
+                tags.push(token.to_owned());
+            }
+        }
+        for prefix in ['+', '@'] {
+            if !tags.iter().any(|tag| tag.starts_with(prefix)) {
+                tags.extend(
+                    inherited
+                        .iter()
+                        .filter(|tag| tag.starts_with(prefix))
+                        .cloned(),
+                );
+            }
+        }
+        all.push(tags.clone());
+        collect_tags(&task.subtasks, &tags, all);
+    }
 }
 
 impl TodoTxtWorkspace {
@@ -79,6 +108,9 @@ impl TodoTxtWorkspace {
             path,
             search_query: String::new(),
             filter: FilterKind::All,
+            touch_priority: None,
+            tag_filters: BTreeSet::new(),
+            task_tags: OnceCell::new(),
             sort: Some(SortKind::DateCreated),
             sort_descending: false,
             expanded,
@@ -98,6 +130,9 @@ impl TodoTxtWorkspace {
             external: None,
             search_query: String::new(),
             filter: FilterKind::All,
+            touch_priority: None,
+            tag_filters: BTreeSet::new(),
+            task_tags: OnceCell::new(),
             sort: Some(SortKind::DateCreated),
             sort_descending: false,
             expanded: HashSet::new(),
@@ -148,11 +183,52 @@ impl TodoTxtWorkspace {
         self.read_only
     }
 
-    /// What the list is searched for: a word, or a tag a tap chose.
-    #[must_use]
-    pub fn search_query(&self) -> &str {
-        &self.search_query
+    pub(crate) const fn touch_priority(&self) -> Option<char> {
+        self.touch_priority
     }
+
+    pub(crate) const fn toggle_priority(&mut self, value: char) {
+        self.touch_priority = match self.touch_priority {
+            Some(selected) if selected == value => None,
+            _ => Some(value),
+        };
+    }
+
+    pub(crate) const fn tag_filters(&self) -> &BTreeSet<String> {
+        &self.tag_filters
+    }
+
+    pub(crate) fn toggle_tag(&mut self, tag: String) {
+        if !self.tag_filters.remove(&tag) {
+            self.tag_filters.insert(tag);
+        }
+    }
+
+    fn task_tags(&self) -> &[Vec<String>] {
+        self.task_tags.get_or_init(|| {
+            let mut all = Vec::new();
+            collect_tags(&self.todo.tasks, &[], &mut all);
+            all
+        })
+    }
+
+    pub(crate) fn tags_at(&self, index: usize) -> &[String] {
+        self.task_tags().get(index).map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn tag_counts(&self) -> BTreeMap<&str, usize> {
+        let mut counts = BTreeMap::new();
+        for tag in self.task_tags().iter().flatten() {
+            let count = counts.entry(tag.as_str()).or_insert(0_usize);
+            *count = count.saturating_add(1);
+        }
+        // An external edit can remove the last occurrence of a selected tag.
+        for tag in &self.tag_filters {
+            counts.entry(tag.as_str()).or_default();
+        }
+        counts
+    }
+
     pub fn set_search_query(&mut self, query: String) {
         self.search_query = query;
     }
@@ -180,6 +256,7 @@ impl TodoTxtWorkspace {
                 return Ok(ReloadOutcome::Unchanged);
             };
             self.todo.tasks = TodoTxtParser::new().parse_file(&text)?;
+            self.task_tags.take();
             self.selected = None;
             self.expanded.clear();
             return Ok(ReloadOutcome::Reloaded);
@@ -191,6 +268,7 @@ impl TodoTxtWorkspace {
         if disk_content == current_content {
             return Ok(ReloadOutcome::Unchanged);
         }
+        self.task_tags.take();
         if let Err(error) = self.todo.load(None) {
             self.parse_errors = vec![error.to_string()];
             return Err(anyhow::anyhow!(error.to_string()));
@@ -213,6 +291,7 @@ impl TodoTxtWorkspace {
     }
 
     fn persist_external(&mut self) -> anyhow::Result<()> {
+        self.task_tags.take();
         if let Some(edit) = &mut self.external {
             let text = TodoTxtSerializer::new().serialize_tasks(&self.todo.tasks)?;
             edit.save(&text)?;
@@ -450,7 +529,20 @@ impl TodoTxtWorkspace {
                 continue;
             };
             let own_match = filter.as_ref().is_none_or(|predicate| predicate(task))
-                && (query.is_empty() || matches_task(task, &query));
+                && self
+                    .touch_priority
+                    .is_none_or(|p| task.priority.is_some_and(|v| v.as_char() == p))
+                && self
+                    .tag_filters
+                    .iter()
+                    .all(|tag| self.tags_at(index).contains(tag))
+                && (query.is_empty()
+                    || matches_task(task, &query)
+                    || (super::is_tag(&query)
+                        && self
+                            .tags_at(index)
+                            .iter()
+                            .any(|tag| tag.eq_ignore_ascii_case(&query))));
             let child_match = ((index.saturating_add(1))..flat.len())
                 .take_while(|&child| {
                     flat.get(child)
@@ -538,6 +630,35 @@ mod tests {
 
     use super::*;
     use crate::todo_txt::FocusTarget;
+
+    #[test]
+    fn touch_filters_combine_status_priority_and_inherited_complete_tags() {
+        let mut ws = TodoTxtWorkspace::from_content(
+            "Group +a-b @home
+    (A) Child @shop @shop
+(A) Other +a-b @home
+x Done +a-b @shop",
+        )
+        .unwrap();
+        assert_eq!(ws.tag_counts().get("+a-b"), Some(&4));
+        assert_eq!(ws.tag_counts().get("@shop"), Some(&2));
+        ws.toggle_expanded(0);
+        ws.set_filter(FilterKind::Incomplete);
+        ws.toggle_priority('A');
+        ws.toggle_tag("+a-b".into());
+        ws.toggle_tag("@shop".into());
+        assert_eq!(
+            ws.visible_tasks()
+                .iter()
+                .map(|(i, _)| *i)
+                .collect::<Vec<_>>(),
+            [0, 1]
+        );
+        ws.toggle_tag("@shop".into());
+        ws.toggle_tag("+a-b".into());
+        ws.toggle_priority('A');
+        assert_eq!(ws.visible_tasks().len(), 3);
+    }
 
     fn workspace(contents: &str) -> (TodoTxtWorkspace, PathBuf) {
         // Tests run in parallel and the clock is coarse: number each file.

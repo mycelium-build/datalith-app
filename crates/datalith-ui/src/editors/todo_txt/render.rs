@@ -26,60 +26,7 @@ use super::{FilterKind, SortKind};
 
 impl Render for TodoTxtState {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let visible = self.workspace.visible_tasks();
-
-        let task_count = self.workspace.task_count();
-        let task_data: Vec<(String, Option<String>, bool)> = {
-            let flat = self.workspace.tasks();
-            flat.iter()
-                .map(|t| {
-                    (
-                        t.description.clone(),
-                        t.creation_date.map(|d| d.to_string()),
-                        t.completed,
-                    )
-                })
-                .collect()
-        };
-
-        // Clean up stale entries
-        self.desc_inputs.retain(|k, _| *k < task_count);
-        self.date_inputs.retain(|k, _| *k < task_count);
-        self.desc_subs.retain(|k, _| *k < task_count);
-        self.date_subs.retain(|k, _| *k < task_count);
-
-        // Ensure Input entities exist for all visible rows
-        for &(flat_index, _) in &visible {
-            if let Some((desc, date_str, _)) = task_data.get(flat_index) {
-                let ds = date_str.clone().unwrap_or_default();
-                self.ensure_row_inputs(flat_index, desc, &ds, window, cx);
-            }
-        }
-
-        if let Some(focus_idx) = self.pending_focus_desc.take()
-            && let Some(e) = self.desc_inputs.get(&focus_idx)
-        {
-            e.focus_handle(cx).focus(window, cx);
-            if cfg!(any(target_os = "ios", target_os = "android")) {
-                // A new subtask's placeholder text goes as the first letter
-                // is typed. The row turns into its field on the next frame,
-                // once the focus has landed.
-                e.update(cx, |input, cx| input.select_all(window, cx));
-                cx.notify();
-            }
-        }
-        self.follow_touch_focus(&visible, window, cx);
-        if let Some(task) = self.pending_reveal.take()
-            && let Some(row) = visible.iter().position(|&(index, _)| index == task)
-        {
-            self.scroll_handle
-                .scroll_to_item(row, gpui_kit::ScrollStrategy::Center);
-        }
-        if self.pending_focus_search {
-            self.pending_focus_search = false;
-            self.search_input.focus_handle(cx).focus(window, cx);
-        }
-
+        let visible = self.prepare_rows(window, cx);
         let header = self.render_header(cx);
         let error_banner = self.render_error_banner(cx);
         let task_list = self.render_task_list(&visible, cx);
@@ -98,6 +45,7 @@ impl Render for TodoTxtState {
         };
 
         v_flex()
+            .relative()
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
@@ -118,7 +66,12 @@ impl Render for TodoTxtState {
             .child(header)
             .child(
                 div()
-                    .h(px(6.0))
+                    .flex_none()
+                    .h(px(if cfg!(any(target_os = "android", target_os = "ios")) {
+                        2.
+                    } else {
+                        6.
+                    }))
                     .w_full()
                     .bg(cx.theme().border)
                     .child(div().h_full().w(relative(progress)).bg(cx.theme().success)),
@@ -126,20 +79,73 @@ impl Render for TodoTxtState {
             .children(error_banner)
             .child(task_list)
             .child(new_row)
-            .child(div().flex_1().min_h_0())
+            .when(!cfg!(any(target_os = "ios", target_os = "android")), |el| {
+                el.child(div().flex_1().min_h_0())
+            })
             // A pull down with the list at its top reveals search; not over
             // the sheet of a task, which scrolls on its own.
-            .when(sheet.is_none(), |el| {
-                el.relative().child(crate::gesture::scroll_region(
-                    self.scroll_handle.base_handle(),
-                    gpui_kit::Axis::Vertical,
-                ))
-            })
+            .when(
+                cfg!(any(target_os = "ios", target_os = "android")) && sheet.is_none(),
+                |el| {
+                    let list = self.touch_list.clone();
+                    el.child(crate::gesture::region(move |direction| {
+                        let top = list.logical_scroll_top();
+                        crate::gesture::Claim::scrolling(
+                            gpui_kit::Axis::Vertical,
+                            top.item_ix > 0 || top.offset_in_item > px(0.5),
+                            direction,
+                        )
+                    }))
+                },
+            )
             .children(sheet)
     }
 }
 
 impl TodoTxtState {
+    fn prepare_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<(usize, bool)> {
+        let visible = self.workspace.visible_tasks();
+
+        let task_count = self.workspace.task_count();
+        // Clean up stale entries
+        self.desc_inputs.retain(|k, _| *k < task_count);
+        self.date_inputs.retain(|k, _| *k < task_count);
+        self.desc_subs.retain(|k, _| *k < task_count);
+        self.date_subs.retain(|k, _| *k < task_count);
+
+        // A touch row shows plain text. Only the open sheet needs editors.
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            self.prepare_task_inputs(self.touch_sheet.into_iter(), window, cx);
+        } else {
+            self.prepare_task_inputs(visible.iter().map(|&(i, _)| i), window, cx);
+        }
+
+        if let Some(focus_idx) = self.pending_focus_desc.take()
+            && let Some(e) = self.desc_inputs.get(&focus_idx)
+        {
+            e.focus_handle(cx).focus(window, cx);
+            if cfg!(any(target_os = "ios", target_os = "android")) {
+                // A new subtask's placeholder text goes as the first letter
+                // is typed. The row turns into its field on the next frame,
+                // once the focus has landed.
+                e.update(cx, |input, cx| input.select_all(window, cx));
+                cx.notify();
+            }
+        }
+        self.follow_touch_focus(&visible, window, cx);
+        if let Some(task) = self.pending_reveal.take()
+            && let Some(row) = visible.iter().position(|&(index, _)| index == task)
+        {
+            self.touch_list.scroll_to_reveal_item(row);
+        }
+        if self.pending_focus_search {
+            self.pending_focus_search = false;
+            self.search_input.focus_handle(cx).focus(window, cx);
+        }
+
+        visible
+    }
+
     fn header_buttons(&self, cx: &Context<Self>) -> (Icon, Option<Button>) {
         let sort_icon = if self.workspace.sort_descending() {
             Icon::new(DatalithIcon::ArrowDownAz).size_4()
@@ -167,16 +173,17 @@ impl TodoTxtState {
         let search = div()
             .child(search)
             .child(crate::text_input::registration(&self.search_input));
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            return v_flex()
+                .px_2()
+                .pb_1()
+                .child(search)
+                .children(self.active_filter_chips(cx))
+                .into_any_element();
+        }
         let filter_select = self.render_select(PreviewSelectKind::Filter, cx);
         let sort_select = self.render_select(PreviewSelectKind::Sort, cx);
-
         let (sort_icon, add_button) = self.header_buttons(cx);
-        if cfg!(any(target_os = "ios", target_os = "android")) {
-            // The bar of the screen holds New task, Filter and Sort: the
-            // header keeps the one thing typed, the search.
-            drop((add_button, sort_icon, filter_select, sort_select));
-            return div().px_2().pb_1().child(search).into_any_element();
-        }
         h_flex()
             .h(px(TODO_HEADER_HEIGHT))
             .w_full()
@@ -344,6 +351,9 @@ impl TodoTxtState {
             return v_flex()
                 .flex_shrink_0()
                 .h(px(TODO_ROW_HEIGHT * 2.0))
+                .when(cfg!(any(target_os = "android", target_os = "ios")), |el| {
+                    el.flex_1()
+                })
                 .w_full()
                 .items_center()
                 .justify_center()
@@ -359,6 +369,25 @@ impl TodoTxtState {
         }
 
         let entity = cx.entity();
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            let rows = visible.to_vec();
+            return gpui_kit::list(
+                self.touch_list.clone(),
+                cx.processor(move |state, ix: usize, _, cx| {
+                    let Some(&(index, _)) = rows.get(ix) else {
+                        return div().into_any_element();
+                    };
+                    let Some(task) = state.workspace.task(index) else {
+                        return div().into_any_element();
+                    };
+                    state.render_task_row(index, task, task.indent_level, false, cx)
+                }),
+            )
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .into_any_element();
+        }
         let sizes = self.item_sizes.clone();
         let selected = self.workspace.selected();
         let visible_owned = visible.to_vec();
@@ -377,10 +406,10 @@ impl TodoTxtState {
                         range
                             .map(|i| {
                                 let Some(&(flat_index, _)) = visible_owned.get(i) else {
-                                    return div().h(px(state.touch_row_height())).into_any();
+                                    return div().h(px(TODO_ROW_HEIGHT)).into_any();
                                 };
                                 let Some(task) = state.workspace.task(flat_index) else {
-                                    return div().h(px(state.touch_row_height())).into_any();
+                                    return div().h(px(TODO_ROW_HEIGHT)).into_any();
                                 };
                                 let depth = task.indent_level;
                                 let is_selected = selected == Some(i);

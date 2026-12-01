@@ -44,6 +44,10 @@ pub fn title_without_tags(description: &str) -> String {
         .join(" ")
 }
 
+pub fn tags(description: &str) -> impl Iterator<Item = &str> {
+    description.split_whitespace().filter(|word| is_tag(word))
+}
+
 fn is_tag(word: &str) -> bool {
     word.len() > 1 && (word.starts_with('@') || word.starts_with('+'))
 }
@@ -51,11 +55,7 @@ fn is_tag(word: &str) -> bool {
 fn matches_task(task: &txtodo::Task, query: &str) -> bool {
     // A whole tag matches its tag only: `@home` is not `@homework`.
     if !query.contains(char::is_whitespace) && is_tag(query) {
-        let (tags, name) = query.strip_prefix('@').map_or_else(
-            || (&task.projects, query.get(1..).unwrap_or_default()),
-            |name| (&task.contexts, name),
-        );
-        return tags.iter().any(|tag| tag.to_lowercase() == name);
+        return tags(&task.description).any(|tag| tag.to_lowercase() == query);
     }
     task.description.to_lowercase().contains(query)
         || task
@@ -105,6 +105,13 @@ mod tests {
         assert!(matches_task(&home, "@home"));
         assert!(!matches_task(&work, "@home"));
         assert!(matches_task(&home, "+house"));
+        let tagged = parser.parse_line("Read +datalith-docs @mobile.qa").unwrap();
+        assert_eq!(
+            tags(&tagged.description).collect::<Vec<_>>(),
+            ["+datalith-docs", "@mobile.qa"]
+        );
+        assert!(matches_task(&tagged, "+datalith-docs"));
+        assert!(!matches_task(&tagged, "+datalith"));
         assert!(matches_task(&work, "report"));
         assert!(matches_task(&home, "sink"));
     }
