@@ -211,8 +211,13 @@ private struct ReadingText: UIViewRepresentable {
       }
     }
     view.installAttachments { [weak view, weak c] index in
-      if let target = view?.attributedText.attribute(linkTarget, at: index, effectiveRange: nil) as? String {
-        c?.activate(target)
+      guard let view, let c else { return }
+      let attributes = view.attributedText.attributes(at: index, effectiveRange: nil)
+      if let target = attributes[linkTarget] as? String {
+        c.activate(target)
+      } else if let start = attributes[sourceOffset] as? Int {
+        c.model.readerOffset = view.windowOffset
+        c.model.beginEditing(at: start)
       }
     }
     view.restoredWindowOffset = model.readerOffset
@@ -277,7 +282,6 @@ private struct ReadingText: UIViewRepresentable {
           box.image = Theme.checkbox(checked, size: font.pointSize, traits: traits)
           box.bounds = CGRect(x: 0, y: -2, width: font.pointSize, height: font.pointSize)
           var attributes = base
-          attributes[inertImage] = true
           attributes[readerAccessibilityLabel] = checked ? "Checked" : "Unchecked"
           result.append(NSAttributedString(attachment: box, attributes: attributes))
           append("  ")

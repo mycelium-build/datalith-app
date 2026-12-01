@@ -10,14 +10,22 @@ struct TodoListView: View {
     let page = todoPage(source: model.source, query: state.query)
     GeometryReader { geometry in
       VStack(alignment: .leading, spacing: 0) {
-        ProgressView(value: Double(page.completed), total: Double(max(1, page.total)))
-          .progressViewStyle(.linear).tint(Color(uiColor: Theme.success))
-          .accessibilityLabel("Completed tasks").accessibilityValue(
-            "\(page.completed) of \(page.total)")
+        let fraction = CGFloat(page.completed) / CGFloat(max(1, page.total))
+        Theme.border.frame(height: 6).overlay(alignment: .leading) {
+          Color(uiColor: Theme.success).frame(width: geometry.size.width * fraction)
+        }.accessibilityRepresentation {
+          ProgressView(value: Double(fraction)).accessibilityLabel("Completed tasks")
+            .accessibilityValue("\(page.completed) of \(page.total)")
+        }
         if page.errors > 0 {
           Text("\(page.errors) line(s) failed to parse").padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: Theme.warning).opacity(0.15))
+            .foregroundStyle(
+              Color(
+                uiColor: Theme.ui(
+                  "warning.foreground", fallback: Theme.ui("primary.foreground", fallback: .white)))
+            )
+            .background(Color(uiColor: Theme.warning))
         }
         if state.active { chips }
         ScrollView {
@@ -63,10 +71,13 @@ struct TodoListView: View {
     }
   }
 
-  private func pill(_ text: String, color: Color = Theme.muted) -> some View {
-    Text(text).font(.caption).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+  private func pill(_ text: String, priority: Color? = nil) -> some View {
+    let color = priority ?? Theme.muted
+    return Text(text).font(priority == nil ? .caption : .caption.bold()).foregroundStyle(color)
+      .fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, 6).padding(.vertical, 3)
-      .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+      .background(
+        color.opacity(priority == nil ? 0.1 : 0.15), in: RoundedRectangle(cornerRadius: 4))
   }
   private func chip(_ label: String, clear: @escaping () -> Void) -> some View {
     Button(action: clear) {
@@ -107,7 +118,7 @@ struct TodoListView: View {
           state.toggle(row.line)
         } label: {
           Pixel(state.query.collapsed.contains(row.line) ? "chevron-right" : "chevron-down")
-            .frame(width: 44, height: 44)
+            .frame(width: 44, height: 44).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("Subtasks")
           .accessibilityValue(state.query.collapsed.contains(row.line) ? "Collapsed" : "Expanded")
       } else {
@@ -116,7 +127,8 @@ struct TodoListView: View {
       Button {
         state.apply(.toggle(line: row.line), to: model)
       } label: {
-        TaskCheckbox(checked: row.completed, size: checkboxSize).frame(minWidth: 44, minHeight: 44)
+        TaskCheckbox(checked: row.completed, size: checkboxSize)
+          .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
       }.buttonStyle(.plain).disabled(!model.todoWritable)
         .accessibilityLabel(row.completed ? "Mark incomplete" : "Complete")
         .accessibilityValue(row.description).accessibilityIdentifier("todo.check.\(row.line)")
@@ -130,7 +142,7 @@ struct TodoListView: View {
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
           heading {
             if let p = row.priority {
-              pill("(\(p))", color: row.completed ? Theme.muted : priorityColor(p))
+              pill("(\(p))", priority: row.completed ? Theme.muted : priorityColor(p))
             }
             Text(row.description).foregroundStyle(row.completed ? Theme.muted : Theme.ink)
               .fixedSize(horizontal: false, vertical: true)
@@ -146,7 +158,7 @@ struct TodoListView: View {
               Button {
                 if !state.query.tags.contains(tag) { state.query.tags.append(tag) }
               } label: {
-                pill(tag).frame(minHeight: 44)
+                pill(tag).frame(minHeight: 44).contentShape(Rectangle())
               }.buttonStyle(.plain)
             }
           }.frame(maxWidth: wide ? 180 : .infinity, alignment: wide ? .trailing : .leading)

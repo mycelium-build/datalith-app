@@ -27,7 +27,7 @@ final class PropertyAttachment: NSTextAttachment {
                 switch value {
                 case .boolean(let checked):
                   TaskCheckbox(checked: checked, size: pointSize)
-                    .accessibilityLabel(checked ? "Checked" : "Unchecked")
+                    .accessibilityLabel(checked ? "Checked" : "Unchecked").disabled(true)
                 case .text(let text): Text(text)
                 case .link(let label, let target):
                   Button {

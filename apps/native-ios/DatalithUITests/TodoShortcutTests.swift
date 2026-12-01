@@ -84,6 +84,44 @@ final class TodoShortcutTests: XCTestCase {
     onDisk(file, contains: before)
   }
 
+  func testPillDisclosureFilterAndDateControls() throws {
+    let source = "(F) 2026-01-03 Parent @home\n    (B) Child\nOther @office"
+    let (app, file) = try launch(source)
+    app.buttons["@office"].tap()
+    XCTAssertFalse(app.buttons["todo.row.0"].exists)
+    XCTAssertTrue(app.buttons["todo.row.2"].exists)
+    app.buttons["Clear @office"].tap()
+
+    app.buttons["Subtasks"].tap()
+    XCTAssertFalse(app.buttons["todo.row.1"].exists)
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(app.buttons["todo.row.0"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["todo.row.1"].exists)
+    app.buttons["Subtasks"].tap()
+    XCTAssertTrue(app.buttons["todo.row.1"].exists)
+
+    app.buttons["todoFilter"].tap()
+    app.buttons["Completed"].tap()
+    dismissSheet(app)
+    XCTAssertTrue(app.staticTexts["No tasks to display"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.textFields["todoAdd"].exists)
+    app.buttons["Clear Completed"].tap()
+    app.buttons["todo.row.0"].tap()
+    XCTAssertTrue(app.buttons["todo.priority.F"].isSelected)
+    app.buttons["Clear date"].tap()
+    dismissSheet(app)
+    onDisk(file, contains: "(F) Parent @home")
+    app.buttons["todo.row.0"].tap()
+    app.buttons["Set date"].tap()
+    XCTAssertTrue(app.datePickers.firstMatch.exists)
+    dismissSheet(app)
+    let date = DateFormatter()
+    date.locale = Locale(identifier: "en_US_POSIX")
+    date.dateFormat = "yyyy-MM-dd"
+    onDisk(file, contains: "(F) " + date.string(from: Date()) + " Parent @home")
+  }
+
   func testReadOnlyFileHasNoWritePath() throws {
     let (app, file) = try launch("Read only", readOnly: true)
     XCTAssertFalse(app.textFields["todoAdd"].exists)
