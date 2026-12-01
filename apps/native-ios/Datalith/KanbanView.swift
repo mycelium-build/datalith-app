@@ -301,7 +301,7 @@ struct KanbanView: View {
               .accessibilityAddTraits(.isButton)
               .accessibilityIdentifier("kanban.card." + row.path)
               .accessibilityFocused($focusedCard, equals: row.path)
-              .accessibilityAction(.default) { open(focusedCard ?? row.path) }
+              .accessibilityAction(.default) { open(row.path) }
               .accessibilityActions {
                 if row.card?.movable == true && snapshot.groups.count > 1 {
                   Button("Move to…") { state.cardActions = row.path }
