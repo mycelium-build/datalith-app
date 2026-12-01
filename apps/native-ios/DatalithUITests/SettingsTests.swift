@@ -31,6 +31,13 @@ final class SettingsTests: XCTestCase {
 
   private func back() { app.navigationBars.buttons.element(boundBy: 0).tap() }
 
+  private func keepScreen(_ name: String) {
+    let capture = XCTAttachment(screenshot: app.screenshot())
+    capture.name = name
+    capture.lifetime = .keepAlways
+    add(capture)
+  }
+
   func testOpenModeControlsNextNoteAndPersists() throws {
     try launch()
     app.buttons["settings.openMode"].tap()
@@ -92,15 +99,14 @@ final class SettingsTests: XCTestCase {
     app.segmentedControls.buttons["Light"].tap()
     func pick(_ name: String) {
       app.buttons["theme.import"].tap()
-      let file = app.descendants(matching: .any).matching(NSPredicate(
-        format: "label BEGINSWITH %@", name)).firstMatch
+      let file = app.cells.matching(NSPredicate(format: "identifier BEGINSWITH %@", name + ".json")).firstMatch
       if !file.waitForExistence(timeout: 4) {
         let browse = app.buttons["Browse"].firstMatch
         if browse.isHittable { browse.tap() }
         let local = app.descendants(matching: .any).matching(NSPredicate(
           format: "label == %@ OR label == %@", "On My iPhone", "On My iPad")).firstMatch
         if local.waitForExistence(timeout: 2) { local.tap() }
-        let folder = app.descendants(matching: .any).matching(NSPredicate(
+        let folder = app.cells.matching(NSPredicate(
           format: "label BEGINSWITH %@", vault.lastPathComponent)).firstMatch
         XCTAssertTrue(folder.waitForExistence(timeout: 5))
         folder.tap()
@@ -115,18 +121,26 @@ final class SettingsTests: XCTestCase {
     XCTAssertTrue(card.waitForExistence(timeout: 5))
     card.tap()
     XCTAssertTrue(card.isSelected)
+    keepScreen("Imported Orchard theme")
     pick("Broken")
     XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(
       format: "label BEGINSWITH %@", "Couldn’t import theme.")).firstMatch.waitForExistence(timeout: 5))
+    keepScreen("Invalid theme error")
     XCTAssertTrue(card.isSelected)
+    closeGallery()
+    try assertReaderColor([0xdc, 0xcb, 0xdd])
+  }
+
+  private func closeGallery() {
     back()
     let done = app.navigationBars.buttons["Done"]
     if done.isHittable { done.tap() } else { back() }
     let scrim = app.buttons["closeSidebar"]
     if scrim.isHittable { scrim.tap() }
+  }
 
-    // Sample a blank part of the already-open reader. This checks propagation
-    // through the hosting controller and TextKit independently of the card ring.
+  // Read a blank part of the already-mounted TextKit reader in sRGB.
+  private func assertReaderColor(_ expectedRGB: [UInt8]) throws {
     let reader = app.textViews["noteReader"]
     XCTAssertTrue(reader.waitForExistence(timeout: 5))
     let image = try XCTUnwrap(reader.screenshot().image.cgImage)
@@ -139,30 +153,64 @@ final class SettingsTests: XCTestCase {
         bitsPerComponent: 8, bytesPerRow: 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
       context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
     }
-    for (actual, expected) in zip(rgba, [0xdc, 0xcb, 0xdd]) {
-      XCTAssertLessThanOrEqual(abs(Int(actual) - expected), 3)
+    for (actual, expected) in zip(rgba, expectedRGB) {
+      XCTAssertLessThanOrEqual(abs(Int(actual) - Int(expected)), 3)
     }
+  }
+
+  func testSystemSlotsRespondToDeviceAppearanceInTheOpenNote() throws {
+    let device = XCUIDevice.shared
+    let original = device.appearance
+    defer { device.appearance = original }
+    device.appearance = .light
+    try launch()
+    app.buttons["settings.theme"].tap()
+    XCTAssertTrue(app.segmentedControls.buttons["System"].isSelected)
+    let query = app.textFields["Search themes"]
+    query.tap()
+    query.typeText("Gruvbox\n")
+    for mode in ["Light", "Dark"] {
+      app.buttons["Preview Gruvbox " + mode].tap()
+      app.buttons["theme.apply.Gruvbox " + mode].tap()
+    }
+    closeGallery()
+    try assertReaderColor([0xfb, 0xf1, 0xc7])
+    device.appearance = .dark
+    try assertReaderColor([0x1d, 0x20, 0x21])
+    device.appearance = .light
+    try assertReaderColor([0xfb, 0xf1, 0xc7])
   }
 
   func testFontOverrideIsPerVariantAndResettable() throws {
     try launch()
     app.buttons["settings.fonts"].tap()
     app.segmentedControls.buttons["Light"].tap()
-    app.buttons["fonts.reading"].tap()
-    let georgia = app.buttons["font.Georgia"]
-    for _ in 0..<20 where !georgia.isHittable { app.swipeUp() }
-    XCTAssertTrue(georgia.isHittable)
-    georgia.tap()
-    func reading() -> String {
-      let row = app.buttons["fonts.reading"]
+    let roles = ["interface", "reading", "headings", "code"]
+    func value(_ role: String) -> String {
+      let row = app.buttons["fonts." + role]
       return row.label + " " + (row.value as? String ?? "")
     }
-    XCTAssertTrue(reading().contains("Georgia"))
+    let defaults = roles.map(value)
+    keepScreen("Default light fonts")
+    for (index, role) in roles.enumerated() {
+      app.buttons["fonts." + role].tap()
+      let family = app.buttons["font.American Typewriter"]
+      XCTAssertTrue(family.waitForExistence(timeout: 4))
+      family.tap()
+      XCTAssertTrue(value(role).contains("American Typewriter"))
+      for other in roles.indices where other > index {
+        XCTAssertEqual(value(roles[other]), defaults[other])
+      }
+    }
     app.segmentedControls.buttons["Dark"].tap()
-    XCTAssertFalse(reading().contains("Georgia"))
+    keepScreen("Dark fonts after light overrides")
+    XCTAssertFalse(roles.map(value).contains { $0.contains("American Typewriter") })
     app.segmentedControls.buttons["Light"].tap()
+    XCTAssertTrue(roles.map(value).allSatisfy { $0.contains("American Typewriter") })
+    keepScreen("Four light font overrides")
     app.buttons["Reset to theme defaults"].tap()
-    XCTAssertFalse(reading().contains("Georgia"))
+    XCTAssertEqual(roles.map(value), defaults)
+    keepScreen("Reset light fonts")
   }
 
   func testLicensesOpenFullTexts() throws {
@@ -170,8 +218,10 @@ final class SettingsTests: XCTestCase {
     app.buttons["settings.licenses"].tap()
     let mit = app.buttons["MIT License (Datalith)"]
     XCTAssertTrue(mit.waitForExistence(timeout: 5))
+    keepScreen("Licenses list")
     mit.tap()
     XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Permission is hereby granted")).firstMatch.exists)
+    keepScreen("Datalith license")
     back()
     let font = app.buttons["Pixeloid Sans"]
     for _ in 0..<4 where !font.isHittable { app.swipeUp() }
