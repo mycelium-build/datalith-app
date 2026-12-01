@@ -258,7 +258,7 @@ private struct ReadingText: UIViewRepresentable {
         }
       let preferred = UIFont.preferredFont(forTextStyle: style, compatibleWith: traits)
       let font = block.kind == .heading
-        ? UIFont(name: "PixeloidSans-Bold", size: preferred.pointSize) ?? preferred : preferred
+        ? UIFont(name: "PixeloidSans", size: preferred.pointSize) ?? preferred : preferred
       let base: [NSAttributedString.Key: Any] = [
         .font: font,
         .foregroundColor: block.kind == .frontmatter || block.quoteDepth > 0 ? muted : ink,
@@ -296,7 +296,7 @@ private struct ReadingText: UIViewRepresentable {
         var face =
           span.code || block.kind == .frontmatter
           ? UIFont.monospacedSystemFont(ofSize: font.pointSize, weight: .regular) : font
-        if span.bold && block.kind != .heading { face = face.withTraits(.traitBold) }
+        if span.bold { face = face.withTraits(.traitBold) }
         if span.italic { face = face.withTraits(.traitItalic) }
         attributes[.font] = face
         attributes[sourceOffset] = Int(span.source.location)

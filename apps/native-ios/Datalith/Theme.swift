@@ -73,7 +73,8 @@ enum Theme {
           renderingMode: .alwaysOriginal)
         mark?.draw(in: rect.insetBy(dx: 2, dy: 2))
       } else {
-        ui("muted.foreground", fallback: .secondaryLabel).resolvedColor(with: traits).setStroke()
+        ui("input", fallback: ui("border", fallback: .separator)).resolvedColor(with: traits)
+          .setStroke()
         box.stroke()
       }
     }
