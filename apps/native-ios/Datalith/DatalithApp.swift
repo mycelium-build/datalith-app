@@ -76,6 +76,21 @@ private extension UIViewController {
   }
 }
 
+private extension UIKeyCommand {
+  var shortcutLabel: String? {
+    guard let input else { return nil }
+    let symbols: [String: String] = [
+      Self.inputEscape: "⎋", "\r": "↩", Self.inputUpArrow: "↑", Self.inputDownArrow: "↓",
+      Self.inputLeftArrow: "←", Self.inputRightArrow: "→",
+    ]
+    let modifiers: [(UIKeyModifierFlags, String)] = [
+      (.control, "⌃"), (.alternate, "⌥"), (.shift, "⇧"), (.command, "⌘"),
+    ]
+    return modifiers.filter { modifierFlags.contains($0.0) }.map(\.1).joined()
+      + (symbols[input] ?? input.uppercased())
+  }
+}
+
 private final class MenuDelegate: UIResponder, UIApplicationDelegate {
   override func buildMenu(with builder: UIMenuBuilder) {
     super.buildMenu(with: builder)
@@ -97,6 +112,7 @@ private final class MenuDelegate: UIResponder, UIApplicationDelegate {
         $0.input == command.input && $0.modifierFlags == command.modifierFlags
       }) {
         command.title = command.discoverabilityTitle ?? command.title
+        command.subtitle = command.shortcutLabel
         commands.append(command)
       }
       completion(commands)
