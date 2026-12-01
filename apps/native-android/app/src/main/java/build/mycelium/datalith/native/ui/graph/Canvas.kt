@@ -12,7 +12,6 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.*
@@ -219,7 +218,7 @@ private fun DrawScope.drawMarks(
     minimumStroke: Float = density,
 ) {
     val model = scene.model
-    val ordinary = edgeColor(model.edge.color.color(scheme.muted), scheme.bg)
+    val ordinary = model.edge.color.color(scheme.token("border").dim(.65f))
     for (edge in model.edges) {
         val a = edge.source.toInt()
         val b = edge.target.toInt()
@@ -237,7 +236,7 @@ private fun DrawScope.drawMarks(
         if (style.width <= 0f) continue
         val start = centers[a]
         val end = centers[b]
-        val stroke = maxOf(style.width * density, minimumStroke)
+        val stroke = maxOf(style.width * density, 1.25f * minimumStroke)
         drawLine(color, start, end, stroke)
         if (model.arrows) {
             val direction = (end - start) / (end - start).getDistance().coerceAtLeast(.001f)
@@ -265,22 +264,4 @@ private fun DrawScope.drawMarks(
                 style = Stroke(width * density),
             )
     }
-}
-
-private fun edgeColor(tint: Color, canvas: Color): Color {
-    val background = canvas.luminance()
-    fun contrast(color: Color): Float {
-        val value = color.luminance()
-        return (maxOf(value, background) + .05f) / (minOf(value, background) + .05f)
-    }
-    val foreground =
-        if (contrast(tint.copy(alpha = 1f)) >= 3f) tint.copy(alpha = 1f)
-        else if (background > .179f) Color.Black else Color.White
-    var low = 0f
-    var high = 1f
-    repeat(8) {
-        val middle = (low + high) / 2
-        if (contrast(lerp(canvas, foreground, middle)) < 3f) low = middle else high = middle
-    }
-    return lerp(canvas, foreground, high)
 }

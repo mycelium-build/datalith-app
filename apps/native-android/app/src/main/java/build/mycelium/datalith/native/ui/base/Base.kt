@@ -31,6 +31,7 @@ import build.mycelium.datalith.native.ui.note.DocumentCaption
 import build.mycelium.datalith.native.ui.note.Title
 import build.mycelium.datalith.native.workspace.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import uniffi.datalith_android_ffi.*
 
 @Composable
@@ -180,18 +181,13 @@ internal fun Base(
                 page.groups.forEachIndexed { g, group ->
                     group.heading?.let { heading ->
                         item("group-$g") {
-                            Text(
-                                "$heading (${group.count})",
-                                Modifier.fillMaxWidth()
-                                    .background(scheme.fg.copy(alpha = .04f))
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                                color = scheme.muted,
-                                fontFamily = fonts.headings,
-                                fontSize = 14.sp,
-                            )
+                            val title = "$heading (${group.count})"
                             if (layout == BaseLayout.TABLE)
-                                AggregateBand(page, group.aggregates, sticky, widths, scroll)
-                            else if (group.aggregates.isNotEmpty()) SummaryLine(group.aggregates)
+                                AggregateBand(page, group.aggregates, sticky, widths, scroll, title)
+                            else {
+                                GroupHeading(title)
+                                if (group.aggregates.isNotEmpty()) SummaryLine(group.aggregates)
+                            }
                         }
                     }
                     when (layout) {
@@ -387,65 +383,113 @@ internal fun Message(message: String) {
 }
 
 @Composable
+private fun GroupHeading(title: String?, trailing: @Composable (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth()
+            .background(colors.fg.copy(alpha = .04f))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        if (title != null)
+            Text(
+                title,
+                Modifier.weight(1f),
+                color = colors.muted,
+                fontFamily = fonts.headings,
+                fontSize = 14.sp,
+            )
+        trailing?.invoke()
+    }
+}
+
+@Composable
 private fun AggregateBand(
     page: BasePage,
     aggregates: List<BaseAggregate>,
     sticky: Dp,
     widths: List<Dp>,
     scroll: ScrollState,
+    heading: String? = null,
 ) {
-    if (aggregates.isEmpty()) return
-    val slots = aggregates.associateBy { it.key }
+    if (aggregates.isEmpty()) {
+        heading?.let { GroupHeading(it) }
+        return
+    }
+    val slots = remember(aggregates) { aggregates.associateBy { it.key } }
+    val scope = rememberCoroutineScope()
     BoxWithConstraints(Modifier.fillMaxWidth().background(colors.fg.copy(alpha = .04f))) {
         val density = LocalDensity.current
-        if (density.fontScale >= 1.5f && page.columns.firstOrNull()?.key !in slots) {
-            val viewport = with(density) { (maxWidth - sticky).roundToPx() }
-            val direction by
-                remember(slots, widths, viewport, density, scroll, page.columns) {
-                    derivedStateOf {
-                        val left = scroll.value
-                        val right = left + viewport
-                        var start = 0
-                        var before = false
-                        var after = false
-                        for (i in 1 until widths.size) {
-                            val end = start + with(density) { widths[i].roundToPx() }
-                            if (page.columns[i].key in slots) {
-                                if (start < right && end > left) return@derivedStateOf ""
-                                if (end <= left) before = true else after = true
-                            }
-                            start = end
-                        }
-                        when {
-                            before && after -> "← Σ →"
-                            before -> "← Σ"
-                            else -> "Σ →"
-                        }
-                    }
+        val viewport = with(density) { (maxWidth - sticky).roundToPx() }
+        val offsets =
+            remember(widths, density) {
+                widths.drop(1).runningFold(0) { start, width ->
+                    start + with(density) { width.roundToPx() }
                 }
-            if (direction.isNotEmpty()) {
-                Text(
-                    direction,
-                    Modifier.align(
-                            if (direction == "← Σ") Alignment.CenterStart else Alignment.CenterEnd
-                        )
-                        .padding(horizontal = 8.dp),
-                    color = colors.muted,
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp,
-                )
-                return@BoxWithConstraints
             }
+        val indices =
+            remember(slots, page.columns) {
+                page.columns.indices.filter { page.columns[it].key in slots }
+            }
+        val measure = rememberTextMeasurer()
+        // A cell's padding can peek into the viewport while its entire value is still clipped.
+        val inset = with(density) { 8.dp.roundToPx() }
+        val valueWidths =
+            remember(indices, slots, page.columns, measure, viewport, inset) {
+                indices.associateWith { i ->
+                    val value = slots.getValue(page.columns[i].key).value
+                    measure
+                        .measure(value, TextStyle(fontSize = 14.sp), maxLines = 1)
+                        .size
+                        .width
+                        .coerceAtMost((viewport - inset * 2).coerceAtLeast(0))
+                }
+            }
+        val hidden by
+            remember(indices, offsets, valueWidths, inset, viewport, scroll) {
+                derivedStateOf {
+                    indices.isNotEmpty() &&
+                        indices.none { i ->
+                            if (i == 0) true
+                            else {
+                                val start = offsets[i - 1] + inset
+                                start >= scroll.value &&
+                                    start + valueWidths.getValue(i) <= scroll.value + viewport
+                            }
+                        }
+                }
+            }
+        if (hidden) {
+            val i = indices.first()
+            val offset = offsets[i - 1]
+            val summary = slots.getValue(page.columns[i].key)
+            GroupHeading(heading) {
+                Text(
+                    "Σ ${page.columns[i].label} ${summary.value} " +
+                        if (offset >= scroll.value) "→" else "←",
+                    Modifier.background(colors.hairline, RoundedCornerShape(8.dp))
+                        .clickable(onClickLabel = "Show ${page.columns[i].label}") {
+                            scope.launch { scroll.animateScrollTo(offset) }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    color = colors.muted,
+                    fontSize = 13.sp,
+                )
+            }
+            return@BoxWithConstraints
         }
-        TableLine(sticky, widths, scroll, 28.dp) { i ->
-            slots[page.columns[i].key]?.let { value ->
-                Column {
-                    Text(
-                        "${page.columns[i].label} · ${value.operation}",
-                        fontSize = 12.sp,
-                        color = colors.muted,
-                    )
-                    Text(value.value, fontSize = 14.sp, color = colors.fg)
+        Column {
+            heading?.let { GroupHeading(it) }
+            TableLine(sticky, widths, scroll, 28.dp) { i ->
+                slots[page.columns[i].key]?.let { value ->
+                    Column {
+                        Text(
+                            "${page.columns[i].label} · ${value.operation}",
+                            fontSize = 12.sp,
+                            color = colors.muted,
+                        )
+                        Text(value.value, fontSize = 14.sp, color = colors.fg)
+                    }
                 }
             }
         }
