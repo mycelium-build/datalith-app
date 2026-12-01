@@ -211,16 +211,21 @@ impl Folder {
         }
     }
 
+    /// Whether a row waits to be revealed: frames must keep coming while
+    /// the tree is on screen, for the one that has it laid out.
+    pub(crate) fn revealing(&self) -> bool {
+        self.reveal.borrow().is_some()
+    }
+
     /// Brings the row of `path` fully into view, centred, once the tree has
-    /// been laid out with it: clear of the bar floating over its bottom.
+    /// been laid out with it.
     pub(crate) fn reveal(&self, path: &Path) {
         *self.reveal.borrow_mut() = Some((path.to_owned(), 0));
     }
 
     /// Scrolls to the row waiting to be revealed, from the layout of the
-    /// last frame, once that frame had the row. `bottom` is how much of the
-    /// list a floating bar covers.
-    fn apply_reveal(&self, visible: &[Entry<'_>], bottom: f32) {
+    /// last frame, once that frame had the row.
+    fn apply_reveal(&self, visible: &[Entry<'_>]) {
         let mut slot = self.reveal.borrow_mut();
         let Some((path, frames)) = slot.as_mut() else {
             return;
@@ -244,7 +249,7 @@ impl Folder {
         };
         *slot = None;
         let view = self.scroll.bounds();
-        let height = f32::from(view.size.height) - bottom;
+        let height = f32::from(view.size.height);
         let top = f32::from(item.top()) - f32::from(view.top());
         let size = f32::from(item.size.height);
         let shown = -f32::from(self.scroll.offset().y);
@@ -523,13 +528,10 @@ impl Folder {
             .into_any_element()
     }
 
-    /// `clear_bar`: the last row must scroll clear of the bar that floats
-    /// over a folder where the host draws none.
     fn rows(
         &self,
         workspace: &Workspace,
         selected: Option<&Path>,
-        clear_bar: bool,
         cx: &Context<Workspace>,
     ) -> impl IntoElement + use<> {
         let mut rows = v_flex()
@@ -542,8 +544,7 @@ impl Folder {
             .track_scroll(&self.scroll)
             // Spacing in points, not rems: at accessibility text sizes the
             // names keep the width of the drawer and wrap between words.
-            .p(px(8.))
-            .when(clear_bar, |rows| rows.pb(px(72.)));
+            .p(px(8.));
         let search = &workspace.search;
         // A phone lists what search finds on its own screen: the tree stays
         // a tree, even under a query left from before.
@@ -568,7 +569,7 @@ impl Folder {
             let reduce = crate::workspace::reduce_motion(cx);
             let unfolding = self.unfolding(reduce);
             if unfolding.is_none() {
-                self.apply_reveal(&visible, if clear_bar { 72. } else { 0. });
+                self.apply_reveal(&visible);
             }
             let mut group: Vec<AnyElement> = Vec::new();
             for (path, folder, depth) in &visible {
@@ -692,14 +693,14 @@ impl Folder {
     ) -> impl IntoElement {
         let input = &workspace.search.input;
         // Android draws its bar over the folder, except while the search,
-        // which hides that bar, is being typed.
-        let floating_bar = cfg!(not(target_os = "ios"));
+        // which hides that bar, is being typed: what is under the bar keeps
+        // clear of it, the last of the tree or the field at its bottom.
+        let bar =
+            crate::workspace::floating_bar_clearance(cx).filter(|_| !workspace.search.focused);
         let search = div()
             .px_3()
             .py_1()
-            .when(compact && floating_bar && !workspace.search.focused, |el| {
-                el.pb(px(72.))
-            })
+            .when_some(bar.filter(|_| compact), gpui_kit::Styled::mb)
             .child(
                 Input::new(input).cleanable(true).prefix(
                     // The size of a row's icon, at every text size.
@@ -743,16 +744,15 @@ impl Folder {
             .relative()
             .flex_1()
             .min_h_0()
+            // Without the field under them, the rows end above the bar:
+            // none scrolls under it.
+            .when_some(
+                bar.filter(|_| !compact || workspace.pulls_search()),
+                gpui_kit::Styled::mb,
+            )
             .child(root_press)
             .child(panned)
-            .child(self.rows(
-                workspace,
-                selected,
-                // Without the field under them on a phone, the rows clear
-                // the bar themselves.
-                floating_bar && (!compact || workspace.pulls_search()),
-                cx,
-            ))
+            .child(self.rows(workspace, selected, cx))
             .child(datalith_ui::gesture::scroll_region(
                 &self.scroll,
                 gpui_kit::Axis::Vertical,

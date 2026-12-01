@@ -72,6 +72,8 @@ pub struct Workspace {
     external: Option<crate::external_folder::Folder>,
     pub(super) search: search::SearchState,
     navigation_step: usize,
+    /// The fold, the split, the width and the text size of the last frame.
+    layout: Option<(Fold, bool, u32, u32)>,
     returning: bool,
     deleted: Option<file_ops::Deleted>,
     message: Option<String>,
@@ -142,6 +144,7 @@ impl Workspace {
             external: None,
             search,
             navigation_step: 0,
+            layout: None,
             returning: false,
             deleted: None,
             message: None,
@@ -326,9 +329,11 @@ impl Workspace {
         if !self.in_vault(&path) {
             return;
         }
-        // The tree shows where the document is.
+        // The tree shows where the document is: its folders open and its
+        // row in full sight, in a docked sidebar as in the drawer.
         if let Some(tree) = self.folders.first_mut() {
             tree.expand_to(&path);
+            tree.reveal(&path);
         }
         let previous = self.route(cx);
         if !self.restoring {
@@ -1038,6 +1043,14 @@ impl Workspace {
             Command::TaskSort => self.choose(Choice::TaskSort, w, cx),
             Command::ToggleSidebar => {
                 self.preferences.sidebar_hidden = !self.preferences.sidebar_hidden;
+                // The dock comes back showing the document on screen.
+                if !self.preferences.sidebar_hidden
+                    && let Some(path) = self.active.clone()
+                    && let Some(tree) = self.folders.first_mut()
+                {
+                    tree.expand_to(&path);
+                    tree.reveal(&path);
+                }
                 self.save_preferences(cx);
                 cx.notify();
             }
@@ -1304,20 +1317,47 @@ impl Render for Workspace {
             .h(bounds.size.height)
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground);
-        // In rems, so a larger text size keeps one column where two would be cramped.
-        let wide = bounds.size.width >= gpui_kit::rems(44.).to_pixels(window.rem_size());
+        let viewport = window.viewport_size();
+        let wide = wide_layout(
+            f32::from(bounds.size.width),
+            f32::from(viewport.width.min(viewport.height)),
+            f32::from(window.rem_size()),
+        );
         let keyboard = datalith_ui::touch::keyboard_visible(window);
         let surface = self.surface();
-        let viewport = window.viewport_size();
         let fold = Fold::of(
             Self::half_open(),
             viewport.width.into(),
             viewport.height.into(),
         );
         let shown = Panes::new(fold, wide, surface, self.preferences.sidebar_hidden);
+        // The tree laid out anew, by a fold, a turn or another text size,
+        // shows the document on screen again: its row in full sight.
+        let layout = (
+            fold,
+            shown.split,
+            f32::from(bounds.size.width).round().to_bits(),
+            f32::from(window.rem_size()).round().to_bits(),
+        );
+        if self.layout != Some(layout) {
+            self.layout = Some(layout);
+            if let Some(path) = self.active.clone()
+                && let Some(tree) = self.folders.first_mut()
+            {
+                tree.reveal(&path);
+            }
+        }
         self.shell.facts = self.gesture_facts(fold, shown, bounds.size.width, keyboard, window, cx);
         self.settle_search(shown, window, cx);
-        if self.shell.animating() || self.tree_moving() {
+        let tree_shown = shown.browser || self.shell.sidebar.shown();
+        if self.shell.animating()
+            || self.tree_moving()
+            || (tree_shown
+                && self
+                    .folders
+                    .first()
+                    .is_some_and(super::browser::Folder::revealing))
+        {
             window.request_animation_frame();
         }
         let searching =
@@ -1373,6 +1413,74 @@ impl Render for Workspace {
                 }
             },
         ))
+    }
+}
+
+/// The height the bars Android draws in GPUI cover at the bottom of the
+/// window, which content keeps clear of. `UIKit` lays its toolbar outside.
+#[cfg_attr(
+    target_os = "ios",
+    allow(clippy::missing_const_for_fn, clippy::unnecessary_wraps)
+)]
+#[cfg_attr(
+    not(target_os = "ios"),
+    allow(
+        clippy::unnecessary_wraps,
+        reason = "None where the host lays its own toolbar"
+    )
+)]
+pub fn floating_bar_clearance(cx: &gpui_kit::App) -> Option<gpui_kit::DefiniteLength> {
+    #[cfg(not(target_os = "ios"))]
+    {
+        Some(bar::clearance(cx))
+    }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = cx;
+        None
+    }
+}
+
+/// The least shorter side of a tablet's window, in points, its bars left
+/// out: about 590 on a Duo open sideways, 669 upright, 744 on an iPad mini;
+/// a phone's is at most about 440, a Duo closed's 466.
+const TABLET: f32 = 500.;
+/// The width two columns need, in rems of the text size.
+const TWO_COLUMNS: f32 = 44.;
+
+/// Whether the window docks the sidebar beside the content. `width` is the
+/// window's, `shorter` the shorter side of the window, `rem` the text size.
+///
+/// A tablet's window (an iPad, a Duo open flat) always docks it, at every
+/// text size: the dock narrows as the text grows, it never goes. A phone
+/// turned sideways docks it while its text leaves room for two columns.
+fn wide_layout(width: f32, shorter: f32, rem: f32) -> bool {
+    width >= TABLET.min(shorter) && (shorter >= TABLET || width >= TWO_COLUMNS * rem)
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::wide_layout;
+
+    #[test]
+    fn a_tablet_docks_the_sidebar_at_every_text_size() {
+        for rem in [16., 24., 53.] {
+            // An iPad and a Duo open flat, upright and sideways.
+            for (width, shorter) in [(834., 834.), (1194., 780.), (669., 669.), (881., 587.)] {
+                assert!(
+                    wide_layout(width, shorter, rem),
+                    "{width}×{shorter} at {rem}"
+                );
+            }
+        }
+        // A phone or a Duo closed upright never docks; sideways, while its
+        // text fits.
+        assert!(!wide_layout(466., 466., 16.));
+        assert!(!wide_layout(402., 402., 16.));
+        assert!(wide_layout(874., 402., 16.));
+        assert!(!wide_layout(874., 402., 30.));
+        // An iPad app in a narrow slice of the screen is a phone.
+        assert!(!wide_layout(320., 834., 16.));
     }
 }
 
