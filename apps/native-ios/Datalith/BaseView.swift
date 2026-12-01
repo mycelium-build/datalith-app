@@ -46,7 +46,12 @@ struct BaseView: View {
         case .list(let items, let markers, let indent, let separator):
           list(snapshot, items: items, markers: markers, indent: indent, separator: separator)
         case .cards: cards(snapshot)
-        case .table(let height): table(snapshot, height: CGFloat(height))
+        case .table(let height):
+          if UIDevice.current.userInterfaceIdiom == .phone && size.isAccessibilitySize {
+            stackedTable(snapshot)
+          } else {
+            table(snapshot, height: CGFloat(height))
+          }
         case .kanban:
           KanbanView(model: model, state: state, snapshot: snapshot, path: path)
             .id(snapshot.view.name)
@@ -237,6 +242,53 @@ struct BaseView: View {
       .frame(maxWidth: .infinity, alignment: .leading).background(Theme.mutedSurface)
   }
 
+  private func stackedTable(_ snapshot: BaseViewSnapshot) -> some View {
+    let title = titleIndex(snapshot)
+    let details = snapshot.columns.indices.filter { $0 != title }
+    func rows(_ slice: ArraySlice<BaseViewRow>) -> some View {
+      ForEach(slice, id: \.path) { row in
+        VStack(alignment: .leading, spacing: 0) {
+          name(row, text: title.map { row.cells[$0].display } ?? row.name)
+            .lineLimit(3)
+          ForEach(details, id: \.self) { i in
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+              Text(snapshot.columns[i].label).font(.caption).foregroundStyle(Theme.muted)
+                .accessibilityHidden(true)
+              value(snapshot, row: row, index: i)
+            }
+          }
+        }.padding(.horizontal, 8).padding(.vertical, 4)
+        Theme.border.frame(height: 1)
+      }
+    }
+    func summaries(_ entries: [BaseSummary]) -> some View {
+      let visible = snapshot.columns.compactMap { column in
+        entries.first { $0.source == column.source }
+      }
+      return ForEach(visible, id: \.source) { item in
+        Text("\(item.label)  \(item.text)").font(.subheadline)
+          .foregroundStyle(Theme.muted).padding(.horizontal, 8)
+          .frame(maxWidth: .infinity, alignment: .leading).background(Theme.panel)
+          .accessibilityLabel("\(item.label), \(item.title), \(item.text)")
+      }
+    }
+    return ScrollView {
+      LazyVStack(alignment: .leading, spacing: 0) {
+        if snapshot.groups.isEmpty {
+          rows(snapshot.rows[...])
+        } else {
+          ForEach(snapshot.groups, id: \.start) { section in
+            group(section)
+            summaries(section.summaries)
+            let first = Int(section.start)
+            rows(snapshot.rows[first..<first + Int(section.count)])
+          }
+        }
+        summaries(snapshot.summaries)
+      }
+    }
+  }
+
   private func table(_ snapshot: BaseViewSnapshot, height: CGFloat) -> some View {
     GeometryReader { geo in
       let title = titleIndex(snapshot)
@@ -316,7 +368,7 @@ struct BaseView: View {
         let sticky = i == order.first
         let content = cell(i).padding(.horizontal, 8)
           .frame(
-            width: sticky ? min(natural, max(128, width * 0.62)) : natural, alignment: .leading
+            width: sticky ? min(natural, width * 0.45) : natural, alignment: .leading
           )
           .frame(maxHeight: .infinity, alignment: .leading)
           .background(background).overlay(alignment: .trailing) { Theme.border.frame(width: 1) }
