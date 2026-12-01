@@ -7,26 +7,41 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
+import build.mycelium.datalith.native.data.Document
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.ui.todo.filtered
 import build.mycelium.datalith.native.ui.todo.sorted
 import build.mycelium.datalith.native.workspace.*
+import uniffi.datalith_android_ffi.BaseLayout
 
 @Composable
 fun Glyph(id: Int, label: String? = null, tint: Color = colors.muted) =
     Icon(painterResource(id), label, Modifier.size(16.dp), tint)
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Tool(id: Int, label: String, enabled: Boolean = true, click: () -> Unit) {
+fun Tool(
+    id: Int,
+    label: String,
+    enabled: Boolean = true,
+    holdLabel: String? = null,
+    hold: (() -> Unit)? = null,
+    click: () -> Unit,
+) {
     Box(
         Modifier.size(48.dp)
             .clip(CircleShape)
-            .clickable(
+            .combinedClickable(
+                onLongClickLabel = holdLabel,
+                onLongClick = hold,
                 enabled = enabled,
                 role = Role.Button,
                 onClickLabel = label,
@@ -49,6 +64,55 @@ fun BarSurface(content: @Composable () -> Unit) {
     }
 }
 
+// The visible surface is 44dp tall. The row starts 4dp above it for 48dp touch targets.
+@Composable
+internal fun ActionBar(maxWidth: Dp = Dp.Infinity, content: @Composable RowScope.() -> Unit) {
+    val surface = colors.bar
+    val border = colors.hairline
+    Column(
+        Modifier.fillMaxWidth().drawBehind {
+            val top = 4.dp.toPx()
+            drawRect(surface, Offset(0f, top), Size(size.width, size.height - top))
+            drawLine(border, Offset(0f, top), Offset(size.width, top), .5.dp.toPx())
+        },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            Modifier.widthIn(max = maxWidth).fillMaxWidth().height(48.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+        Spacer(
+            Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars.exclude(WindowInsets.ime))
+        )
+    }
+}
+
+internal enum class ContentAction {
+    Share,
+    Filter,
+    Sort,
+    EditDefinition,
+    NewCard,
+    Fit,
+    Find,
+}
+
+internal fun Document?.contentActions(readOnly: Boolean): List<ContentAction> =
+    when {
+        this == null -> emptyList()
+        todo != null -> listOf(ContentAction.Filter, ContentAction.Sort)
+        base == null -> listOf(ContentAction.Share)
+        base.selected?.layout == BaseLayout.GRAPH -> listOf(ContentAction.Fit, ContentAction.Find)
+        readOnly -> emptyList()
+        else ->
+            buildList {
+                if (base.selected?.layout == BaseLayout.KANBAN) add(ContentAction.NewCard)
+                if (base.error == null) add(ContentAction.EditDefinition)
+            }
+    }
+
 @Composable
 fun BottomBar(
     s: WorkspaceState,
@@ -61,55 +125,25 @@ fun BottomBar(
     toggleDock: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val reader =
-        !s.drawer && s.document != null && s.document.todo == null && s.document.base == null
-    BarSurface {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Row(
-                Modifier.widthIn(max = if (wide) 560.dp else Dp.Infinity).fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Tool(R.drawable.arrow_left, "Back", !s.drawer && s.history.back.isNotEmpty()) {
-                    vm.history(false)
-                }
-                Tool(
-                    R.drawable.arrow_right,
-                    "Forward",
-                    !s.drawer && s.history.forward.isNotEmpty(),
-                ) {
-                    vm.history(true)
-                }
-                if (wide) Tool(R.drawable.menu, "Toggle sidebar", click = toggleDock)
-                val todo = !s.drawer && s.document?.todo != null
-                val base = !s.drawer && s.document?.base != null
-                if (
-                    base &&
-                        s.document?.base?.selected?.layout ==
-                            uniffi.datalith_android_ffi.BaseLayout.GRAPH
-                ) {
-                    val available =
-                        !s.search && s.document.base.graph?.model?.nodes?.isNotEmpty() == true
-                    Tool(R.drawable.maximize, "Fit", available, fitGraph)
-                    Tool(R.drawable.search, "Find", available, findNode)
-                } else if (base) {
-                    if (
-                        !s.readOnly &&
-                            s.document?.base?.selected?.layout ==
-                                uniffi.datalith_android_ffi.BaseLayout.KANBAN
-                    )
-                        Tool(
-                            R.drawable.note,
-                            "New card",
-                            canAddCard && s.document.base.page?.groupProperty != null,
-                            addCard,
-                        )
-                    if (!s.readOnly && s.document?.base?.error == null)
-                        Tool(R.drawable.pen, "Edit definition") { vm.startEdit(0) }
-                } else if (todo) {
+    val doc = s.document
+    ActionBar(if (wide) 560.dp else Dp.Infinity) {
+        Tool(R.drawable.arrow_left, "Back", doc != null && s.history.back.isNotEmpty()) {
+            vm.history(false)
+        }
+        Tool(R.drawable.arrow_right, "Forward", doc != null && s.history.forward.isNotEmpty()) {
+            vm.history(true)
+        }
+        if (wide) Tool(R.drawable.menu, "Toggle sidebar", click = toggleDock)
+        val graphReady = !s.search && doc?.base?.graph?.model?.nodes?.isNotEmpty() == true
+        for (action in doc.contentActions(s.readOnly)) {
+            when (action) {
+                ContentAction.Share ->
+                    Tool(R.drawable.share, "Share") { vm.share(context::startActivity) }
+                ContentAction.Filter ->
                     TodoTool(R.drawable.funnel, "Filter", s.todoQuery.filtered) {
                         vm.sheet(Sheet.TodoFilter)
                     }
+                ContentAction.Sort ->
                     TodoTool(
                         if (s.todoQuery.reverse) R.drawable.arrow_down_a_z
                         else R.drawable.arrow_up_a_z,
@@ -118,34 +152,17 @@ fun BottomBar(
                     ) {
                         vm.sheet(Sheet.TodoSortOrder)
                     }
-                } else if (
-                    !s.readOnly &&
-                        (s.drawer ||
-                            !build.mycelium.datalith.native.data.isImagePath(
-                                s.document?.path.orEmpty()
-                            ))
-                ) {
-                    val browse = s.drawer || s.document == null
-                    Tool(R.drawable.note, "New note") { vm.name(FileAction.Note, "") }
-                    if (browse)
-                        Tool(R.drawable.folder, "New folder") { vm.name(FileAction.Folder, "") }
-                    else
-                        Tool(R.drawable.file, "Rename") {
-                            vm.name(FileAction.Rename, s.document!!.path)
-                        }
-                }
-                if (reader) Tool(R.drawable.share, "Share") { vm.share(context::startActivity) }
-                if (wide && !s.readOnly && !s.drawer && s.document != null) {
-                    if (
-                        base ||
-                            todo ||
-                            build.mycelium.datalith.native.data.isImagePath(s.document.path)
+                ContentAction.EditDefinition ->
+                    Tool(R.drawable.pen, "Edit definition") { vm.startEdit(0) }
+                ContentAction.NewCard ->
+                    Tool(
+                        R.drawable.note,
+                        "New card",
+                        canAddCard && doc?.base?.page?.groupProperty != null,
+                        click = addCard,
                     )
-                        Tool(R.drawable.note, "New note") { vm.name(FileAction.Note, "") }
-                    Tool(R.drawable.folder, "New folder") { vm.name(FileAction.Folder, "") }
-                }
-                if (!wide && (s.drawer || s.document == null))
-                    Tool(R.drawable.gear, "Settings") { vm.settings() }
+                ContentAction.Fit -> Tool(R.drawable.maximize, "Fit", graphReady, click = fitGraph)
+                ContentAction.Find -> Tool(R.drawable.search, "Find", graphReady, click = findNode)
             }
         }
     }

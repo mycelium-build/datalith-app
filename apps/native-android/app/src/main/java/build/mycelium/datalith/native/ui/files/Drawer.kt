@@ -25,7 +25,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
 import build.mycelium.datalith.native.data.*
+import build.mycelium.datalith.native.shell.ActionBar
 import build.mycelium.datalith.native.shell.Glyph
+import build.mycelium.datalith.native.shell.Tool
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.ui.todo.TodoSheetContent
 import build.mycelium.datalith.native.workspace.*
@@ -56,13 +58,7 @@ fun ReadOnlyChip() {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Drawer(
-    s: WorkspaceState,
-    vm: Workspace,
-    modifier: Modifier,
-    docked: Boolean = false,
-    showSettings: Boolean = docked,
-) {
+fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier, docked: Boolean = false) {
     Column(modifier.fillMaxHeight().background(colors.drawer)) {
         Row(
             Modifier.fillMaxWidth()
@@ -84,10 +80,6 @@ fun Drawer(
             )
             if (s.readOnly) ReadOnlyChip()
             Glyph(R.drawable.chevron_down, "Switch vault")
-            if (showSettings)
-                build.mycelium.datalith.native.shell.Tool(R.drawable.gear, "Settings") {
-                    vm.settings()
-                }
         }
         if (s.rows.isEmpty())
             Text(
@@ -160,7 +152,7 @@ fun Drawer(
             }
         }
         val drop = if (dragged != null) target() else null
-        Box(Modifier.fillMaxSize().clipToBounds()) {
+        Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
             LazyColumn(
                 Modifier.fillMaxSize().pointerInput(s.rows, s.readOnly) {
                     awaitEachGesture {
@@ -264,6 +256,23 @@ fun Drawer(
                     Text(lifted.entry.name, color = colors.fg, fontSize = 16.sp)
                 }
             }
+        }
+        val path = s.document?.path.orEmpty()
+        ActionBar {
+            Tool(
+                R.drawable.note,
+                "New note",
+                !s.readOnly,
+                "More file types",
+                { vm.sheet(Sheet.NewFile) },
+            ) {
+                vm.name(FileAction.Note, path)
+            }
+            Tool(R.drawable.folder, "New folder", !s.readOnly) { vm.name(FileAction.Folder, path) }
+            Tool(R.drawable.file, "Rename", !s.readOnly && path.isNotEmpty()) {
+                vm.name(FileAction.Rename, path)
+            }
+            Tool(R.drawable.gear, "Settings") { vm.settings() }
         }
     }
 }
@@ -405,6 +414,11 @@ fun VaultSheet(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
                             if (current) vm.sheet(null) else vm.moveCard(s.target, group)
                         }
                     }
+                }
+                Sheet.NewFile -> {
+                    val path = s.document?.path.orEmpty()
+                    Action("New todo", R.drawable.todo) { vm.name(FileAction.Todo, path) }
+                    Action("New base", R.drawable.base) { vm.name(FileAction.Base, path) }
                 }
                 Sheet.Name -> NameField(s, vm)
                 Sheet.Move ->

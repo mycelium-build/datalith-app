@@ -191,11 +191,10 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
         Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier.then(
-                        if (layout.tabletop) Modifier.height(topHeight)
+                        if (layout.tabletop && !drawerVisible) Modifier.height(topHeight)
                         else Modifier.fillMaxHeight()
                     )
                     .fillMaxWidth()
-                    .then(if (s.editor == null) Modifier else Modifier.padding(bottom = barPadding))
                     .onGloballyPositioned { origin = it.positionInRoot() }
                     .clipToBounds()
                     .workspaceGestures(
@@ -242,17 +241,17 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                 .clipToBounds()
                         ) {
                             if (sidebarWidth > 0.dp)
-                                Drawer(
-                                    s,
-                                    vm,
-                                    Modifier.navigationBarsPadding()
-                                        .padding(bottom = 48.dp)
-                                        .requiredWidth(dockWidth),
-                                    docked = true,
-                                )
+                                Drawer(s, vm, Modifier.requiredWidth(dockWidth), docked = true)
                         }
                     }
-                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                    Box(
+                        Modifier.weight(1f)
+                            .fillMaxHeight()
+                            .then(
+                                if (s.editor == null) Modifier
+                                else Modifier.padding(bottom = barPadding)
+                            )
+                    ) {
                         if (s.search)
                             Column(
                                 Modifier.align(Alignment.TopCenter)
@@ -325,7 +324,8 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                 }
                             else if (s.hint)
                                 Text(
-                                    "Swipe right for your files",
+                                    if (docked) "Choose a file in the sidebar"
+                                    else "Swipe right to open the sidebar",
                                     Modifier.align(Alignment.Center).padding(16.dp),
                                     color = colors.muted,
                                     fontFamily = pixel,
@@ -360,39 +360,37 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                     Drawer(
                         s,
                         vm,
-                        Modifier.navigationBarsPadding()
-                            .padding(bottom = 48.dp)
-                            .offset {
+                        Modifier.offset {
                                 IntOffset(
                                     ((drawerProgress.value - 1f) * width.toPx()).roundToInt(),
                                     0,
                                 )
                             }
                             .width(width),
-                        showSettings = wide,
                     )
                 }
             }
-            Box(
-                Modifier.align(Alignment.BottomCenter)
-                    .padding(start = if (layout.book) hingeEnd else 0.dp)
-                    .onGloballyPositioned { barHeight = it.size.height }
-            ) {
-                if (s.editor != null) KeyboardBar(s, vm)
-                else if (!s.search || !ime)
-                    BottomBar(
-                        if (docked && s.drawer) s.copy(drawer = false) else s,
-                        vm,
-                        wide,
-                        { graph.fit() },
-                        { graph.finding = true },
-                        board.currentKey != null,
-                        { board.editingKey = board.currentKey },
-                    ) {
-                        if (s.drawer) vm.drawer(false)
-                        dock = !dock
-                    }
-            }
+            if (!overlay || !drawerVisible)
+                Box(
+                    Modifier.align(Alignment.BottomCenter)
+                        .padding(start = if (layout.book) hingeEnd else sidebarWidth)
+                        .onGloballyPositioned { barHeight = it.size.height }
+                ) {
+                    if (s.editor != null) KeyboardBar(s, vm)
+                    else if (!s.search || !ime)
+                        BottomBar(
+                            s,
+                            vm,
+                            wide,
+                            { graph.fit() },
+                            { graph.finding = true },
+                            board.currentKey != null,
+                            { board.editingKey = board.currentKey },
+                        ) {
+                            if (s.drawer) vm.drawer(false)
+                            dock = !dock
+                        }
+                }
         }
     }
     var sawIme by

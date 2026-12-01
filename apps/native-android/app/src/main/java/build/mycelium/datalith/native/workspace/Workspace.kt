@@ -20,6 +20,7 @@ enum class Sheet {
     BaseRow,
     BaseViews,
     KanbanMove,
+    NewFile,
     Name,
     Move,
     Link,
@@ -456,7 +457,10 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                     val expanded = s.expanded + path + parentOfTarget()
                     prefs.expand(vault.recent.uri, expanded)
                     update { it.copy(expanded = expanded, drawer = true) }
-                } else navigate(path, Navigation.Browse)
+                } else {
+                    navigate(path, Navigation.Browse)
+                    if (action == FileAction.Note) startEdit(0)
+                }
             }
             refreshTree()
             sheet(null)
