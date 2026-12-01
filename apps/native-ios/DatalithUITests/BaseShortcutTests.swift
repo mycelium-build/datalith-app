@@ -67,4 +67,21 @@ final class BaseShortcutTests: XCTestCase {
     app.buttons["read, false"].tap()
     XCTAssertTrue(app.buttons["read, true"].waitForExistence(timeout: 5))
   }
+
+  func testListCommitsWhenTappingTheViewHeader() throws {
+    let app = try launchBase()
+    app.typeKey(.rightArrow, modifierFlags: [.command, .option])
+    let frame = app.buttons["base.viewPicker"].frame
+    let header = app.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+    let rating = app.buttons["rating, 3"].firstMatch
+    XCTAssertTrue(rating.waitForExistence(timeout: 5))
+    rating.tap()
+    let editor = app.textFields["base.cellEditor"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 5))
+    editor.typeText("9")
+    header.tap()
+    XCTAssertTrue(app.buttons["rating, 9"].waitForExistence(timeout: 5))
+    XCTAssertFalse(editor.exists)
+  }
 }

@@ -16,9 +16,10 @@ struct BaseCellField: UIViewRepresentable {
       outside.view?.removeGestureRecognizer(outside)
       guard let window else { return }
       outside.delegate = self
+      outside.cancelsTouchesInView = false
       window.addGestureRecognizer(outside)
       becomeFirstResponder()
-      selectAll(nil)
+      selectedTextRange = textRange(from: beginningOfDocument, to: endOfDocument)
     }
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch)
       -> Bool
@@ -31,6 +32,10 @@ struct BaseCellField: UIViewRepresentable {
       submit()
       return false
     }
+    func gestureRecognizer(
+      _ gestureRecognizer: UIGestureRecognizer,
+      shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool { true }
     override var keyCommands: [UIKeyCommand]? {
       let escape = UIKeyCommand(
         input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(discard))
@@ -53,7 +58,11 @@ struct BaseCellField: UIViewRepresentable {
     field.adjustsFontForContentSizeCategory = true
     field.accessibilityLabel = label
     field.accessibilityIdentifier = "base.cellEditor"
-    field.keyboardType = numeric ? .decimalPad : .default
+    // The iPad decimal pad uses a modal popover that consumes the first outside tap.
+    // Its full numeric layout keeps the surrounding cells and header interactive.
+    if numeric {
+      field.keyboardType = UIDevice.current.userInterfaceIdiom == .pad ? .numbersAndPunctuation : .decimalPad
+    }
     field.returnKeyType = .done
     field.autocapitalizationType = .none
     field.borderStyle = .roundedRect

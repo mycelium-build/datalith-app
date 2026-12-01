@@ -322,6 +322,10 @@ final class AppModel {
 
   @discardableResult
   func flush() async -> Bool {
+    if base.cell != nil {
+      await base.commit(model: self)
+      guard base.cell == nil else { return false }
+    }
     if let activeSave { return await activeSave.value }
     guard dirty, let service, let file = path else { return true }
     let job = Task {

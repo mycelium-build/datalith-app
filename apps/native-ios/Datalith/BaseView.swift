@@ -18,7 +18,11 @@ struct BaseView: View {
     VStack(alignment: .leading, spacing: 0) {
       if let name = state.selected, !state.views.isEmpty {
         Button {
-          if state.cell == nil { state.picker = true }
+          if state.cell != nil {
+            Task { await state.commit(model: model) }
+          } else {
+            state.picker = true
+          }
         } label: {
           HStack {
             Text(name).fontWeight(.semibold)

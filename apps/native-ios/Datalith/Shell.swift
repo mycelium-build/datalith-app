@@ -49,7 +49,8 @@ struct Shell: View {
         ShellPan(
           blocked: model.browserSheet != nil || model.picker || model.todo.sheet != nil || model.base.picker || model.base.rowPath != nil, wide: wide, drawer: model.drawer,
           dockWidth: dock ? width : 0,
-          drawerWidth: width, editing: model.editing || model.todo.addFocused, searching: model.searching,
+          drawerWidth: width, editing: model.editing || model.todo.addFocused || model.base.cell != nil,
+          searching: model.searching,
           rowTouchMoved: { model.rowTouchMoved = $0 },
           moved: { axis, delta in
             switch axis {
