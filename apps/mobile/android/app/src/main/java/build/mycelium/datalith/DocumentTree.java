@@ -13,6 +13,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 
 /** Ids are opaque, including on cloud providers. Resolve path components by
  * querying the provider and comparing display names. */
@@ -103,6 +105,26 @@ final class DocumentTree {
         throw new IOException("The provider could not create the requested name");
     }
 
+    /** Capture provider-issued IDs for a single read-only catalog pass. A repeated display
+     * name is ambiguous, including when a file and directory have the same name. */
+    private byte[] indexDirectory(String path) throws Exception {
+        HashMap<String, JSONArray> files = new HashMap<>();
+        HashSet<String> seen = new HashSet<>();
+        try (Cursor c = children(locate(path), Document.COLUMN_DISPLAY_NAME, Document.COLUMN_DOCUMENT_ID,
+                Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)) {
+            while (c.moveToNext()) {
+                String name = c.getString(0);
+                validate(name);
+                if (!seen.add(name)) {
+                    files.remove(name);
+                } else if (!Document.MIME_TYPE_DIR.equals(c.getString(2))) {
+                    files.put(name, new JSONArray().put(name).put(c.getString(1)).put(c.getLong(3)).put(c.getLong(4)));
+                }
+            }
+        }
+        return new JSONArray(files.values()).toString().getBytes(StandardCharsets.UTF_8);
+    }
+
     byte[] perform(String op, String path, String to, byte[] expected, byte[] content) throws Exception {
         switch (op) {
             case "list":
@@ -120,6 +142,8 @@ final class DocumentTree {
                 }
                 return entries.toString().getBytes(StandardCharsets.UTF_8);
             }
+            case "indexDirectory": return indexDirectory(path);
+            case "readListed": return read(doc(path));
             case "attributes": {
                 try (Cursor cursor = query(locate(path), Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)) {
                     if (!cursor.moveToFirst()) throw new FileNotFoundException(path);

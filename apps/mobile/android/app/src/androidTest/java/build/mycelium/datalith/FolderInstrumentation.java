@@ -101,7 +101,7 @@ public final class FolderInstrumentation extends Instrumentation {
         String folder = "Listing";
         tree.perform("mkdir", folder, null, null, null);
         tree.perform("mkdir", folder + "/Nested", null, null, null);
-        for (int i = 0; i < 63; i++) tree.perform("save", folder + "/Note " + i + ".md", null, null, new byte[0]);
+        for (int i = 0; i < 63; i++) tree.perform("save", folder + "/Note " + i + ".md", null, null, bytes("Note " + i));
         long[] separate = new long[3], batched = new long[3];
         for (int trial = 0; trial < separate.length; trial++) {
             Map<String, Boolean> expected = new HashMap<>(), actual = new HashMap<>();
@@ -122,8 +122,30 @@ public final class FolderInstrumentation extends Instrumentation {
             if (actual.size() != 64 || !Boolean.TRUE.equals(actual.get("Nested")) || !actual.equals(expected))
                 throw new AssertionError("Directory names or types differ");
         }
+        checkCatalogReads(tree, folder, result);
         result.putString("listing_separate_us", Arrays.toString(separate));
         result.putString("listing_batched_us", Arrays.toString(batched));
+    }
+
+    private static void checkCatalogReads(DocumentTree tree, String folder, Bundle result) throws Exception {
+        long start = SystemClock.elapsedRealtimeNanos();
+        Map<String, byte[]> expected = new HashMap<>();
+        for (int i = 0; i < 63; i++) {
+            String name = "Note " + i + ".md";
+            expected.put(name, tree.perform("read", folder + "/" + name, null, null, null));
+        }
+        result.putLong("catalog_resolved_us", (SystemClock.elapsedRealtimeNanos() - start) / 1000);
+        start = SystemClock.elapsedRealtimeNanos();
+        byte[] listing = tree.perform("indexDirectory", folder, null, null, null);
+        JSONArray files = new JSONArray(new String(listing, StandardCharsets.UTF_8));
+        for (int i = 0; i < files.length(); i++) {
+            JSONArray file = files.getJSONArray(i);
+            byte[] content = tree.perform("readListed", file.getString(1), null, null, null);
+            if (file.getLong(2) != content.length || !Arrays.equals(content, expected.remove(file.getString(0))))
+                throw new AssertionError("Catalog identity or metadata differed from the live document");
+        }
+        if (!expected.isEmpty()) throw new AssertionError("Catalog missed a file");
+        result.putLong("catalog_listed_us", (SystemClock.elapsedRealtimeNanos() - start) / 1000);
     }
 
     private static byte[] bytes(String text) { return text.getBytes(StandardCharsets.UTF_8); }

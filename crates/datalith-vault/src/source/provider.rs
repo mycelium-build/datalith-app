@@ -42,6 +42,17 @@ pub(super) fn child_name(name: &str) -> io::Result<&str> {
     }
 }
 
+/// File identities and metadata from one enumeration, held only while indexing.
+/// Reads must remain within the original folder grant.
+pub trait IndexDirectory: Send + Sync {
+    fn attributes(&self, name: &str) -> Option<Attributes>;
+    /// Reads the file whose identity was returned for this name.
+    ///
+    /// # Errors
+    /// Returns an error if the file or its grant is no longer available.
+    fn read(&self, name: &str) -> io::Result<Vec<u8>>;
+}
+
 /// Operations on names relative to a user-selected folder.
 pub trait DocumentProvider: Send + Sync {
     ///
@@ -70,6 +81,13 @@ pub trait DocumentProvider: Send + Sync {
     /// # Errors
     /// Returns an error when the document cannot be read.
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
+    /// Captures a directory for one catalog pass when the provider supports bulk metadata.
+    ///
+    /// # Errors
+    /// Returns an error if the directory cannot be enumerated.
+    fn index_directory(&self, _directory: &Path) -> io::Result<Option<Box<dyn IndexDirectory>>> {
+        Ok(None)
+    }
     /// Reads available size and dates without downloading the document.
     ///
     /// # Errors

@@ -40,14 +40,19 @@ struct StoredMeta {
 }
 
 impl TrackedDocument {
-    pub(super) fn read(root: &Path, path: &Path, file_types: &RegisteredFileTypes) -> Option<Self> {
+    fn read(
+        root: &Path,
+        path: &Path,
+        file_types: &RegisteredFileTypes,
+        reader: &source::IndexReader,
+    ) -> Option<Self> {
         let capabilities = file_types.capabilities(path)?;
         let relative = path.strip_prefix(root).ok()?.to_path_buf();
-        let attributes = source::attributes(path).ok()?;
+        let attributes = reader.attributes(path).ok()?;
         let needs_text =
             capabilities.text_search || capabilities.wiki_links || capabilities.yaml_frontmatter;
         let content = if needs_text {
-            Some(source::read_to_string(path).ok()?)
+            Some(reader.read_to_string(path).ok()?)
         } else {
             None
         };
@@ -139,9 +144,10 @@ impl CatalogDatabase {
                 partition_changed(changed, root, &stored_meta, file_types);
 
             // read full content for truly changed files
+            let reader = source::IndexReader::for_files(&truly_changed);
             let mut documents: Vec<TrackedDocument> = truly_changed
                 .par_iter()
-                .filter_map(|path| TrackedDocument::read(root, path, file_types))
+                .filter_map(|path| TrackedDocument::read(root, path, file_types, &reader))
                 .collect();
             let changed_document_count = documents.len();
 

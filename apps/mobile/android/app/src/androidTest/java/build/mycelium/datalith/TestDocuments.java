@@ -50,6 +50,8 @@ public final class TestDocuments extends DocumentsProvider {
                 case DocumentsContract.Document.COLUMN_DOCUMENT_ID: r.add(id(f)); break;
                 case DocumentsContract.Document.COLUMN_MIME_TYPE: r.add(f.isDirectory()?DocumentsContract.Document.MIME_TYPE_DIR:"text/plain"); break;
                 case DocumentsContract.Document.COLUMN_DISPLAY_NAME: r.add(f.getName()); break;
+                case DocumentsContract.Document.COLUMN_SIZE: r.add(f.length()); break;
+                case DocumentsContract.Document.COLUMN_LAST_MODIFIED: r.add(f.lastModified()); break;
                 default: r.add(null);
             }
         }

@@ -8,6 +8,8 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+mod index_reader;
+pub(crate) use index_reader::IndexReader;
 pub mod provider;
 pub use provider::is_provider;
 

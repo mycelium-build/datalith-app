@@ -33,10 +33,11 @@ impl Indexer {
                 &path.to_string_lossy(),
             ));
         }
+        let source = source::IndexReader::for_files(changed);
         let files = changed
             .iter()
-            .filter(|path| is_indexable(path, &self.file_types) && source::is_file(path))
-            .map(|path| (path.clone(), file_fingerprint(path)))
+            .filter(|path| is_indexable(path, &self.file_types) && source.is_file(path))
+            .map(|path| (path.clone(), file_fingerprint(path, &source)))
             .collect();
         add_files(
             &writer,
@@ -45,6 +46,7 @@ impl Indexer {
             self.name_field,
             self.content_field,
             self.fingerprint_field,
+            &source,
         )?;
         writer.commit()?;
         Ok(())
@@ -85,9 +87,10 @@ impl Indexer {
         if num_docs == 0 && !catalogued_paths.is_empty() {
             let mut writer: IndexWriter<TantivyDocument> =
                 self.index.writer(INDEX_WRITER_BUDGET)?;
+            let source = source::IndexReader::for_files(catalogued_paths);
             let files = catalogued_paths
                 .iter()
-                .filter(|path| is_indexable(path, &self.file_types) && source::is_file(path))
+                .filter(|path| is_indexable(path, &self.file_types) && source.is_file(path))
                 .cloned()
                 .collect::<Vec<_>>();
             index_files(
@@ -97,6 +100,7 @@ impl Indexer {
                 self.name_field,
                 self.content_field,
                 self.fingerprint_field,
+                &source,
             )?;
             writer.commit()?;
         } else {
@@ -115,12 +119,12 @@ impl Indexer {
 }
 
 #[must_use]
-pub fn file_fingerprint(path: &Path) -> u64 {
+fn file_fingerprint(path: &Path, source: &source::IndexReader) -> u64 {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
     let mut hasher = DefaultHasher::new();
     if source::is_read_only(path) || source::is_provider(path) {
-        if let Ok(contents) = source::read(path) {
+        if let Ok(contents) = source.read(path) {
             contents.as_ref().hash(&mut hasher);
         }
     } else if let Ok(meta) = fs::metadata(path) {
@@ -141,18 +145,19 @@ pub fn is_indexable(path: &Path, file_types: &RegisteredFileTypes) -> bool {
         .is_some_and(|capabilities| capabilities.text_search)
 }
 
-pub fn index_files(
+fn index_files(
     writer: &IndexWriter,
     paths: &[PathBuf],
     path_field: Field,
     name_field: Field,
     content_field: Field,
     fingerprint_field: Field,
+    source: &source::IndexReader,
 ) -> tantivy::Result<()> {
     for path in paths {
         let name = display_name(path);
-        let content = source::read_to_string(path).unwrap_or_default();
-        let fp = file_fingerprint(path);
+        let content = source.read_to_string(path).unwrap_or_default();
+        let fp = file_fingerprint(path, source);
         writer.add_document(doc!(
             path_field => path.to_string_lossy().as_ref(),
             name_field => name,
@@ -163,17 +168,18 @@ pub fn index_files(
     Ok(())
 }
 
-pub fn add_files(
+fn add_files(
     writer: &IndexWriter,
     files: &HashMap<PathBuf, u64>,
     path_field: Field,
     name_field: Field,
     content_field: Field,
     fingerprint_field: Field,
+    source: &source::IndexReader,
 ) -> tantivy::Result<()> {
     for (path, fp) in files {
         let name = display_name(path);
-        let content = source::read_to_string(path).unwrap_or_default();
+        let content = source.read_to_string(path).unwrap_or_default();
         writer.add_document(doc!(
             path_field => path.to_string_lossy().as_ref(),
             name_field => name,
@@ -196,10 +202,11 @@ pub fn incremental_update(
     let reader = index.reader()?;
     let searcher = reader.searcher();
 
+    let source = source::IndexReader::for_files(catalogued_paths);
     let current: HashMap<PathBuf, u64> = catalogued_paths
         .iter()
-        .filter(|path| is_indexable(path, file_types) && source::is_file(path))
-        .map(|path| (path.clone(), file_fingerprint(path)))
+        .filter(|path| is_indexable(path, file_types) && source.is_file(path))
+        .map(|path| (path.clone(), file_fingerprint(path, &source)))
         .collect();
 
     let mut indexed_paths: HashMap<PathBuf, u64> = HashMap::new();
@@ -249,6 +256,7 @@ pub fn incremental_update(
         name_field,
         content_field,
         fingerprint_field,
+        &source,
     )?;
 
     writer.commit()?;

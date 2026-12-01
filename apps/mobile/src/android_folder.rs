@@ -1,6 +1,6 @@
 //! The Activity returns a persisted tree grant. Attach each catalog or editor
 //! thread to the VM for the duration of its `ContentResolver` call.
-use datalith_vault::source::provider::{DocumentProvider, Mount};
+use datalith_vault::source::provider::{Attributes, DocumentProvider, IndexDirectory, Mount};
 use futures_channel::oneshot;
 use jni::{
     JNIEnv, JavaVM,
@@ -105,6 +105,7 @@ extern "system" fn Java_build_mycelium_datalith_DatalithActivity_folderPicked(
         let _ = tx.send(result);
     }
 }
+#[derive(Clone)]
 struct Provider(String);
 impl Provider {
     fn operation(
@@ -115,14 +116,31 @@ impl Provider {
         expected: Option<&[u8]>,
         content: Option<&[u8]>,
     ) -> io::Result<Vec<u8>> {
+        let path = path
+            .to_str()
+            .ok_or_else(|| io::Error::other("Invalid document name"))?;
+        self.request(
+            op,
+            path,
+            to.and_then(Path::to_str).unwrap_or(""),
+            expected,
+            content,
+        )
+    }
+
+    fn request(
+        &self,
+        op: &str,
+        path: &str,
+        to: &str,
+        expected: Option<&[u8]>,
+        content: Option<&[u8]>,
+    ) -> io::Result<Vec<u8>> {
         activity(|env, app| {
             let grant = env.new_string(&self.0)?;
             let operation = env.new_string(op)?;
-            let path = env.new_string(
-                path.to_str()
-                    .ok_or_else(|| io::Error::other("Invalid document name"))?,
-            )?;
-            let destination = env.new_string(to.and_then(Path::to_str).unwrap_or(""))?;
+            let path = env.new_string(path)?;
+            let destination = env.new_string(to)?;
             let expected = match expected {
                 Some(bytes) => JObject::from(env.byte_array_from_slice(bytes)?),
                 None => JObject::null(),
@@ -148,12 +166,51 @@ impl Provider {
         .map_err(io::Error::other)
     }
 }
+struct ListedDirectory {
+    provider: Provider,
+    files: std::collections::HashMap<String, (String, Attributes)>,
+}
+impl IndexDirectory for ListedDirectory {
+    fn attributes(&self, name: &str) -> Option<Attributes> {
+        self.files.get(name).map(|(_, attributes)| *attributes)
+    }
+    fn read(&self, name: &str) -> io::Result<Vec<u8>> {
+        let (id, _) = self.files.get(name).ok_or(io::ErrorKind::NotFound)?;
+        self.provider.request("readListed", id, "", None, None)
+    }
+}
 impl DocumentProvider for Provider {
-    fn attributes(&self, p: &Path) -> io::Result<datalith_vault::source::provider::Attributes> {
+    fn index_directory(&self, directory: &Path) -> io::Result<Option<Box<dyn IndexDirectory>>> {
+        let rows: Vec<(String, String, i64, i64)> = serde_json::from_slice(&self.operation(
+            "indexDirectory",
+            directory,
+            None,
+            None,
+            None,
+        )?)
+        .map_err(io::Error::other)?;
+        let files = rows
+            .into_iter()
+            .map(|(name, id, size, modified)| {
+                let attributes = Attributes {
+                    size,
+                    modified_ns: modified.saturating_mul(1_000_000),
+                    created_ns: 0,
+                };
+                (name, (id, attributes))
+            })
+            .collect();
+        Ok(Some(Box::new(ListedDirectory {
+            provider: self.clone(),
+            files,
+        })))
+    }
+
+    fn attributes(&self, p: &Path) -> io::Result<Attributes> {
         let [size, modified_ms]: [i64; 2] =
             serde_json::from_slice(&self.operation("attributes", p, None, None, None)?)
                 .map_err(io::Error::other)?;
-        Ok(datalith_vault::source::provider::Attributes {
+        Ok(Attributes {
             size,
             modified_ns: modified_ms.saturating_mul(1_000_000),
             created_ns: 0,
