@@ -29,7 +29,7 @@ struct SharedVaults: Codable {
   let recent: [SavedVault]
   let current: String?
 
-  private static let group = "group.build.mycelium.datalith.native"
+  static let group = "group.build.mycelium.datalith.native"
   private static let key = "shareDestinations"
 
   static func load() -> Self {

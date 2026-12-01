@@ -13,6 +13,7 @@ targets:
     sources:
       - Datalith
       - Shared/SharedVaults.swift
+      - Shared/ShareBarTheme.swift
       - Generated/DatalithBindings.swift
       - Generated/Icons.xcassets
       - path: ../../assets/logo/stable/datalith.icon
@@ -75,6 +76,7 @@ targets:
     sources:
       - ShareExtension
       - Shared/SharedVaults.swift
+      - Shared/ShareBarTheme.swift
       - Generated/DatalithBindings.swift
     dependencies:
       - target: DatalithBridge

@@ -10,7 +10,8 @@ struct NoteEditor: View {
       SourceEditor(model: model, controls: controls)
       EditorToolbar(controls: controls, markdown: model.documentKind == .note)
         .frame(height: max(48, toolbarLineHeight + 20))
-        .background(Theme.panel)
+        .background(Theme.canvas.ignoresSafeArea(.container, edges: .bottom))
+        .overlay(alignment: .top) { Divider().overlay(Theme.border) }
     }
   }
 }

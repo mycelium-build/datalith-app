@@ -82,10 +82,15 @@ extension View {
     scrollContentBackground(.hidden).presentationBackground(Theme.canvas).appAppearance().vaultToast()
   }
 
+  func themedBars() -> some View {
+    toolbarBackground(Theme.canvas, for: .navigationBar, .bottomBar)
+      .toolbarBackgroundVisibility(.visible, for: .navigationBar, .bottomBar)
+  }
+
   func appAppearance() -> some View {
     themeFont().foregroundStyle(Theme.ink).tint(Theme.accent)
       .environment(\.themeRevision, ThemeLibrary.shared.revision)
-      .background(Theme.canvas).preferredColorScheme(ThemeLibrary.shared.colorScheme)
+      .background(Theme.canvas.ignoresSafeArea()).preferredColorScheme(ThemeLibrary.shared.colorScheme)
   }
 }
 

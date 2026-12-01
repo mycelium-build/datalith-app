@@ -14,6 +14,7 @@ final class ThemeLibrary {
     didSet {
       AppSettings.defaults.set(preference.rawValue, forKey: "theme.appearance")
       revision += 1
+      publishBarTheme()
     }
   }
 
@@ -36,12 +37,20 @@ final class ThemeLibrary {
                        dark: defaults.string(forKey: "theme.dark") ?? "Datalith Dark")
     overrides = defaults.dictionary(forKey: "theme.fonts") as? [String: [String: String]] ?? [:]
     preference = AppearancePreference(rawValue: defaults.string(forKey: "theme.appearance") ?? "") ?? .system
+    publishBarTheme()
+  }
+
+  private func publishBarTheme() {
+    ShareBarTheme(light: current(.light).colors["background"] ?? 0xffffffff,
+                  dark: current(.dark).colors["background"] ?? 0x0a0a0aff,
+                  preference: preference.rawValue).publish()
   }
 
   func current(_ mode: ThemeMode) -> ThemeVariant { slots.resolve(mode, in: variants) }
 
   func apply(_ variant: ThemeVariant) {
     slots.apply(variant)
+    publishBarTheme()
     AppSettings.defaults.set(variant.name, forKey: "theme." + variant.mode.rawValue)
     revision += 1
   }

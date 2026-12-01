@@ -94,11 +94,11 @@ private struct SettingsPage: ViewModifier {
       .navigationTitle(size.isAccessibilitySize ? "" : title).navigationBarTitleDisplayMode(.inline)
       .toolbarVisibility(.hidden, for: .bottomBar)
       .toolbarVisibility(.visible, for: .navigationBar)
-      .toolbarBackground(Theme.canvas, for: .navigationBar)
+      .themedBars()
       .toolbar {
         ToolbarItem(placement: .principal) {
           if !size.isAccessibilitySize { heading }
-        }
+        }.withoutSystemBarMaterial()
       }
       .safeAreaInset(edge: .top, spacing: 0) {
         if size.isAccessibilitySize {

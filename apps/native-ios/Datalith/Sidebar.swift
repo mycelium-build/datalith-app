@@ -37,7 +37,7 @@ struct Sidebar: View {
         }.padding(.horizontal, 12).padding(.vertical, 4).frame(minHeight: 48)
       }.buttonStyle(.plain).accessibilityLabel("Switch vault, " + model.vaultName)
         .accessibilityIdentifier("vaultMenu")
-      Divider()
+      Divider().overlay(Theme.border)
       GeometryReader { geo in
         ScrollViewReader { proxy in
           ScrollView {
@@ -63,7 +63,7 @@ struct Sidebar: View {
           }
         }.id(model.currentVaultID)
       }
-      Divider()
+      Divider().overlay(Theme.border)
       HStack(spacing: 0) {
         toolbarButton("New note", icon: "note-plus", id: "sidebarNewNote") {
           model.browserSheet = .create(parent, .note)
@@ -83,6 +83,7 @@ struct Sidebar: View {
       }
       .padding(.leading, cornerInsets.left)
       .padding(.trailing, cornerInsets.right)
+      .background(Theme.sidebar.ignoresSafeArea(.container, edges: .bottom))
       .background { SidebarSafeArea(insets: $cornerInsets) }
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("sidebarToolbar")

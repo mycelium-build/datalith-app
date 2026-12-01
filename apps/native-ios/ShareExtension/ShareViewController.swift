@@ -91,6 +91,8 @@ private extension NSItemProvider {
 
 private struct ClipSheet: View {
   let context: NSExtensionContext
+  @AppStorage(ShareBarTheme.key, store: ShareBarTheme.store) private var themeData = Data()
+  @Environment(\.colorScheme) private var scheme
   @State private var content: SharedContent?
   @State private var title = ""
   @State private var vaults: [SavedVault] = []
@@ -99,7 +101,9 @@ private struct ClipSheet: View {
   @State private var error: String?
 
   var body: some View {
-    NavigationStack {
+    let theme = (try? JSONDecoder().decode(ShareBarTheme.self, from: themeData)) ?? .defaults
+    let color = Color(uiColor: UIColor(rgba: (theme.scheme ?? scheme) == .dark ? theme.dark : theme.light))
+    return NavigationStack {
       Form {
         TextField("Note title", text: $title).disabled(content == nil)
         Picker("Vault", selection: $selection) {
@@ -107,16 +111,19 @@ private struct ClipSheet: View {
         }
         if let error { Text(error).foregroundStyle(.red).accessibilityAddTraits(.isStaticText) }
       }
+      .scrollContentBackground(.hidden).background(color.ignoresSafeArea())
+      .toolbarBackground(color, for: .navigationBar)
+      .toolbarBackgroundVisibility(.visible, for: .navigationBar)
       .navigationTitle("Save to Datalith").navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel") { context.cancelRequest(withError: CocoaError(.userCancelled)) }
             .disabled(saving)
-        }
+        }.withoutSystemBarMaterial()
         ToolbarItem(placement: .confirmationAction) {
           Button("Save") { Task { await save() } }
             .disabled(saving || content == nil || selection.isEmpty || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
+        }.withoutSystemBarMaterial()
       }
       .disabled(saving)
       .task {
@@ -130,7 +137,7 @@ private struct ClipSheet: View {
           content = input
         } catch { self.error = error.localizedDescription }
       }
-    }
+    }.preferredColorScheme(theme.scheme)
   }
 
   private func save() async {

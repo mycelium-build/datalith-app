@@ -53,13 +53,6 @@ extension ThemeVariant {
   func color(_ key: String) -> Color { Color(uiColor: pigment(key) ?? .clear) }
 }
 
-private extension UIColor {
-  convenience init(rgba: UInt32) {
-    func channel(_ shift: Int) -> CGFloat { CGFloat((rgba >> shift) & 255) / 255 }
-    self.init(red: channel(24), green: channel(16), blue: channel(8), alpha: channel(0))
-  }
-}
-
 enum Theme {
   static func ui(_ key: String, fallback: UIColor) -> UIColor {
     let library = ThemeLibrary.shared

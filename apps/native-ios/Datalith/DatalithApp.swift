@@ -121,7 +121,12 @@ private struct ShellHost: UIViewControllerRepresentable {
   func makeUIViewController(context: Context) -> DocumentController {
     DocumentController(rootView: Shell(model: model))
   }
-  func updateUIViewController(_ controller: DocumentController, context: Context) {}
+  func updateUIViewController(_ controller: DocumentController, context: Context) {
+    // The hosting view also backs the system rail and the window's corner insets.
+    let color = UIColor(Theme.canvas)
+    controller.view.backgroundColor = color
+    controller.view.window?.backgroundColor = color
+  }
 }
 
 private final class DocumentController: UIHostingController<Shell>, DocumentShortcutSource {

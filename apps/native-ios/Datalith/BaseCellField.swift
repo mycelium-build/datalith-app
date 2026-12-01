@@ -1,12 +1,14 @@
 import SwiftUI
 
 struct BaseCellField: UIViewRepresentable {
+  @Environment(\.themeRevision) private var themeRevision
   @Bindable var state: BasePresentation
   let label: String
   let numeric: Bool
   let commit: () -> Void
 
   final class Field: UITextField, UITextFieldDelegate, UIGestureRecognizerDelegate, DocumentShortcutSource {
+    var barThemeRevision: Int?
     var submit: () -> Void = {}
     var cancel: () -> Void = {}
     var change: (String) -> Void = { _ in }
@@ -73,8 +75,12 @@ struct BaseCellField: UIViewRepresentable {
     )
     close.accessibilityLabel = "Cancel edit"
     let done = UIBarButtonItem(
-      image: UIImage(named: "check"), style: .done, target: field, action: #selector(Field.save))
+      image: UIImage(named: "check"), style: .plain, target: field, action: #selector(Field.save))
     done.accessibilityLabel = "Commit edit"
+    if #available(iOS 26, *) {
+      close.hidesSharedBackground = true
+      done.hidesSharedBackground = true
+    }
     bar.items = [.flexibleSpace(), close, done]
     bar.sizeToFit()
     field.inputAccessoryView = bar
@@ -84,6 +90,18 @@ struct BaseCellField: UIViewRepresentable {
   func updateUIView(_ field: Field, context: Context) {
     field.font = ThemeFonts.ui(.interface, traits: field.traitCollection)
     field.textColor = UIColor(Theme.ink)
+    if field.barThemeRevision != themeRevision, let bar = field.inputAccessoryView as? UIToolbar {
+      field.barThemeRevision = themeRevision
+      let appearance = UIToolbarAppearance()
+      appearance.configureWithOpaqueBackground()
+      appearance.backgroundColor = UIColor(Theme.canvas)
+      appearance.shadowColor = UIColor(Theme.border)
+      bar.standardAppearance = appearance
+      bar.compactAppearance = appearance
+      bar.scrollEdgeAppearance = appearance
+      bar.compactScrollEdgeAppearance = appearance
+      bar.tintColor = UIColor(Theme.ink)
+    }
     field.submit = commit
     field.cancel = { state.cancel() }
     field.change = { state.draft = $0 }

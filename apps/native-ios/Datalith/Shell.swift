@@ -4,6 +4,7 @@ import SwiftUI
 struct Shell: View {
   @Bindable var model: AppModel
   @Environment(\.horizontalSizeClass) private var horizontalSize
+  @Environment(\.displayScale) private var displayScale
   @State private var translation: CGFloat = 0
   @Environment(\.dynamicTypeSize) private var size
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -29,7 +30,7 @@ struct Shell: View {
         if wide, !layout.sidebar.isEmpty {
           sidebar(docked: true, viewportWidth: geo.size.width)
             .overlay(alignment: .trailing) {
-              if layout.posture == .columns { Theme.border.frame(width: 1) }
+              if layout.posture == .columns { Theme.border.frame(width: 1 / displayScale) }
             }
             .frame(width: width, height: layout.sidebar.height)
             .offset(x: layout.sidebar.minX, y: layout.sidebar.minY)
@@ -132,7 +133,7 @@ struct Shell: View {
           SettingsView(vault: model.service?.url).toolbar {
             ToolbarItem(placement: .confirmationAction) {
               Button("Done") { model.settings = false }
-            }
+            }.withoutSystemBarMaterial()
           }
         }.appAppearance().vaultToast().presentationSizing(.form)
       }
@@ -227,13 +228,13 @@ struct Shell: View {
       }
       .toolbarVisibility(size.isAccessibilitySize ? .hidden : .automatic, for: .navigationBar)
       .navigationDestination(isPresented: settingsPresentation(onPad: false)) { SettingsView(vault: model.service?.url) }
-      .toolbarBackground(Theme.canvas, for: .navigationBar, .bottomBar)
+      .themedBars()
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         if !size.isAccessibilitySize, model.path != nil || model.searching {
           ToolbarItem(placement: .principal) {
             documentTitle
-          }
+          }.withoutSystemBarMaterial()
         }
         if (!model.editing || model.documentKind == .other) && !model.searching && (wide || !model.drawer) {
           ToolbarItemGroup(placement: .bottomBar) {
@@ -281,7 +282,7 @@ struct Shell: View {
                 }
               }
             }
-          }
+          }.withoutSystemBarMaterial()
         }
       }
     }

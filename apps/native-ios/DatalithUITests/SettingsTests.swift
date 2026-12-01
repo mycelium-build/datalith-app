@@ -73,6 +73,24 @@ final class SettingsTests: XCTestCase {
     XCTAssertTrue(dark.isSelected)
   }
 
+  func testChangingThemeRepaintsTheVisibleTitleBar() throws {
+    try launch()
+    app.buttons["settings.theme"].tap()
+    app.segmentedControls.buttons["Light"].tap()
+    let search = app.textFields["Search themes"]
+    search.tap()
+    search.typeText("Solarized\n")
+    let titleBar = app.navigationBars.containing(.staticText, identifier: "Theme").firstMatch
+    XCTAssertTrue(titleBar.waitForExistence(timeout: 4))
+    let before = titleBar.screenshot()
+    keepScreen("theme-before-apply")
+    let theme = app.buttons["theme.apply.Solarized Light"]
+    theme.tap()
+    XCTAssertTrue(theme.isSelected)
+    XCTAssertNotEqual(before.pngRepresentation, titleBar.screenshot().pngRepresentation)
+    keepScreen("theme-after-apply")
+  }
+
   // Put fixtures in the simulator Files app's local provider, where the system
   // document picker can enumerate them. Only our unique vault is removed.
   private func filesRoot() throws -> URL {
