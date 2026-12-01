@@ -406,13 +406,11 @@ pub enum TouchCommand {
     TaskTag(String),
     TaskSort(usize),
     ReverseTaskSort,
-    /// Adds a card to the column a board shows.
-    NewCard,
+    /// Adds a card to the chosen column, or the one shown in a narrow pane.
+    NewCard(Option<serde_json::Value>),
     GraphFit,
     /// Opens or closes the list of the graph's notes.
     GraphFind,
-    /// Zooms the graph in (`true`) or out by one step.
-    GraphZoom(bool),
 }
 
 /// The filters and sort orders of a task list, and which are chosen.
@@ -442,6 +440,14 @@ impl FileHandler {
         match &self.viewer {
             Some(ViewerKind::Base(base)) if !self.is_editing() => base.touch_context(cx),
             _ => TouchContext::Document,
+        }
+    }
+
+    /// Destinations for New card when the board shows several columns at once.
+    pub fn new_card_columns(&self, cx: &App) -> Vec<(String, serde_json::Value)> {
+        match &self.viewer {
+            Some(ViewerKind::Base(base)) if !self.is_editing() => base.new_card_columns(cx),
+            _ => Vec::new(),
         }
     }
 

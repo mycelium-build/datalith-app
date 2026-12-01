@@ -218,7 +218,7 @@ impl Sheet {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pick {
     Command(Command, Option<PathBuf>),
-    Task(datalith_ui::handler::TouchCommand),
+    DocumentCommand(datalith_ui::handler::TouchCommand),
     BaseView(String),
     EditNotes(bool),
     ThemeVariant(Option<String>),

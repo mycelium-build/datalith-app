@@ -9,7 +9,7 @@ use std::{
 
 unsafe extern "C" {
     fn UIAccessibilityIsReduceMotionEnabled() -> bool;
-    fn datalith_install_controls(view: *mut c_void, background: u32);
+    fn datalith_install_controls(view: *mut c_void, background: u32, icons: *const c_char);
     fn datalith_set_controls_json(json: *const c_char, background: u32);
     fn datalith_preferred_text_size() -> f64;
     fn datalith_system_dark() -> bool;
@@ -73,9 +73,19 @@ pub fn attach(view: &Entity<Workspace>, window: &Window, cx: &App) {
         }));
     });
     let background: u32 = gpui_kit::Rgba::from(cx.theme().background).into();
+    let icons: std::collections::BTreeMap<_, _> = ScreenControls::FILE_COMMANDS
+        .into_iter()
+        .filter_map(|cmd| {
+            Some((
+                cmd.id(),
+                crate::workspace::sheet::pixel_icon(cmd.pixel_icon()?)?,
+            ))
+        })
+        .collect();
+    let icons = CString::new(serde_json::to_string(&icons).unwrap_or_default()).unwrap_or_default();
     // UIKit retains the window's content controller on the main thread.
     unsafe {
-        datalith_install_controls(native.ui_view.as_ptr(), background);
+        datalith_install_controls(native.ui_view.as_ptr(), background, icons.as_ptr());
     }
 }
 
@@ -182,4 +192,99 @@ pub fn system_dark() -> bool {
 /// `UIKit` exposes the active device preference on its main thread.
 pub fn reduce_motion() -> bool {
     unsafe { UIAccessibilityIsReduceMotionEnabled() }
+}
+
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "The Android cache lookup can fail"
+)]
+pub fn share_cache() -> anyhow::Result<std::path::PathBuf> {
+    Ok(std::env::temp_dir())
+}
+
+pub fn share_file(file: &std::path::Path, image: bool) -> anyhow::Result<()> {
+    unsafe extern "C" {
+        fn datalith_share_file(path: *const c_char, image: bool) -> bool;
+    }
+    let path = CString::new(file.as_os_str().as_encoded_bytes())?;
+    anyhow::ensure!(
+        unsafe { datalith_share_file(path.as_ptr(), image) },
+        "Share sheet unavailable"
+    );
+    Ok(())
+}
+
+/// `UIKit` buttons sit exactly in the slots GPUI laid out, including the
+/// translation of a drawer while the finger is on it. Slots not painted in
+/// this frame disappear (page, keyboard, hidden dock or closed drawer).
+#[derive(Clone, Copy)]
+pub enum Bar {
+    Sidebar,
+    Content,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+#[repr(C)]
+struct BarFrame {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Frames {
+    sidebar: BarFrame,
+    content: BarFrame,
+}
+
+thread_local! {
+    static PAINTED_BARS: std::cell::Cell<Frames> = std::cell::Cell::default();
+}
+
+pub fn toolbar_slot(bar: Bar) -> impl gpui_kit::IntoElement {
+    use gpui_kit::Styled as _;
+    gpui_kit::canvas(
+        |_, _, _| {},
+        move |bounds, (), _, _| {
+            let frame = BarFrame {
+                x: bounds.origin.x.into(),
+                y: bounds.origin.y.into(),
+                width: bounds.size.width.into(),
+                height: bounds.size.height.into(),
+            };
+            PAINTED_BARS.with(|cell| {
+                let mut frames = cell.get();
+                match bar {
+                    Bar::Sidebar => frames.sidebar = frame,
+                    Bar::Content => frames.content = frame,
+                }
+                cell.set(frames);
+            });
+        },
+    )
+    .w_full()
+    .h(px(match bar {
+        Bar::Sidebar => 44.,
+        Bar::Content => 56.,
+    }))
+    .flex_none()
+}
+
+pub fn place_toolbars() -> impl gpui_kit::IntoElement {
+    use gpui_kit::Styled as _;
+    unsafe extern "C" {
+        fn datalith_place_toolbars(sidebar: BarFrame, content: BarFrame);
+    }
+    gpui_kit::canvas(
+        |_, _, _| {},
+        |_, (), _, _| {
+            let frames = PAINTED_BARS.take();
+            unsafe {
+                datalith_place_toolbars(frames.sidebar, frames.content);
+            }
+        },
+    )
+    .absolute()
+    .size_full()
 }

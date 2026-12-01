@@ -473,3 +473,29 @@ pub fn system_confirms_copy() -> bool {
         .unwrap_or(0)
     }) >= TIRAMISU
 }
+
+pub fn share_cache() -> anyhow::Result<PathBuf> {
+    activity(|env, app| {
+        let dir = env
+            .call_method(app, "getCacheDir", "()Ljava/io/File;", &[])?
+            .l()?;
+        let path = JString::from(
+            env.call_method(dir, "getAbsolutePath", "()Ljava/lang/String;", &[])?
+                .l()?,
+        );
+        Ok(PathBuf::from(String::from(env.get_string(&path)?)))
+    })
+}
+
+pub fn share_file(file: &Path, image: bool) -> anyhow::Result<()> {
+    activity(|env, app| {
+        let path = env.new_string(file.to_string_lossy())?;
+        env.call_method(
+            app,
+            "shareDocument",
+            "(Ljava/lang/String;Z)V",
+            &[JValue::Object(&path), JValue::Bool(u8::from(image))],
+        )?;
+        Ok(())
+    })
+}

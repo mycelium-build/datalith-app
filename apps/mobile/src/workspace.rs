@@ -9,9 +9,12 @@ mod navigation;
 mod panels;
 pub mod search;
 mod session;
+#[cfg(any(target_os = "ios", target_os = "android"))]
+mod share;
 pub mod sheet;
 mod shell;
 pub use controls::{Command, ScreenControls};
+use datalith_core::file_types::FileKind;
 use datalith_vault::source;
 use navigation::{Fold, Panes, Surface};
 pub use panels::{Choice, FontCatalog};
@@ -988,7 +991,7 @@ impl Workspace {
                 writable: !h.is_read_only(),
                 can_toggle: h.can_toggle_mode(),
                 editing: h.is_editing(),
-                definition: doc.path.extension().is_some_and(|e| e == "base"),
+                definition: FileKind::for_path(&doc.path) == Some(FileKind::Base),
                 view: match h.touch_context(cx) {
                     TouchContext::Document => controls::View::Note,
                     TouchContext::Tasks { .. } => controls::View::Tasks,
@@ -1019,11 +1022,7 @@ impl Workspace {
             keyboard,
             regular,
             sidebar,
-            sidebar_open: self.shell.facts.sidebar == Some(shell::Sidebar::Drawer)
-                && self.shell.sidebar.open(),
-            // UIKit recognizes two fingers on iOS (see `ios::attach`), the
-            // patched backend on Android (`android-pinch.patch`).
-            pinch: true,
+            sidebar_open: self.shell.sidebar.shown(),
         })
     }
 
@@ -1046,6 +1045,8 @@ impl Workspace {
                 | Command::NewTodo
                 | Command::NewBase
                 | Command::NewFolder
+                | Command::NewFileTypes
+                | Command::Rename
         ) {
             self.close_cover(w, cx);
         }
@@ -1067,12 +1068,15 @@ impl Workspace {
                     self.perform_file_action(path, command, cx);
                 }
             }
+            Command::Share => {
+                #[cfg(any(target_os = "ios", target_os = "android"))]
+                self.share_document(cx);
+            }
             Command::Settings => self.open_page(Page::Settings, w, cx),
-            Command::NewCard => self.touch_command(TouchCommand::NewCard, w, cx),
+            Command::NewCard => self.new_card(w, cx),
             Command::GraphFit => self.touch_command(TouchCommand::GraphFit, w, cx),
             Command::GraphFind => self.touch_command(TouchCommand::GraphFind, w, cx),
-            Command::GraphZoomOut => self.touch_command(TouchCommand::GraphZoom(false), w, cx),
-            Command::GraphZoomIn => self.touch_command(TouchCommand::GraphZoom(true), w, cx),
+            Command::NewFileTypes => self.show_new_file_types(w, cx),
             Command::TaskFilter => self.choose(Choice::TaskFilter, w, cx),
             Command::TaskSort => self.choose(Choice::TaskSort, w, cx),
             Command::ToggleSidebar => {
@@ -1096,6 +1100,40 @@ impl Workspace {
                 }
             }
         }
+    }
+
+    fn new_card(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.current() else { return };
+        let columns = doc.handler.read(cx).new_card_columns(cx);
+        if columns.len() <= 1 {
+            self.touch_command(TouchCommand::NewCard(None), w, cx);
+            return;
+        }
+        let (rows, picks) = columns
+            .into_iter()
+            .map(|(label, value)| {
+                (
+                    sheet::Row {
+                        label,
+                        ..sheet::Row::default()
+                    },
+                    sheet::Pick::DocumentCommand(TouchCommand::NewCard(Some(value))),
+                )
+            })
+            .unzip();
+        let model = sheet::Sheet {
+            title: Some("Add card to column".into()),
+            sections: vec![rows],
+            ..sheet::Sheet::default()
+        };
+        self.present_sheet(
+            sheet::Open::new(
+                sheet::Purpose::DocumentOptions(doc.path.clone()),
+                model,
+                picks,
+            ),
+            cx,
+        );
     }
 
     /// Sends a command of the bar to the document shown.
@@ -1153,7 +1191,7 @@ impl Workspace {
         keyboard: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        let detail = v_flex().flex_1().min_w_0();
+        let detail = v_flex().flex_1().min_w_0().min_h_0().overflow_hidden();
         if let Some(doc) = self.current() {
             // While the drawer slides, reuse the stationary document's scene.
             let body = div().flex_1().min_h_0().map(|body| {
@@ -1194,7 +1232,7 @@ impl Workspace {
                     .child(if self.deleted_document.is_some() {
                         "File deleted"
                     } else {
-                        "Select a file"
+                        "Open a file from the sidebar"
                     }),
             )
         }
@@ -1204,7 +1242,9 @@ impl Workspace {
     /// it, and the editing bar serves it.
     fn markdown_note(doc: &Document, cx: &gpui_kit::App) -> bool {
         let h = doc.handler.read(cx);
-        !h.is_read_only() && h.input().is_some() && doc.path.extension().is_some_and(|e| e == "md")
+        !h.is_read_only()
+            && h.input().is_some()
+            && FileKind::for_path(&doc.path) == Some(FileKind::Markdown)
     }
 
     /// The open Markdown note while it is in Edit, which the editing bar
@@ -1288,35 +1328,96 @@ impl Workspace {
     }
 }
 
+struct PaneLayout {
+    fold: Fold,
+    panes: Panes,
+    to_fold: gpui_kit::Pixels,
+    keyboard: bool,
+    searching: bool,
+}
+
 impl Workspace {
+    fn reveal_after_layout(
+        &mut self,
+        fold: Fold,
+        panes: Panes,
+        width: gpui_kit::Pixels,
+        window: &Window,
+    ) {
+        let layout = (
+            fold,
+            panes.split,
+            f32::from(width).round().to_bits(),
+            f32::from(window.rem_size()).round().to_bits(),
+        );
+        if self.layout != Some(layout) {
+            self.layout = Some(layout);
+            if let Some(path) = self.active.clone()
+                && let Some(tree) = self.folders.first_mut()
+            {
+                tree.reveal(&path);
+            }
+        }
+    }
+
+    fn sidebar_panel(
+        &self,
+        folder: &crate::browser::Folder,
+        controls: &ScreenControls,
+        cx: &Context<Self>,
+    ) -> gpui_kit::Div {
+        let selected = self.current().map(|d| d.path.as_path());
+        let tree = folder.render(self, selected, cx);
+        #[cfg(target_os = "ios")]
+        let toolbar = crate::ios::toolbar_slot(crate::ios::Bar::Sidebar);
+        #[cfg(not(target_os = "ios"))]
+        let toolbar = bar::sidebar(controls, cx);
+        #[cfg(target_os = "ios")]
+        let _ = controls; // UIKit receives both sets of commands in ios::update.
+        v_flex()
+            .size_full()
+            .child(div().flex_1().min_h_0().child(tree))
+            .child(toolbar)
+    }
+
     /// The panes of the screen. `to_fold` is how far into the content the
     /// fold of a half-open foldable lies: the browser keeps one side of it
     /// and the document, page or form the other.
     fn content(
         &self,
-        fold: Fold,
-        panes: Panes,
-        to_fold: gpui_kit::Pixels,
-        keyboard: bool,
-        // The browser's search field has the focus.
-        searching: bool,
+        layout: &PaneLayout,
+        controls: &ScreenControls,
         cx: &Context<Self>,
     ) -> gpui_kit::Div {
-        let surface = self.surface();
-        // The editing commands belong to what is being edited, with or
-        // without a software keyboard: a hardware keyboard shows none.
-        let typing = self.editing(cx);
-        let main = match &self.page {
-            Some(page) => Some(self.render_page(*page, cx)),
-            None if panes.split || surface != Surface::Folder => {
-                Some(self.detail(typing, keyboard, cx).into_any_element())
-            }
-            None => None,
-        };
-        let browser = self.folders.last().filter(|_| panes.browser).map(|folder| {
-            let selected = self.current().map(|d| d.path.as_path());
-            folder.render(self, selected, !panes.split, cx)
+        let PaneLayout {
+            fold,
+            panes,
+            to_fold,
+            keyboard,
+            searching,
+        } = *layout;
+        let body = self.page.map_or_else(
+            || {
+                self.detail(self.editing(cx), keyboard, cx)
+                    .into_any_element()
+            },
+            |page| self.render_page(page, cx),
+        );
+        let main = v_flex().relative().flex_1().min_w_0().min_h_0();
+        #[cfg(not(target_os = "ios"))]
+        let main = main.children(bar::top(controls, self.document_sheet_open(cx), cx));
+        let main = main.child(body);
+        #[cfg(not(target_os = "ios"))]
+        let main = main.children(bar::floating(controls, cx));
+        #[cfg(target_os = "ios")]
+        let main = main.when(controls.browsing && !controls.keyboard, |pane| {
+            pane.child(crate::ios::toolbar_slot(crate::ios::Bar::Content))
         });
+        let browser = self
+            .folders
+            .last()
+            .filter(|_| panes.browser)
+            .map(|folder| self.sidebar_panel(folder, controls, cx));
         match fold {
             // The keyboard of a tabletop fills the lower half. What is left,
             // the upper half, goes to the pane being typed in: the browser
@@ -1325,7 +1426,7 @@ impl Workspace {
                 .flex_1()
                 .min_h_0()
                 .children(if searching { browser } else { None })
-                .children(if searching { None } else { main }),
+                .when(!searching, |pane| pane.child(main)),
             Fold::Tabletop => v_flex()
                 .flex_1()
                 .min_h_0()
@@ -1336,7 +1437,7 @@ impl Workspace {
                         .max_h_full()
                         .border_b_1()
                         .border_color(cx.theme().border)
-                        .children(main),
+                        .child(main),
                 )
                 .child(div().flex_1().min_h_0().children(browser)),
             Fold::Book | Fold::Flat => {
@@ -1360,7 +1461,7 @@ impl Workspace {
                     .min_h_0()
                     .items_stretch()
                     .children(browser)
-                    .children(main)
+                    .child(main)
             }
         }
     }
@@ -1378,11 +1479,15 @@ impl Render for Workspace {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground);
         let viewport = window.viewport_size();
-        let wide = wide_layout(
-            f32::from(bounds.size.width),
-            f32::from(viewport.width.min(viewport.height)),
-            f32::from(window.rem_size()),
-        );
+        let wide = if cfg!(target_os = "android") {
+            bounds.size.width >= px(600.)
+        } else {
+            wide_layout(
+                f32::from(bounds.size.width),
+                f32::from(viewport.width.min(viewport.height)),
+                f32::from(window.rem_size()),
+            )
+        };
         let keyboard = datalith_ui::touch::keyboard_visible(window);
         let surface = self.surface();
         let fold = Fold::of(
@@ -1393,20 +1498,7 @@ impl Render for Workspace {
         let shown = Panes::new(fold, wide, surface, self.preferences.sidebar_hidden);
         // The tree laid out anew, by a fold, a turn or another text size,
         // shows the document on screen again: its row in full sight.
-        let layout = (
-            fold,
-            shown.split,
-            f32::from(bounds.size.width).round().to_bits(),
-            f32::from(window.rem_size()).round().to_bits(),
-        );
-        if self.layout != Some(layout) {
-            self.layout = Some(layout);
-            if let Some(path) = self.active.clone()
-                && let Some(tree) = self.folders.first_mut()
-            {
-                tree.reveal(&path);
-            }
-        }
+        self.reveal_after_layout(fold, shown, bounds.size.width, window);
         self.shell.facts = self.gesture_facts(fold, shown, bounds.size.width, keyboard, window, cx);
         self.settle_search(shown, window, cx);
         let tree_shown = shown.browser || self.shell.sidebar.shown();
@@ -1430,14 +1522,6 @@ impl Render for Workspace {
         );
         #[cfg(target_os = "ios")]
         super::ios::update(&controls, cx.theme().background);
-        #[cfg(not(target_os = "ios"))]
-        if !self.shell.search_open {
-            panel = panel.children(bar::top(
-                &controls,
-                surface == Surface::Document && self.document_sheet_open(cx),
-                cx,
-            ));
-        }
         #[cfg(target_os = "android")]
         Self::android_chrome(cx);
         let (fold_x, fold_y) = Self::fold_center(viewport);
@@ -1450,18 +1534,27 @@ impl Render for Workspace {
         let content = if self.shell.search_open {
             v_flex().flex_1().min_h_0().child(self.search_screen(cx))
         } else {
-            let content = self.content(fold, shown, to_fold, keyboard, searching, cx);
+            let content = self.content(
+                &PaneLayout {
+                    fold,
+                    panes: shown,
+                    to_fold,
+                    keyboard,
+                    searching,
+                },
+                &controls,
+                cx,
+            );
             self.pulled(content, cx)
         };
         let content = self.navigation_content(content, shown.split, cx);
         panel = self.with_page_swipe(panel.overflow_hidden(), content, cx);
         panel = panel.track_focus(&self.focus);
         panel = self.feedback(panel, cx);
-        // The bar floats over the sidebar, whose commands it then holds.
-        panel = panel.children(self.sidebar_layer(shown.browser, window, cx));
-        #[cfg(not(target_os = "ios"))]
+        panel = panel.children(self.sidebar_layer(shown.browser, &controls, window, cx));
+        #[cfg(target_os = "ios")]
         {
-            panel = panel.children(bar::floating(&controls, cx));
+            panel = panel.child(crate::ios::place_toolbars());
         }
         self.with_arbiter(panel, cx).on_key_down(cx.listener(
             |v, event: &gpui_kit::KeyDownEvent, w, cx| {
@@ -1470,31 +1563,6 @@ impl Render for Workspace {
                 }
             },
         ))
-    }
-}
-
-/// The height the bars Android draws in GPUI cover at the bottom of the
-/// window, which content keeps clear of. `UIKit` lays its toolbar outside.
-#[cfg_attr(
-    target_os = "ios",
-    allow(clippy::missing_const_for_fn, clippy::unnecessary_wraps)
-)]
-#[cfg_attr(
-    not(target_os = "ios"),
-    allow(
-        clippy::unnecessary_wraps,
-        reason = "None where the host lays its own toolbar"
-    )
-)]
-pub fn floating_bar_clearance(cx: &gpui_kit::App) -> Option<gpui_kit::DefiniteLength> {
-    #[cfg(not(target_os = "ios"))]
-    {
-        Some(bar::clearance(cx))
-    }
-    #[cfg(target_os = "ios")]
-    {
-        let _ = cx;
-        None
     }
 }
 

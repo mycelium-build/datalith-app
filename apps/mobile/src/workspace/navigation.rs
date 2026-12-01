@@ -48,7 +48,7 @@ pub struct Panes {
 
 impl Panes {
     /// `wide`: a flat window has room for the browser beside the document.
-    pub fn new(fold: Fold, wide: bool, surface: Surface, sidebar_hidden: bool) -> Self {
+    pub const fn new(fold: Fold, wide: bool, surface: Surface, sidebar_hidden: bool) -> Self {
         let browsing = matches!(
             surface,
             Surface::Folder | Surface::Document | Surface::Deleted
@@ -61,14 +61,12 @@ impl Panes {
             },
             Fold::Flat if wide => Self {
                 split: true,
-                // Hidden only beside a document: with nothing open, the
-                // browser is all there is to show.
-                browser: browsing && !(sidebar_hidden && surface == Surface::Document),
+                browser: browsing && !sidebar_hidden,
                 hideable: true,
             },
             Fold::Flat => Self {
                 split: false,
-                browser: surface == Surface::Folder,
+                browser: false,
                 hideable: false,
             },
         }
@@ -160,15 +158,15 @@ mod tests {
     }
 
     #[test]
-    fn the_browser_hides_only_beside_a_document_on_a_wide_flat_screen() {
+    fn the_browser_is_a_drawer_when_compact_and_toggles_on_a_wide_flat_screen() {
         let wide = |surface, hidden| Panes::new(Fold::Flat, true, surface, hidden);
         assert!(wide(Surface::Document, false).browser);
         assert!(!wide(Surface::Document, true).browser);
-        assert!(wide(Surface::Folder, true).browser, "nothing else to show");
+        assert!(!wide(Surface::Folder, true).browser);
         assert!(!wide(Surface::Page, false).browser, "a page covers both");
         assert!(wide(Surface::Document, true).hideable);
         let compact = |surface| Panes::new(Fold::Flat, false, surface, false);
-        assert!(compact(Surface::Folder).browser && !compact(Surface::Folder).split);
+        assert!(!compact(Surface::Folder).browser && !compact(Surface::Folder).split);
         assert!(!compact(Surface::Document).browser && !compact(Surface::Document).hideable);
     }
 

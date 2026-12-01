@@ -24,7 +24,7 @@ static NSString *string(id value) { return [value isKindOfClass:NSString.class] 
 // A Datalith pixel icon, drawn square by square at `points` tall, each pixel
 // a whole number of screen pixels so its edges stay sharp. A template image:
 // it takes the tint of where it sits.
-static UIImage *pixelImage(id icon, CGFloat points) {
+UIImage *datalith_pixel_image(id icon, CGFloat points) {
     if (![icon isKindOfClass:NSDictionary.class]) return nil;
     CGFloat width = [icon[@"width"] doubleValue], height = [icon[@"height"] doubleValue];
     NSArray *pixels = icon[@"pixels"];
@@ -81,7 +81,7 @@ static void finish(UIViewController *controller, uint64_t identifier, NSString *
     // as the item itself, its icon and name, above them.
     self.title = large ? title : nil;
     if (!large && title) {
-        UIImageView *icon = [[UIImageView alloc] initWithImage:pixelImage(model[@"icon"], 20)];
+        UIImageView *icon = [[UIImageView alloc] initWithImage:datalith_pixel_image(model[@"icon"], 20)];
         icon.tintColor = UIColor.secondaryLabelColor;
         [icon setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         UILabel *name = [UILabel new];
@@ -130,7 +130,7 @@ static void finish(UIViewController *controller, uint64_t identifier, NSString *
     content.textProperties.numberOfLines = 0;
     // The Datalith pixel icons, as the tree draws them, at the text's size.
     CGFloat glyph = [UIFontMetrics.defaultMetrics scaledValueForValue:20];
-    content.image = pixelImage(row[@"icon"], glyph);
+    content.image = datalith_pixel_image(row[@"icon"], glyph);
     content.imageProperties.reservedLayoutSize = CGSizeMake(glyph, glyph);
     BOOL destructive = [row[@"destructive"] boolValue];
     BOOL disabled = [row[@"disabled"] boolValue];
@@ -153,7 +153,7 @@ static void finish(UIViewController *controller, uint64_t identifier, NSString *
         NSMutableArray *views = [NSMutableArray array];
         for (NSDictionary *mark in marks) {
             if (![mark isKindOfClass:NSDictionary.class]) continue;
-            UIImageView *view = [[UIImageView alloc] initWithImage:pixelImage(mark[@"icon"], glyph * 0.8)];
+            UIImageView *view = [[UIImageView alloc] initWithImage:datalith_pixel_image(mark[@"icon"], glyph * 0.8)];
             view.tintColor = [mark[@"accent"] boolValue] ? nil : UIColor.secondaryLabelColor;
             [views addObject:view];
         }

@@ -19,3 +19,5 @@ android {
         jniLibs.srcDir("build/native")
     }
 }
+
+dependencies { implementation("androidx.core:core:1.13.1") }

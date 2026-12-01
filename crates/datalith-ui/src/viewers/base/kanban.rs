@@ -222,10 +222,25 @@ impl BaseViewState {
         writable && grouped
     }
 
-    /// Opens the field that names a new card in the one column a narrow
-    /// touch screen shows.
-    pub(super) fn begin_card_in_shown_column(
+    pub(super) fn new_card_columns(&self) -> Vec<(String, serde_json::Value)> {
+        let BaseStatus::Ready(snapshot) = &self.status else {
+            return Vec::new();
+        };
+        let Some(view) = snapshot.definition.views.get(snapshot.view_index) else {
+            return Vec::new();
+        };
+        if self.shows_one_column(view) || !self.can_create_card(view) {
+            return Vec::new();
+        }
+        build_columns(snapshot, view)
+            .into_iter()
+            .map(|column| (column.label, column.raw))
+            .collect()
+    }
+
+    pub(super) fn begin_card_in_column(
         &mut self,
+        chosen: Option<&serde_json::Value>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -235,16 +250,32 @@ impl BaseViewState {
         let Some(view) = snapshot.definition.views.get(snapshot.view_index) else {
             return;
         };
-        let columns = build_columns(snapshot, view);
-        let active = self.kanban.as_ref().and_then(|b| b.active_column.as_ref());
-        let Some(column) = columns
-            .iter()
-            .find(|col| Some(&col.raw) == active)
-            .or_else(|| columns.first())
-        else {
+        if !self.can_create_card(view) {
             return;
-        };
+        }
+        let columns = build_columns(snapshot, view);
+        let Some(board) = &self.kanban else { return };
+        let column = chosen.map_or_else(
+            || {
+                columns
+                    .iter()
+                    .find(|col| Some(&col.raw) == board.active_column.as_ref())
+                    .or_else(|| columns.first())
+            },
+            |raw| columns.iter().find(|col| &col.raw == raw),
+        );
+        let Some(column) = column else { return };
         let (raw, ordinal) = (column.raw.clone(), column.ordinal);
+        if chosen.is_some()
+            && let Some(config) = view.as_kanban()
+        {
+            let index = f32::from(u16::try_from(ordinal).unwrap_or(u16::MAX));
+            let x = px(index * (config.column_width + BOARD_GAP))
+                .min(board.h_scroll_handle.max_offset().x);
+            board
+                .h_scroll_handle
+                .set_offset(gpui_kit::point(px(-f32::from(x)), px(0.)));
+        }
         self.begin_new_card(raw, ordinal, window, cx);
     }
 
@@ -589,7 +620,6 @@ fn render_column(
     };
     let raw = column.raw.clone();
     let drop_raw = raw.clone();
-    let ordinal = column.ordinal;
     v_flex()
         .id(ElementId::Name(
             format!("base-kanban-column-{}", column.ordinal).into(),
@@ -623,33 +653,26 @@ fn render_column(
             }
         })
         .child(body)
-        // Alone on a touch screen, the bar of the screen adds the card; a
-        // column already naming one leaves the room to the keyboard.
-        .when(!alone && !adding, |el| {
-            el.child(
-                Button::new(ElementId::Name(
-                    format!("base-kanban-new-{}", column.ordinal).into(),
-                ))
-                .ghost()
-                .map(|button| {
-                    if cfg!(any(target_os = "ios", target_os = "android")) {
-                        button.h(px(48.))
-                    } else {
-                        button.small()
-                    }
-                })
-                .label("+ New")
-                .on_click(cx.listener(move |state, _, window, cx| {
-                    // A touch screen names the card where it will be.
-                    if cfg!(any(target_os = "ios", target_os = "android")) {
-                        state.begin_new_card(raw.clone(), ordinal, window, cx);
-                    } else if let Err(error) = state.create_kanban_card(&raw, None, cx) {
-                        window.push_notification(card_creation_failed(&error), cx);
-                    }
-                }))
-                .into_any_element(),
-            )
-        })
+        // Mobile has one New card button in the content bar at every width.
+        .when(
+            !cfg!(any(target_os = "ios", target_os = "android")) && !adding,
+            |el| {
+                el.child(
+                    Button::new(ElementId::Name(
+                        format!("base-kanban-new-{}", column.ordinal).into(),
+                    ))
+                    .ghost()
+                    .small()
+                    .label("+ New")
+                    .on_click(cx.listener(move |state, _, window, cx| {
+                        if let Err(error) = state.create_kanban_card(&raw, None, cx) {
+                            window.push_notification(card_creation_failed(&error), cx);
+                        }
+                    }))
+                    .into_any_element(),
+                )
+            },
+        )
         .into_any_element()
 }
 

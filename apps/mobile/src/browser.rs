@@ -695,43 +695,29 @@ impl Folder {
         )
     }
 
-    /// A phone has no search field here: search is pulled down from the top,
-    /// over the tree as over a document. Elsewhere, with `compact` (the
-    /// browser fills the screen, as on a Duo half open) the field sits at
-    /// the bottom, within reach of the thumb and right above the keyboard
-    /// it raises; beside a document it stays under the header, like a
-    /// sidebar's.
+    /// Docked panes keep search under the vault name. On a phone, search
+    /// opens with a pull down on the document.
     pub fn render(
         &self,
         workspace: &Workspace,
         selected: Option<&Path>,
-        compact: bool,
         cx: &Context<Workspace>,
     ) -> impl IntoElement {
         let input = &workspace.search.input;
-        // Android draws its bar over the folder, except while the search,
-        // which hides that bar, is being typed: what is under the bar keeps
-        // clear of it, the last of the tree or the field at its bottom.
-        let bar =
-            crate::workspace::floating_bar_clearance(cx).filter(|_| !workspace.search.focused);
-        let search = div()
-            .px_3()
-            .py_1()
-            .when_some(bar.filter(|_| compact), gpui_kit::Styled::mb)
-            .child(
-                Input::new(input).cleanable(true).prefix(
-                    // The size of a row's icon, at every text size.
-                    Icon::new(IconName::Search)
-                        .map(|icon| {
-                            if datalith_ui::touch::accessibility_text(cx) {
-                                icon.size(px(24.))
-                            } else {
-                                icon.size_4()
-                            }
-                        })
-                        .text_color(cx.theme().muted_foreground),
-                ),
-            );
+        let search = div().px_3().py_1().child(
+            Input::new(input).cleanable(true).prefix(
+                // The size of a row's icon, at every text size.
+                Icon::new(IconName::Search)
+                    .map(|icon| {
+                        if datalith_ui::touch::accessibility_text(cx) {
+                            icon.size(px(24.))
+                        } else {
+                            icon.size_4()
+                        }
+                    })
+                    .text_color(cx.theme().muted_foreground),
+            ),
+        );
         #[cfg(any(target_os = "ios", target_os = "android"))]
         let search = search.child(super::text_input::registration(input));
         // At the top of the tree, a pull down reveals search.
@@ -761,12 +747,6 @@ impl Folder {
             .relative()
             .flex_1()
             .min_h_0()
-            // Without the field under them, the rows end above the bar:
-            // none scrolls under it.
-            .when_some(
-                bar.filter(|_| !compact || workspace.pulls_search()),
-                gpui_kit::Styled::mb,
-            )
             .child(root_press)
             .child(panned)
             .child(self.rows(workspace, selected, cx))
@@ -783,11 +763,7 @@ impl Folder {
         if workspace.pulls_search() {
             return panel.child(rows);
         }
-        if compact {
-            panel.child(rows).child(search)
-        } else {
-            panel.child(search).child(rows)
-        }
+        panel.child(search).child(rows)
     }
 }
 

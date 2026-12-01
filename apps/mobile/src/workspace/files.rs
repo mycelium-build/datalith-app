@@ -264,6 +264,27 @@ impl Workspace {
         }
     }
 
+    pub(super) fn show_new_file_types(&mut self, w: &Window, cx: &mut Context<Self>) {
+        let Some(dir) = self
+            .creation_folder(None)
+            .filter(|dir| !source::is_read_only(dir))
+        else {
+            return;
+        };
+        w.dismiss_virtual_keyboard();
+        crate::commands::haptic(Haptic::LongPress);
+        let types = [Command::NewTodo, Command::NewBase];
+        let sheet = Sheet {
+            sections: vec![types.into_iter().map(Row::command).collect()],
+            ..Sheet::default()
+        };
+        let picks = types
+            .into_iter()
+            .map(|kind| Pick::Command(kind, Some(dir.clone())))
+            .collect();
+        self.present_sheet(Open::new(Purpose::Actions(None), sheet, picks), cx);
+    }
+
     /// A command of a sheet or a bar that acts on a file: `target`, or the
     /// open document without one.
     pub(super) fn perform_file_action(
@@ -673,7 +694,7 @@ impl Workspace {
     fn pick(&mut self, pick: Pick, purpose: &Purpose, w: &mut Window, cx: &mut Context<Self>) {
         match pick {
             Pick::Command(command, target) => self.run_in_place(command, target, w, cx),
-            Pick::Task(command) => {
+            Pick::DocumentCommand(command) => {
                 if let Purpose::DocumentOptions(path) = purpose
                     && self.active.as_ref() == Some(path)
                 {

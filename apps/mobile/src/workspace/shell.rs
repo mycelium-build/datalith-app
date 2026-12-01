@@ -269,7 +269,7 @@ pub(super) const fn sidebar_kind(fold: Fold, panes: Panes, surface: Surface) -> 
         None
     } else if !panes.split {
         Some(Sidebar::Drawer)
-    } else if panes.hideable && !panes.browser && matches!(surface, Surface::Document) {
+    } else if panes.hideable && !panes.browser {
         Some(Sidebar::Dock)
     } else {
         None
@@ -410,13 +410,7 @@ impl Workspace {
         if let Some(page) = self.page_trail.last() {
             return self.render_page(*page, cx);
         }
-        if self.deleted_document.is_some() || self.current().is_some() {
-            return self.detail(None, false, cx).into_any_element();
-        }
-        self.folders.last().map_or_else(
-            || div().into_any_element(),
-            |folder| folder.render(self, None, true, cx).into_any_element(),
-        )
+        self.detail(None, false, cx).into_any_element()
     }
 
     /// Takes a pan for the shell, or leaves it to the content.
@@ -788,6 +782,7 @@ impl Workspace {
     pub(super) fn sidebar_layer(
         &mut self,
         browser: bool,
+        controls: &super::ScreenControls,
         w: &Window,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
@@ -803,7 +798,7 @@ impl Workspace {
             let contents = self
                 .folders
                 .last()
-                .map(|folder| folder.render(self, selected, false, cx));
+                .map(|folder| folder.render(self, selected, cx));
             let shift = f32::from(self.shell.warm) * 0.25;
             return Some(
                 v_flex()
@@ -824,11 +819,10 @@ impl Workspace {
         } else {
             0.
         };
-        let selected = self.current().map(|d| d.path.as_path());
         let contents = self
             .folders
             .last()
-            .map(|folder| folder.render(self, selected, false, cx));
+            .map(|folder| self.sidebar_panel(folder, controls, cx));
         Some(
             div()
                 .absolute()

@@ -87,11 +87,15 @@ impl BaseViewer {
         match snapshot.definition.views.get(snapshot.view_index) {
             Some(view) if view.view_type == ViewType::Graph => TouchContext::Graph,
             Some(view) if view.view_type == ViewType::Kanban => TouchContext::Board {
-                create: state.shows_one_column(view) && state.can_create_card(view),
+                create: state.can_create_card(view),
                 sheet: state.board_sheet_open(),
             },
             _ => rows,
         }
+    }
+
+    pub(crate) fn new_card_columns(&self, cx: &App) -> Vec<(String, serde_json::Value)> {
+        self.state.read(cx).new_card_columns()
     }
 
     pub(crate) fn pick_view(&self, name: String, cx: &mut App) {
@@ -116,20 +120,14 @@ impl BaseViewer {
     ) {
         use crate::handler::TouchCommand;
         self.state.update(cx, |state, cx| match command {
-            TouchCommand::NewCard => state.begin_card_in_shown_column(window, cx),
+            TouchCommand::NewCard(column) => {
+                state.begin_card_in_column(column.as_ref(), window, cx);
+            }
             TouchCommand::GraphFit => {
                 state.update_shown_graph(cx, graph::GraphState::reset_zoom);
             }
             TouchCommand::GraphFind => {
                 state.update_shown_graph(cx, graph::GraphState::toggle_note_list);
-            }
-            TouchCommand::GraphZoom(closer) => {
-                let factor = if *closer {
-                    ZOOM_STEP
-                } else {
-                    ZOOM_STEP.recip()
-                };
-                state.update_shown_graph(cx, |graph, cx| graph.zoom_by(factor, cx));
             }
             _ => {}
         });

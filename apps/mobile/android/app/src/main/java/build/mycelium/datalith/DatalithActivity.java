@@ -145,6 +145,28 @@ public final class DatalithActivity extends GpuiInputActivity {
         });
     }
 
+    public void shareDocument(String path, boolean image) throws java.io.IOException {
+        java.io.File file = new java.io.File(path);
+        String name = file.getName();
+        Uri uri = androidx.core.content.FileProvider.getUriForFile(this, getPackageName() + ".share", file);
+        Intent send = new Intent(Intent.ACTION_SEND);
+        String mime = "text/plain";
+        if (image) {
+            String extension = name.substring(name.lastIndexOf('.') + 1).toLowerCase(java.util.Locale.ROOT);
+            mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
+            if (mime == null) mime = "image/*";
+        } else if (file.length() <= 128 * 1024) {
+            // Binder limits the size of intent extras. The stream always carries the complete file.
+            send.putExtra(Intent.EXTRA_TEXT, new String(java.nio.file.Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+        }
+        send.setType(mime);
+        send.putExtra(Intent.EXTRA_SUBJECT, name);
+        send.putExtra(Intent.EXTRA_STREAM, uri);
+        send.setClipData(android.content.ClipData.newRawUri(name, uri));
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(Intent.createChooser(send, null));
+    }
+
     public void chooseVault() {
         runOnUiThread(() -> {
             try {

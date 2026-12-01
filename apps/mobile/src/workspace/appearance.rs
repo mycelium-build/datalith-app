@@ -98,7 +98,7 @@ fn task_options(
         if !options.is_empty() {
             let (rows, actions): (Vec<_>, Vec<_>) = options.into_iter().unzip();
             sections.push(rows);
-            picks.extend(actions.into_iter().map(Pick::Task));
+            picks.extend(actions.into_iter().map(Pick::DocumentCommand));
             section_titles.push(title.to_owned());
         }
     };

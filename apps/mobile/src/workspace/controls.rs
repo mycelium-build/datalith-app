@@ -8,12 +8,11 @@
 //! offers. Moving and duplicating a file are rarer: they stay in the menu
 //! of its row in the folder.
 //!
-//! - The title and the primary action (Edit or Done) at the top; Back,
-//!   Forward and the commands in a bottom bar within thumb reach, at every
-//!   width. The keyboard covers that bar, so it steps aside while the
-//!   keyboard is up.
-//! - Regular (a tablet, an open foldable): the toggle of the browser beside
-//!   the document leads that bar, next to Back and Forward.
+//! - File commands stay in a toolbar at the foot of the sidebar. A held
+//!   New note opens a sheet of the other file types.
+//! - History and content actions belong to the document pane. The drawer
+//!   covers this bar, and a software keyboard takes its place.
+//! - On wide flat screens the sidebar toggle follows the history arrows.
 //!
 //! The sidebar is where places start: opening a file from it or from search
 //! leaves no way back. Back returns along the links followed from inside the
@@ -22,8 +21,7 @@
 //! their place in the bar, greyed while they lead nowhere, so the bar never
 //! shifts. A page or a form has no bottom bar: the platform's Back leaves it.
 //!
-//! `UIKit` draws the bars natively (on the iPhone Duo the system moves them
-//! into its vertical bar); Android draws them in GPUI: see `bar.rs`. Hosts
+//! `UIKit` draws the bars natively. Android draws them in GPUI. Hosts
 //! reply with stable ids, so a translated label can never select the wrong
 //! action.
 use super::navigation::Surface;
@@ -35,6 +33,7 @@ pub enum Command {
     Forward,
     ToggleMode,
     EditDefinition,
+    Share,
     NewNote,
     NewTodo,
     NewBase,
@@ -52,8 +51,7 @@ pub enum Command {
     NewCard,
     GraphFit,
     GraphFind,
-    GraphZoomOut,
-    GraphZoomIn,
+    NewFileTypes,
 }
 
 impl Command {
@@ -62,6 +60,7 @@ impl Command {
         Self::Forward,
         Self::ToggleMode,
         Self::EditDefinition,
+        Self::Share,
         Self::NewNote,
         Self::NewTodo,
         Self::NewBase,
@@ -79,8 +78,7 @@ impl Command {
         Self::NewCard,
         Self::GraphFit,
         Self::GraphFind,
-        Self::GraphZoomOut,
-        Self::GraphZoomIn,
+        Self::NewFileTypes,
     ];
 
     pub const fn id(self) -> &'static str {
@@ -89,6 +87,7 @@ impl Command {
             Self::Forward => "forward",
             Self::ToggleMode => "toggle-mode",
             Self::EditDefinition => "edit-definition",
+            Self::Share => "share",
             Self::NewNote => "new-note",
             Self::NewTodo => "new-todo",
             Self::NewBase => "new-base",
@@ -106,8 +105,7 @@ impl Command {
             Self::NewCard => "new-card",
             Self::GraphFit => "graph-fit",
             Self::GraphFind => "graph-find",
-            Self::GraphZoomOut => "graph-zoom-out",
-            Self::GraphZoomIn => "graph-zoom-in",
+            Self::NewFileTypes => "new-file-types",
         }
     }
 
@@ -121,6 +119,7 @@ impl Command {
             Self::Forward => "Forward",
             Self::ToggleMode => "Edit",
             Self::EditDefinition => "Edit definition…",
+            Self::Share => "Share",
             Self::NewNote => "New note",
             Self::NewTodo => "New todo list",
             Self::NewBase => "New base",
@@ -138,8 +137,7 @@ impl Command {
             Self::NewCard => "New card",
             Self::GraphFit => "Fit graph",
             Self::GraphFind => "Find note",
-            Self::GraphZoomOut => "Zoom out",
-            Self::GraphZoomIn => "Zoom in",
+            Self::NewFileTypes => "More file types",
         }
     }
 
@@ -150,6 +148,7 @@ impl Command {
             Self::Forward => "chevron.forward",
             Self::ToggleMode => "pencil",
             Self::EditDefinition => "curlybraces",
+            Self::Share => "square.and.arrow.up",
             Self::NewNote => "square.and.pencil",
             Self::NewTodo => "checklist",
             Self::NewBase => "tablecells",
@@ -167,8 +166,7 @@ impl Command {
             Self::NewCard => "plus.rectangle",
             Self::GraphFit => "arrow.up.left.and.arrow.down.right",
             Self::GraphFind => "magnifyingglass",
-            Self::GraphZoomOut => "minus.magnifyingglass",
-            Self::GraphZoomIn => "plus.magnifyingglass",
+            Self::NewFileTypes => "doc.badge.plus",
         }
     }
 
@@ -182,6 +180,7 @@ impl Command {
             label: self.label(),
             symbol: self.symbol(),
             destructive: self.destructive(),
+            enabled: true,
         }
     }
 
@@ -190,6 +189,7 @@ impl Command {
     pub const fn pixel_icon(self) -> Option<&'static str> {
         Some(match self {
             Self::NewNote => "note",
+            Self::Settings => "cog",
             Self::NewTodo => "todo",
             Self::NewBase => "base",
             Self::NewFolder => "folder-plus",
@@ -245,6 +245,7 @@ pub struct Item {
     pub label: &'static str,
     pub symbol: &'static str,
     pub destructive: bool,
+    pub enabled: bool,
 }
 
 /// The document shown by the screen, as far as commands are concerned.
@@ -307,13 +308,11 @@ pub struct Screen {
     /// Whether the browser is shown, where it can be hidden: beside a
     /// document, unless the posture of a foldable keeps it on its own half.
     pub sidebar: Option<bool>,
-    /// Two fingers zoom on this host: a graph needs no zoom buttons.
-    pub pinch: bool,
-    /// The sidebar drawer covers the content: the bar holds its commands.
+    /// The sidebar drawer covers the content: the content bar steps aside.
     pub sidebar_open: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent facts about the bars"
@@ -346,6 +345,8 @@ pub struct ScreenControls {
     pub sidebar: Option<Item>,
     /// The commands of the screen, each a button of the bar, in order.
     pub actions: Vec<Item>,
+    /// Fixed positions, including commands disabled for this vault or selection.
+    pub file_actions: [Item; 4],
 }
 
 #[cfg_attr(
@@ -354,15 +355,16 @@ pub struct ScreenControls {
 )]
 impl ScreenControls {
     pub fn new(screen: &Screen) -> Self {
-        if screen.sidebar_open {
-            return Self::sidebar(screen);
-        }
         let document = screen
             .document
             .filter(|_| screen.surface == Surface::Document);
         let primary = document
             .filter(|d| {
-                d.writable && d.can_toggle && !d.tap_to_edit && (d.editing || !d.definition)
+                !screen.sidebar_open
+                    && d.writable
+                    && d.can_toggle
+                    && !d.tap_to_edit
+                    && (d.editing || !d.definition)
             })
             .map(|d| {
                 let mut item = Command::ToggleMode.item();
@@ -376,16 +378,13 @@ impl ScreenControls {
             screen.surface,
             Surface::Folder | Surface::Document | Surface::Deleted
         );
-        let actions = if browsing {
-            Self::actions(screen, document)
-        } else {
-            // A page or a form is left before going elsewhere.
-            Vec::new()
-        };
-        let split = screen.regular && browsing;
+        let content_bar = browsing && !screen.sidebar_open;
+        let actions = document
+            .filter(|_| content_bar)
+            .map_or_else(Vec::new, Self::view_actions);
         let sidebar = screen
             .sidebar
-            .filter(|_| split && document.is_some())
+            .filter(|_| screen.regular && content_bar)
             .map(|shown| {
                 let mut item = Command::ToggleSidebar.item();
                 if !shown {
@@ -396,9 +395,10 @@ impl ScreenControls {
         Self {
             title: screen.title.clone(),
             title_font: screen.title_font.clone(),
-            back: screen.can_back,
-            forward: screen.can_forward && browsing,
-            arrows: browsing,
+            back: screen.can_back
+                && (screen.surface == Surface::Page || (content_bar && document.is_some())),
+            forward: screen.can_forward && content_bar && document.is_some(),
+            arrows: content_bar,
             sidebar,
             editing: document.is_some_and(|d| d.editing),
             keyboard: screen.keyboard,
@@ -406,88 +406,42 @@ impl ScreenControls {
             browsing,
             primary,
             actions: actions.into_iter().map(Command::item).collect(),
+            file_actions: Self::file_actions(screen.vault_writable, screen.document.is_some()),
         }
     }
 
-    /// The bar of the open sidebar drawer: what belongs to the vault, as on
-    /// a folder. The title of the document beneath stays, so the bars keep
-    /// their place; its own commands return with it.
-    fn sidebar(screen: &Screen) -> Self {
-        let folder = Screen {
-            surface: Surface::Folder,
-            document: None,
-            can_back: false,
-            can_forward: false,
-            sidebar_open: false,
-            ..screen.clone()
-        };
-        Self {
-            title: screen.title.clone(),
-            arrows: false,
-            ..Self::new(&folder)
-        }
+    pub const FILE_COMMANDS: [Command; 4] = [
+        Command::NewNote,
+        Command::NewFolder,
+        Command::Rename,
+        Command::Settings,
+    ];
+
+    fn file_actions(writable: bool, selected: bool) -> [Item; 4] {
+        Self::FILE_COMMANDS.map(|command| Item {
+            enabled: match command {
+                Command::Settings => true,
+                Command::Rename => writable && selected,
+                _ => writable,
+            },
+            ..command.item()
+        })
     }
 
-    /// The commands a screen that shows the vault offers, most used first.
-    ///
-    /// A bar is for what the screen is used for: a folder for the vault, a
-    /// note for the note, a task list for its tasks, a Base for its view.
-    /// Nothing another control of the screen already offers, and no Delete:
-    /// that stays in the menu of the file's row, where it is asked for.
-    fn actions(screen: &Screen, document: Option<DocumentControls>) -> Vec<Command> {
-        let mut actions = Vec::new();
-        // A folder, and any window that shows the folder beside the document,
-        // holds what belongs to the vault. A document on a compact screen
-        // leaves that one Back away, for what belongs to the document.
-        let folder = document.is_none() || screen.regular;
-        let note = document.is_none_or(|d| d.view == View::Note);
-        if screen.vault_writable && (folder || note) {
-            actions.push(Command::NewNote);
-        }
-        if folder && screen.vault_writable {
-            actions.push(Command::NewFolder);
-        }
-        if let Some(d) = document {
-            actions.extend(Self::view_actions(screen, d));
-        }
-        // The vaults are switched from the vault's name atop the sidebar.
-        if folder {
-            actions.push(Command::Settings);
-        }
-        if let Some(d) = document
-            && d.writable
-            && d.view == View::Note
-            && !d.definition
-        {
-            actions.push(Command::Rename);
-        }
-        actions
-    }
-
-    /// The commands of what a document shows.
-    fn view_actions(screen: &Screen, d: DocumentControls) -> Vec<Command> {
-        let mut actions = Vec::new();
+    fn view_actions(d: DocumentControls) -> Vec<Command> {
         match d.view {
-            View::Note | View::Rows => {}
-            // The field under the list adds a task in one tap: the bar
-            // does not repeat it.
-            View::Tasks => actions.extend([Command::TaskFilter, Command::TaskSort]),
-            View::Board { create } => {
-                if create {
-                    actions.push(Command::NewCard);
+            View::Note if !d.definition => vec![Command::Share],
+            View::Tasks => vec![Command::TaskFilter, Command::TaskSort],
+            View::Graph => vec![Command::GraphFit, Command::GraphFind],
+            _ if d.definition && d.writable && d.can_toggle && !d.editing => {
+                if matches!(d.view, View::Board { create: true }) {
+                    vec![Command::NewCard, Command::EditDefinition]
+                } else {
+                    vec![Command::EditDefinition]
                 }
             }
-            View::Graph => {
-                if !screen.pinch {
-                    actions.extend([Command::GraphZoomOut, Command::GraphZoomIn]);
-                }
-                actions.extend([Command::GraphFit, Command::GraphFind]);
-            }
+            _ => Vec::new(),
         }
-        if d.writable && d.definition && d.can_toggle && !d.editing {
-            actions.push(Command::EditDefinition);
-        }
-        actions
     }
 
     pub fn commands(&self) -> Vec<Command> {
@@ -514,7 +468,6 @@ mod tests {
             keyboard: false,
             regular: false,
             sidebar: None,
-            pinch: true,
             sidebar_open: false,
         }
     }
@@ -550,8 +503,8 @@ mod tests {
     }
 
     use Command::{
-        EditDefinition, GraphFind, GraphFit, GraphZoomIn, GraphZoomOut, NewCard, NewFolder,
-        NewNote, Rename, Settings, TaskFilter, TaskSort,
+        EditDefinition, GraphFind, GraphFit, NewCard, NewFolder, NewNote, Rename, Settings, Share,
+        TaskFilter, TaskSort,
     };
 
     #[test]
@@ -575,13 +528,28 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_holds_what_belongs_to_the_vault() {
-        let controls = ScreenControls::new(&screen(Surface::Folder));
-        assert!(!controls.back && controls.primary.is_none());
-        assert_eq!(controls.commands(), [NewNote, NewFolder, Settings]);
-        let mut read_only = screen(Surface::Folder);
-        read_only.vault_writable = false;
-        assert_eq!(ScreenControls::new(&read_only).commands(), [Settings]);
+    fn file_toolbar_keeps_its_order_and_disables_unavailable_actions() {
+        for writable in [false, true] {
+            for selected in [false, true] {
+                let mut s = screen(if selected {
+                    Surface::Document
+                } else {
+                    Surface::Folder
+                });
+                s.document = selected.then_some(doc(writable, false));
+                s.vault_writable = writable;
+                let bar = ScreenControls::new(&s).file_actions;
+                assert_eq!(
+                    bar.each_ref().map(|i| i.id),
+                    [NewNote, NewFolder, Rename, Settings].map(Command::id)
+                );
+                assert_eq!(
+                    bar.map(|i| i.enabled),
+                    [writable, writable, writable && selected, true]
+                );
+            }
+        }
+        assert_eq!(commands(&screen(Surface::Folder)), []);
     }
 
     #[test]
@@ -599,6 +567,13 @@ mod tests {
                 // Never among the commands: they keep their own place.
                 assert!(!controls.commands().contains(&Command::Back));
                 assert!(!controls.commands().contains(&Command::Forward));
+                if surface != Surface::Document {
+                    s.can_back = true;
+                    s.can_forward = true;
+                    let empty = ScreenControls::new(&s);
+                    assert!(empty.arrows && !empty.back && !empty.forward);
+                    continue;
+                }
                 // A link followed: Back leads somewhere.
                 s.can_back = true;
                 let controls = ScreenControls::new(&s);
@@ -657,7 +632,7 @@ mod tests {
         let controls = ScreenControls::new(&s);
         assert!(controls.back);
         assert_eq!(controls.primary.as_ref().map(|i| i.label), Some("Edit"));
-        assert_eq!(controls.commands(), [NewNote, Rename]);
+        assert_eq!(controls.commands(), [Share]);
         // Edit is the primary action of the top bar: the bar does not repeat it.
         assert!(!controls.commands().contains(&Command::ToggleMode));
         assert!(!controls.commands().contains(&Command::Delete));
@@ -674,7 +649,7 @@ mod tests {
         let reading = ScreenControls::new(&s);
         assert!(reading.primary.is_none(), "a tap edits the note");
         // The sidebar, a swipe away, shows where the note is.
-        assert_eq!(reading.commands(), [NewNote, Rename]);
+        assert_eq!(reading.commands(), [Share]);
         s.document = s.document.map(|d| DocumentControls { editing: true, ..d });
         let editing = ScreenControls::new(&s);
         // Done is the last key of the editing bar, by the keyboard.
@@ -710,19 +685,7 @@ mod tests {
         s.document = Some(base(View::Board { create: false }));
         assert!(!commands(&s).contains(&NewCard));
         s.document = Some(base(View::Graph));
-        assert_eq!(commands(&s), [GraphFit, GraphFind, EditDefinition]);
-        // Where two fingers cannot zoom, buttons do.
-        s.pinch = false;
-        assert_eq!(
-            commands(&s),
-            [
-                GraphZoomOut,
-                GraphZoomIn,
-                GraphFit,
-                GraphFind,
-                EditDefinition
-            ]
-        );
+        assert_eq!(commands(&s), [GraphFit, GraphFind]);
     }
 
     #[test]
@@ -811,7 +774,7 @@ mod tests {
         s.document = Some(doc(false, false));
         let controls = ScreenControls::new(&s);
         assert!(controls.primary.is_none());
-        assert_eq!(controls.commands(), []);
+        assert_eq!(controls.commands(), [Share]);
     }
 
     #[test]
@@ -837,9 +800,7 @@ mod tests {
         s.document = Some(doc(true, false));
         let controls = ScreenControls::new(&s);
         assert!(!controls.back, "no link followed");
-        // One bar for the folder beside the document and for the document;
-        // the browser already shows where the document is.
-        assert_eq!(controls.commands(), [NewNote, NewFolder, Settings, Rename]);
+        assert_eq!(controls.commands(), [Share]);
         assert_eq!(
             controls.sidebar.as_ref().map(|i| (i.id, i.label)),
             Some(("toggle-sidebar", "Hide sidebar"))
@@ -847,15 +808,14 @@ mod tests {
         s.sidebar = Some(false);
         let hidden = ScreenControls::new(&s).sidebar;
         assert_eq!(hidden.map(|i| i.label), Some("Show sidebar"));
-        // Nothing to hide the browser for without a document, and no toggle
-        // where the posture pins the browser to its half.
+        // No toggle where the posture pins the browser to its half.
         s.sidebar = None;
         assert!(ScreenControls::new(&s).sidebar.is_none());
         let mut folder = screen(Surface::Folder);
         folder.regular = true;
         folder.sidebar = Some(true);
         let controls = ScreenControls::new(&folder);
-        assert!(!controls.back && controls.sidebar.is_none());
+        assert!(!controls.back && controls.sidebar.is_some());
     }
 
     #[test]
@@ -910,8 +870,8 @@ mod tests {
         let at = |pointer| json.pointer(pointer).cloned();
         anyhow::ensure!(at("/title") == Some("Welcome.md".into()));
         anyhow::ensure!(at("/primary/id") == Some("toggle-mode".into()));
-        anyhow::ensure!(at("/actions/0/symbol") == Some("square.and.pencil".into()));
-        anyhow::ensure!(at("/actions/1/id") == Some("rename".into()));
+        anyhow::ensure!(at("/actions/0/symbol") == Some("square.and.arrow.up".into()));
+        anyhow::ensure!(at("/file_actions/2/id") == Some("rename".into()));
         anyhow::ensure!(at("/arrows") == Some(true.into()));
         anyhow::ensure!(at("/back") == Some(false.into()));
         Ok(())
@@ -928,7 +888,11 @@ mod tests {
         });
         s.sidebar_open = true;
         let controls = ScreenControls::new(&s);
-        assert_eq!(controls.commands(), [NewNote, NewFolder, Settings]);
+        assert_eq!(controls.commands(), []);
+        assert_eq!(
+            controls.file_actions.each_ref().map(|i| i.id),
+            ScreenControls::FILE_COMMANDS.map(Command::id)
+        );
         // The title stays; the document's own Edit and Back wait beneath.
         assert_eq!(controls.title.as_deref(), Some("Welcome"));
         assert!(controls.primary.is_none() && !controls.back);

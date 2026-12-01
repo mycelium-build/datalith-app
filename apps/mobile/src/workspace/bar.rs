@@ -8,7 +8,7 @@
 //!
 //! - A screen that shows the vault, at every width: "←" and "→" in a small
 //!   square bar floating at the bottom left, greyed while they lead nowhere,
-//!   after the sidebar's toggle on a wide screen; the commands in another at
+//!   before the sidebar's toggle on a wide screen; the commands in another at
 //!   the bottom right, as the iOS toolbar groups them. Both are quiet: a
 //!   tinted, slightly translucent surface, a hairline edge, muted icons.
 //! - A document adds a top bar with its title and its primary action (Edit
@@ -106,6 +106,7 @@ fn bar_button(command: Command, label: &str, cx: &Context<Workspace>) -> Button 
 /// The pixel icon of a command.
 fn icon(command: Command) -> Icon {
     match command {
+        Command::Share => Icon::new(DatalithIcon::Share),
         Command::NewNote => Icon::new(DatalithIcon::Note),
         Command::NewFolder => Icon::new(DatalithIcon::FolderPlus),
         // The desktop's tool icon blurs into a blot at bar size: a cog reads.
@@ -115,8 +116,8 @@ fn icon(command: Command) -> Icon {
         Command::Delete => Icon::new(DatalithIcon::Trash),
         Command::ToggleSidebar => Icon::new(IconName::Menu),
         Command::ToggleMode => Icon::new(DatalithIcon::Pen),
-        Command::NewCard | Command::GraphZoomIn => Icon::new(IconName::Plus),
-        Command::GraphZoomOut => Icon::new(IconName::Minus),
+        Command::NewCard => Icon::new(IconName::Plus),
+        Command::NewFileTypes => Icon::new(DatalithIcon::Documents),
         Command::TaskFilter => Icon::new(DatalithIcon::Funnel),
         Command::TaskSort => Icon::new(DatalithIcon::ArrowUpAz),
         Command::GraphFit => Icon::new(DatalithIcon::Fit),
@@ -128,6 +129,58 @@ fn icon(command: Command) -> Icon {
         Command::CopyPath => Icon::new(DatalithIcon::Copy),
         Command::Move | Command::Duplicate | Command::RemoveRecent => Icon::new(DatalithIcon::File),
     }
+}
+
+/// A footer of the tree, outside its scroller. The extra four dp of each
+/// button's target extend above its 44 dp surface.
+pub(super) fn sidebar(controls: &ScreenControls, cx: &Context<Workspace>) -> impl IntoElement {
+    let theme = cx.theme();
+    let surface = theme.background.blend(theme.foreground.opacity(0.05));
+    let mut row = h_flex()
+        .flex_none()
+        .h(px(44.))
+        .w_full()
+        .items_end()
+        .bg(surface.opacity(0.92))
+        .border_t_1()
+        .border_color(theme.border);
+    for item in &controls.file_actions {
+        let Some(command) = Command::from_id(item.id) else {
+            continue;
+        };
+        let color = if item.enabled {
+            theme.muted_foreground
+        } else {
+            theme.muted_foreground.opacity(0.4)
+        };
+        let button = Button::new(item.id)
+            .ghost()
+            .w_full()
+            .h(px(48.))
+            .disabled(!item.enabled)
+            .accessibility_label(item.label)
+            .child(icon(command).size(px(16.)).text_color(color))
+            .on_click(cx.listener(move |s, event, w, cx| {
+                let held = command == Command::NewNote
+                    && matches!(event, gpui_kit::ClickEvent::Touch(_))
+                    && crate::commands::held_as_long_press();
+                if held {
+                    s.show_new_file_types(w, cx);
+                } else {
+                    s.run(command, None, w, cx);
+                }
+            }));
+        let target = div().relative().flex_1().min_w_0().h(px(48.)).child(button);
+        row = row.child(
+            target.when(command == Command::NewNote && item.enabled, |el| {
+                let view = cx.entity().downgrade();
+                el.child(datalith_ui::touch::long_press_area(move |_, w, cx| {
+                    let _ = view.update(cx, |s, cx| s.show_new_file_types(w, cx));
+                }))
+            }),
+        );
+    }
+    row
 }
 
 /// The top bar of a document: its title and its primary action. A folder
@@ -206,52 +259,42 @@ pub(super) fn floating(
     controls: &ScreenControls,
     cx: &Context<Workspace>,
 ) -> Option<impl IntoElement> {
-    if controls.keyboard || !controls.browsing {
+    if controls.keyboard || !controls.arrows {
         return None;
     }
     let mut leading: Vec<AnyElement> = Vec::new();
-    // Wide, the sidebar's toggle leads, as on iOS, and ← → follow it.
-    if let Some(sidebar) = &controls.sidebar {
-        leading.push(bar_button(Command::ToggleSidebar, sidebar.label, cx).into_any_element());
-    }
-    if controls.arrows {
-        for (enabled, command) in [
-            (controls.back, Command::Back),
-            (controls.forward, Command::Forward),
-        ] {
-            let button = bar_button(command, command.label(), cx);
-            // Greyed and inert while it leads nowhere, never hidden: the bar
-            // keeps its shape.
-            let button = if enabled {
+    for (enabled, command) in [
+        (controls.back, Command::Back),
+        (controls.forward, Command::Forward),
+    ] {
+        let button = bar_button(command, command.label(), cx);
+        leading.push(
+            if enabled {
                 button
             } else {
                 button
                     .disabled(true)
                     .text_color(cx.theme().muted_foreground.opacity(0.4))
-            };
-            leading.push(button.into_any_element());
-        }
+            }
+            .into_any_element(),
+        );
+    }
+    if let Some(sidebar) = &controls.sidebar {
+        leading.push(bar_button(Command::ToggleSidebar, sidebar.label, cx).into_any_element());
     }
     let trailing: Vec<AnyElement> = controls
         .commands()
         .into_iter()
         .map(|command| bar_button(command, command.label(), cx).into_any_element())
         .collect();
-    if leading.is_empty() && trailing.is_empty() {
-        return None;
-    }
-    let arrows = !leading.is_empty();
     Some(
         h_flex()
             .absolute()
             .bottom(bar_margin(cx))
-            .left_3()
-            .right_3()
+            .left(px(12.))
+            .right(px(12.))
             .justify_between()
-            .when(arrows, |el| el.child(group(leading, cx)))
-            // Without arrows (over the open sidebar) the commands still keep
-            // the trailing corner.
-            .when(!arrows, |el| el.child(div()))
+            .child(group(leading, cx))
             .when(!trailing.is_empty(), |el| el.child(group(trailing, cx))),
     )
 }
