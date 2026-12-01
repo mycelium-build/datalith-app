@@ -49,6 +49,7 @@ fun BottomBar(
     s: WorkspaceState,
     vm: Workspace,
     wide: Boolean,
+    docked: Boolean,
     fitGraph: () -> Unit,
     findNode: () -> Unit,
     canAddCard: Boolean,
@@ -56,72 +57,89 @@ fun BottomBar(
     toggleDock: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val reader =
+        !s.drawer && s.document != null && s.document.todo == null && s.document.base == null
+    val sidebarTools = wide && reader
     BarSurface {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Tool(R.drawable.arrow_left, "Back", !s.drawer && s.back.isNotEmpty()) {
-                vm.history(false)
-            }
-            Tool(R.drawable.arrow_right, "Forward", !s.drawer && s.forward.isNotEmpty()) {
-                vm.history(true)
-            }
-            if (wide) Tool(R.drawable.menu, "Toggle sidebar", click = toggleDock)
-            val todo = !s.drawer && s.document?.todo != null
-            val base = !s.drawer && s.document?.base != null
-            if (
-                base &&
-                    s.document?.base?.selected?.layout ==
-                        uniffi.datalith_android_ffi.BaseLayout.GRAPH
-            ) {
-                val available =
-                    !s.search && s.document.base.graph?.model?.nodes?.isNotEmpty() == true
-                Tool(R.drawable.maximize, "Fit", available, fitGraph)
-                Tool(R.drawable.search, "Find", available, findNode)
-            } else if (base) {
-                if (
-                    !s.readOnly &&
-                        s.document?.base?.selected?.layout ==
-                            uniffi.datalith_android_ffi.BaseLayout.KANBAN
-                )
-                    Tool(
-                        R.drawable.note,
-                        "New card",
-                        canAddCard && s.document.base.page?.groupProperty != null,
-                        addCard,
-                    )
-                if (!s.readOnly) Tool(R.drawable.pen, "Edit definition") { vm.startEdit(0) }
-            } else if (todo) {
-                TodoTool(R.drawable.funnel, "Filter", s.todoQuery.filtered) {
-                    vm.sheet(Sheet.TodoFilter)
-                }
-                TodoTool(
-                    if (s.todoQuery.reverse) R.drawable.arrow_down_a_z else R.drawable.arrow_up_a_z,
-                    "Sort",
-                    s.todoQuery.sorted,
+        Row(Modifier.fillMaxWidth()) {
+            if (sidebarTools) {
+                Row(
+                    Modifier.width(if (docked) 320.dp else 96.dp).background(colors.drawer),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    vm.sheet(Sheet.TodoSortOrder)
+                    Tool(R.drawable.menu, "Toggle sidebar", click = toggleDock)
+                    Tool(R.drawable.gear, "Settings") { vm.settings() }
                 }
-            } else if (
-                !s.readOnly &&
-                    (s.drawer ||
-                        !build.mycelium.datalith.native.data.isImagePath(
-                            s.document?.path.orEmpty()
-                        ))
-            ) {
-                val browse = s.drawer || s.document == null
-                Tool(R.drawable.note, "New note") { vm.name(FileAction.Note, "") }
-                if (browse) Tool(R.drawable.folder, "New folder") { vm.name(FileAction.Folder, "") }
-                else
-                    Tool(R.drawable.file, "Rename") {
-                        vm.name(FileAction.Rename, s.document!!.path)
-                    }
             }
-            if (!s.drawer && s.document != null && !todo && !base)
-                Tool(R.drawable.share, "Share") { vm.share(context::startActivity) }
-            if (s.drawer || s.document == null) Tool(R.drawable.gear, "Settings") { vm.settings() }
+            Row(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Tool(R.drawable.arrow_left, "Back", !s.drawer && s.back.isNotEmpty()) {
+                    vm.history(false)
+                }
+                Tool(R.drawable.arrow_right, "Forward", !s.drawer && s.forward.isNotEmpty()) {
+                    vm.history(true)
+                }
+                if (wide && !sidebarTools)
+                    Tool(R.drawable.menu, "Toggle sidebar", click = toggleDock)
+                val todo = !s.drawer && s.document?.todo != null
+                val base = !s.drawer && s.document?.base != null
+                if (
+                    base &&
+                        s.document?.base?.selected?.layout ==
+                            uniffi.datalith_android_ffi.BaseLayout.GRAPH
+                ) {
+                    val available =
+                        !s.search && s.document.base.graph?.model?.nodes?.isNotEmpty() == true
+                    Tool(R.drawable.maximize, "Fit", available, fitGraph)
+                    Tool(R.drawable.search, "Find", available, findNode)
+                } else if (base) {
+                    if (
+                        !s.readOnly &&
+                            s.document?.base?.selected?.layout ==
+                                uniffi.datalith_android_ffi.BaseLayout.KANBAN
+                    )
+                        Tool(
+                            R.drawable.note,
+                            "New card",
+                            canAddCard && s.document.base.page?.groupProperty != null,
+                            addCard,
+                        )
+                    if (!s.readOnly) Tool(R.drawable.pen, "Edit definition") { vm.startEdit(0) }
+                } else if (todo) {
+                    TodoTool(R.drawable.funnel, "Filter", s.todoQuery.filtered) {
+                        vm.sheet(Sheet.TodoFilter)
+                    }
+                    TodoTool(
+                        if (s.todoQuery.reverse) R.drawable.arrow_down_a_z
+                        else R.drawable.arrow_up_a_z,
+                        "Sort",
+                        s.todoQuery.sorted,
+                    ) {
+                        vm.sheet(Sheet.TodoSortOrder)
+                    }
+                } else if (
+                    !s.readOnly &&
+                        (s.drawer ||
+                            !build.mycelium.datalith.native.data.isImagePath(
+                                s.document?.path.orEmpty()
+                            ))
+                ) {
+                    val browse = s.drawer || s.document == null
+                    Tool(R.drawable.note, "New note") { vm.name(FileAction.Note, "") }
+                    if (browse)
+                        Tool(R.drawable.folder, "New folder") { vm.name(FileAction.Folder, "") }
+                    else
+                        Tool(R.drawable.file, "Rename") {
+                            vm.name(FileAction.Rename, s.document!!.path)
+                        }
+                }
+                if (reader) Tool(R.drawable.share, "Share") { vm.share(context::startActivity) }
+                if (s.drawer || s.document == null)
+                    Tool(R.drawable.gear, "Settings") { vm.settings() }
+            }
         }
     }
 }

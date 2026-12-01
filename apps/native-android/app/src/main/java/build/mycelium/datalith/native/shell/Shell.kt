@@ -335,6 +335,7 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                         s,
                         vm,
                         wide,
+                        dock,
                         { graph.fit() },
                         { graph.finding = true },
                         board.currentKey != null,
