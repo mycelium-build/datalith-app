@@ -307,6 +307,20 @@ impl Workspace {
         }
     }
 
+    fn note_open_mode(&self, path: &std::path::Path, h: &FileHandler) -> ViewMode {
+        if self.preferences.edit_notes
+            && !h.is_read_only()
+            && h.input().is_some()
+            && path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+        {
+            ViewMode::Edit
+        } else {
+            ViewMode::View
+        }
+    }
+
     fn open_with(
         &mut self,
         path: PathBuf,
@@ -345,7 +359,10 @@ impl Workspace {
         }
         let deps = ViewerDependencies::new(self.catalog.clone());
         let handler = cx.new(|cx| self.registry.create_handler(&path, &deps, window, cx));
-        handler.update(cx, |h, cx| h.set_mode(ViewMode::View, cx));
+        handler.update(cx, |h, cx| {
+            let mode = self.note_open_mode(&path, h);
+            h.set_mode(mode, cx);
+        });
         let mut subscriptions = Vec::new();
         let mut edit = None;
         if !handler.read(cx).is_read_only()

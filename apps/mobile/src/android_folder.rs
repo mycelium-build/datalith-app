@@ -321,6 +321,23 @@ extern "system" fn Java_build_mycelium_datalith_DatalithActivity_openLink(
         crate::commands::link(url.into());
     }
 }
+#[unsafe(no_mangle)]
+extern "system" fn Java_build_mycelium_datalith_DatalithActivity_themePicked(
+    mut env: JNIEnv<'_>,
+    _: JClass<'_>,
+    json: JString<'_>,
+    error: JString<'_>,
+) {
+    let result = (|| {
+        if error.is_null() {
+            Ok(env.get_string(&json)?.into())
+        } else {
+            anyhow::bail!("{}", env.get_string(&error)?.to_string_lossy())
+        }
+    })();
+    crate::commands::theme_picked(result);
+}
+
 /// Something was done with the sheet on screen: see `sheet::Event::parse`.
 #[unsafe(no_mangle)]
 extern "system" fn Java_build_mycelium_datalith_DatalithActivity_sheetEvent(

@@ -1,6 +1,6 @@
 //! The appearance pages: a theme chosen where its colors show, and a font
 //! chosen where each family is drawn in itself.
-use super::{Page, THEMES, Workspace, group, section};
+use super::{Page, Workspace, group, section};
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, ThemeConfig, ThemeMode, h_flex, list::ListItem,
     theme::ThemeSet, try_parse_color, v_flex,
@@ -43,26 +43,54 @@ fn color(value: Option<&SharedString>) -> Option<Hsla> {
     value.and_then(|v| try_parse_color(v).ok())
 }
 
-/// A small card in a variant's own colors: its background, its text and its accent.
-fn swatch(config: &ThemeConfig, cx: &Context<Workspace>) -> gpui_kit::Div {
-    let colors = &config.colors;
-    let background = color(colors.background.as_ref()).unwrap_or(cx.theme().background);
-    let foreground = color(colors.foreground.as_ref()).unwrap_or(cx.theme().foreground);
-    let accent = color(colors.primary.as_ref())
-        .or_else(|| color(colors.accent.as_ref()))
-        .unwrap_or(cx.theme().primary);
+/// A preview of the sidebar and note using the variant's own colors.
+fn miniature(config: &ThemeConfig, cx: &Context<Workspace>) -> gpui_kit::Div {
+    let c = &config.colors;
+    let bg = color(c.background.as_ref()).unwrap_or(cx.theme().background);
+    let fg = color(c.foreground.as_ref()).unwrap_or(cx.theme().foreground);
+    let accent = color(c.accent.as_ref())
+        .or_else(|| color(c.primary.as_ref()))
+        .unwrap_or(fg);
+    let rail = color(c.sidebar.as_ref()).unwrap_or_else(|| bg.blend(fg.opacity(0.08)));
+    let line = |width, tint| {
+        div()
+            .w(gpui_kit::relative(width))
+            .h(px(3.))
+            .rounded_sm()
+            .bg(tint)
+    };
     h_flex()
-        .flex_none()
-        .w(px(28.))
-        .h(px(28.))
-        .rounded(px(7.))
+        .w_full()
+        .h(px(54.))
+        .overflow_hidden()
+        .rounded(cx.theme().radius)
         .border_1()
-        .border_color(cx.theme().border)
-        .bg(background)
-        .justify_center()
-        .gap(px(3.))
-        .child(div().w(px(6.)).h(px(14.)).rounded(px(2.)).bg(foreground))
-        .child(div().w(px(6.)).h(px(14.)).rounded(px(2.)).bg(accent))
+        .border_color(fg.opacity(0.18))
+        .bg(bg)
+        .child(
+            v_flex()
+                .justify_center()
+                .w(gpui_kit::relative(0.27))
+                .h_full()
+                .bg(rail)
+                .px_1()
+                .gap(px(4.))
+                .child(line(0.8, fg.opacity(0.55)))
+                .child(line(0.6, accent))
+                .child(line(0.7, fg.opacity(0.45))),
+        )
+        .child(
+            v_flex()
+                .justify_center()
+                .flex_1()
+                .h_full()
+                .px_2()
+                .gap(px(4.))
+                .child(line(0.54, fg))
+                .child(line(0.90, fg.opacity(0.5)))
+                .child(line(0.73, fg.opacity(0.5)))
+                .child(line(0.42, accent)),
+        )
 }
 
 /// A row of a choice list: a leading preview, the name, and a check on the chosen one.
@@ -124,89 +152,140 @@ impl Workspace {
         let mode = super::system_mode(cx.window_appearance());
         let p = &self.preferences;
         let mut themes = Vec::new();
-        for set in THEMES.iter() {
-            let name = set.name.to_string();
-            // A theme shows its light and its dark side, where it has both.
-            let light = set.themes.iter().find(|v| v.mode == ThemeMode::Light);
-            let dark = set.themes.iter().find(|v| v.mode == ThemeMode::Dark);
-            // Two places, filled or not, keep the names in one column.
-            let slot = |config: Option<&ThemeConfig>| {
-                config.map_or_else(
-                    || div().flex_none().w(px(28.)).into_any_element(),
-                    |v| swatch(v, cx).into_any_element(),
-                )
+        for set in p.themes() {
+            let selected = p.theme == set.name.as_ref();
+            let variant = selected.then_some(p.variant.as_deref()).flatten();
+            let Some(config) = variant_of(set, variant, mode) else {
+                continue;
             };
-            let preview = h_flex().gap(px(4.)).child(slot(light)).child(slot(dark));
-            let chosen = name.clone();
-            themes.push(
-                choice_row(
-                    SharedString::from(format!("theme:{name}")),
-                    Some(preview.into_any_element()),
-                    name.clone(),
-                    p.theme == name,
-                    false,
-                    cx,
+            let name = set.name.clone();
+            let frame = if selected {
+                cx.theme().primary
+            } else {
+                cx.theme().border
+            };
+            let card = v_flex()
+                .id(SharedString::from(format!("theme:{name}")))
+                .min_w_0()
+                .p_2()
+                .gap_1()
+                .rounded(cx.theme().radius_lg)
+                .border_1()
+                .border_color(frame)
+                .child(miniature(config, cx))
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .child(div().min_w_0().flex_1().child(name.clone()))
+                        .when(selected, |row| {
+                            row.child(Icon::new(IconName::Check).size_4().text_color(frame))
+                        }),
                 )
                 .on_click(cx.listener(move |s, _, w, cx| {
-                    if s.preferences.theme != chosen || s.preferences.variant.is_some() {
-                        s.preferences.theme.clone_from(&chosen);
+                    if s.preferences.theme != name.as_ref() {
+                        s.preferences.theme = name.to_string();
                         s.preferences.variant = None;
                         s.preferences.apply_theme(w, cx);
                         s.save_preferences(cx);
                     }
-                })),
-            );
+                }));
+            themes.push(card);
         }
-        let mut variants = Vec::new();
-        if let Some(set) = THEMES.iter().find(|s| s.name.as_ref() == p.theme)
-            && set.themes.len() > 1
-        {
-            let system = variant_of(set, None, mode);
-            variants.push(
-                choice_row(
-                    "variant:automatic",
-                    system.map(|v| swatch(v, cx).into_any_element()),
-                    AUTOMATIC,
-                    p.variant.is_none(),
-                    false,
+        let current = p.themes().find(|s| s.name.as_ref() == p.theme);
+        let variant = p
+            .variant
+            .as_deref()
+            .map_or(AUTOMATIC, |v| short_variant(&p.theme, v));
+        let mut options = Vec::new();
+        if current.is_some_and(|set| set.themes.len() > 1) {
+            options.push(
+                super::value_row(
+                    "theme-variant",
+                    "Variant",
+                    Some((variant.to_owned(), None)),
                     cx,
                 )
-                .on_click(cx.listener(|s, _, w, cx| {
-                    if s.preferences.variant.take().is_some() {
-                        s.preferences.apply_theme(w, cx);
-                        s.save_preferences(cx);
-                    }
-                })),
+                .on_click(cx.listener(|s, _, _, cx| s.show_variants(cx))),
             );
-            for config in &set.themes {
-                let name = config.name.to_string();
-                let chosen = name.clone();
-                variants.push(
-                    choice_row(
-                        SharedString::from(format!("variant:{name}")),
-                        Some(swatch(config, cx).into_any_element()),
-                        short_variant(&p.theme, &name).to_owned(),
-                        p.variant.as_deref() == Some(name.as_str()),
-                        false,
-                        cx,
-                    )
-                    .on_click(cx.listener(move |s, _, w, cx| {
-                        if s.preferences.variant.as_deref() != Some(chosen.as_str()) {
-                            s.preferences.variant = Some(chosen.clone());
-                            s.preferences.apply_theme(w, cx);
-                            s.save_preferences(cx);
-                        }
-                    })),
-                );
+        }
+        options.push(
+            super::row("import-theme", "Import theme…", None, None, cx).on_click(cx.listener(
+                |s, _, _, cx| {
+                    if let Err(error) = crate::commands::pick_theme() {
+                        s.message = Some(error.to_string());
+                        cx.notify();
+                    }
+                },
+            )),
+        );
+        v_flex()
+            .pt_2()
+            .child(group(options, cx))
+            .child(section("Themes", cx))
+            .child(
+                div()
+                    .grid()
+                    .grid_cols(if self.shell.facts.width >= 720. { 4 } else { 2 })
+                    .gap_2()
+                    .children(themes),
+            )
+    }
+
+    pub(in crate::workspace) fn set_variant(
+        &mut self,
+        variant: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.preferences.variant != variant {
+            self.preferences.variant = variant;
+            self.preferences.apply_theme(w, cx);
+            self.save_preferences(cx);
+        }
+    }
+
+    fn show_variants(&mut self, cx: &mut Context<Self>) {
+        use crate::workspace::sheet::{Open, Pick, Purpose, Row, Sheet};
+        let p = &self.preferences;
+        let Some(set) = p.themes().find(|set| set.name.as_ref() == p.theme) else {
+            return;
+        };
+        let mut rows = vec![Row {
+            label: AUTOMATIC.into(),
+            checked: p.variant.is_none(),
+            ..Row::default()
+        }];
+        let mut picks = vec![Pick::ThemeVariant(None)];
+        for v in &set.themes {
+            rows.push(Row {
+                label: short_variant(&p.theme, &v.name).into(),
+                checked: p.variant.as_deref() == Some(&v.name),
+                ..Row::default()
+            });
+            picks.push(Pick::ThemeVariant(Some(v.name.to_string())));
+        }
+        let sheet = Sheet {
+            title: Some("Variant".into()),
+            sections: vec![rows],
+            ..Sheet::default()
+        };
+        self.present_sheet(Open::new(Purpose::Variant, sheet, picks), cx);
+    }
+
+    pub(crate) fn import_theme(&mut self, json: anyhow::Result<String>, cx: &mut Context<Self>) {
+        match json
+            .and_then(|text| self.preferences.read_import(&text))
+            .and_then(|theme| self.preferences.store_import(theme))
+        {
+            Ok(()) => {
+                self.show_toast("Theme imported".into(), None, cx);
+                cx.notify();
+            }
+            Err(error) => {
+                self.message = Some(format!("Could not import theme. {error}"));
+                cx.notify();
             }
         }
-        v_flex()
-            .when(!variants.is_empty(), |page| {
-                page.child(section("Variant", cx))
-                    .child(group(variants, cx))
-            })
-            .child(section("Themes", cx))
-            .child(group(themes, cx))
     }
 
     /// The family chosen for `role` in the current theme, if any.
@@ -307,6 +386,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
+    use super::super::THEMES;
     use super::*;
 
     #[test]

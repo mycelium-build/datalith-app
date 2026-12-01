@@ -220,6 +220,8 @@ pub enum Pick {
     Command(Command, Option<PathBuf>),
     Task(datalith_ui::handler::TouchCommand),
     BaseView(String),
+    EditNotes(bool),
+    ThemeVariant(Option<String>),
     /// A vault opened by its path: the documentation.
     Vault(PathBuf),
     /// A folder opened before, by its grant.
@@ -255,6 +257,8 @@ pub enum Purpose {
         index: usize,
         description: String,
     },
+    NoteMode,
+    Variant,
     /// A name for something to create, or for a rename.
     Name(super::files::Naming),
     /// Where to move an item.

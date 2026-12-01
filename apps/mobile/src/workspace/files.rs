@@ -684,6 +684,11 @@ impl Workspace {
                         .update(cx, |handler, cx| handler.pick_base_view(name, cx));
                 }
             }
+            Pick::ThemeVariant(variant) => self.set_variant(variant, w, cx),
+            Pick::EditNotes(edit) => {
+                self.preferences.edit_notes = edit;
+                self.save_preferences(cx);
+            }
             Pick::MoveTo(dir) => {
                 if let Purpose::Move(target) = purpose {
                     self.move_into(target, &dir, w, cx);

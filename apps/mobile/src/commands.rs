@@ -14,6 +14,7 @@ use std::sync::LazyLock;
 )]
 enum Event {
     Link(String),
+    Theme(anyhow::Result<String>),
     /// Something was done with the sheet of this id.
     Sheet(u64, sheet::Event),
     /// The action of the toast of this id was tapped.
@@ -32,6 +33,11 @@ static EVENTS: LazyLock<(async_channel::Sender<Event>, async_channel::Receiver<E
 pub fn link(url: String) {
     let _ = EVENTS.0.try_send(Event::Link(url));
 }
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub fn theme_picked(result: anyhow::Result<String>) {
+    let _ = EVENTS.0.try_send(Event::Theme(result));
+}
+
 /// A host reports what was done with a sheet: see [`sheet::Event::parse`].
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub fn sheet_event(id: u64, kind: &str, index: i32, text: String) {
@@ -58,6 +64,7 @@ pub fn attach(view: &Entity<Workspace>, w: &Window, cx: &gpui_kit::App) {
         while let Ok(event) = EVENTS.1.recv().await {
             if view
                 .update_in(cx, |state, w, cx| match event {
+                    Event::Theme(result) => state.import_theme(result, cx),
                     Event::Link(url) => state.open_link(&url, w, cx),
                     Event::Sheet(id, event) => state.sheet_answered(id, event, w, cx),
                     Event::Toast(id) => state.toast_answered(id, w, cx),
@@ -83,12 +90,37 @@ pub fn attach(view: &Entity<Workspace>, w: &Window, cx: &gpui_kit::App) {
 mod host {
     use std::ffi::{CStr, CString, c_char};
     unsafe extern "C" {
+        fn datalith_pick_theme();
         fn datalith_sheet_present(json: *const c_char);
         fn datalith_sheet_update(json: *const c_char);
         fn datalith_sheet_close();
         fn datalith_toast(json: *const c_char);
         fn datalith_haptic(kind: i32);
         fn datalith_copy_text(text: *const c_char);
+    }
+
+    pub fn pick_theme() -> anyhow::Result<()> {
+        unsafe {
+            datalith_pick_theme();
+        }
+        Ok(())
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn datalith_theme_picked(json: *const c_char, error: *const c_char) {
+        let result = if !error.is_null() {
+            Err(anyhow::anyhow!(
+                "{}",
+                unsafe { CStr::from_ptr(error) }.to_string_lossy()
+            ))
+        } else if !json.is_null() {
+            Ok(unsafe { CStr::from_ptr(json) }
+                .to_string_lossy()
+                .into_owned())
+        } else {
+            return;
+        };
+        super::theme_picked(result);
     }
 
     pub fn present(json: &str) -> anyhow::Result<()> {
@@ -152,6 +184,10 @@ mod host {
 mod host {
     use crate::android_folder::call_activity;
 
+    pub fn pick_theme() -> anyhow::Result<()> {
+        call_activity("chooseTheme", None)
+    }
+
     pub fn present(json: &str) -> anyhow::Result<()> {
         call_activity("presentSheet", Some(json))
     }
@@ -177,6 +213,9 @@ mod host {
     fn missing() -> anyhow::Result<()> {
         anyhow::bail!("A mobile host is required")
     }
+    pub fn pick_theme() -> anyhow::Result<()> {
+        missing()
+    }
     pub fn present(_: &str) -> anyhow::Result<()> {
         missing()
     }
@@ -196,6 +235,8 @@ mod host {
         missing()
     }
 }
+
+pub use host::pick_theme;
 
 /// Presents a sheet. What is done with it comes back as a
 /// [`Workspace::sheet_answered`].

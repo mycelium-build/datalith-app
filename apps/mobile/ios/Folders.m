@@ -32,6 +32,33 @@ void datalith_pick_folder(void) {
     });
 }
 
+extern void datalith_theme_picked(const char *json, const char *error);
+
+@interface DatalithThemePicker : NSObject <UIDocumentPickerDelegate>
+@end
+@implementation DatalithThemePicker
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *url = urls.firstObject;
+    if (!url) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSError *error = nil;
+        NSString *json = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:&error];
+        datalith_theme_picked(json.UTF8String, error.localizedDescription.UTF8String);
+    });
+}
+@end
+
+void datalith_pick_theme(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        static DatalithThemePicker *delegate;
+        if (!delegate) delegate = [DatalithThemePicker new];
+        UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+            initForOpeningContentTypes:@[UTTypeJSON] asCopy:YES];
+        picker.delegate = delegate;
+        [datalith_presenter() presentViewController:picker animated:YES completion:nil];
+    });
+}
+
 // The caller owns the scope and its retained NSURL until the vault is closed.
 void *datalith_resolve_folder(const char *encoded, char **path, char **renewed) {
     NSData *data = [[NSData alloc] initWithBase64EncodedString:[NSString stringWithUTF8String:encoded] options:0];

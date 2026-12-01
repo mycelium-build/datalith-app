@@ -8,6 +8,8 @@ import dev.gpui.mobile.GpuiInputActivity;
 /** Native host for the system folder picker. All document I/O uses the returned grant. */
 public final class DatalithActivity extends GpuiInputActivity {
     private static final int PICK_FOLDER = 841;
+    private static final int PICK_THEME = 842;
+    private static native void themePicked(String json, String error);
     private static native void folderPicked(String uri, String error);
 
     private static native void openLink(String url);
@@ -154,8 +156,36 @@ public final class DatalithActivity extends GpuiInputActivity {
         });
     }
 
+    public void chooseTheme() {
+        runOnUiThread(() -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"application/json", "text/json", "text/plain"});
+            try { startActivityForResult(intent, PICK_THEME); }
+            catch (RuntimeException error) { themePicked(null, error.toString()); }
+        });
+    }
+
+    private void readTheme(Uri uri) {
+        new Thread(() -> {
+            try (java.io.InputStream input = getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new java.io.IOException("Could not read the file");
+                try (java.io.Reader reader = new java.io.InputStreamReader(input, java.nio.charset.StandardCharsets.UTF_8)) {
+                    StringBuilder json = new StringBuilder();
+                    char[] chunk = new char[8192];
+                    for (int n; (n = reader.read(chunk)) != -1;) json.append(chunk, 0, n);
+                    themePicked(json.toString(), null);
+                }
+            } catch (java.io.IOException | RuntimeException error) { themePicked(null, error.toString()); }
+        }, "Datalith theme import").start();
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == PICK_THEME) {
+            if (result == Activity.RESULT_OK && data != null && data.getData() != null) readTheme(data.getData());
+            return;
+        }
         if (request != PICK_FOLDER) return;
         if (result != Activity.RESULT_OK || data == null || data.getData() == null) {
             folderPicked(null, null);

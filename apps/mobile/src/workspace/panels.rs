@@ -73,11 +73,14 @@ struct RecentFolder {
 #[serde(default)]
 pub(super) struct Preferences {
     theme: String,
+    #[serde(skip)]
+    imports: Vec<imported_themes::Imported>,
     variant: Option<String>,
     fonts: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
     /// The browser is hidden beside a document, where a window is wide
     /// enough to show both.
     pub(super) sidebar_hidden: bool,
+    pub(super) edit_notes: bool,
     folder: PathBuf,
     pub(super) sessions: std::collections::BTreeMap<String, super::session::Session>,
     bookmark: Option<String>,
@@ -89,9 +92,11 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             theme: "Datalith".into(),
+            imports: Vec::new(),
             variant: None,
             fonts: std::collections::BTreeMap::new(),
             sidebar_hidden: false,
+            edit_notes: false,
             folder: PathBuf::new(),
             sessions: std::collections::BTreeMap::new(),
             bookmark: None,
@@ -159,6 +164,8 @@ static THEMES: LazyLock<Vec<ThemeSet>> = LazyLock::new(|| {
         .filter_map(|json| serde_json::from_str(json).ok())
         .collect()
 });
+#[path = "imported_themes.rs"]
+mod imported_themes;
 #[path = "settings.rs"]
 mod settings;
 #[path = "appearance.rs"]
@@ -166,11 +173,18 @@ mod settings_choices;
 pub use settings_choices::{Choice, FontCatalog};
 impl Preferences {
     pub(super) fn load() -> Self {
-        super::super::DATA
-            .get()
-            .and_then(|p| std::fs::read(p.join(".mobile-preferences.json")).ok())
+        let Some(dir) = crate::DATA.get() else {
+            return Self::default();
+        };
+        let mut prefs: Self = std::fs::read(dir.join(".mobile-preferences.json"))
+            .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        prefs.imports = std::fs::read(dir.join(".mobile-themes.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        prefs
     }
     /// Whether the app has never saved its preferences: its first launch.
     pub(super) fn first_launch() -> bool {
@@ -208,7 +222,7 @@ impl Preferences {
         for set in THEMES
             .iter()
             .filter(|t| t.name.as_ref() == "Datalith")
-            .chain(THEMES.iter().filter(|t| t.name.as_ref() == self.theme))
+            .chain(self.themes().filter(|t| t.name.as_ref() == self.theme))
         {
             for cfg in set.themes.iter().rev() {
                 match cfg.mode {
@@ -217,7 +231,7 @@ impl Preferences {
                 }
             }
         }
-        let set = THEMES.iter().find(|set| set.name.as_ref() == self.theme);
+        let set = self.themes().find(|set| set.name.as_ref() == self.theme);
         let variant = set.and_then(|s| {
             s.themes
                 .iter()
@@ -246,6 +260,7 @@ impl Preferences {
         let selected = |role: &str| {
             overrides
                 .and_then(|map| map.get(role))
+                .or_else(|| config.and_then(|v| self.theme_font(&v.name, &role.to_lowercase())))
                 .filter(|name| defaults.families.contains(name))
                 .map(|s| gpui_kit::SharedString::from(s.clone()))
         };
@@ -577,8 +592,52 @@ impl Workspace {
         v_flex()
             .child(section("Appearance", cx))
             .child(group(appearance, cx))
+            .child(section("Notes", cx))
+            .child(group(
+                [value_row(
+                    "settings-note-mode",
+                    "Open notes in",
+                    Some((
+                        if self.preferences.edit_notes {
+                            "Editing"
+                        } else {
+                            "Reading"
+                        }
+                        .into(),
+                        None,
+                    )),
+                    cx,
+                )
+                .on_click(cx.listener(|s, _, _, cx| s.show_note_mode(cx)))],
+                cx,
+            ))
             .child(section("About", cx))
             .child(group(about, cx))
+    }
+    fn show_note_mode(&mut self, cx: &mut Context<Self>) {
+        use super::sheet::{Open, Pick, Purpose, Row, Sheet};
+        let modes = [("Reading", false), ("Editing", true)];
+        let rows = modes
+            .iter()
+            .map(|&(label, edit)| Row {
+                label: label.into(),
+                checked: self.preferences.edit_notes == edit,
+                ..Row::default()
+            })
+            .collect();
+        let sheet = Sheet {
+            title: Some("Open notes in".into()),
+            sections: vec![rows],
+            ..Sheet::default()
+        };
+        self.present_sheet(
+            Open::new(
+                Purpose::NoteMode,
+                sheet,
+                modes.map(|(_, edit)| Pick::EditNotes(edit)).into(),
+            ),
+            cx,
+        );
     }
     /// Every notice by name, a tap away from its text. The list is long, so
     /// only the rows on screen are built.
