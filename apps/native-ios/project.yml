@@ -28,6 +28,7 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: Datalith
+        CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen: {}
         UIAppFonts: [PixeloidSans.ttf, PixeloidSans-Bold.ttf]
         LSSupportsOpeningDocumentsInPlace: true
@@ -49,7 +50,7 @@ targets:
   DatalithUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [DatalithUITests, Datalith/EmphasisEdit.swift]
+    sources: [DatalithUITests, Datalith/EmphasisEdit.swift, Datalith/GraphTransform.swift]
     dependencies:
       - target: Datalith
     settings:

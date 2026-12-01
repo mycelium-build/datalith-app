@@ -102,6 +102,16 @@ actor VaultService {
     try base.editCell(viewName: view, path: cell.path, property: cell.property, text: text)
   }
 
+  func moveCard(in path: String, view: String, card: String, column: String) throws -> String {
+    guard let base = try vault?.openBase(path: path) else { throw CocoaError(.fileNoSuchFile) }
+    return try base.moveCard(viewName: view, path: card, columnRawJson: column)
+  }
+
+  func createCard(in path: String, view: String, column: String, title: String) throws {
+    guard let base = try vault?.openBase(path: path) else { throw CocoaError(.fileNoSuchFile) }
+    _ = try base.createCard(viewName: view, columnRawJson: column, title: title)
+  }
+
   func cover(_ path: String) -> UIImage? {
     guard let bytes = try? vault?.readBytes(path: path),
       let source = CGImageSourceCreateWithData(bytes as CFData, nil),

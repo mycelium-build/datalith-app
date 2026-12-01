@@ -359,6 +359,17 @@ final class AppModel {
     editing = false
   }
 
+  func remapPaths(from old: String, to new: String) {
+    func remap(_ key: String) -> String {
+      key == old || key.hasPrefix(old + "/") ? new + String(key.dropFirst(old.count)) : key
+    }
+    saveRecentFiles(recentFiles.map(remap))
+    back = back.map(remap)
+    forward = forward.map(remap)
+    expanded = Set(expanded.map(remap))
+    path = path.map(remap)
+  }
+
   func perform(_ action: FileAction) async throws {
     guard writable, !loading, let service else { throw CocoaError(.userCancelled) }
     loading = true
@@ -375,24 +386,14 @@ final class AppModel {
         if path == file && kind == .note { beginEditing(at: 0) }
       }
     case .relocated(let old, let new):
-      func remap(_ key: String) -> String {
-        key == old || key.hasPrefix(old + "/") ? new + String(key.dropFirst(old.count)) : key
-      }
-      saveRecentFiles(recentFiles.map(remap))
-      back = back.map(remap)
-      forward = forward.map(remap)
-      expanded = Set(expanded.map(remap))
+      remapPaths(from: old, to: new)
       revealParent(of: new)
-      if let current = path {
-        let updated = remap(current)
-        path = updated
-        if hasText {
-          await service.observe(updated)
-          let document = try await service.read(updated, markdown: documentKind == .note)
-          source = document.0 ?? ""
-          hasText = document.0 != nil
-          blocks = document.1
-        }
+      if let updated = path, hasText {
+        await service.observe(updated)
+        let document = try await service.read(updated, markdown: documentKind == .note)
+        source = document.0 ?? ""
+        hasText = document.0 != nil
+        blocks = document.1
       }
     case .duplicated: break
     case .deleted(let key, let item):

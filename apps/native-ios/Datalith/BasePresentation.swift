@@ -29,6 +29,49 @@ final class BasePresentation {
   var saving = false
   var revision = 0
 
+  var newCard = false
+  var cardActions: String?
+  var findNode = false
+  var graph: GraphScene?
+  private var graphDefinition: String?
+
+  var hasSheet: Bool {
+    picker || rowPath != nil || newCard || cardActions != nil || findNode
+  }
+
+  func install(_ result: BaseState, definition: String) {
+    // A catalog refresh can briefly report indexing after a card write. Keep the
+    // mounted board (and its focused creation sheet) until the fresh snapshot arrives.
+    if case .loading = result, case .ready(let previous) = state,
+      previous.view.name == selected,
+      previous.view.kind == .kanban || previous.view.kind == .graph { return }
+    if case .ready(let snapshot) = result, case .graph(let source) = snapshot.layout {
+      let data = source.data()
+      if graph?.data != data || definition != graphDefinition {
+        graph = GraphScene(source: source, data: data)
+        graphDefinition = definition
+      }
+    } else {
+      graph = nil
+      findNode = false
+    }
+    if case .ready(let board) = result, case .kanban = board.layout {
+      if let cardActions, !board.rows.contains(where: { $0.path == cardActions }) {
+        self.cardActions = nil
+      }
+    } else {
+      cardActions = nil
+      newCard = false
+    }
+    state = result
+  }
+
+  var canCreateCard: Bool {
+    guard case .ready(let board) = state,
+      case .kanban(_, _, _, _, let canCreate) = board.layout else { return false }
+    return canCreate && !board.groups.isEmpty
+  }
+
   var hasError: Bool {
     switch state {
     case .definitionError, .queryError: true
@@ -40,6 +83,10 @@ final class BasePresentation {
     guard selected != name else { return }
     selected = name
     state = baseLoadingState()
+    graph = nil
+    newCard = false
+    cardActions = nil
+    findNode = false
   }
 
   func cycle(_ step: Int) {

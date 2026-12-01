@@ -47,7 +47,13 @@ struct BaseView: View {
           list(snapshot, items: items, markers: markers, indent: indent, separator: separator)
         case .cards: cards(snapshot)
         case .table(let height): table(snapshot, height: CGFloat(height))
-        default: table(snapshot, height: 44)
+        case .kanban:
+          KanbanView(model: model, state: state, snapshot: snapshot, path: path)
+            .id(snapshot.view.name)
+        case .graph:
+          if let scene = state.graph {
+            BaseGraphView(model: model, state: state, scene: scene)
+          }
         }
       }
     }
@@ -65,7 +71,7 @@ struct BaseView: View {
           try Task.checkCancellation()
           state.views = views
           state.selected = name
-          state.state = result
+          state.install(result, definition: model.source)
           if let row = state.rowPath, case .ready(let snapshot) = result,
             !snapshot.rows.contains(where: { $0.path == row })
           {
@@ -77,7 +83,7 @@ struct BaseView: View {
       } catch {
         if !Task.isCancelled {
           state.views = []
-          state.state = .definitionError(message: fileMessage(error))
+          state.install(.definitionError(message: fileMessage(error)), definition: model.source)
         }
       }
     }
@@ -408,7 +414,7 @@ extension View {
   }
 }
 
-private struct BaseCover: View {
+struct BaseCover: View {
   let service: VaultService?
   let path: String
   @State private var bitmap: UIImage?

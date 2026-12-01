@@ -47,7 +47,9 @@ struct Shell: View {
       }
       .background {
         ShellPan(
-          blocked: model.browserSheet != nil || model.picker || model.todo.sheet != nil || model.base.picker || model.base.rowPath != nil, wide: wide, drawer: model.drawer,
+          blocked: model.browserSheet != nil || model.picker || model.todo.sheet != nil
+            || model.base.hasSheet,
+          wide: wide, drawer: model.drawer,
           dockWidth: dock ? width : 0,
           drawerWidth: width, editing: model.editing || model.todo.addFocused || model.base.cell != nil,
           searching: model.searching,
@@ -200,6 +202,19 @@ struct Shell: View {
                 model.todo.showFilters(search: false)
               }.overlay(alignment: .topTrailing) {
                 if model.todo.active { Circle().fill(Theme.accent).frame(width: 7, height: 7).padding(5).allowsHitTesting(false) }
+              }
+            }
+            if model.documentKind == .base, model.path != nil {
+              if model.base.canCreateCard {
+                IconAction(icon: "note-plus", label: "New card", id: "kanban.new") {
+                  model.base.newCard = true
+                }
+              }
+              if let graph = model.base.graph {
+                IconAction(icon: "maximize", label: "Fit", id: "graph.fit") { graph.fit() }
+                IconAction(icon: "search", label: "Find", id: "graph.find") {
+                  model.base.findNode = true
+                }
               }
             }
             if model.path != nil, model.definitionWritable, model.documentKind == .base, !model.base.hasError {

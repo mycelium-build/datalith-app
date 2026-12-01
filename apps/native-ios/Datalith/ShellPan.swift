@@ -58,9 +58,19 @@ final class AxisPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
   private var startedInSidebar = false
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-    guard let touch = touches.first, event.allTouches?.count == 1, let marker, let config,
+    if event.allTouches?.count != 1 {
+      if let axis { config?.ended(axis, 0, 0, true) }
+      state = axis == nil ? .failed : .cancelled
+      return
+    }
+    guard let touch = touches.first, let marker, let config,
       !config.blocked, touch.view?.window === marker.window
     else {
+      state = .failed
+      return
+    }
+    if let graph = touch.view as? GraphTouchSurface,
+      graph.node(at: touch.location(in: graph)) != nil {
       state = .failed
       return
     }
