@@ -40,6 +40,7 @@ impl From<Point> for GraphPoint {
 pub struct GraphNode {
     pub path: String,
     pub label: String,
+    pub class_name: Option<String>,
     pub orphan: bool,
     pub color: Option<GraphTint>,
     pub border: Option<GraphTint>,
@@ -125,6 +126,17 @@ impl Vault {
         }
         let root = self.catalog.root();
         let snapshot = graph::build(&config, &root, &base);
+        let classes: std::collections::HashMap<_, _> = base
+            .rows
+            .iter()
+            .filter_map(|row| {
+                let index = row.class_hits.iter().position(|hit| *hit)?;
+                Some((
+                    root.join(&row.path),
+                    config.classes.get(index)?.name.clone(),
+                ))
+            })
+            .collect();
         let model = GraphModel {
             nodes: snapshot
                 .nodes
@@ -132,6 +144,7 @@ impl Vault {
                 .map(|n| GraphNode {
                     path: self.relative(&n.path),
                     label: n.label.clone(),
+                    class_name: classes.get(&n.path).cloned(),
                     orphan: n.orphan,
                     color: n.color.map(Into::into),
                     border: n.border_color.map(Into::into),

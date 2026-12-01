@@ -322,6 +322,8 @@ private constructor(
             }
         }
 
+    fun coverPreview(path: String, width: Int) = covers.preview(path, width)
+
     suspend fun cover(path: String, width: Int) =
         withContext(Dispatchers.IO) {
             val remote = path.startsWith("https://") || path.startsWith("http://")
@@ -330,7 +332,7 @@ private constructor(
                 else
                     provider?.attributes(path)?.let { "${it.size}/${it.modifiedNs}" }
                         ?: BuildConfig.VERSION_NAME
-            covers.load("${recent.uri}\u0000$path\u0000$version", width) {
+            covers.load(path, "${recent.uri}\u0000$path\u0000$version", width) {
                 if (remote) {
                     val request = java.net.URL(path).openConnection() as java.net.HttpURLConnection
                     try {

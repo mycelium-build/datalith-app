@@ -107,7 +107,7 @@ fun BottomBar(
                             canAddCard && s.document.base.page?.groupProperty != null,
                             addCard,
                         )
-                    if (!s.readOnly) Tool(R.drawable.pen, "Edit definition") { vm.startEdit(0) }
+                    if (!s.readOnly && s.document?.base?.error == null) Tool(R.drawable.pen, "Edit definition") { vm.startEdit(0) }
                 } else if (todo) {
                     TodoTool(R.drawable.funnel, "Filter", s.todoQuery.filtered) {
                         vm.sheet(Sheet.TodoFilter)

@@ -20,8 +20,8 @@ import uniffi.datalith_android_ffi.GraphClass
 import uniffi.datalith_android_ffi.GraphNode
 
 @Composable
-internal fun GraphLegend(entries: List<GraphClass>, modifier: Modifier, touched: () -> Unit) {
-    var expanded by rememberSaveable { mutableStateOf(true) }
+internal fun GraphLegend(entries: List<GraphClass>, compact: Boolean, modifier: Modifier, touched: () -> Unit) {
+    var expanded by rememberSaveable(compact) { mutableStateOf(!compact) }
     val shape = RoundedCornerShape(6.dp)
     Box(
         modifier.padding(8.dp).sizeIn(minWidth = 48.dp, minHeight = 48.dp).clickable(

@@ -269,12 +269,11 @@ private fun TaskRow(
         val indent = minOf((24 * task.depth).dp, maxWidth / 3)
         Row(
             Modifier.fillMaxWidth()
-                .combinedClickable(onClick = open, onLongClick = open)
                 .padding(start = 4.dp + indent, end = 12.dp)
                 .heightIn(min = 48.dp)
         ) {
             TaskCheckbox(task.done, !readOnly, task.description, toggle)
-            Column(taskLabelAlignment().weight(1f).padding(vertical = 8.dp)) {
+            Column(taskLabelAlignment().weight(1f).combinedClickable(onClick = open, onLongClick = open).padding(vertical = 8.dp)) {
                 Row(
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

@@ -548,6 +548,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     suspend fun render(text: String) = repo?.render(text).orEmpty()
 
+    fun coverPreview(path: String, width: Int) = repo?.coverPreview(path, width)
+
     suspend fun cover(path: String, width: Int) = repo?.cover(path, width)
 
     suspend fun media(path: String) = repo?.media(path)
@@ -971,6 +973,9 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             val vault = repo ?: return@action
             val doc = s.document ?: return@action
             if (s.readOnly || doc.path != expected.path || doc.todo == null) return@action
+            // Accessibility can deliver the same activation again before recomposition.
+            // A checkbox intent belongs to the revision that supplied its line index.
+            if (edit == TodoEdit.Toggle && doc.source != expected.source) return@action
             require(doc.source == expected.source || edit is TodoEdit.Add) {
                 "Tasks changed. Try again."
             }

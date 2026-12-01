@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -64,22 +65,18 @@ internal fun GraphCanvas(scene: GraphScene, modifier: Modifier) {
                     addAll(priority.filter { !neighbors[it] })
                 }
         }
-    val frozen = scene.gesturePositions
     val showLabels by
         remember(scene) {
             derivedStateOf { scene.focus != null || (scene.camera.value?.zoom ?: 0f) >= 2.5f }
         }
     Box(modifier.background(scheme.bg)) {
-        if (frozen != null) GestureMarks(scene, frozen, neighbors, scheme)
         Canvas(Modifier.fillMaxSize()) {
-            if (frozen != null && !showLabels) return@Canvas
             val camera = scene.camera.value ?: return@Canvas
             for (i in centers.indices) {
                 centers[i] = camera.screen(scene.point(i), scene.viewport) * density
                 radii[i] = scene.radius(i) * camera.zoom * density
             }
-            if (frozen == null)
-                drawMarks(scene, centers, radii, neighbors, focus, camera.zoom, scheme)
+            drawMarks(scene, centers, radii, neighbors, focus, camera.zoom, scheme)
             if (!showLabels) return@Canvas
             val viewport = Rect(Offset.Zero, size)
             val gap = 6.dp.toPx()
@@ -107,7 +104,7 @@ internal fun GraphCanvas(scene: GraphScene, modifier: Modifier) {
                             top - padding,
                             left + label.width + padding,
                             top + label.height + padding,
-                        )
+                        ).takeUnless { it.overlaps(Rect(scene.legend.left * density, 0f, scene.legend.right * density, scene.legend.bottom * density)) }
                     }
                 },
             ) { i, rect ->
@@ -121,65 +118,6 @@ internal fun GraphCanvas(scene: GraphScene, modifier: Modifier) {
     }
 }
 
-/**
- * Freeze the layout for a two-finger gesture. Camera updates transform a single cached layer
- * including off-screen marks. The independent label canvas keeps text at native resolution.
- */
-@Composable
-private fun GestureMarks(
-    scene: GraphScene,
-    points: List<GraphPoint>,
-    neighbors: BooleanArray,
-    scheme: Palette,
-) {
-    val density = LocalDensity.current.density
-    val bounds =
-        remember(points) {
-            Rect(
-                points.indices.minOf { points[it].x - scene.radii[it] } - 4f,
-                points.indices.minOf { points[it].y - scene.radii[it] } - 4f,
-                points.indices.maxOf { points[it].x + scene.radii[it] } + 4f,
-                points.indices.maxOf { points[it].y + scene.radii[it] } + 4f,
-            )
-        }
-    val pixelsPerUnit =
-        remember(points, density) {
-            minOf(
-                (scene.camera.value?.zoom ?: 1f) * density,
-                2048f / maxOf(bounds.width, bounds.height),
-            )
-        }
-    val centers =
-        remember(points, pixelsPerUnit) {
-            Array(points.size) { (points[it].offset() - bounds.topLeft) * pixelsPerUnit }
-        }
-    val radii =
-        remember(scene, pixelsPerUnit) {
-            FloatArray(points.size) { scene.radii[it] * pixelsPerUnit }
-        }
-    Canvas(
-        Modifier.layout { measurable, constraints ->
-            val w = ceil(bounds.width * pixelsPerUnit).toInt().coerceAtLeast(1)
-            val h = ceil(bounds.height * pixelsPerUnit).toInt().coerceAtLeast(1)
-            val marks = measurable.measure(Constraints.fixed(w, h))
-            layout(constraints.maxWidth, constraints.maxHeight) {
-                marks.placeWithLayer(0, 0) {
-                    val camera = scene.camera.value ?: return@placeWithLayer
-                    val origin = camera.screen(bounds.topLeft, scene.viewport) * density
-                    transformOrigin = TransformOrigin(0f, 0f)
-                    translationX = origin.x
-                    translationY = origin.y
-                    scaleX = camera.zoom * density / pixelsPerUnit
-                    scaleY = scaleX
-                    compositingStrategy = CompositingStrategy.Offscreen
-                }
-            }
-        }
-    ) {
-        drawMarks(scene, centers, radii, neighbors, null, pixelsPerUnit / density, scheme)
-    }
-}
-
 private fun DrawScope.drawMarks(
     scene: GraphScene,
     centers: Array<Offset>,
@@ -190,6 +128,7 @@ private fun DrawScope.drawMarks(
     scheme: Palette,
 ) {
     val model = scene.model
+    val ordinary = edgeColor(model.edge.color.color(scheme.muted), scheme.bg)
     for (edge in model.edges) {
         val a = edge.source.toInt()
         val b = edge.target.toInt()
@@ -203,11 +142,11 @@ private fun DrawScope.drawMarks(
             }
         val color =
             if (incident) style.color.color(scheme.info)
-            else style.color.color(scheme.muted).dim(if (focus == null) .35f else .35f * .16f)
+            else ordinary.dim(if (focus == null) 1f else .25f)
         if (style.width <= 0f) continue
         val start = centers[a]
         val end = centers[b]
-        val stroke = style.width * density
+        val stroke = style.width.coerceAtLeast(1f) * density
         drawLine(color, start, end, stroke)
         if (model.arrows) {
             val direction = (end - start) / (end - start).getDistance().coerceAtLeast(.001f)
@@ -235,4 +174,21 @@ private fun DrawScope.drawMarks(
                 style = Stroke(width * density),
             )
     }
+}
+
+private fun edgeColor(tint: Color, canvas: Color): Color {
+    val background = canvas.luminance()
+    fun contrast(color: Color): Float {
+        val value = color.luminance()
+        return (maxOf(value, background) + .05f) / (minOf(value, background) + .05f)
+    }
+    val foreground = if (contrast(tint.copy(alpha = 1f)) >= 3f) tint.copy(alpha = 1f)
+        else if (background > .179f) Color.Black else Color.White
+    var low = 0f
+    var high = 1f
+    repeat(8) {
+        val middle = (low + high) / 2
+        if (contrast(lerp(canvas, foreground, middle)) < 3f) low = middle else high = middle
+    }
+    return lerp(canvas, foreground, high)
 }

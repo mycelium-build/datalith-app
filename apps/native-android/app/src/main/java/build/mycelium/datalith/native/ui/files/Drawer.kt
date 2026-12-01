@@ -29,6 +29,7 @@ import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.ui.todo.TodoSheetContent
 import build.mycelium.datalith.native.workspace.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import uniffi.datalith_android_ffi.BaseLayout
 import uniffi.datalith_android_ffi.EntryKind
@@ -88,7 +89,10 @@ fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier) {
                 s.rows.indexOfFirst { it.entry.path == s.document?.path }
             }
         val scroll = rememberLazyListState(initialFirstVisibleItemIndex = active.coerceAtLeast(0))
-        LaunchedEffect(s.drawer, active) {
+        val currentActive by rememberUpdatedState(active)
+        LaunchedEffect(s.drawer, s.vault?.uri) {
+            if (!s.drawer || s.document == null) return@LaunchedEffect
+            val active = snapshotFlow { currentActive }.first { it >= 0 }
             if (
                 active >= 0 &&
                     scroll.layoutInfo.visibleItemsInfo.none {
@@ -98,6 +102,21 @@ fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier) {
                     }
             )
                 scroll.scrollToItem(active)
+        }
+        var reveal by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(reveal, s.rows) {
+            val parent = reveal ?: return@LaunchedEffect
+            if (parent !in s.expanded) return@LaunchedEffect
+            reveal = null
+            val index = s.rows.indexOfFirst { it.entry.path.startsWith("$parent/") }
+            if (index < 0) return@LaunchedEffect
+            withFrameNanos {}
+            val layout = scroll.layoutInfo
+            val child = layout.visibleItemsInfo.firstOrNull { it.index == index }
+            val anchor = layout.visibleItemsInfo.firstOrNull { it.index == index - 1 }
+            val bottom = child?.let { it.offset + it.size } ?: anchor?.let { it.offset + 2 * it.size }
+            if (bottom != null && bottom > layout.viewportEndOffset)
+                scroll.animateScrollBy((bottom - layout.viewportEndOffset).toFloat())
         }
         var dragged by remember { mutableStateOf<String?>(null) }
         var position by remember { mutableFloatStateOf(0f) }
@@ -181,7 +200,10 @@ fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier) {
                                 }
                             }
                             .clickable {
-                                if (e.kind == EntryKind.FOLDER) vm.expand(e.path)
+                                if (e.kind == EntryKind.FOLDER) {
+                                    reveal = e.path.takeUnless { it in s.expanded }
+                                    vm.expand(e.path)
+                                }
                                 else vm.open(e.path)
                             }
                             .heightIn(min = 48.dp)

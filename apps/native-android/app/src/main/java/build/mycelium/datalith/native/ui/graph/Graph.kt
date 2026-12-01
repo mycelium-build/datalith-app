@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.geometry.lerp
@@ -69,7 +70,18 @@ internal class GraphScene(session: GraphSession, val camera: CameraState) {
 
     fun radius(i: Int) = radii[i] * (if (focus == i) model.nodes[i].pressedScale else 1f)
 
-    fun fit() = fitCamera(positions, radii, viewport)
+    var legend by mutableStateOf(Rect.Zero)
+
+    fun fit(): GraphCamera {
+        val below = Offset(viewport.x, (viewport.y - legend.bottom).coerceAtLeast(0f))
+        val belowCamera = fitCamera(positions, radii, below)
+        if (legend.isEmpty) return belowCamera
+        val left = Offset(legend.left.coerceAtLeast(0f), viewport.y)
+        val leftCamera = fitCamera(positions, radii, left)
+        return if (leftCamera.zoom > belowCamera.zoom)
+            leftCamera.copy(center = leftCamera.center + Offset((viewport.x-left.x)/2 / leftCamera.zoom, 0f))
+        else belowCamera.copy(center = belowCamera.center - Offset(0f, legend.bottom / 2 / belowCamera.zoom))
+    }
 
     fun fly(scope: CoroutineScope, destination: () -> GraphCamera) {
         flight?.cancel()
@@ -147,7 +159,12 @@ internal fun BaseGraph(
         }
     }
     val density = LocalDensity.current.density
-    Box(Modifier.fillMaxSize().clipToBounds()) {
+    var neighborOf by rememberSaveable { mutableStateOf<Int?>(null) }
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().semantics {
+        isTraversalGroup = true
+        contentDescription = "Graph, ${page.model.nodes.size} notes"
+    }) {
+        val compact = maxWidth < 600.dp || LocalDensity.current.fontScale >= 1.5f
         GraphCanvas(
             scene,
             Modifier.fillMaxSize()
@@ -156,11 +173,16 @@ internal fun BaseGraph(
                     if (camera.value == null && it.width > 0 && it.height > 0)
                         camera.value = scene.fit()
                 }
-                .semantics { contentDescription = "Graph, ${page.model.nodes.size} nodes" }
+                
                 .graphTouches(scene, controls, open),
         )
+        GraphNodeTargets(scene, open) { neighborOf = it }
         if (page.model.legend.isNotEmpty())
-            GraphLegend(page.model.legend, Modifier.align(Alignment.TopEnd)) {
+            GraphLegend(page.model.legend, compact, Modifier.align(Alignment.TopEnd).onSizeChanged {
+                val width = it.width / density
+                val height = it.height / density
+                scene.legend = Rect(scene.viewport.x - width, 0f, scene.viewport.x, height)
+            }) {
                 scene.focus = null
                 scene.pin = null
             }
@@ -174,6 +196,19 @@ internal fun BaseGraph(
                 fontSize = 12.sp,
             )
     }
+    neighborOf?.let { index ->
+        val neighbors = page.model.edges.mapNotNull {
+            when (index) {
+                it.source.toInt() -> it.target.toInt()
+                it.target.toInt() -> it.source.toInt()
+                else -> null
+            }
+        }.distinct()
+        FindNode(neighbors.map { page.model.nodes[it] }, { neighborOf = null }) {
+            neighborOf = null
+            open(page.model.nodes[neighbors[it]].path)
+        }
+    }
     if (controls.finding)
         FindNode(page.model.nodes, { controls.finding = false }) { index ->
             controls.finding = false
@@ -181,6 +216,30 @@ internal fun BaseGraph(
             scene.pin = Pin(index)
             scene.fly(scope) { GraphCamera(scene.point(index), 2.5f) }
         }
+}
+
+@Composable
+private fun GraphNodeTargets(scene: GraphScene, open: (String) -> Unit, neighbors: (Int) -> Unit) {
+    val camera = scene.camera.value ?: return
+    // Keep virtual node identities stable as the force layout moves. Compose orders
+    // the traversal group by the children's actual screen bounds.
+    scene.model.nodes.forEachIndexed { index, node ->
+        key(node.path) {
+            val center = camera.screen(scene.point(index), scene.viewport)
+            val radius = maxOf(8f, scene.radius(index) * camera.zoom)
+            val bounds = Rect(center.x-radius, center.y-radius, center.x+radius, center.y+radius)
+                .intersect(Rect(0f, 0f, scene.viewport.x, scene.viewport.y))
+            if (!bounds.isEmpty) Box(
+                Modifier.offset(bounds.left.dp, bounds.top.dp).size(bounds.width.dp, bounds.height.dp)
+                    .semantics {
+                        contentDescription = listOfNotNull(node.path.substringAfterLast('/'), node.className).joinToString(", ")
+                        role = Role.Button
+                        onClick("Open note") { open(node.path); true }
+                        customActions = listOf(CustomAccessibilityAction("Find neighbors") { neighbors(index); true })
+                    }
+            )
+        }
+    }
 }
 
 private fun Modifier.graphTouches(

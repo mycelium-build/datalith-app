@@ -63,7 +63,8 @@ private class BoardGeometry {
     var lift by mutableStateOf<Lift?>(null)
     var touched by mutableStateOf<String?>(null)
     var pages: LayoutCoordinates? = null
-    val cards = mutableMapOf<String, CardPlacement>()
+    var pagerGroup: (() -> String?)? = null
+    val cards = mutableMapOf<Pair<String, String>, CardPlacement>()
     val columns = mutableMapOf<String, ColumnPlacement>()
     val tabs = mutableStateMapOf<String, Rect>()
     var strip: LayoutCoordinates? = null
@@ -72,7 +73,20 @@ private class BoardGeometry {
 
     fun tab(point: Offset) = tabs.entries.firstOrNull { it.value.contains(point) }?.key
 
-    fun column(point: Offset) = columns.entries.firstOrNull { it.value.coords.contains(point) }?.key
+    fun column(point: Offset): String? {
+        val page = pagerGroup
+        return if (page == null) columns.entries.firstOrNull { it.value.coords.contains(point) }?.key
+        else page()?.takeIf { columns[it]?.coords.contains(point) }
+    }
+
+    fun card(point: Offset): CardPlacement? {
+        val group = column(point) ?: return null
+        val column = columns[group] ?: return null
+        val y = point.y - column.coords.localToRoot(Offset.Zero).y + column.list.layoutInfo.viewportStartOffset
+        val item = column.list.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size } ?: return null
+        val path = (item.key as? String)?.takeIf { it.startsWith("card/") }?.removePrefix("card/") ?: return null
+        return cards[group to path]?.takeIf { it.coords.contains(point) }
+    }
 }
 
 private fun LayoutCoordinates?.contains(point: Offset) =
@@ -127,6 +141,7 @@ internal fun Kanban(
     }
     val latestGroups by rememberUpdatedState(groups)
     SideEffect {
+        geometry.pagerGroup = if (wide) null else ({ latestGroups.getOrNull(pager.currentPage)?.valueJson })
         board.currentKey = current
         board.canPanBack = { point ->
             when {
@@ -356,7 +371,7 @@ private fun Modifier.cardGestures(
             if (geometry.field != null && !geometry.field.contains(start)) board.editingKey = null
             geometry.column(start)?.let { geometry.touched = it }
             val card =
-                geometry.cards.values.firstOrNull { it.coords.contains(start) }
+                geometry.card(start)
                     ?: return@awaitEachGesture
             // Observe the hold before the clickable card and pager handle the same event.
             // A short tap or movement before the timeout remains theirs.
@@ -457,14 +472,14 @@ private fun BoardColumn(
         if (editing) item("new") { CardTitleField(group, vm, geometry) }
         if (group.rows.isEmpty() && !editing) item("empty") { Message("No matching files") }
         itemsIndexed(group.rows, key = { _, row -> "card/" + row.path }) { index, row ->
-            DisposableEffect(row.path) { onDispose { geometry.cards.remove(row.path) } }
+            DisposableEffect(row.path) { onDispose { geometry.cards.remove(id to row.path) } }
             val bitmap = if (width > 0) coverBitmap(row.cover, width, vm) else null
             if (width > 0) coverBitmap(group.rows.getOrNull(index + 1)?.cover, width, vm)
             BoardCard(
                 row,
                 bitmap,
                 Modifier.onGloballyPositioned {
-                        geometry.cards[row.path] = CardPlacement(row, id, it, bitmap)
+                        geometry.cards[id to row.path] = CardPlacement(row, id, it, bitmap)
                     }
                     .alpha(if (row.path == lifted) .25f else 1f)
                     .semantics {

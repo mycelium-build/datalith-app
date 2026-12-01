@@ -390,7 +390,38 @@ private fun AggregateBand(
 ) {
     if (aggregates.isEmpty()) return
     val slots = aggregates.associateBy { it.key }
-    Box(Modifier.fillMaxWidth().background(colors.fg.copy(alpha = .04f))) {
+    BoxWithConstraints(Modifier.fillMaxWidth().background(colors.fg.copy(alpha = .04f))) {
+        val density = LocalDensity.current
+        if (density.fontScale >= 1.5f && page.columns.firstOrNull()?.key !in slots) {
+            val viewport = with(density) { (maxWidth - sticky).roundToPx() }
+            val direction by remember(slots, widths, viewport, density, scroll, page.columns) {
+                derivedStateOf {
+                    val left = scroll.value
+                    val right = left + viewport
+                    var start = 0
+                    var before = false
+                    var after = false
+                    for (i in 1 until widths.size) {
+                        val end = start + with(density) { widths[i].roundToPx() }
+                        if (page.columns[i].key in slots) {
+                            if (start < right && end > left) return@derivedStateOf ""
+                            if (end <= left) before = true else after = true
+                        }
+                        start = end
+                    }
+                    when {
+                        before && after -> "← Σ →"
+                        before -> "← Σ"
+                        else -> "Σ →"
+                    }
+                }
+            }
+            if (direction.isNotEmpty()) {
+                Text(direction, Modifier.align(if (direction == "← Σ") Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 8.dp), color = colors.muted, fontSize = 10.sp, lineHeight = 12.sp)
+                return@BoxWithConstraints
+            }
+        }
         TableLine(sticky, widths, scroll, 28.dp) { i ->
             slots[page.columns[i].key]?.let { value ->
                 Column {
@@ -462,7 +493,7 @@ private fun BookCard(row: ViewRow, compact: Boolean, pixels: Int, vm: Workspace)
 @Composable
 internal fun coverBitmap(path: String?, pixels: Int, vm: Workspace): android.graphics.Bitmap? =
     key(path, pixels) {
-        produceState<android.graphics.Bitmap?>(null) {
+        produceState(path?.let { vm.coverPreview(it, pixels) }) {
                 value =
                     try {
                         path?.let { vm.cover(it, pixels) }
@@ -484,8 +515,6 @@ internal fun CoverImage(cover: android.graphics.Bitmap?, modifier: Modifier) {
             .background(colors.fg.copy(alpha = .06f)),
         contentAlignment = Alignment.Center,
     ) {
-        val opacity = remember(cover) { Animatable(0f) }
-        LaunchedEffect(cover) { if (cover != null) opacity.animateTo(1f, tween(100)) }
         if (cover == null)
             Icon(
                 androidx.compose.ui.res.painterResource(R.drawable.note),
@@ -497,7 +526,7 @@ internal fun CoverImage(cover: android.graphics.Bitmap?, modifier: Modifier) {
             Image(
                 cover.asImageBitmap(),
                 null,
-                Modifier.fillMaxSize().alpha(opacity.value),
+                Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
             )
     }
