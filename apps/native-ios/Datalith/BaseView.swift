@@ -373,6 +373,7 @@ struct BaseView: View {
               size.isAccessibilitySize
               ? AnyLayout(HStackLayout(alignment: .top, spacing: 10))
               : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            let title = row.card?.name ?? ""
             let card = layout {
               if let cover = row.card?.cover {
                 BaseCover(service: model.service, path: cover)
@@ -380,7 +381,7 @@ struct BaseView: View {
                   .frame(width: size.isAccessibilitySize ? 64 : nil)
               }
               VStack(alignment: .leading, spacing: 3) {
-                Text(row.card?.name ?? row.name).fontWeight(.semibold)
+                Text(title.isEmpty ? row.name : title).fontWeight(.semibold)
                 if let field = row.card?.fields.first {
                   Text(row.cells[Int(field)].display).foregroundStyle(Theme.muted).lineLimit(1)
                 }
