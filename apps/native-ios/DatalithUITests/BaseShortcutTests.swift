@@ -59,7 +59,7 @@ final class BaseShortcutTests: XCTestCase {
     try XCUIDevice.shared.pressKeyboardUsage(
       UInt32(UIKeyboardHIDUsage.keyboardReturnOrEnter.rawValue))
     XCTAssertTrue(app.staticTexts["Enter a valid number"].waitForExistence(timeout: 5))
-    editor.typeKey("a", modifierFlags: .command)
+    try XCUIDevice.shared.pressKeyboardUsage(UInt32(UIKeyboardHIDUsage.keyboardDeleteOrBackspace.rawValue))
     editor.typeText("8")
     try XCUIDevice.shared.pressKeyboardUsage(
       UInt32(UIKeyboardHIDUsage.keyboardReturnOrEnter.rawValue))

@@ -295,7 +295,7 @@ struct KanbanView: View {
               }
             } label: {
               card(row)
-            }.buttonStyle(.plain).hoverEffect(.highlight)
+            }.buttonStyle(.plain).pointerHighlight()
               .accessibilityElement(children: .combine)
               .accessibilityLabel(([title(row)] + fields).joined(separator: ", "))
               .accessibilityAddTraits(.isButton)

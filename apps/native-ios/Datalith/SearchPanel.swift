@@ -127,7 +127,7 @@ struct SearchPanel: View {
       }.multilineTextAlignment(.leading).padding(.horizontal, 16).padding(.vertical, 6)
         .frame(maxWidth: .infinity, minHeight: hit == nil ? 44 : 56, alignment: .leading)
         .background(selection == path ? Theme.mutedSurface : .clear).contentShape(Rectangle())
-    }.buttonStyle(.plain).hoverEffect(.highlight)
+    }.buttonStyle(.plain).pointerHighlight()
       .accessibilityAddTraits(selection == path ? .isSelected : [])
       .accessibilityIdentifier((hit == nil ? "recent." : "result.") + path).id(path)
   }

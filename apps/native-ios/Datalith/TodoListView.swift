@@ -149,7 +149,7 @@ struct TodoListView: View {
             Text(row.description).foregroundStyle(row.completed ? Theme.muted : Theme.ink)
               .fixedSize(horizontal: false, vertical: true)
           }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-        }.buttonStyle(.plain).hoverEffect(.highlight).accessibilityIdentifier("todo.row.\(row.line)")
+        }.buttonStyle(.plain).pointerHighlight().accessibilityIdentifier("todo.row.\(row.line)")
         if row.date != nil || !row.tags.isEmpty {
           TodoWrap {
             if let date = row.date {

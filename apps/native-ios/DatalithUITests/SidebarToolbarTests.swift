@@ -1,3 +1,4 @@
+import GameController
 import XCTest
 
 @MainActor
@@ -91,7 +92,8 @@ final class SidebarToolbarTests: XCTestCase {
     XCTAssertFalse(app.buttons["closeSidebar"].exists)
     capture("ipad-portrait")
 
-    app.typeKey("e", modifierFlags: .command)
+    reader.tap()
+    app.typeKey(.shift, modifierFlags: [])
     let editor = app.textViews["noteEditor"]
     XCTAssertTrue(editor.waitForExistence(timeout: 5))
     editor.typeKey(.rightArrow, modifierFlags: .command)
@@ -103,6 +105,25 @@ final class SidebarToolbarTests: XCTestCase {
     app.buttons["editor.done"].tap()
     XCTAssertTrue(reader.waitForExistence(timeout: 5))
     capture("ipad-landscape")
+  }
+
+  func testPadPointerHighlightsRowAndToolbarAction() throws {
+    try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+    XCUIDevice.shared.orientation = .portrait
+    launch()
+    app.buttons["document.share"].hover()
+    try XCTSkipUnless(!GCMouse.mice().isEmpty, "iPadOS reports no connected pointer.")
+    let row = app.buttons["tree.Ref.md"]
+    let action = app.buttons["settings"]
+    let rowBefore = row.screenshot()
+    row.hover()
+    XCTAssertNotEqual(row.screenshot().pngRepresentation, rowBefore.pngRepresentation)
+    capture("ipad-hover-row")
+    let actionBefore = action.screenshot()
+    action.hover()
+    XCTAssertNotEqual(action.screenshot().pngRepresentation, actionBefore.pngRepresentation)
+    capture("ipad-hover-settings")
+    XCTAssertTrue(app.textViews["noteReader"].exists)
   }
 
   private func capture(_ name: String) {

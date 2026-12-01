@@ -3,6 +3,7 @@ import SwiftUI
 struct Sidebar: View {
   @Bindable var model: AppModel
   @State private var cornerInsets = UIEdgeInsets.zero
+  @State private var headerInsets = UIEdgeInsets.zero
   let viewportWidth: CGFloat
   let allowsTap: () -> Bool
 
@@ -34,7 +35,11 @@ struct Sidebar: View {
             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
           Pixel("chevron-down")
           Spacer(minLength: 0)
-        }.padding(.horizontal, 12).padding(.vertical, 4).frame(minHeight: 48)
+        }.padding(.leading, max(12, headerInsets.left))
+          .padding(.trailing, max(12, headerInsets.right))
+          .padding(.vertical, 4).frame(minHeight: 48)
+          .background { SidebarSafeArea(insets: $headerInsets, useMargins: true) }
+          .contentShape(Rectangle())
       }.buttonStyle(.plain).accessibilityLabel("Switch vault, " + model.vaultName)
         .accessibilityIdentifier("vaultMenu")
       Divider().overlay(Theme.border)
@@ -95,12 +100,12 @@ struct Sidebar: View {
 
   private func toolbarButton(_ label: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      Pixel(icon).foregroundStyle(Theme.muted).dynamicTypeSize(...DynamicTypeSize.xLarge)
+      Pixel(icon).dynamicTypeSize(...DynamicTypeSize.xLarge)
         .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
         .contentShape(Rectangle())
     }
-    .buttonStyle(.borderless).tint(Theme.muted)
-    .hoverEffect(.highlight)
+    .buttonStyle(SidebarActionStyle())
+    .pointerHighlight()
     .accessibilityLabel(label).accessibilityIdentifier(id)
   }
 
@@ -130,7 +135,7 @@ struct Sidebar: View {
     .padding(.trailing, 10).padding(.vertical, 7)
     .frame(minHeight: 44).contentShape(Rectangle())
     .background(node.path == model.path ? Theme.selected : .clear)
-    .hoverEffect(.highlight)
+    .pointerHighlight()
     .gesture(
       LongPressGesture().exclusively(before: TapGesture()).onEnded { gesture in
         switch gesture {
@@ -149,13 +154,24 @@ struct Sidebar: View {
   }
 }
 
+private struct SidebarActionStyle: ButtonStyle {
+  @Environment(\.isEnabled) private var enabled
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.foregroundStyle(Theme.muted)
+      .opacity(enabled ? (configuration.isPressed ? 0.65 : 1) : 0.35)
+  }
+}
+
 /// UIKit resolves the local safe area against the owning window's corners.
 /// Measuring the unpadded bar keeps changes to its children out of the measurement.
 private struct SidebarSafeArea: UIViewRepresentable {
   @Binding var insets: UIEdgeInsets
+  var useMargins = false
 
   final class Marker: UIView {
     var changed: ((UIEdgeInsets) -> Void)?
+    var useMargins = false
     private var last = UIEdgeInsets.zero
 
     override func layoutSubviews() {
@@ -172,7 +188,8 @@ private struct SidebarSafeArea: UIViewRepresentable {
       guard window != nil else { return }
       let insets: UIEdgeInsets
       if #available(iOS 26, *) {
-        insets = edgeInsets(for: .safeArea(cornerAdaptation: .horizontal))
+        insets = edgeInsets(for: useMargins ? .margins(cornerAdaptation: .horizontal)
+                                           : .safeArea(cornerAdaptation: .horizontal))
       } else {
         insets = safeAreaInsets
       }
@@ -190,6 +207,7 @@ private struct SidebarSafeArea: UIViewRepresentable {
 
   func updateUIView(_ marker: Marker, context: Context) {
     marker.changed = { insets = $0 }
+    marker.useMargins = useMargins
     marker.measure()
   }
 }

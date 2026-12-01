@@ -37,11 +37,7 @@ final class StandaloneFilesTests: XCTestCase {
     XCTAssertEqual(app.staticTexts["documentTitle"].label, "Cover.png")
     func percent(_ scale: Double) -> String { scale.formatted(.percent.precision(.fractionLength(0))) }
     waitForValue(percent(1), on: viewer)
-    viewer.doubleTap()
-    waitForValue(percent(2.5), on: viewer)
-    viewer.doubleTap()
-    waitForValue(percent(1), on: viewer)
-    viewer.pinch(withScale: 2, velocity: 1.5)
+    viewer.pinch(withScale: 4, velocity: 3)
     let pinchedScale = try XCTUnwrap(viewer.value as? String)
     XCTAssertNotEqual(pinchedScale, percent(1))
     // The Library fixture is a vertical gradient. A vertical pan exposes
@@ -62,6 +58,10 @@ final class StandaloneFilesTests: XCTestCase {
     XCTAssertNotEqual(top.pngRepresentation, bottom.pngRepresentation)
     viewer.swipeRight()
     XCTAssertTrue(app.buttons["document.share"].isHittable)
+    viewer.doubleTap()
+    waitForValue(percent(1), on: viewer)
+    viewer.doubleTap()
+    waitForValue(percent(2.5), on: viewer)
     viewer.doubleTap()
     waitForValue(percent(1), on: viewer)
     if !app.buttons["toggleSidebar"].exists {

@@ -107,6 +107,19 @@ enum Theme {
   }
 }
 
+private struct PointerHighlight: ViewModifier {
+  @State private var hovering = false
+
+  func body(content: Content) -> some View {
+    content.background(hovering ? Theme.selected : Color.clear)
+      .onHover { hovering = $0 }
+  }
+}
+
+extension View {
+  func pointerHighlight() -> some View { modifier(PointerHighlight()) }
+}
+
 struct Pixel: View {
   let name: String
   var flip = false
@@ -134,7 +147,7 @@ struct IconAction: View {
         minWidth: 44, minHeight: 44
       ).contentShape(Rectangle())
     }
-    .hoverEffect(.highlight)
+    .pointerHighlight()
     .accessibilityLabel(label).accessibilityIdentifier(id)
   }
 }

@@ -168,7 +168,7 @@ struct BaseView: View {
   ) -> some View {
     let content = label.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
       .contentShape(Rectangle())
-      .hoverEffect(.highlight)
+      .pointerHighlight()
       .gesture(
         LongPressGesture().exclusively(before: TapGesture()).onEnded { result in
           guard state.cell == nil, !model.rowTouchMoved else { return }
