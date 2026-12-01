@@ -19,7 +19,7 @@ struct DatalithApp: App {
             Button("Open a folder") { model.picker = true }
               .buttonStyle(.borderedProminent).controlSize(.large)
               .accessibilityIdentifier("openFolder")
-          }.frame(maxWidth: .infinity, maxHeight: .infinity)
+          }.frame(maxWidth: .infinity, maxHeight: .infinity).vaultToast()
         }
       }
       .appAppearance()
@@ -30,22 +30,15 @@ struct DatalithApp: App {
         case .success(let url): Task { await model.open(url, savedID: replacing) }
         case .failure(let error):
           if (error as NSError).code != NSUserCancelledError {
-            model.errorMessage = error.localizedDescription
+            model.showToast(error.localizedDescription)
           }
         }
       }
-      .alert(
-        "Datalith",
-        isPresented: Binding(
-          get: { model.errorMessage != nil },
-          set: { if !$0 { model.errorMessage = nil } })
-      ) {
-        Button("OK") { model.errorMessage = nil }.accessibilityIdentifier("dismissError")
-      } message: {
-        Text(model.errorMessage ?? "")
-      }
+      .environment(model)
+      .onOpenURL { model.receive($0) }
       .task { await model.restore() }
       .onChange(of: phase) { _, value in
+        if value == .active { Task { await model.refreshOnForeground() } }
         if value == .background {
           let token = UIApplication.shared.beginBackgroundTask(withName: "Save Datalith note")
           Task {

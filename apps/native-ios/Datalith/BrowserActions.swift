@@ -22,7 +22,30 @@ struct VaultToast: Identifiable {
   let undo: (() -> Void)?
 }
 
-struct ToastView: View {
+private struct ToastOverlay: ViewModifier {
+  @Environment(AppModel.self) private var model
+  let bottom: CGFloat
+  let visible: Bool
+
+  func body(content: Content) -> some View {
+    content.overlay(alignment: .bottom) {
+      if visible, let toast = model.toast {
+        ToastView(toast: toast) {
+          model.toast = nil
+          toast.undo?()
+        }.padding(.bottom, bottom)
+      }
+    }
+  }
+}
+
+extension View {
+  func vaultToast(bottom: CGFloat = 8, visible: Bool = true) -> some View {
+    modifier(ToastOverlay(bottom: bottom, visible: visible))
+  }
+}
+
+private struct ToastView: View {
   let toast: VaultToast
   let undo: () -> Void
   var body: some View {

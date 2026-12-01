@@ -27,6 +27,16 @@ pub struct TreeNode {
     pub children: Vec<TreeNode>,
 }
 
+pub fn file_kind(path: &Path) -> NodeKind {
+    match FileKind::for_path(path) {
+        Some(FileKind::Markdown) => NodeKind::Note,
+        Some(FileKind::TodoTxt) => NodeKind::Todo,
+        Some(FileKind::Base) => NodeKind::Base,
+        Some(FileKind::Image) => NodeKind::Image,
+        None => NodeKind::Other,
+    }
+}
+
 pub fn children(root: &Path, dir: &Path) -> Result<Vec<TreeNode>, VaultError> {
     let mut nodes = Vec::new();
     for path in source::read_dir(dir)? {
@@ -40,14 +50,7 @@ pub fn children(root: &Path, dir: &Path) -> Result<Vec<TreeNode>, VaultError> {
         let (kind, nested) = if folder {
             (NodeKind::Folder, children(root, &path)?)
         } else {
-            let kind = match FileKind::for_path(&path) {
-                Some(FileKind::Markdown) => NodeKind::Note,
-                Some(FileKind::TodoTxt) => NodeKind::Todo,
-                Some(FileKind::Base) => NodeKind::Base,
-                Some(FileKind::Image) => NodeKind::Image,
-                None => NodeKind::Other,
-            };
-            (kind, Vec::new())
+            (file_kind(&path), Vec::new())
         };
         nodes.push(TreeNode {
             path: relative(root, &path).ok_or(VaultError::InvalidPath)?,

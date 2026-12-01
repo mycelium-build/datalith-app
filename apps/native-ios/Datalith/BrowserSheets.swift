@@ -43,7 +43,7 @@ struct BrowserSheets: View {
         Task { await model.open(folder, savedID: replacing) }
       case .failure(let error):
         if (error as NSError).code != NSUserCancelledError {
-          model.errorMessage = error.localizedDescription
+          model.showToast(error.localizedDescription)
         }
       }
     }
@@ -132,6 +132,7 @@ struct BrowserSheets: View {
           }
         }
         Section {
+          if node.kind != .folder { ShareFileAction(model: model, path: node.path) }
           Button("Copy vault-relative path") {
             UIPasteboard.general.string = node.path
             model.browserSheet = nil
@@ -154,7 +155,7 @@ struct BrowserSheets: View {
         model.browserSheet = nil
       } catch {
         model.browserSheet = nil
-        model.errorMessage = fileMessage(error)
+        model.showToast(fileMessage(error))
       }
     }
   }

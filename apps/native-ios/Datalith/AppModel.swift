@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum Route { case replace, follow, back, forward }
+enum Route { case replace, deepLink, follow, back, forward }
 
 @Observable @MainActor
 final class AppModel {
@@ -13,7 +13,6 @@ final class AppModel {
   var replacingRecentID: String?
   var toast: VaultToast?
   var picker = false
-  var errorMessage: String?
   var nodes: [TreeNode] = [] {
     didSet {
       var files: [String: TreeNode] = [:]
@@ -67,7 +66,12 @@ final class AppModel {
   var caret = 0
   var editorAnchorY: CGFloat?
   @ObservationIgnored var readerOffset: CGFloat?
-  var loading = false
+  var loading = false {
+    didSet { if !loading { dispatchPendingLinks() } }
+  }
+  private var pendingLinks: [DeepLink] = []
+  private var handlingLinks = false
+  private var restored = false
   var catalogRevision = 0
   private var dirty = false
   private var autosave: Task<Void, Never>?
@@ -76,12 +80,17 @@ final class AppModel {
   private var treeKey: String { "expanded:" + (currentVaultID ?? "") }
 
   var title: String {
-    path.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? ""
+    if documentKind == .image { return path?.filename ?? "" }
+    return path.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? ""
   }
 
   func restore() async {
     guard !didRestore else { return }
     didRestore = true
+    defer {
+      restored = true
+      dispatchPendingLinks()
+    }
     if let data = UserDefaults.standard.data(forKey: "recentVaults") {
       recent = (try? JSONDecoder().decode([SavedVault].self, from: data)) ?? []
     }
@@ -103,6 +112,54 @@ final class AppModel {
     } else if let first = recent.first {
       await reopen(first)
     }
+  }
+
+  func receive(_ url: URL) {
+    guard let link = parseDeepLink(url: url.absoluteString), case .open = link else { return }
+    pendingLinks.append(link)
+    dispatchPendingLinks()
+  }
+
+  private func dispatchPendingLinks() {
+    guard restored, !loading, !handlingLinks, !pendingLinks.isEmpty else { return }
+    handlingLinks = true
+    Task {
+      defer { handlingLinks = false }
+      while !loading, !pendingLinks.isEmpty {
+        if case .open(let vault, let path) = pendingLinks.removeFirst() {
+          await openLink(vault: vault, path: path)
+        }
+      }
+    }
+  }
+
+  private func openLink(vault: String, path: String) async {
+    // Desktop settings::known_vault_paths considers the active disk vault first,
+    // followed by reachable recents. Embedded documentation is excluded.
+    var known = recent.compactMap(\.availableURL)
+    if let current = service?.url, current != VaultService.documentation,
+      (try? current.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+      known.insert(current, at: 0)
+    }
+    guard let target = resolveLinkVault(id: vault, paths: known.map(\.path)),
+      let url = known.first(where: { $0.path == target })
+    else { showToast("Vault not found: " + vault); return }
+    guard let key = relativeLinkPath(path: path) else { showToast("File not found: " + path); return }
+    settings = false
+    browserSheet = nil
+    picker = false
+    safariURL = nil
+    if service?.url != url { await open(url) }
+    guard service?.url == url else { return }
+    await navigate(key, via: .deepLink)
+  }
+
+  func refreshOnForeground() async {
+    guard let session = service, session.url != VaultService.documentation else { return }
+    do {
+      let tree = try await session.refreshNewNotes(known: Set(nodes.map(\.path)))
+      if service === session { nodes = tree }
+    } catch { if service === session { showToast(fileMessage(error)) } }
   }
 
   func reopen(_ saved: SavedVault) async {
@@ -143,12 +200,12 @@ final class AppModel {
         let previousIDs = Set(matching.map(\.id))
         recent = [saved] + recent.filter { $0.id != saved.id && !previousIDs.contains($0.id) }
         currentVaultID = saved.id
-        saveRecents()
       }
       baseViews.removeAll()
       service = next
       toast = nil
       if remember {
+        saveRecents()
         UserDefaults.standard.set(
           url == VaultService.documentation, forKey: "documentationSelected")
       }
@@ -168,7 +225,7 @@ final class AppModel {
       searching = false
       drawer = true
       docked = true
-    } catch { errorMessage = error.localizedDescription }
+    } catch { showToast(fileMessage(error)) }
   }
 
   func chooseFolder(replacing id: String? = nil) {
@@ -182,6 +239,7 @@ final class AppModel {
 
   private func saveRecents() {
     UserDefaults.standard.set(try? JSONEncoder().encode(recent), forKey: "recentVaults")
+    SharedVaults(recent: recent, current: currentVaultID).publish()
   }
 
   func removeRecent(_ saved: SavedVault) async {
@@ -215,7 +273,7 @@ final class AppModel {
         source = text
         blocks = rendered
       }
-    } catch { if service === session { errorMessage = error.localizedDescription } }
+    } catch { if service === session { showToast(fileMessage(error)) } }
   }
 
   func toggleFolder(_ path: String) {
@@ -233,13 +291,18 @@ final class AppModel {
     defer { loading = false }
     guard await flush() else { return }
     do {
-      let kind = filesByPath[file]?.kind ?? .other
+      let kind: NodeKind
+      if route != .deepLink, let listed = filesByPath[file] { kind = listed.kind }
+      else {
+        do { kind = try await service.fileKind(file) }
+        catch { showToast("File not found: " + file); return }
+      }
       let (text, rendered): (String?, [Block]) =
         kind == .image
         ? (nil, []) : try await service.read(file, markdown: kind == .note)
       await service.observe(text == nil ? nil : file)
       switch route {
-      case .replace:
+      case .replace, .deepLink:
         back = []
         forward = []
       case .follow:
@@ -277,7 +340,7 @@ final class AppModel {
       searching = false
       drawer = false
       revealParent(of: file)
-    } catch { errorMessage = error.localizedDescription }
+    } catch { showToast(fileMessage(error)) }
   }
 
   func revealParent(of file: String) {
@@ -346,7 +409,7 @@ final class AppModel {
       }
       return true
     } catch {
-      errorMessage = error.localizedDescription
+      showToast(fileMessage(error))
       return false
     }
   }
@@ -413,7 +476,7 @@ final class AppModel {
       showToast("“" + key.filename + "” deleted") { [weak self] in
         Task {
           do { try await self?.perform(.restore(item, reopen)) }
-          catch { self?.errorMessage = fileMessage(error) }
+          catch { self?.showToast(fileMessage(error)) }
         }
       }
     case .restored(let file):

@@ -90,6 +90,10 @@ final class AxisPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
       if let scroll = current as? UIScrollView { scrolls.append(scroll) }
       item = current.superview
     }
+    if scrolls.contains(where: { $0 is ImageScrollView && $0.zoomScale > 1 }) {
+      state = .failed
+      return
+    }
     horizontalScroller = scrolls.first { $0.contentSize.width > $0.bounds.width + 1 }
     atTop = scrolls.allSatisfy { $0.contentOffset.y <= -$0.adjustedContentInset.top + 1 }
   }

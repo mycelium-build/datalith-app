@@ -2,28 +2,6 @@ import Foundation
 import ImageIO
 import UIKit
 
-struct SavedVault: Codable, Identifiable {
-  let id: String
-  let name: String
-  let bookmark: Data
-
-  func resolve() throws -> URL {
-    var stale = false
-    let url = try URL(
-      resolvingBookmarkData: bookmark, options: [.withoutUI],
-      relativeTo: nil, bookmarkDataIsStale: &stale)
-    guard !stale else { throw CocoaError(.fileReadNoSuchFile) }
-    return url
-  }
-  var available: Bool {
-    guard let url = try? resolve() else { return false }
-    let scoped = url.startAccessingSecurityScopedResource()
-    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-    return FileManager.default.fileExists(atPath: url.path)
-  }
-
-}
-
 final class CatalogEvents: CatalogListener {
   let receive: @Sendable ([String], Bool) -> Void
   init(_ receive: @escaping @Sendable ([String], Bool) -> Void) { self.receive = receive }
@@ -66,7 +44,7 @@ actor VaultService {
     try SavedVault(
       id: id, name: url.lastPathComponent,
       bookmark: url.bookmarkData(
-        options: [.minimalBookmark], includingResourceValuesForKeys: nil,
+        options: [], includingResourceValuesForKeys: nil,
         relativeTo: nil))
   }
 
@@ -110,6 +88,43 @@ actor VaultService {
   func createCard(in path: String, view: String, column: String, title: String) throws {
     guard let base = try vault?.openBase(path: path) else { throw CocoaError(.fileNoSuchFile) }
     _ = try base.createCard(viewName: view, columnRawJson: column, title: title)
+  }
+
+  func fileKind(_ path: String) throws -> NodeKind {
+    guard let vault else { throw CocoaError(.fileNoSuchFile) }
+    return try vault.fileKind(path: path)
+  }
+
+  func image(_ path: String) throws -> UIImage {
+    guard let vault, let image = UIImage(data: try vault.readBytes(path: path)) else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    return image
+  }
+
+  func shareFile(_ path: String) throws -> SharedFile {
+    guard let vault else { throw CocoaError(.fileNoSuchFile) }
+    let markdown = try vault.fileKind(path: path) == .note
+    let text = markdown ? try vault.read(path: path) : nil
+    if url != Self.documentation {
+      return SharedFile(url: url.appendingPathComponent(path), text: text)
+    }
+    let bytes = try vault.readBytes(path: path)
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let export = directory.appendingPathComponent(path.filename)
+    let file = SharedFile(url: export, text: text, temporaryDirectory: directory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    try bytes.write(to: export, options: .atomic)
+    return file
+  }
+
+  func refreshNewNotes(known: Set<String>) throws -> [TreeNode] {
+    let tree = try self.tree()
+    // Clips arrive at the root. The watcher may already have indexed them while active.
+    for node in tree where node.kind == .note && !known.contains(node.path) {
+      try vault?.refresh(path: node.path)
+    }
+    return tree
   }
 
   func cover(_ path: String) -> UIImage? {

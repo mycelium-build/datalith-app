@@ -405,7 +405,7 @@ struct KanbanView: View {
         selected = column
         state.cardActions = nil
         state.revision += 1
-      } catch { model.errorMessage = fileMessage(error) }
+      } catch { model.showToast(fileMessage(error)) }
     }
   }
 }

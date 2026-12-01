@@ -107,7 +107,7 @@ final class TodoPresentation {
       Task { await model.flush() }
       return change
     } catch {
-      model.errorMessage = fileMessage(error)
+      model.showToast(fileMessage(error))
       return nil
     }
   }

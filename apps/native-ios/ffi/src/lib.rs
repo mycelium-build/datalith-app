@@ -1,6 +1,10 @@
 //! Native vault sessions. Paths crossing this boundary are relative to the selected folder.
 mod base;
 pub use base::*;
+mod clip;
+mod deeplink;
+pub use clip::*;
+pub use deeplink::*;
 mod file_actions;
 mod markdown;
 mod theme;
@@ -168,6 +172,13 @@ impl Vault {
     /// Returns a file error if a directory cannot be listed.
     pub fn tree(&self) -> Result<Vec<TreeNode>, VaultError> {
         tree::children(&self.root, &self.root)
+    }
+
+    /// # Errors
+    /// The vault-relative path must identify a readable file inside this vault.
+    pub fn file_kind(&self, path: &str) -> Result<NodeKind, VaultError> {
+        self.file(path)?;
+        Ok(tree::file_kind(Path::new(path)))
     }
 
     /// # Errors

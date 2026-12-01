@@ -7,7 +7,7 @@ struct ThemeGallery: View {
   @Environment(\.dynamicTypeSize) private var size
   @State private var query = ""
   @State private var picking = false
-  @State private var toast: VaultToast?
+  @Environment(AppModel.self) private var model
 
   var body: some View {
     GeometryReader { geometry in
@@ -28,15 +28,6 @@ struct ThemeGallery: View {
         }.padding()
       }
     }.settingsPage("Theme")
-      .overlay(alignment: .bottom) {
-        if let toast { ToastView(toast: toast, undo: {}).padding(.bottom).accessibilityIdentifier("theme.error") }
-      }
-      .task(id: toast?.id) {
-        guard let toast else { return }
-        UIAccessibility.post(notification: .announcement, argument: toast.message)
-        try? await Task.sleep(for: .seconds(5))
-        if !Task.isCancelled { self.toast = nil }
-      }
       .fileImporter(isPresented: $picking, allowedContentTypes: [.json]) { result in
         Task {
           do {
@@ -44,7 +35,7 @@ struct ThemeGallery: View {
             query = ""
           } catch {
             if (error as NSError).code != NSUserCancelledError {
-              toast = VaultToast(message: "Couldn’t import theme. " + error.localizedDescription, undo: nil)
+              model.showToast("Couldn’t import theme. " + error.localizedDescription)
             }
           }
         }

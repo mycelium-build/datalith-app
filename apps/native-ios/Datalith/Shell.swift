@@ -86,7 +86,7 @@ struct Shell: View {
               Button("Done") { model.settings = false }
             }
           }
-        }.appAppearance().presentationSizing(.form)
+        }.appAppearance().vaultToast().presentationSizing(.form)
       }
       .sheet(
         isPresented: Binding(
@@ -101,21 +101,15 @@ struct Shell: View {
       ) {
         if let url = model.safariURL { SafariPage(url: url).ignoresSafeArea() }
       }
-      .overlay(alignment: .bottom) {
-        if let toast = model.toast {
-          ToastView(toast: toast) {
-            guard let undo = toast.undo else { return }
-            model.toast = nil
-            undo()
-          }.padding(.bottom, 58)
-        }
-      }
+      .vaultToast(bottom: model.settings ? 8 : 58,
+                 visible: model.browserSheet == nil && model.todo.sheet == nil && !model.base.hasSheet
+                   && !(model.settings && UIDevice.current.userInterfaceIdiom == .pad))
       .onChange(of: wide) { _, _ in
         translation = 0
         pull = 0
         model.drawer = false
       }
-    }.appAppearance()
+    }.appAppearance().environment(model)
   }
 
   private func settingsPresentation(onPad: Bool) -> Binding<Bool> {
@@ -134,7 +128,8 @@ struct Shell: View {
   }
 
   private var documentTitle: some View {
-    Text(model.searching ? "Search" : model.title).themeFont(.headings, .headline, size: 20)
+    Text(model.searching ? "Search" : model.title)
+      .themeFont(.headings, .headline, size: 20, family: !model.searching && model.documentKind == .image ? "Pixeloid Sans" : nil)
       .accessibilityAddTraits(.isHeader).accessibilityIdentifier("documentTitle")
   }
 
@@ -144,6 +139,8 @@ struct Shell: View {
         Theme.canvas.ignoresSafeArea()
         if model.searching {
           SearchPanel(model: model)
+        } else if model.documentKind == .image, let session = model.service, let path = model.path {
+          ImageViewer(session: session, path: path).id(session.url.appendingPathComponent(path))
         } else if model.documentKind == .todo, model.hasText, model.path != nil {
           TodoListView(model: model, state: model.todo).id(model.path)
         } else if model.documentKind == .base, let path = model.path, !model.editing {
@@ -211,6 +208,9 @@ struct Shell: View {
               }
             }.disabled(model.forward.isEmpty)
             Spacer()
+            if let path = model.path, model.documentKind == .image {
+              ShareFileAction(model: model, path: path, toolbar: true)
+            }
             if model.path != nil, model.documentKind == .todo {
               IconAction(icon: "funnel", label: "Filter & sort", id: "todoFilter") {
                 model.todo.showFilters(search: false)
