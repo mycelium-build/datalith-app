@@ -67,7 +67,6 @@ pub struct Workspace {
     pub(super) press: Option<Press>,
     /// A row just created, moved or restored, which flashes once.
     pub(super) flash: Option<(PathBuf, std::time::Instant)>,
-    local_root: Option<PathBuf>,
     /// The grants of recent vaults whose access went stale, as last checked.
     #[cfg(any(target_os = "ios", target_os = "android"))]
     stale_vaults: std::collections::HashSet<String>,
@@ -85,11 +84,9 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    pub(super) fn new(
-        root: anyhow::Result<PathBuf>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    /// Opens the vault used last, else the documentation, read only, as
+    /// the desktop app opens on its first launch.
+    pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let first_launch = Preferences::first_launch();
         cx.observe_window_appearance(window, |state: &mut Self, window, cx| {
             state.preferences.apply_theme(window, cx);
@@ -142,7 +139,6 @@ impl Workspace {
             flash: None,
             preferences: Preferences::load(),
             choice: None,
-            local_root: None,
             #[cfg(any(target_os = "ios", target_os = "android"))]
             stale_vaults: std::collections::HashSet::new(),
             #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -156,29 +152,18 @@ impl Workspace {
             deleted_document: None,
             shell: shell::Shell::default(),
         };
-        match root {
-            Ok(root) => {
-                view.local_root = Some(root.clone());
-                view.preferences.apply_theme(window, cx);
-                let active = if view.preferences.documentation {
-                    super::DOCS.root()
-                } else {
-                    root
-                };
-                #[cfg(any(target_os = "ios", target_os = "android"))]
-                let restored = view.restore_external(window, cx);
-                #[cfg(not(any(target_os = "ios", target_os = "android")))]
-                let restored: anyhow::Result<bool> = Ok(false);
-                if !matches!(restored, Ok(true)) {
-                    view.switch_vault(active, true, window, cx);
-                    if let Err(err) = restored {
-                        view.message = Some(err.to_string());
-                    }
-                }
-                view.focus.focus(window, cx);
+        view.preferences.apply_theme(window, cx);
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let restored = view.restore_external(window, cx);
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let restored: anyhow::Result<bool> = Ok(false);
+        if !matches!(restored, Ok(true)) {
+            view.switch_vault(super::DOCS.root(), true, window, cx);
+            if let Err(err) = restored {
+                view.message = Some(err.to_string());
             }
-            Err(error) => view.message = Some(error.to_string()),
         }
+        view.focus.focus(window, cx);
         if view.folders.is_empty() {
             view.page = Some(Page::Library);
         } else if first_launch {

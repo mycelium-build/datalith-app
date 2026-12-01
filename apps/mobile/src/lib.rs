@@ -2,7 +2,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use anyhow::Context as _;
 use datalith_ui::{assets::DatalithAssets, fonts::ResolvedFonts};
 use datalith_vault::environment::{self, VaultEnvironment};
 use datalith_vault::source::EmbeddedVault;
@@ -34,35 +33,16 @@ const DOCS: EmbeddedVault =
     EmbeddedVault::new("documentation", "Datalith Documentation", DOCS_FILES);
 static DATA: OnceLock<PathBuf> = OnceLock::new();
 
-/// Opens the app-private vault, copying the starter files on first launch.
-///
-/// # Errors
-/// Returns the filesystem error when the documents directory cannot be seeded.
-pub fn starter(documents: &Path) -> anyhow::Result<PathBuf> {
-    std::fs::create_dir_all(documents)?;
-    let root = documents.join("Datalith");
-    if !root.is_dir() {
-        let stage = tempfile::tempdir_in(documents)?;
-        for (name, bytes) in DOCS_FILES {
-            let file = stage.path().join(name);
-            std::fs::create_dir_all(file.parent().context("Missing parent directory")?)?;
-            std::fs::write(file, bytes)?;
-        }
-        std::fs::rename(stage.path(), &root)?;
-    }
-    Ok(root)
-}
-
 #[cfg(target_os = "ios")]
 #[unsafe(no_mangle)]
 pub extern "C" fn datalith_ios_main() {
     if let Some(documents) = dirs::document_dir() {
-        launch(gpui_platform::application(), documents);
+        launch(gpui_platform::application(), &documents);
     }
 }
 
 pub fn run_android(app: Application, files: &Path) {
-    launch(app, files.join("Documents"));
+    launch(app, &files.join("Documents"));
 }
 
 /// A sample of a touch from the Android backend, before GPUI sees it: the
@@ -84,13 +64,13 @@ pub fn android_touch(pointer: i32, action: u32, x: f32, y: f32, nanoseconds: i64
     );
 }
 
-fn launch(app: Application, documents: PathBuf) {
+fn launch(app: Application, documents: &Path) {
     #[cfg(target_os = "ios")]
     let private = dirs::data_local_dir()
-        .unwrap_or_else(|| documents.clone())
+        .unwrap_or_else(|| documents.to_owned())
         .join("Datalith");
     #[cfg(not(target_os = "ios"))]
-    let private = documents.parent().unwrap_or(&documents).join("workspace");
+    let private = documents.parent().unwrap_or(documents).join("workspace");
     if let Err(e) = std::fs::create_dir_all(&private) {
         eprintln!("Cannot prepare mobile storage: {e}");
         return;
@@ -142,7 +122,7 @@ fn launch(app: Application, documents: PathBuf) {
         });
         workspace::FontCatalog::install(cx);
         if let Err(error) = cx.open_window(WindowOptions::default(), |window, cx| {
-            let view = cx.new(|cx| workspace::Workspace::new(starter(&documents), window, cx));
+            let view = cx.new(|cx| workspace::Workspace::new(window, cx));
             commands::attach(&view, window, cx);
             #[cfg(target_os = "ios")]
             ios::attach(&view, window, cx);

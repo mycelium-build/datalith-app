@@ -213,7 +213,7 @@ impl Sheet {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pick {
     Command(Command, Option<PathBuf>),
-    /// A vault opened by its path: the app's own, or the documentation.
+    /// A vault opened by its path: the documentation.
     Vault(PathBuf),
     /// A folder opened before, by its grant.
     #[cfg_attr(

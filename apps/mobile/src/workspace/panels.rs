@@ -75,7 +75,6 @@ pub(super) struct Preferences {
     theme: String,
     variant: Option<String>,
     fonts: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
-    pub(super) documentation: bool,
     /// The browser is hidden beside a document, where a window is wide
     /// enough to show both.
     pub(super) sidebar_hidden: bool,
@@ -92,7 +91,6 @@ impl Default for Preferences {
             theme: "Datalith".into(),
             variant: None,
             fonts: std::collections::BTreeMap::new(),
-            documentation: false,
             sidebar_hidden: false,
             folder: PathBuf::new(),
             sessions: std::collections::BTreeMap::new(),
@@ -324,9 +322,7 @@ impl Workspace {
         if self.external.as_ref().is_some_and(|f| f.path != root) {
             self.external = None;
         }
-        self.preferences.external_active =
-            self.local_root.as_ref() != Some(&root) && !source::is_read_only(&root);
-        self.preferences.documentation = source::is_read_only(&root);
+        self.preferences.external_active = !source::is_read_only(&root);
         self.catalog = Some(catalog);
         self.root = Some(root.clone());
         let mut dir = root;
@@ -418,25 +414,14 @@ impl Workspace {
                 }
             })
         };
-        let mut vaults: Vec<AnyElement> = Vec::new();
-        if let Some(root) = self.local_root.clone() {
-            let current = self.root.as_ref() == Some(&root);
-            vaults.push(
-                vault_row(
-                    "vault-local",
-                    "Datalith",
-                    IconName::Folder,
-                    None,
-                    current,
-                    cx,
-                )
-                .on_click(switch(root))
-                .into_any_element(),
-            );
-        }
         #[cfg(any(target_os = "ios", target_os = "android"))]
-        vaults.extend(self.recent_rows(cx));
-        let mut page = v_flex().pt(px(12.)).child(group(vaults, cx));
+        let vaults = self.recent_rows(cx);
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let vaults: Vec<AnyElement> = Vec::new();
+        let mut page = v_flex().pt(px(12.));
+        if !vaults.is_empty() {
+            page = page.child(group(vaults, cx));
+        }
         #[cfg(any(target_os = "ios", target_os = "android"))]
         {
             page = page.child(Self::add_vault(cx));
@@ -505,7 +490,7 @@ impl Workspace {
                 body = body
                     .child(div().pt(px(12.)).child(group(rows, cx)))
                     .child(footnote(
-                        "A tap saves a copy in the Datalith vault and opens it.",
+                        "A tap saves a copy in the open vault and opens it.",
                         cx,
                     ));
             }
@@ -520,11 +505,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         let root = self
-            .local_root
+            .root
             .clone()
-            .ok_or_else(|| anyhow::anyhow!("Local vault unavailable"))?;
+            .filter(|root| !source::is_read_only(root))
+            .ok_or_else(|| anyhow::anyhow!("Open a vault of your own to save a copy in"))?;
         let copy = datalith_vault::draft::Edit::open(path, String::new())?.copy_to(&root)?;
-        self.switch_vault(root, false, w, cx);
         self.open(copy, w, cx);
         Ok(())
     }
@@ -1008,13 +993,13 @@ impl Workspace {
         };
         let recent = self.preferences.recent.remove(ix);
         self.stale_vaults.remove(&recent.grant);
-        // The vault on screen goes: the next recent one opens, else the
-        // app's own.
+        // The vault on screen goes: the one used before it opens, else the
+        // documentation.
         if self.root.as_deref() == Some(id) {
             let next = self.preferences.recent.first().map(|r| r.grant.clone());
             let opened = next.is_some_and(|grant| self.open_bookmark(&grant, false, w, cx).is_ok());
-            if !opened && let Some(root) = self.local_root.clone() {
-                self.switch_vault(root, false, w, cx);
+            if !opened {
+                self.switch_vault(super::super::DOCS.root(), false, w, cx);
             }
         }
         if self.preferences.bookmark.as_ref() == Some(&recent.grant) {
@@ -1128,33 +1113,28 @@ impl Workspace {
                 self.root.as_ref() == Some(&docs_root),
             )
         }]];
-        let mut notes = Vec::new();
-        if let Some(root) = self.local_root.clone() {
-            notes.push(vault(
-                name(&root),
-                "folder",
-                self.root.as_ref() == Some(&root),
-            ));
-            picks.push(Pick::Vault(root));
-        }
-        #[cfg(any(target_os = "ios", target_os = "android"))]
-        for recent in &self.preferences.recent {
-            let current = self.root.as_ref() == Some(&recent.id);
-            notes.push(Row {
-                removable: true,
-                // Its access went stale: a tap asks for the folder again in
-                // the system's picker.
-                muted: !current && self.stale_vaults.contains(&recent.grant),
-                ..vault(recent.label.clone(), "folder", current)
-            });
-            picks.push(Pick::Recent {
-                grant: recent.grant.clone(),
-                id: recent.id.clone(),
-            });
-        }
-        sections.push(notes);
+        // The vaults that hold notes, the last used first, then the
+        // system's folder picker.
         #[cfg(any(target_os = "ios", target_os = "android"))]
         {
+            let mut notes = Vec::new();
+            for recent in &self.preferences.recent {
+                let current = self.root.as_ref() == Some(&recent.id);
+                notes.push(Row {
+                    removable: true,
+                    // Its access went stale: a tap asks for the folder again
+                    // in the system's picker.
+                    muted: !current && self.stale_vaults.contains(&recent.grant),
+                    ..vault(recent.label.clone(), "folder", current)
+                });
+                picks.push(Pick::Recent {
+                    grant: recent.grant.clone(),
+                    id: recent.id.clone(),
+                });
+            }
+            if !notes.is_empty() {
+                sections.push(notes);
+            }
             sections.push(vec![Row {
                 label: "Open a folder…".into(),
                 icon: pixel_icon("folder-plus"),
@@ -1185,14 +1165,10 @@ impl Workspace {
         let Some(DeepLink::OpenNote { vault, path }) = parse(url) else {
             return;
         };
-        let local = self.local_root.as_ref().filter(|root| name(root) == vault);
         let docs = super::super::DOCS;
         let mut candidates = Vec::new();
-        if let Some(root) = local {
-            candidates.push((root.clone(), None::<String>));
-        }
         if vault == docs.name() || vault == docs.id() {
-            candidates.push((docs.root(), None));
+            candidates.push((docs.root(), None::<String>));
         }
         for recent in &self.preferences.recent {
             if recent.label == vault || recent.id.to_str() == Some(&vault) {

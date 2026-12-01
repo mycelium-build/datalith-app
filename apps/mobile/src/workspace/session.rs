@@ -54,12 +54,7 @@ fn inside(root: &Path, relative: &Path) -> Option<PathBuf> {
 }
 impl Workspace {
     fn session_key(&self) -> Option<String> {
-        let root = self.root.as_ref()?;
-        Some(if self.local_root.as_ref() == Some(root) {
-            "local".into()
-        } else {
-            root.to_string_lossy().into_owned()
-        })
+        Some(self.root.as_ref()?.to_string_lossy().into_owned())
     }
     pub(super) fn route(&self, cx: &Context<Self>) -> Option<Route> {
         self.route_in(cx)
