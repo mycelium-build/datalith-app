@@ -262,14 +262,6 @@ fn update_task(task: &mut Task, edit: TodoEdit) -> Result<(), VaultError> {
         TodoEdit::Add { .. } => {
             task.creation_date.get_or_insert(today);
         }
-        TodoEdit::Subtask { .. } => {
-            let indent = task.indent_level.saturating_add(1);
-            *task = TodoTxtParser::new()
-                .parse_line("New subtask")
-                .map_err(invalid)?;
-            task.creation_date = Some(today);
-            task.indent_level = indent;
-        }
         TodoEdit::Toggle { .. } => {
             task.completed = !task.completed;
             task.completion_date = task.completed.then_some(today);
@@ -326,6 +318,53 @@ fn write_line(lines: &mut Vec<String>, index: usize, mut raw: String, end: &str,
     }
 }
 
+fn indentation(line: &str) -> &str {
+    line.strip_suffix(line.trim_start_matches([' ', '\t']))
+        .unwrap_or_default()
+}
+
+// Blank lines between tasks do not break their hierarchy. Leave trailing blank
+// lines outside the subtree so removing its last task preserves the separator.
+fn subtree_end(lines: &[String], index: usize, prefix: &str) -> usize {
+    let depth = prefix.chars().count();
+    let mut end = index.saturating_add(1);
+    for (i, line) in lines.iter().enumerate().skip(end) {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if indentation(line).chars().count() <= depth {
+            break;
+        }
+        end = i.saturating_add(1);
+    }
+    end
+}
+
+fn child_indent(lines: &[String], parent: usize, end: usize, prefix: &str) -> String {
+    if let Some(child) = lines
+        .get(parent.saturating_add(1)..end)
+        .unwrap_or_default()
+        .iter()
+        .find(|line| !line.trim().is_empty())
+    {
+        return indentation(child).into();
+    }
+    let mut previous = "";
+    let unit = lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .find_map(|line| {
+            let current = indentation(line);
+            let deeper = current
+                .strip_prefix(previous)
+                .filter(|suffix| !suffix.is_empty());
+            previous = current;
+            deeper
+        })
+        .unwrap_or(" ");
+    format!("{prefix}{unit}")
+}
+
 /// # Errors
 /// Returns an error for an invalid edit or stale line. The input source is immutable.
 #[uniffi::export]
@@ -347,6 +386,11 @@ pub fn change_todo(source: &str, edit: TodoEdit) -> Result<TodoChange, VaultErro
     let mut index = usize::try_from(number).map_err(invalid)?;
     let parser = TodoTxtParser::new();
 
+    let existing = || {
+        lines
+            .get(index)
+            .ok_or_else(|| invalid("Task no longer exists"))
+    };
     let mut deleted = None;
     match edit {
         TodoEdit::Restore { deleted: undo } => {
@@ -356,42 +400,38 @@ pub fn change_todo(source: &str, edit: TodoEdit) -> Result<TodoChange, VaultErro
             lines.insert(index, undo.text);
         }
         TodoEdit::Delete { .. } => {
-            let raw = lines
-                .get(index)
-                .ok_or_else(|| invalid("Task no longer exists"))?;
-            let parent = parser.parse_line(raw).map_err(invalid)?;
-            let count = lines
-                .iter()
-                .skip(index.saturating_add(1))
-                .take_while(|s| {
-                    s.trim().is_empty()
-                        || s.chars().take_while(|c| c.is_whitespace()).count() > parent.indent_level
-                })
-                .count();
-            let removed = lines
-                .drain(index..=index.saturating_add(count))
-                .collect::<String>();
+            let raw = existing()?;
+            parser.parse_line(raw).map_err(invalid)?;
+            let end = subtree_end(&lines, index, indentation(raw));
+            let removed = lines.drain(index..end).collect::<String>();
             deleted = Some(TodoDeletion {
                 line: number,
                 text: removed,
             });
         }
+        TodoEdit::Subtask { .. } => {
+            let raw = existing()?;
+            parser.parse_line(raw).map_err(invalid)?;
+            let prefix = indentation(raw);
+            let after = subtree_end(&lines, index, prefix);
+            let prefix = child_indent(&lines, index, after, prefix);
+            let date = time::OffsetDateTime::now_utc().date();
+            write_line(
+                &mut lines,
+                after,
+                format!("{prefix}{date} New subtask"),
+                end,
+                true,
+            );
+            index = after;
+        }
         other => {
-            let inserting = matches!(other, TodoEdit::Add { .. } | TodoEdit::Subtask { .. });
+            let inserting = matches!(other, TodoEdit::Add { .. });
             let mut task = if let TodoEdit::Add { text } = &other {
                 parser.parse_line(single_line(text)?).map_err(invalid)?
             } else {
-                parser
-                    .parse_line(
-                        lines
-                            .get(index)
-                            .ok_or_else(|| invalid("Task no longer exists"))?,
-                    )
-                    .map_err(invalid)?
+                parser.parse_line(existing()?).map_err(invalid)?
             };
-            if matches!(other, TodoEdit::Subtask { .. }) {
-                index = index.saturating_add(1);
-            }
             if let TodoEdit::Edit {
                 description,
                 priority,
@@ -412,6 +452,11 @@ pub fn change_todo(source: &str, edit: TodoEdit) -> Result<TodoChange, VaultErro
             let raw = TodoTxtSerializer::new()
                 .serialize_tasks(&[task])
                 .map_err(invalid)?;
+            let raw = if inserting {
+                raw
+            } else {
+                format!("{}{}", indentation(existing()?), raw.trim_start())
+            };
             write_line(&mut lines, index, raw, end, inserting);
         }
     }

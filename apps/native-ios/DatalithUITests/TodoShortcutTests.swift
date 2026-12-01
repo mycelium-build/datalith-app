@@ -84,6 +84,27 @@ final class TodoShortcutTests: XCTestCase {
     onDisk(file, contains: before)
   }
 
+  func testTourSubtaskSurvivesDeletingItsNewSibling() throws {
+    let source = "(C) Try the search with ⌘⇧F @guide\n    Or use Overview.base\n(D) Discover the formats\n"
+    let (app, file) = try launch(source)
+    app.buttons["todo.row.0"].tap()
+    app.buttons["Add subtask"].tap()
+    onDisk(file, contains: " New subtask")
+    let inserted = try String(contentsOf: file, encoding: .utf8)
+    let lines = inserted.components(separatedBy: "\n")
+    XCTAssertEqual(lines[1], "    Or use Overview.base")
+    XCTAssertTrue(lines[2].hasPrefix("    "))
+    XCTAssertFalse(lines[2].hasPrefix("     "))
+    app.buttons["Delete"].tap()
+    onDisk(file, contains: "Or use Overview.base\n(D)")
+    let restored = try String(contentsOf: file, encoding: .utf8)
+    XCTAssertEqual(restored, source)
+    let proof = XCTAttachment(string: inserted + "\n--- After deleting the new child ---\n" + restored)
+    proof.name = "Tour disk contents"
+    proof.lifetime = .keepAlways
+    add(proof)
+  }
+
   func testPillDisclosureFilterAndDateControls() throws {
     let source = "(F) 2026-01-03 Parent @home\n    (B) Child\nOther @office"
     let (app, file) = try launch(source)

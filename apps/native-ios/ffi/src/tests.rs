@@ -399,11 +399,11 @@ fn task_edits_persist_as_todotxt_and_preserve_unrelated_lines() -> Result<()> {
     let source = "2026-99-01 invalid\r\nParent @home\r\n  old child\r\nOther  ";
     ensure!(todo_page(source, &TodoQuery::default()).errors == 1);
     let insert = change_todo(source, TodoEdit::Subtask { line: 1 })?;
-    ensure!(insert.line == 2);
+    ensure!(insert.line == 3);
     let changed = change_todo(
         &insert.source,
         TodoEdit::Edit {
-            line: 2,
+            line: insert.line,
             description: "child +desk due:Friday".into(),
             priority: Some("Z".into()),
             date: Some("2026-11-30".into()),
@@ -412,10 +412,10 @@ fn task_edits_persist_as_todotxt_and_preserve_unrelated_lines() -> Result<()> {
     ensure!(
         changed
             .source
-            .contains("\r\n (Z) 2026-11-30 child +desk due:Friday\r\n")
+            .contains("\r\n  (Z) 2026-11-30 child +desk due:Friday\r\n")
     );
-    let marked = change_todo(&changed.source, TodoEdit::Toggle { line: 2 })?;
-    let unmarked = change_todo(&marked.source, TodoEdit::Toggle { line: 2 })?;
+    let marked = change_todo(&changed.source, TodoEdit::Toggle { line: insert.line })?;
+    let unmarked = change_todo(&marked.source, TodoEdit::Toggle { line: insert.line })?;
     ensure!(unmarked.source == changed.source);
     let deleted = change_todo(&changed.source, TodoEdit::Delete { line: 1 })?;
     ensure!(deleted.source == "2026-99-01 invalid\r\nOther  ");
@@ -467,3 +467,40 @@ fn read_only_todo_in_a_writable_vault_rejects_atomic_replacement() -> Result<()>
 }
 
 mod base_views;
+
+#[test]
+fn subtasks_append_after_descendants_and_delete_in_isolation() -> Result<()> {
+    for unit in ["    ", "\t"] {
+        let tour = format!(
+            "(C) Try the search @guide\r\n{unit}Or use Overview.base\r\n{unit}{unit}Nested\r\n\r\nNext\r\n"
+        );
+        let added = change_todo(&tour, TodoEdit::Subtask { line: 0 })?;
+        ensure!(added.line == 3);
+        ensure!(
+            added
+                .source
+                .lines()
+                .nth(3)
+                .unwrap_or_default()
+                .starts_with(unit)
+        );
+        let nested = change_todo(&added.source, TodoEdit::Subtask { line: added.line })?;
+        ensure!(
+            nested
+                .source
+                .lines()
+                .nth(4)
+                .unwrap_or_default()
+                .starts_with(&unit.repeat(2))
+        );
+        ensure!(change_todo(&nested.source, TodoEdit::Delete { line: added.line })?.source == tour);
+        let leaf = change_todo(&tour, TodoEdit::Subtask { line: 4 })?;
+        ensure!(leaf.source.starts_with(&tour));
+        ensure!(
+            leaf.source
+                .strip_prefix(&tour)
+                .is_some_and(|tail| tail.starts_with(unit))
+        );
+    }
+    Ok(())
+}
