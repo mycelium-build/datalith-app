@@ -413,3 +413,19 @@ pub fn available(grant: &str) -> bool {
         .is_directory(Path::new(""))
         .unwrap_or(false)
 }
+
+/// Whether the system confirms a copy to the clipboard itself: Android 13
+/// (API 33) and later show their own preview of what was copied.
+pub fn system_confirms_copy() -> bool {
+    /// `Build.VERSION_CODES.TIRAMISU`.
+    const TIRAMISU: i32 = 33;
+    static API: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+    *API.get_or_init(|| {
+        activity(|env, _| {
+            Ok(env
+                .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
+                .i()?)
+        })
+        .unwrap_or(0)
+    }) >= TIRAMISU
+}

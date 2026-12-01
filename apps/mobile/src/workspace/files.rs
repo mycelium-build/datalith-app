@@ -296,8 +296,15 @@ impl Workspace {
         let Some(relative) = vault_relative(root, path) else {
             return;
         };
+        // Android 13 and later confirm a copy with a preview of their own:
+        // a toast of ours would say it twice, over it.
+        #[cfg(target_os = "android")]
+        let confirmed = crate::android_folder::system_confirms_copy();
+        #[cfg(not(target_os = "android"))]
+        let confirmed = false;
         match crate::commands::copy_text(&relative) {
-            Ok(()) => self.show_toast("Path copied".into(), false, cx),
+            Ok(()) if !confirmed => self.show_toast("Path copied".into(), false, cx),
+            Ok(()) => {}
             Err(e) => self.message = Some(e.to_string()),
         }
         cx.notify();
