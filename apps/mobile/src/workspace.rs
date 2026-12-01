@@ -1098,7 +1098,18 @@ impl Workspace {
     ) -> impl IntoElement {
         let detail = v_flex().flex_1().min_w_0();
         if let Some(doc) = self.current() {
-            let body = div().flex_1().min_h_0().child(doc.handler.clone());
+            // While the drawer slides, reuse the stationary document's scene.
+            let body = div().flex_1().min_h_0().map(|body| {
+                if self.shell.sidebar.shown() {
+                    body.child(
+                        doc.handler
+                            .clone()
+                            .cached(gpui_kit::StyleRefinement::default().size_full()),
+                    )
+                } else {
+                    body.child(doc.handler.clone())
+                }
+            });
             #[cfg(any(target_os = "ios", target_os = "android"))]
             let body = {
                 let h = doc.handler.read(cx);

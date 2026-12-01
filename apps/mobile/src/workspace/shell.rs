@@ -485,7 +485,9 @@ impl Workspace {
             let (start, width) = (*start, self.shell.facts.width.max(1.));
             slide.drag(delta.x.into(), width);
             let progress = slide.position() / width;
-            let velocity = slide.velocity();
+            let velocity = datalith_ui::fling::release_velocity()
+                .filter(|_| lifted)
+                .map_or_else(|| slide.velocity(), |v| v.x);
             if self.shell.native_edge {
                 // UIKit's recognizer took the touch over and carries it on.
                 if lifted {
@@ -518,7 +520,7 @@ impl Workspace {
                 let width = self.shell.facts.sidebar_width;
                 self.shell.sidebar.drag(delta.x.into(), width);
                 if lifted {
-                    self.release_sidebar(cx);
+                    self.release_sidebar(datalith_ui::fling::release_velocity().map(|v| v.x), cx);
                 }
             }
             Follow::Pull => {
@@ -527,7 +529,11 @@ impl Workspace {
                     self.shell.follow = Follow::None;
                     let reduce = reduce_motion(cx);
                     let open = if event.touch_phase == TouchPhase::Ended {
-                        self.shell.pull.release(PULL * 1.5, reduce)
+                        self.shell.pull.release(
+                            PULL * 1.5,
+                            datalith_ui::fling::release_velocity().map(|v| v.y),
+                            reduce,
+                        )
                     } else {
                         self.shell.pull.settle_to(0., PULL * 1.5, reduce);
                         false
@@ -545,10 +551,13 @@ impl Workspace {
         cx.notify();
     }
 
-    fn release_sidebar(&mut self, cx: &mut Context<Self>) {
+    fn release_sidebar(&mut self, velocity: Option<f32>, cx: &mut Context<Self>) {
         self.shell.follow = Follow::None;
         let width = self.shell.facts.sidebar_width;
-        let open = self.shell.sidebar.release(width, reduce_motion(cx));
+        let open = self
+            .shell
+            .sidebar
+            .release(width, velocity, reduce_motion(cx));
         if open && self.shell.facts.sidebar == Some(Sidebar::Dock) {
             // A wide screen docks the sidebar it revealed, as its toggle does.
             self.shell.sidebar.reset(0.);
@@ -592,7 +601,7 @@ impl Workspace {
             BackGesturePhase::Committed | BackGesturePhase::Cancelled => {
                 self.shell.edge = false;
                 match self.shell.follow {
-                    Follow::Sidebar => self.release_sidebar(cx),
+                    Follow::Sidebar => self.release_sidebar(None, cx),
                     Follow::Page => {
                         self.release_page(event.phase == BackGesturePhase::Committed, w, cx);
                     }
@@ -827,8 +836,9 @@ impl Workspace {
                         .id("sidebar-scrim")
                         .absolute()
                         .top_0()
-                        .left_0()
-                        .size_full()
+                        .bottom_0()
+                        .left(px(position))
+                        .right_0()
                         .bg(gpui_kit::black().opacity(datalith_ui::touch::SCRIM * share))
                         .occlude()
                         .on_click(cx.listener(|s, _, _, cx| s.close_sidebar(cx))),

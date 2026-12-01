@@ -325,6 +325,13 @@ pub fn touch(finger: u64, phase: TouchPhase, position: Point<f32>, seconds: f64)
     TRACKER.with_borrow_mut(|tracker| tracker.touch(finger, phase, position, seconds));
 }
 
+/// Velocity in logical pixels per second at the last lift, using the device's
+/// sample clock even when several events were dispatched in one frame.
+#[must_use]
+pub fn release_velocity() -> Option<Point<f32>> {
+    TRACKER.with_borrow(|tracker| tracker.released)
+}
+
 /// How long the latest touch held its first finger down.
 ///
 /// It is measured by the times the screen sampled it: until it lifted, or

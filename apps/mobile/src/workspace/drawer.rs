@@ -152,8 +152,8 @@ impl Slide {
 
     /// The finger lifted: settles open or closed by speed and position.
     /// Returns whether it settles open.
-    pub fn release(&mut self, extent: f32, reduce_motion: bool) -> bool {
-        let velocity = self.velocity();
+    pub fn release(&mut self, extent: f32, sampled: Option<f32>, reduce_motion: bool) -> bool {
+        let velocity = sampled.unwrap_or_else(|| self.velocity());
         let open = settles_open(self.position, velocity, extent);
         self.spring_to(
             if open { extent } else { 0. },
@@ -208,6 +208,17 @@ mod tests {
         );
         assert!(settles_open(200., 0., 300.), "past halfway, slowly");
         assert!(!settles_open(100., 100., 300.), "short of halfway, slowly");
+    }
+
+    #[test]
+    fn touch_timestamps_decide_a_short_flick_even_when_dispatch_is_delayed() {
+        let mut slide = Slide::default();
+        for (speed, open) in [(850., true), (0., false)] {
+            slide.reset(0.);
+            slide.grab();
+            slide.drag(35., 320.);
+            assert_eq!(slide.release(320., Some(speed), true), open);
+        }
     }
 
     #[test]
