@@ -49,7 +49,6 @@ fun BottomBar(
     s: WorkspaceState,
     vm: Workspace,
     wide: Boolean,
-    docked: Boolean,
     fitGraph: () -> Unit,
     findNode: () -> Unit,
     canAddCard: Boolean,
@@ -59,20 +58,10 @@ fun BottomBar(
     val context = androidx.compose.ui.platform.LocalContext.current
     val reader =
         !s.drawer && s.document != null && s.document.todo == null && s.document.base == null
-    val sidebarTools = wide && reader
     BarSurface {
-        Row(Modifier.fillMaxWidth()) {
-            if (sidebarTools) {
-                Row(
-                    Modifier.width(if (docked) 320.dp else 96.dp).background(colors.drawer),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    Tool(R.drawable.menu, "Toggle sidebar", click = toggleDock)
-                    Tool(R.drawable.gear, "Settings") { vm.settings() }
-                }
-            }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Row(
-                Modifier.weight(1f),
+                Modifier.widthIn(max = if (wide) 560.dp else Dp.Infinity).fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -82,8 +71,7 @@ fun BottomBar(
                 Tool(R.drawable.arrow_right, "Forward", !s.drawer && s.forward.isNotEmpty()) {
                     vm.history(true)
                 }
-                if (wide && !sidebarTools)
-                    Tool(R.drawable.menu, "Toggle sidebar", click = toggleDock)
+                if (wide) Tool(R.drawable.menu, "Toggle sidebar", click = toggleDock)
                 val todo = !s.drawer && s.document?.todo != null
                 val base = !s.drawer && s.document?.base != null
                 if (
@@ -107,7 +95,8 @@ fun BottomBar(
                             canAddCard && s.document.base.page?.groupProperty != null,
                             addCard,
                         )
-                    if (!s.readOnly && s.document?.base?.error == null) Tool(R.drawable.pen, "Edit definition") { vm.startEdit(0) }
+                    if (!s.readOnly && s.document?.base?.error == null)
+                        Tool(R.drawable.pen, "Edit definition") { vm.startEdit(0) }
                 } else if (todo) {
                     TodoTool(R.drawable.funnel, "Filter", s.todoQuery.filtered) {
                         vm.sheet(Sheet.TodoFilter)
@@ -137,7 +126,16 @@ fun BottomBar(
                         }
                 }
                 if (reader) Tool(R.drawable.share, "Share") { vm.share(context::startActivity) }
-                if (s.drawer || s.document == null)
+                if (wide && !s.readOnly && !s.drawer && s.document != null) {
+                    if (
+                        base ||
+                            todo ||
+                            build.mycelium.datalith.native.data.isImagePath(s.document.path)
+                    )
+                        Tool(R.drawable.note, "New note") { vm.name(FileAction.Note, "") }
+                    Tool(R.drawable.folder, "New folder") { vm.name(FileAction.Folder, "") }
+                }
+                if (!wide && (s.drawer || s.document == null))
                     Tool(R.drawable.gear, "Settings") { vm.settings() }
             }
         }

@@ -151,150 +151,153 @@ class ClipActivity : ComponentActivity() {
         setContent {
             val appearance by vm.appearance.collectAsStateWithLifecycle(null)
             val settings = appearance ?: return@setContent
-            DatalithTheme(settings) {
-                val saved = vm.saved
-                if (saved != null) {
-                    SideEffect {
-                        window.setGravity(android.view.Gravity.BOTTOM)
-                        window.setLayout(
-                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-                        )
-                        window.addFlags(
-                            android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        )
-                    }
-                    val queue = remember { ToastQueue() }
-                    LaunchedEffect(saved) {
-                        val (vault, path) = saved
-                        queue.add(
-                            Notice(
-                                "Saved to ${vault.name}",
-                                ToastKind.Success,
-                                "Open",
-                                activate = {
-                                    val uri =
-                                        Uri.Builder()
-                                            .scheme("datalith")
-                                            .authority("open")
-                                            .appendQueryParameter("vault", vault.name)
-                                            .appendQueryParameter("path", path)
-                                            .build()
-                                    startActivity(
-                                        Intent(
-                                                Intent.ACTION_VIEW,
-                                                uri,
-                                                this@ClipActivity,
-                                                MainActivity::class.java,
-                                            )
-                                            .addFlags(
-                                                Intent.FLAG_ACTIVITY_NEW_TASK or
-                                                    Intent.FLAG_ACTIVITY_CLEAR_TOP
-                                            )
-                                    )
-                                },
-                                release = { finish() },
+            build.mycelium.datalith.native.shell.AdaptiveWindow(this@ClipActivity) {
+                DatalithTheme(settings) {
+                    val saved = vm.saved
+                    if (saved != null) {
+                        SideEffect {
+                            window.setGravity(android.view.Gravity.BOTTOM)
+                            window.setLayout(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
                             )
-                        )
-                    }
-                    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)) {
-                        ToastHost(queue, Modifier.align(Alignment.BottomCenter))
-                    }
-                } else {
-                    var picking by rememberSaveable { mutableStateOf(false) }
-                    var title by
-                        rememberSaveable(stateSaver = TextFieldValue.Saver) {
-                            mutableStateOf(
-                                TextFieldValue(clip.title, TextRange(0, clip.title.length))
+                            window.addFlags(
+                                android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                             )
                         }
-                    ModalBottomSheet(
-                        onDismissRequest = { if (!vm.saving) finish() },
-                        sheetState =
-                            rememberModalBottomSheetState(
-                                skipPartiallyExpanded = true,
-                                confirmValueChange = { !vm.saving || it != SheetValue.Hidden },
-                            ),
-                        containerColor = colors.bg,
-                    ) {
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .verticalScroll(rememberScrollState())
-                                .imePadding()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            if (picking) {
-                                ClipDestination(vm, { picking = false })
-                                BackHandler { picking = false }
-                            } else {
-                                Text("New note", fontFamily = pixel, fontSize = 20.sp)
-                                when {
-                                    vm.vaults == null -> LinearProgressIndicator()
-                                    vm.vault == null -> {
-                                        Text("Open Datalith once to choose a vault")
-                                        TextButton(
-                                            onClick = {
-                                                startActivity(
-                                                    Intent(
-                                                            this@ClipActivity,
-                                                            MainActivity::class.java,
-                                                        )
-                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        val queue = remember { ToastQueue() }
+                        LaunchedEffect(saved) {
+                            val (vault, path) = saved
+                            queue.add(
+                                Notice(
+                                    "Saved to ${vault.name}",
+                                    ToastKind.Success,
+                                    "Open",
+                                    activate = {
+                                        val uri =
+                                            Uri.Builder()
+                                                .scheme("datalith")
+                                                .authority("open")
+                                                .appendQueryParameter("vault", vault.name)
+                                                .appendQueryParameter("path", path)
+                                                .build()
+                                        startActivity(
+                                            Intent(
+                                                    Intent.ACTION_VIEW,
+                                                    uri,
+                                                    this@ClipActivity,
+                                                    MainActivity::class.java,
                                                 )
-                                                finish()
-                                            }
-                                        ) {
-                                            Text("Open Datalith")
-                                        }
-                                    }
-                                    else -> {
-                                        OutlinedTextField(
-                                            title,
-                                            { title = it },
-                                            Modifier.fillMaxWidth(),
-                                            singleLine = true,
-                                            label = { Text("Title") },
-                                            enabled = !vm.saving,
-                                            keyboardOptions =
-                                                KeyboardOptions(imeAction = ImeAction.Done),
-                                            keyboardActions =
-                                                KeyboardActions(
-                                                    onDone = { vm.save(title.text, clip) }
-                                                ),
+                                                .addFlags(
+                                                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                                                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                                )
                                         )
-                                        Text(
-                                            clip.body,
-                                            maxLines = 4,
-                                            overflow = TextOverflow.Ellipsis,
-                                            color = colors.muted,
-                                        )
-                                        TextButton(
-                                            onClick = { picking = true },
-                                            enabled = !vm.saving,
-                                        ) {
-                                            Text(
-                                                "Save to ${vm.vault?.name} › ${vm.folder.ifEmpty { "Root" }}"
-                                            )
-                                        }
-                                        Row(Modifier.align(Alignment.End)) {
+                                    },
+                                    release = { finish() },
+                                )
+                            )
+                        }
+                        Box(
+                            Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)
+                        ) {
+                            ToastHost(queue, Modifier.align(Alignment.BottomCenter))
+                        }
+                    } else {
+                        var picking by rememberSaveable { mutableStateOf(false) }
+                        var title by
+                            rememberSaveable(stateSaver = TextFieldValue.Saver) {
+                                mutableStateOf(
+                                    TextFieldValue(clip.title, TextRange(0, clip.title.length))
+                                )
+                            }
+                        build.mycelium.datalith.native.shell.AdaptiveSheet(
+                            onDismissRequest = { if (!vm.saving) finish() },
+                            sheetState =
+                                rememberModalBottomSheetState(
+                                    skipPartiallyExpanded = true,
+                                    confirmValueChange = { !vm.saving || it != SheetValue.Hidden },
+                                ),
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .imePadding()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (picking) {
+                                    ClipDestination(vm, { picking = false })
+                                    BackHandler { picking = false }
+                                } else {
+                                    Text("New note", fontFamily = pixel, fontSize = 20.sp)
+                                    when {
+                                        vm.vaults == null -> LinearProgressIndicator()
+                                        vm.vault == null -> {
+                                            Text("Open Datalith once to choose a vault")
                                             TextButton(
-                                                onClick = { finish() },
+                                                onClick = {
+                                                    startActivity(
+                                                        Intent(
+                                                                this@ClipActivity,
+                                                                MainActivity::class.java,
+                                                            )
+                                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    )
+                                                    finish()
+                                                }
+                                            ) {
+                                                Text("Open Datalith")
+                                            }
+                                        }
+                                        else -> {
+                                            OutlinedTextField(
+                                                title,
+                                                { title = it },
+                                                Modifier.fillMaxWidth(),
+                                                singleLine = true,
+                                                label = { Text("Title") },
+                                                enabled = !vm.saving,
+                                                keyboardOptions =
+                                                    KeyboardOptions(imeAction = ImeAction.Done),
+                                                keyboardActions =
+                                                    KeyboardActions(
+                                                        onDone = { vm.save(title.text, clip) }
+                                                    ),
+                                            )
+                                            Text(
+                                                clip.body,
+                                                maxLines = 4,
+                                                overflow = TextOverflow.Ellipsis,
+                                                color = colors.muted,
+                                            )
+                                            TextButton(
+                                                onClick = { picking = true },
                                                 enabled = !vm.saving,
                                             ) {
-                                                Text("Cancel")
+                                                Text(
+                                                    "Save to ${vm.vault?.name} › ${vm.folder.ifEmpty { "Root" }}"
+                                                )
                                             }
-                                            TextButton(
-                                                onClick = { vm.save(title.text, clip) },
-                                                enabled = !vm.saving && title.text.isNotBlank(),
-                                            ) {
-                                                Text("Save")
+                                            Row(Modifier.align(Alignment.End)) {
+                                                TextButton(
+                                                    onClick = { finish() },
+                                                    enabled = !vm.saving,
+                                                ) {
+                                                    Text("Cancel")
+                                                }
+                                                TextButton(
+                                                    onClick = { vm.save(title.text, clip) },
+                                                    enabled = !vm.saving && title.text.isNotBlank(),
+                                                ) {
+                                                    Text("Save")
+                                                }
                                             }
                                         }
                                     }
                                 }
+                                ToastHost(vm.toasts)
                             }
-                            ToastHost(vm.toasts)
                         }
                     }
                 }

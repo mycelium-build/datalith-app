@@ -1,9 +1,11 @@
 package build.mycelium.datalith.native.shell
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -15,8 +17,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
@@ -35,59 +37,82 @@ import kotlin.math.roundToInt
 @Composable
 fun Shell(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
     val workspacePages = rememberSaveableStateHolder()
+    val windowLayout = LocalWindowLayout.current
+    val hinge = windowLayout.hinge?.bounds
+    val density = LocalDensity.current
+    var shellTop by remember { mutableFloatStateOf(0f) }
+    val pane =
+        when {
+            windowLayout.book && hinge != null ->
+                Modifier.padding(start = with(density) { hinge.right.toDp() })
+            windowLayout.tabletop && hinge != null ->
+                Modifier.height(with(density) { (hinge.top - shellTop).coerceAtLeast(0f).toDp() })
+            else -> Modifier
+        }
     Box(
         Modifier.fillMaxSize()
             .background(colors.bg)
             .statusBarsPadding()
             .displayCutoutPadding()
             .imePadding()
+            .onGloballyPositioned { shellTop = it.positionInWindow().y }
     ) {
-        when {
-            s.settings -> build.mycelium.datalith.native.ui.settings.Settings(vm)
-            s.failedVault != null ->
-                Column(Modifier.fillMaxSize().background(colors.drawer).padding(16.dp)) {
-                    Text(
-                        "Can't open ${s.failedVault.name}",
-                        fontFamily = pixel,
-                        color = colors.fg,
-                        fontSize = 18.sp,
-                    )
-                    TextButton(onClick = picker) { Text("Choose again") }
-                    TextButton(
-                        onClick = {
-                            vm.sheet(Sheet.Remove, s.failedVault.uri)
-                            vm.remove()
-                        }
-                    ) {
-                        Text("Remove")
-                    }
-                }
-            s.vault == null ->
-                if (!s.loading)
-                    Column(
-                        Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        Image(
-                            painterResource(R.drawable.datalith),
-                            null,
-                            Modifier.size(64.dp),
-                            contentScale = ContentScale.Fit,
+        val hasContent = s.vault != null && !s.settings && s.failedVault == null
+        Box((if (hasContent) Modifier else pane).fillMaxSize()) {
+            when {
+                s.settings -> build.mycelium.datalith.native.ui.settings.Settings(vm)
+                s.failedVault != null ->
+                    Column(Modifier.fillMaxSize().background(colors.drawer).padding(16.dp)) {
+                        Text(
+                            "Can't open ${s.failedVault.name}",
+                            fontFamily = pixel,
+                            color = colors.fg,
+                            fontSize = 18.sp,
                         )
-                        Text("Datalith", fontSize = 20.sp, fontFamily = pixel, color = colors.fg)
-                        Button(onClick = picker) { Text("Open folder", fontSize = 16.sp) }
+                        TextButton(onClick = picker) { Text("Choose again") }
+                        TextButton(
+                            onClick = {
+                                vm.sheet(Sheet.Remove, s.failedVault.uri)
+                                vm.remove()
+                            }
+                        ) {
+                            Text("Remove")
+                        }
                     }
-            else -> workspacePages.SaveableStateProvider(s.vault.uri) { Content(s, vm) }
+                s.vault == null ->
+                    if (!s.loading)
+                        Column(
+                            Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Image(
+                                painterResource(R.drawable.datalith),
+                                null,
+                                Modifier.size(64.dp),
+                                contentScale = ContentScale.Fit,
+                            )
+                            Text(
+                                "Datalith",
+                                fontSize = 20.sp,
+                                fontFamily = pixel,
+                                color = colors.fg,
+                            )
+                            Button(onClick = picker) { Text("Open folder", fontSize = 16.sp) }
+                        }
+                else -> workspacePages.SaveableStateProvider(s.vault.uri) { Content(s, vm) }
+            }
         }
         if (s.sheet != null) VaultSheet(s, vm, picker)
         if (s.sheet == null)
-            ToastHost(
-                vm.toasts,
-                Modifier.align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = if (s.vault == null || s.settings) 8.dp else 56.dp),
-            )
+            Box(pane.fillMaxSize()) {
+                ToastHost(
+                    vm.toasts,
+                    Modifier.align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = if (s.vault == null || s.settings) 8.dp else 56.dp),
+                )
+            }
     }
 }
 
@@ -133,23 +158,42 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
     val searchProgress = motion(s.search, vertical)
     val drawerVisible by remember(drawerProgress) { derivedStateOf { drawerProgress.value > 0f } }
     val searchVisible by remember(searchProgress) { derivedStateOf { searchProgress.value > 0f } }
+    val layout = LocalWindowLayout.current
+    val wide = layout.wide
+    val docked = wide && dock
+    val overlay = !docked
+    var shellOrigin by remember { mutableStateOf(Offset.Zero) }
+    val bounds = layout.hinge?.bounds
+    val bookWidth = with(density) { ((bounds?.left ?: 0) - shellOrigin.x).coerceAtLeast(0f).toDp() }
+    val hingeEnd = with(density) { ((bounds?.right ?: 0) - shellOrigin.x).coerceAtLeast(0f).toDp() }
+    val topHeight = with(density) { ((bounds?.top ?: 0) - shellOrigin.y).coerceAtLeast(0f).toDp() }
+    val dockWidth =
+        when {
+            layout.book -> bookWidth
+            layout.width == WindowWidthSizeClass.Medium -> 300.dp
+            else -> 320.dp
+        }
+    val sidebarWidth by animateDpAsState(if (docked) dockWidth else 0.dp, label = "Sidebar width")
+    val barPadding = if (layout.tabletop) 0.dp else with(density) { barHeight.toDp() }
     val initialWidth = LocalConfiguration.current.screenWidthDp.dp
     var maxWidth by remember(density) { mutableStateOf(initialWidth) }
     Box(
         Modifier.fillMaxSize()
-            .onSizeChanged { maxWidth = with(density) { it.width.toDp() } }
+            .onGloballyPositioned {
+                shellOrigin = it.positionInWindow()
+                maxWidth = with(density) { it.size.width.toDp() }
+            }
             .commitOutsideCell(cellEditor)
     ) {
-        val wide = maxWidth >= 600.dp
-        val dockWidth = 320.dp
         val width = minOf(maxWidth * .85f, 360.dp)
         Box(Modifier.fillMaxSize()) {
             Box(
-                Modifier.fillMaxSize()
-                    .then(
-                        if (s.editor == null) Modifier
-                        else Modifier.padding(bottom = with(density) { barHeight.toDp() })
+                Modifier.then(
+                        if (layout.tabletop) Modifier.height(topHeight)
+                        else Modifier.fillMaxHeight()
                     )
+                    .fillMaxWidth()
+                    .then(if (s.editor == null) Modifier else Modifier.padding(bottom = barPadding))
                     .onGloballyPositioned { origin = it.positionInRoot() }
                     .clipToBounds()
                     .workspaceGestures(
@@ -160,7 +204,7 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                             s.sheet == null &&
                             (s.search || !todoEditing || !ime),
                         with(density) { width.toPx() },
-                        wide,
+                        docked,
                         {
                             graph.holding ||
                                 graph.finding ||
@@ -172,7 +216,7 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                 board.canPanBack(point + origin) ||
                                 tables.values.any { it.contains(point + origin) }
                         },
-                        { point -> wide && dock && point.x < with(density) { dockWidth.toPx() } },
+                        { point -> docked && point.x < with(density) { dockWidth.toPx() } },
                         { point ->
                             if (s.search)
                                 fieldBounds.contains(point + origin) &&
@@ -190,19 +234,29 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                     )
             ) {
                 Row(Modifier.fillMaxSize()) {
-                    if (wide && dock)
-                        Drawer(
-                            s,
-                            vm,
-                            Modifier.navigationBarsPadding()
-                                .padding(bottom = 48.dp)
-                                .width(dockWidth),
-                        )
+                    if (layout.book || sidebarWidth > 0.dp) {
+                        Box(
+                            Modifier.width(if (layout.book) hingeEnd else sidebarWidth)
+                                .clipToBounds()
+                        ) {
+                            if (sidebarWidth > 0.dp)
+                                Drawer(
+                                    s,
+                                    vm,
+                                    Modifier.navigationBarsPadding()
+                                        .padding(bottom = 48.dp)
+                                        .requiredWidth(dockWidth),
+                                    docked = true,
+                                )
+                        }
+                    }
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         if (s.search)
                             Column(
-                                Modifier.fillMaxSize()
-                                    .padding(bottom = with(density) { barHeight.toDp() })
+                                Modifier.align(Alignment.TopCenter)
+                                    .widthIn(max = 720.dp)
+                                    .fillMaxSize()
+                                    .padding(bottom = barPadding)
                             ) {
                                 Column(
                                     Modifier.onGloballyPositioned {
@@ -216,10 +270,7 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                         else {
                             if (s.document?.todo != null)
                                 key(s.vault?.uri, s.document.path) {
-                                    Box(
-                                        Modifier.fillMaxSize()
-                                            .padding(bottom = with(density) { barHeight.toDp() })
-                                    ) {
+                                    Box(Modifier.fillMaxSize().padding(bottom = barPadding)) {
                                         Todo(s, vm, documentList) { todoEditing = it }
                                     }
                                 }
@@ -235,9 +286,7 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                         Modifier.fillMaxSize()
                                             .then(
                                                 if (s.editor == null)
-                                                    Modifier.padding(
-                                                        bottom = with(density) { barHeight.toDp() }
-                                                    )
+                                                    Modifier.padding(bottom = barPadding)
                                                 else Modifier
                                             )
                                     ) {
@@ -253,16 +302,13 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                             board,
                                             graph,
                                             wide,
-                                            !wide && drawerVisible,
+                                            overlay && drawerVisible,
                                         )
                                     }
                                 }
                             else if (image && s.document != null)
                                 key(s.vault, s.document.path) {
-                                    Box(
-                                        Modifier.fillMaxSize()
-                                            .padding(bottom = with(density) { barHeight.toDp() })
-                                    ) {
+                                    Box(Modifier.fillMaxSize().padding(bottom = barPadding)) {
                                         build.mycelium.datalith.native.ui.ImageViewer(
                                             s.document.path,
                                             s.readOnly,
@@ -298,7 +344,7 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                         }
                     }
                 }
-                if (!wide && drawerVisible) {
+                if (overlay && drawerVisible) {
                     Box(
                         Modifier.fillMaxSize()
                             .drawBehind {
@@ -325,28 +371,31 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                 }
             }
             Box(
-                Modifier.align(Alignment.BottomCenter).onGloballyPositioned {
-                    barHeight = it.size.height
-                }
+                Modifier.align(Alignment.BottomCenter)
+                    .padding(start = if (layout.book) hingeEnd else 0.dp)
+                    .onGloballyPositioned { barHeight = it.size.height }
             ) {
                 if (s.editor != null) KeyboardBar(s, vm)
                 else if (!s.search || !ime)
                     BottomBar(
-                        s,
+                        if (docked && s.drawer) s.copy(drawer = false) else s,
                         vm,
                         wide,
-                        dock,
                         { graph.fit() },
                         { graph.finding = true },
                         board.currentKey != null,
                         { board.editingKey = board.currentKey },
                     ) {
+                        if (s.drawer) vm.drawer(false)
                         dock = !dock
                     }
             }
         }
     }
-    var sawIme by remember(s.search, s.editor != null) { mutableStateOf(false) }
+    var sawIme by
+        remember(s.search, s.editor != null, LocalConfiguration.current.orientation, maxWidth) {
+            mutableStateOf(false)
+        }
     LaunchedEffect(ime, s.search, s.editor != null) {
         if (ime) sawIme = true
         else if (sawIme) {

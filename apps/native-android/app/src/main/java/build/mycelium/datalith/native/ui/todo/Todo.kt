@@ -255,7 +255,7 @@ internal fun Chip(text: String, click: () -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TaskRow(
+internal fun TaskRow(
     task: TodoTask,
     readOnly: Boolean,
     collapsed: Boolean,
@@ -273,7 +273,12 @@ private fun TaskRow(
                 .heightIn(min = 48.dp)
         ) {
             TaskCheckbox(task.done, !readOnly, task.description, toggle)
-            Column(taskLabelAlignment().weight(1f).combinedClickable(onClick = open, onLongClick = open).padding(vertical = 8.dp)) {
+            Column(
+                taskLabelAlignment()
+                    .weight(1f)
+                    .combinedClickable(onClick = open, onLongClick = open)
+                    .padding(vertical = 8.dp)
+            ) {
                 Row(
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

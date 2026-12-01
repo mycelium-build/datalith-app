@@ -75,16 +75,24 @@ private class BoardGeometry {
 
     fun column(point: Offset): String? {
         val page = pagerGroup
-        return if (page == null) columns.entries.firstOrNull { it.value.coords.contains(point) }?.key
+        return if (page == null)
+            columns.entries.firstOrNull { it.value.coords.contains(point) }?.key
         else page()?.takeIf { columns[it]?.coords.contains(point) }
     }
 
     fun card(point: Offset): CardPlacement? {
         val group = column(point) ?: return null
         val column = columns[group] ?: return null
-        val y = point.y - column.coords.localToRoot(Offset.Zero).y + column.list.layoutInfo.viewportStartOffset
-        val item = column.list.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size } ?: return null
-        val path = (item.key as? String)?.takeIf { it.startsWith("card/") }?.removePrefix("card/") ?: return null
+        val y =
+            point.y - column.coords.localToRoot(Offset.Zero).y +
+                column.list.layoutInfo.viewportStartOffset
+        val item =
+            column.list.layoutInfo.visibleItemsInfo.firstOrNull {
+                y >= it.offset && y < it.offset + it.size
+            } ?: return null
+        val path =
+            (item.key as? String)?.takeIf { it.startsWith("card/") }?.removePrefix("card/")
+                ?: return null
         return cards[group to path]?.takeIf { it.coords.contains(point) }
     }
 }
@@ -99,6 +107,7 @@ internal fun Kanban(
     board: KanbanInteraction,
     page: BasePage,
     wide: Boolean,
+    moveCard: (String, BaseGroup) -> Unit = { path, group -> vm.moveCard(path, group) },
     header: @Composable () -> Unit,
 ) {
     val groups = page.groups
@@ -141,7 +150,8 @@ internal fun Kanban(
     }
     val latestGroups by rememberUpdatedState(groups)
     SideEffect {
-        geometry.pagerGroup = if (wide) null else ({ latestGroups.getOrNull(pager.currentPage)?.valueJson })
+        geometry.pagerGroup =
+            if (wide) null else ({ latestGroups.getOrNull(pager.currentPage)?.valueJson })
         board.currentKey = current
         board.canPanBack = { point ->
             when {
@@ -234,7 +244,7 @@ internal fun Kanban(
                 viewport = it.boundsInRoot()
             }
             .cardGestures(board, geometry, s.readOnly, vm::baseRowActions) { row, id ->
-                latestGroups.firstOrNull { it.valueJson == id }?.let { vm.moveCard(row, it) }
+                latestGroups.firstOrNull { it.valueJson == id }?.let { moveCard(row, it) }
             }
     ) {
         Column(Modifier.fillMaxSize().nestedScroll(headerScroll)) {
@@ -313,14 +323,17 @@ internal fun Kanban(
                     )
                 }
                 if (wide) {
-                    LazyRow(
-                        state = desktop,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(groups, key = { it.valueJson }) { group ->
-                            Box(Modifier.width(300.dp).fillMaxHeight()) { column(group) }
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val columnWidth = ((maxWidth - 36.dp) / 2).coerceIn(128.dp, 300.dp)
+                        LazyRow(
+                            state = desktop,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(groups, key = { it.valueJson }) { group ->
+                                Box(Modifier.width(columnWidth).fillMaxHeight()) { column(group) }
+                            }
                         }
                     }
                 } else {
@@ -370,9 +383,7 @@ private fun Modifier.cardGestures(
             val start = geometry.origin + down.position
             if (geometry.field != null && !geometry.field.contains(start)) board.editingKey = null
             geometry.column(start)?.let { geometry.touched = it }
-            val card =
-                geometry.card(start)
-                    ?: return@awaitEachGesture
+            val card = geometry.card(start) ?: return@awaitEachGesture
             // Observe the hold before the clickable card and pager handle the same event.
             // A short tap or movement before the timeout remains theirs.
             val releasedOrScrolled =

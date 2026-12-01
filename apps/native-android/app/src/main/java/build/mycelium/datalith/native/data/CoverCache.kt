@@ -21,9 +21,15 @@ internal class CoverCache(private val directory: File) {
 
     fun preview(path: String, width: Int): Bitmap? {
         val source = lastVersion[path] ?: return null
-        memory.get("$source/$width")?.let { return it }
+        memory.get("$source/$width")?.let {
+            return it
+        }
         // Keep the previous pixel size on screen while the exact thumbnail loads.
-        return memory.snapshot().entries.lastOrNull { it.key.substringBeforeLast('/') == source }?.value
+        return memory
+            .snapshot()
+            .entries
+            .lastOrNull { it.key.substringBeforeLast('/') == source }
+            ?.value
     }
 
     suspend fun load(path: String, source: String, width: Int, bytes: () -> ByteArray?): Bitmap? {

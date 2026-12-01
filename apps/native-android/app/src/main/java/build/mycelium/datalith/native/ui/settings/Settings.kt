@@ -239,9 +239,8 @@ internal fun PickerSheet(
     dismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    ModalBottomSheet(
+    build.mycelium.datalith.native.shell.AdaptiveSheet(
         onDismissRequest = dismiss,
-        containerColor = colors.bg,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(

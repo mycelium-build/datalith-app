@@ -13,6 +13,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.*
@@ -22,6 +23,7 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
 import build.mycelium.datalith.native.shell.*
+import build.mycelium.datalith.native.shell.systemBarIcons
 import build.mycelium.datalith.native.theme.colors
 import build.mycelium.datalith.native.theme.fonts
 import build.mycelium.datalith.native.workspace.Workspace
@@ -189,12 +191,15 @@ internal fun CellEditor.Dialogs() {
     when (active.cell.kind) {
         CellType.DATE -> {
             val context = LocalContext.current
+            val light = colors.bg.luminance() > .179f
             DisposableEffect(active) {
                 val date =
                     runCatching { LocalDate.parse(active.cell.text) }.getOrDefault(LocalDate.now())
                 val dialog =
                     DatePickerDialog(
                         context,
+                        if (light) android.R.style.Theme_Material_Light_Dialog_Alert
+                        else android.R.style.Theme_Material_Dialog_Alert,
                         { _, y, m, d -> save(LocalDate.of(y, m + 1, d).toString()) },
                         date.year,
                         date.monthValue - 1,
@@ -202,14 +207,14 @@ internal fun CellEditor.Dialogs() {
                     )
                 dialog.setOnCancelListener { cancel() }
                 dialog.show()
+                dialog.window?.systemBarIcons(light, light)
                 onDispose { dialog.dismiss() }
             }
         }
         CellType.LIST ->
-            ModalBottomSheet(
+            build.mycelium.datalith.native.shell.AdaptiveSheet(
                 onDismissRequest = ::cancel,
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                containerColor = colors.bg,
             ) {
                 Column(
                     Modifier.fillMaxWidth()

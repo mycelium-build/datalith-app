@@ -38,7 +38,7 @@ internal fun Gallery(vm: Workspace) {
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     val dark = a.isDark()
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val columns = if (maxWidth < 600.dp) 2 else maxOf(2, (maxWidth / 220.dp).toInt())
+        val columns = if (maxWidth < 600.dp) 2 else (maxWidth / 220.dp).toInt().coerceIn(3, 4)
         LazyVerticalGrid(
             GridCells.Fixed(columns),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),

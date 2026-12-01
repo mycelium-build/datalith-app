@@ -394,31 +394,40 @@ private fun AggregateBand(
         val density = LocalDensity.current
         if (density.fontScale >= 1.5f && page.columns.firstOrNull()?.key !in slots) {
             val viewport = with(density) { (maxWidth - sticky).roundToPx() }
-            val direction by remember(slots, widths, viewport, density, scroll, page.columns) {
-                derivedStateOf {
-                    val left = scroll.value
-                    val right = left + viewport
-                    var start = 0
-                    var before = false
-                    var after = false
-                    for (i in 1 until widths.size) {
-                        val end = start + with(density) { widths[i].roundToPx() }
-                        if (page.columns[i].key in slots) {
-                            if (start < right && end > left) return@derivedStateOf ""
-                            if (end <= left) before = true else after = true
+            val direction by
+                remember(slots, widths, viewport, density, scroll, page.columns) {
+                    derivedStateOf {
+                        val left = scroll.value
+                        val right = left + viewport
+                        var start = 0
+                        var before = false
+                        var after = false
+                        for (i in 1 until widths.size) {
+                            val end = start + with(density) { widths[i].roundToPx() }
+                            if (page.columns[i].key in slots) {
+                                if (start < right && end > left) return@derivedStateOf ""
+                                if (end <= left) before = true else after = true
+                            }
+                            start = end
                         }
-                        start = end
-                    }
-                    when {
-                        before && after -> "← Σ →"
-                        before -> "← Σ"
-                        else -> "Σ →"
+                        when {
+                            before && after -> "← Σ →"
+                            before -> "← Σ"
+                            else -> "Σ →"
+                        }
                     }
                 }
-            }
             if (direction.isNotEmpty()) {
-                Text(direction, Modifier.align(if (direction == "← Σ") Alignment.CenterStart else Alignment.CenterEnd)
-                    .padding(horizontal = 8.dp), color = colors.muted, fontSize = 10.sp, lineHeight = 12.sp)
+                Text(
+                    direction,
+                    Modifier.align(
+                            if (direction == "← Σ") Alignment.CenterStart else Alignment.CenterEnd
+                        )
+                        .padding(horizontal = 8.dp),
+                    color = colors.muted,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                )
                 return@BoxWithConstraints
             }
         }

@@ -29,8 +29,8 @@ import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.ui.todo.TodoSheetContent
 import build.mycelium.datalith.native.workspace.*
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import uniffi.datalith_android_ffi.BaseLayout
 import uniffi.datalith_android_ffi.EntryKind
 
@@ -56,7 +56,7 @@ fun ReadOnlyChip() {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier) {
+fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier, docked: Boolean = false) {
     Column(modifier.fillMaxHeight().background(colors.drawer)) {
         Row(
             Modifier.fillMaxWidth()
@@ -75,6 +75,10 @@ fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier) {
             )
             if (s.readOnly) ReadOnlyChip()
             Glyph(R.drawable.chevron_down, "Switch vault")
+            if (docked)
+                build.mycelium.datalith.native.shell.Tool(R.drawable.gear, "Settings") {
+                    vm.settings()
+                }
         }
         if (s.rows.isEmpty())
             Text(
@@ -90,8 +94,9 @@ fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier) {
             }
         val scroll = rememberLazyListState(initialFirstVisibleItemIndex = active.coerceAtLeast(0))
         val currentActive by rememberUpdatedState(active)
-        LaunchedEffect(s.drawer, s.vault?.uri) {
-            if (!s.drawer || s.document == null) return@LaunchedEffect
+        val openingOverlay = s.drawer && !docked
+        LaunchedEffect(openingOverlay, s.vault?.uri) {
+            if (!openingOverlay || s.document == null) return@LaunchedEffect
             val active = snapshotFlow { currentActive }.first { it >= 0 }
             if (
                 active >= 0 &&
@@ -114,7 +119,8 @@ fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier) {
             val layout = scroll.layoutInfo
             val child = layout.visibleItemsInfo.firstOrNull { it.index == index }
             val anchor = layout.visibleItemsInfo.firstOrNull { it.index == index - 1 }
-            val bottom = child?.let { it.offset + it.size } ?: anchor?.let { it.offset + 2 * it.size }
+            val bottom =
+                child?.let { it.offset + it.size } ?: anchor?.let { it.offset + 2 * it.size }
             if (bottom != null && bottom > layout.viewportEndOffset)
                 scroll.animateScrollBy((bottom - layout.viewportEndOffset).toFloat())
         }
@@ -203,8 +209,7 @@ fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier) {
                                 if (e.kind == EntryKind.FOLDER) {
                                     reveal = e.path.takeUnless { it in s.expanded }
                                     vm.expand(e.path)
-                                }
-                                else vm.open(e.path)
+                                } else vm.open(e.path)
                             }
                             .heightIn(min = 48.dp)
                             .padding(
@@ -282,7 +287,7 @@ fun VaultSheet(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
     val taskSheet = s.sheet == Sheet.TodoTask
-    ModalBottomSheet(
+    build.mycelium.datalith.native.shell.AdaptiveSheet(
         onDismissRequest = { if (taskSheet) vm.closeTask() else vm.sheet(null) },
         sheetState =
             rememberModalBottomSheetState(
@@ -294,12 +299,6 @@ fun VaultSheet(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
                     } else true
                 },
             ),
-        containerColor = colors.bg,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        scrimColor = Color.Black.copy(alpha = .32f),
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(width = 32.dp, height = 4.dp, color = colors.faint)
-        },
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding()) {
             when (s.sheet) {
@@ -440,7 +439,11 @@ private fun NameField(s: WorkspaceState, vm: Workspace) {
     val selection =
         if (renaming && !folder) initial.substringBeforeLast('.').length else initial.length
     var value by
-        remember(s.fileAction, s.target) {
+        androidx.compose.runtime.saveable.rememberSaveable(
+            s.fileAction,
+            s.target,
+            stateSaver = TextFieldValue.Saver,
+        ) {
             mutableStateOf(TextFieldValue(initial, TextRange(0, selection)))
         }
     val focus = remember { FocusRequester() }

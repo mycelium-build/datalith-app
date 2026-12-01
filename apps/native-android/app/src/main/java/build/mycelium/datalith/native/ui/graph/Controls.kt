@@ -10,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
@@ -20,7 +19,12 @@ import uniffi.datalith_android_ffi.GraphClass
 import uniffi.datalith_android_ffi.GraphNode
 
 @Composable
-internal fun GraphLegend(entries: List<GraphClass>, compact: Boolean, modifier: Modifier, touched: () -> Unit) {
+internal fun GraphLegend(
+    entries: List<GraphClass>,
+    compact: Boolean,
+    modifier: Modifier,
+    touched: () -> Unit,
+) {
     var expanded by rememberSaveable(compact) { mutableStateOf(!compact) }
     val shape = RoundedCornerShape(6.dp)
     Box(
@@ -82,15 +86,9 @@ internal fun FindNode(nodes: List<GraphNode>, close: () -> Unit, choose: (Int) -
                         .thenBy { nodes[it].path }
                 )
         }
-    ModalBottomSheet(
+    build.mycelium.datalith.native.shell.AdaptiveSheet(
         onDismissRequest = close,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.bg,
-        scrimColor = Color.Black.copy(alpha = .32f),
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(width = 32.dp, height = 4.dp, color = colors.faint)
-        },
     ) {
         OutlinedTextField(
             query,

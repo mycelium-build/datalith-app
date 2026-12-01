@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.*
@@ -19,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
 import build.mycelium.datalith.native.shell.*
+import build.mycelium.datalith.native.shell.systemBarIcons
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.workspace.*
 import java.time.LocalDate
@@ -196,11 +198,14 @@ private fun TaskDetails(
     }
     if (picking) {
         val context = LocalContext.current
+        val light = colors.bg.luminance() > .179f
         DisposableEffect(Unit) {
             val date = task.creationDate?.let(LocalDate::parse) ?: LocalDate.now()
             val dialog =
                 DatePickerDialog(
                     context,
+                    if (light) android.R.style.Theme_Material_Light_Dialog_Alert
+                    else android.R.style.Theme_Material_Dialog_Alert,
                     { _, year, month, day ->
                         edit(TodoEdit.SetDate(LocalDate.of(year, month + 1, day).toString()))
                         picking = false
@@ -211,6 +216,7 @@ private fun TaskDetails(
                 )
             dialog.setOnDismissListener { picking = false }
             dialog.show()
+            dialog.window?.systemBarIcons(light, light)
             onDispose { dialog.dismiss() }
         }
     }

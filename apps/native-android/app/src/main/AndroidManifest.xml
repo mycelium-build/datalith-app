@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <application android:label="Datalith" android:icon="@drawable/datalith" android:theme="@style/AppTheme" android:allowBackup="false" android:enableOnBackInvokedCallback="true">
-        <activity android:name="build.mycelium.datalith.native.MainActivity" android:launchMode="singleTop" android:exported="true" android:windowSoftInputMode="adjustResize">
+        <activity android:name="build.mycelium.datalith.native.MainActivity" android:launchMode="singleTop" android:exported="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|density|fontScale" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -41,7 +41,7 @@
             </intent-filter>
         </activity>
         <activity android:name="build.mycelium.datalith.native.ClipActivity" android:exported="true"
-            android:theme="@style/ClipTheme" android:excludeFromRecents="true" android:taskAffinity="build.mycelium.datalith.native.clip" android:windowSoftInputMode="adjustResize">
+            android:theme="@style/ClipTheme" android:excludeFromRecents="true" android:taskAffinity="build.mycelium.datalith.native.clip" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|density|fontScale" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>
                 <category android:name="android.intent.category.DEFAULT"/>

@@ -86,7 +86,19 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
         Modifier.fillMaxSize().verticalScroll(scroll),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
+        Column(
+            Modifier.widthIn(
+                    max =
+                        if (
+                            build.mycelium.datalith.native.shell.LocalWindowLayout.current.width ==
+                                androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+                                    .Expanded
+                        )
+                            720.dp
+                        else 680.dp
+                )
+                .fillMaxWidth()
+        ) {
             val filename = doc.path.substringAfterLast('/')
             DocumentCaption(doc.path, s.readOnly)
             if (
