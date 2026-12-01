@@ -93,7 +93,7 @@ private fun PropertyRows(spans: List<Span>) {
 }
 
 @Composable
-fun DocumentCaption(path: String, readOnly: Boolean) {
+fun DocumentCaption(path: String, readOnly: Boolean, singleLine: Boolean = false) {
     Row(
         Modifier.fillMaxWidth().padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -102,6 +102,8 @@ fun DocumentCaption(path: String, readOnly: Boolean) {
         Text(
             path.replace("/", " › "),
             modifier = Modifier.weight(1f, fill = false),
+            maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+            overflow = if (singleLine) TextOverflow.MiddleEllipsis else TextOverflow.Clip,
             fontSize = 13.sp,
             color = colors.muted,
         )
@@ -110,10 +112,10 @@ fun DocumentCaption(path: String, readOnly: Boolean) {
 }
 
 @Composable
-fun Title(text: String) {
+fun Title(text: String, verticalPadding: Dp = 12.dp) {
     Text(
         text,
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = verticalPadding),
         color = colors.fg,
         fontFamily = fonts.headings,
         fontSize = 20.sp,

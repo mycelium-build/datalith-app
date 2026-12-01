@@ -1,5 +1,6 @@
 package build.mycelium.datalith.native.ui.base
 
+import android.icu.text.BreakIterator
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.Orientation
@@ -121,6 +122,30 @@ internal fun Base(
                 }
             }
         }
+    val nameStyle =
+        LocalTextStyle.current.copy(
+            fontFamily = readingFont,
+            fontSize = 16.sp,
+            lineBreak = LineBreak.Paragraph,
+            hyphens = Hyphens.None,
+        )
+    val longestWord =
+        remember(page, layout, fontScale, measure, nameStyle, density) {
+            if (fontScale < 1.5f || layout != BaseLayout.TABLE) return@remember 0.dp
+            val separator = Regex("\\s+")
+            val words =
+                page
+                    ?.groups
+                    .orEmpty()
+                    .asSequence()
+                    .flatMap { it.rows.asSequence() }
+                    .flatMap { it.name().splitToSequence(separator) }
+                    .distinct()
+            val pixels =
+                words.maxOfOrNull { measure.measure(it, nameStyle, softWrap = false).size.width }
+                    ?: 0
+            with(density) { pixels.toDp() } + 16.dp
+        }
     DisposableEffect(layout) {
         onDispose {
             tableBounds(null)
@@ -130,10 +155,13 @@ internal fun Base(
     SideEffect { editing(editor.takeIf { it.draft != null }) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = maxWidth
-        val sticky = if (fontScale >= 1.5f) width * .5f else minOf(width * .4f, 180.dp)
+        val sticky =
+            if (fontScale >= 1.5f) longestWord.coerceIn(width * .5f, width * .6f)
+            else minOf(width * .4f, 180.dp)
         val columns =
             if (fontScale >= 1.5f) 1
             else if (width < 600.dp) 2 else maxOf(2, ((width - 20.dp) / 240.dp).toInt())
+        val compactHeader = layout == BaseLayout.TABLE && fontScale >= 1.5f && maxHeight < 500.dp
         LazyColumn(
             state = list,
             modifier =
@@ -148,7 +176,7 @@ internal fun Base(
                         else Modifier
                     ),
         ) {
-            item("header") { BaseHeader(doc.path, s.readOnly, base.selected, vm) }
+            item("header") { BaseHeader(doc.path, s.readOnly, base.selected, vm, compactHeader) }
             if (base.error != null)
                 item {
                     Column(
@@ -273,7 +301,7 @@ internal fun Base(
                                     page.minimumRowDp.dp,
                                     onHold = { vm.baseRowActions(row.path) },
                                 ) { i ->
-                                    if (i == 0) Name(row, vm)
+                                    if (i == 0) Name(row, vm, sticky - 16.dp, nameStyle)
                                     else
                                         ValueCell(
                                             row,
@@ -300,9 +328,15 @@ internal fun Base(
 }
 
 @Composable
-private fun BaseHeader(path: String, readOnly: Boolean, selected: BaseViewInfo?, vm: Workspace) {
-    DocumentCaption(path, readOnly)
-    Title(path.substringAfterLast('/'))
+private fun BaseHeader(
+    path: String,
+    readOnly: Boolean,
+    selected: BaseViewInfo?,
+    vm: Workspace,
+    compact: Boolean = false,
+) {
+    DocumentCaption(path, readOnly, singleLine = compact)
+    Title(path.substringAfterLast('/'), verticalPadding = if (compact) 2.dp else 12.dp)
     selected?.let { view ->
         Row(
             Modifier.clickable { vm.sheet(Sheet.BaseViews) }
@@ -355,9 +389,44 @@ private fun TableLine(
 }
 
 @Composable
-private fun Name(row: ViewRow, vm: Workspace) {
+private fun Name(
+    row: ViewRow,
+    vm: Workspace,
+    available: Dp? = null,
+    style: TextStyle = LocalTextStyle.current,
+) {
+    val name = row.name()
+    val measure = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val limit =
+        when {
+            density.fontScale < 1.5f -> 2
+            available == null -> 3
+            else -> Int.MAX_VALUE
+        }
+    val lines =
+        remember(name, available, style, measure, limit, density) {
+            if (available == null || density.fontScale < 1.5f) return@remember limit
+            val layout =
+                measure.measure(
+                    name,
+                    style,
+                    maxLines = limit,
+                    constraints =
+                        Constraints(
+                            maxWidth = with(density) { available.roundToPx().coerceAtLeast(1) }
+                        ),
+                )
+            // Android can emergency-wrap an oversized word even with hyphenation disabled.
+            val breaks = BreakIterator.getLineInstance().apply { setText(name) }
+            for (line in 0 until layout.lineCount) {
+                val end = layout.getLineEnd(line)
+                if (!breaks.isBoundary(end)) return@remember line + 1
+            }
+            limit
+        }
     Text(
-        row.name(),
+        name,
         Modifier.combinedClickable(
                 onClick = { vm.openBaseRow(row.path) },
                 onLongClick = { vm.baseRowActions(row.path) },
@@ -366,7 +435,8 @@ private fun Name(row: ViewRow, vm: Workspace) {
         color = colors.accent,
         fontFamily = fonts.reading,
         fontSize = 16.sp,
-        maxLines = if (LocalDensity.current.fontScale >= 1.5f) 3 else 2,
+        style = style,
+        maxLines = lines,
         overflow = TextOverflow.Ellipsis,
     )
 }
@@ -387,12 +457,16 @@ internal fun Message(message: String) {
 
 @Composable
 private fun GroupHeading(title: String?, trailing: @Composable () -> Unit = {}) {
+    val compact = LocalDensity.current.fontScale >= 1.5f
     FlowRow(
         Modifier.fillMaxWidth()
             .background(colors.fg.copy(alpha = .04f))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(
+                horizontal = if (compact) 6.dp else 12.dp,
+                vertical = if (compact) 1.dp else 6.dp,
+            ),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 4.dp),
     ) {
         if (title != null)
             Text(
@@ -403,6 +477,7 @@ private fun GroupHeading(title: String?, trailing: @Composable () -> Unit = {}) 
                 fontSize = 14.sp,
                 style =
                     LocalTextStyle.current.copy(
+                        lineHeight = if (compact) 17.sp else LocalTextStyle.current.lineHeight,
                         lineBreak = LineBreak.Heading,
                         hyphens = Hyphens.None,
                     ),
@@ -436,7 +511,8 @@ private fun AggregateBand(
             val label = field.label
             val target = offsets.getOrNull(column - 1)
             Column(
-                Modifier.background(colors.hairline, RoundedCornerShape(8.dp))
+                Modifier.width(IntrinsicSize.Max)
+                    .background(colors.hairline, RoundedCornerShape(8.dp))
                     .then(
                         if (target != null)
                             Modifier.clickable(onClickLabel = "Show $label") {
@@ -444,7 +520,10 @@ private fun AggregateBand(
                             }
                         else Modifier
                     )
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .padding(
+                        horizontal = 6.dp,
+                        vertical = if (density.fontScale >= 1.5f) 1.dp else 4.dp,
+                    )
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -455,6 +534,7 @@ private fun AggregateBand(
                         Modifier.weight(1f, fill = false),
                         color = colors.fg,
                         fontSize = 13.sp,
+                        lineHeight = 16.sp,
                     )
                     if (target != null)
                         Box(
@@ -465,7 +545,7 @@ private fun AggregateBand(
                             Glyph(R.drawable.arrow_right)
                         }
                 }
-                Text(summary.operation, color = colors.muted, fontSize = 12.sp)
+                Text(summary.operation, color = colors.muted, fontSize = 12.sp, lineHeight = 15.sp)
             }
         }
     }
