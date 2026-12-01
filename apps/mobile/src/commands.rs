@@ -255,3 +255,13 @@ pub fn haptic(kind: Haptic) {
 pub fn copy_text(text: &str) -> anyhow::Result<()> {
     host::copy_text(text)
 }
+
+/// How long GPUI waits before it calls a touch a long press.
+const LONG_PRESS: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Whether the latest touch was held long enough to be a long press. A
+/// touch GPUI took for a tap, because its long-press timer fired late on a
+/// busy main thread, still opens what a long press does.
+pub fn held_as_long_press() -> bool {
+    datalith_ui::fling::held().is_some_and(|held| held >= LONG_PRESS)
+}

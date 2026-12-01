@@ -411,13 +411,21 @@ impl Workspace {
     /// Takes a pan for the shell, or leaves it to the content.
     pub(super) fn take_pan(&mut self, pan: &Pan, w: &Window, cx: &mut Context<Self>) -> bool {
         let shell = &self.shell;
-        match claim(
+        let claimed = claim(
             shell.facts,
             shell.sidebar.shown(),
             shell.search_open,
             shell.claims_edge(),
             pan,
-        ) {
+        );
+        // A finger held still past a long press before it moved is a long
+        // press drag, even when the busy main thread made GPUI's timer late:
+        // it never opens the sidebar.
+        let opens = matches!(claimed, Claim::Sidebar | Claim::Edge) && !shell.sidebar.shown();
+        if opens && crate::commands::held_as_long_press() {
+            return false;
+        }
+        match claimed {
             Claim::None => false,
             Claim::Sidebar => {
                 self.grab_sidebar(w);

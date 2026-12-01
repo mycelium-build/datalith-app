@@ -148,6 +148,9 @@ struct Tracker {
     released: Option<Point<f32>>,
     /// The finger landed on a coast: it stops it and is not a tap.
     caught: bool,
+    /// When the followed finger went down and when it was last sampled, in
+    /// seconds on the host's clock, kept after it lifts.
+    held: Option<(f64, f64)>,
 }
 
 impl Tracker {
@@ -161,9 +164,11 @@ impl Tracker {
                 self.samples.clear();
                 self.samples.push_back((seconds, position));
                 self.released = None;
+                self.held = Some((seconds, seconds));
             }
             _ if self.finger != Some(finger) => {}
             TouchPhase::Moved => {
+                self.hold_until(seconds);
                 self.samples.push_back((seconds, position));
                 if self.samples.len() > MAX_SAMPLES {
                     self.samples.pop_front();
@@ -176,6 +181,7 @@ impl Tracker {
                     .samples
                     .back()
                     .is_some_and(|(last, _)| seconds - last <= STOPPED);
+                self.hold_until(seconds);
                 self.released = Some(if moving {
                     velocity(&self.samples)
                 } else {
@@ -186,7 +192,17 @@ impl Tracker {
             TouchPhase::Cancelled => {
                 self.released = None;
                 self.finger = None;
+                self.held = None;
             }
+        }
+    }
+
+    /// The followed finger was sampled at `seconds`.
+    const fn hold_until(&mut self, seconds: f64) {
+        if let Some((down, last)) = &mut self.held
+            && seconds >= *down
+        {
+            *last = seconds;
         }
     }
 }
@@ -307,6 +323,20 @@ pub fn touch(finger: u64, phase: TouchPhase, position: Point<f32>, seconds: f64)
         });
     }
     TRACKER.with_borrow_mut(|tracker| tracker.touch(finger, phase, position, seconds));
+}
+
+/// How long the latest touch held its first finger down.
+///
+/// It is measured by the times the screen sampled it: until it lifted, or
+/// until its latest sample while it is still down. A busy main thread delays
+/// GPUI's own timing, never these. `None` before any touch the host
+/// reported, as on the desktop.
+#[must_use]
+pub fn held() -> Option<std::time::Duration> {
+    TRACKER.with_borrow(|tracker| {
+        let (down, last) = tracker.held?;
+        std::time::Duration::try_from_secs_f64(last - down).ok()
+    })
 }
 
 /// Whether a step is one of the coast this module dispatches: it goes
@@ -474,6 +504,24 @@ mod tests {
         tracker.touch(1, TouchPhase::Ended, point(0., 16.), 0.012);
         let released = tracker.released.unwrap_or_default();
         assert!((released.y - 2000.).abs() < 1., "{released:?}");
+    }
+
+    #[test]
+    fn a_touch_is_held_from_its_first_finger_down_to_its_lift() {
+        let mut tracker = Tracker::default();
+        tracker.touch(1, TouchPhase::Started, point(0., 0.), 10.);
+        tracker.touch(2, TouchPhase::Started, point(50., 50.), 10.1);
+        tracker.touch(1, TouchPhase::Moved, point(0., 1.), 10.3);
+        // Another finger's samples are not the first's.
+        tracker.touch(2, TouchPhase::Moved, point(50., 60.), 10.9);
+        assert_eq!(tracker.held, Some((10., 10.3)));
+        tracker.touch(1, TouchPhase::Ended, point(0., 1.), 10.6);
+        assert_eq!(tracker.held, Some((10., 10.6)));
+        // The next touch starts over; a cancelled one holds nothing.
+        tracker.touch(3, TouchPhase::Started, point(0., 0.), 12.);
+        assert_eq!(tracker.held, Some((12., 12.)));
+        tracker.touch(3, TouchPhase::Cancelled, point(0., 0.), 0.);
+        assert_eq!(tracker.held, None);
     }
 
     #[test]

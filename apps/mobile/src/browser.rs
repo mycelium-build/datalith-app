@@ -433,7 +433,12 @@ impl Folder {
                     )
                     .on_click(cx.listener(move |v, _, w, cx| {
                         v.release_row(cx);
-                        if folder {
+                        // Held past a long press while the main thread was
+                        // busy, so GPUI's timer came after the lift: still
+                        // the long press, never an open.
+                        if crate::commands::held_as_long_press() {
+                            v.show_file_actions(&target, folder, w, cx);
+                        } else if folder {
                             v.toggle_folder(&target, cx);
                         } else {
                             v.open_from_sidebar(target.clone(), w, cx);
@@ -659,7 +664,14 @@ impl Folder {
                         .px(px(8.))
                         .accessibility_label(label)
                         .child(title)
-                        .on_click(cx.listener(|s, _, _, cx| s.show_vaults(cx))),
+                        .on_click(cx.listener(move |s, _, w, cx| {
+                            // A long press the busy main thread took for a tap.
+                            if !read_only && crate::commands::held_as_long_press() {
+                                s.show_root_actions(w, cx);
+                            } else {
+                                s.show_vaults(cx);
+                            }
+                        })),
                 )
                 .children(press),
         )
