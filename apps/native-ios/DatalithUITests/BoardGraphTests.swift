@@ -1,0 +1,147 @@
+import XCTest
+
+@MainActor
+final class BoardGraphTests: XCTestCase {
+  private func launch(graph: Bool = false) throws -> (XCUIApplication, URL) {
+    continueAfterFailure = false
+    let vault = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: false)
+    addTeardownBlock { try FileManager.default.removeItem(at: vault) }
+    let board = """
+      - type: kanban
+        name: Board
+        groupBy: {property: status, direction: ASC}
+        order: [file.name, status]
+      """
+    // Zero forces keep the node positions deterministic during physical gesture assertions.
+    let wiki = """
+      - type: graph
+        name: Wiki
+        display:
+          node: {size: 3}
+          orphan: {show: true, node: {size: 3}}
+        physics:
+          center: {strength: 0}
+          repulsion: {strength: 0}
+          link: {strength: 0}
+      """
+    let yaml = "filters: 'file.ext == \"md\"'\nviews:\n" + (graph ? wiki : board)
+    try yaml.write(
+      to: vault.appendingPathComponent("Overview.base"), atomically: true, encoding: .utf8)
+    for (name, status, link) in [("Atlas", "backlog", "[[Birch]]"), ("Birch", "reading", "")] {
+      try "---\nstatus: \(status)\n---\n\(link)\n".write(
+        to: vault.appendingPathComponent(name + ".md"),
+        atomically: true, encoding: .utf8)
+    }
+    let app = XCUIApplication()
+    app.launchArguments = ["-DatalithVault", vault.path, "-DatalithDocument", "Overview.base"]
+    app.launch()
+    addTeardownBlock { @MainActor in app.terminate() }
+    let action = graph ? "graph.find" : "kanban.new"
+    XCTAssertTrue(app.buttons[action].waitForExistence(timeout: 12))
+    return (app, vault)
+  }
+
+  func testMoveViaCardSheetWritesGroupAndRemovesEmptyColumn() throws {
+    let (app, vault) = try launch()
+    let card = app.buttons["kanban.card.Atlas.md"]
+    card.press(forDuration: 0.8)
+    let destination = app.buttons["kanban.move.reading"]
+    XCTAssertTrue(destination.waitForExistence(timeout: 3))
+    destination.tap()
+    let reading = app.buttons["kanban.tab.reading"]
+    XCTAssertTrue(reading.wait(for: \.label, toEqual: "reading (2)", timeout: 8))
+    XCTAssertFalse(app.buttons["kanban.tab.backlog"].exists)
+    let note = try String(contentsOf: vault.appendingPathComponent("Atlas.md"), encoding: .utf8)
+    XCTAssertTrue(note.contains("status: reading"))
+    XCTAssertTrue(card.wait(for: \.isHittable, toEqual: true, timeout: 4))
+  }
+
+  func testNewCardReturnCreatesTwiceInCurrentColumn() throws {
+    let (app, vault) = try launch()
+    app.buttons["kanban.tab.reading"].tap()
+    app.buttons["kanban.new"].tap()
+    let field = app.textFields["kanban.title"]
+    XCTAssertTrue(field.waitForExistence(timeout: 4))
+    for title in ["Another book", "Last book"] {
+      field.typeText(title + "\n")
+      let file = vault.appendingPathComponent(title + ".md")
+      let exists = NSPredicate { _, _ in FileManager.default.fileExists(atPath: file.path) }
+      let written = XCTNSPredicateExpectation(predicate: exists, object: nil)
+      XCTAssertEqual(XCTWaiter.wait(for: [written], timeout: 5), .completed)
+      XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).contains("status: reading"))
+      XCTAssertTrue(field.exists)
+    }
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(
+      app.buttons["kanban.tab.reading"].wait(for: \.label, toEqual: "reading (3)", timeout: 6))
+  }
+
+  func testGraphTapOpensNoteInHistory() throws {
+    let (app, _) = try launch(graph: true)
+    let node = app.buttons["graph.node.Atlas.md"]
+    XCTAssertTrue(node.waitForExistence(timeout: 5))
+    node.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    XCTAssertTrue(app.staticTexts["documentTitle"].wait(for: \.label, toEqual: "Atlas", timeout: 5))
+    app.buttons["back"].tap()
+    XCTAssertTrue(app.buttons["graph.find"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["forward"].isEnabled)
+  }
+
+  private func findAtlas(_ app: XCUIApplication) -> XCUIElement {
+    app.buttons["graph.find"].tap()
+    let field = app.textFields["graph.query"]
+    XCTAssertTrue(field.waitForExistence(timeout: 4))
+    field.typeText("tla")
+    let result = app.buttons["graph.result.Atlas.md"]
+    XCTAssertTrue(result.exists)
+    XCTAssertFalse(app.buttons["graph.result.Birch.md"].exists)
+    result.tap()
+    let node = app.buttons["graph.node.Atlas.md"]
+    XCTAssertTrue(node.wait(for: \.isSelected, toEqual: true, timeout: 4))
+    // At 2.5× the selected 12-point radius is at least 75 points across.
+    let zoomed = NSPredicate { _, _ in node.frame.width >= 74.9 }
+    XCTAssertEqual(
+      XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: zoomed, object: nil)], timeout: 4),
+      .completed)
+    return node
+  }
+
+  func testFindSelectsAndCentersMatchingNode() throws {
+    let (app, _) = try launch(graph: true)
+    let node = findAtlas(app)
+    let picker = app.buttons["base.viewPicker"].frame
+    let bottomBar = app.buttons["graph.fit"].frame
+    XCTAssertEqual(node.frame.midY, (picker.maxY + bottomBar.minY) / 2, accuracy: 36)
+    XCTAssertTrue(node.isHittable)
+  }
+
+  func testPinchChangesNodeScaleAndFitRestoresOverview() throws {
+    let (app, _) = try launch(graph: true)
+    let node = findAtlas(app)
+    let before = node.frame.width
+    node.pinch(withScale: 2, velocity: 2)
+    XCTAssertGreaterThan(node.frame.width, before * 1.15)
+    app.buttons["graph.fit"].tap()
+    XCTAssertLessThan(node.frame.width, before)
+  }
+
+  func testOneFingerNodeDragLeavesCameraAndHistoryAlone() throws {
+    let (app, _) = try launch(graph: true)
+    let atlas = app.buttons["graph.node.Atlas.md"]
+    let birch = app.buttons["graph.node.Birch.md"]
+    XCTAssertTrue(atlas.waitForExistence(timeout: 5))
+    let origin = atlas.frame
+    let other = birch.frame
+    let dx: CGFloat = origin.midX < other.midX ? 55 : -55
+    let start = atlas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    let end = start.withOffset(CGVector(dx: dx, dy: 26))
+    start.press(forDuration: 0.12, thenDragTo: end)
+    XCTAssertEqual(atlas.frame.midX - origin.midX, dx, accuracy: 6)
+    XCTAssertEqual(atlas.frame.midY - origin.midY, 26, accuracy: 6)
+    XCTAssertEqual(birch.frame.midX, other.midX, accuracy: 2)
+    XCTAssertEqual(birch.frame.midY, other.midY, accuracy: 2)
+    XCTAssertFalse(app.buttons["back"].isEnabled)
+  }
+}
