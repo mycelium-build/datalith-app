@@ -164,6 +164,7 @@ internal fun ValueCell(
         Text(
             cell.text,
             Modifier.fillMaxWidth()
+                .semantics { contentDescription = "${col.label}, ${cell.text.ifBlank { "Empty" }}" }
                 .then(
                     if (canEdit)
                         Modifier.combinedClickable(

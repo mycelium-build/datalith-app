@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +43,7 @@ internal fun String.displayName() = lowercase().replaceFirstChar { it.uppercase(
 fun Todo(s: WorkspaceState, vm: Workspace, list: LazyListState, editing: (Boolean) -> Unit) {
     val doc = s.document ?: return
     val page = doc.todo ?: return
+    val host = LocalView.current
     val q = s.todoQuery
     var add by rememberSaveable(doc.path) { mutableStateOf("") }
     val filename = doc.path.substringAfterLast('/')
@@ -122,7 +124,24 @@ fun Todo(s: WorkspaceState, vm: Workspace, list: LazyListState, editing: (Boolea
                     task,
                     s.readOnly,
                     id in q.collapsed,
-                    toggle = { vm.editTask(doc, id, TodoEdit.Toggle) },
+                    toggle = {
+                        vm.editTask(
+                            doc,
+                            id,
+                            TodoEdit.Toggle,
+                            onToggled = { checked ->
+                                val accessibility =
+                                    host.context.getSystemService(
+                                        android.view.accessibility.AccessibilityManager::class.java
+                                    )
+                                if (accessibility.isTouchExplorationEnabled) {
+                                    host.announceForAccessibility(
+                                        if (checked) "Checked" else "Not checked"
+                                    )
+                                }
+                            },
+                        )
+                    },
                     open = { vm.openTask(doc, task) },
                     collapse = {
                         vm.todoQuery(

@@ -989,6 +989,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         id: Int?,
         edit: TodoEdit,
         close: Boolean = false,
+        onToggled: (Boolean) -> Unit = {},
         onError: (Exception) -> Unit = { showError(it, "Couldn’t update the task") },
     ) =
         action(onError) {
@@ -1044,6 +1045,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                     sheet = if (dismiss) null else it.sheet,
                 )
             }
+            if (edit == TodoEdit.Toggle && id != null)
+                next.todo?.tasks?.getOrNull(id)?.let { onToggled(it.done) }
             change.deletion?.let { deletion ->
                 val undo = TaskUndo(doc.path, deletion, previous.collapsed)
                 toasts.add(

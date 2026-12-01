@@ -26,7 +26,12 @@ fun Tool(id: Int, label: String, enabled: Boolean = true, click: () -> Unit) {
     Box(
         Modifier.size(48.dp)
             .clip(CircleShape)
-            .clickable(enabled = enabled, onClickLabel = label, onClick = click),
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = label,
+                onClick = click,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Glyph(id, label, if (enabled) colors.muted else colors.faint)
