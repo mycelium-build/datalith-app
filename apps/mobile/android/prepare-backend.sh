@@ -36,3 +36,7 @@ fi
 if ! git -C "$backend" apply --reverse --check "$PWD/android-touch-time.patch" 2>/dev/null; then
     git -C "$backend" apply "$PWD/android-touch-time.patch"
 fi
+# Let the focused GPUI editor handle the Android keyboard's Return action.
+if ! git -C "$backend" apply --reverse --check "$PWD/android-return.patch" 2>/dev/null; then
+    git -C "$backend" apply "$PWD/android-return.patch"
+fi

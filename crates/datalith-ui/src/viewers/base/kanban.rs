@@ -3,7 +3,7 @@
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{
-    ActiveTheme, ElementExt, Sizable,
+    ActiveTheme, ElementExt, Sizable, WindowExt as _,
     button::{Button, ButtonVariants},
     h_flex, v_flex,
 };
@@ -21,6 +21,7 @@ use super::cards;
 use super::cells::render_property_cell;
 use super::snapshot::{BaseItem, BaseRow, BaseSnapshot, BaseStatus};
 use super::{BaseViewState, centered_message};
+use crate::notifications::card_creation_failed;
 
 use std::path::{Path, PathBuf};
 
@@ -283,17 +284,22 @@ impl BaseViewState {
     }
 
     /// Creates the card typed in the new card field, if it has a title.
-    fn commit_new_card(&mut self, window: &Window, cx: &mut Context<Self>) {
+    fn commit_new_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(new_card) = self.kanban.as_mut().and_then(|board| board.new_card.take()) else {
             return;
         };
         let title = new_card.input.read(cx).value().trim().to_owned();
-        window.dismiss_virtual_keyboard();
-        if title.is_empty() {
-            cx.notify();
+        if !title.is_empty()
+            && let Err(error) = self.create_kanban_card(&new_card.raw, Some(&title), cx)
+        {
+            if let Some(board) = self.kanban.as_mut() {
+                board.new_card = Some(new_card);
+            }
+            window.push_notification(card_creation_failed(&error), cx);
         } else {
-            self.create_kanban_card(&new_card.raw, Some(&title), cx);
+            window.dismiss_virtual_keyboard();
         }
+        cx.notify();
     }
 
     /// Drops the new card field without creating anything.
@@ -473,47 +479,53 @@ impl BaseViewState {
         raw: &serde_json::Value,
         title: Option<&str>,
         cx: &mut Context<Self>,
-    ) {
+    ) -> anyhow::Result<()> {
         if self.preview {
-            return;
+            return Ok(());
         }
         let snapshot = match &self.status {
             BaseStatus::Ready(snapshot) | BaseStatus::Empty(snapshot) => snapshot.clone(),
-            _ => return,
+            _ => return Ok(()),
         };
         let Some(view) = snapshot.definition.views.get(snapshot.view_index).cloned() else {
-            return;
+            return Ok(());
         };
         let Some(catalog) = self.catalog.clone() else {
-            return;
+            return Ok(());
         };
         let target_dir = if is_folder_group(&view) {
             catalog.root().join(raw.as_str().unwrap_or_default())
         } else {
             let Some(config) = view.as_kanban() else {
-                return;
+                return Ok(());
             };
             let group_source = &config.group.property.source;
             if group_source.starts_with("file.") || group_source.starts_with("formula.") {
-                return;
+                return Ok(());
             }
             card_folder(&snapshot, &view, raw)
                 .map_or_else(|| catalog.root(), |folder| catalog.root().join(folder))
         };
         let name = title.map_or_else(|| "New Note.md".to_owned(), card_file_name);
-        let target = target_dir.join(&name);
-        let Ok(created) = file_ops::create(&target, &name, "") else {
-            cx.notify();
-            return;
-        };
-        if !is_folder_group(&view) && !raw.is_null() {
-            let group_source = view
-                .as_kanban()
-                .map_or_default(|config| config.group.property.source.clone());
-            let _ = file_ops::update_frontmatter(&created, &group_source, Some(raw));
-        }
+        let group = view
+            .as_kanban()
+            .filter(|_| !is_folder_group(&view))
+            .map(|cfg| {
+                let property = &cfg.group.property;
+                let key = match &property.path {
+                    datalith_core::filter::PropertyPath::Note(parts) => match parts.as_slice() {
+                        [key] => key,
+                        _ => &property.source,
+                    },
+                    _ => &property.source,
+                };
+                (key.as_str(), raw)
+            });
+        let content = card_content(title, group)?;
+        let created = file_ops::create(&target_dir.join(&name), &name, &content)?;
         catalog.refresh_paths(vec![created]);
         self.rebuild(cx);
+        Ok(())
     }
 }
 
@@ -631,8 +643,8 @@ fn render_column(
                     // A touch screen names the card where it will be.
                     if cfg!(any(target_os = "ios", target_os = "android")) {
                         state.begin_new_card(raw.clone(), ordinal, window, cx);
-                    } else {
-                        state.create_kanban_card(&raw, None, cx);
+                    } else if let Err(error) = state.create_kanban_card(&raw, None, cx) {
+                        window.push_notification(card_creation_failed(&error), cx);
                     }
                 }))
                 .into_any_element(),
@@ -809,6 +821,26 @@ fn card_folder(
     row.path.parent().map(Path::to_path_buf)
 }
 
+/// Write the typed title and column value together, so title filters and the
+/// board's grouping see the complete note on the first catalog refresh.
+fn card_content(
+    title: Option<&str>,
+    group: Option<(&str, &serde_json::Value)>,
+) -> anyhow::Result<String> {
+    let mut fields = serde_json::Map::new();
+    if let Some(title) = title.filter(|_| group.is_none_or(|(key, _)| key != "title")) {
+        fields.insert("title".into(), title.into());
+    }
+    if let Some((key, value)) = group.filter(|(_, value)| !value.is_null()) {
+        fields.insert(key.into(), value.clone());
+    }
+    if fields.is_empty() {
+        return Ok(String::new());
+    }
+    let yaml = yaml_serde::to_string(&fields)?;
+    Ok(format!("---\n{yaml}---\n"))
+}
+
 /// The file name of a note titled `title`: the characters a path cannot hold
 /// become dashes, and `.md` is added.
 fn card_file_name(title: &str) -> String {
@@ -832,7 +864,25 @@ fn card_file_name(title: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{card_file_name, folder_drop_destination};
+    use super::{card_content, card_file_name, folder_drop_destination};
+
+    #[test]
+    fn new_cards_have_a_queryable_title_and_the_typed_group() -> anyhow::Result<()> {
+        let group = serde_json::json!("reading");
+        let text = card_content(Some("Book: one"), Some(("status", &group)))?;
+        let yaml = text
+            .strip_prefix("---\n")
+            .and_then(|s| s.strip_suffix("---\n"))
+            .unwrap_or_default();
+        let fields: serde_json::Value = yaml_serde::from_str(yaml)?;
+        anyhow::ensure!(fields == serde_json::json!({"title":"Book: one", "status":"reading"}));
+        anyhow::ensure!(
+            card_content(Some("Other"), Some(("title", &group)))? == "---\ntitle: reading\n---\n"
+        );
+        anyhow::ensure!(card_content(None, None)?.is_empty());
+        Ok(())
+    }
+
     use std::path::Path;
 
     #[test]
