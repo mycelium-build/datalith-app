@@ -13,9 +13,9 @@ struct BaseGraphView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    ZStack(alignment: .bottom) {
+    VStack(spacing: 0) {
       GraphInput(scene: scene) { file in Task { await model.navigate(file, via: .follow) } }
-      if !scene.panning && !scene.data.legend.isEmpty {
+      if !scene.data.legend.isEmpty {
         TodoWrap(spacing: 4) {
           ForEach(scene.data.legend.indices, id: \.self) { i in
             let entry = scene.data.legend[i]
@@ -27,7 +27,8 @@ struct BaseGraphView: View {
               .background(Theme.canvas, in: Capsule())
               .overlay { Capsule().strokeBorder(Theme.border) }
           }
-        }.padding(8).allowsHitTesting(false)
+        }.padding(8).fixedSize(horizontal: false, vertical: true)
+          .opacity(scene.panning ? 0 : 1).allowsHitTesting(false)
       }
     }.clipped()
       .sheet(isPresented: $state.findNode) {
@@ -135,10 +136,20 @@ extension GraphScene {
     for id in labels {
       let i = Int(id)
       let label = data.nodes[i].label as NSString
-      let width = label.size(withAttributes: attributes).width
+      let center = centers[i]
+      guard CGRect(origin: .zero, size: viewport).contains(center) else { continue }
+      let options: NSStringDrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+      let bounds = label.boundingRect(
+        with: CGSize(width: viewport.width, height: .greatestFiniteMagnitude),
+        options: options, attributes: attributes, context: nil)
+      let width = min(viewport.width, ceil(bounds.width))
+      let height = ceil(bounds.height)
+      let x = max(0, min(center.x - width / 2, viewport.width - width))
+      let below = center.y + radii[i] + 6
+      let y = below + height <= viewport.height ? below : max(0, center.y - radii[i] - 6 - height)
       context.setAlpha(focus?.includedNodes[i] == false ? 0.16 : 1)
-      label.draw(at: CGPoint(x: centers[i].x - width / 2, y: centers[i].y + radii[i] + 6),
-                 withAttributes: attributes)
+      label.draw(with: CGRect(x: x, y: y, width: width, height: height),
+                 options: options, attributes: attributes, context: nil)
     }
   }
 }
