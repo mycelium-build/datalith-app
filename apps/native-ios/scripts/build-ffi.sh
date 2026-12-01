@@ -6,7 +6,7 @@ export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
 # Xcode sets these to the current iOS SDK even for the host bindgen executable.
 unset SDKROOT MACOSX_DEPLOYMENT_TARGET TOOLCHAINS
 export IPHONEOS_DEPLOYMENT_TARGET=18.0
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$app/build/rust}"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 profile=debug
 args=(--profile dev)
 if [[ ${CONFIGURATION:-Debug} == Release ]]; then

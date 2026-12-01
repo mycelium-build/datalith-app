@@ -24,8 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .replace('\\', "/");
                 writeln!(
                     output,
-                    "({relative:?}, include_bytes!({:?})),",
-                    path.to_string_lossy()
+                    r#"({relative:?}, include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/vault/", {relative:?}))),"#
                 )?;
             }
         }

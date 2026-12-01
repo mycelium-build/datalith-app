@@ -79,4 +79,4 @@ aggregateTargets:
           - "$(SRCROOT)/Generated/DatalithFFI.xcframework"
         script: |
           /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-            CONFIGURATION="$CONFIGURATION" DEVELOPER_DIR="$DEVELOPER_DIR" "$SRCROOT/scripts/build-ffi.sh"
+            CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$SRCROOT/../../target}" CONFIGURATION="$CONFIGURATION" DEVELOPER_DIR="$DEVELOPER_DIR" "$SRCROOT/scripts/build-ffi.sh"
