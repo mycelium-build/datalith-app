@@ -100,18 +100,9 @@ final class SettingsTests: XCTestCase {
     func pick(_ name: String) {
       app.buttons["theme.import"].tap()
       let file = app.cells.matching(NSPredicate(format: "identifier BEGINSWITH %@", name + ".json")).firstMatch
-      if !file.waitForExistence(timeout: 4) {
-        let browse = app.buttons["Browse"].firstMatch
-        if browse.isHittable { browse.tap() }
-        let local = app.descendants(matching: .any).matching(NSPredicate(
-          format: "label == %@ OR label == %@", "On My iPhone", "On My iPad")).firstMatch
-        if local.waitForExistence(timeout: 2) { local.tap() }
-        let folder = app.cells.matching(NSPredicate(
-          format: "label BEGINSWITH %@", vault.lastPathComponent)).firstMatch
-        XCTAssertTrue(folder.waitForExistence(timeout: 5))
-        folder.tap()
-      }
-      XCTAssertTrue(file.waitForExistence(timeout: 10), "Expected \(name) in the vault’s Files picker")
+      // Files opens the vault supplied as the default directory. Its remote
+      // view can appear several seconds before the local provider publishes its cells.
+      XCTAssertTrue(file.waitForExistence(timeout: 20), "Expected \(name) in the vault’s Files picker")
       file.tap()
       let open = app.buttons["DOCPicker.actionButton"]
       if open.exists && open.isHittable { open.tap() }
