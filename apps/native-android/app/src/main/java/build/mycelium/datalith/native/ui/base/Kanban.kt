@@ -331,7 +331,8 @@ internal fun Kanban(
                 }
                 if (wide) {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val columnWidth = ((maxWidth - 36.dp) / 2).coerceIn(128.dp, 300.dp)
+                        val minColumn = if (density.fontScale >= 1.5f) 224.dp else 128.dp
+                        val columnWidth = ((maxWidth - 36.dp) / 2).coerceIn(minColumn, 300.dp)
                         LazyRow(
                             state = desktop,
                             modifier = Modifier.fillMaxSize(),

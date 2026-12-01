@@ -147,7 +147,6 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
     var todoEditing by remember { mutableStateOf(false) }
     val horizontal = remember { mutableStateOf<Float?>(null) }
     val vertical = remember { mutableStateOf<Float?>(null) }
-    var dock by rememberSaveable { mutableStateOf(true) }
     val tables = remember(s.document?.path) { mutableMapOf<Int, Rect>() }
     var origin by remember { mutableStateOf(Offset.Zero) }
     var barHeight by remember { mutableIntStateOf(0) }
@@ -157,8 +156,6 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
     val searchVisible by remember(searchProgress) { derivedStateOf { searchProgress.value > 0f } }
     val layout = LocalWindowLayout.current
     val wide = layout.wide
-    val docked = wide && dock
-    val overlay = !docked
     var shellOrigin by remember { mutableStateOf(Offset.Zero) }
     val bounds = layout.hinge?.bounds
     val bookWidth = with(density) { ((bounds?.left ?: 0) - shellOrigin.x).coerceAtLeast(0f).toDp() }
@@ -170,10 +167,18 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
             layout.width == WindowWidthSizeClass.Medium -> 300.dp
             else -> 320.dp
         }
-    val sidebarWidth by animateDpAsState(if (docked) dockWidth else 0.dp, label = "Sidebar width")
-    val barPadding = if (layout.tabletop) 0.dp else with(density) { barHeight.toDp() }
     val initialWidth = LocalConfiguration.current.screenWidthDp.dp
     var maxWidth by remember(density) { mutableStateOf(initialWidth) }
+    val autoCollapse =
+        !layout.book &&
+            layout.width == WindowWidthSizeClass.Medium &&
+            density.fontScale >= 1.5f &&
+            maxWidth - dockWidth < 360.dp
+    var dock by rememberSaveable(autoCollapse) { mutableStateOf(!autoCollapse) }
+    val docked = wide && dock
+    val overlay = !docked
+    val sidebarWidth by animateDpAsState(if (docked) dockWidth else 0.dp, label = "Sidebar width")
+    val barPadding = if (layout.tabletop) 0.dp else with(density) { barHeight.toDp() }
     Box(
         Modifier.fillMaxSize()
             .onGloballyPositioned {
@@ -364,6 +369,7 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                 )
                             }
                             .width(width),
+                        showSettings = wide,
                     )
                 }
             }

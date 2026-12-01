@@ -56,7 +56,13 @@ fun ReadOnlyChip() {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier, docked: Boolean = false) {
+fun Drawer(
+    s: WorkspaceState,
+    vm: Workspace,
+    modifier: Modifier,
+    docked: Boolean = false,
+    showSettings: Boolean = docked,
+) {
     Column(modifier.fillMaxHeight().background(colors.drawer)) {
         Row(
             Modifier.fillMaxWidth()
@@ -69,13 +75,16 @@ fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier, docked: Boolean
             Text(
                 s.vault?.name.orEmpty(),
                 Modifier.weight(1f),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 fontFamily = pixel,
                 color = colors.fg,
                 fontSize = 16.sp,
             )
             if (s.readOnly) ReadOnlyChip()
             Glyph(R.drawable.chevron_down, "Switch vault")
-            if (docked)
+            if (showSettings)
                 build.mycelium.datalith.native.shell.Tool(R.drawable.gear, "Settings") {
                     vm.settings()
                 }

@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.*
@@ -34,6 +35,62 @@ import build.mycelium.datalith.native.ui.syntaxHighlight
 import build.mycelium.datalith.native.workspace.*
 import kotlinx.coroutines.launch
 import uniffi.datalith_android_ffi.*
+
+@Composable
+private fun PropertyRows(spans: List<Span>) {
+    val pairs = remember(spans) { spans.chunked(2) }
+    val style =
+        LocalTextStyle.current.copy(
+            fontSize = 14.sp,
+            lineBreak = LineBreak.Paragraph,
+            hyphens = Hyphens.None,
+        )
+    val keyStyle = style.copy(fontWeight = FontWeight.Bold)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val minimum =
+        remember(pairs, measurer, keyStyle, density) {
+            with(density) {
+                pairs
+                    .maxOfOrNull { pair ->
+                        pair.first().text.split(Regex("\\s+")).maxOf { word ->
+                            measurer.measure(word, keyStyle, softWrap = false).size.width
+                        }
+                    }
+                    ?.toDp() ?: 0.dp
+            }
+        }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val keyWidth = (maxWidth - 8.dp) * .38f
+        val stacked = keyWidth < minimum
+        val keyLines = if (minimum > maxWidth) 1 else Int.MAX_VALUE
+        Column(verticalArrangement = Arrangement.spacedBy(if (stacked) 6.dp else 0.dp)) {
+            for (pair in pairs) {
+                val key = pair.first().text
+                val value = pair.last().text
+                if (stacked) {
+                    Column {
+                        Text(
+                            key,
+                            color = colors.fg,
+                            style = keyStyle,
+                            maxLines = keyLines,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(value, color = colors.muted, style = style)
+                    }
+                } else
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(key, Modifier.width(keyWidth), color = colors.fg, style = keyStyle)
+                        Text(value, color = colors.muted, style = style)
+                    }
+            }
+        }
+    }
+}
 
 @Composable
 fun DocumentCaption(path: String, readOnly: Boolean) {
@@ -313,25 +370,7 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                                             color = scheme.fg,
                                             fontSize = 14.sp,
                                         )
-                                    } else
-                                        for (pair in block.spans.chunked(2)) Row(
-                                            Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Text(
-                                                pair.first().text,
-                                                Modifier.weight(.38f),
-                                                color = scheme.fg,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 14.sp,
-                                            )
-                                            Text(
-                                                pair.last().text,
-                                                Modifier.weight(.62f),
-                                                color = scheme.muted,
-                                                fontSize = 14.sp,
-                                            )
-                                        }
+                                    } else PropertyRows(block.spans)
                                 }
                             BlockKind.TABLE -> {
                                 DisposableEffect(block) {
