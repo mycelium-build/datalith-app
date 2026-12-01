@@ -373,7 +373,6 @@ impl Workspace {
                 } else {
                     name(&dir)
                 },
-                symbol: "folder",
                 icon: sheet::pixel_icon("folder"),
                 disabled: !allowed,
                 depth,

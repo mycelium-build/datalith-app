@@ -1042,9 +1042,8 @@ impl Workspace {
 
     fn vault_sheet(&self) -> (super::sheet::Sheet, Vec<super::sheet::Pick>) {
         use super::sheet::{Pick, Row, Sheet, pixel_icon};
-        let vault = |label: String, icon: &str, symbol: &'static str, current: bool| Row {
+        let vault = |label: String, icon: &str, current: bool| Row {
             label,
-            symbol,
             icon: pixel_icon(icon),
             checked: current,
             ..Row::default()
@@ -1057,7 +1056,6 @@ impl Workspace {
             ..vault(
                 docs.name().to_owned(),
                 "book",
-                "book",
                 self.root.as_ref() == Some(&docs_root),
             )
         }]];
@@ -1065,7 +1063,6 @@ impl Workspace {
         if let Some(root) = self.local_root.clone() {
             notes.push(vault(
                 name(&root),
-                "folder",
                 "folder",
                 self.root.as_ref() == Some(&root),
             ));
@@ -1077,7 +1074,6 @@ impl Workspace {
                 removable: true,
                 ..vault(
                     recent.label.clone(),
-                    "folder",
                     "folder",
                     self.root.as_ref() == Some(&recent.id),
                 )
@@ -1092,7 +1088,6 @@ impl Workspace {
         {
             sections.push(vec![Row {
                 label: "Open a folder…".into(),
-                symbol: "folder.badge.plus",
                 icon: pixel_icon("folder-plus"),
                 ..Row::default()
             }]);
@@ -1102,7 +1097,6 @@ impl Workspace {
         if drafts > 0 {
             sections.push(vec![Row {
                 label: format!("{} ({drafts})", Page::Drafts.title()),
-                symbol: "exclamationmark.arrow.circlepath",
                 icon: pixel_icon("triangle-alert"),
                 ..Row::default()
             }]);

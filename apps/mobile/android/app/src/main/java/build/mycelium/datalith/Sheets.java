@@ -353,15 +353,21 @@ final class Sheets {
         label.setTextColor(color);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         line.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        JSONObject trailing = row.optJSONObject("trailing");
-        if (trailing != null) {
-            ImageView mark = pixelView(activity, trailing, row.optBoolean("checked") ? palette.accent : palette.muted, 16);
-            ((LinearLayout.LayoutParams) mark.getLayoutParams()).setMarginStart(dp(activity, 12));
-            line.addView(mark);
+        // The marks at the end, a lock then a check: the documentation on
+        // screen keeps its lock beside its check.
+        JSONArray marks = row.optJSONArray("trailing");
+        for (int i = 0; marks != null && i < marks.length(); i++) {
+            JSONObject mark = marks.optJSONObject(i);
+            if (mark == null) continue;
+            ImageView view = pixelView(activity, mark.optJSONObject("icon"),
+                mark.optBoolean("accent") ? palette.accent : palette.muted, 16);
+            ((LinearLayout.LayoutParams) view.getLayoutParams()).setMarginStart(dp(activity, 12));
+            line.addView(view);
         }
         StringBuilder spoken = new StringBuilder(text);
         if (row.optBoolean("checked")) spoken.append(", selected");
         if (row.optBoolean("locked")) spoken.append(", read only");
+
         line.setContentDescription(spoken);
         if (disabled) {
             line.setAlpha(0.38f);

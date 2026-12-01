@@ -111,9 +111,7 @@ impl Palette {
 )]
 pub struct Row {
     pub label: String,
-    /// The SF Symbol `UIKit` draws, as in its bars.
-    pub symbol: &'static str,
-    /// The pixel icon Android draws, as in its bars.
+    /// The pixel icon both hosts draw, as a template in the row's tint.
     pub icon: Option<PixelIcon>,
     /// Tinted red, in its own section.
     pub destructive: bool,
@@ -127,15 +125,39 @@ pub struct Row {
     pub removable: bool,
     /// Indentation, in levels of a folder tree.
     pub depth: u16,
-    /// The pixel mark Android draws at the end: a check, or a lock.
-    pub trailing: Option<PixelIcon>,
+    /// The pixel marks at the end, in order: a lock, then a check.
+    pub trailing: Vec<Mark>,
+}
+
+/// A pixel mark at the end of a row.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Mark {
+    pub icon: PixelIcon,
+    /// In the accent color, as a check; otherwise muted, as a lock.
+    pub accent: bool,
+}
+
+impl Row {
+    /// The marks a row ends with: a read-only vault keeps its lock when it
+    /// is the current one too.
+    fn marks(&self) -> Vec<Mark> {
+        [(self.locked, "lock", false), (self.checked, "check", true)]
+            .into_iter()
+            .filter(|(shown, ..)| *shown)
+            .filter_map(|(_, name, accent)| {
+                Some(Mark {
+                    icon: pixel_icon(name)?,
+                    accent,
+                })
+            })
+            .collect()
+    }
 }
 
 impl Row {
     pub fn command(command: Command) -> Self {
         Self {
             label: command.label().to_owned(),
-            symbol: command.symbol(),
             icon: command.pixel_icon().and_then(pixel_icon),
             destructive: command.destructive(),
             ..Self::default()
@@ -180,13 +202,7 @@ impl Sheet {
     pub fn dress(&mut self, cx: &gpui_kit::App) {
         self.palette = Some(Palette::of(cx));
         for row in self.sections.iter_mut().flatten() {
-            row.trailing = if row.checked {
-                pixel_icon("check")
-            } else if row.locked {
-                pixel_icon("lock")
-            } else {
-                None
-            };
+            row.trailing = row.marks();
         }
     }
 }
@@ -354,6 +370,13 @@ mod tests {
             "folder-plus",
             "copy",
             "trash",
+            "book",
+            "lock",
+            "check",
+            "rename",
+            "documents",
+            "folder-open",
+            "triangle-alert",
         ] {
             let icon = pixel_icon(name).ok_or_else(|| anyhow::anyhow!("{name}"))?;
             anyhow::ensure!(!icon.pixels.is_empty(), "{name}");
@@ -397,8 +420,16 @@ mod tests {
         };
         let json = serde_json::to_value(&sheet)?;
         anyhow::ensure!(json.pointer("/sections/0/0/destructive") == Some(&true.into()));
-        anyhow::ensure!(json.pointer("/sections/0/0/symbol") == Some(&"trash".into()));
         anyhow::ensure!(json.pointer("/sections/0/0/icon/width").is_some());
+        // The documentation on screen keeps its lock beside its check.
+        let docs = Row {
+            locked: true,
+            checked: true,
+            ..Row::default()
+        };
+        let marks: Vec<bool> = docs.marks().iter().map(|m| m.accent).collect();
+        anyhow::ensure!(marks == [false, true], "{marks:?}");
+        anyhow::ensure!(Row::default().marks().is_empty());
         anyhow::ensure!(
             json.pointer("/field")
                 .is_some_and(serde_json::Value::is_null)

@@ -339,16 +339,32 @@ impl Folder {
         // At accessibility text sizes the name wraps rather than truncates.
         let large = datalith_ui::touch::accessibility_text(cx);
         let glyph = if large { 24. } else { 16. };
-        // A folder is told by its chevron, which turns as it opens.
+        // A folder has a chevron, which turns as it opens, then the pixel
+        // folder of the desktop's tree, open or closed. A file keeps the
+        // chevron's place, so names line up, then its type's icon.
         let open = folder && self.is_expanded(path);
-        let icon = if folder {
+        let chevron = folder.then(|| {
             let turn = self.turned(path, reduce);
             Icon::new(IconName::ChevronRight)
+                .size(px(glyph))
                 .text_color(muted)
                 .rotate(gpui_kit::radians(turn * std::f32::consts::FRAC_PI_2))
+        });
+        let icon = if folder {
+            Icon::new(if open {
+                IconName::FolderOpen
+            } else {
+                IconName::Folder
+            })
         } else {
             Icon::new(workspace.registry.config_for(Some(path)).icon)
         };
+        let chevron = div()
+            .flex_none()
+            .w(px(glyph))
+            .flex()
+            .items_center()
+            .children(chevron);
         // The open document, or the row whose sheet is open.
         let lifted = workspace.menu_target() == Some(path);
         let active = Some(path) == selected || lifted;
@@ -432,8 +448,8 @@ impl Folder {
                     .child(
                         h_flex()
                             .w_full()
-                            .gap(px(8.))
-                            .child(icon.size(px(glyph)))
+                            .child(chevron.mr(px(4.)))
+                            .child(icon.size(px(glyph)).flex_none().mr(px(8.)))
                             .child(text),
                     )
                     .on_click(cx.listener(move |v, _, w, cx| {

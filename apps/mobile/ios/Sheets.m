@@ -121,7 +121,10 @@ static void finish(UIViewController *controller, uint64_t identifier, NSString *
     UIListContentConfiguration *content = [cell defaultContentConfiguration];
     content.text = row[@"label"];
     content.textProperties.numberOfLines = 0;
-    content.image = [UIImage systemImageNamed:row[@"symbol"]];
+    // The Datalith pixel icons, as the tree draws them, at the text's size.
+    CGFloat glyph = [UIFontMetrics.defaultMetrics scaledValueForValue:20];
+    content.image = pixelImage(row[@"icon"], glyph);
+    content.imageProperties.reservedLayoutSize = CGSizeMake(glyph, glyph);
     BOOL destructive = [row[@"destructive"] boolValue];
     BOOL disabled = [row[@"disabled"] boolValue];
     UIColor *color = destructive ? UIColor.systemRedColor : disabled ? UIColor.tertiaryLabelColor : UIColor.labelColor;
@@ -132,16 +135,29 @@ static void finish(UIViewController *controller, uint64_t identifier, NSString *
     cell.indentationWidth = 16;
     cell.indentationLevel = [row[@"depth"] integerValue];
     cell.selectionStyle = disabled ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
-    cell.accessoryType = [row[@"checked"] boolValue] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    cell.accessoryType = UITableViewCellAccessoryNone;
     cell.accessoryView = nil;
-    if ([row[@"locked"] boolValue]) {
-        UIImageView *lock = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"lock.fill"]];
-        lock.tintColor = UIColor.secondaryLabelColor;
-        if (![row[@"checked"] boolValue]) cell.accessoryView = lock;
-        cell.accessibilityValue = @"Read only";
-    } else {
-        cell.accessibilityValue = nil;
+    // The marks at the end, a lock then a check, in pixels as on Android.
+    NSArray *marks = [row[@"trailing"] isKindOfClass:NSArray.class] ? row[@"trailing"] : @[];
+    if (marks.count > 0) {
+        NSMutableArray *views = [NSMutableArray array];
+        for (NSDictionary *mark in marks) {
+            if (![mark isKindOfClass:NSDictionary.class]) continue;
+            UIImageView *view = [[UIImageView alloc] initWithImage:pixelImage(mark[@"icon"], glyph * 0.8)];
+            view.tintColor = [mark[@"accent"] boolValue] ? nil : UIColor.secondaryLabelColor;
+            [views addObject:view];
+        }
+        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:views];
+        stack.spacing = 12;
+        stack.alignment = UIStackViewAlignmentCenter;
+        stack.frame = CGRectMake(0, 0, [stack systemLayoutSizeFittingSize:UILayoutFittingCompressedSize].width, glyph);
+        cell.accessoryView = stack;
     }
+    NSMutableArray *values = [NSMutableArray array];
+    if ([row[@"locked"] boolValue]) [values addObject:@"Read only"];
+    if ([row[@"checked"] boolValue]) [values addObject:@"Selected"];
+
+    cell.accessibilityValue = values.count ? [values componentsJoinedByString:@", "] : nil;
     cell.accessibilityTraits = disabled ? UIAccessibilityTraitNotEnabled : UIAccessibilityTraitButton;
     return cell;
 }
