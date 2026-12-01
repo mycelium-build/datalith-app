@@ -7,15 +7,17 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 cd apps/native-ios
 xcodegen
 xcodebuild -quiet -scheme Datalith -configuration Debug \
-  -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGN_IDENTITY=- build
 ```
 
-Run the iPad note keyboard regression on the allocated simulator from `apps/native-ios`:
+Simulator builds use ad hoc signing so Datalith and its Share Extension receive their App Group entitlements.
+
+Run the iPad UI suite on the allocated simulator from `apps/native-ios`:
 
 ```sh
 xcodebuild -scheme Datalith -configuration Debug -derivedDataPath build \
   -destination 'platform=iOS Simulator,id=FB05123B-9E58-47F8-8420-B2747C8E8481' \
-  -parallel-testing-enabled NO -only-testing:DatalithUITests CODE_SIGNING_ALLOWED=NO test
+  -parallel-testing-enabled NO -only-testing:DatalithUITests CODE_SIGN_IDENTITY=- test
 ```
 
 Open the allocated device in T3 with `device_open`. Use the absolute command it returns as `AGENT_DEVICE`. Run one simulator at a time.
