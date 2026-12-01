@@ -44,9 +44,10 @@ pub struct Folder {
 /// The visible entries of `dir`, folders first, each sorted by name.
 fn list(dir: &Path) -> std::io::Result<Vec<(PathBuf, bool)>> {
     let mut files = Vec::new();
-    for path in source::read_dir(dir)? {
-        if !name(&path).starts_with('.') && (source::is_read_only(&path) || !path.is_symlink()) {
-            files.push((path.clone(), source::is_dir(&path)));
+    let filesystem = !source::is_read_only(dir) && !source::is_provider(dir);
+    for (path, directory) in source::read_dir_with_types(dir)? {
+        if !name(&path).starts_with('.') && (!filesystem || !path.is_symlink()) {
+            files.push((path, directory));
         }
     }
     files.sort_by_cached_key(|(path, dir)| (!dir, name(path).to_lowercase()));

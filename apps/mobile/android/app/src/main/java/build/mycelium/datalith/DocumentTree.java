@@ -34,9 +34,9 @@ final class DocumentTree {
         return cursor;
     }
 
-    private Cursor children(Uri dir) throws IOException {
+    private Cursor children(Uri dir, String... columns) throws IOException {
         Uri list = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(dir));
-        Cursor cursor = query(list, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_DOCUMENT_ID);
+        Cursor cursor = query(list, columns);
         if (cursor.getExtras().getBoolean(DocumentsContract.EXTRA_LOADING, false)) {
             cursor.close();
             throw new IOException("Folder contents are still downloading");
@@ -47,7 +47,7 @@ final class DocumentTree {
     private Uri child(Uri parent, String name) throws IOException {
         validate(name);
         Uri found = null;
-        try (Cursor cursor = children(parent)) {
+        try (Cursor cursor = children(parent, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_DOCUMENT_ID)) {
             while (cursor.moveToNext()) {
                 if (name.equals(cursor.getString(0))) {
                     if (found != null) throw new IOException("Multiple documents named " + name);
@@ -105,12 +105,20 @@ final class DocumentTree {
 
     byte[] perform(String op, String path, String to, byte[] expected, byte[] content) throws Exception {
         switch (op) {
-            case "list": {
-                JSONArray names = new JSONArray();
-                try (Cursor c = children(locate(path))) {
-                    while (c.moveToNext()) { String n = c.getString(0); validate(n); names.put(n); }
+            case "list":
+            case "listWithTypes": {
+                boolean typed = "listWithTypes".equals(op);
+                JSONArray entries = new JSONArray();
+                String[] columns = typed ? new String[]{Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE}
+                    : new String[]{Document.COLUMN_DISPLAY_NAME};
+                try (Cursor c = children(locate(path), columns)) {
+                    while (c.moveToNext()) {
+                        String name = c.getString(0);
+                        validate(name);
+                        entries.put(typed ? new JSONArray().put(name).put(Document.MIME_TYPE_DIR.equals(c.getString(1))) : name);
+                    }
                 }
-                return names.toString().getBytes(StandardCharsets.UTF_8);
+                return entries.toString().getBytes(StandardCharsets.UTF_8);
             }
             case "attributes": {
                 try (Cursor cursor = query(locate(path), Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)) {

@@ -8,10 +8,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
+import org.json.JSONArray;
 import android.provider.DocumentsContract;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -39,7 +43,9 @@ public final class FolderInstrumentation extends Instrumentation {
             } else {
                 grant = requestGrant();
                 resolver.takePersistableUriPermission(grant, TestDocuments.ACCESS);
-                writeFixture(new DocumentTree(resolver, grant));
+                DocumentTree fixtureTree = new DocumentTree(resolver, grant);
+                writeFixture(fixtureTree);
+                checkListing(fixtureTree, result);
                 if (!fixture.edit().putString("grant", grant.toString()).commit()) throw new IOException("Grant fixture unavailable");
             }
 
@@ -88,6 +94,36 @@ public final class FolderInstrumentation extends Instrumentation {
         tree.perform("save", "Courses (local edits).md", null, null, draft);
         tree.perform("mkdir", "Notes", null, null, null);
         tree.perform("rename", "Courses.md", "Notes/Courses.md", null, null);
+    }
+
+    /** Compare batched types with authoritative lookups on a separate provider. */
+    private static void checkListing(DocumentTree tree, Bundle result) throws Exception {
+        String folder = "Listing";
+        tree.perform("mkdir", folder, null, null, null);
+        tree.perform("mkdir", folder + "/Nested", null, null, null);
+        for (int i = 0; i < 63; i++) tree.perform("save", folder + "/Note " + i + ".md", null, null, new byte[0]);
+        long[] separate = new long[3], batched = new long[3];
+        for (int trial = 0; trial < separate.length; trial++) {
+            Map<String, Boolean> expected = new HashMap<>(), actual = new HashMap<>();
+            long start = SystemClock.elapsedRealtimeNanos();
+            JSONArray names = new JSONArray(new String(tree.perform("list", folder, null, null, null), StandardCharsets.UTF_8));
+            for (int n = 0; n < names.length(); n++) {
+                String name = names.getString(n);
+                expected.put(name, tree.perform("directory", folder + "/" + name, null, null, null)[0] == 1);
+            }
+            separate[trial] = (SystemClock.elapsedRealtimeNanos() - start) / 1000;
+            start = SystemClock.elapsedRealtimeNanos();
+            JSONArray entries = new JSONArray(new String(tree.perform("listWithTypes", folder, null, null, null), StandardCharsets.UTF_8));
+            for (int n = 0; n < entries.length(); n++) {
+                JSONArray entry = entries.getJSONArray(n);
+                actual.put(entry.getString(0), entry.getBoolean(1));
+            }
+            batched[trial] = (SystemClock.elapsedRealtimeNanos() - start) / 1000;
+            if (actual.size() != 64 || !Boolean.TRUE.equals(actual.get("Nested")) || !actual.equals(expected))
+                throw new AssertionError("Directory names or types differ");
+        }
+        result.putString("listing_separate_us", Arrays.toString(separate));
+        result.putString("listing_batched_us", Arrays.toString(batched));
     }
 
     private static byte[] bytes(String text) { return text.getBytes(StandardCharsets.UTF_8); }

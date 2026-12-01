@@ -110,14 +110,14 @@ impl VaultSource {
                 let mut files = Vec::new();
                 let mut pending = vec![root.clone()];
                 while let Some(directory) = pending.pop() {
-                    for child in read_dir(&directory)? {
+                    for (child, is_folder) in read_dir_with_types(&directory)? {
                         if child
                             .file_name()
                             .is_some_and(|n| n == crate::DATALITH_DIR_NAME)
                         {
                             continue;
                         }
-                        if is_dir(&child) {
+                        if is_folder {
                             pending.push(child);
                         } else {
                             files.push(child);
@@ -280,10 +280,11 @@ pub fn exists(path: &Path) -> bool {
 pub fn read_dir(path: &Path) -> io::Result<Vec<PathBuf>> {
     if is_provider(path) {
         let (p, r) = provider::resolve(path)?;
-        return p.list(r)?.into_iter().map(|name| {
-            if !matches!(Path::new(&name).components().collect::<Vec<_>>().as_slice(),[Component::Normal(n)] if *n==name.as_str()) {return Err(io::Error::other("Invalid provider filename"));}
-            Ok(path.join(name))
-        }).collect();
+        return p
+            .list(r)?
+            .into_iter()
+            .map(|name| Ok(path.join(provider::child_name(&name)?)))
+            .collect();
     }
     if is_read_only(path) {
         if !is_dir(path) {
@@ -314,6 +315,28 @@ pub fn read_dir(path: &Path) -> io::Result<Vec<PathBuf>> {
             .map(|entry| entry.map(|entry| entry.path()))
             .collect()
     }
+}
+
+/// Lists immediate children with their directory flags for the file tree and catalog walk.
+///
+/// # Errors
+/// Returns an error if the directory cannot be read or a provider returns an invalid name.
+pub fn read_dir_with_types(path: &Path) -> io::Result<Vec<(PathBuf, bool)>> {
+    if is_provider(path) {
+        let (provider, relative) = provider::resolve(path)?;
+        return provider
+            .list_with_types(relative)?
+            .into_iter()
+            .map(|(name, directory)| Ok((path.join(provider::child_name(&name)?), directory)))
+            .collect();
+    }
+    Ok(read_dir(path)?
+        .into_iter()
+        .map(|child| {
+            let directory = is_dir(&child);
+            (child, directory)
+        })
+        .collect())
 }
 
 /// Reads catalog attributes without loading the file body.

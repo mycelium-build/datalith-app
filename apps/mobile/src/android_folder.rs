@@ -163,6 +163,10 @@ impl DocumentProvider for Provider {
         serde_json::from_slice(&self.operation("list", p, None, None, None)?)
             .map_err(io::Error::other)
     }
+    fn list_with_types(&self, directory: &Path) -> io::Result<Vec<(String, bool)>> {
+        serde_json::from_slice(&self.operation("listWithTypes", directory, None, None, None)?)
+            .map_err(io::Error::other)
+    }
     fn is_directory(&self, p: &Path) -> io::Result<bool> {
         Ok(self.operation("directory", p, None, None, None)? == [1])
     }

@@ -33,12 +33,35 @@ impl From<&std::fs::Metadata> for Attributes {
     }
 }
 
+pub(super) fn child_name(name: &str) -> io::Result<&str> {
+    let mut parts = Path::new(name).components();
+    if matches!(parts.next(), Some(Component::Normal(n)) if n == name) && parts.next().is_none() {
+        Ok(name)
+    } else {
+        Err(io::Error::other("Invalid provider filename"))
+    }
+}
+
 /// Operations on names relative to a user-selected folder.
 pub trait DocumentProvider: Send + Sync {
     ///
     /// # Errors
     /// Returns an error when the folder cannot be enumerated.
     fn list(&self, directory: &Path) -> io::Result<Vec<String>>;
+    /// Lists child names together with the directory flag. Providers that receive
+    /// both in one enumeration can avoid looking up each child separately.
+    ///
+    /// # Errors
+    /// Returns an error when enumeration fails or a provider returns an invalid name.
+    fn list_with_types(&self, directory: &Path) -> io::Result<Vec<(String, bool)>> {
+        self.list(directory)?
+            .into_iter()
+            .map(|name| {
+                let child = directory.join(child_name(&name)?);
+                Ok((name, self.is_directory(&child).unwrap_or(false)))
+            })
+            .collect()
+    }
     ///
     /// # Errors
     /// Returns an error when the item cannot be queried.
