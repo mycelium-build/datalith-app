@@ -1,16 +1,19 @@
+import com.android.build.api.variant.HostTestBuilder
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
-val generatedRust = layout.buildDirectory.dir("generated/rust")
-val rust = tasks.register<Exec>("buildRust") {
+fun rustOutput(profile: String) = layout.buildDirectory.dir("generated/rust/$profile")
+fun buildRust(profile: String) = tasks.register<Exec>("buildRust${profile.replaceFirstChar(Char::uppercaseChar)}") {
     workingDir(rootDir)
-    commandLine("bash", "scripts/build-rust.sh")
+    commandLine("bash", "scripts/build-rust.sh", profile, rustOutput(profile).get().asFile)
     inputs.files(fileTree(rootDir.resolve("ffi")), fileTree(rootDir.resolve("../../assets/themes")) { include("*.json") }, fileTree(rootDir.resolve("../../docs/vault")),
         rootDir.resolve("../../scripts/bundle_docs.rs"), fileTree(rootDir.resolve("../../crates/datalith-core")),
         fileTree(rootDir.resolve("../../crates/datalith-vault")), rootDir.resolve("../../Cargo.lock"),
         rootDir.resolve("../../Cargo.toml"), rootDir.resolve("scripts/build-rust.sh"))
-    outputs.dir(generatedRust)
+    inputs.property("profile", profile)
+    outputs.dir(rustOutput(profile))
 }
 val notices = tasks.register<Sync>("bundleNotices") {
     from(rootDir.resolve("../..")) {
@@ -38,17 +41,35 @@ android {
         versionName = "0.1"
         ndk { abiFilters += "arm64-v8a" }
     }
-    // cargo-ndk also exports Turso's standalone SDKs. The vault links Turso statically.
-    packaging.jniLibs.excludes += setOf("**/libturso_sdk_kit.so", "**/libturso_sync_sdk_kit.so")
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+    // The Rust task already stripped release. Leave debug symbols available to the debugger.
+    packaging.jniLibs.keepDebugSymbols += "**/libdatalith_android_ffi.so"
     buildFeatures { compose = true; buildConfig = true }
+    for (profile in listOf("debug", "release")) {
+        sourceSets[profile].apply {
+            kotlin.directories.add(rustOutput(profile).get().dir("kotlin").asFile.path)
+            jniLibs.directories.add(rustOutput(profile).get().dir("jniLibs").asFile.path)
+        }
+        val rust = buildRust(profile)
+        tasks.matching { it.name == "pre${profile.replaceFirstChar(Char::uppercaseChar)}Build" }
+            .configureEach { dependsOn(rust) }
+    }
     sourceSets["main"].apply {
-        kotlin.directories.add(generatedRust.get().dir("kotlin").asFile.path)
-        jniLibs.directories.add(generatedRust.get().dir("jniLibs").asFile.path)
         res.directories.add(layout.buildDirectory.dir("generated/fontRes").get().asFile.path)
         assets.directories.add(layout.buildDirectory.dir("generated/noticeAssets").get().asFile.path)
     }
 }
-tasks.named("preBuild") { dependsOn(rust, notices, fonts) }
+androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
+    it.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
+}
+tasks.named("preBuild") { dependsOn(notices, fonts) }
 dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
