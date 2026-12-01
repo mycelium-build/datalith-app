@@ -95,7 +95,7 @@ struct BaseView: View {
         }
       }
     }
-    .sheet(isPresented: $state.picker) {
+    .paneSheet(isPresented: $state.picker) {
       List(state.views, id: \.name) { view in
         Button {
           state.select(view.name)
@@ -110,7 +110,7 @@ struct BaseView: View {
         }.accessibilityAddTraits(state.selected == view.name ? .isSelected : []).listRowBackground(Theme.panel)
       }.themedSheet().presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }
-    .sheet(
+    .paneSheet(
       isPresented: Binding(get: { state.rowPath != nil }, set: { if !$0 { state.rowPath = nil } })
     ) {
       if case .ready(let snapshot) = state.state,
@@ -168,6 +168,7 @@ struct BaseView: View {
   ) -> some View {
     let content = label.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
       .contentShape(Rectangle())
+      .hoverEffect(.highlight)
       .gesture(
         LongPressGesture().exclusively(before: TapGesture()).onEnded { result in
           guard state.cell == nil, !model.rowTouchMoved else { return }

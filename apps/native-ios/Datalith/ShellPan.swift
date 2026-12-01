@@ -9,7 +9,8 @@ struct ShellPan: UIViewRepresentable {
   let blocked: Bool
   let wide: Bool
   let drawer: Bool
-  let dockWidth: CGFloat
+  let sidebarFrame: CGRect
+  var foldChanged: (FoldState) -> Void
   let drawerWidth: CGFloat
   let editing: Bool
   let searching: Bool
@@ -28,6 +29,18 @@ struct ShellPan: UIViewRepresentable {
 
   func makeUIView(context: Context) -> Marker {
     let marker = Marker()
+    if #available(iOS 27.1, *) {
+      marker.addInteraction(UIHingeInteraction { [weak marker] _, update in
+        let state: FoldState
+        switch update.hinge?.status {
+        case .closed: state = .closed
+        case .partiallyOpen: state = .partial
+        case .fullyOpen: state = .flat
+        default: state = .unavailable
+        }
+        DispatchQueue.main.async { marker?.pan.config?.foldChanged(state) }
+      })
+    }
     marker.isUserInteractionEnabled = false
     marker.pan.marker = marker
     marker.pan.delegate = marker.pan
@@ -81,7 +94,7 @@ final class AxisPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
       return
     }
     startedInSidebar =
-      config.wide ? origin.x < config.dockWidth : config.drawer && origin.x < config.drawerWidth
+      config.wide ? config.sidebarFrame.contains(origin) : config.drawer && origin.x < config.drawerWidth
     last = origin
     beganAt = touch.timestamp
     lastTime = beganAt

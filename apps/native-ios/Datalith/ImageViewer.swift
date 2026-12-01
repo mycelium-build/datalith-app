@@ -56,10 +56,12 @@ final class ImageScrollView: UIScrollView, UIScrollViewDelegate {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    guard viewport != bounds.size, bounds.width > 0, bounds.height > 0,
+    // The native toolbar can resize the viewport during a pan on Duo. Keep
+    // the zoomed canvas stable and recompute its fitted size on return to 1×.
+    guard zoomScale == minimumZoomScale, viewport != bounds.size,
+      bounds.width > 0, bounds.height > 0,
       let size = picture.image?.size, size.width > 0, size.height > 0 else { return }
     viewport = bounds.size
-    setZoomScale(1, animated: false)
     let fit = min(bounds.width / size.width, bounds.height / size.height)
     picture.frame = CGRect(origin: .zero, size: CGSize(width: size.width * fit, height: size.height * fit))
     contentSize = picture.frame.size

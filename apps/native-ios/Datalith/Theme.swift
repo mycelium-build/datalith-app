@@ -141,6 +141,7 @@ struct IconAction: View {
         minWidth: 44, minHeight: 44
       ).contentShape(Rectangle())
     }
+    .hoverEffect(.highlight)
     .accessibilityLabel(label).accessibilityIdentifier(id)
   }
 }

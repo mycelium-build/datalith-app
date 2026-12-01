@@ -31,7 +31,7 @@ struct BaseGraphView: View {
           .opacity(scene.panning ? 0 : 1).allowsHitTesting(false)
       }
     }.clipped()
-      .sheet(isPresented: $state.findNode) {
+      .paneSheet(isPresented: $state.findNode) {
         GraphFind(nodes: scene.data.nodes) { index in
           state.findNode = false
           scene.find(index, animated: !reduceMotion)

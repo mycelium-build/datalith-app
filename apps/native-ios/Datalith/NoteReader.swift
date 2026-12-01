@@ -54,6 +54,7 @@ private struct ReadingText: UIViewRepresentable {
   let model: AppModel
   @Environment(\.dynamicTypeSize) private var size
 
+  @Environment(\.horizontalHinge) private var hinge
   @Environment(\.themeRevision) private var appearance
   @Environment(\.colorScheme) private var scheme
 
@@ -179,6 +180,7 @@ private struct ReadingText: UIViewRepresentable {
   }
 
   func updateUIView(_ view: ReaderTextView, context: Context) {
+    view.windowHinge = hinge
     guard !model.editing else { return }
     let c = context.coordinator
     guard

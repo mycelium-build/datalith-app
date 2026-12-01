@@ -22,7 +22,8 @@ final class SettingsTests: XCTestCase {
   }
 
   private func openSettings() {
-    let gear = app.buttons["settings"]
+    let toolbar = app.descendants(matching: .any)["sidebarToolbar"]
+    let gear = toolbar.buttons["settings"]
     if !gear.waitForExistence(timeout: 3) || !gear.isHittable { app.swipeRight() }
     XCTAssertTrue(gear.waitForExistence(timeout: 5))
     gear.tap()

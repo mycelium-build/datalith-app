@@ -18,12 +18,13 @@ struct ShareFileAction: View {
   let model: AppModel
   let path: String
   var toolbar = false
+  @Environment(\.presentsInPane) private var inPane
   @State private var file: SharedFile?
 
   var body: some View {
     Group {
       if toolbar {
-        IconAction(icon: "share", label: "Share", id: "image.share", action: share)
+        IconAction(icon: "share", label: "Share", id: "document.share", action: share)
       } else {
         Button("Share…", action: share)
       }
@@ -34,19 +35,28 @@ struct ShareFileAction: View {
   private func share() {
     Task {
       guard let session = model.service, await model.flush() else { return }
-      do { file = try await session.shareFile(path) }
+      do {
+        let shared = try await session.shareFile(path)
+        if inPane {
+          model.browserSheet = nil
+          model.paneSharedFile = shared
+        } else {
+          file = shared
+        }
+      }
       catch { model.showToast(fileMessage(error)) }
     }
   }
 }
 
-private struct ActivitySheet: UIViewControllerRepresentable {
+struct ActivitySheet: UIViewControllerRepresentable {
   let file: SharedFile
+  var completed: (() -> Void)?
   func makeUIViewController(context: Context) -> UIActivityViewController {
     var items: [Any] = [file.url]
     if let text = file.text { items.append(text) }
     let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
-    controller.view.accessibilityIdentifier = "file.activities"
+    controller.completionWithItemsHandler = { _, _, _, _ in completed?() }
     return controller
   }
   func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}

@@ -56,7 +56,29 @@ final class MarkdownTable: NSTextAttachment {
   }
 }
 
-final class ReaderTextView: UITextView {
+class HingeTextView: UITextView {
+  var windowHinge: CGRect? {
+    didSet { if oldValue != windowHinge { setNeedsLayout() } }
+  }
+  private var lastExclusion = CGRect.null
+
+  override func layoutSubviews() {
+    // TextKit's exclusion path moves through document coordinates as the user
+    // scrolls. A line crossing a flat horizontal hinge reflows below the band.
+    let overlap = windowHinge.flatMap { band in window.map { convert(band, from: $0).intersection(bounds) } }
+    let exclusion = overlap.flatMap { rect in
+      rect.isEmpty ? nil : CGRect(x: 0, y: rect.minY - textContainerInset.top,
+                                  width: bounds.width, height: rect.height)
+    } ?? .null
+    if exclusion != lastExclusion {
+      lastExclusion = exclusion
+      textContainer.exclusionPaths = exclusion.isNull ? [] : [UIBezierPath(rect: exclusion)]
+    }
+    super.layoutSubviews()
+  }
+}
+
+final class ReaderTextView: HingeTextView {
   var restoredOffset: CGFloat?
   private var overlays: [(range: NSRange, view: UIView, size: CGSize?)] = []
 

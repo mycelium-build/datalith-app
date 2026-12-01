@@ -1,0 +1,126 @@
+import XCTest
+
+@MainActor
+final class SidebarToolbarTests: XCTestCase {
+  private let app = XCUIApplication()
+  private var vault: URL!
+
+  override func setUpWithError() throws {
+    continueAfterFailure = false
+    vault = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let folder = vault.appendingPathComponent("Work")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try "Original".write(to: folder.appendingPathComponent("Original.md"), atomically: true, encoding: .utf8)
+    try "[[Work/Original]]".write(to: vault.appendingPathComponent("Ref.md"), atomically: true, encoding: .utf8)
+    app.launchArguments = ["-DatalithVault", vault.path, "-DatalithDocument", "Work/Original.md", "-defaultOpenMode", "reading"]
+  }
+
+  override func tearDownWithError() throws {
+    app.terminate()
+    if let vault { try FileManager.default.removeItem(at: vault) }
+  }
+
+  private func reveal() {
+    if !app.buttons["settings"].isHittable { app.swipeRight() }
+    XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 4))
+  }
+
+  private func launch() {
+    app.launch()
+    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["document.share"].isHittable)
+    reveal()
+  }
+
+  func testCreateInSelectedFolderThenRenameAndRewriteLink() throws {
+    launch()
+    app.buttons["rename"].tap()
+    let name = app.textFields["entryName"]
+    XCTAssertTrue(name.waitForExistence(timeout: 4))
+    name.typeText("Renamed\n")
+    XCTAssertTrue(name.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: vault.appendingPathComponent("Work/Renamed.md").path))
+    XCTAssertTrue(try String(contentsOf: vault.appendingPathComponent("Ref.md"), encoding: .utf8).contains("Renamed"))
+    reveal()
+    app.buttons["sidebarNewNote"].tap()
+    XCTAssertTrue(name.waitForExistence(timeout: 4))
+    name.typeText("Child\n")
+    XCTAssertTrue(app.textViews["noteEditor"].waitForExistence(timeout: 5))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: vault.appendingPathComponent("Work/Child.md").path))
+  }
+
+  func testLargestTypeToolbarAndLongPress() {
+    app.launchArguments += ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue]
+    launch()
+    let buttons = ["sidebarNewNote", "newFolder", "rename", "settings"].map { app.buttons[$0] }
+    for item in buttons {
+      XCTAssertTrue(item.isHittable)
+      XCTAssertGreaterThanOrEqual(item.frame.width, 44)
+      XCTAssertGreaterThanOrEqual(item.frame.height, 44)
+      XCTAssertTrue(app.frame.contains(item.frame))
+    }
+    capture("sidebar-largest-type")
+    buttons[0].press(forDuration: 0.8)
+    XCTAssertTrue(app.buttons["New todo list"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["New base"].isHittable)
+  }
+
+  func testNewFolderUsesVaultRootWithoutAnOpenFile() throws {
+    app.launchArguments = ["-DatalithVault", vault.path]
+    app.launch()
+    reveal()
+    XCTAssertFalse(app.buttons["rename"].isEnabled)
+    app.buttons["newFolder"].tap()
+    let name = app.textFields["entryName"]
+    XCTAssertTrue(name.waitForExistence(timeout: 5))
+    name.typeText("Inventory\n")
+    XCTAssertTrue(name.waitForNonExistence(timeout: 5))
+    let folder = vault.appendingPathComponent("Inventory")
+    XCTAssertEqual(try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory, true)
+  }
+
+  func testPadRotationKeepsEditorAndInsertionPoint() throws {
+    try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+    XCUIDevice.shared.orientation = .portrait
+    defer { XCUIDevice.shared.orientation = .portrait }
+    launch()
+    let toggle = app.buttons["toggleSidebar"]
+    XCTAssertTrue(toggle.exists)
+    let reader = app.textViews["noteReader"]
+    reader.swipeRight()
+    XCTAssertFalse(app.buttons["closeSidebar"].exists)
+    capture("ipad-portrait")
+
+    app.typeKey("e", modifierFlags: .command)
+    let editor = app.textViews["noteEditor"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 5))
+    editor.typeKey(.rightArrow, modifierFlags: .command)
+    editor.typeText("AB")
+    editor.typeKey(.leftArrow, modifierFlags: [])
+    XCUIDevice.shared.orientation = .landscapeLeft
+    editor.typeText("X")
+    XCTAssertEqual(editor.value as? String, "OriginalAXB")
+    app.buttons["editor.done"].tap()
+    XCTAssertTrue(reader.waitForExistence(timeout: 5))
+    capture("ipad-landscape")
+  }
+
+  private func capture(_ name: String) {
+    let capture = XCTAttachment(screenshot: app.screenshot())
+    capture.name = name
+    capture.lifetime = .keepAlways
+    add(capture)
+  }
+
+  func testDocumentationDisablesWriteActions() {
+    launch()
+    app.buttons["vaultMenu"].tap()
+    app.buttons["Datalith Documentation, read only"].tap()
+    let rename = app.buttons["rename"]
+    XCTAssertTrue(rename.waitForExistence(timeout: 5))
+    for id in ["sidebarNewNote", "newFolder", "rename"] {
+      XCTAssertFalse(app.buttons[id].isEnabled)
+    }
+    XCTAssertTrue(app.buttons["settings"].isEnabled)
+  }
+}

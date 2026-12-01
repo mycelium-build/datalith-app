@@ -8,6 +8,12 @@ struct BrowserSheets: View {
     Group {
       switch model.browserSheet {
       case .vaults: vaults
+      case .creationTypes(let parent):
+        ThemedList {
+          ForEach([NodeKind.todo, .base], id: \.self) { kind in
+            Button(kind.createLabel) { model.browserSheet = .create(parent, kind) }
+          }
+        }
       case .actions(let node): actions(node)
       case .create(let parent, let kind):
         NameSheet(title: kind.createLabel, initial: "Untitled") { name in

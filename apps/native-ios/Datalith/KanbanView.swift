@@ -188,7 +188,7 @@ struct KanbanView: View {
         }
       }
     }
-    .sheet(isPresented: $state.newCard) {
+    .paneSheet(isPresented: $state.newCard) {
       if let current {
         NewCardSheet(column: current) { column, title in
           guard let service = model.service else { throw CocoaError(.fileNoSuchFile) }
@@ -198,7 +198,7 @@ struct KanbanView: View {
         }
       }
     }
-    .sheet(
+    .paneSheet(
       isPresented: Binding(
         get: { state.cardActions != nil }, set: { if !$0 { state.cardActions = nil } })
     ) {
@@ -295,7 +295,7 @@ struct KanbanView: View {
               }
             } label: {
               card(row)
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).hoverEffect(.highlight)
               .accessibilityElement(children: .combine)
               .accessibilityLabel(([title(row)] + fields).joined(separator: ", "))
               .accessibilityAddTraits(.isButton)

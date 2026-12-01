@@ -28,12 +28,8 @@ final class StandaloneFilesTests: XCTestCase {
   }
 
   func testImageZoomAndFitDrawer() throws {
-    let size = CGSize(width: 300, height: 480)
-    let cover = UIGraphicsImageRenderer(size: size).pngData { drawing in
-      UIColor.systemIndigo.setFill()
-      drawing.fill(CGRect(origin: .zero, size: size))
-    }
-    try cover.write(to: vault.appendingPathComponent("Cover.png"))
+    let cover = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "thinking-in-systems", withExtension: "png"))
+    try FileManager.default.copyItem(at: cover, to: vault.appendingPathComponent("Cover.png"))
     launch("Cover.png")
     let viewer = app.descendants(matching: .any)["imageViewer"]
     XCTAssertTrue(viewer.waitForExistence(timeout: 10))
@@ -46,9 +42,26 @@ final class StandaloneFilesTests: XCTestCase {
     viewer.doubleTap()
     waitForValue(percent(1), on: viewer)
     viewer.pinch(withScale: 2, velocity: 1.5)
-    XCTAssertNotEqual(viewer.value as? String, percent(1))
+    let pinchedScale = try XCTUnwrap(viewer.value as? String)
+    XCTAssertNotEqual(pinchedScale, percent(1))
+    // The Library fixture is a vertical gradient. A vertical pan exposes
+    // different pixels in the viewport even where a horizontal pan looks identical.
+    let upper = viewer.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+    let lower = viewer.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+    lower.press(forDuration: 0.1, thenDragTo: upper)
+    XCTAssertEqual(viewer.value as? String, pinchedScale, "Panning must preserve zoom when the window chrome resizes.")
+    let top = viewer.screenshot()
+    upper.press(forDuration: 0.1, thenDragTo: lower)
+    let bottom = viewer.screenshot()
+    for (name, image) in [("cover-pan-up", top), ("cover-pan-down", bottom)] {
+      let attachment = XCTAttachment(screenshot: image)
+      attachment.name = name
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+    XCTAssertNotEqual(top.pngRepresentation, bottom.pngRepresentation)
     viewer.swipeRight()
-    XCTAssertTrue(app.buttons["image.share"].isHittable)
+    XCTAssertTrue(app.buttons["document.share"].isHittable)
     viewer.doubleTap()
     waitForValue(percent(1), on: viewer)
     if !app.buttons["toggleSidebar"].exists {
@@ -82,7 +95,7 @@ final class StandaloneFilesTests: XCTestCase {
     func open(_ destination: String, vaultID: String) throws {
       var link = try XCTUnwrap(URLComponents(string: "datalith://open"))
       link.queryItems = [URLQueryItem(name: "vault", value: vaultID), URLQueryItem(name: "path", value: destination)]
-      app.open(try XCTUnwrap(link.url))
+      XCUIDevice.shared.system.open(try XCTUnwrap(link.url))
     }
     try open(file, vaultID: vault.lastPathComponent)
     let title = app.staticTexts["documentTitle"]
@@ -105,6 +118,6 @@ final class StandaloneFilesTests: XCTestCase {
     let share = app.buttons["Share…"]
     XCTAssertTrue(share.waitForExistence(timeout: 5))
     share.tap()
-    XCTAssertTrue(app.descendants(matching: .any)["file.activities"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.collectionViews["activityCollectionView"].waitForExistence(timeout: 5))
   }
 }

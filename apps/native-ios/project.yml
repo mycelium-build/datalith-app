@@ -109,7 +109,14 @@ targets:
   DatalithUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [DatalithUITests, Datalith/EmphasisEdit.swift, Datalith/GraphTransform.swift, Datalith/ThemeDocument.swift]
+    sources:
+      - DatalithUITests
+      - Datalith/EmphasisEdit.swift
+      - Datalith/GraphTransform.swift
+      - Datalith/PaneLayout.swift
+      - Datalith/ThemeDocument.swift
+      - path: ../../docs/vault/examples/bases/notes/covers/thinking-in-systems.png
+        buildPhase: resources
     dependencies:
       - target: Datalith
     settings:

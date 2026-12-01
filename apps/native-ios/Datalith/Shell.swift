@@ -6,24 +6,38 @@ struct Shell: View {
   @Environment(\.horizontalSizeClass) private var horizontalSize
   @State private var translation: CGFloat = 0
   @Environment(\.dynamicTypeSize) private var size
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var fold: FoldState = .unavailable
   @State private var pull: CGFloat = 0
   @State private var editorControls = EditorControls()
 
   var body: some View {
     GeometryReader { geo in
-      let wide = horizontalSize == .regular && geo.size.width >= 700
-      let width =
-        wide && size.isAccessibilitySize
-        ? min(400, geo.size.width * 0.46) : min(320, geo.size.width * 0.85)
-      let dock = wide && model.docked
+      let layout = PaneLayout(size: geo.size, regular: horizontalSize == .regular,
+                              accessible: size.isAccessibilitySize, docked: model.docked,
+                              editing: model.editing, fold: fold, division: division(in: geo))
+      let origin = geo.frame(in: .global).origin
+      let wide = layout.wide
+      let width = layout.sidebar.width
       let reveal = model.settings ? 0 : min(width, max(0, (model.drawer ? width : 0) + translation))
-      ZStack(alignment: .leading) {
-        HStack(spacing: 0) {
-          if dock {
-            sidebar(docked: true, viewportWidth: geo.size.width).frame(width: width)
-            Theme.border.frame(width: 1)
-          }
-          content(wide: wide)
+      ZStack(alignment: .topLeading) {
+        contentPane(wide: wide)
+          .environment(\.horizontalHinge, layout.band.isNull ? nil : layout.band.offsetBy(dx: origin.x, dy: origin.y))
+          .environment(\.presentsInPane, layout.presentationPane != nil)
+          .frame(width: layout.content.width, height: layout.content.height)
+          .offset(x: layout.content.minX, y: layout.content.minY)
+        if wide, !layout.sidebar.isEmpty {
+          sidebar(docked: true, viewportWidth: geo.size.width)
+            .overlay(alignment: .trailing) {
+              if layout.posture == .columns { Theme.border.frame(width: 1) }
+            }
+            .frame(width: width, height: layout.sidebar.height)
+            .offset(x: layout.sidebar.minX, y: layout.sidebar.minY)
+        }
+        if !layout.band.isNull {
+          Theme.canvas.frame(width: layout.band.width, height: layout.band.height)
+            .contentShape(Rectangle()).accessibilityHidden(true)
+            .offset(x: layout.band.minX, y: layout.band.minY)
         }
         if !wide {
           if reveal > 0 {
@@ -36,6 +50,7 @@ struct Shell: View {
             }.buttonStyle(.plain).accessibilityLabel("Close sidebar").accessibilityIdentifier(
               "closeSidebar")
               .ignoresSafeArea(.container, edges: .vertical)
+              .frame(maxHeight: .infinity)
               .offset(x: reveal)
               .accessibilityAction(.escape) { settle { model.drawer = false } }
           }
@@ -44,13 +59,24 @@ struct Shell: View {
             .allowsHitTesting(reveal > 0).accessibilityHidden(reveal == 0)
             .accessibilityAction(.escape) { settle { model.drawer = false } }
         }
+        Color.clear.allowsHitTesting(false)
+          .vaultToast(bottom: model.settings ? 8 : 58,
+                     visible: model.browserSheet == nil && model.todo.sheet == nil && !model.base.hasSheet
+                       && !(model.settings && UIDevice.current.userInterfaceIdiom == .pad))
+          .frame(width: layout.content.width, height: layout.content.height)
+          .offset(x: layout.content.minX, y: layout.content.minY)
       }
+      .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+      .disabled(layout.presentationPane != nil && (
+        model.browserSheet != nil || model.paneSharedFile != nil || model.safariURL != nil
+          || model.todo.sheet != nil || model.base.hasSheet))
+      .paneSheetHost(frame: layout.presentationPane)
       .background {
         ShellPan(
-          blocked: model.settings || model.browserSheet != nil || model.picker || model.todo.sheet != nil
+          blocked: model.settings || model.browserSheet != nil || model.paneSharedFile != nil || model.picker || model.todo.sheet != nil
             || model.base.hasSheet,
           wide: wide, drawer: model.drawer,
-          dockWidth: dock ? width : 0,
+          sidebarFrame: layout.sidebar, foldChanged: { fold = $0 },
           drawerWidth: width, editing: model.editing || model.todo.addFocused || model.base.cell != nil,
           searching: model.searching,
           rowTouchMoved: { model.rowTouchMoved = $0 },
@@ -79,7 +105,29 @@ struct Shell: View {
             }
           })
       }
-      .sheet(isPresented: settingsPresentation(onPad: true)) {
+      .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: layout.posture)
+      .onChange(of: wide) { _, _ in
+        translation = 0
+        pull = 0
+        model.drawer = false
+      }
+    }.appAppearance().environment(model)
+  }
+
+  private func division(in geometry: GeometryProxy) -> CGRect? {
+    guard #available(iOS 27.1, *), fold != .closed else { return nil }
+    // A flat hinge may be classified as an inactive division. It still
+    // separates our panes. On single-display devices there is no such region.
+    return geometry.reservedRegions(kind: .division, options: [.includeInactive],
+                                    layoutDirectionBehavior: .fixed).first?.frame
+  }
+
+  private func contentPane(wide: Bool) -> some View {
+    content(wide: wide)
+      .paneSheet(item: $model.paneSharedFile) { file in
+        ActivitySheet(file: file) { model.paneSharedFile = nil }
+      }
+      .paneSheet(isPresented: settingsPresentation(onPad: true)) {
         NavigationStack {
           SettingsView(vault: model.service?.url).toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -88,28 +136,20 @@ struct Shell: View {
           }
         }.appAppearance().vaultToast().presentationSizing(.form)
       }
-      .sheet(
+      .paneSheet(
         isPresented: Binding(
           get: { model.browserSheet != nil }, set: { if !$0 { model.browserSheet = nil } }),
         onDismiss: {
           if model.editing && model.focusEditorOnOpen { editorControls.editor?.becomeFirstResponder() }
         }
       ) { BrowserSheets(model: model) }
-      .sheet(
+      .paneSheet(
         isPresented: Binding(
           get: { model.safariURL != nil }, set: { if !$0 { model.safariURL = nil } })
       ) {
         if let url = model.safariURL { SafariPage(url: url).ignoresSafeArea() }
       }
-      .vaultToast(bottom: model.settings ? 8 : 58,
-                 visible: model.browserSheet == nil && model.todo.sheet == nil && !model.base.hasSheet
-                   && !(model.settings && UIDevice.current.userInterfaceIdiom == .pad))
-      .onChange(of: wide) { _, _ in
-        translation = 0
-        pull = 0
-        model.drawer = false
-      }
-    }.appAppearance().environment(model)
+
   }
 
   private func settingsPresentation(onPad: Bool) -> Binding<Bool> {
@@ -157,6 +197,9 @@ struct Shell: View {
         } else if model.path != nil {
           Text("Preview unavailable").foregroundStyle(Theme.muted)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+          Text("Choose a file in the sidebar").foregroundStyle(Theme.muted)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         if pull > 0 && !model.searching {
           HStack {
@@ -192,7 +235,7 @@ struct Shell: View {
             documentTitle
           }
         }
-        if !model.editing && !model.searching && (wide || !model.drawer) {
+        if (!model.editing || model.documentKind == .other) && !model.searching && (wide || !model.drawer) {
           ToolbarItemGroup(placement: .bottomBar) {
             if wide {
               IconAction(icon: "sidebar", label: "Toggle sidebar", id: "toggleSidebar") {
@@ -208,7 +251,7 @@ struct Shell: View {
               }
             }.disabled(model.forward.isEmpty)
             Spacer()
-            if let path = model.path, model.documentKind == .image {
+            if let path = model.path, model.documentKind == .image || model.documentKind == .note || (model.documentKind == .other && model.hasText) {
               ShareFileAction(model: model, path: path, toolbar: true)
             }
             if model.path != nil, model.documentKind == .todo {
@@ -236,15 +279,6 @@ struct Shell: View {
                     model.beginEditing(at: 0)
                   }
                 }
-              }
-            }
-            if let path = model.path, model.writable, model.documentKind == .note {
-              IconAction(icon: "note-plus", label: "New note", id: "newNote") {
-                model.browserSheet = .create(path.parentKey, .note)
-              }
-              IconAction(icon: "pen", label: "Rename", id: "rename") {
-                model.browserSheet = .rename(
-                  TreeNode(path: path, name: model.title, kind: .note, children: []))
               }
             }
           }

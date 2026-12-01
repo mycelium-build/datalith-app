@@ -8,6 +8,7 @@ final class AppModel {
   var vaultName = ""
   var currentVaultID: String?
   var recent: [SavedVault] = []
+  var paneSharedFile: SharedFile?
   var browserSheet: BrowserSheet?
   var browserPicker = false
   var replacingRecentID: String?

@@ -82,6 +82,7 @@ extension TreeNode {
 
 enum BrowserSheet {
   case vaults
+  case creationTypes(String)
   case actions(TreeNode?)
   case create(String, NodeKind)
   case rename(TreeNode)
@@ -89,6 +90,7 @@ enum BrowserSheet {
 
   var detents: Set<PresentationDetent> {
     switch self {
+    case .creationTypes: [.height(160), .medium]
     case .move: [.large]
     default: [.medium, .large]
     }
