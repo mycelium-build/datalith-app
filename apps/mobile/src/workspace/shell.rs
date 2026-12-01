@@ -42,6 +42,9 @@ const EDGE: f32 = 24.;
 /// A release faster than this, in points per second, commits an edge swipe
 /// whatever its progress, as `UIKit`'s does.
 const BACK_COMMIT_VELOCITY: f32 = 300.;
+/// How many frames a new tree is drawn in the closed drawer, out of sight:
+/// one per quarter pixel the finger can put it at.
+pub(super) const WARM_FRAMES: u8 = 4;
 
 thread_local! {
     /// Set while the shell dispatches an edge swipe of its own.
@@ -203,6 +206,9 @@ pub(super) struct Shell {
     /// Counts the times search opened, to animate each opening.
     search_count: usize,
     pub facts: Facts,
+    /// Frames left to draw the closed drawer out of sight: see
+    /// [`Workspace::sidebar_layer`].
+    pub warm: u8,
 }
 
 impl Default for Shell {
@@ -218,6 +224,7 @@ impl Default for Shell {
             search_open: false,
             search_count: 0,
             facts: Facts::default(),
+            warm: 0,
         }
     }
 }
@@ -758,10 +765,44 @@ impl Workspace {
     }
 
     /// The sidebar over the content, while it is anywhere but closed.
-    pub(super) fn sidebar_layer(&self, cx: &Context<Self>) -> Option<AnyElement> {
+    ///
+    /// Closed, it is still drawn for a few frames after its tree is built,
+    /// out of sight past the left edge (`browser`: unless the tree is on
+    /// screen already): the glyphs and icons of its rows are then rendered
+    /// before the first swipe, which moves it at once instead of stalling a
+    /// frame to draw them. Each of those frames sits a quarter pixel further,
+    /// as the finger will move it.
+    pub(super) fn sidebar_layer(
+        &mut self,
+        browser: bool,
+        w: &Window,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
         self.shell.facts.sidebar?;
         if !self.shell.sidebar.shown() {
-            return None;
+            if browser || self.shell.warm == 0 {
+                return None;
+            }
+            self.shell.warm = self.shell.warm.saturating_sub(1);
+            w.request_animation_frame();
+            let width = self.shell.facts.sidebar_width;
+            let selected = self.current().map(|d| d.path.as_path());
+            let contents = self
+                .folders
+                .last()
+                .map(|folder| folder.render(self, selected, false, cx));
+            let shift = f32::from(self.shell.warm) * 0.25;
+            return Some(
+                v_flex()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(-width - 4. + shift))
+                    .w(px(width))
+                    .bg(cx.theme().background)
+                    .children(contents)
+                    .into_any_element(),
+            );
         }
         let width = self.shell.facts.sidebar_width;
         let position = self.shell.sidebar.position();

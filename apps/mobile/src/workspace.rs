@@ -620,6 +620,8 @@ impl Workspace {
                 Ok(folder) => {
                     // The root of a vault: the tree.
                     self.folders = vec![folder];
+                    // A new tree: the drawer draws it out of sight first.
+                    self.shell.warm = shell::WARM_FRAMES;
                     if !self.search.query(cx).is_empty() {
                         self.search
                             .input
@@ -1359,7 +1361,7 @@ impl Render for Workspace {
         panel = panel.track_focus(&self.focus);
         panel = self.feedback(panel, cx);
         // The bar floats over the sidebar, whose commands it then holds.
-        panel = panel.children(self.sidebar_layer(cx));
+        panel = panel.children(self.sidebar_layer(shown.browser, window, cx));
         #[cfg(not(target_os = "ios"))]
         {
             panel = panel.children(bar::floating(&controls, cx));

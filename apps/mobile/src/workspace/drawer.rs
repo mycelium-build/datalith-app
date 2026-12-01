@@ -29,6 +29,23 @@ pub fn settles_open(position: f32, velocity: f32, extent: f32) -> bool {
     }
 }
 
+/// How close to its rest, in points, and how slow, in points per second, a
+/// settling slide may be to stop there: see [`rested`].
+const REST: f32 = 1.;
+const REST_SPEED: f32 = 40.;
+
+/// Whether a slide settling on `spring` has come to rest `t` into it.
+///
+/// The last point of a spring's approach takes long and moves less than a
+/// pixel a frame: the drawer would crawl the rest of the way, then finish on
+/// a frame after a pause. Within a point and slow, it is at rest, and the
+/// frame that stops the motion shows it where it rests.
+fn rested(spring: &Spring, t: Duration) -> bool {
+    spring.settled(t)
+        || ((spring.position(t) - spring.target()).abs() < REST
+            && spring.velocity(t).abs() < REST_SPEED)
+}
+
 /// A position from 0 to an extent that the finger moves and that springs to
 /// rest when the finger lifts.
 #[derive(Default)]
@@ -50,9 +67,11 @@ impl Slide {
         let Some((spring, start, extent)) = self.settle else {
             return self.position;
         };
-        spring
-            .position(now.saturating_duration_since(start))
-            .clamp(0., extent.max(0.))
+        let t = now.saturating_duration_since(start);
+        if rested(&spring, t) {
+            return spring.target().clamp(0., extent.max(0.));
+        }
+        spring.position(t).clamp(0., extent.max(0.))
     }
 
     /// How fast it moves without a finger, in points per second.
@@ -65,7 +84,7 @@ impl Slide {
     /// Whether it moves without a finger, so frames must keep coming.
     pub fn animating(&self) -> bool {
         self.settle
-            .is_some_and(|(spring, start, _)| !spring.settled(start.elapsed()))
+            .is_some_and(|(spring, start, _)| !rested(&spring, start.elapsed()))
     }
 
     /// Whether anything of it is on screen.
@@ -230,6 +249,22 @@ mod tests {
         // A finger takes it mid-flight, where it is.
         thrown.grab();
         anyhow::ensure!(!thrown.animating() && thrown.shown());
+        // The first moment it no longer moves, it is where it rests: no
+        // fraction of a point is left for a later frame to finish.
+        let mut closing = Slide::default();
+        closing.reset(300.);
+        closing.spring_to(0., -3000., 300., false);
+        let (Some((spring, start, _)), mut t) = (closing.settle, std::time::Duration::ZERO) else {
+            anyhow::bail!("settles");
+        };
+        while !super::rested(&spring, t) {
+            t += std::time::Duration::from_millis(1);
+        }
+        let at = start
+            .checked_add(t)
+            .ok_or_else(|| anyhow::anyhow!("time"))?;
+        anyhow::ensure!(closing.at(at) == 0., "{}", closing.at(at));
+        anyhow::ensure!(t < std::time::Duration::from_millis(700), "{t:?}");
         // Reduce Motion: at rest at once.
         let mut still = Slide::default();
         still.spring_to(300., 3000., 300., true);
