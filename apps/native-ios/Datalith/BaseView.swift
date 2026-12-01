@@ -4,6 +4,7 @@ struct BaseView: View {
   let model: AppModel
   @Bindable var state: BasePresentation
   let path: String
+  @Environment(\.colorScheme) private var scheme
   @Environment(\.dynamicTypeSize) private var size
   @Environment(\.horizontalSizeClass) private var horizontalSize
 
@@ -12,6 +13,7 @@ struct BaseView: View {
     let size: DynamicTypeSize
     let catalog: Int
     let revision: Int
+    let face: String
   }
 
   var body: some View {
@@ -65,10 +67,11 @@ struct BaseView: View {
     .buttonStyle(.plain)
     .task(
       id: Request(
-        view: state.selected, size: size, catalog: model.catalogRevision, revision: state.revision)
+        view: state.selected, size: size, catalog: model.catalogRevision, revision: state.revision,
+        face: ThemeLibrary.shared.family(.interface, in: ThemeLibrary.shared.current(ThemeMode(scheme))))
     ) {
       guard let service = model.service else { return }
-      let metrics = BaseMetrics(.preferredFont(forTextStyle: .body))
+      let metrics = BaseMetrics(ThemeFonts.ui(.interface, traits: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)))
       do {
         while !Task.isCancelled {
           let (views, name, result) = try await service.evaluateBase(
@@ -104,8 +107,8 @@ struct BaseView: View {
             Spacer()
             if state.selected == view.name { Pixel("check") }
           }.frame(minHeight: 44).contentShape(Rectangle())
-        }.accessibilityAddTraits(state.selected == view.name ? .isSelected : [])
-      }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+        }.accessibilityAddTraits(state.selected == view.name ? .isSelected : []).listRowBackground(Theme.panel)
+      }.themedSheet().presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }
     .sheet(
       isPresented: Binding(get: { state.rowPath != nil }, set: { if !$0 { state.rowPath = nil } })
@@ -113,16 +116,16 @@ struct BaseView: View {
       if case .ready(let snapshot) = state.state,
         let row = snapshot.rows.first(where: { $0.path == state.rowPath })
       {
-        Form {
-          Button(row.name) { open(row) }.font(Theme.pixel).foregroundStyle(
+        ThemedForm {
+          Button(row.name) { open(row) }.themeFont(.headings, .headline, size: 20).foregroundStyle(
             Color(uiColor: Theme.link))
           ForEach(snapshot.columns.indices, id: \.self) { i in
             VStack(alignment: .leading, spacing: 4) {
-              Text(snapshot.columns[i].label).font(.caption).foregroundStyle(Theme.muted)
+              Text(snapshot.columns[i].label).themeFont(.interface, .caption1).foregroundStyle(Theme.muted)
               value(snapshot, row: row, index: i, form: true)
             }
           }
-        }.interactiveDismissDisabled(state.cell != nil)
+        }.themedSheet().interactiveDismissDisabled(state.cell != nil)
           .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
       }
     }
@@ -196,9 +199,9 @@ struct BaseView: View {
           Task { await state.commit(model: model) }
         }.frame(
           minWidth: 96,
-          minHeight: max(44, UIFont.preferredFont(forTextStyle: .body).lineHeight + 10))
+          minHeight: max(44, ThemeFonts.ui(.interface).lineHeight + 10))
         if let message = state.validation {
-          Text(message).font(.caption).foregroundStyle(Theme.danger)
+          Text(message).themeFont(.interface, .caption1).foregroundStyle(Theme.danger)
         }
       }
     } else {
@@ -228,7 +231,7 @@ struct BaseView: View {
   }
 
   private func group(_ group: BaseGroup) -> some View {
-    Text("\(group.label) (\(group.count))").font(.subheadline.weight(.semibold))
+    Text("\(group.label) (\(group.count))").themeFont(.headings, .subheadline).fontWeight(.semibold)
       .foregroundStyle(Theme.muted).padding(.horizontal, 8).padding(.vertical, 6)
   }
 
@@ -238,7 +241,7 @@ struct BaseView: View {
       ForEach(entries, id: \.source) { item in
         Text("\(item.label) · \(item.title)  \(item.text)")
       }
-    }.font(.subheadline).foregroundStyle(Theme.muted).padding(10)
+    }.themeFont(.interface, .subheadline).foregroundStyle(Theme.muted).padding(10)
       .frame(maxWidth: .infinity, alignment: .leading).background(Theme.mutedSurface)
   }
 
@@ -252,7 +255,7 @@ struct BaseView: View {
             .lineLimit(3)
           ForEach(details, id: \.self) { i in
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-              Text(snapshot.columns[i].label).font(.caption).foregroundStyle(Theme.muted)
+              Text(snapshot.columns[i].label).themeFont(.interface, .caption1).foregroundStyle(Theme.muted)
                 .accessibilityHidden(true)
               value(snapshot, row: row, index: i)
             }
@@ -266,7 +269,7 @@ struct BaseView: View {
         entries.first { $0.source == column.source }
       }
       return ForEach(visible, id: \.source) { item in
-        Text("\(item.label)  \(item.text)").font(.subheadline)
+        Text("\(item.label)  \(item.text)").themeFont(.interface, .subheadline)
           .foregroundStyle(Theme.muted).padding(.horizontal, 8)
           .frame(maxWidth: .infinity, alignment: .leading).background(Theme.panel)
           .accessibilityLabel("\(item.label), \(item.title), \(item.text)")
@@ -297,7 +300,7 @@ struct BaseView: View {
         ScrollView(.vertical) {
           LazyVStack(alignment: .leading, spacing: 0) {
             tableLine(snapshot, order: order, width: geo.size.width, background: Theme.panel) { i in
-              Text(i < 0 ? "name" : snapshot.columns[i].label).font(.subheadline.weight(.semibold))
+              Text(i < 0 ? "name" : snapshot.columns[i].label).themeFont(.interface, .subheadline).fontWeight(.semibold)
                 .foregroundStyle(Theme.muted).frame(minHeight: 36)
             }
             if snapshot.groups.isEmpty {
@@ -348,8 +351,8 @@ struct BaseView: View {
       tableLine(snapshot, order: order, width: width, background: Theme.panel) { i in
         if i >= 0, let item = entries.first(where: { $0.source == snapshot.columns[i].source }) {
           VStack(alignment: .leading) {
-            Text(item.title).font(.caption)
-            Text(item.text).font(.subheadline)
+            Text(item.title).themeFont(.interface, .caption1)
+            Text(item.text).themeFont(.interface, .subheadline)
           }.foregroundStyle(Theme.muted).frame(minHeight: 44)
         } else {
           Color.clear.frame(height: 44)
@@ -406,7 +409,7 @@ struct BaseView: View {
                     value(snapshot, row: row, index: i, includeLabel: true)
                   }
                 }
-              }.font(.subheadline).foregroundStyle(Theme.muted).padding(.leading, indent ? 18 : 0)
+              }.themeFont(.interface, .subheadline).foregroundStyle(Theme.muted).padding(.leading, indent ? 18 : 0)
             }.padding(.horizontal, 12).padding(.vertical, 4)
             Theme.border.frame(height: 1)
           }

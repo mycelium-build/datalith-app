@@ -39,6 +39,7 @@ struct BaseCellField: UIViewRepresentable {
     override var keyCommands: [UIKeyCommand]? {
       let escape = UIKeyCommand(
         input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(discard))
+      escape.discoverabilityTitle = "Cancel cell edit"
       escape.wantsPriorityOverSystemBehavior = true
       return [escape]
     }
@@ -54,7 +55,6 @@ struct BaseCellField: UIViewRepresentable {
     let field = Field()
     field.delegate = field
     field.text = state.draft
-    field.font = .preferredFont(forTextStyle: .body)
     field.adjustsFontForContentSizeCategory = true
     field.accessibilityLabel = label
     field.accessibilityIdentifier = "base.cellEditor"
@@ -82,6 +82,8 @@ struct BaseCellField: UIViewRepresentable {
   }
 
   func updateUIView(_ field: Field, context: Context) {
+    field.font = ThemeFonts.ui(.interface, traits: field.traitCollection)
+    field.textColor = UIColor(Theme.ink)
     field.submit = commit
     field.cancel = { state.cancel() }
     field.change = { state.draft = $0 }

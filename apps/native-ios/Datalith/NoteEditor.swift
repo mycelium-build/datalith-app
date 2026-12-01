@@ -10,7 +10,7 @@ struct NoteEditor: View {
       SourceEditor(model: model, controls: controls)
       EditorToolbar(controls: controls, markdown: model.documentKind == .note)
         .frame(height: max(48, toolbarLineHeight + 20))
-        .background(.bar)
+        .background(Theme.panel)
     }
   }
 }
@@ -277,12 +277,16 @@ private final class CaretTextView: UITextView {
 private struct SourceEditor: UIViewRepresentable {
   let model: AppModel
   let controls: EditorControls
+  @Environment(\.colorScheme) var scheme
+  @Environment(\.themeRevision) var appearance
   @Environment(\.dynamicTypeSize) var size
 
   final class Coordinator: NSObject, UITextViewDelegate {
     let model: AppModel
     let controls: EditorControls
     var lastSize: DynamicTypeSize?
+    var appearance = -1
+    var lastScheme: ColorScheme?
     init(_ model: AppModel, _ controls: EditorControls) {
       self.model = model
       self.controls = controls
@@ -325,33 +329,33 @@ private struct SourceEditor: UIViewRepresentable {
     func style(_ view: UITextView) {
       let storage = view.textStorage
       let all = NSRange(location: 0, length: storage.length)
-      let preferred = UIFont.preferredFont(forTextStyle: .body)
-      let body =
-        model.documentKind == .note
-        ? preferred : UIFont.monospacedSystemFont(ofSize: preferred.pointSize, weight: .regular)
+      let body = ThemeFonts.ui(.code, traits: view.traitCollection)
+      let ink = Theme.ui("highlight:editor.foreground", fallback: UIColor(Theme.ink))
+      view.backgroundColor = Theme.ui("highlight:editor.background", fallback: UIColor(Theme.canvas))
+      view.tintColor = Theme.ui("caret", fallback: Theme.primary)
       storage.beginEditing()
-      storage.setAttributes([.font: body, .foregroundColor: Theme.ui("foreground", fallback: .label)], range: all)
+      storage.setAttributes([.font: body, .foregroundColor: ink], range: all)
       defer {
         storage.endEditing()
-        view.typingAttributes = [.font: body, .foregroundColor: Theme.ui("foreground", fallback: .label)]
+        view.typingAttributes = [.font: body, .foregroundColor: ink]
       }
       let text = storage.string
       if model.documentKind == .base {
         for match in text.matches(of: /(?m)^\s*(?:-\s+)?([\w.%-]+)(?=:)/) {
-          storage.addAttribute(.foregroundColor, value: Theme.link, range: NSRange(match.1.startIndex..<match.1.endIndex, in: text))
+          storage.addAttribute(.foregroundColor, value: Theme.ui("highlight:syntax.property", fallback: Theme.link), range: NSRange(match.1.startIndex..<match.1.endIndex, in: text))
         }
         for match in text.matches(of: /"[^"\n]*"|'[^'\n]*'/) {
-          storage.addAttribute(.foregroundColor, value: Theme.success, range: NSRange(match.range, in: text))
+          storage.addAttribute(.foregroundColor, value: Theme.ui("highlight:syntax.string", fallback: Theme.success), range: NSRange(match.range, in: text))
         }
         for match in text.matches(of: /(?m)^\s*#.*$/) {
-          storage.addAttribute(.foregroundColor, value: UIColor.secondaryLabel, range: NSRange(match.range, in: text))
+          storage.addAttribute(.foregroundColor, value: Theme.ui("highlight:syntax.comment", fallback: UIColor(Theme.muted)), range: NSRange(match.range, in: text))
         }
         return
       }
       guard model.documentKind == .note else { return }
       for match in text.matches(of: /(?m)^(#{1,6}) .+$/) {
         storage.addAttribute(
-          .font, value: UIFont.preferredFont(forTextStyle: .title3).withTraits(.traitBold),
+          .font, value: ThemeFonts.ui(.code, .title3, traits: view.traitCollection).withTraits(.traitBold),
           range: NSRange(match.range, in: text))
       }
       for match in text.matches(of: /(?m)^\s*(?:#{1,6}|[-*]|[0-9]+\.) |\*\*|\[\[|\]\]|\[[ xX]\]/) {
@@ -361,7 +365,7 @@ private struct SourceEditor: UIViewRepresentable {
       if text.hasPrefix("---"), let end = text.range(of: "\n---") {
         storage.addAttributes(
           [
-            .font: UIFont.monospacedSystemFont(ofSize: body.pointSize, weight: .regular),
+            .font: body,
             .foregroundColor: Theme.ui("muted.foreground", fallback: .secondaryLabel),
           ],
           range: NSRange(text.startIndex..<end.upperBound, in: text))
@@ -409,7 +413,9 @@ private struct SourceEditor: UIViewRepresentable {
       view.selectedRange = NSRange(
         location: min(selection.location, view.text.utf16.count), length: 0)
     }
-    if changed || context.coordinator.lastSize != size {
+    if changed || context.coordinator.lastSize != size || context.coordinator.appearance != appearance || context.coordinator.lastScheme != scheme {
+      context.coordinator.appearance = appearance
+      context.coordinator.lastScheme = scheme
       context.coordinator.lastSize = size
       context.coordinator.style(view)
       DispatchQueue.main.async { (view as? CaretTextView)?.revealCaret() }

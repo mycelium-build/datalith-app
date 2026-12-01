@@ -45,7 +45,7 @@ struct TodoListView: View {
         }.scrollDismissesKeyboard(.immediately)
         if model.todoWritable {
           AddTodoField(state: state) { text in state.apply(.add(text: text), to: model) != nil }
-            .frame(height: max(44, UIFont.preferredFont(forTextStyle: .body).lineHeight + 14))
+            .frame(height: max(44, ThemeFonts.ui(.interface).lineHeight + 14))
             .padding(.horizontal, 12).padding(.bottom, 4)
         }
       }
@@ -73,7 +73,7 @@ struct TodoListView: View {
 
   private func pill(_ text: String, priority: Color? = nil) -> some View {
     let color = priority ?? Theme.muted
-    return Text(text).font(priority == nil ? .caption : .caption.bold()).foregroundStyle(color)
+    return Text(text).themeFont(.interface, .caption1).fontWeight(priority == nil ? .regular : .bold).foregroundStyle(color)
       .fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, 6).padding(.vertical, 3)
       .background(
@@ -153,7 +153,7 @@ struct TodoListView: View {
         if row.date != nil || !row.tags.isEmpty {
           TodoWrap {
             if let date = row.date {
-              Text(date).font(.caption).foregroundStyle(Theme.muted)
+              Text(date).themeFont(.interface, .caption1).foregroundStyle(Theme.muted)
                 .onTapGesture { if !model.rowTouchMoved { state.open(row, source: model.source) } }
             }
             ForEach(row.tags, id: \.self) { tag in
@@ -241,15 +241,15 @@ private struct AddTodoField: UIViewRepresentable {
     field.borderStyle = .roundedRect
     field.placeholder = "Add a task…"
     field.accessibilityIdentifier = "todoAdd"
-    field.font = .preferredFont(forTextStyle: .body)
     field.adjustsFontForContentSizeCategory = true
-    field.textColor = Theme.ui("foreground", fallback: .label)
-    field.backgroundColor = Theme.ui("muted.background", fallback: .secondarySystemBackground)
     field.returnKeyType = .next
     field.delegate = context.coordinator
     return field
   }
   func updateUIView(_ field: UITextField, context: Context) {
+    field.font = ThemeFonts.ui(.interface, traits: field.traitCollection)
+    field.backgroundColor = UIColor(Theme.mutedSurface)
+    field.textColor = UIColor(Theme.ink)
     context.coordinator.owner = self
     if context.coordinator.request != state.focusAdd {
       context.coordinator.request = state.focusAdd

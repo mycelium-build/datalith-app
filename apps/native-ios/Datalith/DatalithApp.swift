@@ -13,7 +13,7 @@ struct DatalithApp: App {
           ShellHost(model: model).ignoresSafeArea()
         } else {
           VStack(spacing: 24) {
-            Text("DATALITH").font(.custom("PixeloidSans-Bold", size: 30, relativeTo: .title))
+            Text("DATALITH").themeFont(.headings, .title1, size: 30).bold()
               .accessibilityAddTraits(.isHeader)
             Button("Open a folder") { model.picker = true }
               .buttonStyle(.borderedProminent).controlSize(.large)
@@ -21,7 +21,7 @@ struct DatalithApp: App {
           }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       }
-      .foregroundStyle(Theme.ink).background(Theme.canvas).tint(Theme.accent)
+      .appAppearance()
       .fileImporter(isPresented: $model.picker, allowedContentTypes: [.folder]) { result in
         let replacing = model.replacingRecentID
         model.replacingRecentID = nil
@@ -70,44 +70,45 @@ private struct ShellHost: UIViewControllerRepresentable {
 private final class DocumentController: UIHostingController<Shell> {
   override var keyCommands: [UIKeyCommand]? {
     let model = rootView.model
-    guard model.browserSheet == nil, !model.picker, model.safariURL == nil,
+    guard !model.settings, model.browserSheet == nil, !model.picker, model.safariURL == nil,
       presentedViewController == nil
     else { return nil }
     if model.editing {
       return [
-        command(UIKeyCommand.inputEscape, [], #selector(finish)),
-        command("e", .command, #selector(finish)),
+        command(UIKeyCommand.inputEscape, [], #selector(finish), "Finish editing"),
+        command("e", .command, #selector(finish), "Finish editing"),
       ]
     }
     if model.searching {
-      return [command(UIKeyCommand.inputEscape, [], #selector(closeSearch))]
+      return [command(UIKeyCommand.inputEscape, [], #selector(closeSearch), "Close search")]
     }
     var commands = [
-      command("k", .command, #selector(search)),
-      command("f", [.command, .shift], #selector(search)),
+      command("k", .command, #selector(search), "Search vault"),
+      command("f", [.command, .shift], #selector(search), "Search vault"),
     ]
     if model.documentKind == .base, model.path != nil {
       if model.base.cell == nil {
-        commands.append(command(UIKeyCommand.inputLeftArrow, [.command, .alternate], #selector(previousView)))
-        commands.append(command(UIKeyCommand.inputRightArrow, [.command, .alternate], #selector(nextView)))
-        if model.definitionWritable { commands.append(command("e", .command, #selector(edit))) }
+        commands.append(command(UIKeyCommand.inputLeftArrow, [.command, .alternate], #selector(previousView), "Previous base view"))
+        commands.append(command(UIKeyCommand.inputRightArrow, [.command, .alternate], #selector(nextView), "Next base view"))
+        if model.definitionWritable { commands.append(command("e", .command, #selector(edit), "Edit document")) }
       }
       return commands
     }
     if model.documentKind == .todo && model.hasText {
-      commands.append(command("f", .command, #selector(filterTasks)))
-      if model.todoWritable { commands.append(command("n", .command, #selector(addTask))) }
+      commands.append(command("f", .command, #selector(filterTasks), "Filter tasks"))
+      if model.todoWritable { commands.append(command("n", .command, #selector(addTask), "Add task")) }
       return commands
     }
     if model.writable, model.hasText,
       traitCollection.horizontalSizeClass == .regular || !model.drawer {
-      commands.append(command("e", .command, #selector(edit)))
+      commands.append(command("e", .command, #selector(edit), "Edit document"))
     }
     return commands
   }
 
-  private func command(_ input: String, _ flags: UIKeyModifierFlags, _ action: Selector) -> UIKeyCommand {
+  private func command(_ input: String, _ flags: UIKeyModifierFlags, _ action: Selector, _ title: String) -> UIKeyCommand {
     let command = UIKeyCommand(input: input, modifierFlags: flags, action: action)
+    command.discoverabilityTitle = title
     command.wantsPriorityOverSystemBehavior = true
     return command
   }

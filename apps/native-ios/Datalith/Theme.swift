@@ -1,66 +1,99 @@
 import SwiftUI
 
+extension ThemeVariant {
+  // GPUI Component 0.9.1 theme/schema.rs::apply_config and default-theme.json.
+  private static let defaults: [String: (UInt32, UInt32)] = [
+    "background": (0xffffffff, 0x0a0a0aff),
+    "foreground": (0x0a0a0aff, 0xfafafaff),
+    "border": (0xe5e5e5ff, 0x262626ff),
+    "muted.background": (0xf5f5f5ff, 0x262626ff),
+    "primary.background": (0x171717ff, 0xfafafaff),
+    "secondary.background": (0xe5e5e5ff, 0x262626ff),
+    "base.red": (0xdc2626ff, 0xf87171ff),
+    "base.green": (0x16a34aff, 0x4ade80ff),
+    "base.yellow": (0xca8a04ff, 0xfacc15ff),
+    "base.cyan": (0x0891b2ff, 0x22d3eeff),
+    "base.blue": (0x2563ebff, 0x60a5faff),
+    "overlay": (0x0000000d, 0x00000033),
+  ]
+
+  func pigment(_ key: String) -> UIColor? {
+    if let value = colors[key] { return UIColor(rgba: value) }
+    if let pair = Self.defaults[key] {
+      return UIColor(rgba: mode == .dark ? pair.1 : pair.0)
+    }
+    switch key {
+    case "link", "selection.background", "caret", "button.primary.background": return pigment("primary.background")
+    case "accent.background": return pigment("secondary.background")
+    case "success.background": return pigment("base.green")
+    case "danger.background": return pigment("base.red")
+    case "warning.background": return pigment("base.yellow")
+    case "info.background": return pigment("base.cyan")
+    case "sidebar.accent.background": return pigment("accent.background")
+    case "sidebar.border", "input.border": return pigment("border")
+    case "primary.foreground", "sidebar.foreground", "popover.foreground": return pigment("foreground")
+    case "warning.foreground": return pigment("primary.foreground")
+    case "popover.background", "title_bar.background": return pigment("background")
+    case "drop_target.background": return pigment("primary.background")?.withAlphaComponent(0.2)
+    case "sidebar.background": return blend("background", "border", fraction: 0.15)
+    case "muted.foreground": return blend("muted.background", "foreground", fraction: 0.7)
+    default: return nil
+    }
+  }
+
+  private func blend(_ first: String, _ second: String, fraction: CGFloat) -> UIColor? {
+    guard let base = pigment(first), let over = pigment(second) else { return nil }
+    let a = CIColor(color: base), b = CIColor(color: over)
+    let mix = fraction * b.alpha
+    func channel(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x * (1 - mix) + y * mix }
+    return UIColor(red: channel(a.red, b.red), green: channel(a.green, b.green),
+                   blue: channel(a.blue, b.blue), alpha: a.alpha)
+  }
+
+  func color(_ key: String) -> Color { Color(uiColor: pigment(key) ?? .clear) }
+}
+
+private extension UIColor {
+  convenience init(rgba: UInt32) {
+    func channel(_ shift: Int) -> CGFloat { CGFloat((rgba >> shift) & 255) / 255 }
+    self.init(red: channel(24), green: channel(16), blue: channel(8), alpha: channel(0))
+  }
+}
+
 enum Theme {
-  private struct Palette: Decodable {
-    struct Variant: Decodable {
-      let mode: String
-      let colors: [String: String]
-    }
-    let themes: [Variant]
-  }
-  private static let palettes: [Palette.Variant] = {
-    guard let url = Bundle.main.url(forResource: "datalith", withExtension: "json"),
-      let data = try? Data(contentsOf: url)
-    else { return [] }
-    return (try? JSONDecoder().decode(Palette.self, from: data).themes) ?? []
-  }()
   static func ui(_ key: String, fallback: UIColor) -> UIColor {
-    UIColor { traits in
-      let mode = traits.userInterfaceStyle == .dark ? "dark" : "light"
-      guard let hex = palettes.first(where: { $0.mode == mode })?.colors[key]?.dropFirst(),
-        let value = UInt64(hex, radix: 16)
-      else { return fallback.resolvedColor(with: traits) }
-      let rgba = hex.count == 6 ? (value << 8) | 255 : value
-      func channel(_ shift: Int) -> CGFloat { CGFloat((rgba >> shift) & 255) / 255 }
-      return UIColor(red: channel(24), green: channel(16), blue: channel(8), alpha: channel(0))
+    let library = ThemeLibrary.shared
+    let light = library.current(.light).pigment(key) ?? fallback
+    let dark = library.current(.dark).pigment(key) ?? fallback
+    switch library.preference {
+    case .dark: return dark
+    case .light: return light
+    case .system: return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
     }
   }
-  static let success = ui("success.background", fallback: ui("base.green", fallback: .systemGreen))
-  static let warning = ui(
-    "warning.background", fallback: ui("base.yellow", fallback: .systemYellow))
-  static let info = ui("info.background", fallback: ui("base.cyan", fallback: .systemBlue))
-  static let canvas = Color(uiColor: ui("background", fallback: .systemBackground))
-  static let ink = Color(uiColor: ui("foreground", fallback: .label))
-  static let mutedSurface = Color(uiColor: ui("muted.background", fallback: .secondarySystemFill))
-  static let muted = Color(uiColor: ui("muted.foreground", fallback: .secondaryLabel))
-  static let accent = Color(uiColor: ui("accent.background", fallback: .systemBlue))
-  // GPUI component theme/schema.rs resolves these missing tokens from the palette.
-  static let primary = ui("primary.background", fallback: .systemBlue)
-  static let link = ui("link", fallback: primary)
-  static let danger = Color(
-    uiColor: ui("danger.background", fallback: ui("base.red", fallback: .systemRed)))
-  static let sidebarInk = Color(
-    uiColor: ui("sidebar.foreground", fallback: ui("foreground", fallback: .label)))
-  static let selected = Color(
-    uiColor: UIColor { traits in
-      let color = ui("selection.background", fallback: primary).resolvedColor(with: traits)
+
+  static var success: UIColor { ui("success.background", fallback: .systemGreen) }
+  static var warning: UIColor { ui("warning.background", fallback: .systemYellow) }
+  static var info: UIColor { ui("info.background", fallback: .systemBlue) }
+  static var primary: UIColor { ui("primary.background", fallback: .systemBlue) }
+  static var link: UIColor { ui("link", fallback: primary) }
+  static var canvas: Color { Color(uiColor: ui("background", fallback: .systemBackground)) }
+  static var ink: Color { Color(uiColor: ui("foreground", fallback: .label)) }
+  static var mutedSurface: Color { Color(uiColor: ui("muted.background", fallback: .secondarySystemFill)) }
+  static var muted: Color { Color(uiColor: ui("muted.foreground", fallback: .secondaryLabel)) }
+  static var accent: Color { Color(uiColor: ui("accent.background", fallback: .tintColor)) }
+  static var danger: Color { Color(uiColor: ui("danger.background", fallback: .systemRed)) }
+  static var sidebarInk: Color { Color(uiColor: ui("sidebar.foreground", fallback: .label)) }
+  static var selected: Color {
+    let selected = ui("selection.background", fallback: primary)
+    return Color(uiColor: UIColor { traits in
+      let color = selected.resolvedColor(with: traits)
       return color.withAlphaComponent(min(0.3, color.cgColor.alpha))
     })
-  static let sidebar = Color(
-    uiColor: ui(
-      "sidebar.background",
-      fallback: UIColor { traits in
-        let base = CIColor(
-          color: ui("background", fallback: .systemBackground).resolvedColor(with: traits))
-        let edge = CIColor(color: ui("border", fallback: .separator).resolvedColor(with: traits))
-        func blend(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a * 0.85 + b * 0.15 }
-        return UIColor(
-          red: blend(base.red, edge.red), green: blend(base.green, edge.green),
-          blue: blend(base.blue, edge.blue), alpha: 1)
-      }))
-  static let border = Color(uiColor: ui("border", fallback: .separator))
-  static let panel = Color(uiColor: ui("popover.background", fallback: .secondarySystemBackground))
-  static let pixel = Font.custom("PixeloidSans", size: 20, relativeTo: .headline)
+  }
+  static var sidebar: Color { Color(uiColor: ui("sidebar.background", fallback: .secondarySystemBackground)) }
+  static var border: Color { Color(uiColor: ui("border", fallback: .separator)) }
+  static var panel: Color { Color(uiColor: ui("popover.background", fallback: .secondarySystemBackground)) }
   static func checkbox(_ checked: Bool, size: CGFloat, traits: UITraitCollection) -> UIImage {
     UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { _ in
       let rect = CGRect(x: 1, y: 1, width: size - 2, height: size - 2)
@@ -73,7 +106,7 @@ enum Theme {
           renderingMode: .alwaysOriginal)
         mark?.draw(in: rect.insetBy(dx: 2, dy: 2))
       } else {
-        ui("input", fallback: ui("border", fallback: .separator)).resolvedColor(with: traits)
+        ui("input.border", fallback: ui("border", fallback: .separator)).resolvedColor(with: traits)
           .setStroke()
         box.stroke()
       }
@@ -124,4 +157,14 @@ struct TaskCheckbox: View {
           userInterfaceStyle: scheme == .dark ? .dark : .light))
     ).renderingMode(.original)
   }
+}
+
+struct ThemedList<Rows: View>: View {
+  @ViewBuilder let rows: Rows
+  var body: some View { List { rows.listRowBackground(Theme.panel) } }
+}
+
+struct ThemedForm<Rows: View>: View {
+  @ViewBuilder let rows: Rows
+  var body: some View { Form { rows.listRowBackground(Theme.panel) } }
 }

@@ -60,6 +60,7 @@ final class AppModel {
   @ObservationIgnored var rowTouchMoved = false
   var drawer = false
   var docked = true
+  var settings = false
   var searching = false
   var editing = false
   var focusEditorOnOpen = true
@@ -270,7 +271,7 @@ final class AppModel {
       dirty = false
       editing =
         hasText && writable && kind != .todo && kind != .base
-        && (kind != .note || UserDefaults.standard.string(forKey: "defaultOpenMode") == "editing")
+        && (kind != .note || DocumentOpenMode.current == .editing)
       focusEditorOnOpen = !searching
       editorAnchorY = nil
       searching = false

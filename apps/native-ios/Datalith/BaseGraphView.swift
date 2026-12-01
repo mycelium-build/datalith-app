@@ -22,7 +22,7 @@ struct BaseGraphView: View {
             HStack(spacing: 4) {
               Circle().fill(Color(uiColor: entry.color?.uiColor ?? Theme.primary))
                 .frame(width: 8, height: 8)
-              Text(entry.name).font(.caption).foregroundStyle(Theme.muted)
+              Text(entry.name).themeFont(.interface, .caption1).foregroundStyle(Theme.muted)
             }.padding(.horizontal, 6).padding(.vertical, 3)
               .background(Theme.canvas, in: Capsule())
               .overlay { Capsule().strokeBorder(Theme.border) }
@@ -34,7 +34,7 @@ struct BaseGraphView: View {
         GraphFind(nodes: scene.data.nodes) { index in
           state.findNode = false
           scene.find(index, animated: !reduceMotion)
-        }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+        }.themedSheet().presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
       }
   }
 }
@@ -54,7 +54,7 @@ private struct GraphFind: View {
         id: \.self
       ) { i in
         Button(nodes[i].label) { choose(i) }
-          .accessibilityIdentifier("graph.result." + nodes[i].path)
+          .accessibilityIdentifier("graph.result." + nodes[i].path).listRowBackground(Theme.panel)
       }.listStyle(.plain)
     }.onAppear { focused = true }
   }
@@ -93,7 +93,7 @@ extension GraphScene {
     for (i, style) in [data.edge, data.outgoing, data.incoming, data.both].enumerated() {
       guard !lines[i].isEmpty else { continue }
       let fallback = i == 0 ? UIColor(Theme.border).withAlphaComponent(0.65) : Theme.info
-      let color = style.color?.uiColor ?? fallback
+      let color = style.color?.uiColor ?? fallback.resolvedColor(with: traits)
       context.setAlpha(selected != nil && i == 0 ? 0.16 : 1)
       context.setLineWidth(max(0.35, CGFloat(style.width) * camera.zoom))
       context.setStrokeColor(color.cgColor)
@@ -105,10 +105,13 @@ extension GraphScene {
         context.fillPath()
       }
     }
+    let hover = Theme.info.resolvedColor(with: traits)
+    let primary = Theme.primary.resolvedColor(with: traits)
+    let muted = UIColor(Theme.muted).resolvedColor(with: traits)
     for (i, node) in data.nodes.enumerated() {
       let active = selected == i
-      let color = active ? (node.hoverColor?.uiColor ?? Theme.info)
-        : (node.color?.uiColor ?? (node.orphan ? UIColor(Theme.muted) : Theme.primary))
+      let color = active ? (node.hoverColor?.uiColor ?? hover)
+        : (node.color?.uiColor ?? (node.orphan ? muted : primary))
       let border = (active ? node.hoverBorderColor : node.borderColor)?.uiColor ?? color
       let width = CGFloat(active ? node.hoverBorderWidth : node.borderWidth)
       let r = radii[i]
@@ -126,7 +129,7 @@ extension GraphScene {
       camera: rustCamera, viewport: GraphPoint(x: Float(viewport.width), y: Float(viewport.height)),
       selected: selected.map(UInt32.init))
     let attributes: [NSAttributedString.Key: Any] = [
-      .font: UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traits),
+      .font: ThemeFonts.ui(.interface, .caption1, traits: traits),
       .foregroundColor: UIColor(Theme.ink),
     ]
     for id in labels {

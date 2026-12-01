@@ -1,0 +1,181 @@
+import XCTest
+
+@MainActor
+final class SettingsTests: XCTestCase {
+  private let app = XCUIApplication()
+  private var vault: URL!
+
+  private func launch(in directory: URL = FileManager.default.temporaryDirectory) throws {
+    continueAfterFailure = false
+    vault = directory.appendingPathComponent("Settings-" + UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: false)
+    let root = try XCTUnwrap(vault)
+    addTeardownBlock { @MainActor in
+      self.app.terminate()
+      try FileManager.default.removeItem(at: root)
+    }
+    try "# Orchard\n\nA field note.".write(to: vault.appendingPathComponent("Sample.md"), atomically: true, encoding: .utf8)
+    app.launchEnvironment["DatalithSettingsSuite"] = UUID().uuidString
+    app.launchArguments = ["-DatalithVault", vault.path, "-DatalithDocument", "Sample.md"]
+    app.launch()
+    openSettings()
+  }
+
+  private func openSettings() {
+    let gear = app.buttons["settings"]
+    if !gear.waitForExistence(timeout: 3) || !gear.isHittable { app.swipeRight() }
+    XCTAssertTrue(gear.waitForExistence(timeout: 5))
+    gear.tap()
+    XCTAssertTrue(app.buttons["settings.openMode"].waitForExistence(timeout: 5))
+  }
+
+  private func back() { app.navigationBars.buttons.element(boundBy: 0).tap() }
+
+  func testOpenModeControlsNextNoteAndPersists() throws {
+    try launch()
+    app.buttons["settings.openMode"].tap()
+    XCTAssertTrue(app.buttons["Reading"].isSelected)
+    app.buttons["Editing"].tap()
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(app.textViews["noteEditor"].waitForExistence(timeout: 10))
+  }
+
+  func testThemeAppliesToOneSlotAndSurvivesRelaunch() throws {
+    try launch()
+    app.buttons["settings.theme"].tap()
+    let find = app.textFields["Search themes"]
+    find.tap()
+    find.typeText("Gruvbox\n")
+    app.buttons["Preview Gruvbox Dark"].tap()
+    let dark = app.buttons["theme.apply.Gruvbox Dark"]
+    XCTAssertFalse(dark.isSelected)
+    dark.tap()
+    XCTAssertTrue(dark.isSelected)
+    app.buttons["Preview Gruvbox Light"].tap()
+    XCTAssertFalse(app.buttons["theme.apply.Gruvbox Light"].isSelected)
+    app.terminate()
+    app.launch()
+    openSettings()
+    app.buttons["settings.theme"].tap()
+    app.segmentedControls.buttons["Dark"].tap()
+    find.tap()
+    find.typeText("Gruvbox\n")
+    XCTAssertTrue(dark.waitForExistence(timeout: 5))
+    XCTAssertTrue(dark.isSelected)
+  }
+
+  // Put fixtures in the simulator Files app's local provider, where the system
+  // document picker can enumerate them. Only our unique vault is removed.
+  private func filesRoot() throws -> URL {
+    let path = try XCTUnwrap(ProcessInfo.processInfo.environment["SIMULATOR_SHARED_RESOURCES_DIRECTORY"])
+    let groups = URL(fileURLWithPath: path).appendingPathComponent("Containers/Shared/AppGroup")
+    let dirs = try FileManager.default.contentsOfDirectory(at: groups, includingPropertiesForKeys: nil)
+    for dir in dirs {
+      let metadata = dir.appendingPathComponent(".com.apple.mobile_container_manager.metadata.plist")
+      if let bytes = try? Data(contentsOf: metadata),
+         let values = try? PropertyListSerialization.propertyList(from: bytes, format: nil) as? [String: Any],
+         values["MCMMetadataIdentifier"] as? String == "group.com.apple.FileProvider.LocalStorage" {
+        return dir.appendingPathComponent("File Provider Storage", isDirectory: true)
+      }
+    }
+    throw NSError(domain: "SettingsTests", code: 1, userInfo: [NSLocalizedDescriptionKey: "Files local storage was unavailable"])
+  }
+
+  func testImportValidAndInvalidThemeThroughFiles() throws {
+    try launch(in: filesRoot())
+    for name in ["Orchard", "Broken"] {
+      let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "json"))
+      try FileManager.default.copyItem(at: fixture, to: vault.appendingPathComponent(name + ".json"))
+    }
+    app.buttons["settings.theme"].tap()
+    app.segmentedControls.buttons["Light"].tap()
+    func pick(_ name: String) {
+      app.buttons["theme.import"].tap()
+      let file = app.descendants(matching: .any).matching(NSPredicate(
+        format: "label BEGINSWITH %@", name)).firstMatch
+      if !file.waitForExistence(timeout: 4) {
+        let browse = app.buttons["Browse"].firstMatch
+        if browse.isHittable { browse.tap() }
+        let local = app.descendants(matching: .any).matching(NSPredicate(
+          format: "label == %@ OR label == %@", "On My iPhone", "On My iPad")).firstMatch
+        if local.waitForExistence(timeout: 2) { local.tap() }
+        let folder = app.descendants(matching: .any).matching(NSPredicate(
+          format: "label BEGINSWITH %@", vault.lastPathComponent)).firstMatch
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        folder.tap()
+      }
+      XCTAssertTrue(file.waitForExistence(timeout: 10), "Expected \(name) in the vault’s Files picker")
+      file.tap()
+      let open = app.buttons["DOCPicker.actionButton"]
+      if open.exists && open.isHittable { open.tap() }
+    }
+    pick("Orchard")
+    let card = app.buttons["theme.apply.Orchard Day"]
+    XCTAssertTrue(card.waitForExistence(timeout: 5))
+    card.tap()
+    XCTAssertTrue(card.isSelected)
+    pick("Broken")
+    XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(
+      format: "label BEGINSWITH %@", "Couldn’t import theme.")).firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(card.isSelected)
+    back()
+    let done = app.navigationBars.buttons["Done"]
+    if done.isHittable { done.tap() } else { back() }
+    let scrim = app.buttons["closeSidebar"]
+    if scrim.isHittable { scrim.tap() }
+
+    // Sample a blank part of the already-open reader. This checks propagation
+    // through the hosting controller and TextKit independently of the card ring.
+    let reader = app.textViews["noteReader"]
+    XCTAssertTrue(reader.waitForExistence(timeout: 5))
+    let image = try XCTUnwrap(reader.screenshot().image.cgImage)
+    let rect = CGRect(x: image.width / 2, y: image.height * 2 / 3, width: 1, height: 1)
+    let pixel = try XCTUnwrap(image.cropping(to: rect))
+    var rgba = [UInt8](repeating: 0, count: 4)
+    let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+    try rgba.withUnsafeMutableBytes { bytes in
+      let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 1, height: 1,
+        bitsPerComponent: 8, bytesPerRow: 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+    for (actual, expected) in zip(rgba, [0xdc, 0xcb, 0xdd]) {
+      XCTAssertLessThanOrEqual(abs(Int(actual) - expected), 3)
+    }
+  }
+
+  func testFontOverrideIsPerVariantAndResettable() throws {
+    try launch()
+    app.buttons["settings.fonts"].tap()
+    app.segmentedControls.buttons["Light"].tap()
+    app.buttons["fonts.reading"].tap()
+    let georgia = app.buttons["font.Georgia"]
+    for _ in 0..<20 where !georgia.isHittable { app.swipeUp() }
+    XCTAssertTrue(georgia.isHittable)
+    georgia.tap()
+    func reading() -> String {
+      let row = app.buttons["fonts.reading"]
+      return row.label + " " + (row.value as? String ?? "")
+    }
+    XCTAssertTrue(reading().contains("Georgia"))
+    app.segmentedControls.buttons["Dark"].tap()
+    XCTAssertFalse(reading().contains("Georgia"))
+    app.segmentedControls.buttons["Light"].tap()
+    app.buttons["Reset to theme defaults"].tap()
+    XCTAssertFalse(reading().contains("Georgia"))
+  }
+
+  func testLicensesOpenFullTexts() throws {
+    try launch()
+    app.buttons["settings.licenses"].tap()
+    let mit = app.buttons["MIT License (Datalith)"]
+    XCTAssertTrue(mit.waitForExistence(timeout: 5))
+    mit.tap()
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Permission is hereby granted")).firstMatch.exists)
+    back()
+    let font = app.buttons["Pixeloid Sans"]
+    for _ in 0..<4 where !font.isHittable { app.swipeUp() }
+    font.tap()
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "SIL OPEN FONT LICENSE")).firstMatch.exists)
+  }
+}

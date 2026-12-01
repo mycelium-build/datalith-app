@@ -5,21 +5,21 @@ struct TodoFilterSheet: View {
   @FocusState private var searching: Bool
   @Environment(\.dynamicTypeSize) private var size
   var body: some View {
-    Form {
+    ThemedForm {
       TextField("Search tasks…", text: $state.query.search).focused($searching)
         .autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityIdentifier(
           "todoSearch")
-      Section("Show") {
+      themedSection("Show") {
         ForEach(TodoFilter.choices, id: \.self) { item in
           choice(item.label, selected: state.query.filter == item) { state.query.filter = item }
         }
       }
-      Section("Sort by") {
+      themedSection("Sort by") {
         ForEach(TodoSort.choices, id: \.self) { item in
           choice(item.label, selected: state.query.sort == item) { state.query.sort = item }
         }
       }
-      Section("Order") {
+      themedSection("Order") {
         if size.isAccessibilitySize {
           choice("Ascending", selected: !state.query.descending) { state.query.descending = false }
           choice("Descending", selected: state.query.descending) { state.query.descending = true }
@@ -31,7 +31,7 @@ struct TodoFilterSheet: View {
         }
       }
       if state.active { Button("Reset") { state.reset() } }
-    }.scrollContentBackground(.hidden).background(Theme.canvas)
+    }.themedSheet()
       .onAppear { searching = state.focusSearch }
   }
   private func choice(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -63,6 +63,7 @@ final class TaskController: UIHostingController<TaskForm> {
       (UIKeyCommand.inputUpArrow, #selector(up)), (UIKeyCommand.inputDownArrow, #selector(down)),
     ].map {
       let key = UIKeyCommand(input: $0.0, modifierFlags: .alternate, action: $0.1)
+      key.discoverabilityTitle = $0.0 == UIKeyCommand.inputUpArrow ? "Increase priority" : "Decrease priority"
       key.wantsPriorityOverSystemBehavior = true
       return key
     }
@@ -91,12 +92,12 @@ struct TaskForm: View {
     draft.priority = choices[(index + delta + choices.count) % choices.count]
   }
   var body: some View {
-    Form {
-      Section("Description") {
+    ThemedForm {
+      themedSection("Description") {
         TextField("Description", text: $draft.description, axis: .vertical)
           .focused($focused).accessibilityIdentifier("todoDescription")
       }
-      Section("Priority") {
+      themedSection("Priority") {
         let extra = Self.priorities.contains(draft.priority) ? [] : [draft.priority]
         TodoWrap {
           ForEach(Self.priorities + extra, id: \.self) { p in
@@ -118,7 +119,7 @@ struct TaskForm: View {
           }
         }
       }
-      Section("Creation date") {
+      themedSection("Creation date") {
         if draft.date == nil {
           Button("Set date") { draft.date = Self.formatter.string(from: Date()) }
         } else {
@@ -138,7 +139,7 @@ struct TaskForm: View {
           Button("Delete", role: .destructive) { state.delete(model) }.foregroundStyle(Theme.danger)
         }
       }
-    }.disabled(!model.todoWritable).scrollContentBackground(.hidden).background(Theme.canvas)
+    }.disabled(!model.todoWritable).themedSheet()
       .tint(Theme.accent).onAppear { focused = state.focusDescription }
   }
 }

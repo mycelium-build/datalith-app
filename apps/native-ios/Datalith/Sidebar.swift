@@ -29,7 +29,7 @@ struct Sidebar: View {
         model.browserSheet = .vaults
       } label: {
         HStack {
-          Text(model.vaultName).font(Theme.pixel).lineLimit(nil)
+          Text(model.vaultName).themeFont(.headings, .headline, size: 20).lineLimit(nil)
             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
           Pixel("chevron-down")
           Spacer(minLength: 0)
@@ -73,7 +73,9 @@ struct Sidebar: View {
           }
         }
         Spacer()
-        IconAction(icon: "gear", label: "Settings", id: "settings") {}.disabled(true)
+        IconAction(icon: "gear", label: "Settings", id: "settings") {
+          model.settings = true
+        }
       }.padding(.horizontal, 10)
     }
   }

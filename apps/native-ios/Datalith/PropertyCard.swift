@@ -8,7 +8,8 @@ final class PropertyAttachment: NSTextAttachment {
     edit: @escaping (Int) -> Void, follow: @escaping (String) -> Void
   ) {
     let pointSize = bodySize * 0.75
-    let keyFont = UIFont.boldSystemFont(ofSize: pointSize)
+    let font = ThemeFonts.ui(.reading).withSize(pointSize)
+    let keyFont = font.withTraits(.traitBold)
     let keyWidth = min(
       width * 0.4,
       ceil(
@@ -45,7 +46,7 @@ final class PropertyAttachment: NSTextAttachment {
         }
       }
     }
-    .font(.system(size: pointSize)).foregroundStyle(Theme.muted)
+    .font(Font(font)).foregroundStyle(Theme.muted)
     .padding(10).frame(width: width, alignment: .leading)
     .background(
       Color(uiColor: Theme.ui("muted.background", fallback: .secondarySystemFill)),

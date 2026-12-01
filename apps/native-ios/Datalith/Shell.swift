@@ -16,7 +16,7 @@ struct Shell: View {
         wide && size.isAccessibilitySize
         ? min(400, geo.size.width * 0.46) : min(320, geo.size.width * 0.85)
       let dock = wide && model.docked
-      let reveal = min(width, max(0, (model.drawer ? width : 0) + translation))
+      let reveal = model.settings ? 0 : min(width, max(0, (model.drawer ? width : 0) + translation))
       ZStack(alignment: .leading) {
         HStack(spacing: 0) {
           if dock {
@@ -30,7 +30,7 @@ struct Shell: View {
             Button {
               settle { model.drawer = false }
             } label: {
-              Color.black.opacity(0.28 * reveal / width)
+              Color(uiColor: Theme.ui("overlay", fallback: .black)).opacity(reveal / width)
                 .frame(width: geo.size.width - reveal)
                 .contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Close sidebar").accessibilityIdentifier(
@@ -47,7 +47,7 @@ struct Shell: View {
       }
       .background {
         ShellPan(
-          blocked: model.browserSheet != nil || model.picker || model.todo.sheet != nil
+          blocked: model.settings || model.browserSheet != nil || model.picker || model.todo.sheet != nil
             || model.base.hasSheet,
           wide: wide, drawer: model.drawer,
           dockWidth: dock ? width : 0,
@@ -79,6 +79,15 @@ struct Shell: View {
             }
           })
       }
+      .sheet(isPresented: settingsPresentation(onPad: true)) {
+        NavigationStack {
+          SettingsView(vault: model.service?.url).toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+              Button("Done") { model.settings = false }
+            }
+          }
+        }.appAppearance().presentationSizing(.form)
+      }
       .sheet(
         isPresented: Binding(
           get: { model.browserSheet != nil }, set: { if !$0 { model.browserSheet = nil } }),
@@ -106,7 +115,12 @@ struct Shell: View {
         pull = 0
         model.drawer = false
       }
-    }
+    }.appAppearance()
+  }
+
+  private func settingsPresentation(onPad: Bool) -> Binding<Bool> {
+    Binding(get: { (UIDevice.current.userInterfaceIdiom == .pad) == onPad && model.settings },
+            set: { if (UIDevice.current.userInterfaceIdiom == .pad) == onPad { model.settings = $0 } })
   }
 
   private func settle(_ change: () -> Void) { withAnimation(.easeOut(duration: 0.2), change) }
@@ -120,9 +134,7 @@ struct Shell: View {
   }
 
   private var documentTitle: some View {
-    let base = UIFont(name: "PixeloidSans", size: 20) ?? .systemFont(ofSize: 20)
-    let font = UIFontMetrics(forTextStyle: .body).scaledFont(for: base)
-    return Text(model.searching ? "Search" : model.title).font(Font(font))
+    Text(model.searching ? "Search" : model.title).themeFont(.headings, .headline, size: 20)
       .accessibilityAddTraits(.isHeader).accessibilityIdentifier("documentTitle")
   }
 
@@ -174,6 +186,8 @@ struct Shell: View {
         }
       }
       .toolbarVisibility(size.isAccessibilitySize ? .hidden : .automatic, for: .navigationBar)
+      .navigationDestination(isPresented: settingsPresentation(onPad: false)) { SettingsView(vault: model.service?.url) }
+      .toolbarBackground(Theme.canvas, for: .navigationBar, .bottomBar)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         if !size.isAccessibilitySize, model.path != nil || model.searching {
@@ -238,7 +252,7 @@ struct Shell: View {
       }
     }
     .disabled(model.loading)
-    .accessibilityHidden(!wide && model.drawer)
+    .accessibilityHidden(!wide && model.drawer && !model.settings)
     .accessibilityAction(named: "Open sidebar") {
       if wide { model.docked = true } else { model.drawer = true }
     }

@@ -32,6 +32,7 @@ struct ToastView: View {
         Button("Undo", action: undo).foregroundStyle(Theme.accent).frame(minHeight: 44)
       }
     }
+    .themeFont().foregroundStyle(Color(uiColor: Theme.ui("popover.foreground", fallback: .label)))
     .padding(.horizontal, 18).padding(.vertical, 6)
     .background(Theme.panel, in: Capsule()).shadow(radius: 3)
     .padding(.horizontal, 8)

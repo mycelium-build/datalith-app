@@ -54,6 +54,7 @@ private struct ReadingText: UIViewRepresentable {
   let model: AppModel
   @Environment(\.dynamicTypeSize) private var size
 
+  @Environment(\.themeRevision) private var appearance
   @Environment(\.colorScheme) private var scheme
 
   final class Coordinator: NSObject, UITextViewDelegate {
@@ -62,6 +63,7 @@ private struct ReadingText: UIViewRepresentable {
     var lastScheme: ColorScheme?
     var lastSize: DynamicTypeSize?
     var revision = -1
+    var appearance = -1
     var width: CGFloat = 0
     let path: String?
     init(_ model: AppModel) {
@@ -170,10 +172,6 @@ private struct ReadingText: UIViewRepresentable {
           return true
         }
       ] : []
-    view.linkTextAttributes = [
-      .foregroundColor: Theme.link,
-      .underlineStyle: NSUnderlineStyle.single.rawValue,
-    ]
     view.delegate = context.coordinator
     view.addGestureRecognizer(
       UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped)))
@@ -185,8 +183,10 @@ private struct ReadingText: UIViewRepresentable {
     let c = context.coordinator
     guard
       c.lastSource != model.source || c.lastScheme != scheme || c.lastSize != size || c.revision != revision
-        || c.width != width
+        || c.width != width || c.appearance != appearance
     else { return }
+    c.appearance = appearance
+    view.linkTextAttributes = [.foregroundColor: Theme.link, .underlineStyle: NSUnderlineStyle.single.rawValue]
     c.lastSource = model.source
     c.lastScheme = scheme
     c.lastSize = size
@@ -232,14 +232,14 @@ private struct ReadingText: UIViewRepresentable {
     let result = NSMutableAttributedString()
     let ink = Theme.ui("foreground", fallback: .label)
     let muted = Theme.ui("muted.foreground", fallback: .secondaryLabel)
-    let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+    let body = ThemeFonts.ui(.reading, traits: traits)
     if model.source.isEmpty || model.documentKind != .note {
       let empty = model.source.isEmpty
       return NSAttributedString(
         string: empty ? (model.writable ? "Tap to write" : "") : model.source,
         attributes: [
           .font: model.documentKind == .note
-            ? body : UIFont.monospacedSystemFont(ofSize: body.pointSize, weight: .regular),
+            ? body : ThemeFonts.ui(.code, traits: traits),
           .foregroundColor: empty ? muted : ink, sourceOffset: 0,
           sourceLength: model.source.utf16.count,
         ])
@@ -257,9 +257,8 @@ private struct ReadingText: UIViewRepresentable {
         case .frontmatter: .footnote
         default: .body
         }
-      let preferred = UIFont.preferredFont(forTextStyle: style, compatibleWith: traits)
-      let font = block.kind == .heading
-        ? UIFont(name: "PixeloidSans", size: preferred.pointSize) ?? preferred : preferred
+      let font = ThemeFonts.ui(block.kind == .heading ? .headings : block.kind == .code ? .code : .reading,
+                               style, traits: traits)
       let base: [NSAttributedString.Key: Any] = [
         .font: font,
         .foregroundColor: block.kind == .frontmatter || block.quoteDepth > 0 ? muted : ink,
@@ -296,7 +295,7 @@ private struct ReadingText: UIViewRepresentable {
         var attributes = base
         var face =
           span.code || block.kind == .frontmatter
-          ? UIFont.monospacedSystemFont(ofSize: font.pointSize, weight: .regular) : font
+          ? ThemeFonts.ui(.code, style, traits: traits) : font
         if span.bold { face = face.withTraits(.traitBold) }
         if span.italic { face = face.withTraits(.traitItalic) }
         attributes[.font] = face

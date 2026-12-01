@@ -47,11 +47,11 @@ struct BrowserSheets: View {
         }
       }
     }
-    .foregroundStyle(Theme.ink).tint(Theme.accent)
+    .themedSheet()
   }
 
   private var vaults: some View {
-    List {
+    ThemedList {
       Section {
         Button {
           Task {
@@ -109,11 +109,11 @@ struct BrowserSheets: View {
   }
 
   private func actions(_ node: TreeNode?) -> some View {
-    List {
+    ThemedList {
       if let node {
         HStack {
           Pixel(node.icon)
-          Text(node.name).font(Theme.pixel).fixedSize(horizontal: false, vertical: true)
+          Text(node.name).themeFont(.headings, .headline, size: 20).fixedSize(horizontal: false, vertical: true)
         }.accessibilityAddTraits(.isHeader)
       }
       if model.writable, node == nil || node?.kind == .folder {
@@ -165,8 +165,8 @@ struct BrowserSheets: View {
 
   private func destinations(_ node: TreeNode) -> some View {
     VStack(alignment: .leading) {
-      Text("Move to…").font(Theme.pixel).accessibilityAddTraits(.isHeader).padding()
-      List {
+      Text("Move to…").themeFont(.headings, .headline, size: 20).accessibilityAddTraits(.isHeader).padding()
+      ThemedList {
         destination("", label: model.vaultName, node: node)
         ForEach(folders(model.nodes), id: \.path) { folder in
           destination(folder.path, label: folder.path, node: node)
@@ -208,7 +208,7 @@ private struct NameSheet: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 12) {
-        Text(title).font(Theme.pixel).accessibilityAddTraits(.isHeader)
+        Text(title).themeFont(.headings, .headline, size: 20).accessibilityAddTraits(.isHeader)
         SelectedName(initial: initial, title: title) { value in
           guard !busy else { return }
           busy = true
@@ -216,7 +216,7 @@ private struct NameSheet: View {
             defer { busy = false }
             do { try await submit(value) } catch { self.error = fileMessage(error) }
           }
-        }.frame(height: max(44, UIFont.preferredFont(forTextStyle: .body).lineHeight + 20))
+        }.frame(height: max(44, ThemeFonts.ui(.interface).lineHeight + 20))
         if let error { Text(error).foregroundStyle(Theme.danger) }
       }.padding(24)
     }.padding(.top, 12)
@@ -248,7 +248,6 @@ private struct SelectedName: UIViewRepresentable {
     let field = Field()
     field.borderStyle = .roundedRect
     field.text = initial
-    field.font = .preferredFont(forTextStyle: .body)
     field.adjustsFontForContentSizeCategory = true
     field.autocorrectionType = .no
     field.returnKeyType = .done
@@ -257,5 +256,9 @@ private struct SelectedName: UIViewRepresentable {
     field.accessibilityIdentifier = "entryName"
     return field
   }
-  func updateUIView(_ view: Field, context: Context) { view.submit = submit }
+  func updateUIView(_ view: Field, context: Context) {
+    view.font = ThemeFonts.ui(.interface, traits: view.traitCollection)
+    view.textColor = UIColor(Theme.ink)
+    view.submit = submit
+  }
 }

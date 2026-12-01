@@ -1,18 +1,21 @@
 import SwiftUI
 
 struct GraphInput: UIViewRepresentable {
+  @Environment(\.themeRevision) private var appearance
   let scene: GraphScene
   let open: (String) -> Void
   func makeUIView(context: Context) -> GraphTouchSurface { GraphTouchSurface() }
   func updateUIView(_ view: GraphTouchSurface, context: Context) {
     view.open = open
     view.install(scene)
+    if view.appearance != appearance { view.appearance = appearance; view.setNeedsDisplay() }
   }
   static func dismantleUIView(_ view: GraphTouchSurface, coordinator: ()) { view.stop() }
 }
 
 final class GraphTouchSurface: UIView {
   var open: ((String) -> Void)?
+  var appearance = -1
   private(set) var scene: GraphScene?
   private var link: CADisplayLink?
   private var previousTime: CFTimeInterval?

@@ -3,6 +3,8 @@ mod base;
 pub use base::*;
 mod file_actions;
 mod markdown;
+mod theme;
+pub use theme::*;
 mod todo;
 mod tree;
 pub use todo::*;

@@ -31,7 +31,7 @@ struct SearchPanel: View {
             open(selection)
             return true
           })
-          .frame(height: max(44, UIFont.preferredFont(forTextStyle: .body).lineHeight + 10))
+          .frame(height: max(44, ThemeFonts.ui(.interface).lineHeight + 10))
         }.padding(.horizontal, 12)
           .background(Theme.panel, in: RoundedRectangle(cornerRadius: 9))
         if !size.isAccessibilitySize {
@@ -44,7 +44,7 @@ struct SearchPanel: View {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 0) {
             if trimmed.isEmpty && !recents.isEmpty {
-              Text("Recent").font(.headline).padding(.horizontal, 16).padding(.vertical, 8)
+              Text("Recent").themeFont(.headings, .headline).padding(.horizontal, 16).padding(.vertical, 8)
                 .accessibilityAddTraits(.isHeader)
               ForEach(recents, id: \.path) { node in
                 row(path: node.path, name: node.name, folder: folder(node.path.parentKey), hit: nil)
@@ -113,14 +113,14 @@ struct SearchPanel: View {
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
           layout {
             Text(name).fontWeight(.semibold)
-            if let folder { Text(folder).font(.caption).lineLimit(1).foregroundStyle(Theme.muted) }
+            if let folder { Text(folder).themeFont(.interface, .caption1).lineLimit(1).foregroundStyle(Theme.muted) }
             if let hit {
               if !size.isAccessibilitySize { Spacer(minLength: 0) }
               badge(hit)
             }
           }
           if let hit, !hit.snippet.isEmpty {
-            Text(snippet(hit)).font(.subheadline).foregroundStyle(Theme.muted)
+            Text(snippet(hit)).themeFont(.interface, .subheadline).foregroundStyle(Theme.muted)
               .lineLimit(1).truncationMode(.tail)
           }
         }
@@ -137,7 +137,7 @@ struct SearchPanel: View {
     let ratio = best > 0 ? hit.score / best : 0
     let color = Color(uiColor: ratio >= 0.66 ? Theme.success : ratio >= 0.33 ? Theme.warning : Theme.info)
     return Text(verbatim: String(format: "%.2f", hit.score))
-      .font(.caption.monospacedDigit()).foregroundStyle(color).fixedSize()
+      .themeFont(.interface, .caption1).monospacedDigit().foregroundStyle(color).fixedSize()
       .padding(.horizontal, 5).padding(.vertical, 2)
       .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
   }
@@ -148,7 +148,7 @@ struct SearchPanel: View {
       let ns = NSRange(location: Int(highlight.location), length: Int(highlight.length))
       if let range = Range(ns, in: hit.snippet), let indices = Range(range, in: result) {
         result[indices].backgroundColor = Color(uiColor: Theme.warning).opacity(0.3)
-        result[indices].font = .subheadline.weight(.semibold)
+        result[indices].inlinePresentationIntent = .stronglyEmphasized
       }
     }
     return result
@@ -171,9 +171,10 @@ private struct SearchField: UIViewRepresentable {
       if window != nil { DispatchQueue.main.async { [weak self] in self?.becomeFirstResponder() } }
     }
     override var keyCommands: [UIKeyCommand]? {
-      [(UIKeyCommand.inputUpArrow, #selector(up)), (UIKeyCommand.inputDownArrow, #selector(down)),
-       (UIKeyCommand.inputEscape, #selector(escape)), ("\r", #selector(enter))].map { input, action in
+      [(UIKeyCommand.inputUpArrow, #selector(up), "Previous result"), (UIKeyCommand.inputDownArrow, #selector(down), "Next result"),
+       (UIKeyCommand.inputEscape, #selector(escape), "Close search"), ("\r", #selector(enter), "Open result")].map { input, action, title in
         let key = UIKeyCommand(input: input, modifierFlags: [], action: action)
+        key.discoverabilityTitle = title
         key.wantsPriorityOverSystemBehavior = true
         return key
       }
@@ -196,9 +197,7 @@ private struct SearchField: UIViewRepresentable {
 
   func makeUIView(context: Context) -> Field {
     let field = Field()
-    field.textColor = Theme.ui("foreground", fallback: .label)
     field.placeholder = "Search"
-    field.font = .preferredFont(forTextStyle: .body)
     field.adjustsFontForContentSizeCategory = true
     field.autocorrectionType = .no
     field.autocapitalizationType = .none
@@ -211,6 +210,8 @@ private struct SearchField: UIViewRepresentable {
   }
 
   func updateUIView(_ field: Field, context: Context) {
+    field.font = ThemeFonts.ui(.interface, traits: field.traitCollection)
+    field.textColor = UIColor(Theme.ink)
     if field.text != query { field.text = query }
     field.update = { query = $0 }
     field.moveSelection = move

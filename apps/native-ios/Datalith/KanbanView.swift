@@ -90,10 +90,8 @@ struct KanbanView: View {
   @State private var moving = false
 
   private var current: String? { selected ?? snapshot.groups.first?.rawJson }
-  private let secondary = Color(
-    uiColor: Theme.ui("secondary.background", fallback: .secondarySystemBackground))
-  private let dropTarget = Color(
-    uiColor: Theme.ui("drop_target.background", fallback: Theme.primary.withAlphaComponent(0.2)))
+  private var secondary: Color { Color(uiColor: Theme.ui("secondary.background", fallback: .secondarySystemBackground)) }
+  private var dropTarget: Color { Color(uiColor: Theme.ui("drop_target.background", fallback: Theme.primary.withAlphaComponent(0.2))) }
 
   var body: some View {
     GeometryReader { geo in
@@ -135,7 +133,7 @@ struct KanbanView: View {
         .onPreferenceChange(BoardFrames.self) { frames = $0 }
         .overlay(alignment: .topLeading) {
           if let drag, drag.moved, drag.row.card?.movable == true {
-            Text(title(drag.row)).font(.subheadline.weight(.semibold)).lineLimit(1)
+            Text(title(drag.row)).themeFont(.interface, .subheadline).fontWeight(.semibold).lineLimit(1)
               .padding(8).background(Theme.panel, in: RoundedRectangle(cornerRadius: 6))
               .shadow(radius: 3).position(x: drag.point.x, y: drag.point.y - 28)
               .allowsHitTesting(false).accessibilityHidden(true)
@@ -177,13 +175,13 @@ struct KanbanView: View {
         get: { state.cardActions != nil }, set: { if !$0 { state.cardActions = nil } })
     ) {
       if let row = snapshot.rows.first(where: { $0.path == state.cardActions }) {
-        List {
+        ThemedList {
           Button("Open") {
             state.cardActions = nil
             open(row)
           }
           if row.card?.movable == true && snapshot.groups.count > 1 {
-            Section("Move to…") {
+            themedSection("Move to…") {
               ForEach(
                 snapshot.groups.filter { !rows($0).contains(where: { $0.path == row.path }) },
                 id: \.rawJson
@@ -193,7 +191,7 @@ struct KanbanView: View {
               }
             }
           }
-        }.disabled(moving).presentationDetents([.medium, .large]).presentationDragIndicator(
+        }.themedSheet().disabled(moving).presentationDetents([.medium, .large]).presentationDragIndicator(
           .visible)
       }
     }
@@ -225,7 +223,7 @@ struct KanbanView: View {
             Button {
               choose(group.rawJson)
             } label: {
-              Text("\(group.label) (\(group.count))").font(.subheadline.weight(.semibold))
+              Text("\(group.label) (\(group.count))").themeFont(.headings, .subheadline).fontWeight(.semibold)
                 .foregroundStyle(active ? Theme.ink : Theme.muted)
                 .padding(.horizontal, 8).frame(minHeight: 44)
                 .background(target == group.rawJson ? dropTarget : Color.clear)
@@ -252,7 +250,7 @@ struct KanbanView: View {
   private func column(_ group: BaseGroup, wide: Bool) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       if wide {
-        Text("\(group.label) (\(group.count))").font(.subheadline.weight(.semibold))
+        Text("\(group.label) (\(group.count))").themeFont(.headings, .subheadline).fontWeight(.semibold)
           .foregroundStyle(Theme.muted).padding([.top, .horizontal], 8)
       }
       ScrollView {
@@ -290,11 +288,11 @@ struct KanbanView: View {
         BaseCover(service: model.service, path: cover).aspectRatio(1.5, contentMode: .fit)
       }
       VStack(alignment: .leading, spacing: 6) {
-        Text(title(row)).font(.body.weight(.semibold))
+        Text(title(row)).themeFont().fontWeight(.semibold)
         ForEach(row.card?.fields ?? [], id: \.self) { index in
           VStack(alignment: .leading, spacing: 1) {
-            Text(snapshot.columns[Int(index)].label).font(.caption).foregroundStyle(Theme.muted)
-            Text(row.cells[Int(index)].display).font(.subheadline)
+            Text(snapshot.columns[Int(index)].label).themeFont(.interface, .caption1).foregroundStyle(Theme.muted)
+            Text(row.cells[Int(index)].display).themeFont(.interface, .subheadline)
           }
         }
       }.lineLimit(nil).fixedSize(horizontal: false, vertical: true).padding(8)
@@ -400,8 +398,8 @@ private struct NewCardSheet: View {
             } catch { self.error = fileMessage(error) }
           }
         }
-      if let error { Text(error).font(.footnote).foregroundStyle(Theme.danger) }
-    }.padding().presentationDetents(
+      if let error { Text(error).themeFont(.interface, .footnote).foregroundStyle(Theme.danger) }
+    }.padding().themedSheet().presentationDetents(
       typeSize.isAccessibilitySize ? [.medium, .large] : [.height(110), .medium]
     )
     .presentationDragIndicator(.visible).onAppear { focused = true }
