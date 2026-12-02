@@ -271,17 +271,24 @@ pub fn toolbar_slot(bar: Bar) -> impl gpui_kit::IntoElement {
     .flex_none()
 }
 
-pub fn place_toolbars() -> impl gpui_kit::IntoElement {
+pub fn place_toolbars(show_content: bool) -> impl gpui_kit::IntoElement {
     use gpui_kit::Styled as _;
     unsafe extern "C" {
         fn datalith_place_toolbars(sidebar: BarFrame, content: BarFrame);
     }
     gpui_kit::canvas(
         |_, _, _| {},
-        |_, (), _, _| {
+        move |_, (), _, _| {
             let frames = PAINTED_BARS.take();
+            // Items arrive asynchronously in UIKit. Visibility and geometry must
+            // come from the same paint, especially as the editor gives up its bar.
+            let content = if show_content {
+                frames.content
+            } else {
+                BarFrame::default()
+            };
             unsafe {
-                datalith_place_toolbars(frames.sidebar, frames.content);
+                datalith_place_toolbars(frames.sidebar, content);
             }
         },
     )

@@ -1554,7 +1554,7 @@ impl Render for Workspace {
         panel = panel.children(self.sidebar_layer(shown.browser, &controls, window, cx));
         #[cfg(target_os = "ios")]
         {
-            panel = panel.child(crate::ios::place_toolbars());
+            panel = panel.child(crate::ios::place_toolbars(controls.arrows));
         }
         self.with_arbiter(panel, cx).on_key_down(cx.listener(
             |v, event: &gpui_kit::KeyDownEvent, w, cx| {

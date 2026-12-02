@@ -81,15 +81,15 @@ static void applySidebar(NSArray *entries) {
 // These slots are in GPUI view points, already inside its unobstructed
 // bounds. The pane split, including the position of the hinge, lives in Rust.
 typedef struct { float x, y, width, height; } DatalithBarFrame;
-static void place(UIView *bar, DatalithBarFrame slot, BOOL visible) {
+static void place(UIView *bar, DatalithBarFrame slot) {
     CGRect frame = CGRectMake(slot.x, slot.y, slot.width, slot.height);
-    bar.hidden = !visible || CGRectIsEmpty(frame);
-    if (!bar.hidden && !CGRectEqualToRect(bar.frame, frame)) bar.frame = frame;
+    if (!CGRectIsEmpty(frame) && !CGRectEqualToRect(bar.frame, frame)) bar.frame = frame;
+    bar.hidden = CGRectIsEmpty(frame);
 }
 
 void datalith_place_toolbars(DatalithBarFrame sidebar, DatalithBarFrame content) {
-    place(sidebarBar, sidebar, YES);
-    place(contentBar, content, [controls[@"arrows"] boolValue] && ![controls[@"keyboard"] boolValue]);
+    place(sidebarBar, sidebar);
+    place(contentBar, content);
 }
 
 // GPUI recognizes taps, pans and long presses from the touches it is given,
@@ -290,7 +290,6 @@ static void applyControls(void) {
     controller.navigationItem.leftBarButtonItems = browsing ? @[] : commands;
     if (browsing) [commands insertObject:[UIBarButtonItem flexibleSpaceItem] atIndex:leading];
     contentBar.items = browsing ? commands : @[];
-    contentBar.hidden = !arrows || [model[@"keyboard"] boolValue];
     BOOL drawer = browsing && !arrows;
     [navigation setNavigationBarHidden:drawer || (browsing && !regular
         && !controller.navigationItem.rightBarButtonItems.count && !controller.navigationItem.title) animated:NO];
