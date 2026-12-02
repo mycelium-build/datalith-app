@@ -20,6 +20,11 @@ views:
           border:
             color: 'oklch(50% 0.1 260)'
             width: 2.0
+          hover:
+            size: 1.6
+            border:
+              color: 'oklch(85% 0.12 60)'
+              width: 3.0
     display:
       edge:
         color: 'oklch(70% 0.05 250 / 45%)'

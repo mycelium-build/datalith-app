@@ -178,6 +178,19 @@ fn android_view(vault: &AndroidVault, expected: &Value) -> Value {
                 .rows
                 .iter()
                 .map(|row| {
+                    if added_name {
+                        // The inserted name column becomes the row's title: it must be the stem.
+                        let stem = std::path::Path::new(&row.path)
+                            .file_stem()
+                            .and_then(|stem| stem.to_str())
+                            .unwrap_or_default();
+                        assert_eq!(
+                            row.cells.first().map(|cell| cell.text.as_str()),
+                            Some(stem),
+                            "{base} {view} {}: the added file.name cell",
+                            row.path
+                        );
+                    }
                     let cells: Vec<Value> = columns
                         .iter()
                         .zip(row.cells.iter().skip(skip))

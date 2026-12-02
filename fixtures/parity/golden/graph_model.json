@@ -8245,14 +8245,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 003",
         "orphan": false,
         "path": "parity/graph/nodes/Node 003.md",
@@ -8261,9 +8261,7 @@
           68.86013
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -8364,14 +8362,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 007",
         "orphan": false,
         "path": "parity/graph/nodes/Node 007.md",
@@ -8380,9 +8378,7 @@
           -47.89843
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -8483,14 +8479,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 011",
         "orphan": false,
         "path": "parity/graph/nodes/Node 011.md",
@@ -8499,9 +8495,7 @@
           105.86881
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -8602,14 +8596,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 015",
         "orphan": false,
         "path": "parity/graph/nodes/Node 015.md",
@@ -8618,9 +8612,7 @@
           68.17722
         ],
         "radius": 11.031119,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -8721,14 +8713,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 019",
         "orphan": false,
         "path": "parity/graph/nodes/Node 019.md",
@@ -8737,9 +8729,7 @@
           -92.51308
         ],
         "radius": 7.5155597,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -8840,14 +8830,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 023",
         "orphan": false,
         "path": "parity/graph/nodes/Node 023.md",
@@ -8856,9 +8846,7 @@
           -9.348245
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -8959,14 +8947,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 027",
         "orphan": false,
         "path": "parity/graph/nodes/Node 027.md",
@@ -8975,9 +8963,7 @@
           44.21798
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -9078,14 +9064,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 031",
         "orphan": false,
         "path": "parity/graph/nodes/Node 031.md",
@@ -9094,9 +9080,7 @@
           -17.409397
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -9197,14 +9181,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 035",
         "orphan": false,
         "path": "parity/graph/nodes/Node 035.md",
@@ -9213,9 +9197,7 @@
           12.77767
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -9316,14 +9298,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 039",
         "orphan": false,
         "path": "parity/graph/nodes/Node 039.md",
@@ -9332,9 +9314,7 @@
           -58.02253
         ],
         "radius": 7.5155597,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -9435,14 +9415,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 043",
         "orphan": false,
         "path": "parity/graph/nodes/Node 043.md",
@@ -9451,9 +9431,7 @@
           105.373184
         ],
         "radius": 11.031119,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -9554,14 +9532,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 047",
         "orphan": false,
         "path": "parity/graph/nodes/Node 047.md",
@@ -9570,9 +9548,7 @@
           206.12665
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -9673,14 +9649,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 051",
         "orphan": false,
         "path": "parity/graph/nodes/Node 051.md",
@@ -9689,9 +9665,7 @@
           148.50453
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -9792,14 +9766,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 055",
         "orphan": false,
         "path": "parity/graph/nodes/Node 055.md",
@@ -9808,9 +9782,7 @@
           80.26887
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -9911,14 +9883,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 059",
         "orphan": false,
         "path": "parity/graph/nodes/Node 059.md",
@@ -9927,9 +9899,7 @@
           92.01999
         ],
         "radius": 7.5155597,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -10030,14 +10000,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 063",
         "orphan": false,
         "path": "parity/graph/nodes/Node 063.md",
@@ -10046,9 +10016,7 @@
           0.7455167
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -10149,14 +10117,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 067",
         "orphan": false,
         "path": "parity/graph/nodes/Node 067.md",
@@ -10165,9 +10133,7 @@
           71.69889
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -10268,14 +10234,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 071",
         "orphan": false,
         "path": "parity/graph/nodes/Node 071.md",
@@ -10284,9 +10250,7 @@
           5.3837643
         ],
         "radius": 11.031119,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -10387,14 +10351,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 075",
         "orphan": false,
         "path": "parity/graph/nodes/Node 075.md",
@@ -10403,9 +10367,7 @@
           120.4084
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -10506,14 +10468,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 079",
         "orphan": false,
         "path": "parity/graph/nodes/Node 079.md",
@@ -10522,9 +10484,7 @@
           46.878567
         ],
         "radius": 7.5155597,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -10625,14 +10585,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 083",
         "orphan": false,
         "path": "parity/graph/nodes/Node 083.md",
@@ -10641,9 +10601,7 @@
           -32.601307
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -10744,14 +10702,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 087",
         "orphan": false,
         "path": "parity/graph/nodes/Node 087.md",
@@ -10760,9 +10718,7 @@
           -124.31823
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -10863,14 +10819,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 091",
         "orphan": false,
         "path": "parity/graph/nodes/Node 091.md",
@@ -10879,9 +10835,7 @@
           -183.19911
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -10982,14 +10936,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 095",
         "orphan": false,
         "path": "parity/graph/nodes/Node 095.md",
@@ -10998,9 +10952,7 @@
           234.50917
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -11101,14 +11053,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 099",
         "orphan": false,
         "path": "parity/graph/nodes/Node 099.md",
@@ -11117,9 +11069,7 @@
           -165.34746
         ],
         "radius": 11.368273,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -11220,14 +11170,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 103",
         "orphan": false,
         "path": "parity/graph/nodes/Node 103.md",
@@ -11236,9 +11186,7 @@
           -117.157074
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -11339,14 +11287,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 107",
         "orphan": false,
         "path": "parity/graph/nodes/Node 107.md",
@@ -11355,9 +11303,7 @@
           -47.126446
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,
@@ -11458,14 +11404,14 @@
           1.0
         ],
         "hover_border_color": [
-          0.25226003,
-          0.38749683,
-          0.61114067,
+          1.0,
+          0.7320805,
+          0.4808191,
           1.0
         ],
-        "hover_border_width": 2.0,
+        "hover_border_width": 3.0,
         "hover_color": null,
-        "hover_size": 1.0,
+        "hover_size": 1.6,
         "label": "Node 111",
         "orphan": false,
         "path": "parity/graph/nodes/Node 111.md",
@@ -11474,9 +11420,7 @@
           42.613293
         ],
         "radius": 6.218071,
-        "unset": [
-          "hover_size"
-        ]
+        "unset": []
       },
       {
         "border_color": null,

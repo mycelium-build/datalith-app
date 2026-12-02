@@ -88,6 +88,10 @@ fn parity_icons_exist_and_are_fresh() {
         .unwrap_or_default();
     let expected = manifest_icons();
     if std::env::var_os("UPDATE_GOLDEN").is_some_and(|value| value == "1") {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "UPDATE_GOLDEN=1 is refused when CI is set: regenerate the manifest locally"
+        );
         manifest.insert("icons".to_owned(), expected);
         let mut text = serde_json::to_string_pretty(&Value::Object(manifest))
             .unwrap_or_else(|error| panic!("{error}"));
