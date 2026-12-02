@@ -7,8 +7,8 @@ use serde_json::Value;
 
 /// How far two numbers of a golden may drift apart.
 ///
-/// Values are computed with `f32` and the platform's `libm` (`ln`, `sin`, `cos`, `hypot`), whose
-/// last bits differ between macOS and Linux; on one machine a run reproduces a golden exactly.
+/// Values are computed with `f32` and the platform's `libm` (`sin`, `cos`, `hypot`). On one
+/// machine the desktop and the app compute them bit for bit alike.
 #[derive(Clone, Copy, Debug)]
 pub struct Tolerance {
     pub absolute: f64,
@@ -21,10 +21,17 @@ impl Tolerance {
         absolute: 1e-5,
         relative: 1e-5,
     };
-    /// For positions after hundreds of simulation steps, in world units.
+    /// For positions after hundreds of simulation steps, in world units: 0.05, whatever the
+    /// coordinate.
+    ///
+    /// No tolerance can absorb a `libm` that rounds differently: the simulation is chaotic, and
+    /// moving every start position by one ulp moves nodes of the Wiki graph by up to 4.5 units
+    /// after 300 steps (Network: 0.2), measured on macOS. A golden that fails only on another
+    /// platform means that platform's `libm` differs; the layout golden then has to be checked
+    /// on the platform that runs CI.
     pub const LAYOUT: Self = Self {
         absolute: 0.05,
-        relative: 1e-3,
+        relative: 0.0,
     };
 
     fn accepts(self, expected: f64, actual: f64) -> bool {
@@ -42,9 +49,16 @@ pub fn path(name: &str) -> PathBuf {
 }
 
 /// Whether this run rewrites the goldens.
-#[must_use]
-pub fn updating() -> bool {
-    std::env::var_os("UPDATE_GOLDEN").is_some_and(|value| value == "1")
+///
+/// # Errors
+/// Refuses `UPDATE_GOLDEN=1` when `CI` is set: CI checks the committed goldens, it never writes
+/// them.
+pub fn updating() -> Result<bool> {
+    let update = std::env::var_os("UPDATE_GOLDEN").is_some_and(|value| value == "1");
+    if update && std::env::var_os("CI").is_some() {
+        bail!("UPDATE_GOLDEN=1 is refused when CI is set: regenerate the goldens locally");
+    }
+    Ok(update)
 }
 
 /// Compares `actual` with the golden `name`, or rewrites the golden under `UPDATE_GOLDEN=1`.
@@ -53,7 +67,7 @@ pub fn updating() -> bool {
 /// Returns the first difference, or an error reading or writing the golden.
 pub fn check(name: &str, actual: &Value, tolerance: Tolerance) -> Result<()> {
     let path = path(name);
-    if updating() {
+    if updating()? {
         let mut text = serde_json::to_string_pretty(&canonical(actual))?;
         text.push('\n');
         std::fs::write(&path, text).with_context(|| format!("write {}", path.display()))?;

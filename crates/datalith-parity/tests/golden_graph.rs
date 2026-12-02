@@ -2,11 +2,12 @@
 
 use anyhow::Result;
 use datalith_parity::{FixtureVault, desktop, golden};
+use datalith_vault::testing::copy_parity_vault;
 use serde_json::Value;
 
 #[test]
 fn graph_model_matches_desktop() -> Result<()> {
-    let vault = FixtureVault::parity()?;
+    let vault = FixtureVault::open(copy_parity_vault)?;
     let models = desktop::GRAPHS
         .iter()
         .map(|(base, view)| desktop::graph_model(&vault, base, view))
@@ -20,7 +21,7 @@ fn graph_model_matches_desktop() -> Result<()> {
 
 #[test]
 fn graph_layout_matches_desktop() -> Result<()> {
-    let vault = FixtureVault::parity()?;
+    let vault = FixtureVault::open(copy_parity_vault)?;
     let layouts = desktop::GRAPHS
         .iter()
         .map(|(base, view)| desktop::graph_layout(&vault, base, view))

@@ -36,35 +36,23 @@
       }
     ],
     "footer": [
-      {
-        "key": "file.mtime",
-        "label": "Updated",
-        "text": "<time>",
-        "title": "Latest"
-      },
-      {
-        "key": "file.size",
-        "label": "size",
-        "text": "6",
-        "title": "Filled"
-      },
-      {
-        "key": "formula.score",
-        "label": "score",
-        "text": "97",
-        "title": "Max"
-      },
-      {
-        "key": "pages",
-        "label": "pages",
-        "text": "1473",
-        "title": "Sum"
-      },
+      null,
+      null,
+      null,
       {
         "key": "rating",
         "label": "Rating",
         "text": "3.5",
         "title": "roundedAverage"
+      },
+      null,
+      null,
+      null,
+      {
+        "key": "file.mtime",
+        "label": "Updated",
+        "text": "2024-01-01 00:00:00",
+        "title": "Latest"
       }
     ],
     "groups": [
@@ -104,42 +92,30 @@
               },
               {
                 "editable": false,
-                "text": "<time>"
+                "text": "2024-01-01 00:00:00"
               }
             ],
             "path": "examples/bases/notes/reading/Slow Productivity.md"
           }
         ],
         "summaries": [
-          {
-            "key": "file.mtime",
-            "label": "Updated",
-            "text": "<time>",
-            "title": "Latest"
-          },
-          {
-            "key": "file.size",
-            "label": "size",
-            "text": "1",
-            "title": "Filled"
-          },
-          {
-            "key": "formula.score",
-            "label": "score",
-            "text": "-2.6",
-            "title": "Max"
-          },
-          {
-            "key": "pages",
-            "label": "pages",
-            "text": "256",
-            "title": "Sum"
-          },
+          null,
+          null,
+          null,
           {
             "key": "rating",
             "label": "Rating",
             "text": "0",
             "title": "roundedAverage"
+          },
+          null,
+          null,
+          null,
+          {
+            "key": "file.mtime",
+            "label": "Updated",
+            "text": "2024-01-01 00:00:00",
+            "title": "Latest"
           }
         ]
       },
@@ -179,7 +155,7 @@
               },
               {
                 "editable": false,
-                "text": "<time>"
+                "text": "2024-01-01 00:00:00"
               }
             ],
             "path": "examples/bases/notes/projects/Deep Work.md"
@@ -216,7 +192,7 @@
               },
               {
                 "editable": false,
-                "text": "<time>"
+                "text": "2024-01-01 00:00:00"
               }
             ],
             "path": "examples/bases/notes/projects/Atomic Habits.md"
@@ -253,42 +229,30 @@
               },
               {
                 "editable": false,
-                "text": "<time>"
+                "text": "2024-01-01 00:00:00"
               }
             ],
             "path": "examples/bases/notes/projects/Reading Queue.md"
           }
         ],
         "summaries": [
-          {
-            "key": "file.mtime",
-            "label": "Updated",
-            "text": "<time>",
-            "title": "Latest"
-          },
-          {
-            "key": "file.size",
-            "label": "size",
-            "text": "3",
-            "title": "Filled"
-          },
-          {
-            "key": "formula.score",
-            "label": "score",
-            "text": "97",
-            "title": "Max"
-          },
-          {
-            "key": "pages",
-            "label": "pages",
-            "text": "625",
-            "title": "Sum"
-          },
+          null,
+          null,
+          null,
           {
             "key": "rating",
             "label": "Rating",
             "text": "4",
             "title": "roundedAverage"
+          },
+          null,
+          null,
+          null,
+          {
+            "key": "file.mtime",
+            "label": "Updated",
+            "text": "2024-01-01 00:00:00",
+            "title": "Latest"
           }
         ]
       },
@@ -328,7 +292,7 @@
               },
               {
                 "editable": false,
-                "text": "<time>"
+                "text": "2024-01-01 00:00:00"
               }
             ],
             "path": "examples/bases/notes/reading/The Pragmatic Programmer.md"
@@ -365,42 +329,30 @@
               },
               {
                 "editable": false,
-                "text": "<time>"
+                "text": "2024-01-01 00:00:00"
               }
             ],
             "path": "examples/bases/notes/reading/Thinking in Systems.md"
           }
         ],
         "summaries": [
-          {
-            "key": "file.mtime",
-            "label": "Updated",
-            "text": "<time>",
-            "title": "Latest"
-          },
-          {
-            "key": "file.size",
-            "label": "size",
-            "text": "2",
-            "title": "Filled"
-          },
-          {
-            "key": "formula.score",
-            "label": "score",
-            "text": "96.5",
-            "title": "Max"
-          },
-          {
-            "key": "pages",
-            "label": "pages",
-            "text": "592",
-            "title": "Sum"
-          },
+          null,
+          null,
+          null,
           {
             "key": "rating",
             "label": "Rating",
             "text": "4.5",
             "title": "roundedAverage"
+          },
+          null,
+          null,
+          null,
+          {
+            "key": "file.mtime",
+            "label": "Updated",
+            "text": "2024-01-01 00:00:00",
+            "title": "Latest"
           }
         ]
       }

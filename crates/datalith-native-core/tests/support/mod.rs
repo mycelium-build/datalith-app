@@ -35,9 +35,10 @@ pub const TIGHT: Tolerance = Tolerance {
     relative: 1e-5,
 };
 
+/// `datalith_parity::golden::Tolerance::LAYOUT`.
 pub const LAYOUT: Tolerance = Tolerance {
     absolute: 0.05,
-    relative: 1e-3,
+    relative: 0.0,
 };
 
 /// Fails with the first difference between the golden and the value the app builds.
@@ -181,23 +182,34 @@ pub struct AndroidVault {
 }
 
 impl AndroidVault {
-    /// The parity fixture vault: `docs/vault` plus `fixtures/parity/vault-extra`.
+    /// The parity fixture vault: `docs/vault` plus `fixtures/parity/vault-extra`, under the grant
+    /// `content://parity/<name>`.
     #[must_use]
-    pub fn parity(grant: &str) -> Self {
+    pub fn parity(name: &str) -> Self {
+        Self::parity_grant(&format!("content://parity/{name}"))
+    }
+
+    /// The parity fixture vault under `grant`, a golden's grant when its values depend on the
+    /// mount root.
+    #[must_use]
+    pub fn parity_grant(grant: &str) -> Self {
         Self::open(grant, datalith_vault::testing::copy_parity_vault)
     }
 
     /// The sample vault alone, as the desktop captures saw it.
     #[must_use]
-    pub fn docs(grant: &str) -> Self {
-        Self::open(grant, datalith_vault::testing::copy_docs_vault)
+    pub fn docs(name: &str) -> Self {
+        Self::open(
+            &format!("content://parity/{name}"),
+            datalith_vault::testing::copy_docs_vault,
+        )
     }
 
     fn open(grant: &str, copy: fn(&Path) -> std::io::Result<()>) -> Self {
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("temporary folder: {error}"));
         copy(dir.path()).unwrap_or_else(|error| panic!("copy the fixture vault: {error}"));
         let vault = Vault::open(
-            format!("content://parity/{grant}"),
+            grant.to_owned(),
             Box::new(Folder(dir.path().to_owned())),
             cache_dir().to_string_lossy().into_owned(),
         )

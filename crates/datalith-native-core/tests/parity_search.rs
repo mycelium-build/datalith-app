@@ -7,6 +7,7 @@
 
 mod support;
 
+use datalith_android_ffi::Hit;
 use serde_json::{Value, json};
 use support::{AndroidVault, TIGHT, assert_matches, golden, number};
 
@@ -26,17 +27,29 @@ fn utf8_offset(text: &str, utf16: i32) -> usize {
     text.len()
 }
 
+/// Lists each run of consecutive hits with equal scores by path, as the golden does
+/// (`datalith_parity::desktop::sort_ties_by_path`), and keeps the order the app returned
+/// otherwise: the ranking is compared, only the order of ties is not a rule.
+fn sort_ties_by_path(hits: &mut [Hit]) {
+    let mut start = 0;
+    while start < hits.len() {
+        let score = hits[start].score;
+        let run = hits[start..]
+            .iter()
+            .take_while(|hit| hit.score.to_bits() == score.to_bits())
+            .count();
+        let end = start.saturating_add(run);
+        hits[start..end].sort_by(|a, b| a.path.cmp(&b.path));
+        start = end;
+    }
+}
+
 fn android_hits(vault: &AndroidVault, query: &str) -> Value {
     let mut hits = vault
         .vault
         .search(query)
         .unwrap_or_else(|error| panic!("search {query}: {error}"));
-    // Equal scores are not ordered by a rule; the golden lists them by path.
-    hits.sort_by(|a, b| {
-        b.score
-            .total_cmp(&a.score)
-            .then_with(|| a.path.cmp(&b.path))
-    });
+    sort_ties_by_path(&mut hits);
     Value::Array(
         hits.iter()
             .map(|hit| {

@@ -14,13 +14,16 @@ publish.workspace = true
 # this crate as its only wrapper besides the desktop.
 [dependencies]
 datalith-core.workspace = true
-datalith-vault = { workspace = true, features = ["test-support"] }
+datalith-vault.workspace = true
 anyhow.workspace = true
 pollster.workspace = true
 serde_json.workspace = true
 tempfile = "3"
 
+# The fixture copies (`datalith_vault::testing`) are test-only: as a dev-dependency the feature
+# stays out of `cargo build --workspace --release`.
 [dev-dependencies]
+datalith-vault = { workspace = true, features = ["test-support"] }
 datalith-ui.workspace = true
 
 [lints]

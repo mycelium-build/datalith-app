@@ -2,10 +2,11 @@
 
 use anyhow::Result;
 use datalith_parity::{FixtureVault, desktop, golden};
+use datalith_vault::testing::copy_parity_vault;
 
 #[test]
 fn search_ranking_matches_desktop() -> Result<()> {
-    let vault = FixtureVault::parity()?;
+    let vault = FixtureVault::open(copy_parity_vault)?;
     golden::check(
         "search_ranking",
         &desktop::search_ranking(&vault),

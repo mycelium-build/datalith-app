@@ -25,23 +25,13 @@ pub struct FixtureVault {
 }
 
 impl FixtureVault {
-    /// The parity fixture vault: the sample vault plus `fixtures/parity/vault-extra`.
+    /// A fixture vault copied by `copy` (`datalith_vault::testing::copy_parity_vault` or
+    /// `copy_docs_vault`, which the tests reach through the `test-support` feature of their
+    /// dev-dependency, so release builds of the workspace never enable it).
     ///
     /// # Errors
     /// Returns an error when the copy, the catalog or its first indexing fails.
-    pub fn parity() -> Result<Self> {
-        Self::open(datalith_vault::testing::copy_parity_vault)
-    }
-
-    /// The sample vault alone, as the desktop captures saw it.
-    ///
-    /// # Errors
-    /// Returns an error when the copy, the catalog or its first indexing fails.
-    pub fn docs() -> Result<Self> {
-        Self::open(datalith_vault::testing::copy_docs_vault)
-    }
-
-    fn open(copy: fn(&Path) -> std::io::Result<()>) -> Result<Self> {
+    pub fn open(copy: fn(&Path) -> std::io::Result<()>) -> Result<Self> {
         let dir = tempfile::tempdir()?;
         let root = dir.path().canonicalize()?.join("vault");
         copy(&root).context("copy the fixture vault")?;

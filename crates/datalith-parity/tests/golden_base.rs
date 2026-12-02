@@ -2,10 +2,11 @@
 
 use anyhow::Result;
 use datalith_parity::{FixtureVault, desktop, golden};
+use datalith_vault::testing::copy_parity_vault;
 
 #[test]
 fn base_table_matches_desktop() -> Result<()> {
-    let vault = FixtureVault::parity()?;
+    let vault = FixtureVault::open(copy_parity_vault)?;
     golden::check(
         "base_table",
         &desktop::base_views(&vault, &desktop::BASE_TABLES)?,
@@ -15,7 +16,7 @@ fn base_table_matches_desktop() -> Result<()> {
 
 #[test]
 fn base_list_and_cards_match_desktop() -> Result<()> {
-    let vault = FixtureVault::parity()?;
+    let vault = FixtureVault::open(copy_parity_vault)?;
     golden::check(
         "base_list_and_cards",
         &desktop::base_views(&vault, &desktop::BASE_LISTS_AND_CARDS)?,

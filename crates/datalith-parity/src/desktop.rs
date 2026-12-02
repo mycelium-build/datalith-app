@@ -1,21 +1,23 @@
 //! Values as the desktop computes and shows them, built through the desktop's code paths.
 //!
-//! Where the desktop glue around a shared function is still private to `apps/desktop` or
-//! `datalith-ui`, the few lines it adds are restated here, with the file they come from. Each of
-//! those moves into a shared crate in a later milestone (architecture §3.2), and the restatement
-//! is replaced by a call.
+//! What the desktop shows is computed by `datalith_vault` (cell text, edit rule, list markers,
+//! summary columns, graph model and physics); this module only walks it in the order the
+//! desktop draws it. The few lines of glue still private to `apps/desktop` or `datalith-ui` are
+//! named with the file they come from.
 
-use std::path::Path;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
-use datalith_core::base::{
-    BaseDefinition, BaseView, DisplayProperty, GraphColor, ListMarkers, ViewType,
-};
+use datalith_core::base::{BaseDefinition, BaseView, DisplayProperty, GraphColor, ViewType};
 use datalith_vault::base::{
-    BaseItem, BaseRow, BaseSnapshot, CardImage, SummaryDisplay, file_name, format_scalar_text,
+    BaseItem, BaseRow, BaseSnapshot, CardImage, SummaryDisplay, cell_content, cell_display_text,
+    cell_editable,
     graph::{self, GraphSnapshot, Simulation, ViewEdgeStyle},
-    load_snapshot,
+    list_marker, load_snapshot, summary_columns,
 };
+use datalith_vault::source::provider::{Attributes, DocumentProvider, Mount};
 use serde_json::{Value, json};
 
 use crate::FixtureVault;
@@ -36,12 +38,10 @@ pub const SEARCH_QUERIES: [&str; 7] = [
 /// `MIN_SEARCH_QUERY_LENGTH` in `apps/desktop/src/ui/palette.rs`.
 const MIN_SEARCH_QUERY_LENGTH: usize = 3;
 
-/// The ranked hits the desktop palette lists for `query` (`Palette::search` in
-/// `apps/desktop/src/ui/palette.rs`): the trimmed query, nothing under 3 bytes, otherwise
-/// `VaultCatalog::search` as is.
+/// The ranked hits the desktop palette lists for `query`.
 ///
-/// Hits with equal scores are listed by path: their engine order depends on the order the index
-/// was built in, which is not a rule. Highlights are UTF-8 byte ranges of the excerpt.
+/// As `Palette::search` in `apps/desktop/src/ui/palette.rs`: the trimmed query, nothing under 3
+/// bytes, otherwise `VaultCatalog::search` in the order it returns. Highlights are UTF-8 byte ranges of the excerpt.
 #[must_use]
 pub fn search(vault: &FixtureVault, query: &str) -> Value {
     let query = query.trim();
@@ -50,11 +50,7 @@ pub fn search(vault: &FixtureVault, query: &str) -> Value {
     } else {
         vault.catalog.search(query)
     };
-    hits.sort_by(|a, b| {
-        b.score
-            .total_cmp(&a.score)
-            .then_with(|| a.path.cmp(&b.path))
-    });
+    sort_ties_by_path(&mut hits, |hit| hit.score, |hit| hit.path.clone());
     Value::Array(
         hits.iter()
             .map(|hit| {
@@ -74,6 +70,33 @@ pub fn search(vault: &FixtureVault, query: &str) -> Value {
     )
 }
 
+/// Lists each run of consecutive hits with equal scores by path, and leaves everything else in
+/// the order the engine returned.
+///
+/// The engine breaks score ties by the order the index was built in, which is not a rule; the
+/// ranking itself is, so it is never re-sorted.
+pub fn sort_ties_by_path<T, K: Ord>(
+    hits: &mut [T],
+    score: impl Fn(&T) -> f32,
+    path: impl Fn(&T) -> K,
+) {
+    let mut start = 0;
+    while start < hits.len() {
+        let first = hits.get(start).map(&score);
+        let run = hits
+            .get(start..)
+            .unwrap_or_default()
+            .iter()
+            .take_while(|hit| Some(score(hit)) == first)
+            .count()
+            .max(1);
+        if let Some(group) = hits.get_mut(start..start.saturating_add(run)) {
+            group.sort_by_key(&path);
+        }
+        start = start.saturating_add(run);
+    }
+}
+
 /// [`search`] for every query of [`SEARCH_QUERIES`].
 #[must_use]
 pub fn search_ranking(vault: &FixtureVault) -> Value {
@@ -85,15 +108,15 @@ pub fn search_ranking(vault: &FixtureVault) -> Value {
     )
 }
 
-/// Sources whose values are file times: the fixture copy pins modification times, but creation
-/// times and the time zone of their text are the machine's.
-const TIME_SOURCES: [&str; 2] = ["file.mtime", "file.ctime"];
+/// Creation times are the machine's: the fixture copy pins modification times only.
+/// `file.mtime` is compared as the desktop writes it (SQLite `datetime(.., 'unixepoch')`, UTC).
+const UNCONTROLLED_TIME: &str = "file.ctime";
 
-/// What a golden holds in place of a file time.
+/// What a golden holds in place of a creation time.
 pub const MASKED_TIME: &str = "<time>";
 
 fn masked(source: &str, text: String) -> String {
-    if TIME_SOURCES.contains(&source) {
+    if source == UNCONTROLLED_TIME {
         MASKED_TIME.to_owned()
     } else {
         text
@@ -134,79 +157,35 @@ const fn layout_name(view: &BaseView) -> &'static str {
     }
 }
 
-fn summaries(entries: &[SummaryDisplay]) -> Value {
-    Value::Array(
-        entries
-            .iter()
-            .map(|summary| {
-                json!({
-                    "key": summary.source,
-                    "label": summary.label,
-                    "title": summary.title,
-                    "text": masked(&summary.source, summary.text.clone()),
-                })
-            })
-            .collect(),
-    )
+fn summary(summary: &SummaryDisplay) -> Value {
+    json!({
+        "key": summary.source,
+        "label": summary.label,
+        "title": summary.title,
+        "text": masked(&summary.source, summary.text.clone()),
+    })
 }
 
-/// `wikilink_parts` in `crates/datalith-ui/src/viewers/base/cells.rs`: the label shown for a
-/// `[[target|label]]` value.
-fn wikilink_label(value: &Value) -> Option<String> {
-    let inner = value.as_str()?.strip_prefix("[[")?.strip_suffix("]]")?;
-    Some(
-        inner
-            .split_once('|')
-            .map_or(inner, |(_, label)| label)
-            .to_owned(),
-    )
-}
-
-/// The text of a cell shown without an edit affordance: `render_property_cell` in
-/// `crates/datalith-ui/src/viewers/base/cells.rs`. `file.links` shows one link per target,
-/// named by its file name; they are joined with ", " here.
-fn read_only_text(snapshot: &BaseSnapshot, row: &BaseRow, property: &DisplayProperty) -> String {
-    if property.source == "file.name" {
-        return file_name(&row.path).unwrap_or_default().to_owned();
+/// Summaries as the layout shows them. A table shows them in a row under its columns, one cell per
+/// displayed column with `null` where a column has none, and no row at all when there is no
+/// summary (`build_table_footer` and `render_group_header` in
+/// `crates/datalith-ui/src/viewers/base/table.rs`). Lists and cards list every entry.
+fn summaries(entries: &[SummaryDisplay], table: Option<&[DisplayProperty]>) -> Value {
+    match table {
+        Some(_) if entries.is_empty() => json!([]),
+        Some(order) => Value::Array(
+            summary_columns(entries, order)
+                .into_iter()
+                .map(|entry| entry.map_or(Value::Null, summary))
+                .collect(),
+        ),
+        None => Value::Array(entries.iter().map(summary).collect()),
     }
-    let Some(value) = snapshot.projection_value(row, &property.source) else {
-        return String::new();
-    };
-    if property.source == "file.links" {
-        return value
-            .as_str()
-            .unwrap_or_default()
-            .split(", ")
-            .map(|target| file_name(Path::new(target)).unwrap_or(target))
-            .collect::<Vec<_>>()
-            .join(", ");
-    }
-    wikilink_label(value).unwrap_or_else(|| format_scalar_text(value))
 }
 
-/// Whether a table or list cell offers inline editing (`render_editable_cell` and
-/// `editable_source` in `crates/datalith-ui/src/viewers/base/cells.rs`).
-fn editable(
-    vault: &FixtureVault,
-    snapshot: &BaseSnapshot,
-    row: &BaseRow,
-    property: &DisplayProperty,
-) -> bool {
-    let read_only = datalith_vault::source::is_read_only(&vault.root.join(&row.path));
-    let has_frontmatter = vault.catalog.has_yaml_frontmatter(&row.path);
-    let source = property.source.as_str();
-    !read_only
-        && has_frontmatter
-        && !source.starts_with("file.")
-        && !source.starts_with("formula.")
-        && !matches!(
-            snapshot.projection_value(row, source),
-            Some(Value::Array(_) | Value::Object(_))
-        )
-}
-
-/// One cell as the desktop shows it: an editable cell shows `cell_display_text` (the raw scalar
-/// text), any other cell [`read_only_text`]. Cards never edit.
+/// One cell as the desktop shows it (`render_editable_cell` and `render_property_cell` in
+/// `crates/datalith-ui/src/viewers/base/cells.rs`): an editable cell shows its raw scalar text,
+/// any other cell its links or text. Cards never edit.
 fn cell(
     vault: &FixtureVault,
     snapshot: &BaseSnapshot,
@@ -214,28 +193,19 @@ fn cell(
     property: &DisplayProperty,
     cards: bool,
 ) -> Value {
-    let editable = !cards && editable(vault, snapshot, row, property);
-    let text = if editable && property.source != "file.name" {
-        snapshot
-            .projection_value(row, &property.source)
-            .map_or_else(String::new, format_scalar_text)
+    let read_only = datalith_vault::source::is_read_only(&vault.root.join(&row.path));
+    let has_frontmatter = vault.catalog.has_yaml_frontmatter(&row.path);
+    let editable = !cards && cell_editable(snapshot, row, property, read_only, has_frontmatter);
+    let text = if editable {
+        cell_display_text(snapshot, row, property)
     } else {
-        read_only_text(snapshot, row, property)
+        cell_content(snapshot, row, property).text()
     };
     json!({ "text": masked(&property.source, text), "editable": editable })
 }
 
-/// The list marker of a row (`render_list_row` in `crates/datalith-ui/src/viewers/base/list.rs`).
-fn marker(markers: ListMarkers, ordinal: usize) -> String {
-    match markers {
-        ListMarkers::Bullets => "• ".to_owned(),
-        ListMarkers::Numbers => format!("{}. ", ordinal.saturating_add(1)),
-        ListMarkers::None => String::new(),
-    }
-}
-
-/// A table, list or cards view as the desktop shows it: its columns, then groups with their
-/// counts, summaries and rows, then the footer summaries.
+/// A table, list or cards view as the desktop shows it: its layout and columns, then groups with
+/// their counts, summaries and rows, then the footer summaries.
 ///
 /// Lists add each row's marker and the separator; cards add each row's cover and leave out the
 /// cover property, as `render_card` does.
@@ -255,6 +225,7 @@ pub fn base_view(vault: &FixtureVault, base: &str, view_name: &str) -> Result<Va
         .filter(|property| image_source != Some(property.source.as_str()))
         .collect();
     let list = view.as_list();
+    let table = (view.view_type == ViewType::Table).then_some(view.order.as_slice());
     let mut groups: Vec<Value> = Vec::new();
     let mut rows: Vec<Value> = Vec::new();
     let mut header: Option<(String, usize)> = None;
@@ -262,7 +233,7 @@ pub fn base_view(vault: &FixtureVault, base: &str, view_name: &str) -> Result<Va
         let (heading, count, summary) = header.map_or_else(
             || (Value::Null, rows.len(), json!([])),
             |(label, count)| {
-                let summary = summaries(snapshot.group_summaries_for(&label));
+                let summary = summaries(snapshot.group_summaries_for(&label), table);
                 (Value::String(label), count, summary)
             },
         );
@@ -288,7 +259,7 @@ pub fn base_view(vault: &FixtureVault, base: &str, view_name: &str) -> Result<Va
                         .collect::<Vec<_>>(),
                 });
                 if let (Some(list), Some(object)) = (list, value.as_object_mut()) {
-                    object.insert("marker".into(), marker(list.markers, *ordinal).into());
+                    object.insert("marker".into(), list_marker(list.markers, *ordinal).into());
                 }
                 if let (Some(_), Some(object)) = (cards, value.as_object_mut()) {
                     let cover = row.image.as_ref().map(|image| match image {
@@ -316,7 +287,7 @@ pub fn base_view(vault: &FixtureVault, base: &str, view_name: &str) -> Result<Va
             }))
             .collect::<Vec<_>>(),
         "groups": groups,
-        "footer": summaries(&snapshot.summaries),
+        "footer": summaries(&snapshot.summaries, table),
     });
     if let (Some(list), Some(object)) = (list, value.as_object_mut()) {
         object.insert("separators".into(), list.separators.clone().into());
@@ -349,31 +320,82 @@ pub fn base_views(vault: &FixtureVault, views: &[(&str, &str)]) -> Result<Value>
         .map(Value::Array)
 }
 
+/// The grant the native apps open the fixture vault under for the graph goldens.
+///
+/// `graph::build` seeds each node's start position with a hash of its path under the vault root.
+/// The desktop's root is the folder the vault lives in; a native app's is the logical mount root
+/// of its grant (`datalith_vault::source::provider::Mount`), which depends on the grant only. The
+/// goldens are built under that mount root, so the desktop simulation and the app's start from
+/// the same positions on every machine, and node paths are written relative to it.
+pub const GRAPH_GRANT: &str = "content://parity/graph";
+
+/// A provider that serves nothing: only the mount root of a grant is needed.
+struct NoDocuments;
+
+impl DocumentProvider for NoDocuments {
+    fn list(&self, _: &Path) -> io::Result<Vec<String>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    fn is_directory(&self, _: &Path) -> io::Result<bool> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    fn read(&self, _: &Path) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    fn attributes(&self, _: &Path) -> io::Result<Attributes> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    fn save(&self, _: &Path, _: Option<&[u8]>, _: &[u8]) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    fn mkdir(&self, _: &Path) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    fn rename(&self, _: &Path, _: &Path) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+/// The logical root a native app mounts `grant` at: `Mount::new` over the grant's storage key, as
+/// `Vault::open` of the native bridges does.
+///
+/// # Errors
+/// Returns an error when the mount refuses the key.
+pub fn mount_root(grant: &str) -> Result<PathBuf> {
+    let key = datalith_vault::draft::storage_key(grant.as_bytes());
+    let mount = Mount::new(&key, Arc::new(NoDocuments))?;
+    Ok(mount.root().to_owned())
+}
+
+/// A built graph, the class of each node, and the root its node paths are under.
+pub struct BuiltGraph {
+    pub graph: GraphSnapshot,
+    pub classes: Vec<Option<String>>,
+    pub root: PathBuf,
+}
+
+impl BuiltGraph {
+    fn relative(&self, path: &Path) -> String {
+        datalith_vault::base::path_text(path.strip_prefix(&self.root).unwrap_or(path))
+    }
+}
+
 /// The graph of a Base view, with the class of each node.
 ///
 /// It is built as `BaseViewState::update_graph` builds it
-/// (`crates/datalith-ui/src/viewers/base/mod.rs`): `graph::build` over the view's snapshot. A
-/// node's class is the first class whose filter it matches.
-///
-/// The desktop passes the vault root, and `graph::build` seeds each node's start position with a
-/// hash of its absolute path, so the same vault starts from a different layout in every folder.
-/// The goldens pass an empty root instead: node keys and start positions then depend on the
-/// vault-relative path only, which is the same on every machine and in every app. Until the
-/// desktop does the same, its layout matches these goldens for no real folder; see
-/// [`GRAPH_ROOT`].
+/// (`crates/datalith-ui/src/viewers/base/mod.rs`): `graph::build` over the view's snapshot,
+/// under the mount root of [`GRAPH_GRANT`]. A node's class is the first class whose filter it
+/// matches.
 ///
 /// # Errors
 /// Returns an error when the Base cannot be loaded or the view is not a graph.
-pub fn graph(
-    vault: &FixtureVault,
-    base: &str,
-    view: &str,
-) -> Result<(GraphSnapshot, Vec<Option<String>>)> {
+pub fn graph(vault: &FixtureVault, base: &str, view: &str) -> Result<BuiltGraph> {
     let snapshot = load_base(vault, base, view)?;
     let config = current_view(&snapshot)?
         .as_graph()
         .context("the view is not a graph")?;
-    let built = graph::build(config, Path::new(GRAPH_ROOT), &snapshot);
+    let root = mount_root(GRAPH_GRANT)?;
+    let built = graph::build(config, &root, &snapshot);
     let classes = built
         .nodes
         .iter()
@@ -381,16 +403,64 @@ pub fn graph(
             let row = snapshot
                 .rows
                 .iter()
-                .find(|row| Path::new(GRAPH_ROOT).join(&row.path) == node.path)?;
+                .find(|row| root.join(&row.path) == node.path)?;
             let index = row.class_hits.iter().position(|hit| *hit)?;
             config.classes.get(index).map(|class| class.name.clone())
         })
         .collect();
-    Ok((built, classes))
+    Ok(BuiltGraph {
+        graph: built,
+        classes,
+        root,
+    })
 }
 
-/// The root the graph goldens are built with: none, so nodes are keyed by vault-relative paths.
-pub const GRAPH_ROOT: &str = "";
+/// A style value no Base sets, to find the node fields that fall back to a default.
+const PROBE: f32 = 123.0;
+
+/// For each node, the style fields whose value is a default because the Base leaves it unset.
+///
+/// Only the border width and the hover size are probed: they are the values a touch shell may
+/// default differently (the old Android crate's `Vault::graph` sets 1 and 1.25). A field is
+/// listed when building with those values set to [`PROBE`] changes it.
+fn unset_styles(
+    vault: &FixtureVault,
+    base: &str,
+    view: &str,
+    built: &BuiltGraph,
+) -> Result<Vec<Vec<&'static str>>> {
+    let snapshot = load_base(vault, base, view)?;
+    let mut config = current_view(&snapshot)?
+        .as_graph()
+        .context("the view is not a graph")?
+        .clone();
+    for style in [&mut config.display.node, &mut config.display.orphan.node] {
+        style.hover.size.get_or_insert(PROBE);
+        style.border.width.get_or_insert(PROBE);
+    }
+    let probed = graph::build(&config, &built.root, &snapshot);
+    Ok(built
+        .graph
+        .nodes
+        .iter()
+        .zip(&probed.nodes)
+        .map(|(node, probed)| {
+            [
+                ("border_width", node.border_width, probed.border_width),
+                ("hover_size", node.hover_size, probed.hover_size),
+                (
+                    "hover_border_width",
+                    node.hover_border_width,
+                    probed.hover_border_width,
+                ),
+            ]
+            .into_iter()
+            .filter(|(_, value, probed)| value.to_bits() != probed.to_bits())
+            .map(|(field, _, _)| field)
+            .collect()
+        })
+        .collect())
+}
 
 fn color(color: Option<GraphColor>) -> Value {
     color.map_or(Value::Null, |c| {
@@ -416,17 +486,23 @@ pub const GRAPHS: [(&str, &str); 2] = [
 /// The graph model of a Base view: nodes with their styles, radii, classes and starting
 /// positions, edges, legend, forces, edge styles and summaries.
 ///
+/// Each node lists in `unset` the style fields that hold a default because the Base leaves them
+/// unset ([`unset_styles`]).
+///
 /// # Errors
 /// Returns an error when the graph cannot be built.
 pub fn graph_model(vault: &FixtureVault, base: &str, view: &str) -> Result<Value> {
-    let (built, classes) = graph(vault, base, view)?;
+    let built = graph(vault, base, view)?;
+    let unset = unset_styles(vault, base, view, &built)?;
     let nodes = built
+        .graph
         .nodes
         .iter()
-        .zip(classes)
-        .map(|(node, class)| {
+        .zip(&built.classes)
+        .zip(unset)
+        .map(|((node, class), unset)| {
             json!({
-                "path": vault.relative(&node.path),
+                "path": built.relative(&node.path),
                 "label": node.label,
                 "class": class,
                 "orphan": node.orphan,
@@ -440,35 +516,38 @@ pub fn graph_model(vault: &FixtureVault, base: &str, view: &str) -> Result<Value
                 "radius": number(node.radius),
                 "center_weight": number(node.center_weight),
                 "position": [number(node.position.x), number(node.position.y)],
+                "unset": unset,
             })
         })
         .collect::<Vec<_>>();
+    let graph = &built.graph;
     Ok(json!({
         "base": base,
         "view": view,
+        "grant": GRAPH_GRANT,
         "nodes": nodes,
-        "edges": built
+        "edges": graph
             .edges
             .iter()
             .map(|edge| json!([edge.source, edge.target, edge.reciprocal]))
             .collect::<Vec<_>>(),
-        "legend": built
+        "legend": graph
             .legend
             .iter()
             .map(|entry| json!({ "name": entry.name, "color": color(entry.color) }))
             .collect::<Vec<_>>(),
         "physics": {
-            "center_strength": number(built.physics.center.strength),
-            "repulsion_strength": number(built.physics.repulsion.strength),
-            "link_strength": number(built.physics.link.strength),
-            "link_distance": number(built.physics.link.distance),
+            "center_strength": number(graph.physics.center.strength),
+            "repulsion_strength": number(graph.physics.repulsion.strength),
+            "link_strength": number(graph.physics.link.strength),
+            "link_distance": number(graph.physics.link.distance),
         },
-        "edge": { "color": color(built.edge_color), "width": number(built.edge_width) },
-        "edge_hover_outgoing": edge_style(built.edge_hover_outgoing),
-        "edge_hover_incoming": edge_style(built.edge_hover_incoming),
-        "edge_hover_both": edge_style(built.edge_hover_both),
-        "arrow": built.arrow,
-        "summaries": built.summaries,
+        "edge": { "color": color(graph.edge_color), "width": number(graph.edge_width) },
+        "edge_hover_outgoing": edge_style(graph.edge_hover_outgoing),
+        "edge_hover_incoming": edge_style(graph.edge_hover_incoming),
+        "edge_hover_both": edge_style(graph.edge_hover_both),
+        "arrow": graph.arrow,
+        "summaries": graph.summaries,
     }))
 }
 
@@ -477,26 +556,29 @@ pub const LAYOUT_STEPS: usize = 300;
 
 /// Node positions after [`LAYOUT_STEPS`] frames of an untouched graph.
 ///
-/// The layout starts from the deterministic start of [`graph`]; the desktop steps `Simulation::default()` once per frame with no pinned node
-/// (`GraphState::render_canvas` in `crates/datalith-ui/src/viewers/base/graph/mod.rs`).
+/// The layout starts from the start positions of [`graph`]; the desktop steps
+/// `Simulation::default()` once per frame with no pinned node (`GraphState::render_canvas` in
+/// `crates/datalith-ui/src/viewers/base/graph/mod.rs`).
 ///
 /// # Errors
 /// Returns an error when the graph cannot be built.
 pub fn graph_layout(vault: &FixtureVault, base: &str, view: &str) -> Result<Value> {
-    let (mut built, _) = graph(vault, base, view)?;
+    let mut built = graph(vault, base, view)?;
     let mut simulation = Simulation::default();
     for _ in 0..LAYOUT_STEPS {
-        simulation.step(&mut built, None);
+        simulation.step(&mut built.graph, None);
     }
     Ok(json!({
         "base": base,
         "view": view,
+        "grant": GRAPH_GRANT,
         "steps": LAYOUT_STEPS,
         "sleeping": simulation.is_sleeping(),
         "positions": built
+            .graph
             .nodes
             .iter()
-            .map(|node| json!([vault.relative(&node.path), number(node.position.x), number(node.position.y)]))
+            .map(|node| json!([built.relative(&node.path), number(node.position.x), number(node.position.y)]))
             .collect::<Vec<_>>(),
     }))
 }
