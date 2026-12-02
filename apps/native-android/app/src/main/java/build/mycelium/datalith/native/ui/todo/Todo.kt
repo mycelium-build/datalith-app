@@ -230,7 +230,7 @@ private fun TodoField(
                     field()
                 }
                 if (search && value.isNotEmpty())
-                    Tool(R.drawable.close, "Clear search") { change("") }
+                    Tool(R.drawable.close, "Clear search", followsText = true) { change("") }
             }
         },
     )
@@ -345,6 +345,7 @@ internal fun TaskRow(
                     Tool(
                         if (collapsed) R.drawable.chevron_right else R.drawable.chevron_down,
                         if (collapsed) "Expand subtasks" else "Collapse subtasks",
+                        followsText = true,
                         click = collapse,
                     )
                 }

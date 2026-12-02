@@ -163,8 +163,8 @@ private fun TaskDetails(
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { GroupLabel("Priority") }
-        Tool(R.drawable.arrow_up, "Raise priority") { edit(TodoEdit.PriorityUp) }
-        Tool(R.drawable.arrow_down, "Lower priority") { edit(TodoEdit.PriorityDown) }
+        Tool(R.drawable.arrow_up, "Raise priority", followsText = true) { edit(TodoEdit.PriorityUp) }
+        Tool(R.drawable.arrow_down, "Lower priority", followsText = true) { edit(TodoEdit.PriorityDown) }
     }
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(4.dp),

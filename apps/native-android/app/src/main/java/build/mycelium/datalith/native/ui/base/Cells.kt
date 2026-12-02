@@ -237,7 +237,7 @@ internal fun CellEditor.Dialogs() {
                                 Modifier.weight(1f),
                                 singleLine = true,
                             )
-                            Tool(R.drawable.close, "Delete item") {
+                            Tool(R.drawable.close, "Delete item", followsText = true) {
                                 items = items.filterIndexed { i, _ -> i != index }
                             }
                         }

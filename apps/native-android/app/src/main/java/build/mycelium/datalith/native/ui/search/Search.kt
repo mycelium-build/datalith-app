@@ -59,7 +59,7 @@ fun SearchField(s: WorkspaceState, vm: Workspace, active: Boolean) {
                 }
             },
         )
-        if (s.query.isNotEmpty()) Tool(R.drawable.close, "Clear") { vm.query("") }
+        if (s.query.isNotEmpty()) Tool(R.drawable.close, "Clear", followsText = true) { vm.query("") }
     }
     HorizontalDivider(thickness = .5.dp, color = colors.hairline)
     LaunchedEffect(active) {

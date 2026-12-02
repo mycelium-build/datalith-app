@@ -26,22 +26,38 @@ import uniffi.datalith_android_ffi.BaseLayout
 
 /**
  * The side of a 7×7 pixel icon drawn at about [points] dp at the default text size: the core's
- * `icon_pixels`, shared with iOS's `Theme.iconSide`. It follows the system text size as text of
- * [points] sp does (Compose's font scaling, non-linear from Android 14); touch targets do not.
+ * `icon_pixels`, shared with iOS's `Theme.iconSide`. With [followsText] (content icons) it follows
+ * the system text size as text of [points] sp does (Compose's font scaling, non-linear from
+ * Android 14); bar glyphs pass false and keep their size, as on iOS. Touch targets never scale.
  */
 @Composable
-fun pixelIconSide(points: Float = 16f): Dp {
+fun pixelIconSide(points: Float = 16f, followsText: Boolean = true): Dp {
     val local = LocalDensity.current
     val density = local.density.takeIf { it > 0f } ?: 1f
-    val textScale = if (points > 0f) with(local) { points.sp.toDp().value } / points else 1f
+    val textScale =
+        if (followsText && points > 0f) with(local) { points.sp.toDp().value } / points else 1f
     val pixels = iconPixels(points.toDouble(), density.toDouble(), textScale.toDouble())
     return (pixels.toFloat() / density).dp
 }
 
-/** A pixel icon at about [points] dp, snapped to whole pixels per cell ([pixelIconSide]). */
+/**
+ * A pixel icon at about [points] dp, snapped to whole pixels per cell ([pixelIconSide]). A content
+ * icon follows the text size; pass `followsText = false` for a bar glyph.
+ */
 @Composable
-fun Glyph(id: Int, label: String? = null, tint: Color = colors.muted, points: Float = 16f) =
-    Icon(painterResource(id), label, Modifier.size(pixelIconSide(points)), tint)
+fun Glyph(
+    id: Int,
+    label: String? = null,
+    tint: Color = colors.muted,
+    points: Float = 16f,
+    followsText: Boolean = true,
+) = Icon(painterResource(id), label, Modifier.size(pixelIconSide(points, followsText)), tint)
+
+/**
+ * An icon button. Its glyph keeps a fixed size, as system bar buttons do, since most tools sit in a
+ * bar (toolbars, bottom bars, the keyboard bar); a tool inside content (a row, a field, a sheet)
+ * passes [followsText] so it scales with the text beside it.
+ */
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -51,6 +67,7 @@ fun Tool(
     enabled: Boolean = true,
     holdLabel: String? = null,
     hold: (() -> Unit)? = null,
+    followsText: Boolean = false,
     click: () -> Unit,
 ) {
     Box(
@@ -67,7 +84,7 @@ fun Tool(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Glyph(id, tint = if (enabled) colors.muted else colors.faint)
+        Glyph(id, tint = if (enabled) colors.muted else colors.faint, followsText = followsText)
     }
 }
 
