@@ -58,6 +58,10 @@ pub const ICON_CELLS: u32 = 7;
 /// with the text beside it. `text_scale` is how the platform scales text of that nominal size (iOS:
 /// `UIFontMetrics.scaledValue(for: points) / points`; Android: `points.sp.toDp() / points`, which
 /// carries Android 14's non-linear font scaling); pass 1 for an icon that must not follow the text.
+///
+/// The rule on both platforms: bar glyphs (toolbars, bottom bars, the keyboard bar) pass 1 and keep
+/// a fixed size, as system bar buttons do; content icons (lists, rows, empty states, inline
+/// checkmarks) pass the system text scale.
 /// The side is the nearest whole multiple of [`ICON_CELLS`] pixels (a half rounds up), at least
 /// one pixel per cell, so every cell covers whole pixels and no edge is blended. A shell centres
 /// the icon at that size on whole pixels and keeps its own touch target, which does not follow the
