@@ -88,12 +88,15 @@ enum Theme {
   static var border: Color { Color(uiColor: ui("border", fallback: .separator)) }
   static var panel: Color { Color(uiColor: ui("popover.background", fallback: .secondarySystemBackground)) }
   /// The side, in points, of a 7×7 pixel icon drawn at about `points` on a screen of `scale`
-  /// pixels per point: the core's `icon_pixels`, shared with Android's `pixelIconSide`.
-  static func iconSide(_ points: CGFloat, scale: CGFloat) -> CGFloat {
+  /// pixels per point, with text at `textScale` times its default size: the core's `icon_pixels`,
+  /// shared with Android's `pixelIconSide`.
+  static func iconSide(_ points: CGFloat, scale: CGFloat, textScale: CGFloat = 1) -> CGFloat {
     let scale = scale > 0 ? scale : 1
-    return CGFloat(iconPixels(points: Double(points), scale: Double(scale))) / scale
+    return CGFloat(
+      iconPixels(points: Double(points), scale: Double(scale), textScale: Double(textScale))) / scale
   }
 
+  // UIKit bar buttons keep their size at every text size, as the system's own do.
   @MainActor static func barGlyph(_ icon: String, flipped: Bool = false) -> UIImage {
     let format = UIGraphicsImageRendererFormat.preferred()
     let side = iconSide(21, scale: format.scale)
@@ -167,15 +170,18 @@ extension View {
 struct Pixel: View {
   let name: String
   var flip = false
+  let points: CGFloat
   @ScaledMetric private var size: CGFloat
   @Environment(\.displayScale) private var scale
   init(_ name: String, points: CGFloat = 16, flip: Bool = false) {
     self.name = name
     self.flip = flip
+    self.points = points
     _size = ScaledMetric(wrappedValue: points, relativeTo: .body)
   }
   var body: some View {
-    let side = Theme.iconSide(size, scale: scale)
+    // Dynamic Type's factor for this nominal size; the core snaps the product (icon_pixels).
+    let side = Theme.iconSide(points, scale: scale, textScale: points > 0 ? size / points : 1)
     Image(name).renderingMode(.template).resizable().interpolation(.none)
       .frame(width: side, height: side).scaleEffect(x: flip ? -1 : 1)
       .accessibilityHidden(true)

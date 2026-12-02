@@ -51,17 +51,27 @@ macro_rules! icons {
 /// The cells on each side of every icon.
 pub const ICON_CELLS: u32 = 7;
 
-/// The side, in physical pixels, of an icon drawn at about `points` on a `scale`× screen.
+/// The side, in physical pixels, of an icon drawn at about `points` on a `scale`× screen, with the
+/// system text size at `text_scale` times its default.
 ///
-/// `points` are points on iOS and dp on Android. The side is the nearest whole multiple of
-/// [`ICON_CELLS`] pixels, at least one pixel per cell, so every cell covers whole pixels and no
-/// edge is blended. A shell centres the icon at that size and keeps its own touch target
-/// (architecture §12.8).
+/// `points` are points on iOS and dp on Android, the size at the default text size: the icon grows
+/// with the text beside it. `text_scale` is how the platform scales text of that nominal size (iOS:
+/// `UIFontMetrics.scaledValue(for: points) / points`; Android: `points.sp.toDp() / points`, which
+/// carries Android 14's non-linear font scaling); pass 1 for an icon that must not follow the text.
+/// The side is the nearest whole multiple of [`ICON_CELLS`] pixels (a half rounds up), at least
+/// one pixel per cell, so every cell covers whole pixels and no edge is blended. A shell centres
+/// the icon at that size on whole pixels and keeps its own touch target, which does not follow the
+/// icon (architecture §12.8).
 #[uniffi::export]
 #[must_use]
-pub fn icon_pixels(points: f64, scale: f64) -> u32 {
-    let cells = (points * scale / f64::from(ICON_CELLS)).round();
-    // NaN, negative or tiny sizes draw one pixel per cell; absurd ones stop at 1024 per cell.
+pub fn icon_pixels(points: f64, scale: f64, text_scale: f64) -> u32 {
+    let text_scale = if text_scale.is_finite() && text_scale > 0.0 {
+        text_scale
+    } else {
+        1.0
+    };
+    // `round` takes a half away from zero: up, for the positive sizes that matter.
+    let cells = (points * text_scale * scale / f64::from(ICON_CELLS)).round();
     let cells = if cells.is_nan() {
         1.0
     } else {
@@ -142,16 +152,30 @@ mod tests {
     #[test]
     fn icon_pixels_snaps_to_whole_cells() {
         // 16 pt or dp at common densities: 1×, 2×, 2.625× (420 dpi), 3×, 3.5×.
-        assert_eq!(icon_pixels(16.0, 1.0), 14);
-        assert_eq!(icon_pixels(16.0, 2.0), 35);
-        assert_eq!(icon_pixels(16.0, 2.625), 42);
-        assert_eq!(icon_pixels(16.0, 3.0), 49);
-        assert_eq!(icon_pixels(16.0, 3.5), 56);
-        assert_eq!(icon_pixels(21.0, 3.0), 63);
-        assert_eq!(icon_pixels(1.0, 1.0), 7);
-        assert_eq!(icon_pixels(f64::NAN, 2.0), 7);
-        assert_eq!(icon_pixels(-4.0, 2.0), 7);
-        assert_eq!(icon_pixels(f64::INFINITY, 2.0), 7168);
+        assert_eq!(icon_pixels(16.0, 1.0, 1.0), 14);
+        assert_eq!(icon_pixels(16.0, 2.0, 1.0), 35);
+        assert_eq!(icon_pixels(16.0, 2.625, 1.0), 42);
+        assert_eq!(icon_pixels(16.0, 3.0, 1.0), 49);
+        assert_eq!(icon_pixels(16.0, 3.5, 1.0), 56);
+        assert_eq!(icon_pixels(21.0, 3.0, 1.0), 63);
+        assert_eq!(icon_pixels(1.0, 1.0, 1.0), 7);
+        assert_eq!(icon_pixels(f64::NAN, 2.0, 1.0), 7);
+        assert_eq!(icon_pixels(-4.0, 2.0, 1.0), 7);
+        assert_eq!(icon_pixels(f64::INFINITY, 2.0, 1.0), 7168);
+        // A half cell rounds up: 16 × 1.96875 / 7 = 4.5 cells, so 5.
+        assert_eq!(icon_pixels(16.0, 1.968_75, 1.0), 35);
+    }
+
+    #[test]
+    fn icon_pixels_follow_the_text_size() {
+        // iOS's largest standard size (body 23 / 17) and Android's 2× font scale.
+        assert_eq!(icon_pixels(16.0, 3.0, 23.0 / 17.0), 63);
+        assert_eq!(icon_pixels(16.0, 2.625, 2.0), 84);
+        assert_eq!(icon_pixels(16.0, 3.0, 0.82), 42);
+        // A text scale that is not a positive number leaves the size alone.
+        for text_scale in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(icon_pixels(16.0, 3.0, text_scale), 49);
+        }
     }
 
     #[test]

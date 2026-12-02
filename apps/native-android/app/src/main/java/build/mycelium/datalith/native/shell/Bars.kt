@@ -25,13 +25,17 @@ import build.mycelium.datalith.native.workspace.*
 import uniffi.datalith_android_ffi.BaseLayout
 
 /**
- * The side of a 7×7 pixel icon drawn at about [points] dp: the core's `icon_pixels`, shared with
- * iOS's `Theme.iconSide`.
+ * The side of a 7×7 pixel icon drawn at about [points] dp at the default text size: the core's
+ * `icon_pixels`, shared with iOS's `Theme.iconSide`. It follows the system text size as text of
+ * [points] sp does (Compose's font scaling, non-linear from Android 14); touch targets do not.
  */
 @Composable
 fun pixelIconSide(points: Float = 16f): Dp {
-    val density = LocalDensity.current.density.takeIf { it > 0f } ?: 1f
-    return (iconPixels(points.toDouble(), density.toDouble()).toFloat() / density).dp
+    val local = LocalDensity.current
+    val density = local.density.takeIf { it > 0f } ?: 1f
+    val textScale = if (points > 0f) with(local) { points.sp.toDp().value } / points else 1f
+    val pixels = iconPixels(points.toDouble(), density.toDouble(), textScale.toDouble())
+    return (pixels.toFloat() / density).dp
 }
 
 /** A pixel icon at about [points] dp, snapped to whole pixels per cell ([pixelIconSide]). */
