@@ -6,12 +6,51 @@
 //! second. A session builds each wrapper once and hands the same one out until it closes.
 
 #[cfg(any(feature = "legacy-ios", feature = "legacy-android"))]
+use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(any(feature = "legacy-ios", feature = "legacy-android"))]
 use std::sync::{Arc, OnceLock};
 
 #[cfg(any(feature = "legacy-ios", feature = "legacy-android"))]
 use crate::App;
 #[cfg(any(feature = "legacy-ios", feature = "legacy-android"))]
+use crate::update::Event;
+#[cfg(any(feature = "legacy-ios", feature = "legacy-android"))]
 use crate::vault::VaultSession;
+#[cfg(any(feature = "legacy-ios", feature = "legacy-android"))]
+use crate::view::ToastKind;
+
+/// The ids of legacy toasts: far above any id the core counts to, so the two never meet.
+#[cfg(any(feature = "legacy-ios", feature = "legacy-android"))]
+static LEGACY_TOASTS: AtomicU64 = AtomicU64::new(1 << 53);
+
+#[cfg(any(feature = "legacy-ios", feature = "legacy-android"))]
+#[uniffi::export]
+impl App {
+    /// Shows a toast for a screen not moved to the core yet, on the core's stack: the core times,
+    /// stacks and announces it like its own. Returns its id, so the shell can run `action`'s code
+    /// when it dispatches `ToastAction` with it; the core only ends the toast then. Text comes
+    /// from the legacy screen, never from a moved one.
+    ///
+    /// # Errors
+    /// The core thread ended.
+    pub fn legacy_toast(
+        &self,
+        kind: ToastKind,
+        text: String,
+        action: Option<String>,
+    ) -> Result<u64, crate::CoreError> {
+        let id = LEGACY_TOASTS.fetch_add(1, Ordering::Relaxed);
+        self.runtime
+            .send(Event::LegacyToast {
+                id,
+                kind,
+                text,
+                action,
+            })
+            .map_err(|reason| crate::CoreError::Stopped { reason })?;
+        Ok(id)
+    }
+}
 
 /// The old namespaces' wrappers of one session's catalog, built on first use.
 #[derive(Default)]

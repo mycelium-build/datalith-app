@@ -14,7 +14,7 @@ use crate::toasts::{self, ToastEntry};
 use crate::vault::{FileDone, FileError, FileOp, Opened, TreeEntry, VaultRef};
 use crate::view::{
     Action, AppConfig, Effect, LayoutClass, LifecycleView, PrefsStatus, ShellView, ThemeView,
-    Update,
+    ToastKind, Update,
 };
 
 /// How long preference changes wait before they are written, so a burst is one write.
@@ -205,6 +205,14 @@ pub enum Event {
     /// The app object is going away: write what is pending, and what the jobs still running make
     /// pending.
     Stopping,
+    /// A toast of a screen not moved to the core yet (`App::legacy_toast`, the strangler bridge,
+    /// until X1): it joins the core's stack.
+    LegacyToast {
+        id: u64,
+        kind: ToastKind,
+        text: String,
+        action: Option<String>,
+    },
 }
 
 /// Which worker runs a job (§6).
@@ -238,6 +246,11 @@ pub enum Job {
     ReadTree {
         session: u64,
     },
+    /// Reconciles the session's index with its provider, then reads its tree: the provider
+    /// reported an outside change.
+    RefreshTree {
+        session: u64,
+    },
     /// `id` names this write: its result reaches the name sheet that submitted it, and no other.
     File {
         session: u64,
@@ -259,6 +272,7 @@ impl Job {
             | Self::OpenVault { .. }
             | Self::CloseVault { .. }
             | Self::ReadTree { .. }
+            | Self::RefreshTree { .. }
             | Self::File { .. }
             | Self::ForgetUndo { .. } => Lane::Serial,
         }
@@ -277,6 +291,10 @@ pub enum JobResult {
     },
     VaultClosed,
     TreeRead {
+        session: u64,
+        result: Result<Vec<TreeEntry>, String>,
+    },
+    TreeRefreshed {
         session: u64,
         result: Result<Vec<TreeEntry>, String>,
     },
@@ -337,6 +355,12 @@ pub fn update(state: &mut State, event: Event, out: &mut Outbox) {
             state.stopping = true;
             flush_now(state, out);
         }
+        Event::LegacyToast {
+            id,
+            kind,
+            text,
+            action,
+        } => toasts::push_legacy(state, id, kind, text, action, out),
     }
     settle_pause(state);
     state.lifecycle.prefs = prefs_status(state);
@@ -372,6 +396,7 @@ fn action_event(state: &mut State, action: &Action, out: &mut Outbox) {
         Action::Dismiss => {
             dismiss(state);
         }
+        Action::ProviderChanged => files::provider_changed(state, out),
         Action::Command { id } => files::command(state, id, out),
         Action::CommandLongPressed { id } => files::command_long_pressed(state, id),
         Action::DrawerSettled { open } => {
@@ -544,6 +569,9 @@ fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
             files::vault_opened(state, session, result, out);
         }
         JobResult::TreeRead { session, result } => files::tree_read(state, session, result, out),
+        JobResult::TreeRefreshed { session, result } => {
+            files::tree_refreshed(state, session, result, out);
+        }
         JobResult::FileDone {
             session,
             id,

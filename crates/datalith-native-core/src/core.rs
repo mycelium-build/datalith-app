@@ -151,6 +151,17 @@ impl JobContext {
                     .ok_or_else(|| "the vault was closed".to_owned())
                     .and_then(|current| current.entries()),
             },
+            Job::RefreshTree { session } => JobResult::TreeRefreshed {
+                session,
+                result: vault::current(&self.session, session)
+                    .ok_or_else(|| "the vault was closed".to_owned())
+                    .and_then(|current| {
+                        current
+                            .catalog()
+                            .refresh_paths(vec![current.root().to_owned()]);
+                        current.entries()
+                    }),
+            },
             Job::File { session, id, op } => {
                 let vault::Applied { result, tree } =
                     vault::apply(&self.session, session, &op, &self.undo);

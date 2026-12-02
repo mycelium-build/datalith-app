@@ -38,6 +38,9 @@ pub struct ToastEntry {
     pub icon: IconId,
     pub text: String,
     pub undo: Option<UndoRef>,
+    /// The label of a legacy screen's action (the strangler bridge, `App::legacy_toast`): the shell
+    /// runs it on `ToastAction`, the core only ends the toast. Gone in X1.
+    pub action: Option<String>,
     /// Accessibility focus is on it: its timer waits.
     pub held: bool,
 }
@@ -45,7 +48,7 @@ pub struct ToastEntry {
 impl ToastEntry {
     #[must_use]
     pub const fn duration(&self) -> Duration {
-        if self.undo.is_some() || matches!(self.kind, ToastKind::Error) {
+        if self.undo.is_some() || self.action.is_some() || matches!(self.kind, ToastKind::Error) {
             TOAST_ACTION
         } else {
             TOAST_TIMED
@@ -59,10 +62,10 @@ impl ToastEntry {
             kind: self.kind,
             icon: self.icon,
             text: self.text.clone(),
-            action: self
-                .undo
-                .as_ref()
-                .map(|_| strings::text(TextId::ToastUndo, locale).to_owned()),
+            action: self.undo.as_ref().map_or_else(
+                || self.action.clone(),
+                |_| Some(strings::text(TextId::ToastUndo, locale).to_owned()),
+            ),
         }
     }
 }
@@ -76,12 +79,6 @@ pub fn push(
     undo: Option<UndoRef>,
     out: &mut Outbox,
 ) {
-    while state.toasts.len() >= MAX_TOASTS {
-        let oldest = state.toasts.first().map(|toast| toast.id);
-        if let Some(id) = oldest {
-            end(state, id, out);
-        }
-    }
     state.next_toast = state.next_toast.saturating_add(1);
     let toast = ToastEntry {
         id: state.next_toast,
@@ -89,8 +86,49 @@ pub fn push(
         icon,
         text,
         undo,
+        action: None,
         held: false,
     };
+    show(state, toast, out);
+}
+
+/// A legacy screen's toast (the strangler bridge, until X1).
+///
+/// The same stack, clock and announcement as the core's own. `id` was handed out by `App::legacy_toast`, from a range the
+/// core's own ids never reach; its icon follows its kind.
+pub fn push_legacy(
+    state: &mut State,
+    id: u64,
+    kind: ToastKind,
+    text: String,
+    action: Option<String>,
+    out: &mut Outbox,
+) {
+    let icon = match kind {
+        ToastKind::Info => IconId::Note,
+        ToastKind::Success => IconId::Check,
+        ToastKind::Warning | ToastKind::Error => IconId::TriangleAlert,
+    };
+    let toast = ToastEntry {
+        id,
+        kind,
+        icon,
+        text,
+        undo: None,
+        action,
+        held: false,
+    };
+    show(state, toast, out);
+}
+
+/// Ends the oldest toasts while 3 show, then arms the new one's clock, announces it and stacks it.
+fn show(state: &mut State, toast: ToastEntry, out: &mut Outbox) {
+    while state.toasts.len() >= MAX_TOASTS {
+        let oldest = state.toasts.first().map(|toast| toast.id);
+        if let Some(oldest) = oldest {
+            end(state, oldest, out);
+        }
+    }
     out.timers.push(TimerOp::Arm {
         id: TimerId::Toast(toast.id),
         after: toast.duration(),
@@ -123,8 +161,17 @@ pub fn end_undoable(state: &mut State, out: &mut Outbox) {
     }
 }
 
-/// The toast's action: Undo restores the deleted item.
+/// The toast's action: Undo restores the deleted item. A legacy screen's action is the shell's to
+/// run; the core ends its toast.
 pub fn act(state: &mut State, id: u64, out: &mut Outbox) {
+    if state
+        .toasts
+        .iter()
+        .any(|toast| toast.id == id && toast.undo.is_none() && toast.action.is_some())
+    {
+        take(state, id, out);
+        return;
+    }
     let has_undo = state
         .toasts
         .iter()

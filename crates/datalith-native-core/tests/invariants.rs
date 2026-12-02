@@ -88,6 +88,7 @@ fn random_s1_step(rng: &mut Rng, shell: &TestShell, grant: &str) -> Action {
         },
         10 => Action::SheetDismissed,
         11 => Action::SystemBack,
+        12 if rng.below(2) == 0 => Action::ProviderChanged,
         12 => Action::Dismiss,
         13 => Action::DrawerSettled {
             open: rng.below(2) == 0,

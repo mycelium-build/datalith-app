@@ -204,6 +204,40 @@ fn a_change_during_a_tree_read_reads_the_tree_again() -> TestResult {
     Ok(())
 }
 
+/// A provider vault has no watcher: `ProviderChanged` reconciles and reads the tree, one pass at a
+/// time, and changes reported while a pass runs are folded into exactly one more.
+#[test]
+fn provider_changes_refresh_the_tree_one_pass_at_a_time() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let vault = vault(dir.path())?;
+    let mut shell = open_deferred(dir.path(), &vault);
+    let refreshes = |shell: &TestShell| {
+        shell
+            .pending_jobs()
+            .iter()
+            .filter(|job| matches!(job, Job::RefreshTree { .. }))
+            .count()
+    };
+    shell.dispatch(Action::ProviderChanged);
+    assert_eq!(refreshes(&shell), 1);
+    std::fs::create_dir(vault.join("Outside")).map_err(error)?;
+    shell.dispatch(Action::ProviderChanged);
+    shell.dispatch(Action::ProviderChanged);
+    assert_eq!(refreshes(&shell), 1, "coalesced while one is queued");
+    assert!(shell.complete_job());
+    assert_eq!(
+        refreshes(&shell),
+        1,
+        "one more pass for the changes meanwhile"
+    );
+    shell.complete_jobs();
+    assert_eq!(refreshes(&shell), 0);
+    let state = shell.state().vault.as_ref().ok_or("no vault")?;
+    assert!(state.entry("Outside").is_some());
+    assert!(!state.refresh_queued && !state.refresh_dirty);
+    Ok(())
+}
+
 /// A name sheet's write that reports back after the sheet was dismissed never closes or annotates
 /// the name sheet opened since: each submission carries its own operation.
 #[test]

@@ -10,8 +10,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use datalith_android_ffi::{DocumentProvider, FfiError, Metadata, Vault};
-use datalith_vault::source;
+use datalith_android_ffi::Vault;
+use datalith_native_core::Platform;
+use datalith_native_core::testing::{DirProvider, ProviderPlatform};
+use datalith_native_core::vault::{self, VaultRef, VaultSession};
 use serde_json::Value;
 
 /// A golden of `fixtures/parity/golden`, parsed.
@@ -109,57 +111,6 @@ pub fn number(value: f32) -> Value {
         .map_or(Value::Null, Value::Number)
 }
 
-/// A folder served through the Android document-provider callbacks, as the app's SAF grant is.
-struct Folder(PathBuf);
-
-fn failure(error: impl std::fmt::Display) -> FfiError {
-    FfiError::Failure {
-        reason: error.to_string(),
-    }
-}
-
-impl DocumentProvider for Folder {
-    fn list(&self, directory: String) -> Result<Vec<String>, FfiError> {
-        std::fs::read_dir(self.0.join(directory))
-            .map_err(failure)?
-            .map(|entry| {
-                entry
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
-                    .map_err(failure)
-            })
-            .collect()
-    }
-    fn is_directory(&self, path: String) -> Result<bool, FfiError> {
-        std::fs::metadata(self.0.join(path))
-            .map(|m| m.is_dir())
-            .map_err(failure)
-    }
-    fn read(&self, path: String) -> Result<Vec<u8>, FfiError> {
-        std::fs::read(self.0.join(path)).map_err(failure)
-    }
-    fn attributes(&self, path: String) -> Result<Metadata, FfiError> {
-        let attributes = source::attributes(&self.0.join(path)).map_err(failure)?;
-        Ok(Metadata {
-            size: attributes.size,
-            modified_ns: attributes.modified_ns,
-        })
-    }
-    fn save(
-        &self,
-        path: String,
-        expected: Option<Vec<u8>>,
-        content: Vec<u8>,
-    ) -> Result<(), FfiError> {
-        source::save_version(&self.0.join(path), expected.as_deref(), &content).map_err(failure)
-    }
-    fn mkdir(&self, path: String) -> Result<(), FfiError> {
-        source::create_dir(&self.0.join(path)).map_err(failure)
-    }
-    fn rename(&self, from: String, to: String) -> Result<(), FfiError> {
-        source::rename(&self.0.join(from), &self.0.join(to)).map_err(failure)
-    }
-}
-
 /// The Android app keeps one cache folder per process; each test binary gets a fresh one under
 /// Cargo's target temporary directory, so no index survives from an earlier run.
 fn cache_dir() -> &'static Path {
@@ -175,9 +126,13 @@ fn cache_dir() -> &'static Path {
     })
 }
 
-/// A fixture vault copied to a temporary folder and opened as the Android app opens a grant.
+/// A fixture vault copied to a temporary folder and opened as the Android app opens a grant: the
+/// core resolves it through a document provider and the old namespace wraps the core's catalog
+/// (the legacy bridge, architecture §9.1).
 pub struct AndroidVault {
     pub vault: Arc<Vault>,
+    /// Holds the provider mount for as long as the catalog.
+    _session: VaultSession,
     _dir: tempfile::TempDir,
 }
 
@@ -208,15 +163,23 @@ impl AndroidVault {
     fn open(grant: &str, copy: fn(&Path) -> std::io::Result<()>) -> Self {
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("temporary folder: {error}"));
         copy(dir.path()).unwrap_or_else(|error| panic!("copy the fixture vault: {error}"));
-        let vault = Vault::open(
-            grant.to_owned(),
-            Box::new(Folder(dir.path().to_owned())),
-            cache_dir().to_string_lossy().into_owned(),
-        )
-        .unwrap_or_else(|error| panic!("open the fixture vault: {error}"));
+        vault::init_environment(cache_dir());
+        let platform = ProviderPlatform::default();
+        platform.add(grant, &DirProvider::new(dir.path()), true);
+        let platform: Arc<dyn Platform> = Arc::new(platform);
+        let target = VaultRef::Folder {
+            grant: grant.to_owned(),
+        };
+        let session = vault::open(1, &target, Some(&platform), cache_dir(), &|_| {})
+            .unwrap_or_else(|error| panic!("open the fixture vault: {error}"));
+        let vault = Vault::from_catalog(session.catalog().clone());
         vault
             .await_index()
             .unwrap_or_else(|error| panic!("index the fixture vault: {error}"));
-        Self { vault, _dir: dir }
+        Self {
+            vault,
+            _session: session,
+            _dir: dir,
+        }
     }
 }

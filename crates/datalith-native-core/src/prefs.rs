@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::files::{RecentVault, VaultMemory};
+use crate::files::{MAX_RECENT_VAULTS, RecentVault, VaultMemory};
 use crate::vault::VaultRef;
 
 /// The file name inside `AppConfig::data_dir`.
@@ -42,6 +42,89 @@ impl Prefs {
             version: VERSION,
             ..Self::default()
         }
+    }
+}
+
+/// A recent vault as an app kept it before the core.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct LegacyRecent {
+    pub grant: String,
+    pub name: String,
+}
+
+/// What an app remembered of one vault before the core.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct LegacyVaultMemory {
+    /// The vault's grant; `None` is the documentation.
+    pub grant: Option<String>,
+    pub expanded: Vec<String>,
+    pub current: Option<String>,
+}
+
+/// The preferences an app kept before the core (Android `DataStore`, iOS `UserDefaults`), handed
+/// over once by [`migrate`] (architecture §9.3).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct LegacyPrefs {
+    /// Most recent first.
+    pub recent_vaults: Vec<LegacyRecent>,
+    /// The vault open last, by its grant, when it was a folder.
+    pub open_grant: Option<String>,
+    /// The vault open last was the documentation.
+    pub open_documentation: bool,
+    pub vaults: Vec<LegacyVaultMemory>,
+}
+
+impl LegacyPrefs {
+    /// The same preferences in this build's format.
+    #[must_use]
+    pub fn into_prefs(self) -> Prefs {
+        let mut prefs = Prefs::new();
+        for recent in self.recent_vaults {
+            if prefs.recent_vaults.len() < MAX_RECENT_VAULTS
+                && !prefs
+                    .recent_vaults
+                    .iter()
+                    .any(|known| known.grant == recent.grant)
+            {
+                prefs.recent_vaults.push(RecentVault {
+                    grant: recent.grant,
+                    name: recent.name,
+                });
+            }
+        }
+        prefs.open_vault = match (self.open_documentation, self.open_grant) {
+            (true, _) => Some(VaultRef::Documentation),
+            (false, Some(grant)) => Some(VaultRef::Folder { grant }),
+            (false, None) => None,
+        };
+        for memory in self.vaults {
+            let target = memory
+                .grant
+                .map_or(VaultRef::Documentation, |grant| VaultRef::Folder { grant });
+            prefs.vaults.insert(
+                target.key(),
+                VaultMemory {
+                    expanded: memory.expanded.into_iter().collect(),
+                    current: memory.current,
+                },
+            );
+        }
+        prefs
+    }
+}
+
+/// Writes `legacy` as `prefs.json` when there is no `prefs.json` yet.
+///
+/// Once: a later launch never overwrites what the core wrote. The old store is left as it is, so
+/// a previous build still runs. Returns whether it wrote. The shell calls it before `AppStarted`.
+///
+/// # Errors
+/// The folder cannot be read or written.
+pub fn migrate(data_dir: &Path, legacy: LegacyPrefs) -> Result<bool, String> {
+    match path(data_dir).try_exists() {
+        Ok(true) => Ok(false),
+        Ok(false) => save(data_dir, &legacy.into_prefs()).map(|()| true),
+        Err(error) => Err(format!("{}: {error}", path(data_dir).display())),
     }
 }
 
@@ -113,7 +196,10 @@ const fn sync_directory(_directory: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 #[allow(clippy::panic_in_result_fn, reason = "a test fails by asserting")]
 mod tests {
-    use super::{Prefs, VERSION, load, path, save};
+    use super::{
+        LegacyPrefs, LegacyRecent, LegacyVaultMemory, Prefs, VERSION, load, migrate, path, save,
+    };
+    use crate::vault::VaultRef;
 
     #[test]
     fn missing_file_is_none() -> Result<(), String> {
@@ -171,6 +257,68 @@ mod tests {
         let nested = dir.path().join("a/b");
         save(&nested, &Prefs::new())?;
         assert_eq!(load(&nested)?, Some(Prefs::new()));
+        Ok(())
+    }
+
+    #[test]
+    fn migration_runs_once_and_keeps_every_field() -> Result<(), String> {
+        let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let recent = |grant: &str| LegacyRecent {
+            grant: grant.to_owned(),
+            name: grant.to_uppercase(),
+        };
+        let legacy = LegacyPrefs {
+            recent_vaults: vec![recent("b"), recent("a"), recent("b")],
+            open_grant: Some("b".to_owned()),
+            open_documentation: false,
+            vaults: vec![
+                LegacyVaultMemory {
+                    grant: Some("b".to_owned()),
+                    expanded: vec!["x".to_owned(), "x/y".to_owned()],
+                    current: Some("x/y/Note.md".to_owned()),
+                },
+                LegacyVaultMemory {
+                    grant: None,
+                    expanded: Vec::new(),
+                    current: Some("Welcome.md".to_owned()),
+                },
+            ],
+        };
+        assert!(migrate(dir.path(), legacy.clone())?);
+        let prefs = load(dir.path())?.ok_or("no prefs")?;
+        let grants: Vec<&str> = prefs
+            .recent_vaults
+            .iter()
+            .map(|recent| recent.grant.as_str())
+            .collect();
+        assert_eq!(grants, ["b", "a"], "deduplicated, order kept");
+        assert_eq!(
+            prefs.open_vault,
+            Some(VaultRef::Folder {
+                grant: "b".to_owned()
+            })
+        );
+        let memory = prefs.vaults.get("folder:b").ok_or("no memory")?;
+        assert_eq!(memory.current.as_deref(), Some("x/y/Note.md"));
+        assert!(memory.expanded.contains("x/y"));
+        assert_eq!(
+            prefs
+                .vaults
+                .get("documentation")
+                .and_then(|memory| memory.current.as_deref()),
+            Some("Welcome.md")
+        );
+        // Once: the core's own file is never replaced.
+        let documentation = LegacyPrefs {
+            open_documentation: true,
+            ..legacy
+        };
+        assert!(!migrate(dir.path(), documentation.clone())?);
+        assert_eq!(load(dir.path())?, Some(prefs));
+        assert_eq!(
+            documentation.into_prefs().open_vault,
+            Some(VaultRef::Documentation)
+        );
         Ok(())
     }
 }

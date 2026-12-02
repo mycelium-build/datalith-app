@@ -73,6 +73,10 @@ pub struct OpenVault {
     /// The tree changed while a read was queued or running, or while the vault opened: one more
     /// read follows.
     pub tree_dirty: bool,
+    /// A provider refresh is queued or running (`Action::ProviderChanged`).
+    pub refresh_queued: bool,
+    /// The provider reported another change meanwhile: one more refresh follows.
+    pub refresh_dirty: bool,
 }
 
 impl OpenVault {
@@ -504,6 +508,8 @@ pub fn open_vault(state: &mut State, target: VaultRef, out: &mut Outbox) {
         current: memory.current,
         tree_queued: false,
         tree_dirty: false,
+        refresh_queued: false,
+        refresh_dirty: false,
     });
     if target.remembered()
         && let Some(prefs) = state.prefs.as_mut()
@@ -890,6 +896,48 @@ fn read_tree(state: &mut State, out: &mut Outbox) {
         out.jobs.push(Job::ReadTree {
             session: vault.session,
         });
+    }
+}
+
+/// The provider of the open vault changed outside the app: reconcile and read the tree, once at a
+/// time. While the vault opens, its first listing may predate the change: it is read again.
+pub fn provider_changed(state: &mut State, out: &mut Outbox) {
+    let Some(vault) = state.vault.as_mut() else {
+        return;
+    };
+    if !vault.ready {
+        vault.tree_dirty = true;
+    } else if vault.refresh_queued {
+        vault.refresh_dirty = true;
+    } else {
+        vault.refresh_queued = true;
+        out.jobs.push(Job::RefreshTree {
+            session: vault.session,
+        });
+    }
+}
+
+/// A provider refresh reported back.
+pub fn tree_refreshed(
+    state: &mut State,
+    session: u64,
+    result: Result<Vec<TreeEntry>, String>,
+    out: &mut Outbox,
+) {
+    let Some(vault) = state
+        .vault
+        .as_mut()
+        .filter(|vault| vault.session == session)
+    else {
+        return;
+    };
+    vault.refresh_queued = std::mem::take(&mut vault.refresh_dirty);
+    if vault.refresh_queued {
+        out.jobs.push(Job::RefreshTree { session });
+    }
+    if let Ok(entries) = result {
+        set_entries(state, entries);
+        remember(state, out);
     }
 }
 

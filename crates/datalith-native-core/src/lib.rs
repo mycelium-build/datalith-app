@@ -66,12 +66,16 @@ pub enum CoreError {
     Start { reason: String },
     /// The core thread ended (a `ShellSink` call failed) and takes no more actions.
     Stopped { reason: String },
+    /// The old preferences could not be handed over to `prefs.json`.
+    Migration { reason: String },
 }
 
 impl std::fmt::Display for CoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Start { reason } | Self::Stopped { reason } => f.write_str(reason),
+            Self::Start { reason } | Self::Stopped { reason } | Self::Migration { reason } => {
+                f.write_str(reason)
+            }
         }
     }
 }
@@ -84,6 +88,19 @@ impl std::error::Error for CoreError {}
 #[must_use]
 pub fn catalog(locale: &str) -> Catalog {
     catalog::build(locale)
+}
+
+/// Hands the preferences an app kept before the core over to `prefs.json` in `data_dir`.
+///
+/// Once: nothing is written when `prefs.json` exists. Returns whether it wrote. Call it before
+/// dispatching `Action::AppStarted`; the old store is left untouched (architecture §9.3).
+///
+/// # Errors
+/// `data_dir` cannot be read or written.
+#[uniffi::export]
+pub fn migrate_prefs(data_dir: &str, legacy: prefs::LegacyPrefs) -> Result<bool, CoreError> {
+    prefs::migrate(std::path::Path::new(data_dir), legacy)
+        .map_err(|reason| CoreError::Migration { reason })
 }
 
 /// The parity walk (architecture §12.7): per step, per surface, the entries both apps must show.

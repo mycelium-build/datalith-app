@@ -13,11 +13,11 @@ use std::time::Duration;
 use datalith_native_core::files::Sheet;
 use datalith_native_core::testing::TestShell;
 use datalith_native_core::toasts::{TOAST_ACTION, TOAST_TIMED};
-use datalith_native_core::update::{Job, TimerId};
+use datalith_native_core::update::{Event, Job, TimerId};
 use datalith_native_core::vault::{FileOp, VaultRef};
 use datalith_native_core::{
-    Action, AppConfig, CommandId, Effect, Item, LayoutClass, PlatformKind, SheetView, ShellRoute,
-    SidebarView, ToastKind, Update,
+    Action, AppConfig, CommandId, Effect, IconId, Item, LayoutClass, PlatformKind, SheetView,
+    ShellRoute, SidebarView, ToastKind, Update,
 };
 
 type TestResult = Result<(), String>;
@@ -603,6 +603,61 @@ fn toast_rules() -> TestResult {
             .keys()
             .all(|timer| !matches!(timer, TimerId::Toast(_)))
     );
+    Ok(())
+}
+
+/// The strangler bridge (§9.1): a legacy screen's toast joins the core's stack, clock and
+/// announcement; its action only ends it (the shell runs the legacy code), and it is never an undo.
+#[test]
+fn legacy_toasts_share_the_core_stack() -> TestResult {
+    let Fixture {
+        _dir: _guard,
+        mut shell,
+        ..
+    } = fixture(PlatformKind::Android)?;
+    let legacy = 1_u64 << 53;
+    shell.send(Event::LegacyToast {
+        id: legacy,
+        kind: ToastKind::Error,
+        text: "Couldn't add the task".to_owned(),
+        action: None,
+    });
+    let toast = shell.state().toasts.last().cloned().ok_or("no toast")?;
+    assert_eq!((toast.id, toast.icon), (legacy, IconId::TriangleAlert));
+    assert_eq!(toast.duration(), TOAST_ACTION);
+    assert!(shell.effects.contains(&Effect::Announce {
+        text: "Couldn't add the task".to_owned()
+    }));
+    shell.send(Event::LegacyToast {
+        id: legacy + 1,
+        kind: ToastKind::Info,
+        text: "Task deleted".to_owned(),
+        action: Some("Undo".to_owned()),
+    });
+    let view = shell
+        .snapshot()
+        .shell
+        .and_then(|shell| shell.toasts.last().cloned())
+        .ok_or("no toast view")?;
+    assert_eq!(view.action.as_deref(), Some("Undo"));
+    shell.dispatch(Action::ToastAction { id: legacy + 1 });
+    assert_eq!(toast_texts(&shell), ["Couldn't add the task"]);
+    assert!(
+        !shell
+            .jobs
+            .iter()
+            .any(|job| matches!(job, Job::File { .. } | Job::ForgetUndo { .. }))
+    );
+    // A fourth toast ends the oldest, legacy or not.
+    for text in ["a", "b", "c"] {
+        shell.send(Event::LegacyToast {
+            id: legacy + 2,
+            kind: ToastKind::Success,
+            text: text.to_owned(),
+            action: None,
+        });
+    }
+    assert_eq!(toast_texts(&shell), ["a", "b", "c"]);
     Ok(())
 }
 
