@@ -630,12 +630,7 @@ internal fun CoverImage(cover: android.graphics.Bitmap?, modifier: Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         if (cover == null)
-            Icon(
-                androidx.compose.ui.res.painterResource(R.drawable.note),
-                null,
-                Modifier.size(24.dp),
-                colors.faint,
-            )
+            Glyph(R.drawable.note, tint = colors.faint, points = 24f)
         else
             Image(
                 cover.asImageBitmap(),

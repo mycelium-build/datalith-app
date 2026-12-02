@@ -15,11 +15,11 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
 import build.mycelium.datalith.native.data.MediaSource
+import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.theme.colors
 import build.mycelium.datalith.native.ui.note.DocumentCaption
 import build.mycelium.datalith.native.workspace.Workspace
@@ -59,12 +59,7 @@ fun ImageViewer(path: String, readOnly: Boolean, vm: Workspace, pan: ImagePan) {
             val bitmap = preview
             if (failed) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        painterResource(R.drawable.image),
-                        null,
-                        Modifier.size(24.dp),
-                        tint = colors.muted,
-                    )
+                    Glyph(R.drawable.image, tint = colors.muted, points = 24f)
                     Text("Can't display this image", color = colors.muted)
                 }
             } else if (source != null && bitmap != null && viewport.width > 0) {

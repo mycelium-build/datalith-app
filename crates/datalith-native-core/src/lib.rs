@@ -7,7 +7,7 @@ mod icons;
 
 use std::sync::Arc;
 
-pub use icons::IconId;
+pub use icons::{ICON_CELLS, IconId, icon_pixels};
 
 uniffi::setup_scaffolding!();
 

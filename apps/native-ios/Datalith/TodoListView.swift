@@ -32,8 +32,7 @@ struct TodoListView: View {
           LazyVStack(alignment: .leading, spacing: 0) {
             if page.rows.isEmpty {
               VStack(spacing: 8) {
-                Image("inbox").renderingMode(.template).resizable().interpolation(.none)
-                  .frame(width: 32, height: 32).accessibilityHidden(true)
+                Pixel("inbox", points: 32)
                 Text("No tasks to display").multilineTextAlignment(.center)
               }.foregroundStyle(Theme.muted).padding().frame(maxWidth: .infinity)
             }

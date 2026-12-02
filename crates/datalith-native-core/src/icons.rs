@@ -48,6 +48,35 @@ macro_rules! icons {
     };
 }
 
+/// The cells on each side of every icon.
+pub const ICON_CELLS: u32 = 7;
+
+/// The side, in physical pixels, of an icon drawn at about `points` on a `scale`× screen.
+///
+/// `points` are points on iOS and dp on Android. The side is the nearest whole multiple of
+/// [`ICON_CELLS`] pixels, at least one pixel per cell, so every cell covers whole pixels and no
+/// edge is blended. A shell centres the icon at that size and keeps its own touch target
+/// (architecture §12.8).
+#[uniffi::export]
+#[must_use]
+pub fn icon_pixels(points: f64, scale: f64) -> u32 {
+    let cells = (points * scale / f64::from(ICON_CELLS)).round();
+    // NaN, negative or tiny sizes draw one pixel per cell; absurd ones stop at 1024 per cell.
+    let cells = if cells.is_nan() {
+        1.0
+    } else {
+        cells.clamp(1.0, 1024.0)
+    };
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a whole number clamped to 1..=1024 above"
+    )]
+    let cells = cells as u32;
+    cells.saturating_mul(ICON_CELLS)
+}
+
 icons! {
     ArrowDown => "arrow-down",
     ArrowDownAz => "arrow-down-a-z",
@@ -108,7 +137,22 @@ icons! {
 
 #[cfg(test)]
 mod tests {
-    use super::IconId;
+    use super::{IconId, icon_pixels};
+
+    #[test]
+    fn icon_pixels_snaps_to_whole_cells() {
+        // 16 pt or dp at common densities: 1×, 2×, 2.625× (420 dpi), 3×, 3.5×.
+        assert_eq!(icon_pixels(16.0, 1.0), 14);
+        assert_eq!(icon_pixels(16.0, 2.0), 35);
+        assert_eq!(icon_pixels(16.0, 2.625), 42);
+        assert_eq!(icon_pixels(16.0, 3.0), 49);
+        assert_eq!(icon_pixels(16.0, 3.5), 56);
+        assert_eq!(icon_pixels(21.0, 3.0), 63);
+        assert_eq!(icon_pixels(1.0, 1.0), 7);
+        assert_eq!(icon_pixels(f64::NAN, 2.0), 7);
+        assert_eq!(icon_pixels(-4.0, 2.0), 7);
+        assert_eq!(icon_pixels(f64::INFINITY, 2.0), 7168);
+    }
 
     #[test]
     fn stems_are_sorted_and_unique() {

@@ -87,9 +87,21 @@ enum Theme {
   static var sidebar: Color { Color(uiColor: ui("sidebar.background", fallback: .secondarySystemBackground)) }
   static var border: Color { Color(uiColor: ui("border", fallback: .separator)) }
   static var panel: Color { Color(uiColor: ui("popover.background", fallback: .secondarySystemBackground)) }
+  /// The side, in points, of a 7×7 pixel icon drawn at about `points` on a screen of `scale`
+  /// pixels per point: the nearest whole multiple of 7 pixels, at least one pixel per cell, so no
+  /// cell edge is blended. The rule of `icon_pixels` in datalith-native-core and of Android's
+  /// `pixelIconSide`; F4 moves both shells onto the core's function.
+  static func iconSide(_ points: CGFloat, scale: CGFloat) -> CGFloat {
+    let scale = scale > 0 ? scale : 1
+    let cells = max(1, (points * scale / 7).rounded())
+    return cells * 7 / scale
+  }
+
   @MainActor static func barGlyph(_ icon: String, flipped: Bool = false) -> UIImage {
-    let size = CGSize(width: 21, height: 21)
-    let image = UIGraphicsImageRenderer(size: size).image { context in
+    let format = UIGraphicsImageRendererFormat.preferred()
+    let side = iconSide(21, scale: format.scale)
+    let size = CGSize(width: side, height: side)
+    let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
       context.cgContext.interpolationQuality = .none
       UIImage(named: icon)?.draw(in: CGRect(origin: .zero, size: size))
     }
@@ -153,17 +165,22 @@ extension View {
   func pointerHighlight() -> some View { modifier(PointerHighlight()) }
 }
 
+/// A pixel icon of Icons.xcassets at about `points` (16 by default, following the text size),
+/// snapped to whole pixels per cell (Theme.iconSide).
 struct Pixel: View {
   let name: String
   var flip = false
-  @ScaledMetric(relativeTo: .body) private var size: CGFloat = 17
-  init(_ name: String, flip: Bool = false) {
+  @ScaledMetric private var size: CGFloat
+  @Environment(\.displayScale) private var scale
+  init(_ name: String, points: CGFloat = 16, flip: Bool = false) {
     self.name = name
     self.flip = flip
+    _size = ScaledMetric(wrappedValue: points, relativeTo: .body)
   }
   var body: some View {
+    let side = Theme.iconSide(size, scale: scale)
     Image(name).renderingMode(.template).resizable().interpolation(.none)
-      .frame(width: size, height: size).scaleEffect(x: flip ? -1 : 1)
+      .frame(width: side, height: side).scaleEffect(x: flip ? -1 : 1)
       .accessibilityHidden(true)
   }
 }
