@@ -144,4 +144,32 @@ final class SidebarToolbarTests: XCTestCase {
     }
     XCTAssertTrue(app.buttons["settings"].isEnabled)
   }
+
+  func testLandscapeShareBarAfterClosingSidebar() throws {
+    let original = XCUIDevice.shared.orientation
+    XCUIDevice.shared.orientation = .landscapeLeft
+    defer { XCUIDevice.shared.orientation = original }
+    app.launchArguments += ["-theme.appearance", "light", "-theme.light", "Solarized Light"]
+    launch()
+    let toggle = app.buttons["toggleSidebar"]
+    if toggle.exists { toggle.tap() }
+    else { app.buttons["closeSidebar"].tap() }
+
+    let share = app.buttons["document.share"]
+    let reader = app.textViews["noteReader"]
+    XCTAssertTrue(share.isHittable)
+    if share.frame.maxX <= reader.frame.minX || share.frame.minX >= reader.frame.maxX {
+      // On the Duo the system can place Share in a side rail. A hidden drawer
+      // used to paint over the rail even though XCTest considered Share hittable.
+      func backgroundPixel(_ element: XCUIElement) throws -> Data {
+        let image = try XCTUnwrap(element.screenshot().image.cgImage)
+        let area = CGRect(x: image.width / 8, y: image.height * 7 / 8, width: 1, height: 1)
+        let pixel = try XCTUnwrap(image.cropping(to: area))
+        return try XCTUnwrap(UIImage(cgImage: pixel).pngData())
+      }
+      XCTAssertEqual(try backgroundPixel(share), try backgroundPixel(reader))
+    }
+    share.tap()
+    XCTAssertTrue(app.collectionViews["activityCollectionView"].waitForExistence(timeout: 5))
+  }
 }

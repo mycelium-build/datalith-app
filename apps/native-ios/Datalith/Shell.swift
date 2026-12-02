@@ -54,11 +54,11 @@ struct Shell: View {
               .frame(maxHeight: .infinity)
               .offset(x: reveal)
               .accessibilityAction(.escape) { settle { model.drawer = false } }
+            sidebar(docked: false, viewportWidth: geo.size.width).frame(width: width)
+              .offset(x: reveal - width)
+              .transition(.move(edge: .leading))
+              .accessibilityAction(.escape) { settle { model.drawer = false } }
           }
-          sidebar(docked: false, viewportWidth: geo.size.width).frame(width: width)
-            .offset(x: reveal - width)
-            .allowsHitTesting(reveal > 0).accessibilityHidden(reveal == 0)
-            .accessibilityAction(.escape) { settle { model.drawer = false } }
         }
         Color.clear.allowsHitTesting(false)
           .vaultToast(bottom: model.settings ? 8 : 58,
