@@ -78,6 +78,11 @@ case "$platform" in
         # Xcode points these at the iOS SDK, which breaks host builds (proc-macros, bindgen).
         unset SDKROOT MACOSX_DEPLOYMENT_TARGET TOOLCHAINS
         export IPHONEOS_DEPLOYMENT_TARGET=${IPHONEOS_DEPLOYMENT_TARGET:-18.0}
+        # rustc reads the deployment target from the environment, but cargo's fingerprint does
+        # not: carry it in the iOS rustflags so changing it rebuilds every crate for that triple.
+        min_flag="-Cmetadata=ios-min-$IPHONEOS_DEPLOYMENT_TARGET"
+        export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS="${CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS:+$CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS }$min_flag"
+        export CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="${CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS:+$CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS }$min_flag"
         case "${PLATFORM_NAME:-iphonesimulator}" in
             iphonesimulator) triple=aarch64-apple-ios-sim ;;
             iphoneos) triple=aarch64-apple-ios ;;
@@ -100,13 +105,25 @@ library="$target_dir/$triple/$profile/$artefact"
 # No stamp: cargo checks its own inputs on every call and is a no-op when nothing changed.
 # Generated files are only replaced when their content changes, so Xcode and Gradle see no
 # new mtime (and recompile nothing) on an unchanged build.
-publish() { # publish <staged path> <final path>
-    if [[ -e "$2" ]] && diff -rq "$1" "$2" >/dev/null 2>&1; then
-        rm -rf "$1"
+same_output() { # same_output <staged> <final>: same type and same content
+    if [[ -d "$1" && ! -L "$1" ]]; then
+        [[ -d "$2" && ! -L "$2" ]] || return 1
     else
-        rm -rf "$2"
-        mkdir -p "$(dirname "$2")"
+        [[ -f "$2" && ! -L "$2" ]] || return 1
+    fi
+    diff -rq "$1" "$2" >/dev/null 2>&1
+}
+publish() { # publish <staged path> <final path>; the stage lives in $out, so mv is a rename
+    if same_output "$1" "$2"; then
+        rm -rf "$1"
+    elif [[ -d "$1" ]]; then
+        # A directory cannot be renamed over another: move the old one aside first. The lock
+        # below keeps two publishers out of this window.
+        if [[ -e "$2" || -L "$2" ]]; then mv "$2" "$stage/replaced.$(basename "$2")"; fi
         mv "$1" "$2"
+    else
+        if [[ -d "$2" && ! -L "$2" ]]; then rm -rf "$2"; fi
+        mv -f "$1" "$2"
     fi
 }
 
@@ -114,8 +131,16 @@ publish() { # publish <staged path> <final path>
 cargo build --locked -p datalith-uniffi-bindgen --bin uniffi-bindgen
 bindgen="$target_dir/debug/uniffi-bindgen"
 
-stage=$(mktemp -d "${TMPDIR:-/tmp}/build-core.XXXXXX")
-trap 'rm -rf "$stage"' EXIT
+# One publisher per output directory at a time.
+lock="$out/.build-core.lock"
+locked=false
+for _ in $(seq 600); do
+    if mkdir "$lock" 2>/dev/null; then locked=true; break; fi
+    sleep 0.5
+done
+$locked || { echo "build-core: $lock is held; remove it if no build is running" >&2; exit 1; }
+stage=$(mktemp -d "$out/.build-core.XXXXXX")
+trap 'rm -rf "$stage" "$lock"' EXIT
 
 case "$platform" in
     ios)
