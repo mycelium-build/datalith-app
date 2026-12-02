@@ -8,13 +8,18 @@ use crate::view::{Effect, Update};
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Error)]
 pub enum PlatformError {
     // Not `message`: Kotlin exceptions already have one.
-    Failed { reason: String },
+    Failed {
+        reason: String,
+    },
+    /// The destination exists: a document provider refuses to create or move over an item.
+    Exists,
 }
 
 impl std::fmt::Display for PlatformError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Failed { reason } => f.write_str(reason),
+            Self::Exists => f.write_str("The destination exists"),
         }
     }
 }
@@ -55,7 +60,8 @@ pub trait DocumentProvider: Send + Sync {
     fn attributes(&self, path: String) -> Result<DocumentAttributes, PlatformError>;
     /// Refuses to replace a document that changed since `expected`; `None` creates exclusively.
     /// # Errors
-    /// The content differs from `expected`, or the write fails.
+    /// The content differs from `expected`, the document exists when `expected` is `None`
+    /// (`Exists`), or the write fails.
     fn save(
         &self,
         path: String,
@@ -63,10 +69,10 @@ pub trait DocumentProvider: Send + Sync {
         content: Vec<u8>,
     ) -> Result<(), PlatformError>;
     /// # Errors
-    /// The folder exists or cannot be created.
+    /// The folder exists (`Exists`) or cannot be created.
     fn mkdir(&self, path: String) -> Result<(), PlatformError>;
     /// # Errors
-    /// The destination exists or the provider refuses the move.
+    /// The destination exists (`Exists`: never replace it) or the provider refuses the move.
     fn rename(&self, from: String, to: String) -> Result<(), PlatformError>;
 }
 
@@ -75,15 +81,22 @@ pub trait DocumentProvider: Send + Sync {
 pub enum VaultAccess {
     /// iOS, after `startAccessingSecurityScopedResource`.
     Folder { path: String },
-    /// Android, through the Storage Access Framework.
-    Provider { provider: Arc<dyn DocumentProvider> },
+    /// Android, through the Storage Access Framework. `writable`: the permission the shell
+    /// persisted for the grant includes writing (`FLAG_GRANT_WRITE_URI_PERMISSION`). The core never
+    /// calls a write method of a read-only grant's provider, and opens its vault read-only.
+    Provider {
+        provider: Arc<dyn DocumentProvider>,
+        writable: bool,
+    },
 }
 
 /// Services only the host can give. Called from the core's worker threads, never from the UI
 /// thread.
 #[uniffi::export(with_foreign)]
 pub trait Platform: Send + Sync {
-    /// Turns an opaque grant the shell persisted into access to the vault.
+    /// Turns an opaque grant the shell persisted into access to the vault. Each successful call
+    /// is balanced by exactly one `release_vault` of the same grant: when the vault fails to open
+    /// after all, when another vault replaces it, and when the app object goes away.
     /// # Errors
     /// The grant is no longer valid.
     fn resolve_vault(&self, grant: String) -> Result<VaultAccess, PlatformError>;

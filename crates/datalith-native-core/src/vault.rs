@@ -17,7 +17,7 @@ use datalith_vault::source::{self, EmbeddedVault};
 use datalith_vault::{CatalogState, VaultCatalog, environment, file_ops, path as vault_path};
 use serde::{Deserialize, Serialize};
 
-use crate::platform::{DocumentProvider, Platform, VaultAccess};
+use crate::platform::{DocumentProvider, Platform, PlatformError, VaultAccess};
 use crate::view::FileRowKind;
 
 include!(concat!(env!("OUT_DIR"), "/docs_vault.rs"));
@@ -157,11 +157,12 @@ pub enum FileOp {
         path: String,
         token: u64,
     },
-    /// Puts a deleted item back. `reopen`: it was the current file when it was deleted.
+    /// Puts a deleted item back. `current`: the current file when it was deleted, the item or
+    /// one inside it, current again once it is back.
     Restore {
         token: u64,
         path: String,
-        reopen: bool,
+        current: Option<String>,
     },
 }
 
@@ -187,16 +188,34 @@ pub enum FileError {
     },
 }
 
-/// A vault the core opened. One at a time; replacing it releases the grant of the old one.
+/// A grant the platform resolved: released exactly once, when this is dropped (a failed open, a
+/// replaced session, the app object going away).
+pub struct Grant {
+    grant: String,
+    host: Arc<dyn Platform>,
+}
+
+impl Drop for Grant {
+    fn drop(&mut self) {
+        self.host.release_vault(std::mem::take(&mut self.grant));
+    }
+}
+
+/// A vault the core opened. One at a time; dropping it releases its grant.
+///
+/// Fields drop in order: the old namespaces' wrappers and the catalog, then the provider mount
+/// that backs them, then the grant that backs the mount.
 pub struct VaultSession {
     pub id: u64,
     pub target: VaultRef,
     root: PathBuf,
+    legacy: crate::legacy::LegacyVaults,
     catalog: VaultCatalog,
     writable: bool,
-    // Dropped after the catalog: the provider backs it until then.
+    /// The root is a folder of the filesystem: paths are checked against links.
+    local: bool,
     _mount: Option<Mount>,
-    legacy: crate::legacy::LegacyVaults,
+    _grant: Option<Grant>,
 }
 
 impl std::fmt::Debug for VaultSession {
@@ -232,6 +251,7 @@ impl VaultSession {
         &self.legacy
     }
 
+    /// The path of a vault-relative key, checked lexically: no hidden part, nothing that climbs.
     fn resolve(&self, key: &str) -> Result<PathBuf, FileError> {
         if key.is_empty() {
             return Ok(self.root.clone());
@@ -251,6 +271,64 @@ impl VaultSession {
             .flatten()
             .filter(|path| path.starts_with(&self.root))
             .ok_or(FileError::Invalid)
+    }
+
+    /// An existing item a write acts on (renamed, moved, copied, deleted): [`Self::destination`]
+    /// checks, and the item itself is no link.
+    fn item(&self, key: &str) -> Result<PathBuf, FileError> {
+        if key.is_empty() {
+            return Err(FileError::Invalid);
+        }
+        let path = self.destination(key)?;
+        if self.local
+            && path
+                .symlink_metadata()
+                .is_ok_and(|meta| meta.file_type().is_symlink())
+        {
+            return Err(FileError::Invalid);
+        }
+        if !source::exists(&path) {
+            return Err(FileError::Invalid);
+        }
+        Ok(path)
+    }
+
+    /// A folder a write creates in.
+    fn folder(&self, key: &str) -> Result<PathBuf, FileError> {
+        let path = self.resolve(key)?;
+        self.contained(&path)?;
+        if !source::is_dir(&path) {
+            return Err(FileError::Invalid);
+        }
+        Ok(path)
+    }
+
+    /// A path a write puts an item at: its folder is the vault's, through no link.
+    fn destination(&self, key: &str) -> Result<PathBuf, FileError> {
+        let path = self.resolve(key)?;
+        let parent = path.parent().ok_or(FileError::Invalid)?;
+        self.contained(parent)?;
+        Ok(path)
+    }
+
+    /// Whether `folder` really is inside the vault on disk, as the old iOS `file_actions` checked:
+    /// the lexical checks of [`Self::resolve`] pass a link to a folder outside. The nearest folder
+    /// that exists must resolve to itself, so no link sits anywhere between it and the root (the
+    /// root is canonical). A folder still to create (Undo into a folder deleted since) is checked
+    /// at its nearest existing parent. A provider's paths are names, never followed by the OS.
+    fn contained(&self, folder: &Path) -> Result<(), FileError> {
+        if !self.local {
+            return Ok(());
+        }
+        let existing = folder
+            .ancestors()
+            .take_while(|ancestor| ancestor.starts_with(&self.root))
+            .find(|ancestor| ancestor.symlink_metadata().is_ok())
+            .ok_or(FileError::Invalid)?;
+        match existing.canonicalize() {
+            Ok(real) if real == existing && real.starts_with(&self.root) => Ok(()),
+            _ => Err(FileError::Invalid),
+        }
     }
 
     fn relative(&self, path: &Path) -> String {
@@ -312,23 +390,24 @@ impl VaultSession {
         }
         match op {
             FileOp::Create { folder, name, kind } => {
-                let folder = self.resolve(folder)?;
-                if !source::is_dir(&folder) || !valid_name(name) {
+                let folder = self.folder(folder)?;
+                if !valid_name(name) {
                     return Err(FileError::Invalid);
                 }
                 let target = folder.join(name);
                 if source::exists(&target) {
                     return Err(FileError::NameTaken);
                 }
+                // Both create exclusively: a name taken since the check fails, never replaced.
                 if *kind == NewKind::Folder {
-                    source::create_dir(&target).map_err(failed)?;
+                    source::create_dir(&target).map_err(io_error)?;
                 } else {
                     let content = if *kind == NewKind::Base {
                         file_ops::NEW_BASE_CONTENT
                     } else {
                         ""
                     };
-                    source::save_version(&target, None, content.as_bytes()).map_err(failed)?;
+                    source::save_version(&target, None, content.as_bytes()).map_err(io_error)?;
                 }
                 self.catalog.refresh_paths(vec![target.clone()]);
                 Ok(FileDone::Created {
@@ -336,15 +415,14 @@ impl VaultSession {
                 })
             }
             FileOp::Rename { path, to } => {
-                let old = self.resolve(path)?;
-                let new = self.resolve(to)?;
-                if path.is_empty() || to.is_empty() || new.starts_with(&old) {
+                let old = self.item(path)?;
+                let new = self.destination(to)?;
+                if to.is_empty() || new.starts_with(&old) {
                     return Err(FileError::Invalid);
                 }
-                if !source::exists(&old) {
-                    return Err(FileError::Invalid);
-                }
-                if source::exists(&new) {
+                // A case-only rename of the item finds its own name taken on a case-insensitive
+                // volume: the boundary below tells it from another item.
+                if source::exists(&new) && !case_only(&old, &new) {
                     return Err(FileError::NameTaken);
                 }
                 // Links are rewritten from the index: wait for the first sync.
@@ -354,7 +432,9 @@ impl VaultSession {
                         reason: "The index is unavailable".to_owned(),
                     });
                 }
-                let result = file_ops::rename(&self.catalog, &old, &new).map_err(failed)?;
+                // `source::rename` never replaces an item: a name taken since the check (a sync
+                // client, another app) comes back as `NameTaken`.
+                let result = file_ops::rename(&self.catalog, &old, &new).map_err(anyhow_error)?;
                 self.catalog.refresh_paths(vec![old, new]);
                 Ok(FileDone::Renamed {
                     links: u64::try_from(result.updated_links).unwrap_or(u64::MAX),
@@ -362,21 +442,15 @@ impl VaultSession {
                 })
             }
             FileOp::Duplicate { path } => {
-                let target = self.resolve(path)?;
-                if path.is_empty() || !source::exists(&target) {
-                    return Err(FileError::Invalid);
-                }
-                let copy = file_ops::duplicate(&target).map_err(failed)?;
+                let target = self.item(path)?;
+                let copy = file_ops::duplicate(&target).map_err(anyhow_error)?;
                 self.catalog.refresh_paths(vec![copy.clone()]);
                 Ok(FileDone::Duplicated {
                     path: self.relative(&copy),
                 })
             }
             FileOp::Delete { path, token } => {
-                let target = self.resolve(path)?;
-                if path.is_empty() || !source::exists(&target) {
-                    return Err(FileError::Invalid);
-                }
+                let target = self.item(path)?;
                 let deleted = file_ops::delete(&self.root, &target).map_err(failed)?;
                 self.catalog.refresh_paths(vec![target]);
                 undo.lock().unwrap_or_else(PoisonError::into_inner).insert(
@@ -397,7 +471,14 @@ impl VaultSession {
                 if undo.root != self.root {
                     return Err(FileError::Invalid);
                 }
-                file_ops::restore(&undo.deleted).map_err(failed)?;
+                // The folder it goes back to may have become a link since the delete.
+                let original = &undo.deleted.original;
+                if !original.starts_with(&self.root) {
+                    return Err(FileError::Invalid);
+                }
+                self.contained(original.parent().ok_or(FileError::Invalid)?)?;
+                // Never over an item that took its place: `restore` moves without replacing.
+                file_ops::restore(&undo.deleted).map_err(anyhow_error)?;
                 self.catalog.refresh_paths(vec![undo.deleted.original]);
                 Ok(FileDone::Restored)
             }
@@ -405,9 +486,41 @@ impl VaultSession {
     }
 }
 
+/// Whether `to` only changes the case of `from`'s name, in the same folder.
+fn case_only(from: &Path, to: &Path) -> bool {
+    let name = |path: &Path| {
+        path.file_name()
+            .map(|name| name.to_string_lossy().to_lowercase())
+    };
+    from != to && from.parent() == to.parent() && name(from) == name(to)
+}
+
 fn failed(error: impl std::fmt::Display) -> FileError {
     FileError::Failed {
         reason: format!("{error:#}"),
+    }
+}
+
+/// A write's IO error: an existing destination is the name sheet's "name taken".
+fn io_error(error: std::io::Error) -> FileError {
+    if error.kind() == std::io::ErrorKind::AlreadyExists {
+        FileError::NameTaken
+    } else {
+        failed(error)
+    }
+}
+
+/// [`io_error`] for an error with context.
+fn anyhow_error(error: anyhow::Error) -> FileError {
+    let exists = error.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.kind() == std::io::ErrorKind::AlreadyExists)
+    });
+    if exists {
+        FileError::NameTaken
+    } else {
+        failed(error)
     }
 }
 
@@ -464,30 +577,40 @@ pub fn open(
     platform: Option<&Arc<dyn Platform>>,
     cache_dir: &Path,
 ) -> Result<VaultSession, String> {
-    let (root, mount) = match target {
-        VaultRef::Documentation => (DOCUMENTATION.root(), None),
-        VaultRef::Folder { grant } => {
+    // `grant` is released when this returns an error, or with the session.
+    let mut grant = None;
+    let (root, mount, provider_writable) = match target {
+        VaultRef::Documentation => (DOCUMENTATION.root(), None, None),
+        VaultRef::Folder { grant: token } => {
             let platform = platform.ok_or("no platform to resolve the grant")?;
-            match platform
-                .resolve_vault(grant.clone())
-                .map_err(|error| error.to_string())?
-            {
+            let access = platform
+                .resolve_vault(token.clone())
+                .map_err(|error| error.to_string())?;
+            grant = Some(Grant {
+                grant: token.clone(),
+                host: Arc::clone(platform),
+            });
+            match access {
                 VaultAccess::Folder { path } => {
                     let root = Path::new(&path)
                         .canonicalize()
                         .map_err(|error| format!("{path}: {error}"))?;
-                    (root, None)
+                    (root, None, None)
                 }
-                VaultAccess::Provider { provider } => {
-                    let key = datalith_vault::draft::storage_key(grant.as_bytes());
-                    let mount = Mount::new(&key, Arc::new(Provider(provider)))
-                        .map_err(|error| error.to_string())?;
-                    (mount.root().to_owned(), Some(mount))
+                VaultAccess::Provider { provider, writable } => {
+                    let key = datalith_vault::draft::storage_key(token.as_bytes());
+                    let backend = Provider {
+                        shell: provider,
+                        writable,
+                    };
+                    let mount =
+                        Mount::new(&key, Arc::new(backend)).map_err(|error| error.to_string())?;
+                    (mount.root().to_owned(), Some(mount), Some(writable))
                 }
             }
         }
         #[cfg(feature = "parity-walk")]
-        VaultRef::WalkCopy => (walk_copy(cache_dir, id)?, None),
+        VaultRef::WalkCopy => (walk_copy(cache_dir, id)?, None, None),
     };
     #[cfg(not(feature = "parity-walk"))]
     let _ = cache_dir;
@@ -496,19 +619,24 @@ pub fn open(
     }
     let catalog =
         VaultCatalog::open(&root, registered_file_types()).map_err(|error| format!("{error:#}"))?;
-    let writable = !source::is_read_only(&root)
-        && (source::is_provider(&root)
-            || root
+    let local = !source::is_read_only(&root) && !source::is_provider(&root);
+    // A provider says what its grant allows; a folder, what its permissions do.
+    let writable = provider_writable.unwrap_or_else(|| {
+        local
+            && root
                 .metadata()
-                .is_ok_and(|meta| !meta.permissions().readonly()));
+                .is_ok_and(|meta| !meta.permissions().readonly())
+    });
     Ok(VaultSession {
         id,
         target: target.clone(),
         root,
+        legacy: crate::legacy::LegacyVaults::default(),
         catalog,
         writable,
+        local,
         _mount: mount,
-        legacy: crate::legacy::LegacyVaults::default(),
+        _grant: grant,
     })
 }
 
@@ -537,69 +665,100 @@ fn walk_copy(cache_dir: &Path, session: u64) -> Result<PathBuf, String> {
     root.canonicalize().map_err(describe)
 }
 
-/// The shell's document provider as `datalith-vault` reads it (Android SAF).
-struct Provider(Arc<dyn DocumentProvider>);
+/// The shell's document provider as `datalith-vault` reads it (Android SAF). A read-only grant's
+/// write methods are never called: they fail here, before the shell.
+struct Provider {
+    shell: Arc<dyn DocumentProvider>,
+    writable: bool,
+}
 
 fn name(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
+/// The shell's error as `std::io` reads it: an existing destination keeps its kind.
+fn provider_error(error: PlatformError) -> std::io::Error {
+    match error {
+        PlatformError::Exists => std::io::Error::from(std::io::ErrorKind::AlreadyExists),
+        PlatformError::Failed { .. } => std::io::Error::other(error),
+    }
+}
+
+impl Provider {
+    fn writes(&self) -> std::io::Result<()> {
+        if self.writable {
+            Ok(())
+        } else {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "This vault is read-only",
+            ))
+        }
+    }
+}
+
 impl Backend for Provider {
     fn list(&self, directory: &Path) -> std::io::Result<Vec<String>> {
-        self.0.list(name(directory)).map_err(std::io::Error::other)
+        self.shell.list(name(directory)).map_err(provider_error)
     }
     fn is_directory(&self, path: &Path) -> std::io::Result<bool> {
-        self.0
-            .is_directory(name(path))
-            .map_err(std::io::Error::other)
+        self.shell.is_directory(name(path)).map_err(provider_error)
     }
     fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
-        self.0.read(name(path)).map_err(std::io::Error::other)
+        self.shell.read(name(path)).map_err(provider_error)
     }
     fn attributes(&self, path: &Path) -> std::io::Result<Attributes> {
-        self.0
+        self.shell
             .attributes(name(path))
             .map(|attributes| Attributes {
                 size: attributes.size,
                 modified_ns: attributes.modified_ns,
                 created_ns: 0,
             })
-            .map_err(std::io::Error::other)
+            .map_err(provider_error)
     }
     fn save(&self, path: &Path, expected: Option<&[u8]>, content: &[u8]) -> std::io::Result<()> {
-        self.0
+        self.writes()?;
+        self.shell
             .save(name(path), expected.map(<[u8]>::to_vec), content.to_vec())
-            .map_err(std::io::Error::other)
+            .map_err(provider_error)
     }
     fn mkdir(&self, path: &Path) -> std::io::Result<()> {
-        self.0.mkdir(name(path)).map_err(std::io::Error::other)
+        self.writes()?;
+        self.shell.mkdir(name(path)).map_err(provider_error)
     }
     fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
-        self.0
+        self.writes()?;
+        self.shell
             .rename(name(from), name(to))
-            .map_err(std::io::Error::other)
+            .map_err(provider_error)
     }
 }
 
 /// The slot holding the open session, shared by the lanes and the `App` (for the legacy bridge).
 pub type SessionSlot = Arc<Mutex<Option<Arc<VaultSession>>>>;
 
+/// What a write did, and the tree read after it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Applied {
+    pub result: Result<FileDone, FileError>,
+    /// Read only after a write that was done, and reported apart: a write that is done stays
+    /// done (its Undo toast, the file it opens) when the tree then cannot be read.
+    pub tree: Option<Result<Vec<TreeEntry>, String>>,
+}
+
 /// Runs a write against the open session `session`, then reads its tree.
-///
-/// # Errors
-/// The session is not open any more, or the write was refused or failed.
-pub fn apply(
-    slot: &SessionSlot,
-    session: u64,
-    op: &FileOp,
-    undo: &UndoStore,
-) -> Result<(FileDone, Vec<TreeEntry>), FileError> {
-    let current = current(slot, session).ok_or(FileError::Invalid)?;
-    let done = current.apply(op, undo)?;
-    let entries = current
-        .entries()
-        .map_err(|reason| FileError::Failed { reason })?;
-    Ok((done, entries))
+#[must_use]
+pub fn apply(slot: &SessionSlot, session: u64, op: &FileOp, undo: &UndoStore) -> Applied {
+    let Some(current) = current(slot, session) else {
+        return Applied {
+            result: Err(FileError::Invalid),
+            tree: None,
+        };
+    };
+    let result = current.apply(op, undo);
+    let tree = result.is_ok().then(|| current.entries());
+    Applied { result, tree }
 }
 
 /// The open session, when it is `session`.

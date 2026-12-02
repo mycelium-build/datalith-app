@@ -28,6 +28,7 @@ parity-walk = []
 [dependencies]
 uniffi.workspace = true
 serde.workspace = true
+anyhow.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 tempfile = "3"

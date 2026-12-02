@@ -69,11 +69,22 @@ fn fixture(platform: PlatformKind) -> Result<Fixture, String> {
     })
 }
 
-/// The app started on the read-only documentation.
+/// The app started on a folder, then switched to the read-only documentation (the vault switcher
+/// offers it; the first-run screen does not).
 fn documentation(platform: PlatformKind) -> Result<(tempfile::TempDir, TestShell), String> {
     let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let folder = dir.path().join("Folder");
+    std::fs::create_dir(&folder).map_err(|error| error.to_string())?;
+    let folder = folder.canonicalize().map_err(|error| error.to_string())?;
     let mut shell = TestShell::new(config(dir.path(), platform));
     shell.dispatch(Action::AppStarted);
+    shell.dispatch(Action::VaultPicked {
+        grant: folder.display().to_string(),
+        name: "Folder".to_owned(),
+    });
+    shell.dispatch(Action::Command {
+        id: CommandId::VaultSwitch,
+    });
     shell.dispatch(Action::Command {
         id: CommandId::VaultOpenDocumentation,
     });
@@ -326,7 +337,11 @@ fn file_action_rules() -> TestResult {
         .filter(|row| row.depth == 0 && row.name.starts_with("Fundamentals"))
         .map(|row| row.name.clone())
         .collect();
-    assert_eq!(copies.len(), 2, "{copies:?}");
+    assert_eq!(copies, ["Fundamentals 1.md", "Fundamentals.md"]);
+    assert_eq!(
+        read(&vault.join("Fundamentals 1.md"))?,
+        read(&vault.join("Fundamentals.md"))?
+    );
 
     // Move to…: the root first, the item's own folder greyed; a tap moves and closes.
     shell.dispatch(Action::RowLongPressed {
@@ -544,13 +559,15 @@ fn toast_rules() -> TestResult {
         .count();
     assert_eq!(forgotten, 1);
 
-    // Holding a toast stops its clock; letting go starts it again in full.
+    // Holding a toast pauses its clock; letting go resumes it with the time it had left.
     let held = shell
         .state()
         .toasts
         .first()
         .map(|toast| toast.id)
         .ok_or("no toast")?;
+    let before_focus = Duration::from_secs(3);
+    shell.advance(before_focus);
     shell.dispatch(Action::ToastHeld {
         id: held,
         held: true,
@@ -561,7 +578,8 @@ fn toast_rules() -> TestResult {
         id: held,
         held: false,
     });
-    shell.advance(TOAST_ACTION.saturating_sub(Duration::from_millis(1)));
+    let left = TOAST_ACTION.saturating_sub(before_focus);
+    shell.advance(left.saturating_sub(Duration::from_millis(1)));
     assert_eq!(toast_texts(&shell).len(), 1);
     shell.advance(Duration::from_millis(1));
     assert_eq!(toast_texts(&shell), Vec::<String>::new());
@@ -822,10 +840,8 @@ fn vault_session_rules() -> TestResult {
         return Err("not the first-run screen".to_owned());
     };
     assert_eq!(title, "Datalith");
-    assert_eq!(
-        keys(&actions.items),
-        ["vault.open_folder", "vault.documentation"]
-    );
+    // One button: the documentation is in the vault switcher.
+    assert_eq!(keys(&actions.items), ["vault.open_folder"]);
     command(&mut shell, CommandId::VaultOpenFolder);
     assert_eq!(shell.effects.last(), Some(&Effect::PickFolder));
 
@@ -845,9 +861,21 @@ fn vault_session_rules() -> TestResult {
     });
     // The switcher: recents most recent first, the current one checked, then the actions.
     command(&mut shell, CommandId::VaultSwitch);
-    let Some(SheetView::Vaults { rows, actions }) = sheet(&shell) else {
+    let Some(SheetView::Vaults {
+        rows,
+        row_actions,
+        actions,
+    }) = sheet(&shell)
+    else {
         return Err("no switcher".to_owned());
     };
+    // Each recent row offers Remove: iOS swipe, Android long press, from the core.
+    assert_eq!(keys(&row_actions.items), ["vault.remove"]);
+    assert!(row_actions.items.iter().all(|item| item.destructive));
+    assert_eq!(
+        row_actions.items.first().map(|item| item.label.as_str()),
+        Some("Remove")
+    );
     let names: Vec<(&str, bool)> = rows.iter().map(|r| (r.name.as_str(), r.current)).collect();
     assert_eq!(names, [("Second", true), ("First", false)]);
     assert_eq!(
@@ -896,7 +924,7 @@ fn vault_session_rules() -> TestResult {
     );
     assert!(toast_texts(&again).contains(&"Can't open Second".to_owned()));
     command(&mut again, CommandId::VaultSwitch);
-    let Some(SheetView::Vaults { rows, actions }) = sheet(&again) else {
+    let Some(SheetView::Vaults { rows, actions, .. }) = sheet(&again) else {
         return Err("no switcher".to_owned());
     };
     assert!(rows.iter().any(|r| r.grant == second && r.stale));
@@ -915,8 +943,9 @@ fn vault_session_rules() -> TestResult {
     again.dispatch(Action::VaultSelected {
         grant: first.clone(),
     });
-    again.dispatch(Action::VaultRemoved {
+    again.dispatch(Action::VaultRowCommand {
         grant: first.clone(),
+        id: CommandId::VaultRemove,
     });
     let log = again
         .platform
@@ -942,7 +971,7 @@ fn vault_session_rules() -> TestResult {
 #[cfg(feature = "parity-walk")]
 #[test]
 fn parity_views_come_from_the_catalog() -> TestResult {
-    use datalith_native_core::catalog::{SurfaceId, WALK};
+    use datalith_native_core::catalog::{ScreenId, SurfaceId, WALK};
     let _documentation = documentation_lock();
     for platform in [PlatformKind::Ios, PlatformKind::Android] {
         let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
@@ -954,6 +983,15 @@ fn parity_views_come_from_the_catalog() -> TestResult {
             });
             let update = view(&shell);
             let shell_view = update.shell.ok_or("no shell slice")?;
+            // The surfaces are visible before they are compared: on a compact layout the sidebar
+            // is the drawer, so the drawer is open; a wide layout docks it.
+            let drawer = step.screen == ScreenId::Sidebar && step.layout == LayoutClass::Compact;
+            assert_eq!(
+                shell_view.drawer_open, drawer,
+                "{} on {platform:?}: the drawer",
+                step.key
+            );
+            assert_eq!(shell_view.layout, step.layout, "{}", step.key);
             let mut shown: Vec<(SurfaceId, Vec<Item>)> = Vec::new();
             match shell_view.route {
                 ShellRoute::NoVault { actions, .. } => shown.push((actions.surface, actions.items)),
@@ -967,8 +1005,16 @@ fn parity_views_come_from_the_catalog() -> TestResult {
                 }
             }
             match shell_view.sheet {
-                Some(SheetView::Actions { actions, .. } | SheetView::Vaults { actions, .. }) => {
+                Some(SheetView::Actions { actions, .. }) => {
                     shown.push((actions.surface, actions.items));
+                }
+                Some(SheetView::Vaults {
+                    actions,
+                    row_actions,
+                    ..
+                }) => {
+                    shown.push((actions.surface, actions.items));
+                    shown.push((row_actions.surface, row_actions.items));
                 }
                 Some(other) => return Err(format!("{}: unexpected sheet {other:?}", step.key)),
                 None => {}

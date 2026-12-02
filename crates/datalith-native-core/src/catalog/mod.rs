@@ -46,6 +46,8 @@ flat_enum! {
         VaultSwitch,
         VaultOpenFolder,
         VaultOpenDocumentation,
+        /// Removes a recent vault from the switcher (its row's action).
+        VaultRemove,
     }
 }
 
@@ -67,6 +69,9 @@ flat_enum! {
         NewItem,
         /// The vault switcher's actions, under the recent vaults.
         VaultSwitcher,
+        /// The actions of each recent vault row, inside the vault switcher: iOS draws them as the
+        /// row's swipe actions, Android as its long-press menu.
+        VaultRow,
         /// The first-run screen's actions.
         NoVault,
     }
@@ -326,6 +331,10 @@ impl CommandId {
                 TextId::CommandVaultDocumentation,
                 IconId::Book,
             ),
+            Self::VaultRemove => CommandSpec {
+                destructive: true,
+                ..CommandSpec::new("vault.remove", TextId::CommandVaultRemove, IconId::Trash)
+            },
         }
     }
 }
@@ -341,7 +350,24 @@ impl SurfaceId {
             Self::TreeActions => "sheet.tree_actions",
             Self::NewItem => "sheet.new_item",
             Self::VaultSwitcher => "sheet.vaults",
+            Self::VaultRow => "sheet.vaults.row",
             Self::NoVault => "no_vault.actions",
+        }
+    }
+
+    /// The surfaces drawn inside this one's sheet: the switcher's row actions.
+    #[must_use]
+    pub const fn inside(self) -> &'static [Self] {
+        match self {
+            Self::VaultSwitcher => &[Self::VaultRow],
+            Self::SidebarToolbar
+            | Self::SidebarHeader
+            | Self::FileActions
+            | Self::FolderActions
+            | Self::TreeActions
+            | Self::NewItem
+            | Self::VaultRow
+            | Self::NoVault => &[],
         }
     }
 
@@ -354,6 +380,7 @@ impl SurfaceId {
             | Self::TreeActions
             | Self::NewItem
             | Self::VaultSwitcher
+            | Self::VaultRow
             | Self::NoVault => SurfaceKind::ActionList,
         }
     }
@@ -407,6 +434,7 @@ impl ScreenId {
     }
 
     /// The sheets presented over the screen, each a surface shown only while its sheet is open.
+    /// `VaultRow` is drawn inside the `VaultSwitcher` sheet, on its rows (`SurfaceId::inside`).
     #[must_use]
     pub const fn sheets(self) -> &'static [SurfaceId] {
         match self {
@@ -416,6 +444,7 @@ impl ScreenId {
                 SurfaceId::TreeActions,
                 SurfaceId::NewItem,
                 SurfaceId::VaultSwitcher,
+                SurfaceId::VaultRow,
             ],
             Self::NoVault => &[],
         }

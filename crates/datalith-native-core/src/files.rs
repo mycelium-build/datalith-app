@@ -15,6 +15,7 @@
 //!   current if it was.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -23,7 +24,9 @@ use crate::catalog::{self, CommandId, Context, ScreenId, SurfaceId, SurfaceView}
 use crate::strings::{self, TextId};
 use crate::toasts::{self, UndoRef};
 use crate::update::{Job, Outbox, State, mark_prefs_dirty};
-use crate::vault::{FileDone, FileError, FileOp, NewKind, Opened, TreeEntry, VaultRef, valid_name};
+use crate::vault::{
+    FileDone, FileError, FileOp, NewKind, Opened, TreeEntry, VaultRef, kind_of, valid_name,
+};
 use crate::view::{
     Effect, FileRow, FileRowKind, FolderChoice, LayoutClass, SheetView, ShellRoute, SidebarView,
     ToastKind, VaultRow,
@@ -49,6 +52,10 @@ pub struct VaultMemory {
 
 /// The open vault as `update` knows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags of the session, not a mode"
+)]
 pub struct OpenVault {
     /// Results of jobs for another session are dropped.
     pub session: u64,
@@ -63,6 +70,8 @@ pub struct OpenVault {
     pub current: Option<String>,
     /// A tree read is queued.
     pub tree_queued: bool,
+    /// The tree changed while a read was queued or running: one more read follows it.
+    pub tree_dirty: bool,
 }
 
 impl OpenVault {
@@ -75,7 +84,7 @@ impl OpenVault {
         path.is_empty() || self.entry(path).is_some_and(TreeEntry::is_folder)
     }
 
-    /// Drops what no longer exists: a current file gone, a folder gone.
+    /// Drops what no longer exists: a current file gone or no longer openable, a folder gone.
     fn prune(&mut self) {
         let folders: BTreeSet<&str> = self
             .entries
@@ -87,7 +96,7 @@ impl OpenVault {
         if self
             .current
             .as_deref()
-            .is_some_and(|path| self.entry(path).is_none_or(TreeEntry::is_folder))
+            .is_some_and(|path| self.entry(path).is_none_or(|entry| !openable(entry.kind)))
         {
             self.current = None;
         }
@@ -136,8 +145,9 @@ pub enum Sheet {
         /// The text the field starts with; the field keeps what the user types.
         initial: String,
         error: Option<TextId>,
-        /// A write is running: further submits wait for it.
-        busy: bool,
+        /// The write this sheet submitted and waits for (`Job::File`'s id): further submits
+        /// wait, and only that write's result closes or annotates the sheet.
+        pending: Option<u64>,
     },
     MoveTo {
         path: String,
@@ -242,7 +252,8 @@ fn toolbar_enabled(state: &State, command: CommandId) -> bool {
         | CommandId::FileDelete
         | CommandId::VaultSwitch
         | CommandId::VaultOpenFolder
-        | CommandId::VaultOpenDocumentation => true,
+        | CommandId::VaultOpenDocumentation
+        | CommandId::VaultRemove => true,
     }
 }
 
@@ -339,8 +350,8 @@ pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) {
         _ => None,
     };
     match id {
-        // S8C opens Settings.
-        CommandId::SettingsOpen => {}
+        // S8C opens Settings. Remove is a row's action: `Action::VaultRowCommand` carries the row.
+        CommandId::SettingsOpen | CommandId::VaultRemove => {}
         CommandId::VaultSwitch => state.sheet = Some(Sheet::Vaults),
         CommandId::VaultOpenFolder => {
             state.sheet = None;
@@ -366,7 +377,7 @@ pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) {
                     intent: NameIntent::Create { folder, kind },
                     initial: strings::text(default_name(kind), &state.config.locale).to_owned(),
                     error: None,
-                    busy: false,
+                    pending: None,
                 });
             }
         }
@@ -407,29 +418,43 @@ fn file_action(state: &mut State, id: CommandId, path: String, out: &mut Outbox)
                 intent: NameIntent::Rename { path },
                 initial,
                 error: None,
-                busy: false,
+                pending: None,
             });
         }
         CommandId::FileMove => state.sheet = Some(Sheet::MoveTo { path }),
         CommandId::FileDuplicate => {
             state.sheet = None;
-            out.jobs.push(Job::File {
-                session,
-                op: FileOp::Duplicate { path },
-            });
+            file_job(state, session, FileOp::Duplicate { path }, out);
         }
         CommandId::FileDelete => {
             state.sheet = None;
             state.next_token = state.next_token.saturating_add(1);
-            out.jobs.push(Job::File {
-                session,
-                op: FileOp::Delete {
-                    path,
-                    token: state.next_token,
-                },
-            });
+            let token = state.next_token;
+            file_job(state, session, FileOp::Delete { path, token }, out);
         }
         _ => {}
+    }
+}
+
+/// Queues a write and returns its id, which its result carries back.
+pub fn file_job(state: &mut State, session: u64, op: FileOp, out: &mut Outbox) -> u64 {
+    state.next_op = state.next_op.saturating_add(1);
+    out.jobs.push(Job::File {
+        session,
+        id: state.next_op,
+        op,
+    });
+    state.next_op
+}
+
+/// An item of a recent vault row's actions, on the row of `grant`.
+pub fn vault_row_command(state: &mut State, grant: &str, id: CommandId, out: &mut Outbox) {
+    let context = context(state, ScreenId::Sidebar);
+    let shown = catalog::placements(SurfaceId::VaultRow)
+        .iter()
+        .any(|placement| placement.command == id && placement.shown(&context));
+    if shown && id == CommandId::VaultRemove {
+        vault_removed(state, grant, out);
     }
 }
 
@@ -477,6 +502,7 @@ pub fn open_vault(state: &mut State, target: VaultRef, out: &mut Outbox) {
         expanded: memory.expanded,
         current: memory.current,
         tree_queued: false,
+        tree_dirty: false,
     });
     if target.remembered()
         && let Some(prefs) = state.prefs.as_mut()
@@ -751,29 +777,26 @@ pub fn row_dropped(state: &mut State, path: &str, folder: &str, out: &mut Outbox
     {
         return;
     }
-    out.jobs.push(Job::File {
-        session: vault.session,
-        op: FileOp::Rename {
-            path: path.to_owned(),
-            to: join(folder, file_name(path)),
-        },
-    });
+    let session = vault.session;
+    let op = FileOp::Rename {
+        path: path.to_owned(),
+        to: join(folder, file_name(path)),
+    };
+    file_job(state, session, op, out);
 }
 
 /// Return in the name sheet.
 pub fn sheet_submitted(state: &mut State, text: &str, out: &mut Outbox) {
     let Some(Sheet::Name {
-        intent,
-        error,
-        busy,
-        ..
-    }) = state.sheet.as_mut()
+        intent, pending, ..
+    }) = state.sheet.as_ref()
     else {
         return;
     };
-    if *busy {
+    if pending.is_some() {
         return;
     }
+    let intent = intent.clone();
     let Some(session) = state
         .vault
         .as_ref()
@@ -784,12 +807,17 @@ pub fn sheet_submitted(state: &mut State, text: &str, out: &mut Outbox) {
         return;
     };
     let name = text.trim();
-    if name.is_empty() {
-        *error = Some(TextId::ErrorNameEmpty);
-        return;
-    }
-    if !valid_name(name) {
-        *error = Some(TextId::ErrorNameInvalid);
+    let invalid = if name.is_empty() {
+        Some(TextId::ErrorNameEmpty)
+    } else if valid_name(name) {
+        None
+    } else {
+        Some(TextId::ErrorNameInvalid)
+    };
+    if let Some(invalid) = invalid {
+        if let Some(Sheet::Name { error, .. }) = state.sheet.as_mut() {
+            *error = Some(invalid);
+        }
         return;
     }
     let op = match intent {
@@ -801,35 +829,50 @@ pub fn sheet_submitted(state: &mut State, text: &str, out: &mut Outbox) {
                 format!("{name}{extension}")
             };
             FileOp::Create {
-                folder: folder.clone(),
+                folder,
                 name: full,
-                kind: *kind,
+                kind,
             }
         }
         NameIntent::Rename { path } => {
-            if file_name(path) == name {
+            if file_name(&path) == name {
                 state.sheet = None;
                 return;
             }
-            FileOp::Rename {
-                path: path.clone(),
-                to: join(&parent(path), name),
-            }
+            let to = join(&parent(&path), name);
+            FileOp::Rename { path, to }
         }
     };
-    *busy = true;
-    out.jobs.push(Job::File { session, op });
+    let id = file_job(state, session, op, out);
+    if let Some(Sheet::Name { pending, .. }) = state.sheet.as_mut() {
+        *pending = Some(id);
+    }
 }
 
 /// A catalog event: the tree changed on disk.
 pub fn vault_changed(state: &mut State, session: u64, out: &mut Outbox) {
-    if let Some(vault) = state
+    if state
         .vault
-        .as_mut()
-        .filter(|vault| vault.session == session && vault.ready && !vault.tree_queued)
+        .as_ref()
+        .is_some_and(|vault| vault.session == session && vault.ready)
     {
+        read_tree(state, out);
+    }
+}
+
+/// Reads the open vault's tree again: now, or once the read already queued reports back, since
+/// that one may have listed a folder before the change.
+fn read_tree(state: &mut State, out: &mut Outbox) {
+    let Some(vault) = state.vault.as_mut() else {
+        return;
+    };
+    if vault.tree_queued {
+        vault.tree_dirty = true;
+    } else {
         vault.tree_queued = true;
-        out.jobs.push(Job::ReadTree { session });
+        out.jobs.push(Job::ReadTree {
+            session: vault.session,
+        });
     }
 }
 
@@ -847,12 +890,22 @@ pub fn tree_read(
         return;
     };
     vault.tree_queued = false;
+    if std::mem::take(&mut vault.tree_dirty) {
+        read_tree(state, out);
+    }
     if let Ok(entries) = result {
-        vault.entries = entries;
-        vault.prune();
-        sheet_target_gone(state);
+        set_entries(state, entries);
         remember(state, out);
     }
+}
+
+/// A fresh tree: what no longer exists goes, and a sheet whose row went closes.
+fn set_entries(state: &mut State, entries: Vec<TreeEntry>) {
+    if let Some(vault) = state.vault.as_mut() {
+        vault.entries = entries;
+        vault.prune();
+    }
+    sheet_target_gone(state);
 }
 
 /// Closes a sheet whose row no longer exists.
@@ -865,11 +918,18 @@ fn sheet_target_gone(state: &mut State) {
             | Sheet::NewItem { folder: path }
             | Sheet::Name {
                 intent: NameIntent::Rename { path } | NameIntent::Create { folder: path, .. },
-                busy: false,
+                pending: None,
                 ..
             },
         ) => Some(path.as_str()),
-        Some(Sheet::Name { busy: true, .. } | Sheet::TreeActions | Sheet::Vaults) | None => None,
+        Some(
+            Sheet::Name {
+                pending: Some(_), ..
+            }
+            | Sheet::TreeActions
+            | Sheet::Vaults,
+        )
+        | None => None,
     };
     let gone = row.is_some_and(|path| {
         ready(state).is_none_or(|vault| !path.is_empty() && vault.entry(path).is_none())
@@ -879,16 +939,20 @@ fn sheet_target_gone(state: &mut State) {
     }
 }
 
-const fn name_sheet_busy(state: &State) -> bool {
-    matches!(state.sheet, Some(Sheet::Name { busy: true, .. }))
+/// Whether the name sheet shown waits for write `id`.
+const fn sheet_waits_for(state: &State, id: u64) -> bool {
+    matches!(state.sheet, Some(Sheet::Name { pending: Some(pending), .. }) if pending == id)
 }
 
-/// A write reported back.
+/// A write reported back. A write that was done is handled whether or not the tree could be read
+/// after it: its toast (Undo), the file it opens. A tree that could not be read is read again.
 pub fn file_done(
     state: &mut State,
     session: u64,
+    id: u64,
     op: &FileOp,
-    result: Result<(FileDone, Vec<TreeEntry>), FileError>,
+    result: Result<FileDone, FileError>,
+    tree: Option<Result<Vec<TreeEntry>, String>>,
     out: &mut Outbox,
 ) {
     if state.vault.as_ref().map(|vault| vault.session) != Some(session) {
@@ -897,10 +961,23 @@ pub fn file_done(
         }
         return;
     }
+    let ours = sheet_waits_for(state, id);
     match result {
-        Ok((done, entries)) => file_succeeded(state, session, op, done, entries, out),
-        Err(error) => file_failed(state, op, error, out),
+        Ok(done) => {
+            file_succeeded(state, session, op, done, ours, out);
+            match tree {
+                Some(Ok(entries)) => set_entries(state, entries),
+                Some(Err(_)) | None => read_tree(state, out),
+            }
+            remember(state, out);
+        }
+        Err(error) => file_failed(state, op, error, ours, out),
     }
+}
+
+/// Whether a file of this kind opens: a folder or a plain file never is current (§11, 14).
+const fn openable(kind: FileRowKind) -> bool {
+    !matches!(kind, FileRowKind::Folder | FileRowKind::Other)
 }
 
 fn file_succeeded(
@@ -908,19 +985,15 @@ fn file_succeeded(
     session: u64,
     op: &FileOp,
     done: FileDone,
-    entries: Vec<TreeEntry>,
+    ours: bool,
     out: &mut Outbox,
 ) {
     let locale = state.config.locale.clone();
-    let busy = name_sheet_busy(state);
-    if let Some(vault) = state.vault.as_mut() {
-        vault.entries = entries;
+    if ours {
+        state.sheet = None;
     }
     match (op, done) {
         (FileOp::Create { kind, .. }, FileDone::Created { path }) => {
-            if busy {
-                state.sheet = None;
-            }
             if let Some(vault) = state.vault.as_mut() {
                 vault.reveal(&path);
                 if *kind != NewKind::Folder {
@@ -932,12 +1005,17 @@ fn file_succeeded(
             }
         }
         (FileOp::Rename { path, to }, FileDone::Renamed { links, complete }) => {
-            if busy || matches!(state.sheet, Some(Sheet::MoveTo { .. })) {
-                state.sheet = None;
-            }
             if let Some(vault) = state.vault.as_mut() {
                 vault.rewrite(path, to);
                 vault.reveal(to);
+                // Renamed to a plain file (`.txt`): it no longer opens.
+                if vault
+                    .current
+                    .as_deref()
+                    .is_some_and(|current| !openable(kind_of(Path::new(current))))
+                {
+                    vault.current = None;
+                }
             }
             if !complete {
                 let text = strings::text(TextId::ToastLinksIncomplete, &locale).to_owned();
@@ -956,58 +1034,61 @@ fn file_succeeded(
             }
         }
         (FileOp::Delete { path, token }, FileDone::Deleted) => {
-            let mut reopen = false;
-            if let Some(vault) = state.vault.as_mut()
-                && vault
-                    .current
-                    .as_deref()
-                    .is_some_and(|current| under(current, path))
-            {
-                reopen = vault.current.as_deref() == Some(path.as_str());
-                vault.current = None;
-            }
+            // The current file, the item or one inside it, is current again after Undo.
+            let current = match state.vault.as_mut() {
+                Some(vault)
+                    if vault
+                        .current
+                        .as_deref()
+                        .is_some_and(|current| under(current, path)) =>
+                {
+                    vault.current.take()
+                }
+                _ => None,
+            };
             let text = strings::format(TextId::ToastDeleted, &locale, &[("name", file_name(path))]);
             let undo = UndoRef {
                 session,
                 token: *token,
                 path: path.clone(),
-                reopen,
+                current,
             };
             toasts::push(state, ToastKind::Info, IconId::Trash, text, Some(undo), out);
         }
-        (FileOp::Restore { path, reopen, .. }, FileDone::Restored) => {
+        (FileOp::Restore { path, current, .. }, FileDone::Restored) => {
             if let Some(vault) = state.vault.as_mut() {
                 vault.reveal(path);
-                if *reopen {
-                    vault.current = Some(path.clone());
+                if let Some(current) = current {
+                    vault.reveal(current);
+                    vault.current = Some(current.clone());
                 }
             }
         }
         _ => {}
     }
-    if let Some(vault) = state.vault.as_mut() {
-        vault.prune();
-    }
-    sheet_target_gone(state);
-    remember(state, out);
 }
 
-fn file_failed(state: &mut State, op: &FileOp, error: FileError, out: &mut Outbox) {
+fn file_failed(state: &mut State, op: &FileOp, error: FileError, ours: bool, out: &mut Outbox) {
     let locale = state.config.locale.clone();
-    if name_sheet_busy(state)
-        && matches!(op, FileOp::Create { .. } | FileOp::Rename { .. })
-        && let Some(Sheet::Name {
-            error: shown, busy, ..
-        }) = state.sheet.as_mut()
-    {
-        let inline = match &error {
-            FileError::NameTaken => Some(TextId::ErrorNameTaken),
-            FileError::Invalid => Some(TextId::ErrorNameInvalid),
-            FileError::Failed { .. } => None,
+    if ours {
+        let inline = match (&error, op) {
+            (FileError::NameTaken, FileOp::Create { .. } | FileOp::Rename { .. }) => {
+                Some(TextId::ErrorNameTaken)
+            }
+            (FileError::Invalid, FileOp::Create { .. } | FileOp::Rename { .. }) => {
+                Some(TextId::ErrorNameInvalid)
+            }
+            _ => None,
         };
-        if inline.is_some() {
+        if let Some(Sheet::Name {
+            error: shown,
+            pending,
+            ..
+        }) = state.sheet.as_mut()
+            && inline.is_some()
+        {
             *shown = inline;
-            *busy = false;
+            *pending = None;
             return;
         }
         state.sheet = None;
@@ -1136,6 +1217,7 @@ pub fn sheet_view(state: &State) -> Option<SheetView> {
                 .collect();
             SheetView::Vaults {
                 rows,
+                row_actions: surface(state, ScreenId::Sidebar, SurfaceId::VaultRow),
                 actions: surface(state, ScreenId::Sidebar, SurfaceId::VaultSwitcher),
             }
         }

@@ -58,6 +58,7 @@ texts! {
     CommandVaultSwitch => "command.vault.switch",
     CommandVaultOpenFolder => "command.vault.open_folder",
     CommandVaultDocumentation => "command.vault.documentation",
+    CommandVaultRemove => "command.vault.remove",
     ScreenNoVaultTitle => "screen.no_vault.title",
     SidebarReadOnly => "sidebar.read_only",
     SidebarEmpty => "sidebar.empty",

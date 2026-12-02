@@ -16,6 +16,7 @@
 "command.vault.switch" = "Switch vault"
 "command.vault.open_folder" = "Open folder…"
 "command.vault.documentation" = "Datalith Documentation"
+"command.vault.remove" = "Remove"
 
 "screen.no_vault.title" = "Datalith"
 "sidebar.read_only" = "Read only"

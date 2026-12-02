@@ -49,6 +49,8 @@ pub struct TestShell {
     /// The virtual clock, from the shell's creation.
     now: Duration,
     timers: BTreeMap<TimerId, Duration>,
+    /// Paused timers, with the time each had left.
+    paused: BTreeMap<TimerId, Duration>,
     /// Hold jobs in `pending` instead of running them inline.
     defer_jobs: bool,
     pending: VecDeque<Job>,
@@ -63,17 +65,19 @@ pub struct TestShell {
 
 impl Drop for TestShell {
     /// Lets the open catalog finish its first sync, so no background indexing of one test runs
-    /// into the next.
+    /// into the next, then closes the session as the app object going away does: its grant is
+    /// released.
     fn drop(&mut self) {
-        if let Some(session) = self
+        let open = self
             .context
             .session
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-        {
+            .clone();
+        if let Some(session) = open {
             let _ = session.catalog().await_initial_sync();
         }
+        self.context.close();
     }
 }
 
@@ -82,6 +86,15 @@ impl TestShell {
     pub fn new(config: AppConfig) -> Self {
         let platform = Arc::new(FolderPlatform::default());
         let host: Arc<dyn Platform> = platform.clone();
+        let mut shell = Self::with_host(config, host);
+        shell.platform = platform;
+        shell
+    }
+
+    /// A shell whose grants `host` resolves. `platform` is then an unused `FolderPlatform`.
+    #[must_use]
+    pub fn with_host(config: AppConfig, host: Arc<dyn Platform>) -> Self {
+        let platform = Arc::new(FolderPlatform::default());
         let context = JobContext::new(&config, Some(host));
         Self {
             jobs: Vec::new(),
@@ -90,6 +103,7 @@ impl TestShell {
             context,
             now: Duration::ZERO,
             timers: BTreeMap::new(),
+            paused: BTreeMap::new(),
             defer_jobs: false,
             pending: VecDeque::new(),
             updates: Vec::new(),
@@ -198,10 +212,22 @@ impl TestShell {
         for op in timers {
             match op {
                 TimerOp::Arm { id, after } => {
+                    self.paused.remove(&id);
                     self.timers.insert(id, self.now.saturating_add(after));
                 }
                 TimerOp::Cancel { id } => {
                     self.timers.remove(&id);
+                    self.paused.remove(&id);
+                }
+                TimerOp::Pause { id } => {
+                    if let Some(deadline) = self.timers.remove(&id) {
+                        self.paused.insert(id, deadline.saturating_sub(self.now));
+                    }
+                }
+                TimerOp::Resume { id } => {
+                    if let Some(left) = self.paused.remove(&id) {
+                        self.timers.insert(id, self.now.saturating_add(left));
+                    }
                 }
             }
         }
@@ -220,5 +246,231 @@ impl TestShell {
         if let Some(update) = self.core.take_update() {
             self.updates.push(update);
         }
+    }
+}
+
+/// A document provider over a folder, as Android SAF serves a tree.
+///
+/// Names are relative to the grant, `""` the root. It counts its write calls, can fail its listings, hide a name from queries (as
+/// if another app created it after a check), and hold the catalog's first sync at a gate.
+#[derive(Debug)]
+pub struct DirProvider {
+    root: std::path::PathBuf,
+    /// `save`, `mkdir` and `rename` calls, refused or not.
+    pub writes: std::sync::atomic::AtomicUsize,
+    /// `list` fails while set.
+    pub fail_list: std::sync::atomic::AtomicBool,
+    /// A name `is_directory` reports as missing, although it exists.
+    pub hidden: std::sync::Mutex<Option<String>>,
+    /// While closed, `list` on the catalog's sync thread waits.
+    gate: (std::sync::Mutex<bool>, std::sync::Condvar),
+}
+
+impl DirProvider {
+    #[must_use]
+    pub fn new(root: &std::path::Path) -> Arc<Self> {
+        Arc::new(Self {
+            root: root.to_owned(),
+            writes: std::sync::atomic::AtomicUsize::new(0),
+            fail_list: std::sync::atomic::AtomicBool::new(false),
+            hidden: std::sync::Mutex::new(None),
+            gate: (std::sync::Mutex::new(true), std::sync::Condvar::new()),
+        })
+    }
+
+    /// Opens (`true`) or closes the gate of the catalog's first sync.
+    pub fn set_gate(&self, open: bool) {
+        let (lock, changed) = &self.gate;
+        *lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = open;
+        changed.notify_all();
+    }
+
+    fn path(&self, name: &str) -> std::path::PathBuf {
+        if name.is_empty() {
+            self.root.clone()
+        } else {
+            self.root.join(name)
+        }
+    }
+
+    fn wait_at_gate(&self) {
+        if std::thread::current().name() != Some("vault-catalog-sync") {
+            return;
+        }
+        let (lock, changed) = &self.gate;
+        let open = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _open = changed
+            .wait_while(open, |open| !*open)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+    }
+
+    fn wrote(&self) {
+        self.writes
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+fn platform_error(error: &std::io::Error) -> PlatformError {
+    if error.kind() == std::io::ErrorKind::AlreadyExists {
+        PlatformError::Exists
+    } else {
+        PlatformError::Failed {
+            reason: error.to_string(),
+        }
+    }
+}
+
+impl crate::platform::DocumentProvider for DirProvider {
+    fn list(&self, directory: String) -> Result<Vec<String>, PlatformError> {
+        self.wait_at_gate();
+        if self.fail_list.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(PlatformError::Failed {
+                reason: "listing failed".to_owned(),
+            });
+        }
+        let entries = std::fs::read_dir(self.path(&directory)).map_err(|e| platform_error(&e))?;
+        Ok(entries
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect())
+    }
+    fn is_directory(&self, path: String) -> Result<bool, PlatformError> {
+        let hidden = self
+            .hidden
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_deref()
+            == Some(path.as_str());
+        let meta = std::fs::metadata(self.path(&path)).map_err(|e| platform_error(&e))?;
+        if hidden {
+            return Err(PlatformError::Failed {
+                reason: format!("{path} is missing"),
+            });
+        }
+        Ok(meta.is_dir())
+    }
+    fn read(&self, path: String) -> Result<Vec<u8>, PlatformError> {
+        std::fs::read(self.path(&path)).map_err(|e| platform_error(&e))
+    }
+    fn attributes(&self, path: String) -> Result<crate::DocumentAttributes, PlatformError> {
+        let meta = std::fs::metadata(self.path(&path)).map_err(|e| platform_error(&e))?;
+        let modified_ns = meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |time| i64::try_from(time.as_nanos()).unwrap_or(i64::MAX));
+        Ok(crate::DocumentAttributes {
+            size: i64::try_from(meta.len()).unwrap_or(i64::MAX),
+            modified_ns,
+        })
+    }
+    fn save(
+        &self,
+        path: String,
+        expected: Option<Vec<u8>>,
+        content: Vec<u8>,
+    ) -> Result<(), PlatformError> {
+        use std::io::Write as _;
+        self.wrote();
+        let path = self.path(&path);
+        match expected {
+            None => std::fs::File::create_new(&path)
+                .and_then(|mut file| file.write_all(&content))
+                .map_err(|e| platform_error(&e)),
+            Some(expected) => {
+                if std::fs::read(&path).map_err(|e| platform_error(&e))? != expected {
+                    return Err(PlatformError::Failed {
+                        reason: "changed".to_owned(),
+                    });
+                }
+                std::fs::write(&path, content).map_err(|e| platform_error(&e))
+            }
+        }
+    }
+    fn mkdir(&self, path: String) -> Result<(), PlatformError> {
+        self.wrote();
+        std::fs::create_dir(self.path(&path)).map_err(|e| platform_error(&e))
+    }
+    fn rename(&self, from: String, to: String) -> Result<(), PlatformError> {
+        self.wrote();
+        let to = self.path(&to);
+        if to.symlink_metadata().is_ok() {
+            return Err(PlatformError::Exists);
+        }
+        std::fs::rename(self.path(&from), to).map_err(|e| platform_error(&e))
+    }
+}
+
+/// What a test runs when a grant is resolved.
+pub type ResolveHook = Box<dyn Fn(&str) + Send + Sync>;
+
+/// A host with Android-style provider grants (registered with [`Self::add`]) and iOS-style
+/// folder grants (any other grant that names a folder). It counts resolutions and releases.
+#[derive(Default)]
+pub struct ProviderPlatform {
+    providers: std::sync::Mutex<BTreeMap<String, (Arc<DirProvider>, bool)>>,
+    pub resolved: std::sync::atomic::AtomicUsize,
+    pub released: std::sync::atomic::AtomicUsize,
+    /// Called with the grant at each resolution, before it returns.
+    pub on_resolve: std::sync::Mutex<Option<ResolveHook>>,
+}
+
+impl ProviderPlatform {
+    /// Serves `grant` through `provider`, with write permission or not.
+    pub fn add(&self, grant: &str, provider: &Arc<DirProvider>, writable: bool) {
+        self.providers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(grant.to_owned(), (Arc::clone(provider), writable));
+    }
+
+    #[must_use]
+    pub fn balance(&self) -> (usize, usize) {
+        (
+            self.resolved.load(std::sync::atomic::Ordering::SeqCst),
+            self.released.load(std::sync::atomic::Ordering::SeqCst),
+        )
+    }
+}
+
+impl Platform for ProviderPlatform {
+    fn resolve_vault(&self, grant: String) -> Result<VaultAccess, PlatformError> {
+        if let Some(hook) = self
+            .on_resolve
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+        {
+            hook(&grant);
+        }
+        let provider = self
+            .providers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&grant)
+            .cloned();
+        let access = match provider {
+            Some((provider, writable)) => VaultAccess::Provider { provider, writable },
+            None if std::path::Path::new(&grant).is_dir() => VaultAccess::Folder { path: grant },
+            None => {
+                return Err(PlatformError::Failed {
+                    reason: format!("{grant} is gone"),
+                });
+            }
+        };
+        self.resolved
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(access)
+    }
+    fn release_vault(&self, _grant: String) {
+        self.released
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    fn today(&self) -> String {
+        "2026-12-02".to_owned()
     }
 }

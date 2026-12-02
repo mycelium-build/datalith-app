@@ -89,7 +89,9 @@ impl Runtime {
             inbox,
             sink,
             lanes,
+            context,
             timers: BTreeMap::new(),
+            paused: BTreeMap::new(),
             serial_in_flight: 0,
             snapshot: Arc::clone(&snapshot),
             failure: Arc::clone(&failure),
@@ -138,6 +140,13 @@ impl Runtime {
             .clone()
     }
 
+    /// The open session when it is `generation` (`ShellView::vault_session`): `None` once
+    /// another vault replaced it, or before it is open.
+    #[must_use]
+    pub fn session_for(&self, generation: u64) -> Option<Arc<VaultSession>> {
+        crate::vault::current(&self.session, generation)
+    }
+
     /// Every slice, as the shell last received it.
     #[must_use]
     pub fn snapshot(&self) -> Update {
@@ -159,7 +168,11 @@ struct CoreThread {
     inbox: mpsc::Receiver<Message>,
     sink: Arc<dyn ShellSink>,
     lanes: Lanes,
+    /// Closes the open session once the lanes stopped, releasing its grant.
+    context: JobContext,
     timers: BTreeMap<TimerId, Instant>,
+    /// Paused timers, with the time each had left.
+    paused: BTreeMap<TimerId, Duration>,
     /// Jobs pushed to io-serial whose results have not come back.
     serial_in_flight: usize,
     snapshot: Arc<Mutex<Update>>,
@@ -211,6 +224,7 @@ impl CoreThread {
         }
         self.deliver();
         self.lanes.close_serial();
+        self.context.close();
     }
 
     fn receive(&mut self, message: Message) {
@@ -265,11 +279,25 @@ impl CoreThread {
             match op {
                 TimerOp::Arm { id, after } => {
                     let now = Instant::now();
+                    self.paused.remove(&id);
                     self.timers
                         .insert(id, now.checked_add(after).unwrap_or(now));
                 }
                 TimerOp::Cancel { id } => {
                     self.timers.remove(&id);
+                    self.paused.remove(&id);
+                }
+                TimerOp::Pause { id } => {
+                    if let Some(deadline) = self.timers.remove(&id) {
+                        let left = deadline.saturating_duration_since(Instant::now());
+                        self.paused.insert(id, left);
+                    }
+                }
+                TimerOp::Resume { id } => {
+                    if let Some(left) = self.paused.remove(&id) {
+                        let now = Instant::now();
+                        self.timers.insert(id, now.checked_add(left).unwrap_or(now));
+                    }
                 }
             }
         }

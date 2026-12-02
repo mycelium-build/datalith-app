@@ -58,6 +58,7 @@
       "TreeActions",
       "NewItem",
       "VaultSwitcher",
+      "VaultRow",
       "NoVault"
     ],
     "SurfaceKind": [
@@ -189,6 +190,15 @@
       "id": "VaultOpenDocumentation",
       "key": "vault.documentation",
       "label": "Datalith Documentation",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": true,
+      "icon": "Trash",
+      "id": "VaultRemove",
+      "key": "vault.remove",
+      "label": "Remove",
       "shortcut": null
     }
   ],
@@ -411,7 +421,8 @@
         "FolderActions",
         "TreeActions",
         "NewItem",
-        "VaultSwitcher"
+        "VaultSwitcher",
+        "VaultRow"
       ],
       "surfaces": [
         "SidebarHeader",
@@ -474,6 +485,7 @@
     "command.settings.open": "Settings",
     "command.vault.documentation": "Datalith Documentation",
     "command.vault.open_folder": "Open folder…",
+    "command.vault.remove": "Remove",
     "command.vault.switch": "Switch vault",
     "error.name_empty": "Enter a name",
     "error.name_invalid": "Enter a valid name",
@@ -709,6 +721,19 @@
       ]
     },
     {
+      "id": "VaultRow",
+      "key": "sheet.vaults.row",
+      "kind": "ActionList",
+      "placements": [
+        {
+          "availability": "Always",
+          "command": "VaultRemove",
+          "group": 0,
+          "order": 0
+        }
+      ]
+    },
+    {
       "id": "NoVault",
       "key": "no_vault.actions",
       "kind": "ActionList",
@@ -718,12 +743,6 @@
           "command": "VaultOpenFolder",
           "group": 0,
           "order": 0
-        },
-        {
-          "availability": "Always",
-          "command": "VaultOpenDocumentation",
-          "group": 0,
-          "order": 1
         }
       ]
     }
@@ -747,15 +766,6 @@
               "label": "command.vault.open_folder",
               "marked": false,
               "order": 0
-            },
-            {
-              "enabled": true,
-              "group": 0,
-              "icon": "Book",
-              "key": "vault.documentation",
-              "label": "command.vault.documentation",
-              "marked": false,
-              "order": 1
             }
           ],
           "surface": "no_vault.actions"
@@ -1676,6 +1686,20 @@
             }
           ],
           "surface": "sheet.vaults"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Trash",
+              "key": "vault.remove",
+              "label": "command.vault.remove",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sheet.vaults.row"
         }
       ],
       "target": null,
@@ -1767,6 +1791,20 @@
             }
           ],
           "surface": "sheet.vaults"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Trash",
+              "key": "vault.remove",
+              "label": "command.vault.remove",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sheet.vaults.row"
         }
       ],
       "target": null,

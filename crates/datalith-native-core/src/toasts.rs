@@ -26,8 +26,9 @@ pub struct UndoRef {
     pub session: u64,
     pub token: u64,
     pub path: String,
-    /// The item was the current file (or held it): Undo makes it current again.
-    pub reopen: bool,
+    /// The current file when the item was deleted, the item or one inside it: Undo makes it
+    /// current again.
+    pub current: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,20 +137,18 @@ pub fn act(state: &mut State, id: u64, out: &mut Outbox) {
     };
     let session = state.vault.as_ref().map(|vault| vault.session);
     if session == Some(undo.session) {
-        out.jobs.push(Job::File {
-            session: undo.session,
-            op: FileOp::Restore {
-                token: undo.token,
-                path: undo.path,
-                reopen: undo.reopen,
-            },
-        });
+        let op = FileOp::Restore {
+            token: undo.token,
+            path: undo.path,
+            current: undo.current,
+        };
+        crate::files::file_job(state, undo.session, op, out);
     } else {
         out.jobs.push(Job::ForgetUndo { token: undo.token });
     }
 }
 
-/// Holding a toast stops its clock; letting go gives it its whole duration again.
+/// Holding a toast pauses its clock; letting go resumes it with the time it had left.
 pub fn hold(state: &mut State, id: u64, held: bool, out: &mut Outbox) {
     let Some(toast) = state.toasts.iter_mut().find(|toast| toast.id == id) else {
         return;
@@ -158,15 +157,11 @@ pub fn hold(state: &mut State, id: u64, held: bool, out: &mut Outbox) {
         return;
     }
     toast.held = held;
+    let id = TimerId::Toast(id);
     out.timers.push(if held {
-        TimerOp::Cancel {
-            id: TimerId::Toast(id),
-        }
+        TimerOp::Pause { id }
     } else {
-        TimerOp::Arm {
-            id: TimerId::Toast(id),
-            after: toast.duration(),
-        }
+        TimerOp::Resume { id }
     });
 }
 

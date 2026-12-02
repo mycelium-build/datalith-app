@@ -366,10 +366,14 @@ pub fn create_dir(path: &Path) -> io::Result<()> {
         std::fs::create_dir(path)
     }
 }
-/// Moves an item within its vault.
+/// Moves an item within its vault, never over another one.
+///
+/// Never replaces an item at `to`, even one that appears after a caller checked the name: that
+/// fails with [`io::ErrorKind::AlreadyExists`]. A rename that only changes the case of the same
+/// item's name, which a case-insensitive volume (APFS by default) sees as taken, renames it.
 ///
 /// # Errors
-/// Returns an error if the provider cannot move the item.
+/// Returns an error if `to` exists or the provider cannot move the item.
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     ensure_writable(from)?;
     ensure_writable(to)?;
@@ -379,9 +383,82 @@ pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
         if !std::sync::Arc::ptr_eq(&p, &q) {
             return Err(io::Error::other("Cannot move between vaults"));
         }
+        // Providers refuse an existing destination themselves.
         p.rename(f, t)
     } else {
-        std::fs::rename(from, to)
+        match rename_exclusive(from, to) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && same_item(from, to) => {
+                std::fs::rename(from, to)
+            }
+            other => other,
+        }
+    }
+}
+
+/// `rename(2)` that fails when `to` exists, atomically.
+#[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let error = io::Error::from(error);
+            // A volume without the flag (some network and FUSE ones): link and unlink.
+            if matches!(
+                error.kind(),
+                io::ErrorKind::InvalidInput | io::ErrorKind::Unsupported
+            ) {
+                rename_by_link(from, to)
+            } else {
+                Err(error)
+            }
+        }
+    }
+}
+
+#[cfg(not(any(target_vendor = "apple", target_os = "linux", target_os = "android")))]
+fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
+    rename_by_link(from, to)
+}
+
+/// The fallback: a file is hard-linked at `to`, which fails atomically when `to` exists, then
+/// unlinked at `from`. A folder cannot be hard-linked; it moves only to a name nothing holds, with
+/// a window between the check and the move that only the platforms above close.
+fn rename_by_link(from: &Path, to: &Path) -> io::Result<()> {
+    if std::fs::symlink_metadata(from)?.is_dir() {
+        if std::fs::symlink_metadata(to).is_ok() {
+            return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+        }
+        return std::fs::rename(from, to);
+    }
+    std::fs::hard_link(from, to)?;
+    std::fs::remove_file(from)
+}
+
+/// Whether `from` and `to` name one item whose name differs only in case: same folder, same
+/// name ignoring case, same file on disk.
+fn same_item(from: &Path, to: &Path) -> bool {
+    let name = |path: &Path| {
+        path.file_name()
+            .map(|name| name.to_string_lossy().to_lowercase())
+    };
+    if from.parent() != to.parent() || name(from) != name(to) || from == to {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        match (
+            std::fs::symlink_metadata(from),
+            std::fs::symlink_metadata(to),
+        ) {
+            (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        false
     }
 }
 
@@ -408,6 +485,53 @@ mod tests {
         assert!(read(&root.join("../other/Welcome.md")).is_err());
         assert!(ensure_writable(&root.join("missing.md")).is_err());
         assert!(!root.exists());
+    }
+
+    fn temporary_dir(label: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "datalith-source-{label}-{:032x}",
+            rand::random::<u128>()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        root.canonicalize().unwrap()
+    }
+
+    #[test]
+    fn rename_never_replaces_a_file_or_a_folder() {
+        let root = temporary_dir("no-replace");
+        std::fs::write(root.join("A.md"), "a").unwrap();
+        std::fs::write(root.join("B.md"), "b").unwrap();
+        let error = rename(&root.join("A.md"), &root.join("B.md")).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read_to_string(root.join("A.md")).unwrap(), "a");
+        assert_eq!(std::fs::read_to_string(root.join("B.md")).unwrap(), "b");
+
+        // An empty folder is replaceable by `rename(2)`: not here.
+        std::fs::create_dir(root.join("Full")).unwrap();
+        std::fs::write(root.join("Full/Child.md"), "child").unwrap();
+        std::fs::create_dir(root.join("Empty")).unwrap();
+        let error = rename(&root.join("Full"), &root.join("Empty")).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert!(root.join("Full/Child.md").is_file());
+        assert!(root.join("Empty").is_dir());
+
+        rename(&root.join("A.md"), &root.join("C.md")).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("C.md")).unwrap(), "a");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rename_changes_only_the_case_of_the_same_item() {
+        let root = temporary_dir("case");
+        std::fs::write(root.join("Note.md"), "note").unwrap();
+        rename(&root.join("Note.md"), &root.join("note.md")).unwrap();
+        let names: Vec<String> = std::fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["note.md"]);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

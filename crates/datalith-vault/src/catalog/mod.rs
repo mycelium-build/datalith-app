@@ -26,6 +26,8 @@ struct CatalogInner {
     file_types: RegisteredFileTypes,
     search: Mutex<SearchEngine>,
     subscribers: Mutex<Vec<mpsc::Sender<CatalogEvent>>>,
+    /// `tree_events` subscribers: told when an entry of the folder may have come or gone.
+    tree_subscribers: Mutex<Vec<mpsc::Sender<()>>>,
     watcher: Mutex<Option<RecommendedWatcher>>,
     state: Mutex<CatalogState>,
     initialized: Condvar,
@@ -60,6 +62,7 @@ impl VaultCatalog {
             file_types: file_types.clone(),
             search: Mutex::new(search),
             subscribers: Mutex::new(Vec::new()),
+            tree_subscribers: Mutex::new(Vec::new()),
             watcher: Mutex::new(None),
             state: Mutex::new(CatalogState::Syncing),
             initialized: Condvar::new(),
@@ -276,6 +279,20 @@ impl VaultCatalog {
         receiver
     }
 
+    /// A message each time an item of a folder vault may have appeared, disappeared or been
+    /// renamed, tracked or not: an empty folder, a plain `.txt`. [`Self::events`] only reports the
+    /// tracked files the catalog indexes; a file tree needs every entry. Messages are coalesced
+    /// per batch of watcher events, start once the initial sync is done, and never come for
+    /// embedded or provider vaults, which have no watcher.
+    #[must_use]
+    pub fn tree_events(&self) -> mpsc::Receiver<()> {
+        let (sender, receiver) = mpsc::channel();
+        if let Ok(mut subscribers) = self.inner.tree_subscribers.lock() {
+            subscribers.push(sender);
+        }
+        receiver
+    }
+
     #[must_use]
     pub fn search(&self, query: &str) -> Vec<SearchHit> {
         self.inner
@@ -372,14 +389,20 @@ fn spawn_reconciler(
             while let Ok(event) = receiver.recv() {
                 let Some(inner) = weak.upgrade() else { break };
                 let Ok(event) = event else { continue };
+                let root = inner.source.root().into_owned();
+                let mut membership = changes_membership(&event, &root);
                 let mut event_paths = changed_paths(event);
                 while let Ok(next) = receiver.try_recv() {
                     if let Ok(next) = next {
+                        membership |= changes_membership(&next, &root);
                         event_paths.extend(changed_paths(next));
                     }
                 }
                 if !event_paths.is_empty() {
                     reconcile_paths(&inner, event_paths);
+                }
+                if membership && let Ok(mut subscribers) = inner.tree_subscribers.lock() {
+                    subscribers.retain(|subscriber| subscriber.send(()).is_ok());
                 }
             }
         })
@@ -396,6 +419,25 @@ fn changed_paths(event: notify::Event) -> Vec<PathBuf> {
     } else {
         event.paths
     }
+}
+
+/// Whether an event may add, remove or rename an entry of the vault, outside `.datalith`. A
+/// kind the backend cannot tell (`Any`, `Other`) counts; content and metadata changes do not.
+fn changes_membership(event: &notify::Event, root: &Path) -> bool {
+    use notify::EventKind;
+    use notify::event::ModifyKind;
+    let kind = matches!(
+        event.kind,
+        EventKind::Create(_)
+            | EventKind::Remove(_)
+            | EventKind::Modify(ModifyKind::Name(_) | ModifyKind::Any)
+            | EventKind::Any
+            | EventKind::Other
+    );
+    kind && event
+        .paths
+        .iter()
+        .any(|path| path.starts_with(root) && !path.starts_with(root.join(DATALITH_DIR_NAME)))
 }
 
 fn reconcile_paths(inner: &CatalogInner, event_paths: Vec<PathBuf>) {
@@ -612,6 +654,44 @@ mod tests {
             .unwrap();
         assert_eq!(event.paths, vec![added]);
         assert!(event.structure_changed);
+        drop(catalog);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A file tree also lists empty folders and untracked files, which `events` never reports.
+    #[test]
+    fn tree_events_report_untracked_entries() {
+        let root = std::env::temp_dir().join(format!(
+            "datalith-catalog-tree-events-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let file_types = RegisteredFileTypes::new([(
+            "md".into(),
+            FileTypeCapabilities {
+                text_search: true,
+                wiki_links: true,
+                yaml_frontmatter: true,
+            },
+        )]);
+        let catalog = VaultCatalog::open(&root, file_types).unwrap();
+        catalog.wait_until_ready(std::time::Duration::from_secs(5));
+        let tree = catalog.tree_events();
+        let wait = || {
+            tree.recv_timeout(std::time::Duration::from_secs(10))
+                .expect("no tree event within 10s");
+            // FSEvents and inotify may report one change in several batches.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            while tree.try_recv().is_ok() {}
+        };
+        std::fs::create_dir(root.join("Empty")).unwrap();
+        wait();
+        std::fs::write(root.join("Plain.txt"), "plain").unwrap();
+        wait();
+        std::fs::remove_dir(root.join("Empty")).unwrap();
+        wait();
         drop(catalog);
         let _ = std::fs::remove_dir_all(root);
     }

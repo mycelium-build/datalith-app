@@ -210,17 +210,19 @@ pub const COMMAND_PLACEMENTS: &[Placement] = &[
         availability: Availability::Always,
     },
     Placement {
+        surface: SurfaceId::VaultRow,
+        group: 0,
+        order: 0,
+        command: CommandId::VaultRemove,
+        availability: Availability::Always,
+    },
+    // The first run offers one button, Open folder (spec §3.12, iOS §2.1); the documentation is
+    // in the vault switcher.
+    Placement {
         surface: SurfaceId::NoVault,
         group: 0,
         order: 0,
         command: CommandId::VaultOpenFolder,
-        availability: Availability::Always,
-    },
-    Placement {
-        surface: SurfaceId::NoVault,
-        group: 0,
-        order: 1,
-        command: CommandId::VaultOpenDocumentation,
         availability: Availability::Always,
     },
 ];

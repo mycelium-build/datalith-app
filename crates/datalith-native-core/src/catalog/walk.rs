@@ -60,7 +60,8 @@ impl WalkSpec {
         }
     }
 
-    /// The surfaces the step shows: its screen's, in order, then its sheet's.
+    /// The surfaces the step shows: its screen's, in order, then its sheet's, then those drawn
+    /// inside its sheet (a recent vault row's actions in the switcher).
     #[must_use]
     pub fn surface_ids(&self) -> Vec<SurfaceId> {
         self.screen
@@ -68,6 +69,11 @@ impl WalkSpec {
             .iter()
             .copied()
             .chain(self.sheet)
+            .chain(
+                self.sheet
+                    .into_iter()
+                    .flat_map(|sheet| sheet.inside().iter().copied()),
+            )
             .collect()
     }
 

@@ -145,11 +145,17 @@ impl App {
 }
 
 impl App {
-    /// The vault session the core opened, if any (the legacy bridge hands it over).
-    /// Rust only: `UniFFI` never sees it.
+    /// The vault session the core opened, if any. Rust only: `UniFFI` never sees it.
     #[must_use]
     pub fn session(&self) -> Option<Arc<vault::VaultSession>> {
         self.runtime.session()
+    }
+
+    /// The open session when it is `generation`, the `ShellView::vault_session` a shell read:
+    /// the legacy bridge hands over only the session the shell's view describes.
+    #[must_use]
+    pub fn session_for(&self, generation: u64) -> Option<Arc<vault::VaultSession>> {
+        self.runtime.session_for(generation)
     }
 }
 

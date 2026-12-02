@@ -108,8 +108,9 @@ fn random_s1_step(rng: &mut Rng, shell: &TestShell, grant: &str) -> Action {
             folder: some_path(rng, shell),
         },
         // Rarely: each opens a catalog.
-        _ if rng.below(8) == 0 => Action::VaultRemoved {
+        _ if rng.below(8) == 0 => Action::VaultRowCommand {
             grant: grant.to_owned(),
+            id: CommandId::VaultRemove,
         },
         _ => Action::VaultSelected {
             grant: grant.to_owned(),

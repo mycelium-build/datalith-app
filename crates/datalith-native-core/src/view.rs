@@ -97,9 +97,10 @@ pub enum Action {
     VaultSelected {
         grant: String,
     },
-    /// "Remove" on a recent vault row.
-    VaultRemoved {
+    /// An item of a recent vault row's `row_actions` (Remove), on the row of `grant`.
+    VaultRowCommand {
         grant: String,
+        id: CommandId,
     },
     /// A folder row's disclosure: expands or collapses it.
     FolderToggled {
@@ -168,6 +169,13 @@ pub struct ShellView {
     pub drawer_swipe: bool,
     /// A pull down at the top of the content may reveal search now.
     pub search_pull: bool,
+    /// The open vault's session, once it is open: the generation `App::legacy_ios_vault` and
+    /// `App::legacy_android_vault` take, so an old screen only ever gets the vault this view shows.
+    /// A new number each time a vault opens, the same vault again included.
+    pub vault_session: Option<u64>,
+    /// The current file, vault-relative: what the content shows, whether or not its row is
+    /// visible in the tree (a folder above it may be collapsed).
+    pub current_file: Option<String>,
 }
 
 listed_enum! {
@@ -198,8 +206,12 @@ pub enum SheetView {
         folders: Vec<FolderChoice>,
     },
     /// The vault switcher: the recent vaults, then `actions` (the documentation, Open folder…).
+    /// `row_actions` are each recent row's actions (Remove): iOS draws them as the row's swipe
+    /// actions, Android as its long-press menu; an item is sent as `VaultRowCommand` with the
+    /// row's grant.
     Vaults {
         rows: Vec<VaultRow>,
+        row_actions: SurfaceView,
         actions: SurfaceView,
     },
 }
@@ -219,7 +231,7 @@ pub struct FolderChoice {
 /// A recent vault of the vault switcher.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
 pub struct VaultRow {
-    /// The shell's opaque grant: the row id, sent back in `VaultSelected` and `VaultRemoved`.
+    /// The shell's opaque grant: the row id, sent back in `VaultSelected` and `VaultRowCommand`.
     pub grant: String,
     pub name: String,
     /// The open vault: drawn checked.

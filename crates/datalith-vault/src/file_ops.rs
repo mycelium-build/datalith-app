@@ -334,7 +334,8 @@ pub fn delete(vault_root: &Path, target: &Path) -> Result<Deleted> {
     })
 }
 
-/// Put a deleted item back where it was, unless something else now uses that path.
+/// Put a deleted item back where it was, unless something else now uses that path. The move
+/// never replaces an item, even one created after the check (`source::rename`).
 ///
 /// # Errors
 /// Returns an error if the original path is occupied or moving the item back fails.
@@ -350,7 +351,7 @@ pub fn restore(deleted: &Deleted) -> Result<()> {
     if let Some(parent) = deleted.original.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::rename(&deleted.staged, &deleted.original)
+    source::rename(&deleted.staged, &deleted.original)
         .with_context(|| format!("Failed to restore {}", deleted.original.display()))
 }
 
@@ -384,6 +385,10 @@ fn purge_deleted(directory: &Path, retention: std::time::Duration) {
     }
 }
 
+/// Copies `target` beside it under the next free name ("Note 1.md", as [`unique_path`]).
+///
+/// The copy never replaces an item and never writes through a link: a name anything holds, a
+/// dangling link included, or one taken after it was chosen, is skipped for the next one.
 ///
 /// # Errors
 /// Returns an error if the destination is read-only or copying the item fails.
@@ -395,19 +400,46 @@ pub fn duplicate(target: &Path) -> Result<PathBuf> {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("copy");
-    let new_path = unique_path(parent, name);
     if source::is_provider(target) {
+        // The provider creates exclusively (`save` without an expected version, `mkdir`).
+        let new_path = unique_path(parent, name);
         copy_provider(target, &new_path)?;
         return Ok(new_path);
     }
-    if source::is_dir(target) {
-        copy_dir(target, &new_path)
-            .with_context(|| format!("Failed to duplicate dir {}", target.display()))?;
-    } else {
-        fs::copy(target, &new_path)
-            .with_context(|| format!("Failed to duplicate file {}", target.display()))?;
+    let (stem, extension) = name.rfind('.').map_or((name, ""), |dot| {
+        (
+            name.get(..dot).unwrap_or(name),
+            name.get(dot..).unwrap_or(""),
+        )
+    });
+    let folder = source::is_dir(target);
+    for counter in 1usize.. {
+        let new_path = parent.join(format!("{stem} {counter}{extension}"));
+        if new_path.symlink_metadata().is_ok() {
+            continue;
+        }
+        let created = if folder {
+            fs::create_dir(&new_path).map(|()| None)
+        } else {
+            fs::File::create_new(&new_path).map(Some)
+        };
+        let copy = match created {
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => Err(error),
+            Ok(None) => copy_dir_into(target, &new_path),
+            Ok(Some(file)) => copy_file_into(target, file),
+        };
+        copy.with_context(|| format!("Failed to duplicate {}", target.display()))?;
+        return Ok(new_path);
     }
-    Ok(new_path)
+    bail!("No free name for a copy of {}", target.display())
+}
+
+/// Copies the bytes and permissions of `from` into `to`, a file just created empty.
+fn copy_file_into(from: &Path, mut to: fs::File) -> std::io::Result<()> {
+    let mut from = fs::File::open(from)?;
+    std::io::copy(&mut from, &mut to)?;
+    to.set_permissions(from.metadata()?.permissions())
 }
 
 fn copy_provider(from: &Path, to: &Path) -> Result<()> {
@@ -425,16 +457,18 @@ fn copy_provider(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(dst)?;
+/// Copies what `src` holds into `dst`, a folder just created empty. Every item is created
+/// exclusively, so nothing that appears in `dst` meanwhile is replaced.
+fn copy_dir_into(src: &Path, dst: &Path) -> std::io::Result<()> {
     for entry in fs::read_dir(src)? {
         let entry = entry?;
         let path = entry.path();
         let destination = dst.join(entry.file_name());
         if path.is_dir() {
-            copy_dir(&path, &destination)?;
+            fs::create_dir(&destination)?;
+            copy_dir_into(&path, &destination)?;
         } else {
-            fs::copy(&path, &destination)?;
+            copy_file_into(&path, fs::File::create_new(&destination)?)?;
         }
     }
     Ok(())
@@ -487,6 +521,31 @@ mod tests {
         assert!(restore(&deleted).is_err());
         assert_eq!(fs::read_to_string(&note).unwrap(), "new");
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn duplicate_never_writes_through_a_link() {
+        let root = temp_vault("duplicate-link");
+        let outside = temp_vault("duplicate-outside");
+        fs::write(root.join("Note.md"), "note").unwrap();
+        // "Note 1.md" is a dangling link out of the vault: `exists` says no, the name is taken.
+        std::os::unix::fs::symlink(outside.join("Target.md"), root.join("Note 1.md")).unwrap();
+        fs::create_dir(root.join("Folder")).unwrap();
+        fs::write(root.join("Folder/Child.md"), "child").unwrap();
+
+        let copy = duplicate(&root.join("Note.md")).unwrap();
+        assert_eq!(copy, root.join("Note 2.md"));
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "note");
+        assert!(!outside.join("Target.md").exists());
+        let folder = duplicate(&root.join("Folder")).unwrap();
+        assert_eq!(folder, root.join("Folder 1"));
+        assert_eq!(
+            fs::read_to_string(folder.join("Child.md")).unwrap(),
+            "child"
+        );
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(outside).unwrap();
     }
 
     #[test]

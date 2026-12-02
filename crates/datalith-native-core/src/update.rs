@@ -69,6 +69,8 @@ pub struct State {
     pub next_toast: u64,
     /// The last undo token handed out.
     pub next_token: u64,
+    /// The last write id handed out (`Job::File`).
+    pub next_op: u64,
     pub theme: ThemeView,
     pub lifecycle: LifecycleView,
 }
@@ -96,6 +98,7 @@ impl State {
             toasts: Vec::new(),
             next_toast: 0,
             next_token: 0,
+            next_op: 0,
             config,
             prefs: None,
             prefs_dirty: false,
@@ -138,6 +141,8 @@ impl State {
                 .collect(),
             drawer_swipe: self.drawer_swipe(),
             search_pull: self.search_pull(),
+            vault_session: files::ready(self).map(|vault| vault.session),
+            current_file: self.vault.as_ref().and_then(|vault| vault.current.clone()),
         }
     }
 
@@ -227,8 +232,10 @@ pub enum Job {
     ReadTree {
         session: u64,
     },
+    /// `id` names this write: its result reaches the name sheet that submitted it, and no other.
     File {
         session: u64,
+        id: u64,
         op: FileOp,
     },
     /// Drops a delete's undo token: its toast ended.
@@ -267,10 +274,13 @@ pub enum JobResult {
         session: u64,
         result: Result<Vec<TreeEntry>, String>,
     },
+    /// `tree`: read after a write that was done (`None` otherwise), reported apart from it.
     FileDone {
         session: u64,
+        id: u64,
         op: FileOp,
-        result: Result<(FileDone, Vec<TreeEntry>), FileError>,
+        result: Result<FileDone, FileError>,
+        tree: Option<Result<Vec<TreeEntry>, String>>,
     },
     UndoForgotten,
 }
@@ -285,8 +295,21 @@ pub enum TimerId {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TimerOp {
-    Arm { id: TimerId, after: Duration },
-    Cancel { id: TimerId },
+    Arm {
+        id: TimerId,
+        after: Duration,
+    },
+    Cancel {
+        id: TimerId,
+    },
+    /// Stops the clock of an armed timer, keeping the time it has left.
+    Pause {
+        id: TimerId,
+    },
+    /// Restarts a paused timer with the time it had left.
+    Resume {
+        id: TimerId,
+    },
 }
 
 /// What one event asks of the runtime.
@@ -372,7 +395,9 @@ fn action_event(state: &mut State, action: &Action, out: &mut Outbox) {
             ref name,
         } => files::vault_picked(state, grant.clone(), name.clone(), out),
         Action::VaultSelected { ref grant } => files::vault_selected(state, grant.clone(), out),
-        Action::VaultRemoved { ref grant } => files::vault_removed(state, grant, out),
+        Action::VaultRowCommand { ref grant, id } => {
+            files::vault_row_command(state, grant, id, out);
+        }
         Action::FolderToggled { ref path } => files::folder_toggled(state, path, out),
         Action::FileOpened { ref path } => files::file_opened(state, path, out),
         Action::RowLongPressed { ref path } => files::row_long_pressed(state, path),
@@ -416,7 +441,10 @@ fn show_walk_step(state: &mut State, step: &str, out: &mut Outbox) {
     state.layout = spec.layout;
     state.walk_step = Some(spec.key);
     state.sheet = None;
-    state.drawer_open = false;
+    // The surfaces must be visible: on a compact layout the sidebar is the drawer, open; a wide
+    // layout docks it.
+    state.drawer_open =
+        spec.screen == crate::catalog::ScreenId::Sidebar && spec.layout == LayoutClass::Compact;
     state.search_open = false;
     state.walk_pending = None;
     let target = match spec.vault {
@@ -458,6 +486,7 @@ pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec) {
         SurfaceId::TreeActions => Sheet::TreeActions,
         SurfaceId::NewItem => Sheet::NewItem { folder },
         SurfaceId::VaultSwitcher
+        | SurfaceId::VaultRow
         | SurfaceId::SidebarToolbar
         | SurfaceId::SidebarHeader
         | SurfaceId::NoVault => Sheet::Vaults,
@@ -507,9 +536,11 @@ fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
         JobResult::TreeRead { session, result } => files::tree_read(state, session, result, out),
         JobResult::FileDone {
             session,
+            id,
             op,
             result,
-        } => files::file_done(state, session, &op, result, out),
+            tree,
+        } => files::file_done(state, session, id, &op, result, tree, out),
         JobResult::VaultClosed | JobResult::UndoForgotten => {}
     }
 }

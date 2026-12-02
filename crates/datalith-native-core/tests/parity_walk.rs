@@ -4,7 +4,6 @@
 
 use datalith_native_core::catalog::{self, Capabilities, ItemModel, WALK, WalkSpec};
 use datalith_native_core::testing::TestShell;
-use datalith_native_core::vault::VaultRef;
 use datalith_native_core::{
     Action, AppConfig, CommandId, Effect, IconId, Item, LayoutClass, PlatformKind, SurfaceId,
 };
@@ -46,7 +45,7 @@ fn walk_items_are_the_same_on_both_platforms() {
                 .map(|(surface, _)| *surface)
                 .collect::<Vec<_>>(),
             step.surface_ids(),
-            "{}: the walk lists every surface of its screen, then its sheet's",
+            "{}: the walk lists its screen's surfaces, its sheet's, then those inside the sheet",
             step.key
         );
         let resolved: Shown<Item> = expected
@@ -164,16 +163,14 @@ fn commands_reach_the_core() -> Result<(), String> {
     let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
     let mut shell = TestShell::new(config(dir.path(), PlatformKind::Ios));
     shell.dispatch(Action::AppStarted);
-    // With no vault open, only the first-run screen's commands act: Open folder… asks the host
-    // for a folder and the documentation opens. Every other command finds nothing to act on.
+    // With no vault open, only the first-run screen's one command acts: Open folder… asks the
+    // host for a folder. Every other command, the documentation included (it is in the vault
+    // switcher), finds nothing to act on.
     for id in CommandId::ALL {
         shell.dispatch(Action::Command { id: *id });
     }
     assert_eq!(shell.effects, [Effect::PickFolder]);
-    assert_eq!(
-        shell.state().vault.as_ref().map(|vault| &vault.target),
-        Some(&VaultRef::Documentation)
-    );
+    assert_eq!(shell.state().vault, None);
     Ok(())
 }
 
@@ -194,6 +191,13 @@ fn parity_show_prepares_a_walk_step() -> Result<(), String> {
         });
         assert_eq!(shell.state().walk_step, Some(step.key));
         assert_eq!(shell.state().layout, step.layout);
+        // What the step shows is on screen: a compact sidebar is the open drawer.
+        assert_eq!(
+            shell.state().drawer_open,
+            step.screen == catalog::ScreenId::Sidebar && step.layout == LayoutClass::Compact,
+            "{}",
+            step.key
+        );
     }
     Ok(())
 }

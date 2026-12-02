@@ -51,10 +51,13 @@ impl VaultSession {
 #[uniffi::export]
 impl App {
     /// The old iOS namespace's `Vault` over the catalog of the vault the core opened, for the iOS
-    /// screens not moved yet (S1I). `None` while no vault is open.
+    /// screens not moved yet (S1I). `generation` is the `ShellView::vault_session` the shell
+    /// rendered: `None` when that session is not the open one any more (another vault replaced
+    /// it) or not open yet, so an old screen never acts on another vault.
     #[must_use]
-    pub fn legacy_ios_vault(&self) -> Option<Arc<datalith_native_ios_ffi::Vault>> {
-        self.session().map(|session| session.legacy_ios())
+    pub fn legacy_ios_vault(&self, generation: u64) -> Option<Arc<datalith_native_ios_ffi::Vault>> {
+        self.session_for(generation)
+            .map(|session| session.legacy_ios())
     }
 }
 
@@ -62,9 +65,14 @@ impl App {
 #[uniffi::export]
 impl App {
     /// The old Android namespace's `Vault` over the catalog of the vault the core opened, for the
-    /// Android screens not moved yet (S1A). `None` while no vault is open.
+    /// Android screens not moved yet (S1A). `generation` is the `ShellView::vault_session` the
+    /// shell rendered: `None` when that session is not the open one any more or not open yet.
     #[must_use]
-    pub fn legacy_android_vault(&self) -> Option<Arc<datalith_android_ffi::Vault>> {
-        self.session().map(|session| session.legacy_android())
+    pub fn legacy_android_vault(
+        &self,
+        generation: u64,
+    ) -> Option<Arc<datalith_android_ffi::Vault>> {
+        self.session_for(generation)
+            .map(|session| session.legacy_android())
     }
 }
