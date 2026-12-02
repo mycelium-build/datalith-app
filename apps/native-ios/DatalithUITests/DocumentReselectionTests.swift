@@ -1,0 +1,110 @@
+import XCTest
+
+@MainActor
+final class DocumentReselectionTests: XCTestCase {
+  private let app = XCUIApplication()
+  private var vault: URL!
+  private let library = "examples/bases/Library.base"
+
+  override func setUpWithError() throws {
+    continueAfterFailure = false
+    let sample = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "vault", withExtension: nil))
+    vault = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.copyItem(at: sample, to: vault)
+  }
+
+  override func tearDownWithError() throws {
+    app.terminate()
+    if let vault { try FileManager.default.removeItem(at: vault) }
+  }
+
+  private func launch(_ path: String, arguments: [String] = []) {
+    app.launchArguments = ["-DatalithVault", vault.path, "-DatalithDocument", path,
+                           "-defaultOpenMode", "reading"] + arguments
+    app.launch()
+  }
+
+  private func reselect(_ path: String, visible: XCUIElement) {
+    XCTAssertTrue(visible.waitForExistence(timeout: 8))
+    let row = app.buttons["tree." + path]
+    if !row.isHittable { app.swipeRight() }
+    XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    XCTAssertTrue(row.isSelected)
+    row.tap()
+    XCTAssertTrue(visible.waitForExistence(timeout: 8), path)
+    XCTAssertFalse(app.staticTexts["Loading Base…"].exists)
+  }
+
+  func testReselectLibraryInEachLayoutAndOverviewGraph() {
+    launch(library)
+    let picker = app.buttons["base.viewPicker"]
+    for layout in ["Library by status", "Recently touched", "Covers", "Reading board"] {
+      XCTAssertTrue(picker.waitForExistence(timeout: 8))
+      if picker.label != layout {
+        picker.tap()
+        app.buttons[layout].tap()
+      }
+      let content = layout == "Reading board" ? app.buttons["kanban.new"]
+        : app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", layout == "Recently touched" ? "Thinking in Systems" : "Slow Productivity")).firstMatch
+      reselect(library, visible: content)
+      XCTAssertEqual(picker.label, layout)
+      capture("reselected-" + layout)
+    }
+    app.terminate()
+    launch("Overview.base")
+    reselect("Overview.base", visible: app.buttons["graph.find"])
+    XCTAssertEqual(picker.label, "Wiki")
+    capture("reselected-Overview")
+  }
+
+  func testReselectNoteTodoImageAndPlainText() throws {
+    try "Plain text".write(to: vault.appendingPathComponent("Draft.txt"), atomically: true, encoding: .utf8)
+    for (path, view) in [
+      ("Basics.md", app.textViews["noteReader"]),
+      ("Tour.todotxt", app.buttons["todo.row.0"]),
+      ("examples/bases/notes/covers/thinking-in-systems.png", app.descendants(matching: .any)["imageViewer"]),
+      ("Draft.txt", app.textViews["noteReader"]),
+    ] {
+      launch(path)
+      if path == "Draft.txt" {
+        // A fresh writable text file opens in the editor. Reselection must retain reading mode.
+        app.buttons["editor.done"].tap()
+      }
+      reselect(path, visible: view)
+      app.terminate()
+    }
+  }
+
+  func testFindInOverviewAtDefaultAndAccessibilitySizes() {
+    let name = UIDevice.current.userInterfaceIdiom == .pad ? "Clipper" : "Basics"
+    for size in [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge] {
+      for appearance in ["light", "dark"] {
+        launch("Overview.base", arguments: [
+          "-UIPreferredContentSizeCategoryName", size.rawValue, "-theme.appearance", appearance,
+          "-theme." + appearance, "Datalith " + appearance.capitalized,
+        ])
+        let fit = app.buttons["graph.fit"]
+        XCTAssertTrue(fit.waitForExistence(timeout: 10))
+        fit.tap()
+        app.buttons["graph.find"].tap()
+        app.textFields["graph.query"].typeText(name)
+        app.buttons["graph.result." + name + ".md"].tap()
+        let node = app.buttons["graph.node." + name + ".md"]
+        let canvas = app.descendants(matching: .any)["graph.canvas"].firstMatch.frame
+        let centered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+          node.isSelected && abs(node.frame.midX - canvas.midX) < 2 && abs(node.frame.midY - canvas.midY) < 2
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [centered], timeout: 5), .completed)
+        capture("find-" + (size == .large ? "default-" : "ax5-") + appearance)
+        app.terminate()
+      }
+    }
+  }
+
+  private func capture(_ name: String) {
+    let attachment = XCTAttachment(screenshot: app.screenshot())
+    attachment.name = name
+    attachment.lifetime = .keepAlways
+    add(attachment)
+  }
+}

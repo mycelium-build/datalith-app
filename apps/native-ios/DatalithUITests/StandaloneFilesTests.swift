@@ -28,7 +28,7 @@ final class StandaloneFilesTests: XCTestCase {
   }
 
   func testImageZoomAndFitDrawer() throws {
-    let cover = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "thinking-in-systems", withExtension: "png"))
+    let cover = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "thinking-in-systems", withExtension: "png", subdirectory: "vault/examples/bases/notes/covers"))
     try FileManager.default.copyItem(at: cover, to: vault.appendingPathComponent("Cover.png"))
     launch("Cover.png")
     let viewer = app.descendants(matching: .any)["imageViewer"]

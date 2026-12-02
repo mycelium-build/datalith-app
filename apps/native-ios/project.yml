@@ -117,7 +117,8 @@ targets:
       - Datalith/GraphTransform.swift
       - Datalith/PaneLayout.swift
       - Datalith/ThemeDocument.swift
-      - path: ../../docs/vault/examples/bases/notes/covers/thinking-in-systems.png
+      - path: ../../docs/vault
+        type: folder
         buildPhase: resources
     dependencies:
       - target: Datalith

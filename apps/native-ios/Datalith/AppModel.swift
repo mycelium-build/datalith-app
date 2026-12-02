@@ -291,6 +291,13 @@ final class AppModel {
     loading = true
     defer { loading = false }
     guard await flush() else { return }
+    if route == .replace, file == path {
+      back = []
+      forward = []
+      searching = false
+      drawer = false
+      return
+    }
     do {
       let kind: NodeKind
       if route != .deepLink, let listed = filesByPath[file] { kind = listed.kind }

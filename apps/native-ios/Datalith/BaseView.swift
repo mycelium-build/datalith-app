@@ -9,6 +9,7 @@ struct BaseView: View {
   @Environment(\.horizontalSizeClass) private var horizontalSize
 
   private struct Request: Equatable {
+    let presentation: ObjectIdentifier
     let view: String?
     let size: DynamicTypeSize
     let catalog: Int
@@ -67,7 +68,7 @@ struct BaseView: View {
     .buttonStyle(.plain)
     .task(
       id: Request(
-        view: state.selected, size: size, catalog: model.catalogRevision, revision: state.revision,
+        presentation: ObjectIdentifier(state), view: state.selected, size: size, catalog: model.catalogRevision, revision: state.revision,
         face: ThemeLibrary.shared.family(.interface, in: ThemeLibrary.shared.current(ThemeMode(scheme))))
     ) {
       guard let service = model.service else { return }
