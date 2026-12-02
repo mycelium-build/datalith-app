@@ -31,10 +31,15 @@ final class NoteShortcutTests: XCTestCase {
     return app
   }
 
-  private func checkInsertion(_ key: String, expected: String) throws {
+  private func checkInsertion(_ key: String, delimiters: String) throws {
     let app = try launchNote(editing: true)
     let editor = app.textViews["noteEditor"]
+    // typeText uses text injection. A printable hardware key verifies that the
+    // simulator is delivering physical key events to this particular editor.
+    editor.typeKey("1", modifierFlags: [])
+    XCTAssertEqual(editor.value as? String, "1anchor")
     editor.typeKey(key, modifierFlags: .command)
+    let expected = "1" + delimiters + "anchor"
     let changed = expectation(for: NSPredicate(format: "value == %@", expected), evaluatedWith: editor)
     XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed,
                    "Expected \(expected), found \(String(describing: editor.value))")
@@ -116,15 +121,15 @@ final class NoteShortcutTests: XCTestCase {
   }
 
   func testCommandBInsertsBoldDelimiters() throws {
-    try checkInsertion("b", expected: "****anchor")
+    try checkInsertion("b", delimiters: "****")
   }
 
   func testCommandIInsertsItalicDelimiters() throws {
-    try checkInsertion("i", expected: "**anchor")
+    try checkInsertion("i", delimiters: "**")
   }
 
   func testCommandKInsertsWikilinkDelimiters() throws {
-    try checkInsertion("k", expected: "[[]]anchor")
+    try checkInsertion("k", delimiters: "[[]]")
   }
 
   func testCommandETogglesReadingAndEditing() throws {
