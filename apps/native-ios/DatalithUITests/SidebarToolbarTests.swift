@@ -160,6 +160,8 @@ final class SidebarToolbarTests: XCTestCase {
     for id in ["sidebarNewNote", "newFolder", "rename"] {
       XCTAssertFalse(app.buttons[id].isEnabled)
     }
+    app.buttons["sidebarNewNote"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.8)
+    XCTAssertFalse(app.buttons["New todo list"].exists)
     XCTAssertTrue(app.toolbars["sidebarToolbar"].buttons["settings"].isEnabled)
     app.buttons["tree.Basics.md"].tap()
     let reader = app.textViews["noteReader"]

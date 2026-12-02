@@ -157,7 +157,10 @@ private struct SidebarToolbar: UIViewRepresentable {
     let note = button("note-plus", label: "New note", id: "sidebarNewNote") {
       model.browserSheet = .create(parent(), .note)
     }
-    bar.moreCreationOptions = { model.browserSheet = .creationTypes(parent()) }
+    bar.moreCreationOptions = {
+      guard model.writable else { return }
+      model.browserSheet = .creationTypes(parent())
+    }
     note.addGestureRecognizer(UILongPressGestureRecognizer(target: bar, action: #selector(Bar.heldNewNote)))
     note.accessibilityCustomActions = [UIAccessibilityCustomAction(name: "More creation options") { [weak bar] _ in
       bar?.moreCreationOptions?()
