@@ -461,9 +461,9 @@ fn remove_item(path: &Path) {
 /// keeps (permissions; extended attributes on macOS through `clonefile`/`fcopyfile`; alternate
 /// streams on Windows), then moved to its name without replacing anything: a name anything
 /// holds, a dangling link included, or one taken after it was chosen, is skipped for the next
-/// one. A failed copy leaves nothing beside `target`. Links are copied as links, never followed:
-/// nothing outside the vault is read or written through them. Windows cannot always create
-/// links, so a link inside a copied folder is left out there and a link `target` fails.
+/// one. A failed copy leaves nothing beside `target`. Links are followed, as the desktop always
+/// did: a link is copied as a plain file or folder holding what it points to, so the copy can be
+/// opened and edited without writing through to the original.
 ///
 /// # Errors
 /// Returns an error if the destination is read-only or copying the item fails.
@@ -516,7 +516,7 @@ fn stage_and_publish(
     extension: &str,
 ) -> std::io::Result<PathBuf> {
     let staged = staging.join(staging_name());
-    let result = copy_item(target, &staged, true).and_then(|()| {
+    let result = copy_item(target, &staged).and_then(|()| {
         for counter in 1usize.. {
             let new_path = parent.join(format!("{stem} {counter}{extension}"));
             if new_path.symlink_metadata().is_ok() {
@@ -535,38 +535,19 @@ fn stage_and_publish(
     result
 }
 
-/// Copies the item at `from` to `to`, a name nothing holds, without following links.
-fn copy_item(from: &Path, to: &Path, top: bool) -> std::io::Result<()> {
-    let metadata = fs::symlink_metadata(from)?;
-    if metadata.file_type().is_symlink() {
-        copy_link(from, to, top)
-    } else if metadata.is_dir() {
+/// Copies the item at `from` to `to`, a name nothing holds, following links: a link becomes a
+/// plain copy of what it points to.
+fn copy_item(from: &Path, to: &Path) -> std::io::Result<()> {
+    if fs::metadata(from)?.is_dir() {
         fs::create_dir(to)?;
         for entry in fs::read_dir(from)? {
             let entry = entry?;
-            copy_item(&entry.path(), &to.join(entry.file_name()), false)?;
+            copy_item(&entry.path(), &to.join(entry.file_name()))?;
         }
         Ok(())
     } else {
         // `to` is new: `copy` replaces nothing. It clones on APFS and Btrfs.
         fs::copy(from, to).map(drop)
-    }
-}
-
-#[cfg(unix)]
-fn copy_link(from: &Path, to: &Path, _top: bool) -> std::io::Result<()> {
-    std::os::unix::fs::symlink(fs::read_link(from)?, to)
-}
-
-#[cfg(not(unix))]
-fn copy_link(from: &Path, _to: &Path, top: bool) -> std::io::Result<()> {
-    if top {
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            format!("{} is a link", from.display()),
-        ))
-    } else {
-        Ok(())
     }
 }
 
@@ -659,6 +640,7 @@ mod tests {
         fs::remove_dir_all(outside).unwrap();
     }
 
+    #[cfg(unix)]
     fn md_types() -> RegisteredFileTypes {
         RegisteredFileTypes::new([(
             "md".into(),
@@ -671,6 +653,7 @@ mod tests {
     }
 
     /// The names a folder holds, sorted.
+    #[cfg(unix)]
     fn names(folder: &Path) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(folder)
             .unwrap()
@@ -739,7 +722,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn duplicate_copies_links_as_links() {
+    fn duplicate_copies_what_links_point_to() {
         let root = temp_vault("duplicate-links");
         let outside = temp_vault("duplicate-links-outside");
         fs::write(outside.join("Secret.md"), "secret").unwrap();
@@ -750,21 +733,45 @@ mod tests {
         std::os::unix::fs::symlink(outside.join("Secret.md"), root.join("Folder/File link.md"))
             .unwrap();
         std::os::unix::fs::symlink(outside.join("Tree"), root.join("Folder/Folder link")).unwrap();
+        std::os::unix::fs::symlink(outside.join("Secret.md"), root.join("Link.md")).unwrap();
 
-        let copy = duplicate(&root, &root.join("Folder")).unwrap();
+        let folder = duplicate(&root, &root.join("Folder")).unwrap();
+        let file = duplicate(&root, &root.join("Link.md")).unwrap();
 
-        assert_eq!(copy, root.join("Folder 1"));
-        assert_eq!(fs::read_to_string(copy.join("Child.md")).unwrap(), "child");
-        for (link, target) in [
-            ("File link.md", outside.join("Secret.md")),
-            ("Folder link", outside.join("Tree")),
+        // As before the native core: a duplicate is a plain copy of what the link points to,
+        // so editing it never writes through to the original.
+        assert_eq!(folder, root.join("Folder 1"));
+        assert_eq!(file, root.join("Link 1.md"));
+        for (copy, content) in [
+            (folder.join("Child.md"), "child"),
+            (folder.join("File link.md"), "secret"),
+            (folder.join("Folder link/Deep.md"), "deep"),
+            (file.clone(), "secret"),
         ] {
-            let metadata = fs::symlink_metadata(copy.join(link)).unwrap();
-            assert!(metadata.file_type().is_symlink(), "{link} was followed");
-            assert_eq!(fs::read_link(copy.join(link)).unwrap(), target);
+            assert_eq!(fs::read_to_string(&copy).unwrap(), content);
         }
-        assert_eq!(names(&outside), ["Secret.md", "Tree"]);
-        assert_eq!(names(&outside.join("Tree")), ["Deep.md"]);
+        for copy in [
+            &folder.join("File link.md"),
+            &folder.join("Folder link"),
+            &file,
+        ] {
+            let metadata = fs::symlink_metadata(copy).unwrap();
+            assert!(
+                !metadata.file_type().is_symlink(),
+                "{} is a link",
+                copy.display()
+            );
+        }
+        fs::write(&file, "edited").unwrap();
+        fs::write(folder.join("Folder link/Deep.md"), "edited").unwrap();
+        assert_eq!(
+            fs::read_to_string(outside.join("Secret.md")).unwrap(),
+            "secret"
+        );
+        assert_eq!(
+            fs::read_to_string(outside.join("Tree/Deep.md")).unwrap(),
+            "deep"
+        );
         fs::remove_dir_all(root).unwrap();
         fs::remove_dir_all(outside).unwrap();
     }
