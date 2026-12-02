@@ -8,7 +8,7 @@ use std::time::Duration;
 use datalith_native_core::prefs;
 use datalith_native_core::testing::TestShell;
 use datalith_native_core::update::{PREFS_DEBOUNCE, TimerId};
-use datalith_native_core::{Action, AppConfig, LayoutClass, PlatformKind, Update};
+use datalith_native_core::{Action, AppConfig, CommandId, LayoutClass, PlatformKind, Update};
 
 /// xorshift64*: deterministic, so a failing seed replays exactly.
 struct Rng(u64);
@@ -34,8 +34,8 @@ enum Step {
     Advance(Duration),
 }
 
-const fn random_step(rng: &mut Rng) -> Step {
-    match rng.below(7) {
+fn random_step(rng: &mut Rng) -> Step {
+    match rng.below(9) {
         0 => Step::Dispatch(Action::AppStarted),
         1 => Step::Dispatch(Action::AppPaused),
         2 => Step::Dispatch(Action::AppResumed),
@@ -49,6 +49,27 @@ const fn random_step(rng: &mut Rng) -> Step {
         4 => Step::Dispatch(Action::SystemAppearanceChanged {
             dark: rng.below(2) == 0,
         }),
+        5 => {
+            let commands = u64::try_from(CommandId::ALL.len()).unwrap_or(1);
+            let pick = usize::try_from(rng.below(commands)).unwrap_or(0);
+            CommandId::ALL
+                .get(pick)
+                .map_or(Step::Advance(Duration::ZERO), |id| {
+                    Step::Dispatch(Action::Command { id: *id })
+                })
+        }
+        #[cfg(feature = "parity-walk")]
+        6 => {
+            let steps = u64::try_from(datalith_native_core::catalog::WALK.len()).unwrap_or(0);
+            // One draw in the range past the steps names a step that does not exist.
+            let pick = usize::try_from(rng.below(steps.saturating_add(1))).unwrap_or(0);
+            let step = datalith_native_core::catalog::WALK
+                .get(pick)
+                .map_or("no-such-step", |step| step.key);
+            Step::Dispatch(Action::ParityShow {
+                step: step.to_owned(),
+            })
+        }
         _ => Step::Advance(Duration::from_millis(rng.below(1_000))),
     }
 }

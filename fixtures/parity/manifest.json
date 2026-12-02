@@ -1,4 +1,64 @@
 {
+  "capabilities": {
+    "Android": [
+      "FolderAccess",
+      "ShareIn",
+      "ShareOut",
+      "OpenUrl",
+      "DeepLink",
+      "Shortcuts",
+      "EditorUndo",
+      "SystemFonts",
+      "Announce",
+      "SystemBack"
+    ],
+    "Ios": [
+      "FolderAccess",
+      "ShareIn",
+      "ShareOut",
+      "OpenUrl",
+      "DeepLink",
+      "Shortcuts",
+      "EditorUndo",
+      "SystemFonts",
+      "Announce"
+    ]
+  },
+  "closed_kinds": {
+    "Effect": [
+      "PickFolder",
+      "PickThemeFile",
+      "Share",
+      "CopyText",
+      "OpenUrl",
+      "FocusEditor",
+      "DismissKeyboard",
+      "Announce",
+      "LeaveApp"
+    ],
+    "ScreenId": [
+      "Sidebar"
+    ],
+    "SurfaceId": [
+      "SidebarToolbar"
+    ],
+    "SurfaceKind": [
+      "Bar",
+      "ActionList",
+      "Form",
+      "SettingsPage"
+    ]
+  },
+  "commands": [
+    {
+      "availability": "Always",
+      "icon": "Gear",
+      "id": "SettingsOpen",
+      "key": "settings.open",
+      "label": "Settings",
+      "shortcut": null
+    }
+  ],
   "icons": [
     {
       "id": "ArrowDown",
@@ -199,6 +259,80 @@
     {
       "id": "Undo",
       "stem": "undo"
+    }
+  ],
+  "screens": [
+    {
+      "id": "Sidebar",
+      "key": "sidebar",
+      "surfaces": [
+        "SidebarToolbar"
+      ],
+      "title": "VaultName"
+    }
+  ],
+  "settings": [
+    {
+      "availability": "Always",
+      "default": "reading",
+      "group": "setting.group.general",
+      "id": "GeneralOpenMode",
+      "key": "general.open_mode",
+      "kind": {
+        "Choice": [
+          {
+            "key": "reading",
+            "label": "setting.general.open_mode.reading"
+          },
+          {
+            "key": "editing",
+            "label": "setting.general.open_mode.editing"
+          }
+        ]
+      },
+      "label": "setting.general.open_mode",
+      "order": 0,
+      "page": "root"
+    }
+  ],
+  "settings_pages": [
+    {
+      "key": "root",
+      "title": "settings.root.title"
+    }
+  ],
+  "strings": {
+    "command.settings.open": "Settings",
+    "setting.general.open_mode": "Open notes in",
+    "setting.general.open_mode.editing": "Editing",
+    "setting.general.open_mode.reading": "Reading",
+    "setting.group.general": "General",
+    "settings.root.title": "Settings"
+  },
+  "surfaces": [
+    {
+      "id": "SidebarToolbar",
+      "key": "sidebar.toolbar",
+      "kind": "Bar",
+      "placements": [
+        {
+          "command": "SettingsOpen",
+          "group": 0,
+          "order": 0
+        }
+      ]
+    }
+  ],
+  "walk": [
+    {
+      "key": "sidebar",
+      "keyboard_up": false,
+      "keys": [
+        "settings.open"
+      ],
+      "layout": "Compact",
+      "screen": "Sidebar",
+      "writable": true
     }
   ]
 }

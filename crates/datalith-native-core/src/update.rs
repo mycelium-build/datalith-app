@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use crate::catalog::Capabilities;
 use crate::prefs::Prefs;
 use crate::view::{
     Action, AppConfig, Effect, LifecycleView, PrefsStatus, ShellView, ThemeView, Update,
@@ -33,6 +34,11 @@ pub struct State {
     pub pauses: u64,
     /// The app object is going away: everything that becomes dirty is written at once.
     pub stopping: bool,
+    /// What the platform gives (§12.6): the only form in which the core knows the platform.
+    pub capabilities: Capabilities,
+    /// The parity walk state last shown, by its key.
+    #[cfg(feature = "parity-walk")]
+    pub walk_step: Option<&'static str>,
     pub shell: ShellView,
     pub theme: ThemeView,
     pub lifecycle: LifecycleView,
@@ -49,6 +55,9 @@ impl State {
             dark: config.system_dark,
         };
         Self {
+            capabilities: Capabilities::of(&config),
+            #[cfg(feature = "parity-walk")]
+            walk_step: None,
             config,
             prefs: None,
             prefs_dirty: false,
@@ -195,6 +204,20 @@ fn action_event(state: &mut State, action: &Action, out: &mut Outbox) {
         Action::AppResumed => {}
         Action::LayoutChanged { class } => state.shell.layout = class,
         Action::SystemAppearanceChanged { dark } => state.theme.dark = dark,
+        // Each slice gives its commands their behaviour; F5 only routes them here.
+        Action::Command { .. } => {}
+        #[cfg(feature = "parity-walk")]
+        Action::ParityShow { ref step } => show_walk_step(state, step),
+    }
+}
+
+/// Puts the core in a state of the parity walk. An unknown step changes nothing. Each slice's `C`
+/// prepares its screens here on the bundled docs vault; F5 applies the layout and records the step.
+#[cfg(feature = "parity-walk")]
+fn show_walk_step(state: &mut State, step: &str) {
+    if let Some(spec) = crate::catalog::WALK.iter().find(|spec| spec.key == step) {
+        state.shell.layout = spec.layout;
+        state.walk_step = Some(spec.key);
     }
 }
 

@@ -14,7 +14,8 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use datalith_native_core::IconId;
-use serde_json::{Map, Value, json};
+use datalith_native_core::catalog::CommandId;
+use serde_json::Value;
 
 const DESKTOP_ICONS: &str = include_str!("../../../fixtures/parity/golden/icons.json");
 
@@ -111,16 +112,6 @@ fn txt2svg_port_refuses_what_the_script_refuses() {
     );
 }
 
-/// `fixtures/parity/manifest.json`'s icon list: what `tools/mobile-assets` generates for the apps.
-fn manifest_icons() -> Value {
-    Value::Array(
-        IconId::ALL
-            .iter()
-            .map(|icon| json!({ "id": icon.name(), "stem": icon.stem() }))
-            .collect(),
-    )
-}
-
 #[test]
 fn parity_icons_exist_and_are_fresh() {
     let icons = repo().join("assets/icons");
@@ -137,38 +128,18 @@ fn parity_icons_exist_and_are_fresh() {
             "assets/icons/{stem}.svg is stale: run uv run scripts/txt2svg.py assets/icons/{stem}.txt"
         );
     }
-
-    // The apps' icon list is the core's: UPDATE_GOLDEN=1 rewrites it, other keys untouched.
-    let path = repo().join("fixtures/parity/manifest.json");
-    let mut manifest: Map<String, Value> = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
-    let expected = manifest_icons();
-    if std::env::var_os("UPDATE_GOLDEN").is_some_and(|value| value == "1") {
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "UPDATE_GOLDEN=1 is refused when CI is set: regenerate the manifest locally"
-        );
-        manifest.insert("icons".to_owned(), expected);
-        let mut text = serde_json::to_string_pretty(&Value::Object(manifest))
-            .unwrap_or_else(|error| panic!("{error}"));
-        text.push('\n');
-        std::fs::write(&path, text).unwrap_or_else(|error| panic!("{error}"));
-        return;
-    }
-    assert_eq!(
-        manifest.get("icons"),
-        Some(&expected),
-        "fixtures/parity/manifest.json lists other icons than IconId: run \
-         UPDATE_GOLDEN=1 cargo test -p datalith-native-core --test parity_icons"
-    );
+    // The apps' icon list is the manifest's `icons`, which `parity_manifest_is_current` (tests/
+    // parity_catalog.rs) writes from `IconId::ALL` with the rest of the catalog.
 }
 
-/// The concepts mobile shows that the desktop draws with an icon of its own (`DatalithIcon`).
-/// The desktop's overrides of lucide icons are matched by file name. F5's catalog names these
-/// icons on its commands.
-const SHARED_CONCEPTS: [(&str, IconId); 14] = [
+/// The desktop concepts (`DatalithIcon`) a catalog command stands for: its icon must be the
+/// desktop's file. The desktop's overrides of lucide icons are matched by file name.
+const COMMAND_CONCEPTS: [(&str, CommandId); 1] = [("Settings", CommandId::SettingsOpen)];
+
+/// The concepts mobile shows that the desktop draws with an icon of its own, which no catalog
+/// command names yet. Each slice moves a concept to [`COMMAND_CONCEPTS`] (or to the view model
+/// that draws it) when its command lands.
+const SHARED_CONCEPTS: [(&str, IconId); 13] = [
     ("Note", IconId::Note),
     ("Todo", IconId::Todo),
     ("Graph", IconId::Graph),
@@ -178,7 +149,6 @@ const SHARED_CONCEPTS: [(&str, IconId); 14] = [
     ("Funnel", IconId::Funnel),
     ("ArrowUpAz", IconId::ArrowUpAz),
     ("ArrowDownAz", IconId::ArrowDownAz),
-    ("Settings", IconId::Gear),
     ("Base", IconId::Base),
     ("Link", IconId::Link),
     ("Download", IconId::Download),
@@ -199,7 +169,11 @@ fn icons_match_desktop() {
         .map(|(stem, svg)| (stem.as_str(), svg.as_str().unwrap_or_default()))
         .collect();
 
-    for (concept, icon) in SHARED_CONCEPTS {
+    let concepts_icons = COMMAND_CONCEPTS
+        .iter()
+        .map(|(concept, command)| (*concept, command.spec().icon))
+        .chain(SHARED_CONCEPTS);
+    for (concept, icon) in concepts_icons {
         assert_eq!(
             concepts.get(concept).and_then(Value::as_str),
             Some(icon.stem()),

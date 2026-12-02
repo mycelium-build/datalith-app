@@ -1,0 +1,17 @@
+# Every string the apps show, once (architecture §12.5). Keys follow the catalog; `TextId` in
+# src/strings.rs names each one, and `parity_strings_are_complete` fails on a key missing from
+# either side. A translation is one more file, `<language>.toml`, with the same keys.
+
+"command.settings.open" = "Settings"
+
+"settings.root.title" = "Settings"
+"setting.group.general" = "General"
+"setting.general.open_mode" = "Open notes in"
+"setting.general.open_mode.reading" = "Reading"
+"setting.general.open_mode.editing" = "Editing"
+
+# The two names a platform file must hold (Info.plist through project.yml, AndroidManifest.xml).
+# The static check compares those files with these values; they are not `TextId`s.
+[platform]
+app_name = "Datalith Native"
+share_name = "Datalith Native"

@@ -7,11 +7,16 @@
 //! [`ShellSink`] out, through the core thread ([`runtime`]); the editor and data planes arrive with
 //! their slices.
 
+#[macro_use]
+pub mod macros;
+
+pub mod catalog;
 pub mod core;
 mod icons;
 pub mod platform;
 pub mod prefs;
 pub mod runtime;
+pub mod strings;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 pub mod update;
@@ -19,6 +24,10 @@ pub mod view;
 
 use std::sync::Arc;
 
+pub use catalog::{
+    Catalog, CommandEntry, CommandId, Item, ScreenEntry, ScreenId, SurfaceEntry, SurfaceId,
+    SurfaceKind, WalkStep,
+};
 pub use icons::{ICON_CELLS, IconId, icon_pixels};
 pub use platform::{
     DocumentAttributes, DocumentProvider, Platform, PlatformError, ShellSink, VaultAccess,
@@ -56,6 +65,14 @@ impl std::fmt::Display for CoreError {
 }
 
 impl std::error::Error for CoreError {}
+
+/// The parity catalog (architecture §12.2), with labels in the language of `locale` (BCP 47), or in
+/// English when the core has no table for it.
+#[uniffi::export]
+#[must_use]
+pub fn catalog(locale: &str) -> Catalog {
+    catalog::build(locale)
+}
 
 /// The core as one shell sees it.
 #[derive(uniffi::Object)]

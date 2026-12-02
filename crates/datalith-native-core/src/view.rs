@@ -4,6 +4,8 @@
 //! that are `Equatable` and `Hashable` and as Kotlin data classes (§4.1). Each slice grows with
 //! its milestone: F4 only carries what the runtime itself decides.
 
+use crate::catalog::CommandId;
+
 /// The host the core runs in. Read in one place only, to derive capabilities (§12.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum PlatformKind {
@@ -39,8 +41,22 @@ pub enum Action {
     AppStarted,
     AppPaused,
     AppResumed,
-    LayoutChanged { class: LayoutClass },
-    SystemAppearanceChanged { dark: bool },
+    LayoutChanged {
+        class: LayoutClass,
+    },
+    SystemAppearanceChanged {
+        dark: bool,
+    },
+    /// Any catalog `Item` the user triggered: a bar, a toolbar, a sheet row (§12.2).
+    Command {
+        id: CommandId,
+    },
+    /// Puts the core in a state of the parity walk (§12.7), by its key in `Catalog.walk`. Debug
+    /// builds only: the walk tests dispatch it, never the app.
+    #[cfg(feature = "parity-walk")]
+    ParityShow {
+        step: String,
+    },
 }
 
 /// Navigation chrome (§2.3). S1C adds the route, drawer, search, settings stack, sheet and toasts.
@@ -116,8 +132,9 @@ impl Update {
     }
 }
 
+listed_enum! {
 /// What only the host UI can do (§2.5). The core never waits for an effect; an answer comes back
-/// as an action.
+/// as an action. A closed kind: each shell routes every variant in its `Parity/Effect` file.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum Effect {
     /// The system folder picker; answered by a vault pick.
@@ -147,4 +164,5 @@ pub enum Effect {
     },
     /// Android `moveTaskToBack(true)`; unused on iOS.
     LeaveApp,
+}
 }
