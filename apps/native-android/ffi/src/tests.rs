@@ -2,6 +2,21 @@ use super::*;
 use std::sync::mpsc;
 use std::time::Duration;
 
+/// The cache directory every test gives the FFI. `init` keeps the first one it receives for the
+/// whole process (`CACHE`), with every provider index and database under it, so a per-test
+/// directory would be deleted under the other tests when the first test to open a vault ends: their
+/// searches then read a deleted tantivy index. Like the vault's own test environment, it is named
+/// after the process and left in the temporary directory.
+fn cache_dir() -> String {
+    static DIR: LazyLock<PathBuf> = LazyLock::new(|| {
+        let dir =
+            std::env::temp_dir().join(format!("datalith-android-ffi-cache-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    });
+    name(&DIR)
+}
+
 /// An opaque grant served by host callbacks, using ordinary files only on the provider side.
 struct Folder(PathBuf);
 impl DocumentProvider for Folder {
@@ -51,7 +66,6 @@ impl ChangeListener for Changes {
 #[test]
 fn search_and_edit_sample_vault_over_host_callbacks() {
     let dir = tempfile::tempdir().unwrap();
-    let cache = tempfile::tempdir().unwrap();
     let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/vault");
     for entry in std::fs::read_dir(sample).unwrap().flatten() {
         if entry.path().is_file() {
@@ -61,7 +75,7 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
     let vault = Vault::open(
         "content://documents/tree/sample".into(),
         Box::new(Folder(dir.path().into())),
-        name(cache.path()),
+        cache_dir(),
     )
     .unwrap();
     vault.catalog.wait_until_ready(Duration::from_secs(30));
@@ -164,7 +178,7 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
             .iter()
             .any(|h| h.path == "Tour.todotxt")
     );
-    let docs = Vault::documentation(name(cache.path())).unwrap();
+    let docs = Vault::documentation(cache_dir()).unwrap();
     assert!(docs.write("Tour.todotxt", &tour, &added.text).is_err());
     assert_eq!(docs.read("Tour.todotxt").unwrap(), tour);
 }
@@ -172,12 +186,11 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
 #[test]
 fn first_query_reconciles_provider_content_after_open_and_reopen() {
     let dir = tempfile::tempdir().unwrap();
-    let cache = tempfile::tempdir().unwrap();
     let open = || {
         Vault::open(
             name(dir.path()),
             Box::new(Folder(dir.path().into())),
-            name(cache.path()),
+            cache_dir(),
         )
         .unwrap()
     };
@@ -197,7 +210,6 @@ fn first_query_reconciles_provider_content_after_open_and_reopen() {
 #[test]
 fn image_embeds_resolve_sibling_root_and_wiki_paths() {
     let dir = tempfile::tempdir().unwrap();
-    let cache = tempfile::tempdir().unwrap();
     let folders = ["notes", "covers"];
     for folder in folders {
         std::fs::create_dir(dir.path().join(folder)).unwrap();
@@ -208,7 +220,7 @@ fn image_embeds_resolve_sibling_root_and_wiki_paths() {
     let vault = Vault::open(
         name(dir.path()),
         Box::new(Folder(dir.path().into())),
-        name(cache.path()),
+        cache_dir(),
     )
     .unwrap();
     for (markup, expected) in [
@@ -339,11 +351,10 @@ fn library_groups_match_shipped_and_capture_vaults() {
 #[test]
 fn base_cells_round_trip_and_invalid_yaml_keeps_its_location() {
     let dir = tempfile::tempdir().unwrap();
-    let cache = tempfile::tempdir().unwrap();
     let vault = Vault::open(
         "content://documents/tree/base-cells".into(),
         Box::new(Folder(dir.path().into())),
-        name(cache.path()),
+        cache_dir(),
     )
     .unwrap();
     let path = "Types.base";
@@ -426,11 +437,10 @@ fn base_cells_round_trip_and_invalid_yaml_keeps_its_location() {
 #[test]
 fn kanban_moves_and_creates_typed_cards_in_the_filtered_folder() {
     let dir = tempfile::tempdir().unwrap();
-    let cache = tempfile::tempdir().unwrap();
     let vault = Vault::open(
         "content://documents/tree/kanban".into(),
         Box::new(Folder(dir.path().into())),
-        name(cache.path()),
+        cache_dir(),
     )
     .unwrap();
     vault.create_folder("Boards").unwrap();
