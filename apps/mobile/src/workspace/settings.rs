@@ -294,6 +294,7 @@ impl Workspace {
             .fonts
             .get(cx.theme().theme_name().as_str())
             .and_then(|m| m.get(role))
+            .filter(|name| cx.global::<super::FontCatalog>().usable(name))
             .cloned()
     }
 
@@ -324,7 +325,7 @@ impl Workspace {
     pub(super) fn font_list(role: &'static str, cx: &Context<Self>) -> AnyElement {
         let count = cx
             .global::<super::FontCatalog>()
-            .families
+            .families()
             .len()
             .saturating_add(1);
         let list = gpui_kit::uniform_list(
@@ -332,7 +333,7 @@ impl Workspace {
             count,
             cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
                 let chosen = s.chosen_font(role, cx);
-                let families = &cx.global::<super::FontCatalog>().families;
+                let families = cx.global::<super::FontCatalog>().families();
                 range
                     .map(|ix| {
                         let family = ix.checked_sub(1).and_then(|i| families.get(i)).cloned();

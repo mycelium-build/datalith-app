@@ -37,12 +37,12 @@ static DATA: OnceLock<PathBuf> = OnceLock::new();
 #[unsafe(no_mangle)]
 pub extern "C" fn datalith_ios_main() {
     if let Some(documents) = dirs::document_dir() {
-        launch(gpui_platform::application(), &documents);
+        launch(gpui_platform::current_platform(false), &documents);
     }
 }
 
-pub fn run_android(app: Application, files: &Path) {
-    launch(app, &files.join("Documents"));
+pub fn run_android(platform: std::rc::Rc<dyn gpui_kit::Platform>, files: &Path) {
+    launch(platform, &files.join("Documents"));
 }
 
 /// A sample of a touch from the Android backend, before GPUI sees it: the
@@ -64,7 +64,9 @@ pub fn android_touch(pointer: i32, action: u32, x: f32, y: f32, nanoseconds: i64
     );
 }
 
-fn launch(app: Application, documents: &Path) {
+fn launch(platform: std::rc::Rc<dyn gpui_kit::Platform>, documents: &Path) {
+    let fonts = platform.text_system();
+    let app = Application::with_platform(platform);
     #[cfg(target_os = "ios")]
     let private = dirs::data_local_dir()
         .unwrap_or_else(|| documents.to_owned())
@@ -93,6 +95,19 @@ fn launch(app: Application, documents: &Path) {
         }
     });
     app.with_assets(DatalithAssets).run(move |cx| {
+        // Some Android images have none of the families in GPUI's fallback
+        // stack. Install a real member before any component resolves a font.
+        #[cfg(target_os = "android")]
+        if fonts.font_id(&gpui_kit::font("Noto Sans")).is_err() {
+            let data = include_bytes!("../../../assets/fonts/NotoSans/NotoSans-Regular.ttf");
+            if let Err(error) = cx
+                .text_system()
+                .add_fonts(vec![std::borrow::Cow::Borrowed(data)])
+            {
+                eprintln!("Cannot install the Android fallback font: {error}");
+                return;
+            }
+        }
         gpui_kit::init(cx);
         // Android reports it from its Activity, through `commands`.
         #[cfg(target_os = "ios")]
@@ -120,7 +135,7 @@ fn launch(app: Application, documents: &Path) {
             reading: cx.theme().font_family.clone(),
             code: cx.theme().mono_font_family.clone(),
         });
-        workspace::FontCatalog::install(cx);
+        workspace::FontCatalog::install(fonts, cx);
         if let Err(error) = cx.open_window(WindowOptions::default(), |window, cx| {
             let view = cx.new(|cx| workspace::Workspace::new(window, cx));
             commands::attach(&view, window, cx);

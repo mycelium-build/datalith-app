@@ -257,21 +257,22 @@ impl Preferences {
         }
         let defaults = cx.global::<settings_choices::FontCatalog>();
         let overrides = self.fonts.get(cx.theme().theme_name().as_str());
-        let selected = |role: &str| {
-            overrides
-                .and_then(|map| map.get(role))
-                .or_else(|| config.and_then(|v| self.theme_font(&v.name, &role.to_lowercase())))
-                .filter(|name| defaults.families.contains(name))
-                .map(|s| gpui_kit::SharedString::from(s.clone()))
+        let selected = |role: &str, theme: Option<&str>| {
+            defaults.resolve([
+                overrides.and_then(|map| map.get(role)).map(String::as_str),
+                config
+                    .and_then(|v| self.theme_font(&v.name, &role.to_lowercase()))
+                    .map(String::as_str),
+                theme,
+            ])
         };
-        let interface = selected("Interface")
-            .or_else(|| config.and_then(|v| v.font_family.clone()))
+        let interface = selected("Interface", config.and_then(|v| v.font_family.as_deref()))
             .unwrap_or_else(|| defaults.defaults.interface.clone());
         let resolved = datalith_ui::fonts::ResolvedFonts {
-            reading: selected("Reading").unwrap_or_else(|| interface.clone()),
-            headings: selected("Headings").unwrap_or_else(|| defaults.defaults.headings.clone()),
-            code: selected("Code")
-                .or_else(|| config.and_then(|v| v.mono_font_family.clone()))
+            reading: selected("Reading", None).unwrap_or_else(|| interface.clone()),
+            headings: selected("Headings", None)
+                .unwrap_or_else(|| defaults.defaults.headings.clone()),
+            code: selected("Code", config.and_then(|v| v.mono_font_family.as_deref()))
                 .unwrap_or_else(|| defaults.defaults.code.clone()),
             interface,
         };

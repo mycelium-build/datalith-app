@@ -8,9 +8,6 @@ fn android_main(app: AndroidApp) {
     // Flings coast at the speed the finger had on screen.
     platform::observe_touches(datalith_mobile::android_touch);
     if let (Some(platform), Some(files)) = (platform::shared_platform(), app.internal_data_path()) {
-        datalith_mobile::run_android(
-            gpui_kit::Application::with_platform(platform.into_rc()),
-            &files,
-        );
+        datalith_mobile::run_android(platform.into_rc(), &files);
     }
 }

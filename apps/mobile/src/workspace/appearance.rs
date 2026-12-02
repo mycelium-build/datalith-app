@@ -5,20 +5,74 @@ use datalith_ui::handler::TouchCommand;
 use gpui_kit::{App, Context, Global, Window};
 
 pub struct FontCatalog {
-    pub(super) families: Vec<String>,
+    platform: std::sync::Arc<dyn gpui_kit::PlatformTextSystem>,
+    families: std::cell::OnceCell<Vec<String>>,
     pub(super) defaults: ResolvedFonts,
 }
 impl Global for FontCatalog {}
 impl FontCatalog {
-    pub fn install(cx: &mut App) {
-        let mut families = cx.text_system().all_font_names();
-        families.retain(|f| !f.starts_with('.') && !f.trim().is_empty());
-        families.sort_by_cached_key(|f| f.to_lowercase());
-        families.dedup();
+    pub fn install(platform: std::sync::Arc<dyn gpui_kit::PlatformTextSystem>, cx: &mut App) {
         cx.set_global(Self {
-            families,
+            platform,
+            families: std::cell::OnceCell::new(),
             defaults: cx.global::<ResolvedFonts>().clone(),
         });
+    }
+
+    pub(super) fn usable(&self, name: &str) -> bool {
+        // GPUI measures primary fonts with 'm'. Emoji and fallback-only
+        // faces can be enumerated even when they cannot perform that role.
+        let font = gpui_kit::font(name.to_owned());
+        self.platform
+            .font_id(&font)
+            .ok()
+            .and_then(|id| self.platform.glyph_for_char(id, 'm'))
+            .is_some()
+    }
+
+    pub(super) fn families(&self) -> &[String] {
+        self.families.get_or_init(|| {
+            let mut names = self.platform.all_font_names();
+            names.retain(|name| {
+                !name.starts_with('.') && !name.trim().is_empty() && self.usable(name)
+            });
+            names.sort_by_cached_key(|name| name.to_lowercase());
+            names.dedup();
+            names
+        })
+    }
+
+    pub(super) fn resolve<'a>(
+        &self,
+        candidates: impl IntoIterator<Item = Option<&'a str>>,
+    ) -> Option<gpui_kit::SharedString> {
+        first_usable(candidates, |name| self.usable(name)).map(|name| name.to_owned().into())
+    }
+}
+
+fn first_usable<'a>(
+    candidates: impl IntoIterator<Item = Option<&'a str>>,
+    usable: impl Fn(&str) -> bool,
+) -> Option<&'a str> {
+    candidates.into_iter().flatten().find(|name| usable(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_usable;
+
+    #[test]
+    fn unavailable_saved_or_theme_fonts_fall_through_in_order() {
+        let usable = |name: &str| ["Roboto", "Pixeloid Sans"].contains(&name);
+        assert_eq!(
+            first_usable([Some("Noto Color Emoji Flags"), Some("Roboto")], usable),
+            Some("Roboto")
+        );
+        assert_eq!(
+            first_usable([Some("Pixeloid Sans"), Some("Roboto")], usable),
+            Some("Pixeloid Sans")
+        );
+        assert_eq!(first_usable([None, Some("Removed family")], usable), None);
     }
 }
 
