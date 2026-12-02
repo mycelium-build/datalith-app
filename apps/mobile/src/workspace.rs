@@ -228,7 +228,7 @@ impl Workspace {
         }));
     }
     /// Opens `path` in place of what is shown, as the sidebar, search and
-    /// the commands do: a new start, with no way back.
+    /// the commands do, preserving both link-history stacks.
     pub(super) fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.open_with(path, false, window, cx);
     }
@@ -295,21 +295,6 @@ impl Workspace {
         self.sheet_id
     }
 
-    /// Following a link records where it left from; opening from anywhere
-    /// else starts afresh and forgets the links followed so far.
-    fn record_or_forget(
-        &mut self,
-        previous: Option<session::Route>,
-        link: bool,
-        cx: &Context<Self>,
-    ) {
-        if link {
-            self.record_route(previous, cx);
-        } else if !self.restoring {
-            self.history.clear();
-        }
-    }
-
     fn note_open_mode(&self, path: &std::path::Path, h: &FileHandler) -> ViewMode {
         if self.preferences.edit_notes
             && !h.is_read_only()
@@ -340,7 +325,7 @@ impl Workspace {
             tree.expand_to(&path);
             tree.reveal(&path);
         }
-        let previous = self.route(cx);
+        let previous = link.then(|| self.route(cx)).flatten();
         if !self.restoring {
             self.close_sidebar(cx);
             self.close_search(window, cx);
@@ -354,7 +339,7 @@ impl Workspace {
         }
         if self.documents.contains_key(&path) {
             self.active = Some(path.clone());
-            self.record_or_forget(previous, link, cx);
+            self.record_route(previous, cx);
             self.refresh_document(&path, window, cx);
             self.persist_session(cx);
             cx.notify();
@@ -415,7 +400,7 @@ impl Workspace {
         }
         subscriptions.push(Self::observe_links(path.clone(), &handler, window, cx));
         self.active = Some(path.clone());
-        self.record_or_forget(previous, link, cx);
+        self.record_route(previous, cx);
         self.documents.insert(
             path.clone(),
             Document {

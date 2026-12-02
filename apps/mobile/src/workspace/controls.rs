@@ -15,7 +15,7 @@
 //! - On wide flat screens the sidebar toggle follows the history arrows.
 //!
 //! The sidebar is where places start: opening a file from it or from search
-//! leaves no way back. Back returns along the links followed from inside the
+//! preserves link history. Back returns along the links followed from inside the
 //! content; Forward redoes a step Back undid, and following a new link
 //! forgets it, as a browser does. On a screen that shows the vault both keep
 //! their place in the bar, greyed while they lead nowhere, so the bar never

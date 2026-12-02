@@ -75,7 +75,7 @@ impl Workspace {
         })
     }
     pub(super) fn record_route(&mut self, previous: Option<Route>, cx: &Context<Self>) {
-        if self.restoring {
+        if self.restoring || previous.is_none() {
             return;
         }
         let current = self.route(cx);

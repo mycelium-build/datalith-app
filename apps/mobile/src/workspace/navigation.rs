@@ -253,9 +253,17 @@ mod tests {
         history.record(Some("b"), Some(&"d"));
         assert!(!history.reaches(true, |_| true));
         assert_eq!(history.backward, ["a", "b"]);
-        // Opening from the sidebar or search starts afresh: neither arrow.
-        history.clear();
-        assert!(!history.reaches(false, |_| true) && !history.reaches(true, |_| true));
+    }
+
+    #[test]
+    fn direct_open_preserves_both_stacks_without_recording_the_departure() {
+        let mut history = History::default();
+        history.record(Some("a"), Some(&"b"));
+        history.record(Some("b"), Some(&"c"));
+        assert!(history.step(false, Some("c"), |_| true));
+        history.record(None, Some(&"search result"));
+        assert_eq!(history.backward, ["a"]);
+        assert_eq!(history.forward, ["c"]);
     }
 
     #[test]
