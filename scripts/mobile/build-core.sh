@@ -81,8 +81,16 @@ case "$platform" in
         # rustc reads the deployment target from the environment, but cargo's fingerprint does
         # not: carry it in the iOS rustflags so changing it rebuilds every crate for that triple.
         min_flag="-Cmetadata=ios-min-$IPHONEOS_DEPLOYMENT_TARGET"
-        export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS="${CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS:+$CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS }$min_flag"
-        export CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="${CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS:+$CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS }$min_flag"
+        # Cargo takes the first set source of CARGO_ENCODED_RUSTFLAGS, RUSTFLAGS, then the target
+        # flags, so the marker goes into whichever one is in effect.
+        if [[ -n "${CARGO_ENCODED_RUSTFLAGS+x}" ]]; then
+            export CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:+$CARGO_ENCODED_RUSTFLAGS$'\x1f'}$min_flag"
+        elif [[ -n "${RUSTFLAGS+x}" ]]; then
+            export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$min_flag"
+        else
+            export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS="${CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS:+$CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS }$min_flag"
+            export CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="${CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS:+$CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS }$min_flag"
+        fi
         case "${PLATFORM_NAME:-iphonesimulator}" in
             iphonesimulator) triple=aarch64-apple-ios-sim ;;
             iphoneos) triple=aarch64-apple-ios ;;
@@ -117,14 +125,27 @@ publish() { # publish <staged path> <final path>; the stage lives in $out, so mv
     if same_output "$1" "$2"; then
         rm -rf "$1"
     elif [[ -d "$1" ]]; then
-        # A directory cannot be renamed over another: move the old one aside first. The lock
-        # below keeps two publishers out of this window.
-        if [[ -e "$2" || -L "$2" ]]; then mv "$2" "$stage/replaced.$(basename "$2")"; fi
+        # A directory cannot be renamed over another: move the old one to a backup first. The
+        # backup sits outside the stage, so an interrupted build keeps it and the next run
+        # restores it (see restore_backups). The lock keeps two publishers out of this window.
+        local backup
+        backup="$out/.build-core.backup.$(basename "$2")"
+        rm -rf "$backup"
+        if [[ -e "$2" || -L "$2" ]]; then mv "$2" "$backup"; fi
         mv "$1" "$2"
+        rm -rf "$backup"
     else
-        if [[ -d "$2" && ! -L "$2" ]]; then rm -rf "$2"; fi
+        if [[ -L "$2" ]]; then rm -f "$2"; elif [[ -d "$2" ]]; then rm -rf "$2"; fi
         mv -f "$1" "$2"
     fi
+}
+restore_backups() { # puts back outputs an interrupted publish left in a backup
+    local backup final
+    for backup in "$out"/.build-core.backup.*; do
+        [[ -e "$backup" ]] || continue
+        final="$out/${backup##*/.build-core.backup.}"
+        if [[ -e "$final" || -L "$final" ]]; then rm -rf "$backup"; else mv "$backup" "$final"; fi
+    done
 }
 
 # Bindgen is its own tiny host crate: generating bindings never builds the core for the host.
@@ -139,8 +160,10 @@ for _ in $(seq 600); do
     sleep 0.5
 done
 $locked || { echo "build-core: $lock is held; remove it if no build is running" >&2; exit 1; }
+stage=
+trap 'rm -rf ${stage:+"$stage"} "$lock"' EXIT
 stage=$(mktemp -d "$out/.build-core.XXXXXX")
-trap 'rm -rf "$stage" "$lock"' EXIT
+restore_backups
 
 case "$platform" in
     ios)
