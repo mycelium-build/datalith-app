@@ -16,7 +16,7 @@ targets:
       - Shared/ShareBarTheme.swift
       - Generated/DatalithBindings.swift
       - Generated/Icons.xcassets
-      - path: ../../assets/logo/stable/datalith.icon
+      - path: AppIcon/datalith.icon
         buildPhase: resources
         type: file
       - path: ../../assets/fonts/Pixeloid/PixeloidSans.ttf
@@ -46,7 +46,7 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: build.mycelium.datalith.native
             CFBundleURLSchemes: [datalith]
-        CFBundleDisplayName: Datalith
+        CFBundleDisplayName: Datalith Native
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen: {}
@@ -85,7 +85,7 @@ targets:
     info:
       path: Generated/ShareInfo.plist
       properties:
-        CFBundleDisplayName: Datalith
+        CFBundleDisplayName: Datalith Native
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services

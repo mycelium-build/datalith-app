@@ -53,10 +53,10 @@ struct SettingsView: View {
       }.listRowBackground(Theme.panel)
       themedSection("About") {
         HStack {
-          Image("AboutIcon").resizable().interpolation(.none).frame(width: 36, height: 36)
+          Image("datalith60x60").resizable().interpolation(.none).frame(width: 36, height: 36)
             .accessibilityHidden(true)
           VStack(alignment: .leading) {
-            Text("Datalith").themeFont(.headings, .headline)
+            Text("Datalith Native").themeFont(.headings, .headline)
             Text("\(Self.build["version"] ?? "") (\(Self.build["commit"] ?? ""))")
               .themeFont(.interface, .footnote).foregroundStyle(Theme.muted)
           }

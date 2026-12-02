@@ -114,7 +114,7 @@ private struct ClipSheet: View {
       .scrollContentBackground(.hidden).background(color.ignoresSafeArea())
       .toolbarBackground(color, for: .navigationBar)
       .toolbarBackgroundVisibility(.visible, for: .navigationBar)
-      .navigationTitle("Save to Datalith").navigationBarTitleDisplayMode(.inline)
+      .navigationTitle("Save to Datalith Native").navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel") { context.cancelRequest(withError: CocoaError(.userCancelled)) }
@@ -130,7 +130,7 @@ private struct ClipSheet: View {
         let saved = SharedVaults.load()
         vaults = saved.recent.filter { $0.canReceiveClip }
         selection = vaults.first { $0.id == saved.current }?.id ?? vaults.first?.id ?? ""
-        if vaults.isEmpty { error = "Open a writable vault in Datalith to save a note." }
+        if vaults.isEmpty { error = "Open a writable vault in Datalith Native to save a note." }
         do {
           let input = try await SharedContent.read(context.inputItems.compactMap { $0 as? NSExtensionItem })
           title = input.title

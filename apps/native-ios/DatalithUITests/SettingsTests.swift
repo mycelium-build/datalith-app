@@ -225,6 +225,8 @@ final class SettingsTests: XCTestCase {
 
   func testLicensesOpenFullTexts() throws {
     try launch()
+    let identity = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Datalith Native")).firstMatch
+    XCTAssertTrue(identity.exists)
     app.buttons["settings.licenses"].tap()
     let mit = app.buttons["MIT License (Datalith)"]
     XCTAssertTrue(mit.waitForExistence(timeout: 5))
