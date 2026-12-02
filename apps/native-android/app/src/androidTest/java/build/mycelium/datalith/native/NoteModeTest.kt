@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.native.data.*
 import build.mycelium.datalith.native.workspace.*
 import java.util.UUID
@@ -77,7 +78,7 @@ class NoteModeTest {
 
     @Test
     fun docsHaveNoEditButtonOrEditHereAction() {
-        ui.runOnIdle { vm.documentation() }
+        Core.openDocumentation("Welcome.md")
         await { it.readOnly && it.document?.path == "Welcome.md" }
         val paragraph =
             vm.state.value.document!!
@@ -118,10 +119,10 @@ class NoteModeTest {
             provider.save(path, null, source.encodeToByteArray())
             provider.save("$folder/$target.md", null, "# Destination".encodeToByteArray())
             runBlocking { settings.editing(false) }
-            ui.runOnIdle {
-                vm.openVault(grant)
-                vm.open(path)
-            }
+            Core.dispatch(Action.VaultPicked(grant, provider.vaultName()))
+            Core.await { shell, sidebar -> shell.vaultSession != null && sidebar.readOnly == null }
+            await { it.vault?.uri == grant }
+            ui.runOnIdle { vm.open(path) }
             await { it.document?.path == path && !it.indexing }
             val char = body.indexOf("rate")
             tap(body, char)
@@ -206,7 +207,7 @@ class NoteModeTest {
             icon("Done").assertDoesNotExist()
         } finally {
             runBlocking { settings.editing(defaultEditing) }
-            ui.runOnIdle { vm.documentation() }
+            Core.openDocumentation()
             await { it.readOnly }
             DocumentsContract.deleteDocument(context.contentResolver, provider.documentUri(folder))
             provider.close()

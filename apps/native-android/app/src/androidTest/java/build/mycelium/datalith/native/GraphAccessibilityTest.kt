@@ -17,6 +17,8 @@ class GraphAccessibilityTest {
         val ui =
             instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
         val context = instrumentation.targetContext
+        // A link into the documentation needs a vault open: the first run offers only Open folder.
+        Core.openDocumentation()
         val intent =
             Intent(
                     Intent.ACTION_VIEW,

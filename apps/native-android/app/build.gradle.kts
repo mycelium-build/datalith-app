@@ -79,6 +79,19 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("rel
     it.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
 }
 tasks.named("preBuild") { dependsOn(notices) }
+// ParityWalkTest writes its report as the shell user, so it outlives the app's uninstall; this
+// brings it to build/parity/android.json for check-parity.sh --walk (architecture §12.7). The
+// device is ANDROID_SERIAL's when several are attached.
+val pullParityReport = tasks.register<Exec>("pullParityReport") {
+    val report = rootProject.layout.buildDirectory.file("parity/android.json").get().asFile
+    val adb = androidComponents.sdkComponents.adb
+    doFirst {
+        report.parentFile.mkdirs()
+        commandLine(adb.get().asFile.path, "pull", "/data/local/tmp/datalith-parity/android.json", report.path)
+    }
+    isIgnoreExitValue = true
+}
+tasks.matching { it.name == "connectedDebugAndroidTest" }.configureEach { finalizedBy(pullParityReport) }
 dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

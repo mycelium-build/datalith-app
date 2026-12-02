@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
+import build.mycelium.datalith.native.data.CoverCache
+import build.mycelium.datalith.native.data.DOCUMENTATION_KEY
 import build.mycelium.datalith.native.data.VaultRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -29,6 +31,8 @@ class IntentAccessibilityTest {
                 manager
                     .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_SPOKEN)
                     .isNotEmpty()
+        // A vault open, so the first run's own Open folder is not on screen.
+        Core.openDocumentation()
         val activity =
             instrumentation.startActivitySync(
                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -84,7 +88,17 @@ class IntentAccessibilityTest {
     @Suppress("DEPRECATION")
     @Test
     fun sharedMarkdownCarriesMatchingReadableStreamAndText() = runBlocking {
-        val repo = VaultRepository.open(context, VaultRepository.documentation.uri)
+        Core.openDocumentation()
+        val session = requireNotNull(Core.app.store.shell.value.vaultSession)
+        val repo =
+            VaultRepository(
+                DOCUMENTATION_KEY,
+                Core.app.store.sidebar.value.vaultName,
+                true,
+                null,
+                requireNotNull(Core.app.core.legacyAndroidVault(session)),
+                CoverCache(java.io.File(context.cacheDir, "cover-thumbnails")),
+            )
         try {
             val doc = repo.document("Basics.md")
             val intent = repo.share(context, doc)
