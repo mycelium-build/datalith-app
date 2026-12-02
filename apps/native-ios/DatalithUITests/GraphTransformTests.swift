@@ -1,6 +1,21 @@
 import XCTest
 
 final class GraphTransformTests: XCTestCase {
+  func testLabelCullingUsesSelectionThenNeighboursThenSizeWithStableTies() {
+    func label(_ node: Int, x: CGFloat, _ priority: GraphLabel.Priority, _ radius: CGFloat) -> GraphLabel {
+      GraphLabel(node: node, frame: CGRect(x: x, y: 0, width: 40, height: 20),
+                 priority: priority, radius: radius)
+    }
+    let candidates = [
+      label(1, x: 10, .neighbour, 8), label(2, x: 0, .selected, 1),
+      label(3, x: 45, .other, 20), label(4, x: 50, .neighbour, 2),
+      label(5, x: 110, .other, 1), label(6, x: 120, .other, 6), label(7, x: 115, .other, 6),
+    ]
+    XCTAssertEqual(GraphLabel.visible(candidates).map(\.node), [2, 4, 6])
+    XCTAssertEqual(GraphLabel.visible(candidates.reversed()).map(\.node), [2, 4, 6])
+    XCTAssertTrue(GraphLabel.visible([]).isEmpty)
+  }
+
   func testScreenAndWorldRoundTripAtNonzeroPan() {
     let size = CGSize(width: 350, height: 600)
     let camera = GraphTransform(pan: CGPoint(x: -20, y: 35), zoom: 2)

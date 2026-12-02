@@ -133,12 +133,13 @@ extension GraphScene {
       .font: ThemeFonts.ui(.interface, .caption1, traits: traits),
       .foregroundColor: UIColor(Theme.ink),
     ]
-    for id in labels {
+    let viewportBounds = CGRect(origin: .zero, size: viewport)
+    let options: NSStringDrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+    let candidates = labels.compactMap { id -> GraphLabel? in
       let i = Int(id)
       let label = data.nodes[i].label as NSString
       let center = centers[i]
-      guard CGRect(origin: .zero, size: viewport).contains(center) else { continue }
-      let options: NSStringDrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+      guard viewportBounds.contains(center) else { return nil }
       let bounds = label.boundingRect(
         with: CGSize(width: viewport.width, height: .greatestFiniteMagnitude),
         options: options, attributes: attributes, context: nil)
@@ -147,8 +148,15 @@ extension GraphScene {
       let x = max(0, min(center.x - width / 2, viewport.width - width))
       let below = center.y + radii[i] + 6
       let y = below + height <= viewport.height ? below : max(0, center.y - radii[i] - 6 - height)
-      context.setAlpha(focus?.includedNodes[i] == false ? 0.16 : 1)
-      label.draw(with: CGRect(x: x, y: y, width: width, height: height),
+      let frame = CGRect(x: x, y: y, width: width, height: height)
+      guard viewportBounds.contains(frame), !frame.isEmpty else { return nil }
+      let priority: GraphLabel.Priority = selected == i ? .selected
+        : (focus?.includedNodes[i] == true ? .neighbour : .other)
+      return GraphLabel(node: i, frame: frame, priority: priority, radius: radii[i])
+    }
+    for label in GraphLabel.visible(candidates) {
+      context.setAlpha(focus?.includedNodes[label.node] == false ? 0.16 : 1)
+      (data.nodes[label.node].label as NSString).draw(with: label.frame,
                  options: options, attributes: attributes, context: nil)
     }
   }

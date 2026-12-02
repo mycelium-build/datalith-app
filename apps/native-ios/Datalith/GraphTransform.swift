@@ -48,3 +48,25 @@ struct GraphTransform: Equatable {
     return nearest
   }
 }
+
+struct GraphLabel {
+  enum Priority: Int { case selected, neighbour, other }
+
+  let node: Int
+  let frame: CGRect
+  let priority: Priority
+  let radius: CGFloat
+
+  static func visible(_ candidates: [Self]) -> [Self] {
+    let ordered = candidates.sorted { lhs, rhs in
+      if lhs.priority != rhs.priority { return lhs.priority.rawValue < rhs.priority.rawValue }
+      if lhs.radius != rhs.radius { return lhs.radius > rhs.radius }
+      return lhs.node < rhs.node
+    }
+    var drawn: [Self] = []
+    for label in ordered where !drawn.contains(where: { $0.frame.intersects(label.frame) }) {
+      drawn.append(label)
+    }
+    return drawn
+  }
+}
