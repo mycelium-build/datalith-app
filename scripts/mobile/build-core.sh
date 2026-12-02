@@ -121,6 +121,10 @@ case "$platform" in
         ;;
     *) usage ;;
 esac
+# The parity walk (architecture §12.7) is in debug builds only: release never has ParityShow.
+if [[ "$mode" == debug ]]; then
+    features="$features,parity-walk"
+fi
 
 library="$target_dir/$triple/$profile/$artefact"
 
