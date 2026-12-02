@@ -4,10 +4,13 @@
 #![allow(
     clippy::panic,
     clippy::indexing_slicing,
-    reason = "a test fails by panicking; goldens are indexed by key"
+    clippy::string_slice,
+    clippy::arithmetic_side_effects,
+    reason = "a test fails by panicking; goldens are indexed by key; indices come from find on ASCII"
 )]
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use datalith_native_core::IconId;
@@ -19,40 +22,93 @@ fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// A 7×7 grid, one string per row: `x` solid, `s` half, space empty (`scripts/txt2svg.py`).
-fn txt_grid(text: &str) -> Vec<String> {
-    let mut rows: Vec<String> = text.lines().map(|row| format!("{row:<7}")).collect();
-    rows.resize(7, " ".repeat(7));
-    rows
+/// The lines of `text` as Python's `str.splitlines()` cuts them.
+fn split_lines(text: &str) -> Vec<&str> {
+    const BREAKS: [char; 10] = [
+        '\n', '\r', '\u{b}', '\u{c}', '\u{1c}', '\u{1d}', '\u{1e}', '\u{85}', '\u{2028}',
+        '\u{2029}',
+    ];
+    let mut lines = Vec::new();
+    let mut rest = text;
+    while let Some(index) = rest.find(BREAKS) {
+        lines.push(&rest[..index]);
+        let after = &rest[index..];
+        let width = if after.starts_with("\r\n") {
+            2
+        } else {
+            after.chars().next().map_or(1, char::len_utf8)
+        };
+        rest = &after[width..];
+    }
+    if !rest.is_empty() {
+        lines.push(rest);
+    }
+    lines
 }
 
-/// The same grid read back from the SVG `scripts/txt2svg.py` writes.
-fn svg_grid(name: &str, svg: &str) -> Vec<String> {
-    let mut cells = vec![vec![' '; 7]; 7];
-    for rect in svg.split("<rect").skip(1) {
-        let attribute = |key: &str| {
-            rect.split_once(&format!(" {key}=\""))
-                .and_then(|(_, rest)| rest.split_once('"'))
-                .map(|(value, _)| value)
-        };
-        let coordinate = |key: &str| -> usize {
-            attribute(key)
-                .and_then(|value| value.parse().ok())
-                .filter(|value| *value < 7)
-                .unwrap_or_else(|| panic!("{name}: a <rect> has no {key} inside the 7×7 grid"))
-        };
-        assert_eq!(attribute("width"), Some("1"), "{name}: cells are 1×1");
-        assert_eq!(attribute("height"), Some("1"), "{name}: cells are 1×1");
-        let mark = match attribute("opacity") {
-            None => 'x',
-            Some("0.25") => 's',
-            Some(other) => panic!("{name}: opacity {other} is neither solid nor half"),
-        };
-        let cell = &mut cells[coordinate("y")][coordinate("x")];
-        assert_eq!(*cell, ' ', "{name}: a cell is painted twice");
-        *cell = mark;
+/// `scripts/txt2svg.py`'s conversion, rule for rule: what the desktop ships for `<name>.txt`.
+/// `x` is a solid cell, `s` a cell at opacity 0.25, a space an empty one; the grid is at most
+/// 7×7 and anything larger, empty or holding another character is refused.
+fn txt2svg(name: &str, text: &str) -> Result<String, String> {
+    let rows = split_lines(text);
+    if rows.iter().all(|row| row.trim().is_empty()) {
+        return Err(format!("{name}: icon is empty"));
     }
-    cells.into_iter().map(String::from_iter).collect()
+    let width = rows
+        .iter()
+        .map(|row| row.chars().count())
+        .max()
+        .unwrap_or(0);
+    let height = rows.len();
+    if width > 7 || height > 7 {
+        return Err(format!(
+            "{name}: grid is {width}x{height}, expected at most 7x7"
+        ));
+    }
+    let (mut solid, mut half) = (String::new(), String::new());
+    for (y, row) in rows.iter().enumerate() {
+        for (x, mark) in row.chars().enumerate() {
+            match mark {
+                'x' => write!(solid, r#"<rect x="{x}" y="{y}" width="1" height="1"/>"#)
+                    .map_err(|e| e.to_string())?,
+                's' => write!(
+                    half,
+                    r#"<rect x="{x}" y="{y}" width="1" height="1" opacity="0.25"/>"#
+                )
+                .map_err(|e| e.to_string())?,
+                ' ' => {}
+                other => {
+                    return Err(format!(
+                        "{name}:{}:{}: unexpected character {other:?}",
+                        y + 1,
+                        x + 1
+                    ));
+                }
+            }
+        }
+    }
+    Ok(format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="7" height="7" viewBox="0 0 7 7" fill="currentColor" shape-rendering="crispEdges">{solid}{half}</svg>"#
+    ))
+}
+
+#[test]
+fn txt2svg_port_refuses_what_the_script_refuses() {
+    let row = "x".repeat(7);
+    assert!(txt2svg("ok", &[row.as_str(); 7].join("\n")).is_ok());
+    assert!(txt2svg("eight rows", &[row.as_str(); 8].join("\n")).is_err());
+    assert!(txt2svg("eight columns", "xxxxxxxx").is_err());
+    assert!(txt2svg("empty", " \n  \n").is_err());
+    assert!(txt2svg("other mark", "x o").is_err());
+    assert_eq!(
+        txt2svg("t", "sx\r\n x").as_deref(),
+        Ok(concat!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="7" height="7" viewBox="0 0 7 7" "#,
+            r#"fill="currentColor" shape-rendering="crispEdges">"#,
+            r#"<rect x="1" y="0" width="1" height="1"/><rect x="1" y="1" width="1" height="1"/>"#,
+            r#"<rect x="0" y="0" width="1" height="1" opacity="0.25"/></svg>"#
+        ))
+    );
 }
 
 /// `fixtures/parity/manifest.json`'s icon list: what `tools/mobile-assets` generates for the apps.
@@ -73,9 +129,11 @@ fn parity_icons_exist_and_are_fresh() {
         let txt = std::fs::read_to_string(icons.join(format!("{stem}.txt"))).unwrap_or_else(|_| {
             panic!("assets/icons/{stem}.txt is missing: draw it and run uv run scripts/txt2svg.py")
         });
+        let expected =
+            txt2svg(&format!("{stem}.txt"), &txt).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(
-            svg_grid(stem, icon.svg()),
-            txt_grid(&txt),
+            icon.svg(),
+            expected,
             "assets/icons/{stem}.svg is stale: run uv run scripts/txt2svg.py assets/icons/{stem}.txt"
         );
     }
@@ -172,4 +230,121 @@ fn icons_match_desktop() {
             );
         }
     }
+}
+
+/// Every source file of `dir` with the extension `ext`, recursively.
+fn sources(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap_or_else(|error| panic!("{}: {error}", dir.display()))
+    {
+        let path = entry.unwrap_or_else(|error| panic!("{error}")).path();
+        if path.is_dir() {
+            sources(&path, ext, out);
+        } else if path.extension().is_some_and(|e| e == ext) {
+            out.push(path);
+        }
+    }
+}
+
+/// The text up to the next `"`.
+fn quoted(text: &str) -> Option<&str> {
+    text.split_once('"').map(|(value, _)| value)
+}
+
+/// The `(label, icon stem)` pairs of the apps' legacy call sites, whitespace folded:
+/// iOS `IconAction(icon: "<stem>", label: "<label>"`, `button("<stem>", label: "<label>"` and
+/// `barItem("<stem>", label: "<label>"`; Android `Tool(R.drawable.<name>, "<label>"` (and
+/// `Glyph`, `TodoTool`) and `Action("<label>", R.drawable.<name>`.
+fn labelled_icons(text: &str, android: bool) -> Vec<(String, String)> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut pairs = Vec::new();
+    if android {
+        for (index, _) in text.match_indices("R.drawable.") {
+            let after = &text[index + "R.drawable.".len()..];
+            let name: String = after
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            let stem = name.replace('_', "-");
+            let before = &text[..index];
+            if let Some(label) = after[name.len()..].strip_prefix(", \"").and_then(quoted) {
+                pairs.push((label.to_owned(), stem));
+            } else if let Some(label) = before
+                .strip_suffix("\", ")
+                .and_then(|before| before.rsplit_once("Action(\""))
+                .map(|(_, label)| label)
+                .filter(|label| !label.contains('"'))
+            {
+                pairs.push((label.to_owned(), stem));
+            }
+        }
+    } else {
+        for (index, _) in text.match_indices(", label: \"") {
+            let Some(label) = quoted(&text[index + ", label: \"".len()..]) else {
+                continue;
+            };
+            let Some((call, stem)) = text[..index]
+                .strip_suffix('"')
+                .and_then(|before| before.rsplit_once('"'))
+            else {
+                continue;
+            };
+            if call.ends_with("icon: ") || call.ends_with('(') {
+                pairs.push((label.to_owned(), stem.to_owned()));
+            }
+        }
+    }
+    pairs
+}
+
+/// Labels that name different actions, each with its own icon: "Back" is the history's
+/// (`arrow-left`) and a settings page's way out (`chevron-left`); "Open" opens a base row
+/// (`note`) or follows a link (`arrow-right`).
+const HOMONYMS: [&str; 2] = ["Back", "Open"];
+
+/// Both apps draw one action with one icon (architecture §12.8). Until F5's command catalog names
+/// the icon of every action, the apps' legacy call sites are read: a label drawn with two icons,
+/// in one app or across both, fails.
+#[test]
+fn one_action_one_icon() {
+    let apps = repo().join("apps");
+    let mut icons: BTreeMap<String, BTreeMap<String, Vec<String>>> = BTreeMap::new();
+    let mut seen = [0_usize; 2];
+    for (app, ext, android) in [
+        ("native-ios", "swift", false),
+        ("native-android/app/src/main", "kt", true),
+    ] {
+        let mut files = Vec::new();
+        sources(&apps.join(app), ext, &mut files);
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{error}"));
+            for (label, stem) in labelled_icons(&text, android) {
+                seen[usize::from(android)] += 1;
+                let place = file
+                    .strip_prefix(&apps)
+                    .unwrap_or(&file)
+                    .display()
+                    .to_string();
+                icons
+                    .entry(label)
+                    .or_default()
+                    .entry(stem)
+                    .or_default()
+                    .push(place);
+            }
+        }
+    }
+    assert!(
+        seen.iter().all(|count| *count >= 10),
+        "the call-site scan found too few labelled icons ({seen:?}): update labelled_icons"
+    );
+    let conflicts: Vec<String> = icons
+        .iter()
+        .filter(|(label, stems)| stems.len() > 1 && !HOMONYMS.contains(&label.as_str()))
+        .map(|(label, stems)| format!("{label:?}: {stems:?}"))
+        .collect();
+    assert!(
+        conflicts.is_empty(),
+        "one action, several icons:\n{}",
+        conflicts.join("\n")
+    );
 }

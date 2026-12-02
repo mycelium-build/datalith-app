@@ -2,7 +2,7 @@
 
 Pixel format (one row per line):
   x  solid pixel
-  s  half-transparent pixel (50% alpha)
+  s  translucent pixel (opacity 0.25: the value every shipped icon uses)
   space  empty pixel
 
 Leading spaces are meaningful (they position the art in the grid). The grid is
