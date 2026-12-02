@@ -251,7 +251,7 @@ struct Shell: View {
             if model.hasText, model.writable, model.documentKind == .note || model.documentKind == .other || model.editing {
               IconAction(icon: model.editing ? "eye" : "pen", label: model.editing ? "Read" : "Edit", id: "document.toggleEdit") {
                 if model.editing { editorControls.finish() } else { model.beginEditing(at: model.caret) }
-              }
+              }.keyboardShortcut("e", modifiers: .command)
             }
             if let path = model.path, model.documentKind == .image || model.documentKind == .note || (model.documentKind == .other && model.hasText) {
               ShareFileAction(model: model, path: path, toolbar: true)
