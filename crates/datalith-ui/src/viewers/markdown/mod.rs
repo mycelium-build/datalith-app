@@ -250,6 +250,8 @@ impl MarkdownViewer {
                 cx,
             ));
         }
+        let paint_background =
+            !TOUCH || handler.is_none() || appearance.background != cx.theme().background;
         let mut ctx = BlockContext {
             element_id: &mut element_id,
             handler,
@@ -281,7 +283,9 @@ impl MarkdownViewer {
             // lines can scroll up from under a floating bar.
             .when_touch(|page| page.p(px(16.)).pb(px(font_size * 6.)))
             .whitespace_normal()
-            .bg(appearance.background)
+            // The mobile workspace already paints this background. Drawing it
+            // again shades every pixel of the page on every pan and fling.
+            .when(paint_background, |page| page.bg(appearance.background))
             .text_color(appearance.foreground)
             .font_family(fonts.reading().clone())
             .text_size(px(font_size))

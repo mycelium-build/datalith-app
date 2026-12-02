@@ -1462,8 +1462,8 @@ impl Render for Workspace {
             .top(bounds.origin.y)
             .left(bounds.origin.x)
             .w(bounds.size.width)
+            // Root already paints the entire window in the active theme.
             .h(bounds.size.height)
-            .bg(cx.theme().background)
             .text_color(cx.theme().foreground);
         let viewport = window.viewport_size();
         let wide = if cfg!(target_os = "android") {

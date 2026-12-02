@@ -754,9 +754,9 @@ impl Folder {
                 &self.scroll,
                 gpui_kit::Axis::Vertical,
             ));
+        // The docked tree sits on Root; the overlay paints its own opaque panel.
         let panel = v_flex()
             .size_full()
-            .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(self.header(workspace, cx));
         // A phone pulls search down from the top: one field, not two.
