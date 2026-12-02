@@ -78,7 +78,9 @@ jobs:
           if [[ "$EVENT" == pull_request ]]; then base="$(git rev-parse HEAD^1)"; else base="$BEFORE"; fi
           if [[ -n "$base" ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
             # --no-renames: a rename lists its source too, so a file moved out of a filter counts.
-            changed="$(git diff --no-renames --name-only "$base" HEAD)"
+            # -z: raw paths; without it git quotes a path with non-ASCII characters and the filters
+            # would miss its directory.
+            changed="$(git diff --no-renames --name-only -z "$base" HEAD | tr '\0' '\n')"
           else
             changed="*" # unknown base: treat everything as changed
             base=""
@@ -123,7 +125,8 @@ jobs:
           ratchet=true
           if [[ -n "$base" ]]; then
             if [[ "$EVENT" == pull_request ]]; then range="$base..$PR_HEAD"; else range="$base..$SHA"; fi
-            touched="$(git log -n 1 --format=%H "$range" -- "${ratchet_files[@]}")"
+            # --full-history: a side branch that lowered then restored the baseline counts too.
+            touched="$(git log --full-history -n 1 --format=%H "$range" -- "${ratchet_files[@]}")"
             [[ -n "$touched" ]] || ratchet=false
           fi
           if $ratchet; then
@@ -145,7 +148,7 @@ jobs:
             [[ -n "$run" ]] || return 1
             gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" --jq "
               .jobs[] | select(.name == \"$2\")
-              | .conclusion == \"skipped\" or (.conclusion == \"success\" and (\"$2\" != \"ci\"
+              | (.conclusion == \"skipped\" and \"$2\" != \"ci\") or (.conclusion == \"success\" and (\"$2\" != \"ci\"
                 or any(.steps[]; .name == \"Run tests\" and .conclusion == \"success\")))" \
               | awk '$0 == "true" { ok = 1 } END { exit !ok }'
           }
@@ -192,7 +195,8 @@ jobs:
                 | awk '/^[-+]/ && !/^(\+\+\+|---) / && !/^[-+]version = / { found = 1 } END { exit !found }'; then
               version_only=false
             fi
-            if $version_only; then
+            # The ratchet's history outranks the light mode.
+            if $version_only && ! $ratchet; then
               mode=light
               android=false
               ios=false
@@ -316,6 +320,19 @@ jobs:
           ref: ${{ env.INTERNAL_PR == 'true' && github.event.pull_request.head.ref || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+
+      # On an internal PR ci checks out the branch (the formatter commits to it). A rerun of an
+      # older run after the branch moved would test newer code under the old head's fingerprint:
+      # refuse it, the newer head's own run tests that code.
+      - name: Check the tested commit
+        if: env.INTERNAL_PR == 'true'
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$PR_HEAD" ]]; then
+            echo "::error::The branch moved past $PR_HEAD; the run for its new head tests it."
+            exit 1
+          fi
 
       - name: Install Linux dependencies
         run: scripts/install-linux-build-dependencies.sh

@@ -1469,7 +1469,7 @@ fn committed_baselines() -> (Vec<(String, i64, Baseline)>, Vec<String>) {
             .ok()
             .filter(|output| output.status.success())
     };
-    let Some(log) = git(&["log", "--format=%h", "--", BASELINE]) else {
+    let Some(log) = git(&["log", "--full-history", "--format=%h", "--", BASELINE]) else {
         return (Vec::new(), vec![format!("git log -- {BASELINE} failed")]);
     };
     let mut versions = Vec::new();
