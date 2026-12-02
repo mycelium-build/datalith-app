@@ -231,8 +231,10 @@ fn ios(icons: &[Icon]) -> Result<Outputs> {
 fn android(root: &Path, icons: &[Icon]) -> Result<Outputs> {
     let drawable = PathBuf::from("res/drawable");
     let font = PathBuf::from("res/font");
+    // kotlin/ holds only IconAssets.kt (the bindings are in core/kotlin, build-core.sh): owning it
+    // also clears the bindings an older build-core.sh wrote there.
     let mut outputs = Outputs {
-        owned_dirs: vec![drawable.clone(), font.clone()],
+        owned_dirs: vec![drawable.clone(), font.clone(), PathBuf::from("kotlin")],
         ..Outputs::default()
     };
     let mut kotlin = format!(

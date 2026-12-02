@@ -1,9 +1,11 @@
 //! Writes generated files only when their content changes, so Xcode and Gradle see no new mtime
-//! on an unchanged build (the same rule as `scripts/mobile/build-core.sh`'s `publish`).
+//! on an unchanged build. Each asset stands alone, so files are published one by one.
 //!
-//! Xcode's build phase, `XcodeGen`'s pre-generation command, Gradle and `build-core.sh` may all
-//! target one output directory at once: a run holds an exclusive lock on `<out>/.mobile-assets.lock`
-//! from its first write to its last removal, and stages every file under a name of its own.
+//! Only this tool writes these files: `scripts/mobile/build-core.sh` runs it on its final output
+//! directory and keeps its own ABI-coupled files under `<out>/core`. Xcode's build phase,
+//! `XcodeGen`'s pre-generation command and Gradle may still target one output directory at once:
+//! a run holds an exclusive lock on `<out>/.mobile-assets.lock` from its first write to its last
+//! removal, and stages every file under a name of its own.
 
 use std::collections::BTreeMap;
 use std::fs;

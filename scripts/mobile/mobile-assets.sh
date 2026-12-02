@@ -4,8 +4,9 @@
 #
 #   scripts/mobile/mobile-assets.sh <ios|android> <out-dir>
 #
-# build-core.sh runs it after bindgen; the apps never call it directly. Files are only rewritten
-# when their content changes, so an unchanged build recompiles nothing.
+# build-core.sh runs it on its output directory after publishing the bindings; the apps never call
+# it directly. The tool writes there under its own lock, <out-dir>/.mobile-assets.lock, and only
+# rewrites a file whose content changes, so an unchanged build recompiles nothing.
 # CARGO_TARGET_DIR defaults to <repo root>/target and may never point inside apps/ (see
 # scripts/mobile/target-dir.sh).
 set -euo pipefail

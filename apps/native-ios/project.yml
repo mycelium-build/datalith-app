@@ -16,7 +16,7 @@ settings:
     "RUST_TRIPLE[sdk=iphonesimulator*]": aarch64-apple-ios-sim
     "RUST_TRIPLE[sdk=iphoneos*]": aarch64-apple-ios
     LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(CARGO_TARGET_DIR)/$(RUST_TRIPLE)/$(RUST_PROFILE)"]
-    SWIFT_INCLUDE_PATHS: ["$(inherited)", "$(SRCROOT)/Generated/include"]
+    SWIFT_INCLUDE_PATHS: ["$(inherited)", "$(SRCROOT)/Generated/core/include"]
   configs:
     Release:
       RUST_PROFILE: mobile-release
@@ -31,8 +31,8 @@ targets:
       - Datalith
       - Shared/SharedVaults.swift
       - Shared/ShareBarTheme.swift
-      - Generated/DatalithBindings.swift
-      - Generated/DatalithCore.swift
+      - Generated/core/DatalithBindings.swift
+      - Generated/core/DatalithCore.swift
       - Generated/IconAssets.swift
       - Generated/Icons.xcassets
       - path: ../../assets/logo/stable/datalith.icon
@@ -94,7 +94,7 @@ targets:
       - ShareExtension
       - Shared/SharedVaults.swift
       - Shared/ShareBarTheme.swift
-      - Generated/DatalithBindings.swift
+      - Generated/core/DatalithBindings.swift
     dependencies:
       - target: DatalithBridge
     info:
@@ -171,11 +171,11 @@ aggregateTargets:
       - name: Build Datalith core
         basedOnDependencyAnalysis: false
         outputFiles:
-          - "$(SRCROOT)/Generated/DatalithCore.swift"
-          - "$(SRCROOT)/Generated/DatalithBindings.swift"
+          - "$(SRCROOT)/Generated/core/DatalithCore.swift"
+          - "$(SRCROOT)/Generated/core/DatalithBindings.swift"
           - "$(SRCROOT)/Generated/IconAssets.swift"
           - "$(SRCROOT)/Generated/Icons.xcassets"
-          - "$(SRCROOT)/Generated/include/module.modulemap"
+          - "$(SRCROOT)/Generated/core/include/module.modulemap"
         script: |
           mode=debug
           [[ "$CONFIGURATION" == Release ]] && mode=release

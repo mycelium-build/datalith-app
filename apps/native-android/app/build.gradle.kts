@@ -55,8 +55,10 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     for (profile in listOf("debug", "release")) {
         sourceSets[profile].apply {
+            // core/ is one generation of bindings and library, swapped at once by build-core.sh.
+            kotlin.directories.add(coreOutput(profile).get().dir("core/kotlin").asFile.path)
             kotlin.directories.add(coreOutput(profile).get().dir("kotlin").asFile.path)
-            jniLibs.directories.add(coreOutput(profile).get().dir("jniLibs").asFile.path)
+            jniLibs.directories.add(coreOutput(profile).get().dir("core/jniLibs").asFile.path)
             res.directories.add(coreOutput(profile).get().dir("res").asFile.path)
         }
         val core = buildCore(profile)

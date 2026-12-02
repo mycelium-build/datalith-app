@@ -9,22 +9,28 @@
 # crate of that platform (cargo feature legacy-ios or legacy-android, architecture §9.1). Bindings
 # are generated for all of them.
 #
+# The files whose ABI must match the library (bindings, headers, module map, xcframework, .so) are
+# one generation: written into <out-dir>/.core.XXXXXX, then published at once by renaming the
+# symlink <out-dir>/core over to it. An interrupted run leaves the previous generation in place; an
+# unchanged one is dropped, so <out-dir>/core keeps its files and mtimes.
+#
 # iOS: builds ONE static library, for the simulator or the device depending on PLATFORM_NAME
 # (Xcode sets it; the simulator when unset), and leaves it in place under
 # $CARGO_TARGET_DIR/<triple>/<profile>/libdatalith_native_core.a for the app to link. Writes
-#   <out-dir>/DatalithCore.swift and, during the migration, <out-dir>/DatalithBindings.swift
-#   <out-dir>/include/<module>FFI.h per namespace and one <out-dir>/include/module.modulemap
-#   <out-dir>/Icons.xcassets and <out-dir>/IconAssets.swift (scripts/mobile/mobile-assets.sh)
+#   <out-dir>/core/DatalithCore.swift and, during the migration, <out-dir>/core/DatalithBindings.swift
+#   <out-dir>/core/include/<module>FFI.h per namespace and one <out-dir>/core/include/module.modulemap
 # With --xcframework (release packaging only) it builds both slices and also writes
-#   <out-dir>/DatalithCoreFFI.xcframework
+#   <out-dir>/core/DatalithCoreFFI.xcframework
 #
 # Android: builds ONE arm64-v8a shared library and writes
-#   <out-dir>/kotlin/build/mycelium/datalith/core/datalith_native_core.kt and, during the migration,
-#   <out-dir>/kotlin/uniffi/datalith_android_ffi/datalith_android_ffi.kt
-#   <out-dir>/jniLibs/arm64-v8a/libdatalith_native_core.so (stripped; the unstripped file stays in
-#   the target directory)
-#   <out-dir>/res/{drawable,font} and <out-dir>/kotlin/build/mycelium/datalith/core/IconAssets.kt
-#   (scripts/mobile/mobile-assets.sh)
+#   <out-dir>/core/kotlin/build/mycelium/datalith/core/datalith_native_core.kt and, during the
+#   migration, <out-dir>/core/kotlin/uniffi/datalith_android_ffi/datalith_android_ffi.kt
+#   <out-dir>/core/jniLibs/arm64-v8a/libdatalith_native_core.so (stripped; the unstripped file stays
+#   in the target directory)
+#
+# Then scripts/mobile/mobile-assets.sh writes the icon, logo and font resources straight into
+# <out-dir>, file by file under its own lock (iOS: Icons.xcassets, IconAssets.swift; Android: res/,
+# kotlin/build/mycelium/datalith/core/IconAssets.kt).
 #
 # Profiles: debug is the `mobile-dev` cargo profile, release is `mobile-release`.
 # CARGO_TARGET_DIR defaults to <repo root>/target and may never point inside apps/ (see
@@ -113,62 +119,56 @@ esac
 library="$target_dir/$triple/$profile/$artefact"
 
 # No stamp: cargo checks its own inputs on every call and is a no-op when nothing changed.
-# Generated files are only replaced when their content changes, file by file, so Xcode and Gradle
-# see no new mtime or inode (and recompile nothing) for what did not change.
-publish_file() { # publish_file <staged> <final>: a file or symlink
-    if [[ -L "$1" ]]; then
-        if [[ -L "$2" && "$(readlink "$1")" == "$(readlink "$2")" ]]; then rm -f "$1"; return; fi
-    elif [[ -f "$2" && ! -L "$2" ]] && cmp -s "$1" "$2"; then
-        rm -f "$1"
-        return
-    fi
-    if [[ -d "$2" && ! -L "$2" ]]; then rm -rf "$2"; fi
-    mv -f "$1" "$2"
-}
-publish_dir() { # publish_dir <staged> <final>: changed files moved over, stale ones removed
-    local entry
-    local -a entries=()
-    if [[ -L "$2" || ( -e "$2" && ! -d "$2" ) ]]; then rm -rf "$2"; fi
-    mkdir -p "$2"
-    # Stale first, deepest first, while the stage still lists everything that stays.
-    while IFS= read -r -d '' entry; do
-        entry=${entry#./}
-        [[ -e "$1/$entry" || -L "$1/$entry" ]] || rm -rf "${2:?}/$entry"
-    done < <(cd "$2" && find . -mindepth 1 -depth -print0)
-    # Then the stage, parents before children; listed first, as moving files changes it.
-    while IFS= read -r -d '' entry; do entries+=("${entry#./}"); done \
-        < <(cd "$1" && find . -mindepth 1 -print0)
-    for entry in ${entries[@]+"${entries[@]}"}; do
-        if [[ -d "$1/$entry" && ! -L "$1/$entry" ]]; then
-            if [[ -L "$2/$entry" || ( -e "$2/$entry" && ! -d "$2/$entry" ) ]]; then
-                rm -rf "${2:?}/$entry"
-            fi
-            mkdir -p "$2/$entry"
-        else
-            publish_file "$1/$entry" "$2/$entry"
-        fi
-    done
-    rm -rf "$1"
-}
-publish() { # publish <staged path> <final path>; the stage lives in $out, so mv is a rename
-    if [[ -d "$1" && ! -L "$1" ]]; then publish_dir "$1" "$2"; else publish_file "$1" "$2"; fi
-}
 
 # Bindgen is its own tiny host crate: generating bindings never builds the core for the host.
 cargo build --locked -p datalith-uniffi-bindgen --bin uniffi-bindgen
 bindgen="$target_dir/debug/uniffi-bindgen"
 
-# One publisher per output directory at a time.
-lock="$out/.build-core.lock"
-locked=false
-for _ in $(seq 600); do
-    if mkdir "$lock" 2>/dev/null; then locked=true; break; fi
-    sleep 0.5
-done
-$locked || { echo "build-core: $lock is held; remove it if no build is running" >&2; exit 1; }
-stage=
-trap 'rm -rf ${stage:+"$stage"} "$lock"' EXIT
-stage=$(mktemp -d "$out/.build-core.XXXXXX")
+# One build-core run per output directory at a time: an flock on fd 9, which the kernel releases
+# when this script and the children it started are gone, even killed. (Before, a directory.)
+lock="$out/.build-core.flock"
+exec 9>>"$lock"
+if command -v flock >/dev/null; then
+    flock -w 300 9 || locked=false
+else
+    perl -MFcntl=:flock -e 'open(my $f, ">&=9") or die "fd 9: $!\n";
+        for (1 .. 600) { exit 0 if flock($f, LOCK_EX | LOCK_NB); select(undef, undef, undef, 0.5) }
+        exit 1' || locked=false
+fi
+${locked:-true} || { echo "build-core: another build holds $lock" >&2; exit 1; }
+# What earlier versions of this script left: their lock and the stages of interrupted runs.
+rm -rf "$out/.build-core.lock" "$out"/.build-core.??????
+gen=
+# A cancelled build (Xcode, Gradle) sends INT or TERM: exit, so the EXIT trap still runs.
+trap 'rm -rf ${gen:+"$gen"} ${gen:+"$gen.link"}' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+gen=$(mktemp -d "$out/.core.XXXXXX")
+chmod 755 "$gen"
+
+# Renames the symlink $1 over the symlink $2 (rename(2): readers see the old target or the new).
+swap_link() {
+    if [[ "$(uname -s)" == Darwin ]]; then mv -h "$1" "$2"; else mv -T "$1" "$2"; fi
+}
+# Points $out/core at $gen unless it holds the same files, then removes every other generation:
+# the previous one, or what an interrupted run left.
+publish_generation() {
+    local link="$out/core" current old
+    current=$(readlink "$link" 2>/dev/null || true)
+    if [[ -n "$current" && -d "$out/$current" ]] && diff -qr "$out/$current" "$gen" >/dev/null 2>&1; then
+        rm -rf "$gen"
+    else
+        if [[ -e "$link" && ! -L "$link" ]]; then rm -rf "$link"; fi
+        ln -s "${gen##*/}" "$gen.link"
+        swap_link "$gen.link" "$link"
+        current=${gen##*/}
+    fi
+    gen=
+    for old in "$out"/.core.*; do
+        [[ "${old##*/}" == "$current" ]] || rm -rf "$old"
+    done
+}
 
 case "$platform" in
     ios)
@@ -178,34 +178,30 @@ case "$platform" in
         }
         build_ios "$triple"
         [[ -f "$library" ]] || { echo "build-core: $library was not produced" >&2; exit 1; }
-        "$bindgen" generate --library "$library" --language swift --no-format \
-            --out-dir "$stage/swift"
+        "$bindgen" generate --library "$library" --language swift --no-format --out-dir "$gen"
         # One header per namespace and one module map that declares every FFI module.
-        mkdir -p "$stage/include"
-        mv "$stage"/swift/*.h "$stage/include/"
-        for map in "$stage"/swift/*.modulemap; do cat "$map"; echo; done >"$stage/include/module.modulemap"
-        rm "$stage"/swift/*.modulemap
+        mkdir -p "$gen/include"
+        mv "$gen"/*.h "$gen/include/"
+        for map in "$gen"/*.modulemap; do cat "$map"; echo; done >"$gen/include/module.modulemap"
+        rm "$gen"/*.modulemap
         if $xcframework; then
             for other in aarch64-apple-ios-sim aarch64-apple-ios; do
                 [[ "$other" == "$triple" ]] || build_ios "$other"
             done
             xcodebuild -create-xcframework \
-                -library "$target_dir/aarch64-apple-ios-sim/$profile/$artefact" -headers "$stage/include" \
-                -library "$target_dir/aarch64-apple-ios/$profile/$artefact" -headers "$stage/include" \
-                -output "$stage/DatalithCoreFFI.xcframework"
+                -library "$target_dir/aarch64-apple-ios-sim/$profile/$artefact" -headers "$gen/include" \
+                -library "$target_dir/aarch64-apple-ios/$profile/$artefact" -headers "$gen/include" \
+                -output "$gen/DatalithCoreFFI.xcframework"
             for slice in ios-arm64-simulator ios-arm64; do
-                [[ -f "$stage/DatalithCoreFFI.xcframework/$slice/$artefact" ]] || {
+                [[ -f "$gen/DatalithCoreFFI.xcframework/$slice/$artefact" ]] || {
                     echo "build-core: xcframework slice $slice is missing" >&2; exit 1; }
             done
-            publish "$stage/DatalithCoreFFI.xcframework" "$out/DatalithCoreFFI.xcframework"
         fi
-        "$root/scripts/mobile/mobile-assets.sh" ios "$stage/assets"
-        publish "$stage/assets/Icons.xcassets" "$out/Icons.xcassets"
-        publish "$stage/assets/IconAssets.swift" "$out/IconAssets.swift"
-        publish "$stage/include" "$out/include"
-        for swift in "$stage"/swift/*.swift; do
-            publish "$swift" "$out/${swift##*/}"
-        done
+        publish_generation
+        # Where the bindings lived before the core/ generation.
+        rm -rf "$out/DatalithCore.swift" "$out/DatalithBindings.swift" "$out/include" \
+            "$out/DatalithCoreFFI.xcframework"
+        "$root/scripts/mobile/mobile-assets.sh" ios "$out"
         echo "build-core: link $library"
         ;;
     android)
@@ -222,16 +218,15 @@ case "$platform" in
             --profile "$profile" --crate-type cdylib --features "$features"
         [[ -f "$library" ]] || { echo "build-core: $library was not produced" >&2; exit 1; }
         "$bindgen" generate --library "$library" --language kotlin --no-format \
-            --out-dir "$stage/kotlin"
-        mkdir -p "$stage/jniLibs/arm64-v8a"
+            --out-dir "$gen/kotlin"
+        mkdir -p "$gen/jniLibs/arm64-v8a"
         strip_mode=--strip-debug
         [[ "$mode" == release ]] && strip_mode=--strip-unneeded
-        "$llvm_strip" "$strip_mode" -o "$stage/jniLibs/arm64-v8a/$artefact" "$library"
-        # Icons, logo and fonts from assets/; IconAssets.kt lands beside the bindings.
-        "$root/scripts/mobile/mobile-assets.sh" android "$stage"
-        publish "$stage/res" "$out/res"
-        publish "$stage/kotlin" "$out/kotlin"
-        publish "$stage/jniLibs" "$out/jniLibs"
+        "$llvm_strip" "$strip_mode" -o "$gen/jniLibs/arm64-v8a/$artefact" "$library"
+        publish_generation
+        # Where the library lived before the core/ generation (mobile-assets owns kotlin/).
+        rm -rf "$out/jniLibs"
+        "$root/scripts/mobile/mobile-assets.sh" android "$out"
         ;;
 esac
 
