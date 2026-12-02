@@ -89,7 +89,7 @@ enum Theme {
   static var panel: Color { Color(uiColor: ui("popover.background", fallback: .secondarySystemBackground)) }
   /// The side, in points, of a 7×7 pixel icon drawn at about `points` on a screen of `scale`
   /// pixels per point, with text at `textScale` times its default size: the core's `icon_pixels`,
-  /// shared with Android's `pixelIconSide`.
+  /// shared with Android's `pixelIconSide`. Bar glyphs pass 1; content icons Dynamic Type's factor.
   static func iconSide(_ points: CGFloat, scale: CGFloat, textScale: CGFloat = 1) -> CGFloat {
     let scale = scale > 0 ? scale : 1
     return CGFloat(
@@ -180,29 +180,34 @@ extension View {
   func pointerHighlight() -> some View { modifier(PointerHighlight()) }
 }
 
-/// A pixel icon of Icons.xcassets at about `points` (16 by default, following the text size),
-/// snapped to whole pixels per cell (Theme.iconSide).
+/// A pixel icon of Icons.xcassets at about `points` (16 by default), snapped to whole pixels per
+/// cell (Theme.iconSide). A content icon follows the text size; a bar glyph passes
+/// `followsText: false` and keeps its size, as UIKit bar buttons and Android's bars do.
 struct Pixel: View {
   let name: String
   var flip = false
   let points: CGFloat
+  let followsText: Bool
   @ScaledMetric private var size: CGFloat
   @Environment(\.displayScale) private var scale
-  init(_ name: String, points: CGFloat = 16, flip: Bool = false) {
+  init(_ name: String, points: CGFloat = 16, flip: Bool = false, followsText: Bool = true) {
     self.name = name
     self.flip = flip
     self.points = points
+    self.followsText = followsText
     _size = ScaledMetric(wrappedValue: points, relativeTo: .body)
   }
   var body: some View {
     // Dynamic Type's factor for this nominal size; the core snaps the product (icon_pixels).
-    let side = Theme.iconSide(points, scale: scale, textScale: points > 0 ? size / points : 1)
+    let textScale = followsText && points > 0 ? size / points : 1
+    let side = Theme.iconSide(points, scale: scale, textScale: textScale)
     Image(name).renderingMode(.template).resizable().interpolation(.none)
       .frame(width: side, height: side).scaleEffect(x: flip ? -1 : 1)
       .accessibilityHidden(true)
   }
 }
 
+/// A bar button (bottom bar, title bar): its glyph keeps a fixed size, as system bar buttons do.
 struct IconAction: View {
   @Environment(\.isEnabled) private var enabled
   let icon: String
@@ -211,7 +216,7 @@ struct IconAction: View {
   let action: () -> Void
   var body: some View {
     Button(action: action) {
-      Pixel(icon).foregroundStyle(enabled ? Theme.ink : Color(uiColor: .tertiaryLabel)).frame(
+      Pixel(icon, followsText: false).foregroundStyle(enabled ? Theme.ink : Color(uiColor: .tertiaryLabel)).frame(
         minWidth: 44, minHeight: 44
       ).contentShape(Rectangle())
     }
