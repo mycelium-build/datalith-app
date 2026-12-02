@@ -22,7 +22,8 @@
 #   (scripts/mobile/mobile-assets.sh)
 #
 # Profiles: debug is the `mobile-dev` cargo profile, release is `mobile-release`.
-# CARGO_TARGET_DIR defaults to <repo root>/target and may never point inside apps/.
+# CARGO_TARGET_DIR defaults to <repo root>/target and may never point inside apps/ (see
+# scripts/mobile/target-dir.sh).
 set -euo pipefail
 
 usage() {
@@ -55,22 +56,9 @@ mkdir -p "$out_arg"
 out=$(cd "$out_arg" && pwd)
 
 # One target directory per worktree, never a second one under apps/.
-target_dir=${CARGO_TARGET_DIR:-$root/target}
-[[ "$target_dir" == /* ]] || target_dir="$PWD/$target_dir"
-reject_apps_target() {
-    case "$1/" in
-        "$2/apps/"*)
-            echo "build-core: CARGO_TARGET_DIR ($1) must not be inside apps/" >&2
-            exit 1
-            ;;
-    esac
-}
-# Checked before and after resolving symlinks, and before anything is created.
-reject_apps_target "$target_dir" "$root"
-mkdir -p "$target_dir"
-target_dir=$(cd "$target_dir" && pwd -P)
-reject_apps_target "$target_dir" "$(cd "$root" && pwd -P)"
-export CARGO_TARGET_DIR=$target_dir
+# shellcheck source=scripts/mobile/target-dir.sh
+source "$root/scripts/mobile/target-dir.sh"
+resolve_target_dir build-core "$root"
 cd "$root"
 
 package=datalith-native-core
@@ -85,14 +73,18 @@ case "$platform" in
         # not: carry it in the iOS rustflags so changing it rebuilds every crate for that triple.
         min_flag="-Cmetadata=ios-min-$IPHONEOS_DEPLOYMENT_TARGET"
         # Cargo takes the first set source of CARGO_ENCODED_RUSTFLAGS, RUSTFLAGS, then the target
-        # flags, so the marker goes into whichever one is in effect.
+        # flags, so the marker goes into whichever one is in effect. It is only given to the iOS
+        # `cargo rustc` calls (build_ios): the host bindgen build keeps the caller's flags and its
+        # fingerprint.
         if [[ -n "${CARGO_ENCODED_RUSTFLAGS+x}" ]]; then
-            export CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:+$CARGO_ENCODED_RUSTFLAGS$'\x1f'}$min_flag"
+            ios_flags=("CARGO_ENCODED_RUSTFLAGS=${CARGO_ENCODED_RUSTFLAGS:+$CARGO_ENCODED_RUSTFLAGS$'\x1f'}$min_flag")
         elif [[ -n "${RUSTFLAGS+x}" ]]; then
-            export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$min_flag"
+            ios_flags=("RUSTFLAGS=${RUSTFLAGS:+$RUSTFLAGS }$min_flag")
         else
-            export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS="${CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS:+$CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS }$min_flag"
-            export CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="${CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS:+$CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS }$min_flag"
+            ios_flags=(
+                "CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS=${CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS:+$CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS }$min_flag"
+                "CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS=${CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS:+$CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS }$min_flag"
+            )
         fi
         case "${PLATFORM_NAME:-iphonesimulator}" in
             iphonesimulator) triple=aarch64-apple-ios-sim ;;
@@ -114,41 +106,45 @@ esac
 library="$target_dir/$triple/$profile/$artefact"
 
 # No stamp: cargo checks its own inputs on every call and is a no-op when nothing changed.
-# Generated files are only replaced when their content changes, so Xcode and Gradle see no
-# new mtime (and recompile nothing) on an unchanged build.
-same_output() { # same_output <staged> <final>: same type and same content
-    if [[ -d "$1" && ! -L "$1" ]]; then
-        [[ -d "$2" && ! -L "$2" ]] || return 1
-    else
-        [[ -f "$2" && ! -L "$2" ]] || return 1
+# Generated files are only replaced when their content changes, file by file, so Xcode and Gradle
+# see no new mtime or inode (and recompile nothing) for what did not change.
+publish_file() { # publish_file <staged> <final>: a file or symlink
+    if [[ -L "$1" ]]; then
+        if [[ -L "$2" && "$(readlink "$1")" == "$(readlink "$2")" ]]; then rm -f "$1"; return; fi
+    elif [[ -f "$2" && ! -L "$2" ]] && cmp -s "$1" "$2"; then
+        rm -f "$1"
+        return
     fi
-    diff -rq "$1" "$2" >/dev/null 2>&1
+    if [[ -d "$2" && ! -L "$2" ]]; then rm -rf "$2"; fi
+    mv -f "$1" "$2"
+}
+publish_dir() { # publish_dir <staged> <final>: changed files moved over, stale ones removed
+    local entry
+    local -a entries=()
+    if [[ -L "$2" || ( -e "$2" && ! -d "$2" ) ]]; then rm -rf "$2"; fi
+    mkdir -p "$2"
+    # Stale first, deepest first, while the stage still lists everything that stays.
+    while IFS= read -r -d '' entry; do
+        entry=${entry#./}
+        [[ -e "$1/$entry" || -L "$1/$entry" ]] || rm -rf "${2:?}/$entry"
+    done < <(cd "$2" && find . -mindepth 1 -depth -print0)
+    # Then the stage, parents before children; listed first, as moving files changes it.
+    while IFS= read -r -d '' entry; do entries+=("${entry#./}"); done \
+        < <(cd "$1" && find . -mindepth 1 -print0)
+    for entry in ${entries[@]+"${entries[@]}"}; do
+        if [[ -d "$1/$entry" && ! -L "$1/$entry" ]]; then
+            if [[ -L "$2/$entry" || ( -e "$2/$entry" && ! -d "$2/$entry" ) ]]; then
+                rm -rf "${2:?}/$entry"
+            fi
+            mkdir -p "$2/$entry"
+        else
+            publish_file "$1/$entry" "$2/$entry"
+        fi
+    done
+    rm -rf "$1"
 }
 publish() { # publish <staged path> <final path>; the stage lives in $out, so mv is a rename
-    if same_output "$1" "$2"; then
-        rm -rf "$1"
-    elif [[ -d "$1" ]]; then
-        # A directory cannot be renamed over another: move the old one to a backup first. The
-        # backup sits outside the stage, so an interrupted build keeps it and the next run
-        # restores it (see restore_backups). The lock keeps two publishers out of this window.
-        local backup
-        backup="$out/.build-core.backup.$(basename "$2")"
-        rm -rf "$backup"
-        if [[ -e "$2" || -L "$2" ]]; then mv "$2" "$backup"; fi
-        mv "$1" "$2"
-        rm -rf "$backup"
-    else
-        if [[ -L "$2" ]]; then rm -f "$2"; elif [[ -d "$2" ]]; then rm -rf "$2"; fi
-        mv -f "$1" "$2"
-    fi
-}
-restore_backups() { # puts back outputs an interrupted publish left in a backup
-    local backup final
-    for backup in "$out"/.build-core.backup.*; do
-        [[ -e "$backup" ]] || continue
-        final="$out/${backup##*/.build-core.backup.}"
-        if [[ -e "$final" || -L "$final" ]]; then rm -rf "$backup"; else mv "$backup" "$final"; fi
-    done
+    if [[ -d "$1" && ! -L "$1" ]]; then publish_dir "$1" "$2"; else publish_file "$1" "$2"; fi
 }
 
 # Bindgen is its own tiny host crate: generating bindings never builds the core for the host.
@@ -166,12 +162,11 @@ $locked || { echo "build-core: $lock is held; remove it if no build is running" 
 stage=
 trap 'rm -rf ${stage:+"$stage"} "$lock"' EXIT
 stage=$(mktemp -d "$out/.build-core.XXXXXX")
-restore_backups
 
 case "$platform" in
     ios)
         build_ios() {
-            cargo rustc --locked -p "$package" --lib --profile "$profile" --target "$1" \
+            env "${ios_flags[@]}" cargo rustc --locked -p "$package" --lib --profile "$profile" --target "$1" \
                 --crate-type staticlib
         }
         build_ios "$triple"

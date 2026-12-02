@@ -157,7 +157,7 @@ aggregateTargets:
         outputFiles: ["$(SRCROOT)/Generated/Icons.xcassets"]
         script: |
           /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-            CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$SRCROOT/../../target}" "$SRCROOT/../../scripts/mobile/mobile-assets.sh" ios "$SRCROOT/Generated"
+            ${CARGO_TARGET_DIR:+"CARGO_TARGET_DIR=$CARGO_TARGET_DIR"} "$SRCROOT/../../scripts/mobile/mobile-assets.sh" ios "$SRCROOT/Generated"
       - name: Build Datalith bindings
         basedOnDependencyAnalysis: false
         outputFiles:
