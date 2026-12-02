@@ -7,13 +7,14 @@ use crate::view::{Effect, Update};
 /// A failure the host reports.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Error)]
 pub enum PlatformError {
-    Failed { message: String },
+    // Not `message`: Kotlin exceptions already have one.
+    Failed { reason: String },
 }
 
 impl std::fmt::Display for PlatformError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Failed { message } => f.write_str(message),
+            Self::Failed { reason } => f.write_str(reason),
         }
     }
 }
@@ -23,7 +24,7 @@ impl std::error::Error for PlatformError {}
 impl From<uniffi::UnexpectedUniFFICallbackError> for PlatformError {
     fn from(error: uniffi::UnexpectedUniFFICallbackError) -> Self {
         Self::Failed {
-            message: error.reason,
+            reason: error.reason,
         }
     }
 }

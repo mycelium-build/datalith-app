@@ -40,13 +40,13 @@ pub use datalith_native_ios_ffi as legacy_ios;
 /// A failure to start the core.
 #[derive(Debug, PartialEq, Eq, uniffi::Error)]
 pub enum CoreError {
-    Start { message: String },
+    Start { reason: String },
 }
 
 impl std::fmt::Display for CoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Start { message } => f.write_str(message),
+            Self::Start { reason } => f.write_str(reason),
         }
     }
 }
@@ -74,7 +74,7 @@ impl App {
     ) -> Result<Arc<Self>, CoreError> {
         let runtime =
             runtime::Runtime::start(config, platform, sink).map_err(|error| CoreError::Start {
-                message: error.to_string(),
+                reason: error.to_string(),
             })?;
         Ok(Arc::new(Self { runtime }))
     }

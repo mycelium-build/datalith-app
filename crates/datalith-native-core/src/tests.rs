@@ -12,7 +12,7 @@ struct NoPlatform;
 
 impl Platform for NoPlatform {
     fn resolve_vault(&self, grant: String) -> Result<VaultAccess, PlatformError> {
-        Err(PlatformError::Failed { message: grant })
+        Err(PlatformError::Failed { reason: grant })
     }
     fn release_vault(&self, _grant: String) {}
     fn today(&self) -> String {
