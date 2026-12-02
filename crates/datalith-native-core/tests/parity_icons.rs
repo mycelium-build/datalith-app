@@ -250,11 +250,43 @@ fn quoted(text: &str) -> Option<&str> {
     text.split_once('"').map(|(value, _)| value)
 }
 
+/// The labels of Android's `enum class <Enum>(val label: String, …)` entries, keyed
+/// `<Enum>.<Variant>`: an entry `<Variant>("<label>", …)` labels the action `<Enum>.<Variant>`.
+fn enum_labels(text: &str, labels: &mut BTreeMap<String, String>) {
+    for (index, _) in text.match_indices("enum class ") {
+        let after = &text[index + "enum class ".len()..];
+        let name: String = after
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect();
+        if !after[name.len()..].starts_with("(val label: String") {
+            continue;
+        }
+        let Some((_, body)) = after.split_once('{') else {
+            continue;
+        };
+        let body = body.split(['}', ';']).next().unwrap_or_default();
+        for entry in body.lines().map(str::trim) {
+            if let Some((variant, rest)) = entry.split_once("(\"")
+                && variant.chars().all(|c| c.is_ascii_alphanumeric())
+                && let Some(label) = quoted(rest)
+            {
+                labels.insert(format!("{name}.{variant}"), label.to_owned());
+            }
+        }
+    }
+}
+
 /// The `(label, icon stem)` pairs of the apps' legacy call sites, whitespace folded:
 /// iOS `IconAction(icon: "<stem>", label: "<label>"`, `button("<stem>", label: "<label>"` and
 /// `barItem("<stem>", label: "<label>"`; Android `Tool(R.drawable.<name>, "<label>"` (and
-/// `Glyph`, `TodoTool`) and `Action("<label>", R.drawable.<name>`.
-fn labelled_icons(text: &str, android: bool) -> Vec<(String, String)> {
+/// `Glyph`, `TodoTool`), `Action("<label>", R.drawable.<name>` and
+/// `<Enum>.<Variant> to R.drawable.<name>`, labelled by `labels` ([`enum_labels`]).
+fn labelled_icons(
+    text: &str,
+    android: bool,
+    labels: &BTreeMap<String, String>,
+) -> Vec<(String, String)> {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut pairs = Vec::new();
     if android {
@@ -275,6 +307,18 @@ fn labelled_icons(text: &str, android: bool) -> Vec<(String, String)> {
                 .filter(|label| !label.contains('"'))
             {
                 pairs.push((label.to_owned(), stem));
+            } else if let Some(before) = before.strip_suffix(" to ") {
+                let start = before
+                    .rfind(|c: char| !c.is_ascii_alphanumeric() && c != '.')
+                    .map_or(0, |at| at + 1);
+                let action = &before[start..];
+                if action.contains('.') {
+                    // An action → icon table: every entry must be read, never skipped.
+                    let label = labels.get(action).unwrap_or_else(|| {
+                        panic!("{action} → {name}: no `enum class` entry labels {action}")
+                    });
+                    pairs.push((label.clone(), stem));
+                }
             }
         }
     } else {
@@ -296,10 +340,13 @@ fn labelled_icons(text: &str, android: bool) -> Vec<(String, String)> {
     pairs
 }
 
-/// Labels that name different actions, each with its own icon: "Back" is the history's
-/// (`arrow-left`) and a settings page's way out (`chevron-left`); "Open" opens a base row
-/// (`note`) or follows a link (`arrow-right`).
-const HOMONYMS: [&str; 2] = ["Back", "Open"];
+/// Labels that name different actions, each with its own icon, and those icons: "Back" is the
+/// history's (`arrow-left`) and a settings page's way out (`chevron-left`); "Open" opens a base row
+/// (`note`) or follows a link (`arrow-right`). Any other icon for them is a conflict.
+const HOMONYMS: [(&str, &[&str]); 2] = [
+    ("Back", &["arrow-left", "chevron-left"]),
+    ("Open", &["arrow-right", "note"]),
+];
 
 /// Both apps draw one action with one icon (architecture §12.8). Until F5's command catalog names
 /// the icon of every action, the apps' legacy call sites are read: a label drawn with two icons,
@@ -309,15 +356,27 @@ fn one_action_one_icon() {
     let apps = repo().join("apps");
     let mut icons: BTreeMap<String, BTreeMap<String, Vec<String>>> = BTreeMap::new();
     let mut seen = [0_usize; 2];
+    let mut labels = BTreeMap::new();
     for (app, ext, android) in [
         ("native-ios", "swift", false),
         ("native-android/app/src/main", "kt", true),
     ] {
         let mut files = Vec::new();
         sources(&apps.join(app), ext, &mut files);
-        for file in files {
-            let text = std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{error}"));
-            for (label, stem) in labelled_icons(&text, android) {
+        let texts: Vec<_> = files
+            .into_iter()
+            .map(|file| {
+                let text = std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{error}"));
+                (file, text)
+            })
+            .collect();
+        if android {
+            for (_, text) in &texts {
+                enum_labels(text, &mut labels);
+            }
+        }
+        for (file, text) in texts {
+            for (label, stem) in labelled_icons(&text, android, &labels) {
                 seen[usize::from(android)] += 1;
                 let place = file
                     .strip_prefix(&apps)
@@ -339,7 +398,14 @@ fn one_action_one_icon() {
     );
     let conflicts: Vec<String> = icons
         .iter()
-        .filter(|(label, stems)| stems.len() > 1 && !HOMONYMS.contains(&label.as_str()))
+        .filter(|(label, stems)| {
+            HOMONYMS
+                .iter()
+                .find(|(homonym, _)| homonym == label)
+                .map_or(stems.len() > 1, |(_, allowed)| {
+                    stems.keys().any(|stem| !allowed.contains(&stem.as_str()))
+                })
+        })
         .map(|(label, stems)| format!("{label:?}: {stems:?}"))
         .collect();
     assert!(
