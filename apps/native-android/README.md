@@ -1,6 +1,7 @@
 # Datalith for Android
 
-Install JDK 17, Android SDK 35, NDK r27 and cargo-ndk. Add the Rust target with
+Install JDK 17, Android SDK 35, the NDK of `ANDROID_NDK_VERSION` in `scripts/tool-versions.env`
+(`sdkmanager "ndk;<version>"`) and cargo-ndk. Add the Rust target with
 `rustup target add aarch64-linux-android`. Set `ANDROID_HOME` to the SDK directory.
 
 From this directory, build the arm64 APK with one of these commands.

@@ -16,8 +16,8 @@ concurrency:
 jobs:
   # Decides what the other jobs must do, so nothing verifies the same inputs twice:
   # - a push to main whose tree was already verified on its PR skips the heavy jobs;
-  # - a push to a PR skips each job whose inputs did not change since the previous head, when
-  #   that head passed it, so a docs-only push to a code PR does not rerun the tests;
+  # - a push to a PR skips each job whose inputs did not change since the previous head's run,
+  #   when that run passed it, so a docs-only push to a code PR does not rerun the tests;
   # - jobs whose inputs did not change are skipped (a skipped required check counts as passed),
   #   including ci when only files it never reads change (docs, contributor and release tooling);
   # - a release-please PR that only bumps the version runs a light check and no app build;
@@ -62,7 +62,8 @@ jobs:
           # On a PR, HEAD is the merge ref and its first parent is the base it merged with.
           if [[ "$EVENT" == pull_request ]]; then base="$(git rev-parse HEAD^1)"; else base="$BEFORE"; fi
           if [[ -n "$base" ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
-            changed="$(git diff --name-only "$base" HEAD)"
+            # --no-renames: a rename lists its source too, so a file moved out of a filter counts.
+            changed="$(git diff --no-renames --name-only "$base" HEAD)"
           else
             changed="*" # unknown base: treat everything as changed
             base=""
@@ -81,10 +82,20 @@ jobs:
           manifest_inputs='^(scripts/(updates/|prepare-release\.py$|test_prepare_release\.py$)|packager\.(stable|preview)\.toml$|packaging/|assets/logo/|\.github/workflows/ci\.yml$)'
           manifest="$(flag "$manifest_inputs")"
           # What the app builds read (architecture §4.3): build-core.sh builds the core with the
-          # bundled docs, the icons, fonts, themes and notices, then each app's own sources.
-          mobile_inputs='^(Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.cargo/|crates/|tools/|assets/|fixtures/parity/|docs/vault/|scripts/mobile/|scripts/bundle_docs\.rs$|scripts/tool-versions\.env$|LICENSE$|LICENSING\.md$|THIRD-PARTY-NOTICES\.md$|\.github/workflows/ci\.yml$)'
+          # bundled docs, the icons, fonts, themes and notices, then each app's own sources. Cargo
+          # loads every workspace manifest, and the core links both legacy FFI crates' sources.
+          mobile_inputs='^(Cargo\.(toml|lock)$|(crates|apps|tools)/.+/Cargo\.toml$|rust-toolchain\.toml$|\.cargo/|crates/|tools/|apps/native-(android|ios)/ffi/|assets/|fixtures/parity/|docs/vault/|scripts/mobile/|scripts/bundle_docs\.rs$|scripts/tool-versions\.env$|LICENSE$|LICENSING\.md$|THIRD-PARTY-NOTICES\.md$|\.github/workflows/ci\.yml$)'
           android_inputs="$mobile_inputs|^apps/native-android/"
-          ios_inputs="$mobile_inputs|^apps/native-ios/"
+          # DatalithUITests bundles the theme fixtures.
+          ios_inputs="$mobile_inputs|^apps/native-ios/|^fixtures/themes/"
+          # The input fingerprint of a job: its input files (path, mode, blob) in the tree this run
+          # tests, which on a PR is GitHub's merge commit, not the PR head. A result is reused only
+          # for the same fingerprint (below). 64 bits keep the step name that records it short.
+          fingerprint() {
+            git ls-tree -r -z --full-tree --format='%(objectmode) %(objectname)%x09%(path)' HEAD \
+              | tr '\0' '\n' | RE="$1" awk -F '\t' '$2 ~ ENVIRON["RE"]' | git hash-object --stdin \
+              | cut -c1-16
+          }
           android="$(flag "$android_inputs")"
           ios="$(flag "$ios_inputs")"
           # Files the ci job (fmt, clippy, tests) never reads: docs, contributor and release
@@ -169,38 +180,59 @@ jobs:
             echo "::notice::Only files the ci job never reads changed: skipping it."
           fi
 
-          # A push to a PR: a job whose inputs are unchanged since the previous head reuses its
-          # result there. The main ruleset requires PRs to be up to date, so the previous head
-          # already contained the base it was verified with, and comparing the two heads covers
-          # every change, including a merge of main or a force-push.
+          fp_licenses="$(fingerprint "$licenses_inputs")"
+          fp_manifest="$(fingerprint "$manifest_inputs")"
+          fp_android="$(fingerprint "$android_inputs")"
+          fp_ios="$(fingerprint "$ios_inputs")"
+          # cover JOB FINGERPRINT: this run vouches for JOB's fingerprint, because JOB tests it (the
+          # run only succeeds if it passes) or reused a run that vouched for it.
+          covered=""
+          cover() { covered+="${covered:+ }$1=$2"; }
+          # recorded COMMIT JOB: the fingerprint the latest run on COMMIT vouched for, when that run
+          # succeeded (from the name of plan's "Covered inputs" step).
+          recorded() {
+            local run
+            run="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$1&per_page=1" \
+              --jq '.workflow_runs[0] | select(.conclusion == "success") | .id')"
+            [[ -n "$run" ]] || return 0
+            gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" --jq '
+              .jobs[] | select(.name == "plan") | .steps[].name
+              | select(startswith("Covered inputs: ")) | ltrimstr("Covered inputs: ")' \
+              | tr ' ' '\n' | sed -n "s/^$2=//p"
+          }
+
+          # A push to a PR reuses the results of the previous head's run:
+          # - ci checks out the PR head (fork PRs aside, which gain nothing from skipping it), so
+          #   it compares the two heads (--no-renames, as above);
+          # - the other jobs test GitHub's merge commit, which also moves with the base: each one
+          #   is skipped only when that run vouched for the same fingerprint.
           if [[ "$EVENT" == pull_request && "$ACTION" == synchronize && -n "$BEFORE" ]] \
               && { git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
                    || git fetch -q --no-tags --filter=blob:none origin "$BEFORE"; }; then
-            since="$(git diff --name-only "$BEFORE" "$PR_HEAD")"
+            since="$(git diff --no-renames --name-only "$BEFORE" "$PR_HEAD")"
             if [[ "$mode" != skip ]] && ! touches_code "$since" && verified "$BEFORE" ci; then
               mode=skip
               echo "::notice::Only files the ci job never reads changed since $BEFORE, which passed it: skipping it."
             fi
-            if $licenses && ! has "$since" "$licenses_inputs" && verified "$BEFORE" license-compliance; then
-              licenses=false
-              advisories=false
-              echo "::notice::License inputs are unchanged since $BEFORE, which passed license-compliance: skipping it."
-            fi
-            if $manifest && ! has "$since" "$manifest_inputs" && verified "$BEFORE" update-manifest; then
-              manifest=false
-              echo "::notice::Update manifest inputs are unchanged since $BEFORE, which passed them: skipping it."
-            fi
-            if $android && ! has "$since" "$android_inputs" && verified "$BEFORE" android; then
-              android=false
-              echo "::notice::Android app inputs are unchanged since $BEFORE, which passed android: skipping it."
-            fi
-            if $ios && ! has "$since" "$ios_inputs" && verified "$BEFORE" ios; then
-              ios=false
-              echo "::notice::iOS app inputs are unchanged since $BEFORE, which passed ios: skipping it."
-            fi
+            # reuse JOB FLAG FINGERPRINT: whether JOB, still to run (FLAG), can reuse BEFORE's run.
+            reuse() {
+              ${!2} || return 1
+              [[ "$(recorded "$BEFORE" "$1")" == "$3" ]] || return 1
+              cover "$1" "$3"
+              echo "::notice::The inputs of $1 are those $BEFORE's run passed ($3): skipping it."
+            }
+            if reuse license-compliance licenses "$fp_licenses"; then licenses=false; advisories=false; fi
+            if reuse update-manifest manifest "$fp_manifest"; then manifest=false; fi
+            if reuse android android "$fp_android"; then android=false; fi
+            if reuse ios ios "$fp_ios"; then ios=false; fi
           fi
+          if $licenses; then cover license-compliance "$fp_licenses"; fi
+          if $manifest; then cover update-manifest "$fp_manifest"; fi
+          if $android; then cover android "$fp_android"; fi
+          if $ios; then cover ios "$fp_ios"; fi
 
           {
+            echo "covered=${covered:--}"
             echo "ci-mode=$mode"
             echo "licenses=$licenses"
             echo "advisories=$advisories"
@@ -209,6 +241,12 @@ jobs:
             echo "ios=$ios"
           } >> "$GITHUB_OUTPUT"
           echo "ci-mode=$mode licenses=$licenses advisories=$advisories manifest=$manifest android=$android ios=$ios"
+          echo "covered: ${covered:--}"
+
+      # The next run on this PR reads the fingerprints from this step's name (the jobs API has no
+      # job outputs). They only count once the whole run has succeeded.
+      - name: "Covered inputs: ${{ steps.plan.outputs.covered }}"
+        run: "true"
 
   # Every job below runs in full unless plan explicitly says it may be skipped: if plan fails
   # or gives no answer, a skipped required check would count as passed.
@@ -240,15 +278,13 @@ jobs:
       MODE: ${{ needs.plan.outputs.ci-mode || 'full' }}
       INTERNAL_PR: ${{ github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
-      # Full history, blobless: check-parity.sh's legacy ratchet compares the baseline with every
-      # committed version of it (`git log -- <file>`, which reads trees only); the few blobs of
-      # those versions are fetched on demand. A shallow clone would cut that history, so
-      # check-parity.sh refuses one that cuts it under CI.
+      # Full history with every blob: check-parity.sh's legacy ratchet compares the baseline with
+      # every committed version of it, and fails under CI when one cannot be read. A shallow clone
+      # would cut that history, so check-parity.sh refuses one that cuts it under CI.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.INTERNAL_PR == 'true' && github.event.pull_request.head.ref || github.sha }}
           fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
 
       - name: Install Linux dependencies
@@ -337,8 +373,6 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: always
-      # The README's NDK r27. The runner image ships this one; the setup step installs it otherwise.
-      ANDROID_NDK_VERSION: 27.3.13750724
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -356,7 +390,8 @@ jobs:
         with:
           tool: cargo-ndk@${{ env.CARGO_NDK_VERSION }}
 
-      # JDK 17 as in the README (the image defaults to a newer one).
+      # JDK 17 as in the README (the image defaults to a newer one), and the NDK pinned in
+      # tool-versions.env, installed when the image does not ship it.
       - name: Select JDK 17 and the NDK
         run: |
           ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
@@ -414,9 +449,19 @@ jobs:
         with:
           persist-credentials: false
 
-      # Installs the toolchain pinned in rust-toolchain.toml, which Renovate bumps.
+      # Installs the toolchain pinned in rust-toolchain.toml, which Renovate bumps. The image's
+      # rustup comes from Homebrew, so cargo is not in ~/.cargo/bin: the Xcode phase, which clears
+      # PATH, gets the directory of the rustup proxies (which honour rust-toolchain.toml) through
+      # the RUST_TOOLCHAIN_BIN build setting.
       - name: Install Rust toolchain
-        run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          rustup target add aarch64-apple-ios-sim
+          channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          rustup show active-toolchain | grep -q "^$channel-" \
+            || { echo "rust-toolchain.toml's $channel is not the active toolchain" >&2; exit 1; }
+          echo "RUST_TOOLCHAIN_BIN=$(dirname "$(command -v cargo)")" >> "$GITHUB_ENV"
 
       - name: Load tool versions
         run: grep -E '^[A-Z_]+=' scripts/tool-versions.env >> "$GITHUB_ENV"
@@ -450,7 +495,7 @@ jobs:
         run: >-
           xcodebuild -quiet -scheme Datalith -configuration Debug
           -destination 'generic/platform=iOS Simulator' -derivedDataPath build
-          CODE_SIGN_IDENTITY=- build-for-testing
+          CODE_SIGN_IDENTITY=- "RUST_TOOLCHAIN_BIN=$RUST_TOOLCHAIN_BIN" build-for-testing
 
   license-compliance:
     needs: plan

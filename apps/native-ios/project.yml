@@ -12,6 +12,9 @@ settings:
     # namespace and, until X1, the old one (DatalithBindings). Override CARGO_TARGET_DIR on the
     # xcodebuild command line to build from another target directory.
     CARGO_TARGET_DIR: $(SRCROOT)/../../target
+    # The directory of cargo and rustc for the core's build phase, which clears PATH: empty means
+    # ~/.cargo/bin (rustup's default). CI passes it on the xcodebuild command line.
+    RUST_TOOLCHAIN_BIN: ""
     RUST_PROFILE: mobile-dev
     "RUST_TRIPLE[sdk=iphonesimulator*]": aarch64-apple-ios-sim
     "RUST_TRIPLE[sdk=iphoneos*]": aarch64-apple-ios
@@ -179,7 +182,10 @@ aggregateTargets:
         script: |
           mode=debug
           [[ "$CONFIGURATION" == Release ]] && mode=release
+          # A clean environment; build-core.sh puts RUST_TOOLCHAIN_BIN (when set, e.g. by CI) and
+          # ~/.cargo/bin on PATH.
           /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+            RUST_TOOLCHAIN_BIN="$RUST_TOOLCHAIN_BIN" \
             CARGO_TARGET_DIR="$CARGO_TARGET_DIR" PLATFORM_NAME="$PLATFORM_NAME" \
             IPHONEOS_DEPLOYMENT_TARGET="$IPHONEOS_DEPLOYMENT_TARGET" DEVELOPER_DIR="$DEVELOPER_DIR" \
             "$SRCROOT/../../scripts/mobile/build-core.sh" ios "$mode" "$SRCROOT/Generated"

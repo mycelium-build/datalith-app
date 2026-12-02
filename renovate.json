@@ -46,6 +46,16 @@
       }
     }
   ],
+  "customDatasources": {
+    "android-ndk": {
+      "description": "Android NDK versions as sdkmanager names them (ndk;<version>): the ndkVersion line of each stable android/ndk release's notes.",
+      "defaultRegistryUrlTemplate": "https://api.github.com/repos/android/ndk/releases?per_page=100",
+      "format": "json",
+      "transformTemplates": [
+        "{\"releases\": [$[prerelease = false and $contains(body, /ndkVersion \"[0-9.]+\"/)].{\"version\": $match(body, /ndkVersion \"([0-9.]+)\"/)[0].groups[0], \"releaseTimestamp\": published_at, \"changelogUrl\": html_url}], \"sourceUrl\": \"https://github.com/android/ndk\", \"homepage\": \"https://developer.android.com/ndk\"}"
+      ]
+    }
+  },
   "customManagers": [
     {
       "customType": "regex",

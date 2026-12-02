@@ -66,7 +66,18 @@ case "$mode" in
 esac
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-export PATH="$HOME/.cargo/bin:$PATH"
+# rustup's default bin directory, and RUST_TOOLCHAIN_BIN first when set: Xcode's phase clears PATH,
+# and some rustup installs (Homebrew's, on GitHub's macOS images) live elsewhere.
+export PATH="${RUST_TOOLCHAIN_BIN:+$RUST_TOOLCHAIN_BIN:}$HOME/.cargo/bin:$PATH"
+for tool in cargo rustc; do
+    command -v "$tool" >/dev/null || {
+        echo "build-core: $tool not found in PATH ($PATH): install Rust with rustup, or set" \
+            "RUST_TOOLCHAIN_BIN to the directory of cargo and rustc" >&2
+        exit 1
+    }
+done
+# Tool versions pinned for the repository (ANDROID_NDK_VERSION).
+ndk_version=$(sed -n 's/^ANDROID_NDK_VERSION=//p' "$root/scripts/tool-versions.env")
 
 # Relative paths are the caller's, as cargo would read them.
 mkdir -p "$out_arg"
@@ -219,10 +230,12 @@ case "$platform" in
         ;;
     android)
         export ANDROID_HOME=${ANDROID_HOME:-$HOME/Library/Android/sdk}
-        if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
-            ndks=("$ANDROID_HOME"/ndk/27.*)
-            export ANDROID_NDK_HOME=${ndks[0]}
-        fi
+        export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/$ndk_version}
+        [[ -d "$ANDROID_NDK_HOME" ]] || {
+            echo "build-core: no NDK at $ANDROID_NDK_HOME: install ndk;$ndk_version" \
+                "(scripts/tool-versions.env) with sdkmanager, or set ANDROID_NDK_HOME" >&2
+            exit 1
+        }
         strip_tools=("$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-strip)
         llvm_strip=${strip_tools[0]}
         [[ -x "$llvm_strip" ]] || { echo "build-core: llvm-strip not found in $ANDROID_NDK_HOME" >&2; exit 1; }
