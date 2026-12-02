@@ -498,6 +498,25 @@ pub fn items(surface: SurfaceId, context: &Context, locale: &str) -> Vec<Item> {
         .collect()
 }
 
+/// A surface as a view model carries it: the shell's surface host draws it where the screen puts it,
+/// and its kind sets how each `Item` is drawn there.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct SurfaceView {
+    pub surface: SurfaceId,
+    pub kind: SurfaceKind,
+    pub items: Vec<Item>,
+}
+
+/// The view of `surface` in `context`: its [`items`].
+#[must_use]
+pub fn surface_view(surface: SurfaceId, context: &Context, locale: &str) -> SurfaceView {
+    SurfaceView {
+        surface,
+        kind: surface.kind(),
+        items: items(surface, context, locale),
+    }
+}
+
 /// A command as the shells see the catalog.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
 pub struct CommandEntry {

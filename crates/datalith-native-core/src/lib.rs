@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 pub use catalog::{
     Catalog, CommandEntry, CommandId, Item, ScreenEntry, ScreenId, SurfaceEntry, SurfaceId,
-    SurfaceKind, WalkStep,
+    SurfaceKind, SurfaceView, WalkStep,
 };
 pub use icons::{ICON_CELLS, IconId, icon_pixels};
 pub use platform::{
