@@ -63,7 +63,9 @@ pub enum Action {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, uniffi::Record)]
 pub struct ShellView {
     pub layout: LayoutClass,
-    /// True from launch until the preferences are read, after `AppStarted`.
+    /// True from launch until the preferences are read, after `AppStarted`. Shells must not rely
+    /// on ever seeing `true` (§2.3, §6): on a fast read the first full `Update` already says
+    /// `false`, so a launch screen keyed on it may never show.
     pub loading: bool,
 }
 

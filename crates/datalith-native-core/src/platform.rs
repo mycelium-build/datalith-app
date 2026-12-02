@@ -98,6 +98,10 @@ pub trait Platform: Send + Sync {
 /// `StateFlow.value` or a channel collected on Main) and return at once: the core thread waits
 /// for nothing else. A call must not throw. If one does, the core logs it, stops calling the
 /// sink, writes what is pending and ends; `App::dispatch` then returns `CoreError::Stopped`.
+///
+/// The first `update` is full (every slice) but not necessarily the launch state: it may already
+/// carry `ShellView::loading == false` when the preferences were read before it was flushed
+/// (§2.3, §6). Shells render whatever state arrives and never wait for a loading state.
 #[uniffi::export(with_foreign)]
 pub trait ShellSink: Send + Sync {
     fn update(&self, update: Update);
