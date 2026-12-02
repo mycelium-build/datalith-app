@@ -16,25 +16,22 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
+import build.mycelium.datalith.core.iconPixels
 import build.mycelium.datalith.native.data.Document
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.ui.todo.filtered
 import build.mycelium.datalith.native.ui.todo.sorted
 import build.mycelium.datalith.native.workspace.*
 import uniffi.datalith_android_ffi.BaseLayout
-import kotlin.math.max
-import kotlin.math.round
 
 /**
- * The side of a 7×7 pixel icon drawn at about [points] dp: the nearest whole multiple of 7 pixels,
- * at least one pixel per cell, so no cell edge is blended. The rule of `icon_pixels` in
- * datalith-native-core and of iOS's `Theme.iconSide`; F4 moves both shells onto the core's function.
+ * The side of a 7×7 pixel icon drawn at about [points] dp: the core's `icon_pixels`, shared with
+ * iOS's `Theme.iconSide`.
  */
 @Composable
 fun pixelIconSide(points: Float = 16f): Dp {
     val density = LocalDensity.current.density.takeIf { it > 0f } ?: 1f
-    val cells = max(1f, round(points * density / 7f))
-    return (cells * 7f / density).dp
+    return (iconPixels(points.toDouble(), density.toDouble()).toFloat() / density).dp
 }
 
 /** A pixel icon at about [points] dp, snapped to whole pixels per cell ([pixelIconSide]). */

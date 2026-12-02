@@ -4,16 +4,24 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
-fun rustOutput(profile: String) = layout.buildDirectory.dir("generated/rust/$profile")
-fun buildRust(profile: String) = tasks.register<Exec>("buildRust${profile.replaceFirstChar(Char::uppercaseChar)}") {
-    workingDir(rootDir)
-    commandLine("bash", "scripts/build-rust.sh", profile, rustOutput(profile).get().asFile)
-    inputs.files(fileTree(rootDir.resolve("ffi")), fileTree(rootDir.resolve("../../assets/themes")) { include("*.json") }, fileTree(rootDir.resolve("../../docs/vault")),
-        rootDir.resolve("../../scripts/bundle_docs.rs"), fileTree(rootDir.resolve("../../crates/datalith-core")),
-        fileTree(rootDir.resolve("../../crates/datalith-vault")), rootDir.resolve("../../Cargo.lock"),
-        rootDir.resolve("../../Cargo.toml"), rootDir.resolve("scripts/build-rust.sh"))
+// scripts/mobile/build-core.sh builds the one Rust library (the core and, until X1, the old FFI
+// crate) and writes its Kotlin bindings, the stripped jniLibs/arm64-v8a .so, and the icon, logo and
+// font resources with IconAssets.kt, from the desktop's assets/ (architecture §4.2, §12.8).
+val workspace = rootDir.resolve("../..")
+fun coreOutput(profile: String) = layout.buildDirectory.dir("generated/datalith/$profile")
+fun buildCore(profile: String) = tasks.register<Exec>("buildCore${profile.replaceFirstChar(Char::uppercaseChar)}") {
+    workingDir(workspace)
+    commandLine("bash", "scripts/mobile/build-core.sh", "android", profile, coreOutput(profile).get().asFile)
+    inputs.files(fileTree(workspace.resolve("crates")) { exclude("**/target/**") },
+        fileTree(rootDir.resolve("ffi")), fileTree(workspace.resolve("tools")),
+        fileTree(workspace.resolve("scripts/mobile")), workspace.resolve("scripts/bundle_docs.rs"),
+        fileTree(workspace.resolve("docs/vault")), fileTree(workspace.resolve("assets/themes")) { include("*.json") },
+        fileTree(workspace.resolve("assets/icons")), fileTree(workspace.resolve("assets/fonts/Pixeloid")),
+        workspace.resolve("assets/logo/stable/datalith.svg"), workspace.resolve("assets/logo/datalith.txt"),
+        workspace.resolve("fixtures/parity/manifest.json"), workspace.resolve("Cargo.lock"),
+        workspace.resolve("Cargo.toml"))
     inputs.property("profile", profile)
-    outputs.dir(rustOutput(profile))
+    outputs.dir(coreOutput(profile))
 }
 val notices = tasks.register<Sync>("bundleNotices") {
     from(rootDir.resolve("../..")) {
@@ -21,18 +29,6 @@ val notices = tasks.register<Sync>("bundleNotices") {
             "assets/themes/*-LICENSE.txt", "assets/fonts/Pixeloid/LICENSE.txt")
     }
     into(layout.buildDirectory.dir("generated/noticeAssets"))
-}
-// Icons, logo and fonts come from the desktop's assets/ (architecture §12.8). F4 moves this into
-// scripts/mobile/build-core.sh, which runs the same tool; IconAssets.kt joins the Kotlin sources then.
-val generatedAssets = layout.buildDirectory.dir("generated/datalith")
-val icons = tasks.register<Exec>("generateAssets") {
-    workingDir(rootDir)
-    commandLine("bash", "../../scripts/mobile/mobile-assets.sh", "android", generatedAssets.get().asFile)
-    inputs.files(fileTree(rootDir.resolve("../../assets/icons")), fileTree(rootDir.resolve("../../assets/fonts/Pixeloid")),
-        rootDir.resolve("../../assets/logo/stable/datalith.svg"), rootDir.resolve("../../assets/logo/datalith.txt"),
-        rootDir.resolve("../../fixtures/parity/manifest.json"),
-        fileTree(rootDir.resolve("../../tools/mobile-assets")), rootDir.resolve("../../scripts/mobile/mobile-assets.sh"))
-    outputs.dir(generatedAssets)
 }
 android {
     namespace = "build.mycelium.datalith.android"
@@ -54,27 +50,27 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
-    // The Rust task already stripped release. Leave debug symbols available to the debugger.
-    packaging.jniLibs.keepDebugSymbols += "**/libdatalith_android_ffi.so"
+    // build-core.sh already stripped the library (debug info in debug, unneeded symbols in release).
+    packaging.jniLibs.keepDebugSymbols += "**/libdatalith_native_core.so"
     buildFeatures { compose = true; buildConfig = true }
     for (profile in listOf("debug", "release")) {
         sourceSets[profile].apply {
-            kotlin.directories.add(rustOutput(profile).get().dir("kotlin").asFile.path)
-            jniLibs.directories.add(rustOutput(profile).get().dir("jniLibs").asFile.path)
+            kotlin.directories.add(coreOutput(profile).get().dir("kotlin").asFile.path)
+            jniLibs.directories.add(coreOutput(profile).get().dir("jniLibs").asFile.path)
+            res.directories.add(coreOutput(profile).get().dir("res").asFile.path)
         }
-        val rust = buildRust(profile)
+        val core = buildCore(profile)
         tasks.matching { it.name == "pre${profile.replaceFirstChar(Char::uppercaseChar)}Build" }
-            .configureEach { dependsOn(rust) }
+            .configureEach { dependsOn(core) }
     }
     sourceSets["main"].apply {
-        res.directories.add(generatedAssets.get().dir("res").asFile.path)
         assets.directories.add(layout.buildDirectory.dir("generated/noticeAssets").get().asFile.path)
     }
 }
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
     it.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
 }
-tasks.named("preBuild") { dependsOn(notices, icons) }
+tasks.named("preBuild") { dependsOn(notices) }
 dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
