@@ -32,6 +32,18 @@ source "$root/scripts/mobile/target-dir.sh"
 resolve_target_dir check-parity "$root"
 cd "$root"
 
+# The legacy ratchet compares the baseline with every committed version of it. When the oldest
+# commit that touches it is a shallow boundary, older versions are cut off and a raised count could
+# pass, so CI (which must check out the full history) refuses that.
+if [[ -n "${CI:-}" ]]; then
+    oldest=$(git log --format=%H -- scripts/mobile/parity-baseline.toml | tail -n 1)
+    shallow=$(git rev-parse --git-path shallow)
+    if [[ -n "$oldest" && -f "$shallow" ]] && grep -qx "$oldest" "$shallow"; then
+        echo "check-parity: the baseline's history is cut by a shallow clone (checkout fetch-depth: 0)" >&2
+        exit 1
+    fi
+fi
+
 # The walk states and Action::ParityShow are under the debug-only parity-walk feature.
 cargo_test=(cargo test --locked -p datalith-native-core --features parity-walk)
 

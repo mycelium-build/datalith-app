@@ -20,7 +20,8 @@ jobs:
   #   that head passed it, so a docs-only push to a code PR does not rerun the tests;
   # - jobs whose inputs did not change are skipped (a skipped required check counts as passed),
   #   including ci when only files it never reads change (docs, contributor and release tooling);
-  # - a release-please PR that only bumps the version runs a light check.
+  # - a release-please PR that only bumps the version runs a light check and no app build;
+  # - the android and ios app builds run when what they read changes (path filters below).
   plan:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -33,6 +34,8 @@ jobs:
       licenses: ${{ steps.plan.outputs.licenses }}
       advisories: ${{ steps.plan.outputs.advisories }}
       manifest: ${{ steps.plan.outputs.manifest }}
+      android: ${{ steps.plan.outputs.android }}
+      ios: ${{ steps.plan.outputs.ios }}
     steps:
       # Blobless, not shallow: the diff needs history but only trees.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,6 +80,13 @@ jobs:
           # The update and release-preparation tests also read the packager configurations.
           manifest_inputs='^(scripts/(updates/|prepare-release\.py$|test_prepare_release\.py$)|packager\.(stable|preview)\.toml$|packaging/|assets/logo/|\.github/workflows/ci\.yml$)'
           manifest="$(flag "$manifest_inputs")"
+          # What the app builds read (architecture §4.3): build-core.sh builds the core with the
+          # bundled docs, the icons, fonts, themes and notices, then each app's own sources.
+          mobile_inputs='^(Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.cargo/|crates/|tools/|assets/|fixtures/parity/|docs/vault/|scripts/mobile/|scripts/bundle_docs\.rs$|scripts/tool-versions\.env$|LICENSE$|LICENSING\.md$|THIRD-PARTY-NOTICES\.md$|\.github/workflows/ci\.yml$)'
+          android_inputs="$mobile_inputs|^apps/native-android/"
+          ios_inputs="$mobile_inputs|^apps/native-ios/"
+          android="$(flag "$android_inputs")"
+          ios="$(flag "$ios_inputs")"
           # Files the ci job (fmt, clippy, tests) never reads: docs, contributor and release
           # tooling, other workflows. docs/vault/ is embedded in the binary and read by tests, and
           # ci.yml tests itself, so both count as code. Anything else counts as code too.
@@ -107,14 +117,15 @@ jobs:
           }
 
           if [[ "$EVENT" == push ]]; then
-            tree="$(git rev-parse HEAD^{tree})"
+            tree="$(git rev-parse "HEAD^{tree}")"
             verified=false
             for pr in $(gh api "repos/$REPO/commits/$SHA/pulls" \
                 --jq '.[] | select(.merged_at != null and .base.ref == "main") | .number'); do
               head="$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha)"
               head_tree="$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha)"
               [[ "$head_tree" == "$tree" ]] || continue
-              if verified "$head" ci && verified "$head" license-compliance; then
+              if verified "$head" ci && verified "$head" license-compliance \
+                  && verified "$head" android && verified "$head" ios; then
                 verified=true
                 echo "::notice::Tree $tree was already verified on #$pr at $head: skipping the duplicate run."
                 break
@@ -123,6 +134,11 @@ jobs:
             if $verified; then
               # Only refresh main's caches, and only when their keys change.
               if $rust_deps; then mode=warm; else mode=skip; fi
+              # The app jobs have no light mode: they rebuild in full, and only when their cache
+              # keys change (Rust, and Gradle for Android).
+              gradle_key='^apps/native-android/(.+\.gradle\.kts|gradle\.properties|gradle/wrapper/gradle-wrapper\.properties)$'
+              if $android && { $rust_deps || has "$changed" "$gradle_key"; }; then android=true; else android=false; fi
+              if $ios && $rust_deps; then ios=true; else ios=false; fi
               licenses=false
               advisories=false
               manifest=false
@@ -141,7 +157,11 @@ jobs:
                 | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' | grep -qvE '^[-+]version = '; then
               version_only=false
             fi
-            if $version_only; then mode=light; fi
+            if $version_only; then
+              mode=light
+              android=false
+              ios=false
+            fi
           fi
 
           if ! $code; then
@@ -170,6 +190,14 @@ jobs:
               manifest=false
               echo "::notice::Update manifest inputs are unchanged since $BEFORE, which passed them: skipping it."
             fi
+            if $android && ! has "$since" "$android_inputs" && verified "$BEFORE" android; then
+              android=false
+              echo "::notice::Android app inputs are unchanged since $BEFORE, which passed android: skipping it."
+            fi
+            if $ios && ! has "$since" "$ios_inputs" && verified "$BEFORE" ios; then
+              ios=false
+              echo "::notice::iOS app inputs are unchanged since $BEFORE, which passed ios: skipping it."
+            fi
           fi
 
           {
@@ -177,8 +205,10 @@ jobs:
             echo "licenses=$licenses"
             echo "advisories=$advisories"
             echo "manifest=$manifest"
+            echo "android=$android"
+            echo "ios=$ios"
           } >> "$GITHUB_OUTPUT"
-          echo "ci-mode=$mode licenses=$licenses advisories=$advisories manifest=$manifest"
+          echo "ci-mode=$mode licenses=$licenses advisories=$advisories manifest=$manifest android=$android ios=$ios"
 
   # Every job below runs in full unless plan explicitly says it may be skipped: if plan fails
   # or gives no answer, a skipped required check would count as passed.
@@ -210,9 +240,15 @@ jobs:
       MODE: ${{ needs.plan.outputs.ci-mode || 'full' }}
       INTERNAL_PR: ${{ github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
+      # Full history, blobless: check-parity.sh's legacy ratchet compares the baseline with every
+      # committed version of it (`git log -- <file>`, which reads trees only); the few blobs of
+      # those versions are fetched on demand. A shallow clone would cut that history, so
+      # check-parity.sh refuses one that cuts it under CI.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.INTERNAL_PR == 'true' && github.event.pull_request.head.ref || github.sha }}
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
 
       - name: Install Linux dependencies
@@ -256,6 +292,12 @@ jobs:
         if: env.MODE == 'full' && steps.fmt.outputs.changed != 'true'
         run: scripts/mobile/check-core-deps.sh
 
+      # The parity contract's host checks (architecture §12.7), with the parity-walk feature. CI
+      # is set, so neither the manifest nor the legacy baseline can be rewritten here.
+      - name: Check the parity contract
+        if: env.MODE == 'full' && steps.fmt.outputs.changed != 'true'
+        run: scripts/mobile/check-parity.sh
+
       # Mint the write token only after project code has finished running.
       - name: Create formatter token
         if: steps.fmt.outputs.changed == 'true'
@@ -282,6 +324,133 @@ jobs:
           commit_user_email: "datalith-automation[bot]@users.noreply.github.com"
           file_pattern: ":(glob)**/*.rs"
           disable_globbing: true
+
+  # The Android app (architecture §4.3): Gradle runs build-core.sh, which builds the core for
+  # arm64-v8a with cargo-ndk and writes its Kotlin bindings, then compiles the app and runs its JVM
+  # unit tests (EffectRoutingTest among them). A closed enum the Kotlin shell does not handle fails
+  # here. No emulator: device tests stay with the review agents.
+  android:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.android != 'false' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: always
+      # The README's NDK r27. The runner image ships this one; the setup step installs it otherwise.
+      ANDROID_NDK_VERSION: 27.3.13750724
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Installs the toolchain pinned in rust-toolchain.toml, which Renovate bumps.
+      - name: Install Rust toolchain
+        run: rustup toolchain install && rustup target add aarch64-linux-android
+
+      - name: Load tool versions
+        run: grep -E '^[A-Z_]+=' scripts/tool-versions.env >> "$GITHUB_ENV"
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: cargo-ndk@${{ env.CARGO_NDK_VERSION }}
+
+      # JDK 17 as in the README (the image defaults to a newer one).
+      - name: Select JDK 17 and the NDK
+        run: |
+          ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          if [[ ! -d "$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ANDROID_NDK_VERSION"
+          fi
+          {
+            echo "JAVA_HOME=$JAVA_HOME_17_X64"
+            echo "ANDROID_NDK_HOME=$ndk"
+          } >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name == 'push' }}
+
+      # Gradle's dependencies and wrapper, saved on main only, like the Rust cache.
+      - name: Restore Gradle caches
+        id: gradle-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('apps/native-android/**/*.gradle.kts', 'apps/native-android/gradle.properties', 'apps/native-android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Build the app and run its unit tests
+        working-directory: apps/native-android
+        run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+
+      - name: Save Gradle caches
+        if: github.event_name == 'push' && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+
+  # The iOS app (architecture §4.3): XcodeGen's pre-generation command runs build-core.sh for the
+  # simulator, then xcodebuild compiles the app, its share extension and the UI test bundle without
+  # running them. A closed enum the Swift shell does not handle fails here.
+  ios:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.ios != 'false' }}
+    # The image with Xcode 27; DEVELOPER_DIR selects the README's Xcode.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: always
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Installs the toolchain pinned in rust-toolchain.toml, which Renovate bumps.
+      - name: Install Rust toolchain
+        run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
+
+      - name: Load tool versions
+        run: grep -E '^[A-Z_]+=' scripts/tool-versions.env >> "$GITHUB_ENV"
+
+      # The release archive, checked against the digest GitHub records for it.
+      - name: Install XcodeGen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/xcodegen.zip"
+          digest="$(gh api "repos/yonaskolb/XcodeGen/releases/tags/$XCODEGEN_VERSION" \
+            --jq '.assets[] | select(.name == "xcodegen.zip") | .digest')"
+          [[ "$digest" == sha256:* ]] || { echo "no digest for xcodegen.zip $XCODEGEN_VERSION" >&2; exit 1; }
+          curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip" \
+            -o "$archive"
+          echo "${digest#sha256:}  $archive" | shasum -a 256 -c
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name == 'push' }}
+
+      - name: Generate the project
+        working-directory: apps/native-ios
+        run: xcodegen
+
+      - name: Build the app and its UI tests for the simulator
+        working-directory: apps/native-ios
+        run: >-
+          xcodebuild -quiet -scheme Datalith -configuration Debug
+          -destination 'generic/platform=iOS Simulator' -derivedDataPath build
+          CODE_SIGN_IDENTITY=- build-for-testing
 
   license-compliance:
     needs: plan
