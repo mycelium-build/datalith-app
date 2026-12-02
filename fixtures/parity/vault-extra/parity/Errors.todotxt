@@ -1,0 +1,8 @@
+(A) 2026-01-05 A dated task @parity
+x 2026-13-45 2026-01-01 Completion date that is not a date @parity
+(a) Lower-case priority is plain text
+(Z)Missing space after the priority
+x
+due:2026-02-30 Impossible due date +parity
+   
+(B) A valid task after the errors +parity

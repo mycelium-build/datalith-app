@@ -1,0 +1,34 @@
+filters: 'file.inFolder("parity/graph/nodes")'
+
+views:
+  - type: graph
+    name: Network
+    classes:
+      - name: Alpha
+        filters: 'group == "alpha"'
+        node:
+          color: 'oklch(70% 0.15 30)'
+          size: 1.2
+      - name: Beta
+        filters: 'group == "beta"'
+        node:
+          color: 'oklch(70% 0.15 140)'
+      - name: Gamma
+        filters: 'group == "gamma"'
+        node:
+          color: 'oklch(70% 0.15 260)'
+          border:
+            color: 'oklch(50% 0.1 260)'
+            width: 2.0
+    display:
+      edge:
+        color: 'oklch(70% 0.05 250 / 45%)'
+        width: 1.5
+      orphan:
+        show: true
+    physics:
+      repulsion:
+        strength: 900.0
+      link:
+        strength: 0.05
+        distance: 96.0
