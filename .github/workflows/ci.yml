@@ -69,7 +69,7 @@ jobs:
           flag() { if has "$changed" "$1"; then echo true; else echo false; fi; }
 
           # check_assets.py checks every tracked file under assets/ against assets/licenses.toml.
-          licenses_inputs='^(Cargo\.(toml|lock)|(crates|apps)/[^/]+/Cargo\.toml|deny\.toml|THIRD-PARTY-NOTICES\.md|assets/|scripts/licenses/|scripts/lib/tools\.sh$|scripts/tool-versions\.env$|\.github/workflows/ci\.yml$)'
+          licenses_inputs='^(Cargo\.(toml|lock)|(crates|apps|tools)/.+/Cargo\.toml|deny\.toml|THIRD-PARTY-NOTICES\.md|assets/|scripts/licenses/|scripts/lib/tools\.sh$|scripts/tool-versions\.env$|\.github/workflows/ci\.yml$)'
           licenses="$(flag "$licenses_inputs")"
           # Advisories depend on the advisory database; the daily Advisories workflow covers
           # main. Here they only run when the dependency set changes.
@@ -87,7 +87,7 @@ jobs:
           }
           if touches_code "$changed"; then code=true; else code=false; fi
           # Inputs of the Rust cache key: main must rebuild to refresh it when they change.
-          rust_deps="$(flag '^(Cargo\.(toml|lock)|(crates|apps)/[^/]+/Cargo\.toml|rust-toolchain\.toml|\.cargo/)')"
+          rust_deps="$(flag '^(Cargo\.(toml|lock)|(crates|apps|tools)/.+/Cargo\.toml|rust-toolchain\.toml|\.cargo/)')"
           mode=full
 
           # verified COMMIT JOB: whether JOB passed in the latest run of this workflow on COMMIT,
@@ -250,6 +250,11 @@ jobs:
       - name: Run tests
         if: env.MODE == 'full' && steps.fmt.outputs.changed != 'true'
         run: cargo test --workspace --locked
+
+      # datalith-native-core must never reach datalith-ui, GPUI, the server or the desktop app.
+      - name: Check native core dependencies
+        if: env.MODE == 'full' && steps.fmt.outputs.changed != 'true'
+        run: scripts/mobile/check-core-deps.sh
 
       # Mint the write token only after project code has finished running.
       - name: Create formatter token
