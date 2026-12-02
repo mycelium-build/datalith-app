@@ -19,7 +19,8 @@ fun buildCore(profile: String) = tasks.register<Exec>("buildCore${profile.replac
         fileTree(workspace.resolve("assets/icons")), fileTree(workspace.resolve("assets/fonts/Pixeloid")),
         workspace.resolve("assets/logo/stable/datalith.svg"), workspace.resolve("assets/logo/datalith.txt"),
         workspace.resolve("fixtures/parity/manifest.json"), workspace.resolve("Cargo.lock"),
-        workspace.resolve("Cargo.toml"))
+        workspace.resolve("Cargo.toml"), workspace.resolve("rust-toolchain.toml"),
+        workspace.resolve(".cargo/config.toml"))
     inputs.property("profile", profile)
     outputs.dir(coreOutput(profile))
 }
