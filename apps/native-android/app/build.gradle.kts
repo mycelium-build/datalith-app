@@ -22,6 +22,11 @@ fun buildCore(profile: String) = tasks.register<Exec>("buildCore${profile.replac
         workspace.resolve("Cargo.toml"), workspace.resolve("rust-toolchain.toml"),
         workspace.resolve(".cargo/config.toml"))
     inputs.property("profile", profile)
+    // The NDK build-core.sh selects: ANDROID_NDK_HOME when set, else tool-versions.env's version.
+    inputs.property("ndkVersion", providers.fileContents(
+        layout.projectDirectory.file("../../../scripts/tool-versions.env")).asText
+        .map { Regex("(?m)^ANDROID_NDK_VERSION=(.*)$").find(it)?.groupValues?.get(1).orEmpty() })
+    inputs.property("ndkHome", providers.environmentVariable("ANDROID_NDK_HOME").orElse(""))
     outputs.dir(coreOutput(profile))
 }
 val notices = tasks.register<Sync>("bundleNotices") {

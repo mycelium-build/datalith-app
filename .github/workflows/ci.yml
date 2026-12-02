@@ -16,8 +16,9 @@ concurrency:
 jobs:
   # Decides what the other jobs must do, so nothing verifies the same inputs twice:
   # - a push to main whose tree was already verified on its PR skips the heavy jobs;
-  # - a push to a PR skips each job whose inputs did not change since the previous head's run,
-  #   when that run passed it, so a docs-only push to a code PR does not rerun the tests;
+  # - a push to a PR skips each job whose input fingerprint (in the tree it tests) is the one the
+  #   previous head's run passed, so a docs-only push to a code PR does not rerun the tests;
+  # - ci never skips nor reuses a result when a pushed commit touches the parity ratchet;
   # - jobs whose inputs did not change are skipped (a skipped required check counts as passed),
   #   including ci when only files it never reads change (docs, contributor and release tooling);
   # - a release-please PR that only bumps the version runs a light check and no app build;
@@ -56,8 +57,22 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           HEAD_REF: ${{ github.head_ref }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          # As in the ci job: whether ci tests the PR head rather than GitHub's merge commit.
+          INTERNAL_PR: ${{ github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           set -euo pipefail
+
+          # pick INCLUDE [EXCLUDE [UNLESS]]: the lines of stdin whose path (what follows the first
+          # tab, if any) matches INCLUDE and not EXCLUDE, unless it matches UNLESS.
+          pick() {
+            IN="$1" EX="${2:-}" UN="${3:-}" awk '
+              { p = $0; sub(/^[^\t]*\t/, "", p) }
+              p != "" && p ~ ENVIRON["IN"] &&
+                !(ENVIRON["EX"] != "" && p ~ ENVIRON["EX"] && !(ENVIRON["UN"] != "" && p ~ ENVIRON["UN"]))'
+          }
+          # any: whether stdin has a line. It reads all of it, so under pipefail the writer never
+          # dies of a closed pipe (grep -q stops at the first match).
+          any() { awk 'END { exit NR == 0 }'; }
 
           # On a PR, HEAD is the merge ref and its first parent is the base it merged with.
           if [[ "$EVENT" == pull_request ]]; then base="$(git rev-parse HEAD^1)"; else base="$BEFORE"; fi
@@ -68,18 +83,21 @@ jobs:
             changed="*" # unknown base: treat everything as changed
             base=""
           fi
-          # has LIST REGEX: whether a file of LIST matches REGEX ("*" matches everything).
-          has() { [[ "$1" == "*" ]] || grep -qE "$2" <<<"$1"; }
-          flag() { if has "$changed" "$1"; then echo true; else echo false; fi; }
+          # has LIST INCLUDE [EXCLUDE [UNLESS]]: whether a file of LIST is picked ("*": everything).
+          has() { [[ "$1" == "*" ]] || pick "${@:2}" <<<"$1" | any; }
+          flag() { if has "$changed" "$@"; then echo true; else echo false; fi; }
 
-          # check_assets.py checks every tracked file under assets/ against assets/licenses.toml.
-          licenses_inputs='^(Cargo\.(toml|lock)|(crates|apps|tools)/.+/Cargo\.toml|deny\.toml|THIRD-PARTY-NOTICES\.md|assets/|scripts/licenses/|scripts/lib/tools\.sh$|scripts/tool-versions\.env$|\.github/workflows/ci\.yml$)'
+          # check.sh runs cargo deny and cargo about (with the pinned toolchain and .cargo/config)
+          # over every manifest, and check_assets.py, which checks every tracked file under assets/
+          # against assets/licenses.toml and copies the root LICENSE into the notices.
+          licenses_inputs='^(Cargo\.(toml|lock)$|(crates|apps|tools)/.+/Cargo\.toml$|rust-toolchain\.toml$|\.cargo/|deny\.toml$|LICENSE$|THIRD-PARTY-NOTICES\.md$|assets/|scripts/licenses/|scripts/lib/tools\.sh$|scripts/tool-versions\.env$|\.github/workflows/ci\.yml$)'
           licenses="$(flag "$licenses_inputs")"
           # Advisories depend on the advisory database; the daily Advisories workflow covers
           # main. Here they only run when the dependency set changes.
           advisories="$(flag '^(Cargo\.lock|deny\.toml)$')"
-          # The update and release-preparation tests also read the packager configurations.
-          manifest_inputs='^(scripts/(updates/|prepare-release\.py$|test_prepare_release\.py$)|packager\.(stable|preview)\.toml$|packaging/|assets/logo/|\.github/workflows/ci\.yml$)'
+          # The update and release-preparation tests also read the packager configurations and the
+          # icons, DMG backgrounds and Info.plist they name.
+          manifest_inputs='^(scripts/(updates/|prepare-release\.py$|test_prepare_release\.py$)|packager\.(stable|preview)\.toml$|packaging/|assets/(logo|dmg)/|\.github/workflows/ci\.yml$)'
           manifest="$(flag "$manifest_inputs")"
           # What the app builds read (architecture §4.3): build-core.sh builds the core with the
           # bundled docs, the icons, fonts, themes and notices, then each app's own sources. Cargo
@@ -88,25 +106,30 @@ jobs:
           android_inputs="$mobile_inputs|^apps/native-android/"
           # DatalithUITests bundles the theme fixtures.
           ios_inputs="$mobile_inputs|^apps/native-ios/|^fixtures/themes/"
-          # The input fingerprint of a job: its input files (path, mode, blob) in the tree this run
-          # tests, which on a PR is GitHub's merge commit, not the PR head. A result is reused only
-          # for the same fingerprint (below). 64 bits keep the step name that records it short.
-          fingerprint() {
-            git ls-tree -r -z --full-tree --format='%(objectmode) %(objectname)%x09%(path)' HEAD \
-              | tr '\0' '\n' | RE="$1" awk -F '\t' '$2 ~ ENVIRON["RE"]' | git hash-object --stdin \
-              | cut -c1-16
-          }
           android="$(flag "$android_inputs")"
           ios="$(flag "$ios_inputs")"
           # Files the ci job (fmt, clippy, tests) never reads: docs, contributor and release
-          # tooling, other workflows. docs/vault/ is embedded in the binary and read by tests, and
-          # ci.yml tests itself, so both count as code. Anything else counts as code too.
+          # tooling, other workflows. Anything else counts as code, and so do docs/vault/ (embedded
+          # in the binary and read by tests) and ci.yml (which tests itself).
           untested='^(README\.md|CHANGELOG\.md|CONTRIBUTING\.md|todo\.txt|renovate\.json|\.pre-commit-config\.yaml|release-please-config\.json|\.release-please-manifest\.json|deny\.toml|nfpm\.yaml|packager\.(stable|preview)\.toml|\.agents/|\.github/|docs/|packaging/|scripts/(hooks|licenses)/|scripts/lib/tools\.sh$|scripts/tool-versions\.env$|scripts/[^/]+\.py$|scripts/updates/[^/]+\.py$)'
-          touches_code() {
-            [[ "$1" == "*" ]] || grep -vE "$untested" <<<"$1" | grep -q . \
-              || grep -qE '^(docs/vault/|\.github/workflows/ci\.yml$)' <<<"$1"
-          }
-          if touches_code "$changed"; then code=true; else code=false; fi
+          tested='^(docs/vault/|\.github/workflows/ci\.yml$)'
+          code="$(flag . "$untested" "$tested")"
+          # The parity ratchet compares the baseline with every committed version of it, so its
+          # result depends on the history, not only on the tree: a baseline lowered then restored
+          # within a push leaves no diff. When a commit of the push or of the PR touches the baseline
+          # or what defines the ratchet, ci runs in full and nothing reuses or skips it.
+          ratchet_files=(scripts/mobile/parity-baseline.toml scripts/mobile/check-parity.sh
+            crates/datalith-native-core/tests/parity_shells.rs crates/datalith-native-core/tests/scan)
+          ratchet=true
+          if [[ -n "$base" ]]; then
+            if [[ "$EVENT" == pull_request ]]; then range="$base..$PR_HEAD"; else range="$base..$SHA"; fi
+            touched="$(git log -n 1 --format=%H "$range" -- "${ratchet_files[@]}")"
+            [[ -n "$touched" ]] || ratchet=false
+          fi
+          if $ratchet; then
+            code=true
+            echo "::notice::A commit touches the parity ratchet (or the range is unknown): ci runs in full."
+          fi
           # Inputs of the Rust cache key: main must rebuild to refresh it when they change.
           rust_deps="$(flag '^(Cargo\.(toml|lock)|(crates|apps|tools)/.+/Cargo\.toml|rust-toolchain\.toml|\.cargo/)')"
           mode=full
@@ -124,7 +147,7 @@ jobs:
               .jobs[] | select(.name == \"$2\")
               | .conclusion == \"skipped\" or (.conclusion == \"success\" and (\"$2\" != \"ci\"
                 or any(.steps[]; .name == \"Run tests\" and .conclusion == \"success\")))" \
-              | grep -qx true
+              | awk '$0 == "true" { ok = 1 } END { exit !ok }'
           }
 
           if [[ "$EVENT" == push ]]; then
@@ -143,8 +166,9 @@ jobs:
               fi
             done
             if $verified; then
-              # Only refresh main's caches, and only when their keys change.
-              if $rust_deps; then mode=warm; else mode=skip; fi
+              # Only refresh main's caches, and only when their keys change; ci still runs in full
+              # when the ratchet's history moved.
+              if $ratchet; then mode=full; elif $rust_deps; then mode=warm; else mode=skip; fi
               # The app jobs have no light mode: they rebuild in full, and only when their cache
               # keys change (Rust, and Gradle for Android).
               gradle_key='^apps/native-android/(.+\.gradle\.kts|gradle\.properties|gradle/wrapper/gradle-wrapper\.properties)$'
@@ -160,12 +184,12 @@ jobs:
           if [[ "$EVENT" == pull_request && "$SAME_REPO" == true && -n "$base" \
                 && "$HEAD_REF" == release-please--branches--main* ]]; then
             version_only=true
-            if grep -qvE '^(Cargo\.(toml|lock)|CHANGELOG\.md|THIRD-PARTY-NOTICES\.md|\.release-please-manifest\.json)$' <<<"$changed"; then
+            if has "$changed" . '^(Cargo\.(toml|lock)|CHANGELOG\.md|THIRD-PARTY-NOTICES\.md|\.release-please-manifest\.json)$'; then
               version_only=false
             fi
             # In the manifests, only `version = ...` lines may change.
             if git diff --unified=0 "$base" HEAD -- Cargo.toml Cargo.lock \
-                | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' | grep -qvE '^[-+]version = '; then
+                | awk '/^[-+]/ && !/^(\+\+\+|---) / && !/^[-+]version = / { found = 1 } END { exit !found }'; then
               version_only=false
             fi
             if $version_only; then
@@ -180,10 +204,20 @@ jobs:
             echo "::notice::Only files the ci job never reads changed: skipping it."
           fi
 
-          fp_licenses="$(fingerprint "$licenses_inputs")"
-          fp_manifest="$(fingerprint "$manifest_inputs")"
-          fp_android="$(fingerprint "$android_inputs")"
-          fp_ios="$(fingerprint "$ios_inputs")"
+          # fingerprint COMMIT INCLUDE [EXCLUDE [UNLESS]]: the input fingerprint of a job, the hash
+          # of its input files (mode, blob, path) in the tree it tests. That is GitHub's merge commit
+          # on a PR, except for ci on an internal PR, which tests the PR head. A job's result is
+          # reused only for the same fingerprint (below).
+          fingerprint() {
+            git ls-tree -r -z --full-tree --format='%(objectmode) %(objectname)%x09%(path)' "$1" \
+              | tr '\0' '\n' | pick "${@:2}" | git hash-object --stdin
+          }
+          if [[ "$INTERNAL_PR" == true ]]; then ci_commit="$PR_HEAD"; else ci_commit=HEAD; fi
+          fp_ci="$(fingerprint "$ci_commit" . "$untested" "$tested")"
+          fp_licenses="$(fingerprint HEAD "$licenses_inputs")"
+          fp_manifest="$(fingerprint HEAD "$manifest_inputs")"
+          fp_android="$(fingerprint HEAD "$android_inputs")"
+          fp_ios="$(fingerprint HEAD "$ios_inputs")"
           # cover JOB FINGERPRINT: this run vouches for JOB's fingerprint, because JOB tests it (the
           # run only succeeds if it passes) or reused a run that vouched for it.
           covered=""
@@ -201,31 +235,27 @@ jobs:
               | tr ' ' '\n' | sed -n "s/^$2=//p"
           }
 
-          # A push to a PR reuses the results of the previous head's run:
-          # - ci checks out the PR head (fork PRs aside, which gain nothing from skipping it), so
-          #   it compares the two heads (--no-renames, as above);
-          # - the other jobs test GitHub's merge commit, which also moves with the base: each one
-          #   is skipped only when that run vouched for the same fingerprint.
-          if [[ "$EVENT" == pull_request && "$ACTION" == synchronize && -n "$BEFORE" ]] \
-              && { git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
-                   || git fetch -q --no-tags --filter=blob:none origin "$BEFORE"; }; then
-            since="$(git diff --no-renames --name-only "$BEFORE" "$PR_HEAD")"
-            if [[ "$mode" != skip ]] && ! touches_code "$since" && verified "$BEFORE" ci; then
-              mode=skip
-              echo "::notice::Only files the ci job never reads changed since $BEFORE, which passed it: skipping it."
-            fi
-            # reuse JOB FLAG FINGERPRINT: whether JOB, still to run (FLAG), can reuse BEFORE's run.
+          # A push to a PR skips each job still to run whose fingerprint the previous head's run
+          # vouched for. ci must also have run its tests there (a formatting-only run vouches
+          # without them), and the ratchet's history must not have moved.
+          if [[ "$EVENT" == pull_request && "$ACTION" == synchronize && -n "$BEFORE" ]]; then
+            # reuse JOB RUNS FINGERPRINT: whether JOB, still to run (RUNS), can reuse BEFORE's run.
             reuse() {
-              ${!2} || return 1
+              $2 || return 1
               [[ "$(recorded "$BEFORE" "$1")" == "$3" ]] || return 1
               cover "$1" "$3"
               echo "::notice::The inputs of $1 are those $BEFORE's run passed ($3): skipping it."
             }
-            if reuse license-compliance licenses "$fp_licenses"; then licenses=false; advisories=false; fi
-            if reuse update-manifest manifest "$fp_manifest"; then manifest=false; fi
-            if reuse android android "$fp_android"; then android=false; fi
-            if reuse ios ios "$fp_ios"; then ios=false; fi
+            ci_runs=false
+            if [[ "$mode" != skip ]] && ! $ratchet && verified "$BEFORE" ci; then ci_runs=true; fi
+            if reuse ci "$ci_runs" "$fp_ci"; then mode=skip; fi
+            if reuse license-compliance "$licenses" "$fp_licenses"; then licenses=false; advisories=false; fi
+            if reuse update-manifest "$manifest" "$fp_manifest"; then manifest=false; fi
+            if reuse android "$android" "$fp_android"; then android=false; fi
+            if reuse ios "$ios" "$fp_ios"; then ios=false; fi
           fi
+          # Only a full ci runs the tests; light and warm vouch for nothing.
+          if [[ "$mode" == full ]]; then cover ci "$fp_ci"; fi
           if $licenses; then cover license-compliance "$fp_licenses"; fi
           if $manifest; then cover update-manifest "$fp_manifest"; fi
           if $android; then cover android "$fp_android"; fi
