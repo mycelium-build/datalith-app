@@ -366,9 +366,8 @@ impl Folder {
             .flex()
             .items_center()
             .children(chevron);
-        // The open document, or the row whose sheet is open.
         let lifted = workspace.menu_target() == Some(path);
-        let active = Some(path) == selected || lifted;
+        let active = Some(path) == selected;
         // The kind is in the icon: an extension stays, quiet, for two files
         // that share a name.
         let name_text = match extension {
@@ -428,7 +427,7 @@ impl Folder {
         let mut fill = if active { theme.selection } else { surface };
         let flash = workspace.flashing(path, reduce);
         if flash > 0. {
-            fill = fill.blend(theme.selection.opacity(flash));
+            fill = fill.blend(theme.foreground.opacity(0.1 * flash));
         }
         let pressed = workspace.pressed(path, reduce);
         if pressed > 0. {
