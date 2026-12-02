@@ -69,12 +69,20 @@ fn check(shell: &TestShell, held: &Update, context: &str) {
     let state = shell.state();
     // Sparse delivery: the shell's store, built from the updates alone, is the core's snapshot.
     assert_eq!(held, &shell.snapshot(), "{context}: store and core differ");
-    assert_eq!(held, &state.snapshot(), "{context}: snapshot is stale");
+    // Nothing is delivered before `AppStarted`; from then on the store follows the state.
+    if state.started() {
+        assert_eq!(held, &state.snapshot(), "{context}: snapshot is stale");
+    }
     // Loading ends exactly when the preferences are read.
     assert_eq!(
         held.shell.as_ref().map(|shell| shell.loading),
         Some(state.prefs.is_none()),
         "{context}: loading flag"
+    );
+    // Jobs run inline here, so every pause is settled once handled.
+    assert_eq!(
+        state.lifecycle.pauses_settled, state.pauses,
+        "{context}: unsettled pause"
     );
     // A pending preference write always has its flush timer, within the debounce.
     if state.prefs_dirty && state.prefs_error.is_none() {
@@ -85,9 +93,9 @@ fn check(shell: &TestShell, held: &Update, context: &str) {
         );
     }
     assert!(
-        state.prefs_error.is_none(),
+        state.prefs_error.is_none() && state.prefs_unreadable.is_none(),
         "{context}: {:?}",
-        state.prefs_error
+        state.lifecycle.prefs
     );
 }
 
@@ -109,8 +117,13 @@ fn random_actions_keep_invariants() -> Result<(), String> {
                 held.apply(update.clone());
             }
             let context = format!("seed {seed}, step {step}");
-            // An update carries only slices that changed, and never nothing.
-            let mut replay = held_before;
+            // An update carries only slices that changed, and never nothing. The first one
+            // carries every slice, whatever the shell held before.
+            let mut replay = if delivered == 0 {
+                Update::default()
+            } else {
+                held_before
+            };
             for update in shell.updates.iter().skip(delivered) {
                 assert!(!update.is_empty(), "{context}: empty update");
                 assert!(
@@ -121,6 +134,10 @@ fn random_actions_keep_invariants() -> Result<(), String> {
                     update.theme.is_none() || update.theme != replay.theme,
                     "{context}: unchanged theme slice sent"
                 );
+                assert!(
+                    update.lifecycle.is_none() || update.lifecycle != replay.lifecycle,
+                    "{context}: unchanged lifecycle slice sent"
+                );
                 replay.apply(update.clone());
             }
             check(&shell, &held, &context);
@@ -129,7 +146,11 @@ fn random_actions_keep_invariants() -> Result<(), String> {
         shell.dispatch(Action::AppPaused);
         if let Some(expected) = &shell.state().prefs {
             let written = prefs::load(dir.path())?;
-            assert_eq!(&written, expected, "seed {seed}: prefs.json after pause");
+            assert_eq!(
+                written.as_ref(),
+                Some(expected),
+                "seed {seed}: prefs.json after pause"
+            );
         }
     }
     Ok(())

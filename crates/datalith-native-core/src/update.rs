@@ -6,7 +6,9 @@
 use std::time::Duration;
 
 use crate::prefs::Prefs;
-use crate::view::{Action, AppConfig, Effect, ShellView, ThemeView, Update};
+use crate::view::{
+    Action, AppConfig, Effect, LifecycleView, PrefsStatus, ShellView, ThemeView, Update,
+};
 
 /// How long preference changes wait before they are written, so a burst is one write.
 pub const PREFS_DEBOUNCE: Duration = Duration::from_millis(500);
@@ -19,16 +21,26 @@ pub struct State {
     pub prefs: Option<Prefs>,
     /// Preferences changed since the last write was queued.
     pub prefs_dirty: bool,
-    /// The last error reading or writing `prefs.json`, kept for diagnostics.
+    /// `prefs.json` exists but could not be read: it is never written this session.
+    pub prefs_unreadable: Option<String>,
+    /// The last error writing `prefs.json`, until a write succeeds.
     pub prefs_error: Option<String>,
-    pub started: bool,
+    /// Where reading `prefs.json` at start stands.
+    pub prefs_load: PrefsLoad,
+    /// `SavePrefs` jobs queued whose results have not come back.
+    pub prefs_saving: u32,
+    /// `AppPaused` handled so far; `lifecycle.pauses_settled` catches up once the writes are done.
+    pub pauses: u64,
+    /// The app object is going away: everything that becomes dirty is written at once.
+    pub stopping: bool,
     pub shell: ShellView,
     pub theme: ThemeView,
+    pub lifecycle: LifecycleView,
 }
 
 impl State {
     #[must_use]
-    pub const fn new(config: AppConfig) -> Self {
+    pub fn new(config: AppConfig) -> Self {
         let shell = ShellView {
             layout: config.layout,
             loading: true,
@@ -40,10 +52,15 @@ impl State {
             config,
             prefs: None,
             prefs_dirty: false,
+            prefs_unreadable: None,
             prefs_error: None,
-            started: false,
+            prefs_load: PrefsLoad::NotStarted,
+            prefs_saving: 0,
+            pauses: 0,
+            stopping: false,
             shell,
             theme,
+            lifecycle: LifecycleView::default(),
         }
     }
 
@@ -53,8 +70,30 @@ impl State {
         Update {
             shell: Some(self.shell.clone()),
             theme: Some(self.theme.clone()),
+            lifecycle: Some(self.lifecycle.clone()),
         }
     }
+
+    /// Whether `AppStarted` was handled.
+    #[must_use]
+    pub fn started(&self) -> bool {
+        self.prefs_load != PrefsLoad::NotStarted
+    }
+
+    /// Whether a pause is waiting for writes to finish.
+    #[must_use]
+    pub const fn pause_pending(&self) -> bool {
+        self.lifecycle.pauses_settled < self.pauses
+    }
+}
+
+/// Reading `prefs.json`, once per process, after `AppStarted`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrefsLoad {
+    NotStarted,
+    /// `LoadPrefs` is queued or running.
+    Loading,
+    Done,
 }
 
 /// What enters the core thread's mailbox.
@@ -63,7 +102,8 @@ pub enum Event {
     Action(Action),
     Job(JobResult),
     Timer(TimerId),
-    /// The app object is going away: write what is pending.
+    /// The app object is going away: write what is pending, and what the jobs still running make
+    /// pending.
     Stopping,
 }
 
@@ -100,7 +140,8 @@ impl Job {
 /// What a job reports back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JobResult {
-    PrefsLoaded(Result<Prefs, String>),
+    /// `Ok(None)`: there is no `prefs.json` yet.
+    PrefsLoaded(Result<Option<Prefs>, String>),
     PrefsSaved(Result<(), String>),
 }
 
@@ -130,27 +171,26 @@ pub fn update(state: &mut State, event: Event, out: &mut Outbox) {
         Event::Job(result) => job_result(state, result, out),
         Event::Timer(TimerId::PrefsFlush) => flush_prefs(state, out),
         Event::Stopping => {
-            out.timers.push(TimerOp::Cancel {
-                id: TimerId::PrefsFlush,
-            });
-            flush_prefs(state, out);
+            state.stopping = true;
+            flush_now(state, out);
         }
     }
+    settle_pause(state);
+    state.lifecycle.prefs = prefs_status(state);
 }
 
 fn action_event(state: &mut State, action: &Action, out: &mut Outbox) {
     match *action {
         Action::AppStarted => {
-            if !state.started {
-                state.started = true;
+            if !state.started() {
+                state.prefs_load = PrefsLoad::Loading;
                 out.jobs.push(Job::LoadPrefs);
             }
         }
         Action::AppPaused => {
-            out.timers.push(TimerOp::Cancel {
-                id: TimerId::PrefsFlush,
-            });
-            flush_prefs(state, out);
+            state.pauses = state.pauses.saturating_add(1);
+            // While loading, the load's result flushes at once (`job_result`).
+            flush_now(state, out);
         }
         Action::AppResumed => {}
         Action::LayoutChanged { class } => state.shell.layout = class,
@@ -161,26 +201,42 @@ fn action_event(state: &mut State, action: &Action, out: &mut Outbox) {
 fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
     match result {
         JobResult::PrefsLoaded(loaded) => {
-            // An unreadable file starts over; the next write replaces it.
-            let mut prefs = loaded.unwrap_or_else(|error| {
-                state.prefs_error = Some(error);
-                Prefs::new()
-            });
+            state.prefs_load = PrefsLoad::Done;
+            let mut prefs = match loaded {
+                Ok(Some(prefs)) => prefs,
+                Ok(None) => Prefs::new(),
+                // The file stays as it is: defaults for this session, and no writes.
+                Err(error) => {
+                    state.prefs_unreadable = Some(error);
+                    Prefs::new()
+                }
+            };
             prefs.launches = prefs.launches.saturating_add(1);
             state.prefs = Some(prefs);
             state.shell.loading = false;
             mark_prefs_dirty(state, out);
+            if state.pause_pending() || state.stopping {
+                flush_now(state, out);
+            }
         }
-        JobResult::PrefsSaved(Ok(())) => state.prefs_error = None,
-        JobResult::PrefsSaved(Err(error)) => {
-            state.prefs_error = Some(error);
-            // Try again with the next change or pause.
-            state.prefs_dirty = true;
+        JobResult::PrefsSaved(saved) => {
+            state.prefs_saving = state.prefs_saving.saturating_sub(1);
+            match saved {
+                Ok(()) => state.prefs_error = None,
+                Err(error) => {
+                    state.prefs_error = Some(error);
+                    // Try again with the next change or pause.
+                    state.prefs_dirty = true;
+                }
+            }
         }
     }
 }
 
 fn mark_prefs_dirty(state: &mut State, out: &mut Outbox) {
+    if state.prefs_unreadable.is_some() {
+        return;
+    }
     state.prefs_dirty = true;
     out.timers.push(TimerOp::Arm {
         id: TimerId::PrefsFlush,
@@ -188,9 +244,40 @@ fn mark_prefs_dirty(state: &mut State, out: &mut Outbox) {
     });
 }
 
+/// Writes what is pending without waiting for the debounce.
+fn flush_now(state: &mut State, out: &mut Outbox) {
+    out.timers.push(TimerOp::Cancel {
+        id: TimerId::PrefsFlush,
+    });
+    flush_prefs(state, out);
+}
+
 fn flush_prefs(state: &mut State, out: &mut Outbox) {
+    if state.prefs_unreadable.is_some() {
+        return;
+    }
     if let (true, Some(prefs)) = (state.prefs_dirty, &state.prefs) {
         state.prefs_dirty = false;
+        state.prefs_saving = state.prefs_saving.saturating_add(1);
         out.jobs.push(Job::SavePrefs(prefs.clone()));
+    }
+}
+
+/// A pause is settled once no write it caused, and no load it waits for, is still running.
+fn settle_pause(state: &mut State) {
+    if state.pause_pending() && state.prefs_load != PrefsLoad::Loading && state.prefs_saving == 0 {
+        state.lifecycle.pauses_settled = state.pauses;
+    }
+}
+
+fn prefs_status(state: &State) -> PrefsStatus {
+    match (&state.prefs_unreadable, &state.prefs_error) {
+        (Some(reason), _) => PrefsStatus::Unreadable {
+            reason: reason.clone(),
+        },
+        (None, Some(reason)) => PrefsStatus::WriteFailed {
+            reason: reason.clone(),
+        },
+        (None, None) => PrefsStatus::Ok,
     }
 }

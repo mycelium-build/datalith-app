@@ -1,11 +1,13 @@
-//! A fake shell for host tests (architecture §2.2): the same `Core` the runtime drives, with jobs
-//! run inline, a virtual clock for the timers, and every update and effect recorded.
+//! A fake shell for host tests (architecture §2.2).
+//!
+//! The same `Core` the runtime drives, with jobs run inline (or held until the test completes
+//! them), a virtual clock for the timers, and every update and effect recorded.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
 use crate::core::{Core, JobContext};
-use crate::update::{Event, Outbox, State, TimerId, TimerOp};
+use crate::update::{Event, Job, Outbox, State, TimerId, TimerOp};
 use crate::view::{Action, AppConfig, Effect, Update};
 
 pub struct TestShell {
@@ -14,6 +16,9 @@ pub struct TestShell {
     /// The virtual clock, from the shell's creation.
     now: Duration,
     timers: BTreeMap<TimerId, Duration>,
+    /// Hold jobs in `pending` instead of running them inline.
+    defer_jobs: bool,
+    pending: VecDeque<Job>,
     /// Every update delivered, in order.
     pub updates: Vec<Update>,
     /// Every effect delivered, in order.
@@ -29,9 +34,19 @@ impl TestShell {
             context,
             now: Duration::ZERO,
             timers: BTreeMap::new(),
+            defer_jobs: false,
+            pending: VecDeque::new(),
             updates: Vec::new(),
             effects: Vec::new(),
         }
+    }
+
+    /// Holds every job from now on until [`Self::complete_job`] or [`Self::take_job`], as a slow
+    /// lane would, so a test can interleave actions with running jobs.
+    #[must_use]
+    pub const fn deferring_jobs(mut self) -> Self {
+        self.defer_jobs = true;
+        self
     }
 
     /// Dispatches an action and runs every job it causes, then delivers the update.
@@ -43,6 +58,32 @@ impl TestShell {
     pub fn send(&mut self, event: Event) {
         self.handle(event);
         self.deliver();
+    }
+
+    /// The jobs held so far, oldest first.
+    #[must_use]
+    pub const fn pending_jobs(&self) -> &VecDeque<Job> {
+        &self.pending
+    }
+
+    /// Runs the oldest held job and feeds its result back. False when none was held.
+    pub fn complete_job(&mut self) -> bool {
+        let Some(job) = self.pending.pop_front() else {
+            return false;
+        };
+        let result = self.context.run(job);
+        self.send(Event::Job(result));
+        true
+    }
+
+    /// Runs the held jobs, and those they cause, until none is left.
+    pub fn complete_jobs(&mut self) {
+        while self.complete_job() {}
+    }
+
+    /// Removes the oldest held job without running it: the test sends a result of its choice.
+    pub fn take_job(&mut self) -> Option<Job> {
+        self.pending.pop_front()
     }
 
     /// Moves the virtual clock forward and fires the timers that fall due, in deadline order.
@@ -103,8 +144,12 @@ impl TestShell {
             }
         }
         for job in jobs {
-            let result = self.context.run(job);
-            self.handle(Event::Job(result));
+            if self.defer_jobs {
+                self.pending.push_back(job);
+            } else {
+                let result = self.context.run(job);
+                self.handle(Event::Job(result));
+            }
         }
     }
 

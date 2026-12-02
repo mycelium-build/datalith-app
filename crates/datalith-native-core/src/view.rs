@@ -57,29 +57,61 @@ pub struct ThemeView {
     pub dark: bool,
 }
 
+/// The health of `prefs.json`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum PrefsStatus {
+    #[default]
+    Ok,
+    /// The file exists but cannot be read (damaged, from a newer build, or an IO error). It is
+    /// left untouched and nothing is written for the rest of the session: the app runs on
+    /// defaults in memory until a recovery or a migration deals with the file.
+    Unreadable { reason: String },
+    /// The last write failed; the next change or pause tries again.
+    WriteFailed { reason: String },
+}
+
+/// The app's lifecycle as the shell needs it (§6).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct LifecycleView {
+    /// How many `AppPaused` the core handled whose writes are done (written or failed). It rises
+    /// in an `Update` after each pause, even when there was nothing to write, so a shell that
+    /// counts the pauses it dispatched holds its background-task assertion until this reaches
+    /// its count.
+    pub pauses_settled: u64,
+    pub prefs: PrefsStatus,
+}
+
 /// A sparse snapshot: a slice is `Some` only when it changed since the last update delivered.
-/// `App::snapshot` fills every slice.
+/// The first update, sent once `AppStarted` was handled, and `App::snapshot` fill every slice.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, uniffi::Record)]
 pub struct Update {
     pub shell: Option<ShellView>,
     pub theme: Option<ThemeView>,
+    pub lifecycle: Option<LifecycleView>,
 }
 
 impl Update {
     /// Whether no slice changed.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.shell.is_none() && self.theme.is_none()
+        self.shell.is_none() && self.theme.is_none() && self.lifecycle.is_none()
     }
 
     /// Lays `newer` over `self`, slice by slice, as a shell's store does.
-    pub const fn apply(&mut self, newer: Self) {
-        let Self { shell, theme } = newer;
+    pub fn apply(&mut self, newer: Self) {
+        let Self {
+            shell,
+            theme,
+            lifecycle,
+        } = newer;
         if shell.is_some() {
             self.shell = shell;
         }
         if theme.is_some() {
             self.theme = theme;
+        }
+        if lifecycle.is_some() {
+            self.lifecycle = lifecycle;
         }
     }
 }

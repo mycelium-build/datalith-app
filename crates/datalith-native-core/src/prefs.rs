@@ -19,7 +19,7 @@ pub struct Prefs {
     pub version: u32,
     /// Launches counted so far; the empty-content hint stops after the third (§2.3).
     pub launches: u32,
-    /// Keys a newer build wrote, kept as they are so a downgrade loses nothing.
+    /// Keys this build does not know, kept as they are so nothing is lost on a rewrite.
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
 }
@@ -40,26 +40,34 @@ pub fn path(data_dir: &Path) -> PathBuf {
     data_dir.join(FILE_NAME)
 }
 
-/// Reads `prefs.json`. A missing file gives fresh preferences.
+/// Reads `prefs.json`: `None` when there is no file yet.
 ///
 /// # Errors
-/// The file exists but cannot be read or is not valid preferences JSON.
-pub fn load(data_dir: &Path) -> Result<Prefs, String> {
+/// The file exists but cannot be read, is not valid preferences JSON, or was written by a newer
+/// format than [`VERSION`]. The caller must then leave the file alone.
+pub fn load(data_dir: &Path) -> Result<Option<Prefs>, String> {
     let file = path(data_dir);
+    let describe = |error: &dyn std::fmt::Display| format!("{}: {error}", file.display());
     match std::fs::read(&file) {
         Ok(bytes) => {
-            let mut prefs: Prefs = serde_json::from_slice(&bytes)
-                .map_err(|error| format!("{}: {error}", file.display()))?;
-            prefs.version = prefs.version.max(VERSION);
-            Ok(prefs)
+            let mut prefs: Prefs =
+                serde_json::from_slice(&bytes).map_err(|error| describe(&error))?;
+            if prefs.version > VERSION {
+                return Err(describe(&format_args!(
+                    "format {} is newer than this build's {VERSION}",
+                    prefs.version
+                )));
+            }
+            prefs.version = VERSION;
+            Ok(Some(prefs))
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Prefs::new()),
-        Err(error) => Err(format!("{}: {error}", file.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(describe(&error)),
     }
 }
 
-/// Writes `prefs.json` through a temporary sibling and a rename, so a reader never sees half a
-/// file.
+/// Writes `prefs.json` through a temporary sibling and a rename, then syncs the folder, so a
+/// reader never sees half a file and the rename survives a power loss.
 ///
 /// # Errors
 /// The folder cannot be created or written.
@@ -76,6 +84,19 @@ pub fn save(data_dir: &Path, prefs: &Prefs) -> Result<(), String> {
     temporary
         .persist(path(data_dir))
         .map_err(|error| describe(&error))?;
+    sync_directory(data_dir).map_err(|error| describe(&error))
+}
+
+/// Makes a rename inside `directory` durable.
+#[cfg(unix)]
+fn sync_directory(directory: &Path) -> std::io::Result<()> {
+    std::fs::File::open(directory)?.sync_all()
+}
+
+/// Windows cannot open a folder as a file; NTFS journals the rename.
+#[cfg(not(unix))]
+#[expect(clippy::unnecessary_wraps, reason = "the Unix version can fail")]
+const fn sync_directory(_directory: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
@@ -85,9 +106,9 @@ mod tests {
     use super::{Prefs, VERSION, load, path, save};
 
     #[test]
-    fn missing_file_gives_fresh_prefs() -> Result<(), String> {
+    fn missing_file_is_none() -> Result<(), String> {
         let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
-        assert_eq!(load(dir.path())?, Prefs::new());
+        assert_eq!(load(dir.path())?, None);
         Ok(())
     }
 
@@ -99,11 +120,11 @@ mod tests {
             r#"{"version": 1, "launches": 2, "futureKey": [1, 2]}"#,
         )
         .map_err(|error| error.to_string())?;
-        let mut prefs = load(dir.path())?;
+        let mut prefs = load(dir.path())?.ok_or("no prefs")?;
         assert_eq!(prefs.launches, 2);
         prefs.launches = 3;
         save(dir.path(), &prefs)?;
-        let again = load(dir.path())?;
+        let again = load(dir.path())?.ok_or("no prefs")?;
         assert_eq!(again, prefs);
         assert_eq!(again.version, VERSION);
         assert!(again.unknown.contains_key("futureKey"));
@@ -111,10 +132,35 @@ mod tests {
     }
 
     #[test]
-    fn unreadable_file_is_an_error() -> Result<(), String> {
+    fn a_file_without_version_is_this_version() -> Result<(), String> {
         let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
-        std::fs::write(path(dir.path()), "{").map_err(|error| error.to_string())?;
-        assert!(load(dir.path()).is_err());
+        std::fs::write(path(dir.path()), r#"{"launches": 4}"#)
+            .map_err(|error| error.to_string())?;
+        let prefs = load(dir.path())?.ok_or("no prefs")?;
+        assert_eq!((prefs.version, prefs.launches), (VERSION, 4));
+        Ok(())
+    }
+
+    #[test]
+    fn unreadable_files_are_errors() -> Result<(), String> {
+        for content in [
+            "{",
+            r#"{"version": 1, "launches": "three"}"#,
+            r#"{"version": 2, "launches": 1}"#,
+        ] {
+            let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
+            std::fs::write(path(dir.path()), content).map_err(|error| error.to_string())?;
+            assert!(load(dir.path()).is_err(), "{content}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn save_creates_the_folder() -> Result<(), String> {
+        let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let nested = dir.path().join("a/b");
+        save(&nested, &Prefs::new())?;
+        assert_eq!(load(&nested)?, Some(Prefs::new()));
         Ok(())
     }
 }

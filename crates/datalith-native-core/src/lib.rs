@@ -24,7 +24,8 @@ pub use platform::{
     DocumentAttributes, DocumentProvider, Platform, PlatformError, ShellSink, VaultAccess,
 };
 pub use view::{
-    Action, AppConfig, Effect, LayoutClass, PlatformKind, ShellView, ThemeView, Update,
+    Action, AppConfig, Effect, LayoutClass, LifecycleView, PlatformKind, PrefsStatus, ShellView,
+    ThemeView, Update,
 };
 
 uniffi::setup_scaffolding!();
@@ -37,16 +38,19 @@ pub use datalith_android_ffi as legacy_android;
 #[cfg(feature = "legacy-ios")]
 pub use datalith_native_ios_ffi as legacy_ios;
 
-/// A failure to start the core.
+/// A failure of the core itself.
 #[derive(Debug, PartialEq, Eq, uniffi::Error)]
 pub enum CoreError {
+    /// The core's threads cannot be started.
     Start { reason: String },
+    /// The core thread ended (a `ShellSink` call failed) and takes no more actions.
+    Stopped { reason: String },
 }
 
 impl std::fmt::Display for CoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Start { reason } => f.write_str(reason),
+            Self::Start { reason } | Self::Stopped { reason } => f.write_str(reason),
         }
     }
 }
@@ -80,8 +84,13 @@ impl App {
     }
 
     /// Enqueues and returns. Never blocks; callable from any thread.
-    pub fn dispatch(&self, action: Action) {
-        self.runtime.send(update::Event::Action(action));
+    ///
+    /// # Errors
+    /// The core thread ended, because a `ShellSink` call failed: the app must be restarted.
+    pub fn dispatch(&self, action: Action) -> Result<(), CoreError> {
+        self.runtime
+            .send(update::Event::Action(action))
+            .map_err(|reason| CoreError::Stopped { reason })
     }
 
     /// Every slice, for the first render and for an Android Activity that was recreated.

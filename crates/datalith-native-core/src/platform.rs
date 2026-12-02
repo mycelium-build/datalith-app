@@ -93,6 +93,11 @@ pub trait Platform: Send + Sync {
 }
 
 /// Where the core delivers state and effects. Called on the core thread, in order.
+///
+/// Shells hop to their UI thread inside each call (iOS: `DispatchQueue.main.async`; Android:
+/// `StateFlow.value` or a channel collected on Main) and return at once: the core thread waits
+/// for nothing else. A call must not throw. If one does, the core logs it, stops calling the
+/// sink, writes what is pending and ends; `App::dispatch` then returns `CoreError::Stopped`.
 #[uniffi::export(with_foreign)]
 pub trait ShellSink: Send + Sync {
     fn update(&self, update: Update);
