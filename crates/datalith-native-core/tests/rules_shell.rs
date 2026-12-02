@@ -1149,3 +1149,37 @@ fn walk_row_acts(
     );
     Ok(())
 }
+
+/// Tapping the walk copy's recent row in the documentation's switcher closes the sheet and opens
+/// the walk copy, as a recent folder's row opens its folder.
+#[cfg(feature = "parity-walk")]
+#[test]
+fn walk_row_opens_the_walk_copy() -> TestResult {
+    let _documentation = documentation_lock();
+    let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let mut shell = TestShell::new(config(dir.path(), PlatformKind::Android));
+    shell.dispatch(Action::AppStarted);
+    shell.dispatch(Action::ParityShow {
+        step: "sheet.vaults.documentation".to_owned(),
+    });
+    assert_eq!(
+        shell.state().vault.as_ref().map(|v| &v.target),
+        Some(&VaultRef::Documentation)
+    );
+    let Some(SheetView::Vaults { rows, .. }) = sheet(&shell) else {
+        return Err("no switcher".to_owned());
+    };
+    let row = rows.first().ok_or("no recent row")?;
+    assert_eq!(row.grant, datalith_native_core::vault::WALK_GRANT);
+    assert!(!row.current);
+
+    shell.dispatch(Action::VaultSelected {
+        grant: row.grant.clone(),
+    });
+
+    assert!(sheet(&shell).is_none(), "the switcher stayed open");
+    let vault = shell.state().vault.as_ref().ok_or("no vault")?;
+    assert_eq!(vault.target, VaultRef::WalkCopy);
+    assert!(vault.ready, "the walk copy is still opening");
+    Ok(())
+}

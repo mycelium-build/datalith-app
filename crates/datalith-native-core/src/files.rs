@@ -674,6 +674,15 @@ pub fn vault_picked(state: &mut State, grant: String, name: String, out: &mut Ou
 
 /// A recent vault row.
 pub fn vault_selected(state: &mut State, grant: String, out: &mut Outbox) {
+    // The walk copy's row, shown by the walk's switcher steps: it opens the copy.
+    #[cfg(feature = "parity-walk")]
+    if state.walk_row && grant == crate::vault::WALK_GRANT {
+        state.sheet = None;
+        if state.vault.as_ref().map(|vault| &vault.target) != Some(&VaultRef::WalkCopy) {
+            open_vault(state, VaultRef::WalkCopy, out);
+        }
+        return;
+    }
     let known = state
         .prefs
         .as_ref()
