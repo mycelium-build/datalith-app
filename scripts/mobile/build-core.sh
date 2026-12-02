@@ -10,6 +10,7 @@
 # $CARGO_TARGET_DIR/<triple>/<profile>/libdatalith_native_core.a for the app to link. Writes
 #   <out-dir>/DatalithCore.swift
 #   <out-dir>/include/DatalithCoreFFI.h and <out-dir>/include/module.modulemap
+#   <out-dir>/Icons.xcassets and <out-dir>/IconAssets.swift (scripts/mobile/mobile-assets.sh)
 # With --xcframework (release packaging only) it builds both slices and also writes
 #   <out-dir>/DatalithCoreFFI.xcframework
 #
@@ -17,6 +18,8 @@
 #   <out-dir>/kotlin/build/mycelium/datalith/core/datalith_native_core.kt
 #   <out-dir>/jniLibs/arm64-v8a/libdatalith_native_core.so (stripped; the unstripped file stays in
 #   the target directory)
+#   <out-dir>/res/{drawable,font} and <out-dir>/kotlin/build/mycelium/datalith/core/IconAssets.kt
+#   (scripts/mobile/mobile-assets.sh)
 #
 # Profiles: debug is the `mobile-dev` cargo profile, release is `mobile-release`.
 # CARGO_TARGET_DIR defaults to <repo root>/target and may never point inside apps/.
@@ -192,6 +195,9 @@ case "$platform" in
             done
             publish "$stage/DatalithCoreFFI.xcframework" "$out/DatalithCoreFFI.xcframework"
         fi
+        "$root/scripts/mobile/mobile-assets.sh" ios "$stage/assets"
+        publish "$stage/assets/Icons.xcassets" "$out/Icons.xcassets"
+        publish "$stage/assets/IconAssets.swift" "$out/IconAssets.swift"
         publish "$stage/include" "$out/include"
         publish "$stage/swift/DatalithCore.swift" "$out/DatalithCore.swift"
         echo "build-core: link $library"
@@ -215,11 +221,12 @@ case "$platform" in
         strip_mode=--strip-debug
         [[ "$mode" == release ]] && strip_mode=--strip-unneeded
         "$llvm_strip" "$strip_mode" -o "$stage/jniLibs/arm64-v8a/$artefact" "$library"
+        # Icons, logo and fonts from assets/; IconAssets.kt lands beside the bindings.
+        "$root/scripts/mobile/mobile-assets.sh" android "$stage"
+        publish "$stage/res" "$out/res"
         publish "$stage/kotlin" "$out/kotlin"
         publish "$stage/jniLibs" "$out/jniLibs"
         ;;
 esac
-
-# F6: tools/mobile-assets <platform> <out-dir> runs here.
 
 echo "build-core: $platform $mode ($triple) -> $out"
