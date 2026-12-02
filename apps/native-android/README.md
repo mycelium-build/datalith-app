@@ -6,9 +6,12 @@ Install JDK 17, Android SDK 35, NDK r27 and cargo-ndk. Add the Rust target with
 From this directory, build the arm64 APK with one of these commands.
 
 - `./gradlew --max-workers=3 :app:assembleDebug` builds debug Kotlin and Rust.
-- `./gradlew --max-workers=3 :app:assembleRelease` builds optimized Kotlin with R8 and resource shrinking, and Rust with Cargo's release profile. It strips the packaged Rust library after generating its UniFFI bindings.
+- `./gradlew --max-workers=3 :app:assembleRelease` builds optimized Kotlin with R8 and resource shrinking, and Rust with the `mobile-release` profile.
 
-The build uses the workspace's `target/` directory, or `CARGO_TARGET_DIR` when set.
+Gradle runs `scripts/mobile/build-core.sh android <debug|release>`, which builds the one Rust library,
+`libdatalith_native_core.so` (the core and, until the migration ends, the old FFI crate), writes its
+Kotlin bindings and the icon, logo and font resources, and packages a stripped copy. The build uses
+the workspace's `target/` directory, or `CARGO_TARGET_DIR` when set.
 
 Both variants use `build.mycelium.datalith.native`. Release temporarily uses the
 local Android debug keystore for performance testing. When switching variants,
