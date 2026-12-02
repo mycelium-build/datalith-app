@@ -60,6 +60,7 @@ struct Sidebar: View {
                 .accessibilityAction(named: "New item") { actions(nil) }
             }.frame(minHeight: geo.size.height, alignment: .top)
           }
+          .accessibilityIdentifier("sidebarTree")
           .task(id: Reveal(path: model.path, width: viewportWidth)) {
             guard let path = model.path else { return }
             model.revealParent(of: path)
@@ -68,45 +69,15 @@ struct Sidebar: View {
           }
         }.id(model.currentVaultID)
       }
+
       Divider().overlay(Theme.border)
-      HStack(spacing: 0) {
-        toolbarButton("New note", icon: "note-plus", id: "sidebarNewNote") {
-          model.browserSheet = .create(parent, .note)
-        }
-        .highPriorityGesture(LongPressGesture().onEnded { _ in model.browserSheet = .creationTypes(parent) })
-        .accessibilityAction(named: "More creation options") { model.browserSheet = .creationTypes(parent) }
-        .disabled(!model.writable)
-        toolbarButton("New folder", icon: "folder-plus", id: "newFolder") {
-          model.browserSheet = .create(parent, .folder)
-        }.disabled(!model.writable)
-        toolbarButton("Rename", icon: "pen", id: "rename") {
-          if let current { model.browserSheet = .rename(current) }
-        }.disabled(!model.writable || current == nil)
-        toolbarButton("Settings", icon: "gear", id: "settings") {
-          model.settings = true
-        }
-      }
-      .padding(.leading, cornerInsets.left)
-      .padding(.trailing, cornerInsets.right)
-      .background(Theme.sidebar.ignoresSafeArea(.container, edges: .bottom))
-      .background { SidebarSafeArea(insets: $cornerInsets) }
-      .accessibilityElement(children: .contain)
-      .accessibilityIdentifier("sidebarToolbar")
+      SidebarToolbar(model: model)
+        .padding(.leading, cornerInsets.left)
+        .padding(.trailing, cornerInsets.right)
+        .frame(height: 48)
+        .background(Theme.sidebar.ignoresSafeArea(.container, edges: .bottom))
+        .background { SidebarSafeArea(insets: $cornerInsets) }
     }
-  }
-
-  private var parent: String { model.path?.parentKey ?? "" }
-  private var current: TreeNode? { model.path.flatMap { model.filesByPath[$0] } }
-
-  private func toolbarButton(_ label: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-      Pixel(icon).dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(SidebarActionStyle())
-    .pointerHighlight()
-    .accessibilityLabel(label).accessibilityIdentifier(id)
   }
 
   private struct Reveal: Equatable {
@@ -154,12 +125,71 @@ struct Sidebar: View {
   }
 }
 
-private struct SidebarActionStyle: ButtonStyle {
-  @Environment(\.isEnabled) private var enabled
+private struct SidebarToolbar: UIViewRepresentable {
+  let model: AppModel
+  @Environment(\.themeRevision) private var revision
 
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label.foregroundStyle(Theme.muted)
-      .opacity(enabled ? (configuration.isPressed ? 0.65 : 1) : 0.35)
+  final class Bar: UIToolbar {
+    var revision: Int?
+    var moreCreationOptions: (() -> Void)?
+
+    @objc func heldNewNote(_ gesture: UILongPressGestureRecognizer) {
+      if gesture.state == .began { moreCreationOptions?() }
+    }
+  }
+
+  func makeUIView(context: Context) -> Bar {
+    let bar = Bar()
+    bar.accessibilityIdentifier = "sidebarToolbar"
+    func parent() -> String { model.path?.parentKey ?? "" }
+    // A native button with explicit dimensions keeps its full hit area even in
+    // UIKit's compact toolbar metrics on the Duo cover display.
+    func button(_ icon: String, label: String, id: String, action: @escaping () -> Void) -> UIButton {
+      var config = UIButton.Configuration.plain()
+      config.image = Theme.barGlyph(icon)
+      let button = UIButton(configuration: config, primaryAction: UIAction { _ in action() })
+      button.accessibilityLabel = label
+      button.accessibilityIdentifier = id
+      button.widthAnchor.constraint(equalToConstant: 44).isActive = true
+      button.heightAnchor.constraint(equalToConstant: 44).isActive = true
+      return button
+    }
+    let note = button("note-plus", label: "New note", id: "sidebarNewNote") {
+      model.browserSheet = .create(parent(), .note)
+    }
+    bar.moreCreationOptions = { model.browserSheet = .creationTypes(parent()) }
+    note.addGestureRecognizer(UILongPressGestureRecognizer(target: bar, action: #selector(Bar.heldNewNote)))
+    note.accessibilityCustomActions = [UIAccessibilityCustomAction(name: "More creation options") { [weak bar] _ in
+      bar?.moreCreationOptions?()
+      return true
+    }]
+    let folder = button("folder-plus", label: "New folder", id: "newFolder") {
+      model.browserSheet = .create(parent(), .folder)
+    }
+    let rename = button("pen", label: "Rename", id: "rename") {
+      if let path = model.path, let current = model.filesByPath[path] { model.browserSheet = .rename(current) }
+    }
+    let settings = button("gear", label: "Settings", id: "settings") { model.settings = true }
+    var items = [UIBarButtonItem]()
+    for control in [note, folder, rename, settings] {
+      if !items.isEmpty { items.append(.flexibleSpace()) }
+      let item = UIBarButtonItem(customView: control)
+      if #available(iOS 26, *) { item.hidesSharedBackground = true }
+      items.append(item)
+    }
+    bar.items = items
+    return bar
+  }
+
+  func updateUIView(_ bar: Bar, context: Context) {
+    guard let items = bar.items else { return }
+    (items[0].customView as? UIButton)?.isEnabled = model.writable
+    (items[2].customView as? UIButton)?.isEnabled = model.writable
+    (items[4].customView as? UIButton)?.isEnabled = model.writable && model.path.flatMap { model.filesByPath[$0] } != nil
+    if bar.revision != revision {
+      bar.revision = revision
+      Theme.style(bar, surface: UIColor(Theme.sidebar))
+    }
   }
 }
 

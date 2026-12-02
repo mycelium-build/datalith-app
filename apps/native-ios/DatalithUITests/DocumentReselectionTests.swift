@@ -72,10 +72,6 @@ final class DocumentReselectionTests: XCTestCase {
       ("Draft.txt", app.textViews["noteReader"]),
     ] {
       launch(path)
-      if path == "Draft.txt" {
-        // A fresh writable text file opens in the editor. Reselection must retain reading mode.
-        app.buttons["editor.done"].tap()
-      }
       reselect(path, visible: view)
       app.terminate()
     }

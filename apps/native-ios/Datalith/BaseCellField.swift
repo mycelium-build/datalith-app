@@ -92,15 +92,7 @@ struct BaseCellField: UIViewRepresentable {
     field.textColor = UIColor(Theme.ink)
     if field.barThemeRevision != themeRevision, let bar = field.inputAccessoryView as? UIToolbar {
       field.barThemeRevision = themeRevision
-      let appearance = UIToolbarAppearance()
-      appearance.configureWithOpaqueBackground()
-      appearance.backgroundColor = UIColor(Theme.canvas)
-      appearance.shadowColor = UIColor(Theme.border)
-      bar.standardAppearance = appearance
-      bar.compactAppearance = appearance
-      bar.scrollEdgeAppearance = appearance
-      bar.compactScrollEdgeAppearance = appearance
-      bar.tintColor = UIColor(Theme.ink)
+      Theme.style(bar, surface: UIColor(Theme.canvas))
     }
     field.submit = commit
     field.cancel = { state.cancel() }

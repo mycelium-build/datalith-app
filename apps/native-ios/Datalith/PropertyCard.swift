@@ -4,7 +4,7 @@ final class PropertyAttachment: NSTextAttachment {
   let card: UIView
 
   @MainActor init(
-    block: Block, width: CGFloat, bodySize: CGFloat, unresolved: Set<String>,
+    block: Block, width: CGFloat, bodySize: CGFloat, unresolved: Set<String>, writable: Bool,
     edit: @escaping (Int) -> Void, follow: @escaping (String) -> Void
   ) {
     let pointSize = bodySize * 0.75
@@ -20,16 +20,19 @@ final class PropertyAttachment: NSTextAttachment {
       if let error = block.propertyError { Text(error).foregroundStyle(Theme.danger) }
       Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 4) {
         ForEach(Array(block.properties.enumerated()), id: \.offset) { _, property in
+          let editRow = TapGesture(count: 2).onEnded { edit(Int(property.sourceOffset)) }
           GridRow {
             Text(property.key).bold().foregroundStyle(Theme.ink)
+              .gesture(editRow, isEnabled: writable)
               .frame(width: keyWidth, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
               ForEach(Array(property.values.enumerated()), id: \.offset) { _, value in
                 switch value {
                 case .boolean(let checked):
                   TaskCheckbox(checked: checked, size: pointSize)
-                    .accessibilityLabel(checked ? "Checked" : "Unchecked").disabled(true)
-                case .text(let text): Text(text)
+                    .accessibilityLabel(checked ? "Checked" : "Unchecked")
+                    .gesture(editRow, isEnabled: writable)
+                case .text(let text): Text(text).gesture(editRow, isEnabled: writable)
                 case .link(let label, let target):
                   Button {
                     follow(target)
@@ -42,7 +45,7 @@ final class PropertyAttachment: NSTextAttachment {
                 }
               }
             }.frame(maxWidth: .infinity, alignment: .leading)
-          }.contentShape(Rectangle()).onTapGesture { edit(Int(property.sourceOffset)) }
+          }
         }
       }
     }
@@ -52,7 +55,7 @@ final class PropertyAttachment: NSTextAttachment {
       Color(uiColor: Theme.ui("muted.background", fallback: .secondarySystemFill)),
       in: RoundedRectangle(cornerRadius: 6)
     )
-    .contentShape(Rectangle()).onTapGesture { edit(0) }
+
     card = UIHostingConfiguration { content }.margins(.all, 0).makeContentView()
     super.init(data: nil, ofType: nil)
     let size = card.systemLayoutSizeFitting(

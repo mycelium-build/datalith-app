@@ -342,7 +342,7 @@ final class AppModel {
       dirty = false
       editing =
         hasText && writable && kind != .todo && kind != .base
-        && (kind != .note || DocumentOpenMode.current == .editing)
+        && DocumentOpenMode.current == .editing
       focusEditorOnOpen = !searching
       editorAnchorY = nil
       searching = false

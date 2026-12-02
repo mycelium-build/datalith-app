@@ -66,6 +66,24 @@ final class SidebarToolbarTests: XCTestCase {
     XCTAssertTrue(app.buttons["New base"].isHittable)
   }
 
+  func testLastTreeRowScrollsAboveNativeToolbar() throws {
+    for number in 1...40 {
+      try "Row".write(to: vault.appendingPathComponent(String(format: "Row%02d.md", number)), atomically: true, encoding: .utf8)
+    }
+    launch()
+    let bar = app.toolbars["sidebarToolbar"]
+    let last = app.buttons["tree.Row40.md"]
+    let scroll = app.scrollViews["sidebarTree"]
+    for _ in 0..<12 {
+      if last.exists && last.isHittable && last.frame.maxY <= bar.frame.minY { break }
+      scroll.swipeUp()
+    }
+    XCTAssertTrue(last.isHittable)
+    XCTAssertLessThanOrEqual(last.frame.maxY, bar.frame.minY)
+    last.tap()
+    XCTAssertEqual(app.staticTexts["documentTitle"].label, "Row40")
+  }
+
   func testNewFolderUsesVaultRootWithoutAnOpenFile() throws {
     app.launchArguments = ["-DatalithVault", vault.path]
     app.launch()
@@ -92,7 +110,7 @@ final class SidebarToolbarTests: XCTestCase {
     XCTAssertFalse(app.buttons["closeSidebar"].exists)
     capture("ipad-portrait")
 
-    reader.tap()
+    app.buttons["document.toggleEdit"].tap()
     app.typeKey(.shift, modifierFlags: [])
     let editor = app.textViews["noteEditor"]
     XCTAssertTrue(editor.waitForExistence(timeout: 5))
@@ -142,7 +160,14 @@ final class SidebarToolbarTests: XCTestCase {
     for id in ["sidebarNewNote", "newFolder", "rename"] {
       XCTAssertFalse(app.buttons[id].isEnabled)
     }
-    XCTAssertTrue(app.buttons["settings"].isEnabled)
+    XCTAssertTrue(app.toolbars["sidebarToolbar"].buttons["settings"].isEnabled)
+    app.buttons["tree.Basics.md"].tap()
+    let reader = app.textViews["noteReader"]
+    XCTAssertTrue(reader.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["document.toggleEdit"].exists)
+    reader.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: 32)).doubleTap()
+    XCTAssertTrue(reader.exists)
+    XCTAssertFalse(app.textViews["noteEditor"].exists)
   }
 
   func testLandscapeShareBarAfterClosingSidebar() throws {

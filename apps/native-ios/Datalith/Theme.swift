@@ -87,6 +87,39 @@ enum Theme {
   static var sidebar: Color { Color(uiColor: ui("sidebar.background", fallback: .secondarySystemBackground)) }
   static var border: Color { Color(uiColor: ui("border", fallback: .separator)) }
   static var panel: Color { Color(uiColor: ui("popover.background", fallback: .secondarySystemBackground)) }
+  @MainActor static func barGlyph(_ icon: String, flipped: Bool = false) -> UIImage {
+    let size = CGSize(width: 21, height: 21)
+    let image = UIGraphicsImageRenderer(size: size).image { context in
+      context.cgContext.interpolationQuality = .none
+      UIImage(named: icon)?.draw(in: CGRect(origin: .zero, size: size))
+    }
+    let glyph = flipped ? image.withHorizontallyFlippedOrientation() : image
+    return glyph.withRenderingMode(.alwaysTemplate)
+  }
+
+  @MainActor static func barItem(_ icon: String, label: String, id: String,
+                                 flipped: Bool = false, action: @escaping () -> Void) -> UIBarButtonItem {
+    let item = UIBarButtonItem(image: barGlyph(icon, flipped: flipped),
+                               primaryAction: UIAction { _ in action() })
+    item.width = 44
+    item.accessibilityLabel = label
+    item.accessibilityIdentifier = id
+    if #available(iOS 26, *) { item.hidesSharedBackground = true }
+    return item
+  }
+
+  @MainActor static func style(_ bar: UIToolbar, surface: UIColor) {
+    let appearance = UIToolbarAppearance()
+    appearance.configureWithOpaqueBackground()
+    appearance.backgroundColor = surface
+    appearance.shadowColor = UIColor(border)
+    bar.standardAppearance = appearance
+    bar.compactAppearance = appearance
+    bar.scrollEdgeAppearance = appearance
+    bar.compactScrollEdgeAppearance = appearance
+    bar.tintColor = UIColor(ink)
+  }
+
   static func checkbox(_ checked: Bool, size: CGFloat, traits: UITraitCollection) -> UIImage {
     UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { _ in
       let rect = CGRect(x: 1, y: 1, width: size - 2, height: size - 2)
@@ -136,17 +169,17 @@ struct Pixel: View {
 }
 
 struct IconAction: View {
-  @Environment(\.isEnabled) private var enabled
   let icon: String
   let label: String
   let id: String
   let action: () -> Void
   var body: some View {
     Button(action: action) {
-      Pixel(icon).foregroundStyle(enabled ? Theme.ink : Theme.muted.opacity(0.55)).frame(
+      Pixel(icon).frame(
         minWidth: 44, minHeight: 44
       ).contentShape(Rectangle())
     }
+    .tint(Theme.ink)
     .pointerHighlight()
     .accessibilityLabel(label).accessibilityIdentifier(id)
   }

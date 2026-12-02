@@ -24,7 +24,7 @@ final class NoteShortcutTests: XCTestCase {
     ]
     app.launch()
     addTeardownBlock { @MainActor in app.terminate() }
-    let initialView = app.textViews[editing ? "noteEditor" : "noteReader"]
+    let initialView = editing ? app.textViews["noteEditor"] : app.buttons["document.toggleEdit"]
     XCTAssertTrue(initialView.waitForExistence(timeout: 10))
     // Establish the XCTest hardware keyboard session before sending the shortcut under test.
     app.typeKey(.shift, modifierFlags: [])
@@ -95,7 +95,7 @@ final class NoteShortcutTests: XCTestCase {
       before = next
     }
     XCTAssertTrue(stable, "The reference image must be taken after deceleration.")
-    point.tap()
+    point.doubleTap()
     let done = app.buttons["editor.done"]
     XCTAssertTrue(done.waitForExistence(timeout: 5))
     let attachment = XCTAttachment(screenshot: app.screenshot())
@@ -130,6 +130,51 @@ final class NoteShortcutTests: XCTestCase {
 
   func testCommandKInsertsWikilinkDelimiters() throws {
     try checkInsertion("k", delimiters: "[[]]")
+  }
+
+  func testEditButtonAndKeyboardDismissalShowReadAndShare() throws {
+    let app = try launchNote(editing: false)
+    let toggle = app.buttons["document.toggleEdit"]
+    XCTAssertEqual(toggle.label, "Edit")
+    toggle.tap()
+    let editor = app.textViews["noteEditor"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.toolbars["editor.toolbar"].buttons["editor.done"].isHittable)
+    let start = editor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
+    start.press(forDuration: 0.05, thenDragTo: end)
+    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+    XCTAssertEqual(toggle.label, "Read")
+    XCTAssertTrue(app.buttons["document.share"].isHittable)
+    toggle.tap()
+    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 5))
+  }
+
+  func testSingleTapReadsAndDoubleTapInsertsInsideMarkdownWord() throws {
+    let app = try launchNote(editing: false, text: "**abcdefghij**")
+    let reader = app.textViews["noteReader"]
+    let word = reader.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 58, dy: 27))
+    word.tap()
+    XCTAssertTrue(reader.exists)
+    word.doubleTap()
+    let editor = app.textViews["noteEditor"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 5))
+    editor.typeText("9")
+    let result = try XCTUnwrap(editor.value as? String)
+    XCTAssertTrue(result.hasPrefix("**a") && result.hasSuffix("j**"))
+    XCTAssertEqual(result.replacingOccurrences(of: "9", with: ""), "**abcdefghij**")
+    XCTAssertTrue(result.contains("9"))
+    app.buttons["editor.done"].tap()
+    XCTAssertTrue(reader.waitForExistence(timeout: 5))
+  }
+
+  func testSingleTapFollowsWikilink() throws {
+    let app = try launchNote(editing: false, text: "[[North/Atlas|Open Atlas]]")
+    let reader = app.descendants(matching: .any)["noteReader"].firstMatch
+    reader.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 44, dy: 27)).tap()
+    XCTAssertTrue(app.buttons["back"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    XCTAssertEqual(app.staticTexts["documentTitle"].label, "Atlas")
+    XCTAssertFalse(app.textViews["noteEditor"].exists)
   }
 
   func testCommandETogglesReadingAndEditing() throws {

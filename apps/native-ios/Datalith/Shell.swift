@@ -35,18 +35,21 @@ struct Shell: View {
         }
         if !wide {
           if reveal > 0 {
+            Color(uiColor: Theme.ui("overlay", fallback: .black))
+              .opacity(reveal / width)
+              .ignoresSafeArea(.container)
+              .allowsHitTesting(false)
             Button {
               settle { model.drawer = false }
             } label: {
-              Color(uiColor: Theme.ui("overlay", fallback: .black)).opacity(reveal / width)
-                .frame(width: geo.size.width - reveal)
-                .contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("Close sidebar").accessibilityIdentifier(
-              "closeSidebar")
-              .ignoresSafeArea(.container, edges: .vertical)
-              .frame(maxHeight: .infinity)
-              .offset(x: reveal)
-              .accessibilityAction(.escape) { settle { model.drawer = false } }
+              Color.clear.contentShape(Rectangle())
+            }
+            .frame(width: geo.size.width - reveal)
+            .ignoresSafeArea(.container, edges: .vertical)
+            .offset(x: reveal)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close sidebar").accessibilityIdentifier("closeSidebar")
+            .accessibilityAction(.escape) { settle { model.drawer = false } }
             sidebar(docked: false, viewportWidth: geo.size.width).frame(width: width)
               .offset(x: reveal - width)
               .transition(.move(edge: .leading))
@@ -179,7 +182,7 @@ struct Shell: View {
           TodoListView(model: model, state: model.todo).id(model.path)
         } else if model.documentKind == .base, let path = model.path, !model.editing {
           BaseView(model: model, state: model.base, path: path).id(path)
-        } else if model.documentKind == .note, model.hasText, model.path != nil {
+        } else if (model.documentKind == .note || model.documentKind == .other), model.hasText, model.path != nil {
           NoteReader(model: model).id(model.path).frame(maxWidth: 700)
             .opacity(model.editing ? 0 : 1).allowsHitTesting(!model.editing)
             .accessibilityHidden(model.editing)
@@ -229,7 +232,7 @@ struct Shell: View {
             documentTitle
           }.withoutSystemBarMaterial()
         }
-        if (!model.editing || model.documentKind == .other) && !model.searching && (wide || !model.drawer) {
+        if (!model.editing || !editorControls.keyboardVisible) && !model.searching && (wide || !model.drawer) {
           ToolbarItemGroup(placement: .bottomBar) {
             if wide {
               IconAction(icon: "sidebar", label: "Toggle sidebar", id: "toggleSidebar") {
@@ -245,6 +248,11 @@ struct Shell: View {
               }
             }.disabled(model.forward.isEmpty)
             Spacer()
+            if model.hasText, model.writable, model.documentKind == .note || model.documentKind == .other || model.editing {
+              IconAction(icon: model.editing ? "eye" : "pen", label: model.editing ? "Read" : "Edit", id: "document.toggleEdit") {
+                if model.editing { editorControls.finish() } else { model.beginEditing(at: model.caret) }
+              }
+            }
             if let path = model.path, model.documentKind == .image || model.documentKind == .note || (model.documentKind == .other && model.hasText) {
               ShareFileAction(model: model, path: path, toolbar: true)
             }
@@ -255,7 +263,7 @@ struct Shell: View {
                 if model.todo.active { Circle().fill(Theme.accent).frame(width: 7, height: 7).padding(5).allowsHitTesting(false) }
               }
             }
-            if model.documentKind == .base, model.path != nil {
+            if model.documentKind == .base, model.path != nil, !model.editing {
               if model.base.canCreateCard {
                 IconAction(icon: "note-plus", label: "New card", id: "kanban.new") {
                   model.base.newCard = true

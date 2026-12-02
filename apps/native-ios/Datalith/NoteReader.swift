@@ -14,7 +14,7 @@ private let sourceOffset = NSAttributedString.Key("DatalithSourceOffset")
 private let sourceLength = NSAttributedString.Key("DatalithSourceLength")
 let inertImage = NSAttributedString.Key("DatalithImage")
 let readerAccessibilityLabel = NSAttributedString.Key("DatalithAccessibilityLabel")
-private let linkTarget = NSAttributedString.Key("DatalithTarget")
+let linkTarget = NSAttributedString.Key("DatalithTarget")
 
 struct NoteReader: View {
   let model: AppModel
@@ -85,35 +85,16 @@ private struct ReadingText: UIViewRepresentable {
     }
 
     @MainActor @objc func tapped(_ recognizer: UITapGestureRecognizer) {
-      guard let view = recognizer.view as? ReaderTextView, view.selectedRange.length == 0 else {
-        return
-      }
-      if view.attributedText.length == 0 {
-        model.beginEditing(at: 0)
-        return
-      }
-      let point = recognizer.location(in: view)
-      if view.containsTable(at: point) { return }
-      guard let position = view.closestPosition(to: point) else { return }
+      guard let view = recognizer.view as? ReaderTextView,
+        let hit = hit(in: view, at: recognizer.location(in: view))
+      else { return }
+      let (position, index) = hit
       let offset = view.offset(from: view.beginningOfDocument, to: position)
-      // closestPosition returns an insertion boundary, which can be the newline
-      // after an attachment when its right half is tapped. Hit-test the actual glyph.
-      let containerPoint = CGPoint(
-        x: point.x - view.textContainerInset.left,
-        y: point.y - view.textContainerInset.top)
-      let glyph = view.layoutManager.glyphIndex(for: containerPoint, in: view.textContainer)
-      guard glyph < view.layoutManager.numberOfGlyphs else { return }
-      let glyphBounds = view.layoutManager.boundingRect(
-        forGlyphRange: NSRange(location: glyph, length: 1), in: view.textContainer)
-      let index =
-        glyphBounds.contains(containerPoint)
-        ? view.layoutManager.characterIndexForGlyph(at: glyph)
-        : min(view.attributedText.length - 1, offset)
       var run = NSRange()
       let attributes = view.attributedText.attributes(at: index, effectiveRange: &run)
       if attributes[inertImage] != nil { return }
-      if let target = attributes[linkTarget] as? String {
-        activate(target)
+      if recognizer.numberOfTapsRequired == 1 {
+        if let target = attributes[linkTarget] as? String { activate(target) }
       } else if let start = attributes[sourceOffset] as? Int {
         let length = attributes[sourceLength] as? Int ?? run.length
         model.readerOffset = view.contentOffset.y
@@ -121,6 +102,21 @@ private struct ReadingText: UIViewRepresentable {
           at: start + min(length, max(0, offset - run.location)),
           viewportY: view.caretRect(for: position).minY - view.bounds.minY)
       }
+    }
+
+    @MainActor func hit(in view: ReaderTextView, at point: CGPoint) -> (UITextPosition, Int)? {
+      guard !view.containsTable(at: point),
+        let position = view.closestPosition(to: point)
+      else { return nil }
+      let containerPoint = CGPoint(x: point.x - view.textContainerInset.left,
+                                   y: point.y - view.textContainerInset.top)
+      let manager = view.layoutManager
+      let glyph = manager.glyphIndex(for: containerPoint, in: view.textContainer)
+      guard glyph < manager.numberOfGlyphs,
+        manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1),
+                             in: view.textContainer).contains(containerPoint)
+      else { return nil }
+      return (position, manager.characterIndexForGlyph(at: glyph))
     }
 
     @MainActor func activate(_ target: String) {
@@ -174,8 +170,13 @@ private struct ReadingText: UIViewRepresentable {
         }
       ] : []
     view.delegate = context.coordinator
-    view.addGestureRecognizer(
-      UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped)))
+    view.installReaderTaps(writable: model.writable, target: context.coordinator,
+                           action: #selector(Coordinator.tapped)) { [weak view, weak coordinator = context.coordinator] point in
+      guard let view, let (_, index) = coordinator?.hit(in: view, at: point) else { return nil }
+      let attributes = view.attributedText.attributes(at: index, effectiveRange: nil)
+      guard attributes[inertImage] == nil else { return nil }
+      return attributes[linkTarget] != nil
+    }
     return view
   }
 
@@ -201,10 +202,10 @@ private struct ReadingText: UIViewRepresentable {
         model.beginEditing(at: offset)
       }, follow: { [weak c] in c?.activate($0) }
     ) {
-      [weak view, weak c] text, index in
+      [weak view, weak c] text, index, taps in
       guard text.attribute(inertImage, at: index, effectiveRange: nil) == nil else { return }
-      if let target = text.attribute(linkTarget, at: index, effectiveRange: nil) as? String {
-        c?.activate(target)
+      if taps == 1 {
+        if let target = text.attribute(linkTarget, at: index, effectiveRange: nil) as? String { c?.activate(target) }
       } else {
         var run = NSRange()
         if let source = text.attribute(sourceOffset, at: index, effectiveRange: &run) as? Int {
@@ -218,9 +219,6 @@ private struct ReadingText: UIViewRepresentable {
       let attributes = view.attributedText.attributes(at: index, effectiveRange: nil)
       if let target = attributes[linkTarget] as? String {
         c.activate(target)
-      } else if let start = attributes[sourceOffset] as? Int {
-        c.model.readerOffset = view.contentOffset.y
-        c.model.beginEditing(at: start)
       }
     }
     view.restoredOffset = model.readerOffset
@@ -229,7 +227,7 @@ private struct ReadingText: UIViewRepresentable {
 
   private func richText(
     traits: UITraitCollection, edit: @escaping (Int) -> Void, follow: @escaping (String) -> Void,
-    activate: @escaping (NSAttributedString, Int) -> Void
+    activate: @escaping (NSAttributedString, Int, Int) -> Void
   ) -> NSAttributedString {
     let result = NSMutableAttributedString()
     let ink = Theme.ui("foreground", fallback: .label)
@@ -238,7 +236,7 @@ private struct ReadingText: UIViewRepresentable {
     if model.source.isEmpty || model.documentKind != .note {
       let empty = model.source.isEmpty
       return NSAttributedString(
-        string: empty ? (model.writable ? "Tap to write" : "") : model.source,
+        string: empty ? (model.writable ? "Double-tap to write" : "") : model.source,
         attributes: [
           .font: model.documentKind == .note
             ? body : ThemeFonts.ui(.code, traits: traits),
@@ -272,7 +270,7 @@ private struct ReadingText: UIViewRepresentable {
       if block.kind == .frontmatter {
         let card = PropertyAttachment(
           block: block, width: max(1, width - 46), bodySize: body.pointSize,
-          unresolved: unresolved, edit: edit, follow: follow)
+          unresolved: unresolved, writable: model.writable, edit: edit, follow: follow)
         result.append(NSAttributedString(attachment: card, attributes: base))
         if index < model.blocks.count - 1 { append("\n") }
         continue
@@ -348,7 +346,7 @@ private struct ReadingText: UIViewRepresentable {
       }
       if block.kind == .table, !cells.isEmpty {
         let table = MarkdownTable(
-          cells: cells, width: width - 46, lineHeight: font.lineHeight, activate: activate)
+          cells: cells, width: width - 46, lineHeight: font.lineHeight, writable: model.writable, activate: activate)
         result.append(NSAttributedString(attachment: table, attributes: base))
       }
       if index < model.blocks.count - 1 { append("\n") }

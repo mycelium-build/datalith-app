@@ -2,23 +2,30 @@ import SwiftUI
 
 struct NoteEditor: View {
   let model: AppModel
-  @ScaledMetric(relativeTo: .body) private var toolbarLineHeight: CGFloat = 21
   let controls: EditorControls
 
   var body: some View {
-    VStack(spacing: 0) {
-      SourceEditor(model: model, controls: controls)
-      EditorToolbar(controls: controls, markdown: model.documentKind == .note)
-        .frame(height: max(48, toolbarLineHeight + 20))
-        .background(Theme.canvas.ignoresSafeArea(.container, edges: .bottom))
-        .overlay(alignment: .top) { Divider().overlay(Theme.border) }
-    }
+    SourceEditor(model: model, controls: controls)
+      .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { event in
+        guard let editor = controls.editor, editor.isFirstResponder,
+          let window = editor.window,
+          let frame = event.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+        else { return }
+        let local = window.convert(frame, from: window.screen.coordinateSpace)
+        controls.keyboardVisible = window.bounds.intersection(local).height > window.safeAreaInsets.bottom
+      }
+      .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+        controls.keyboardVisible = false
+      }
+      .onDisappear { controls.keyboardVisible = false }
   }
 }
 
 @Observable @MainActor
 final class EditorControls {
-  struct Completion {
+  var keyboardVisible = false
+
+  struct Completion: Equatable {
     let label: String
     let target: String
     let folder: String?
@@ -149,53 +156,73 @@ final class EditorControls {
   }
 }
 
-private struct EditorToolbar: View {
-  let controls: EditorControls
-  let markdown: Bool
-  private let keys = ["Heading", "Bold", "Italic", "Wikilink", "Task", "Undo", "Redo"]
-  var body: some View {
-    HStack(spacing: 0) {
-      ScrollView(.horizontal) {
-        HStack(spacing: 0) {
-          if controls.completions.isEmpty {
-            ForEach(markdown ? keys : ["Undo", "Redo"], id: \.self) { name in
-              Button {
-                controls.apply(name)
-              } label: {
-                Group {
-                  switch name {
-                  case "Heading": Text("H")
-                  case "Bold": Text("B").bold()
-                  case "Italic": Text("I").italic()
-                  case "Wikilink": Text("[[ ]]")
-                  case "Task": Pixel("todo")
-                  default: Pixel("undo", flip: name == "Redo")
-                  }
-                }.frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-              }.accessibilityLabel(name).accessibilityIdentifier("editor." + name.lowercased())
-            }
-          } else {
-            ForEach(controls.completions, id: \.target) { item in
-              Button {
-                controls.accept(item)
-              } label: {
-                HStack(spacing: 4) {
-                  Text(item.label)
-                  if let folder = item.folder { Text(folder).foregroundStyle(Theme.muted) }
-                }.padding(.horizontal, 12).padding(.vertical, 4)
-                  .background(Theme.panel, in: Capsule())
-              }.frame(minHeight: 44)
-            }
-          }
+/// The formatting items scroll independently of Done on narrow keyboards.
+private final class EditorToolbar: UIToolbar {
+  private let strip = UIScrollView()
+  private let actions = UIToolbar()
+  private let controls: EditorControls
+  private var suggestions: [EditorControls.Completion]?
+  private var itemWidth: CGFloat = 0
+
+  init(controls: EditorControls) {
+    self.controls = controls
+    super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 48))
+    autoresizingMask = [.flexibleWidth]
+    accessibilityIdentifier = "editor.toolbar"
+    let done = Theme.barItem("check", label: "Done", id: "editor.done") { [weak controls] in controls?.finish() }
+    items = [.flexibleSpace(), done]
+    strip.showsHorizontalScrollIndicator = false
+    strip.addSubview(actions)
+    addSubview(strip)
+    updateTheme()
+  }
+  required init?(coder: NSCoder) { nil }
+
+  func updateTheme() {
+    Theme.style(self, surface: UIColor(Theme.canvas))
+    let appearance = UIToolbarAppearance()
+    appearance.configureWithTransparentBackground()
+    actions.standardAppearance = appearance
+    actions.scrollEdgeAppearance = appearance
+    actions.compactAppearance = appearance
+    actions.compactScrollEdgeAppearance = appearance
+    actions.tintColor = tintColor
+  }
+
+  func updateItems(_ values: [EditorControls.Completion]) {
+    guard values != suggestions else { return }
+    suggestions = values
+    let buttons: [UIBarButtonItem]
+    if values.isEmpty {
+      let formatting = [("Heading", "heading"), ("Bold", "bold"), ("Italic", "italic"),
+                        ("Wikilink", "link"), ("Task", "todo")]
+      buttons = ((controls.markdown ? formatting : []) + [("Undo", "undo"), ("Redo", "undo")]).map { label, icon in
+        Theme.barItem(icon, label: label, id: "editor." + label.lowercased(), flipped: label == "Redo") {
+          [weak controls] in controls?.apply(label)
         }
-      }.scrollIndicators(.hidden)
-      Button {
-        controls.finish()
-      } label: {
-        Pixel("check").foregroundStyle(Theme.accent).frame(minWidth: 48, minHeight: 44)
-          .contentShape(Rectangle())
-      }.accessibilityLabel("Done").accessibilityIdentifier("editor.done")
-    }.buttonStyle(.plain)
+      }
+    } else {
+      buttons = values.map { value in
+        let title = [value.label, value.folder].compactMap { $0 }.joined(separator: " · ")
+        let item = UIBarButtonItem(title: title, primaryAction: UIAction { [weak controls] _ in controls?.accept(value) })
+        item.width = max(44, ceil((title as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .body)]).width) + 32)
+        return item
+      }
+    }
+    actions.items = buttons
+    itemWidth = buttons.reduce(0) { $0 + $1.width } + 32
+    strip.contentOffset = .zero
+    setNeedsLayout()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let inset = safeAreaInsets
+    strip.frame = CGRect(x: inset.left, y: 0, width: max(0, bounds.width - inset.left - inset.right - 72),
+                         height: bounds.height)
+    actions.frame = CGRect(x: 0, y: 0, width: itemWidth, height: bounds.height)
+    strip.contentSize = actions.bounds.size
+    bringSubviewToFront(strip)
   }
 }
 
@@ -385,6 +412,7 @@ private struct SourceEditor: UIViewRepresentable {
     view.accessibilityLabel = model.documentKind == .note ? "Markdown source" : model.documentKind == .base ? "YAML definition" : "Plain text source"
     view.accessibilityIdentifier = "noteEditor"
     view.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 24, right: 16)
+    view.alwaysBounceVertical = true
     view.keyboardDismissMode = .interactive
     view.smartQuotesType = .no
     view.smartDashesType = .no
@@ -398,6 +426,7 @@ private struct SourceEditor: UIViewRepresentable {
     controls.context = nil
     controls.completions = []
     controls.markdown = model.documentKind == .note
+    view.inputAccessoryView = EditorToolbar(controls: controls)
     controls.editor = view
     controls.finish = { [weak view, model] in
       view?.window?.endEditing(true)
@@ -407,6 +436,8 @@ private struct SourceEditor: UIViewRepresentable {
     return view
   }
   func updateUIView(_ view: UITextView, context: Context) {
+    let bar = view.inputAccessoryView as? EditorToolbar
+    bar?.updateItems(controls.completions)
     let changed = view.text != model.source
     if changed {
       let selection = view.selectedRange
@@ -418,6 +449,7 @@ private struct SourceEditor: UIViewRepresentable {
       context.coordinator.appearance = appearance
       context.coordinator.lastScheme = scheme
       context.coordinator.lastSize = size
+      bar?.updateTheme()
       context.coordinator.style(view)
       DispatchQueue.main.async { (view as? CaretTextView)?.revealCaret() }
     }
