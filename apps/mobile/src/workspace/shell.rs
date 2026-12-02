@@ -379,7 +379,19 @@ impl Workspace {
                 |_, _, _| {},
                 move |_, (), window, _| {
                     window.on_mouse_event(move |event: &BackGestureEvent, phase, window, cx| {
-                        if phase != gpui_kit::DispatchPhase::Bubble || !claims_edge {
+                        if phase != gpui_kit::DispatchPhase::Bubble {
+                            return;
+                        }
+                        #[cfg(target_os = "ios")]
+                        if event.phase == BackGesturePhase::Started && crate::ios::starting_pinch()
+                        {
+                            // GPUI returns prevent_default to UIKit as permission
+                            // to begin. This request belongs to the pinch.
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            return;
+                        }
+                        if !claims_edge {
                             return;
                         }
                         let native = !SYNTHESIZED.with(std::cell::Cell::get);

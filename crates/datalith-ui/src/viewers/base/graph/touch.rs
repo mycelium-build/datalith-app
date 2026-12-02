@@ -2,8 +2,7 @@
 //!
 //! - One finger on a note moves it; a tap on a note opens it, as a link.
 //! - Two fingers pan and pinch. The native hosts report both as a pinch
-//!   whose center moves (`UIPinchGestureRecognizer` and a two-finger
-//!   `UIPanGestureRecognizer` on iOS, `android-pinch.patch` on Android), and
+//!   whose center moves, and
 //!   a pan thrown with two fingers glides on.
 //! - One finger on empty space is not the graph's: its pans go on to the
 //!   screen, which opens the sidebar with a swipe right and reveals search
@@ -363,9 +362,6 @@ impl GraphState {
                 self.throw.reset();
             }
             TouchPhase::Moved => {
-                // On iOS a pinch and a pan of two fingers report together:
-                // one may end, and throw, while the other goes on.
-                self.hold_camera();
                 if let Some(last) = self.pinch_center {
                     let (x, y) = (local.x - last.x, local.y - last.y);
                     self.camera.pan.x += x;
@@ -375,7 +371,9 @@ impl GraphState {
             }
             TouchPhase::Ended | TouchPhase::Cancelled => {
                 let glide = self.throw.release(now);
-                if let Some(glide) = glide.filter(|_| !cx.reduce_motion()) {
+                if let Some(glide) =
+                    glide.filter(|_| event.phase == TouchPhase::Ended && !cx.reduce_motion())
+                {
                     self.motion = Some(glide);
                     cx.notify();
                 }

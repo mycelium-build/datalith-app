@@ -92,58 +92,79 @@ void datalith_place_toolbars(DatalithBarFrame sidebar, DatalithBarFrame content)
     place(contentBar, content);
 }
 
-// GPUI recognizes taps, pans and long presses from the touches it is given,
-// but not two fingers moving apart. UIKit does: each step of a pinch goes to
-// Rust with its phase, the factor since the previous step and the point
-// between the fingers, in the view's points. The point moving pans, so two
-// fingers both zoom and move what they hold. A pinch only begins once the
-// fingers spread, so two fingers that only move are a pan: its steps go as a
-// pinch that does not scale, at the same point.
-@interface DatalithPinch : NSObject <UIGestureRecognizerDelegate>
-@property(nonatomic, weak) UIGestureRecognizer *pinch;
-@property(nonatomic, weak) UIGestureRecognizer *pan;
+// Claim both contacts as soon as the second finger lands. Waiting for
+// UIKit's pan or pinch threshold gives GPUI time to start a drawer swipe.
+// One recognizer owns the centroid and spread for the whole gesture.
+// GPUI implements UIView’s gestureRecognizerShouldBegin: as its edge-back
+// delegate. UIKit calls it synchronously for this recognizer as well.
+static bool startingPinch;
+bool datalith_starting_pinch(void) { return startingPinch; }
+
+@interface DatalithPinch : UIGestureRecognizer
 @end
 @implementation DatalithPinch {
-    NSUInteger fingers;
-    NSUInteger panFingers;
+    NSMutableArray<UITouch *> *contacts;
+    CGFloat previousDistance;
+    CGPoint center;
+    BOOL trackingPair;
 }
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer
-    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
-    return (recognizer == self.pinch && other == self.pan) || (recognizer == self.pan && other == self.pinch);
+- (CGFloat)measurePair {
+    CGPoint a = [contacts[0] locationInView:self.view];
+    CGPoint b = [contacts[1] locationInView:self.view];
+    center = CGPointMake((a.x + b.x) / 2, (a.y + b.y) / 2);
+    return hypot(a.x - b.x, a.y - b.y);
 }
-- (void)panned:(UIPanGestureRecognizer *)pan {
-    NSString *phase;
-    switch (pan.state) {
-        case UIGestureRecognizerStateBegan: phase = @"began"; break;
-        case UIGestureRecognizerStateChanged: phase = @"changed"; break;
-        case UIGestureRecognizerStateEnded:
-        case UIGestureRecognizerStateCancelled: phase = @"ended"; break;
-        default: return;
+- (void)report:(NSString *)phase scale:(CGFloat)scale {
+    send([NSString stringWithFormat:@"pinch:%@:%f:%f:%f", phase, scale, center.x, center.y]);
+}
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (!contacts) contacts = [NSMutableArray array];
+    for (UITouch *touch in touches) {
+        if (touch.view == surface.view) [contacts addObject:touch];
+        else [self ignoreTouch:touch forEvent:event];
     }
-    if (pan.state == UIGestureRecognizerStateChanged && pan.numberOfTouches != panFingers) phase = @"began";
-    panFingers = pan.numberOfTouches;
-    CGPoint center = [pan locationInView:pan.view];
-    send([NSString stringWithFormat:@"pinch:%@:1:%f:%f", phase, center.x, center.y]);
-}
-- (void)pinched:(UIPinchGestureRecognizer *)pinch {
-    NSString *phase;
-    switch (pinch.state) {
-        case UIGestureRecognizerStateBegan: phase = @"began"; break;
-        case UIGestureRecognizerStateChanged: phase = @"changed"; break;
-        case UIGestureRecognizerStateEnded:
-        case UIGestureRecognizerStateCancelled: phase = @"ended"; break;
-        default: return;
+    if (self.state == UIGestureRecognizerStatePossible && contacts.count >= 2) {
+        previousDistance = [self measurePair];
+        trackingPair = YES;
+        startingPinch = true;
+        self.state = UIGestureRecognizerStateBegan;
+        startingPinch = false;
+        [self report:@"began" scale:1];
     }
-    // Lifting or adding a finger moves the point between them: the pinch
-    // restarts there instead of jumping.
-    if (pinch.state == UIGestureRecognizerStateChanged && pinch.numberOfTouches != fingers) phase = @"began";
-    fingers = pinch.numberOfTouches;
-    CGPoint center = [pinch locationInView:pinch.view];
-    send([NSString stringWithFormat:@"pinch:%@:%f:%f:%f", phase, pinch.scale, center.x, center.y]);
-    pinch.scale = 1;
+}
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (!trackingPair) return;
+    CGFloat distance = [self measurePair];
+    CGFloat scale = previousDistance >= 1 && distance >= 1 ? distance / previousDistance : 1;
+    previousDistance = distance;
+    self.state = UIGestureRecognizerStateChanged;
+    [self report:@"changed" scale:scale];
+}
+- (void)finish:(NSSet<UITouch *> *)touches cancelled:(BOOL)cancelled {
+    if (trackingPair && ([touches containsObject:contacts[0]] || [touches containsObject:contacts[1]])) {
+        trackingPair = NO;
+        [self report:cancelled ? @"cancelled" : @"ended" scale:1];
+    }
+    [contacts removeObjectsInArray:touches.allObjects];
+    // Keep ownership of any remaining finger until it lifts.
+    if (!contacts.count) {
+        self.state = self.state == UIGestureRecognizerStatePossible ? UIGestureRecognizerStateFailed :
+            (cancelled ? UIGestureRecognizerStateCancelled : UIGestureRecognizerStateEnded);
+    }
+}
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self finish:touches cancelled:NO];
+}
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self finish:touches cancelled:YES];
+}
+- (void)reset {
+    if (trackingPair) [self report:@"cancelled" scale:1];
+    [contacts removeAllObjects];
+    trackingPair = NO;
+    [super reset];
 }
 @end
-static DatalithPinch *pinchTarget;
 
 // GPUI times a touch when it reaches it, once a frame and late when a frame
 // runs long, so the speed a flick lifted at came out uneven. This recognizer
@@ -350,26 +371,11 @@ void datalith_install_controls(void *pointer, uint32_t background, const char *i
         clock.cancelsTouchesInView = NO;
         clock.delaysTouchesEnded = NO;
         [view addGestureRecognizer:clock];
-        pinchTarget = [DatalithPinch new];
-        UIPinchGestureRecognizer *pinch = [[UIPinchGestureRecognizer alloc] initWithTarget:pinchTarget
-            action:@selector(pinched:)];
-        // Once two fingers pinch, GPUI's touches are cancelled, so a finger
-        // that started a pan or a drag lets go. A lifted finger reaches GPUI
-        // at once: taps are not held back while the pinch might begin.
+        DatalithPinch *pinch = [DatalithPinch new];
         pinch.cancelsTouchesInView = YES;
+        pinch.delaysTouchesBegan = NO;
         pinch.delaysTouchesEnded = NO;
-        pinch.delegate = pinchTarget;
-        pinchTarget.pinch = pinch;
         [view addGestureRecognizer:pinch];
-        UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:pinchTarget
-            action:@selector(panned:)];
-        pan.minimumNumberOfTouches = 2;
-        pan.maximumNumberOfTouches = 2;
-        pan.cancelsTouchesInView = YES;
-        pan.delaysTouchesEnded = NO;
-        pan.delegate = pinchTarget;
-        pinchTarget.pan = pan;
-        [view addGestureRecognizer:pan];
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
         // A foldable reports its hinge to an interaction on a view. The layout
         // follows the status only: half open, nothing is laid across the fold.

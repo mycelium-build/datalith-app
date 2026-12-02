@@ -14,7 +14,14 @@ unsafe extern "C" {
     fn datalith_preferred_text_size() -> f64;
     fn datalith_system_dark() -> bool;
     fn datalith_hinge_status() -> i32;
+    fn datalith_starting_pinch() -> bool;
     fn datalith_fold_center(x: *mut f32, y: *mut f32);
+}
+
+/// `UIKit` is asking the Metal view whether our two-finger recognizer may begin.
+pub fn starting_pinch() -> bool {
+    // Both the recognizer and GPUI dispatch on the main thread.
+    unsafe { datalith_starting_pinch() }
 }
 
 /// Host events that are not user commands.
@@ -96,6 +103,7 @@ fn pinch_event(step: &str) -> Option<PinchEvent> {
         "began" => TouchPhase::Started,
         "changed" => TouchPhase::Moved,
         "ended" => TouchPhase::Ended,
+        "cancelled" => TouchPhase::Cancelled,
         _ => return None,
     };
     let mut number = || parts.next()?.parse::<f32>().ok().filter(|n| n.is_finite());
