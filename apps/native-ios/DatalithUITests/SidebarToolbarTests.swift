@@ -111,15 +111,13 @@ final class SidebarToolbarTests: XCTestCase {
     capture("ipad-portrait")
 
     app.buttons["document.toggleEdit"].tap()
-    app.typeKey(.shift, modifierFlags: [])
     let editor = app.textViews["noteEditor"]
     XCTAssertTrue(editor.waitForExistence(timeout: 5))
-    editor.typeKey(.rightArrow, modifierFlags: .command)
     editor.typeText("AB")
-    editor.typeKey(.leftArrow, modifierFlags: [])
+    XCTAssertEqual(editor.value as? String, "ABOriginal")
     XCUIDevice.shared.orientation = .landscapeLeft
     editor.typeText("X")
-    XCTAssertEqual(editor.value as? String, "OriginalAXB")
+    XCTAssertEqual(editor.value as? String, "ABXOriginal")
     app.buttons["editor.done"].tap()
     XCTAssertTrue(reader.waitForExistence(timeout: 5))
     capture("ipad-landscape")

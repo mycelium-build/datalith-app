@@ -2,7 +2,7 @@ import XCTest
 
 @MainActor
 final class NoteShortcutTests: XCTestCase {
-  private func launchNote(editing: Bool, text: String = "anchor") throws -> XCUIApplication {
+  private func launchNote(editing: Bool, text: String = "anchor", hardwareKeyboard: Bool = true) throws -> XCUIApplication {
     continueAfterFailure = false
     let vault = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: false)
@@ -26,8 +26,9 @@ final class NoteShortcutTests: XCTestCase {
     addTeardownBlock { @MainActor in app.terminate() }
     let initialView = editing ? app.textViews["noteEditor"] : app.buttons["document.toggleEdit"]
     XCTAssertTrue(initialView.waitForExistence(timeout: 10))
-    // Establish the XCTest hardware keyboard session before sending the shortcut under test.
-    app.typeKey(.shift, modifierFlags: [])
+    // A synthesized key switches iPadOS to its hardware keyboard. Touch-only
+    // tests need the software keyboard to stay in place for the first double tap.
+    if hardwareKeyboard { app.typeKey(.shift, modifierFlags: []) }
     return app
   }
 
@@ -108,7 +109,7 @@ final class NoteShortcutTests: XCTestCase {
   }
 
   func testFormattingBarTogglesDoubleTappedWord() throws {
-    let app = try launchNote(editing: true, text: "Formatme")
+    let app = try launchNote(editing: true, text: "Formatme", hardwareKeyboard: false)
     let editor = app.textViews["noteEditor"]
     for (control, marker) in [("bold", "**"), ("italic", "*")] {
       editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 42, dy: 28)).doubleTap()
@@ -133,7 +134,7 @@ final class NoteShortcutTests: XCTestCase {
   }
 
   func testEditButtonAndKeyboardDismissalShowReadAndShare() throws {
-    let app = try launchNote(editing: false)
+    let app = try launchNote(editing: false, hardwareKeyboard: false)
     let toggle = app.buttons["document.toggleEdit"]
     XCTAssertEqual(toggle.label, "Edit")
     toggle.tap()
@@ -151,7 +152,7 @@ final class NoteShortcutTests: XCTestCase {
   }
 
   func testSingleTapReadsAndDoubleTapInsertsInsideMarkdownWord() throws {
-    let app = try launchNote(editing: false, text: "**abcdefghij**")
+    let app = try launchNote(editing: false, text: "**abcdefghij**", hardwareKeyboard: false)
     let reader = app.textViews["noteReader"]
     let word = reader.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 58, dy: 27))
     word.tap()
@@ -169,7 +170,7 @@ final class NoteShortcutTests: XCTestCase {
   }
 
   func testSingleTapFollowsWikilink() throws {
-    let app = try launchNote(editing: false, text: "[[North/Atlas|Open Atlas]]")
+    let app = try launchNote(editing: false, text: "[[North/Atlas|Open Atlas]]", hardwareKeyboard: false)
     let reader = app.descendants(matching: .any)["noteReader"].firstMatch
     reader.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 44, dy: 27)).tap()
     XCTAssertTrue(app.buttons["back"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
