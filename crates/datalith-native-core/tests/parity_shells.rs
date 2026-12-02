@@ -1483,7 +1483,7 @@ fn committed_baselines() -> (Vec<(String, i64, Baseline)>, Vec<String>) {
         match baseline_from(&String::from_utf8_lossy(&shown.stdout)) {
             Ok((format, baseline)) => versions.push((commit.to_owned(), format, baseline)),
             Err(error) => {
-                unreadable.push(format!("{BASELINE} at {commit} does not parse: {error}"))
+                unreadable.push(format!("{BASELINE} at {commit} does not parse: {error}"));
             }
         }
     }
