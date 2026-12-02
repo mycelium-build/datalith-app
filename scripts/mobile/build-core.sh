@@ -33,7 +33,8 @@ mode=$2
 out_arg=$3
 xcframework=false
 if [[ $# -eq 4 ]]; then
-    [[ "$4" == --xcframework && "$platform" == ios ]] || usage
+    # Both slices are only built for release packaging (disk-hygiene: no duplicated debug archives).
+    [[ "$4" == --xcframework && "$platform" == ios && "$mode" == release ]] || usage
     xcframework=true
 fi
 
@@ -86,35 +87,28 @@ case "$platform" in
                 ;;
         esac
         artefact="lib$lib_name.a"
-        outputs=("$out/DatalithCore.swift" "$out/include/DatalithCoreFFI.h" "$out/include/module.modulemap")
-        if $xcframework; then outputs+=("$out/DatalithCoreFFI.xcframework/Info.plist"); fi
         ;;
     android)
         triple=aarch64-linux-android
         artefact="lib$lib_name.so"
-        outputs=("$out/kotlin/build/mycelium/datalith/core/$lib_name.kt" "$out/jniLibs/arm64-v8a/$artefact")
         ;;
     *) usage ;;
 esac
 
 library="$target_dir/$triple/$profile/$artefact"
 
-# Skip when nothing changed since the last build of the same platform, profile and triple.
-stamp="$target_dir/$triple/$profile/build-core-$platform.stamp"
-fingerprint="$(rustc -Vv)
-platform=$platform profile=$profile triple=$triple xcframework=$xcframework out=$out"
-up_to_date() {
-    [[ -f "$stamp" && "$(cat "$stamp")" == "$fingerprint" ]] || return 1
-    local output
-    for output in "${outputs[@]}"; do [[ -e "$output" ]] || return 1; done
-    [[ -z "$(find Cargo.toml Cargo.lock rust-toolchain.toml .cargo crates tools \
-        scripts/mobile/build-core.sh -newer "$stamp" -type f -print -quit 2>/dev/null)" ]]
+# No stamp: cargo checks its own inputs on every call and is a no-op when nothing changed.
+# Generated files are only replaced when their content changes, so Xcode and Gradle see no
+# new mtime (and recompile nothing) on an unchanged build.
+publish() { # publish <staged path> <final path>
+    if [[ -e "$2" ]] && diff -rq "$1" "$2" >/dev/null 2>&1; then
+        rm -rf "$1"
+    else
+        rm -rf "$2"
+        mkdir -p "$(dirname "$2")"
+        mv "$1" "$2"
+    fi
 }
-if up_to_date; then
-    echo "build-core: $platform $mode ($triple) is up to date"
-    exit 0
-fi
-rm -f "$stamp"
 
 # Bindgen is its own tiny host crate: generating bindings never builds the core for the host.
 cargo build --locked -p datalith-uniffi-bindgen --bin uniffi-bindgen
@@ -130,6 +124,7 @@ case "$platform" in
                 --crate-type staticlib
         }
         build_ios "$triple"
+        [[ -f "$library" ]] || { echo "build-core: $library was not produced" >&2; exit 1; }
         "$bindgen" generate --library "$library" --language swift --no-format \
             --out-dir "$stage/swift"
         mkdir -p "$stage/include"
@@ -143,12 +138,14 @@ case "$platform" in
                 -library "$target_dir/aarch64-apple-ios-sim/$profile/$artefact" -headers "$stage/include" \
                 -library "$target_dir/aarch64-apple-ios/$profile/$artefact" -headers "$stage/include" \
                 -output "$stage/DatalithCoreFFI.xcframework"
-            rm -rf "$out/DatalithCoreFFI.xcframework"
-            mv "$stage/DatalithCoreFFI.xcframework" "$out/"
+            for slice in ios-arm64-simulator ios-arm64; do
+                [[ -f "$stage/DatalithCoreFFI.xcframework/$slice/$artefact" ]] || {
+                    echo "build-core: xcframework slice $slice is missing" >&2; exit 1; }
+            done
+            publish "$stage/DatalithCoreFFI.xcframework" "$out/DatalithCoreFFI.xcframework"
         fi
-        rm -rf "$out/include"
-        mv "$stage/include" "$out/include"
-        mv "$stage/swift/DatalithCore.swift" "$out/DatalithCore.swift"
+        publish "$stage/include" "$out/include"
+        publish "$stage/swift/DatalithCore.swift" "$out/DatalithCore.swift"
         echo "build-core: link $library"
         ;;
     android)
@@ -163,18 +160,18 @@ case "$platform" in
         # cargo-ndk forwards `rustc`, so the crate stays `crate-type = ["lib"]`.
         cargo ndk -t arm64-v8a --platform 29 rustc --locked -p "$package" --lib \
             --profile "$profile" --crate-type cdylib
+        [[ -f "$library" ]] || { echo "build-core: $library was not produced" >&2; exit 1; }
         "$bindgen" generate --library "$library" --language kotlin --no-format \
             --out-dir "$stage/kotlin"
         mkdir -p "$stage/jniLibs/arm64-v8a"
         strip_mode=--strip-debug
         [[ "$mode" == release ]] && strip_mode=--strip-unneeded
         "$llvm_strip" "$strip_mode" -o "$stage/jniLibs/arm64-v8a/$artefact" "$library"
-        rm -rf "$out/kotlin" "$out/jniLibs"
-        mv "$stage/kotlin" "$stage/jniLibs" "$out/"
+        publish "$stage/kotlin" "$out/kotlin"
+        publish "$stage/jniLibs" "$out/jniLibs"
         ;;
 esac
 
 # F6: tools/mobile-assets <platform> <out-dir> runs here.
 
-printf '%s\n' "$fingerprint" > "$stamp"
 echo "build-core: $platform $mode ($triple) -> $out"
