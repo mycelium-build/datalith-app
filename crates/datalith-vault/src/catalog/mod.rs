@@ -184,6 +184,12 @@ impl VaultCatalog {
             .map_or(CatalogState::Syncing, |s| *s)
     }
 
+    /// Whether `self` and `other` are handles on the same open catalog.
+    #[must_use]
+    pub fn shares_with(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
+    }
+
     #[must_use]
     pub fn root(&self) -> PathBuf {
         self.inner.source.root().into_owned()

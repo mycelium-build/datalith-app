@@ -109,6 +109,23 @@ fn init(cache_dir: String) {
 #[derive(uniffi::Object)]
 pub struct DeletedItem(file_ops::Deleted);
 impl Vault {
+    /// Wraps a catalog the native core opened, so this namespace and the core share it during the
+    /// migration (architecture §9.1). Rust only: never exported to Kotlin. The caller keeps a
+    /// provider mount alive for as long as the catalog.
+    #[must_use]
+    pub fn from_catalog(catalog: VaultCatalog) -> Arc<Self> {
+        Arc::new(Self {
+            catalog,
+            _mount: None,
+        })
+    }
+
+    /// The catalog this vault reads.
+    #[must_use]
+    pub const fn catalog(&self) -> &VaultCatalog {
+        &self.catalog
+    }
+
     fn open_root(root: PathBuf, mount: Option<Mount>) -> Result<Arc<Self>> {
         std::thread::Builder::new()
             .name("android-vault-open".into())

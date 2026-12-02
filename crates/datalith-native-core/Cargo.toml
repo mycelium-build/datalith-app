@@ -15,6 +15,10 @@ publish.workspace = true
 crate-type = ["lib"]
 
 [features]
+# Strangler bridge (architecture §9.1): each app links ONE library carrying the old FFI namespace
+# and this one. build-core.sh turns on the feature of the platform it builds. Removed in X1.
+legacy-ios = ["dep:datalith-native-ios-ffi"]
+legacy-android = ["dep:datalith-android-ffi"]
 # `testing::TestShell` for the tests of other crates and of tests/.
 test-support = []
 
@@ -23,6 +27,8 @@ uniffi.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile = "3"
+datalith-native-ios-ffi = { path = "../../apps/native-ios/ffi", optional = true }
+datalith-android-ffi = { path = "../../apps/native-android/ffi", optional = true }
 
 [lints]
 workspace = true
@@ -30,7 +36,9 @@ workspace = true
 # The parity tests (tests/parity_*.rs) check the old Android FFI crate against the desktop
 # goldens until the slices move each screen into this crate (architecture §7.2, §9.2 F2).
 [dev-dependencies]
+datalith-core.workspace = true
 datalith-android-ffi = { path = "../../apps/native-android/ffi" }
 datalith-native-core = { path = ".", features = ["test-support"] }
+datalith-native-ios-ffi = { path = "../../apps/native-ios/ffi" }
 datalith-vault = { workspace = true, features = ["test-support"] }
 pollster.workspace = true

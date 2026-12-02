@@ -99,6 +99,23 @@ fn relative(root: &Path, path: &Path) -> Option<String> {
 }
 
 impl Vault {
+    /// Wraps a catalog the native core opened, so this namespace and the core share it during the
+    /// migration (architecture §9.1). Rust only: never exported to Swift.
+    #[must_use]
+    pub fn from_catalog(catalog: VaultCatalog) -> Arc<Self> {
+        Arc::new(Self {
+            root: catalog.root(),
+            catalog,
+            base_edits: std::sync::Mutex::default(),
+        })
+    }
+
+    /// The catalog this vault reads.
+    #[must_use]
+    pub const fn catalog(&self) -> &VaultCatalog {
+        &self.catalog
+    }
+
     fn file(&self, relative: &str) -> Result<PathBuf, VaultError> {
         let path = path::path_from_vault_relative(relative, &self.root)
             .ok()

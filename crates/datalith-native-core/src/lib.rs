@@ -29,6 +29,14 @@ pub use view::{
 
 uniffi::setup_scaffolding!();
 
+// The strangler bridge (architecture §9.1): naming the old FFI crate links its scaffolding and
+// exports into this library, so each app loads one library carrying both namespaces. The old
+// crates' `Vault::from_catalog` wraps a catalog the core opened, so both share it. Removed in X1.
+#[cfg(feature = "legacy-android")]
+pub use datalith_android_ffi as legacy_android;
+#[cfg(feature = "legacy-ios")]
+pub use datalith_native_ios_ffi as legacy_ios;
+
 /// A failure to start the core.
 #[derive(Debug, PartialEq, Eq, uniffi::Error)]
 pub enum CoreError {
