@@ -28,7 +28,7 @@ pub struct State {
 
 impl State {
     #[must_use]
-    pub fn new(config: AppConfig) -> Self {
+    pub const fn new(config: AppConfig) -> Self {
         let shell = ShellView {
             layout: config.layout,
             loading: true,
