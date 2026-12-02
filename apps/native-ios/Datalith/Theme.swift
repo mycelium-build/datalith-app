@@ -88,13 +88,10 @@ enum Theme {
   static var border: Color { Color(uiColor: ui("border", fallback: .separator)) }
   static var panel: Color { Color(uiColor: ui("popover.background", fallback: .secondarySystemBackground)) }
   /// The side, in points, of a 7×7 pixel icon drawn at about `points` on a screen of `scale`
-  /// pixels per point: the nearest whole multiple of 7 pixels, at least one pixel per cell, so no
-  /// cell edge is blended. The rule of `icon_pixels` in datalith-native-core and of Android's
-  /// `pixelIconSide`; F4 moves both shells onto the core's function.
+  /// pixels per point: the core's `icon_pixels`, shared with Android's `pixelIconSide`.
   static func iconSide(_ points: CGFloat, scale: CGFloat) -> CGFloat {
     let scale = scale > 0 ? scale : 1
-    let cells = max(1, (points * scale / 7).rounded())
-    return cells * 7 / scale
+    return CGFloat(iconPixels(points: Double(points), scale: Double(scale))) / scale
   }
 
   @MainActor static func barGlyph(_ icon: String, flipped: Bool = false) -> UIImage {

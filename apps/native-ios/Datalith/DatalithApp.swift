@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @main
-struct DatalithApp: App {
+struct DatalithApp: SwiftUI.App {
   @UIApplicationDelegateAdaptor(MenuDelegate.self) private var menus
   @State private var model = AppModel()
   @Environment(\.scenePhase) private var phase

@@ -38,8 +38,11 @@ To run on a connected iPhone or iPad, select the device in Xcode and run the Dat
 open Datalith.xcodeproj
 ```
 
-To regenerate just the Rust libraries and Swift bindings:
+Xcode builds the Rust core on every build through `scripts/mobile/build-core.sh` and links
+`target/<triple>/mobile-dev/libdatalith_native_core.a` in place. To regenerate just the library and
+the Swift bindings (both namespaces: `DatalithCore.swift` and, until the migration ends,
+`DatalithBindings.swift`):
 
 ```sh
-scripts/build-ffi.sh
+../../scripts/mobile/build-core.sh ios debug Generated
 ```

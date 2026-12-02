@@ -2,9 +2,24 @@ name: Datalith
 options:
   deploymentTarget:
     iOS: "18.0"
-  # Icons come from assets/icons through tools/mobile-assets (architecture §12.8). F4 replaces
-  # this and the bridge phases below with scripts/mobile/build-core.sh.
-  preGenCommand: ../../scripts/mobile/mobile-assets.sh ios Generated && scripts/build-identity.sh && scripts/build-ffi.sh
+  # The generated sources must exist before XcodeGen lists them. The DatalithBridge phases run the
+  # same scripts on every build.
+  preGenCommand: scripts/build-identity.sh && ../../scripts/mobile/build-core.sh ios debug Generated
+settings:
+  base:
+    # One library, libdatalith_native_core.a, linked in place from the worktree's target directory
+    # (architecture §4.2): no xcframework and no copy of the archive in debug. It carries the core's
+    # namespace and, until X1, the old one (DatalithBindings). Override CARGO_TARGET_DIR on the
+    # xcodebuild command line to build from another target directory.
+    CARGO_TARGET_DIR: $(SRCROOT)/../../target
+    RUST_PROFILE: mobile-dev
+    "RUST_TRIPLE[sdk=iphonesimulator*]": aarch64-apple-ios-sim
+    "RUST_TRIPLE[sdk=iphoneos*]": aarch64-apple-ios
+    LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(CARGO_TARGET_DIR)/$(RUST_TRIPLE)/$(RUST_PROFILE)"]
+    SWIFT_INCLUDE_PATHS: ["$(inherited)", "$(SRCROOT)/Generated/include"]
+  configs:
+    Release:
+      RUST_PROFILE: mobile-release
 targets:
   Datalith:
     type: application
@@ -17,6 +32,8 @@ targets:
       - Shared/SharedVaults.swift
       - Shared/ShareBarTheme.swift
       - Generated/DatalithBindings.swift
+      - Generated/DatalithCore.swift
+      - Generated/IconAssets.swift
       - Generated/Icons.xcassets
       - path: ../../assets/logo/stable/datalith.icon
         buildPhase: resources
@@ -40,8 +57,6 @@ targets:
       - target: DatalithShare
         embed: true
       - target: DatalithBridge
-      - framework: Generated/DatalithFFI.xcframework
-        embed: false
     info:
       path: Info.plist
       properties:
@@ -68,7 +83,7 @@ targets:
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: datalith
         CURRENT_PROJECT_VERSION: "1"
-        OTHER_LDFLAGS: ["$(inherited)", "-lc++", "-lz", "-liconv", "-framework", "Security", "-framework", "SystemConfiguration"]
+        OTHER_LDFLAGS: ["$(inherited)", "-ldatalith_native_core", "-lc++", "-lz", "-liconv", "-framework", "Security", "-framework", "SystemConfiguration"]
   DatalithShare:
     type: app-extension
     platform: iOS
@@ -82,8 +97,6 @@ targets:
       - Generated/DatalithBindings.swift
     dependencies:
       - target: DatalithBridge
-      - framework: Generated/DatalithFFI.xcframework
-        embed: false
     info:
       path: Generated/ShareInfo.plist
       properties:
@@ -109,7 +122,7 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: YES
         CURRENT_PROJECT_VERSION: "1"
         SKIP_INSTALL: YES
-        OTHER_LDFLAGS: ["$(inherited)", "-lc++", "-lz", "-liconv", "-framework", "Security", "-framework", "SystemConfiguration"]
+        OTHER_LDFLAGS: ["$(inherited)", "-ldatalith_native_core", "-lc++", "-lz", "-liconv", "-framework", "Security", "-framework", "SystemConfiguration"]
   DatalithUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -147,22 +160,26 @@ aggregateTargets:
   DatalithBridge:
     settings:
       ENABLE_USER_SCRIPT_SANDBOXING: NO
+      # Built for the destination's SDK, so PLATFORM_NAME picks the one Rust triple to build.
+      SDKROOT: iphoneos
+      SUPPORTED_PLATFORMS: iphoneos iphonesimulator
     buildScripts:
       - name: Stamp build identity
         basedOnDependencyAnalysis: false
         outputFiles: ["$(SRCROOT)/Generated/BuildIdentity.plist"]
         script: '"$SRCROOT/scripts/build-identity.sh"'
-      - name: Generate icons
-        basedOnDependencyAnalysis: false
-        outputFiles: ["$(SRCROOT)/Generated/Icons.xcassets"]
-        script: |
-          /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-            ${CARGO_TARGET_DIR:+"CARGO_TARGET_DIR=$CARGO_TARGET_DIR"} "$SRCROOT/../../scripts/mobile/mobile-assets.sh" ios "$SRCROOT/Generated"
-      - name: Build Datalith bindings
+      - name: Build Datalith core
         basedOnDependencyAnalysis: false
         outputFiles:
+          - "$(SRCROOT)/Generated/DatalithCore.swift"
           - "$(SRCROOT)/Generated/DatalithBindings.swift"
-          - "$(SRCROOT)/Generated/DatalithFFI.xcframework"
+          - "$(SRCROOT)/Generated/IconAssets.swift"
+          - "$(SRCROOT)/Generated/Icons.xcassets"
+          - "$(SRCROOT)/Generated/include/module.modulemap"
         script: |
+          mode=debug
+          [[ "$CONFIGURATION" == Release ]] && mode=release
           /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-            CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$SRCROOT/../../target}" CONFIGURATION="$CONFIGURATION" DEVELOPER_DIR="$DEVELOPER_DIR" "$SRCROOT/scripts/build-ffi.sh"
+            CARGO_TARGET_DIR="$CARGO_TARGET_DIR" PLATFORM_NAME="$PLATFORM_NAME" \
+            IPHONEOS_DEPLOYMENT_TARGET="$IPHONEOS_DEPLOYMENT_TARGET" DEVELOPER_DIR="$DEVELOPER_DIR" \
+            "$SRCROOT/../../scripts/mobile/build-core.sh" ios "$mode" "$SRCROOT/Generated"
