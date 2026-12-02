@@ -9,7 +9,8 @@ import android.view.inputmethod.InputMethodManager
 import build.mycelium.datalith.core.Effect
 
 // The registry of Effect (architecture §2.5, §12.7): every effect the core asks of the Android
-// shell. A new effect fails this build until it is routed here.
+// shell. A new effect fails this build until it is routed here, and EffectRoutingTest checks that
+// each one reaches its own handler.
 
 /** The effects that present something: the activity that hosts the app implements them natively. */
 interface EffectPresenter {
@@ -18,27 +19,58 @@ interface EffectPresenter {
     fun share(title: String, text: String, file: String?)
     fun focusEditor(keyboard: Boolean)
     /** A Custom Tab over the app. */
-    fun openInApp(url: Uri)
+    fun openInApp(url: String)
 }
 
-fun Activity.perform(effect: Effect, presenter: EffectPresenter) {
+/** The effects the system carries out: [ActivitySystem] in the app, a recorder in the tests. */
+interface EffectSystem {
+    fun copyText(text: String)
+    fun openExternal(url: String)
+    fun dismissKeyboard()
+    fun announce(text: String)
+    fun leaveApp()
+}
+
+/** Routes [effect] to its handler. */
+fun route(effect: Effect, presenter: EffectPresenter, system: EffectSystem) {
     when (effect) {
         Effect.PickFolder -> presenter.pickFolder()
         Effect.PickThemeFile -> presenter.pickThemeFile()
         is Effect.Share -> presenter.share(effect.title, effect.text, effect.file)
-        is Effect.CopyText ->
-            getSystemService(ClipboardManager::class.java)
-                ?.setPrimaryClip(ClipData.newPlainText(null, effect.text))
-        is Effect.OpenUrl -> {
-            val url = Uri.parse(effect.url)
-            if (effect.inApp) presenter.openInApp(url)
-            else startActivity(Intent(Intent.ACTION_VIEW, url))
-        }
+        is Effect.CopyText -> system.copyText(effect.text)
+        is Effect.OpenUrl ->
+            if (effect.inApp) presenter.openInApp(effect.url) else system.openExternal(effect.url)
         is Effect.FocusEditor -> presenter.focusEditor(effect.keyboard)
-        Effect.DismissKeyboard ->
-            getSystemService(InputMethodManager::class.java)
-                ?.hideSoftInputFromWindow(window.decorView.windowToken, 0)
-        is Effect.Announce -> window.decorView.announceForAccessibility(effect.text)
-        Effect.LeaveApp -> moveTaskToBack(true)
+        Effect.DismissKeyboard -> system.dismissKeyboard()
+        is Effect.Announce -> system.announce(effect.text)
+        Effect.LeaveApp -> system.leaveApp()
+    }
+}
+
+fun Activity.perform(effect: Effect, presenter: EffectPresenter) =
+    route(effect, presenter, ActivitySystem(this))
+
+/** The system side of the effects, on the activity that hosts the app. */
+class ActivitySystem(private val activity: Activity) : EffectSystem {
+    override fun copyText(text: String) {
+        activity.getSystemService(ClipboardManager::class.java)
+            ?.setPrimaryClip(ClipData.newPlainText(null, text))
+    }
+
+    override fun openExternal(url: String) {
+        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }
+
+    override fun dismissKeyboard() {
+        activity.getSystemService(InputMethodManager::class.java)
+            ?.hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
+    }
+
+    override fun announce(text: String) {
+        activity.window.decorView.announceForAccessibility(text)
+    }
+
+    override fun leaveApp() {
+        activity.moveTaskToBack(true)
     }
 }
