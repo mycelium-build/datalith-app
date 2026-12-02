@@ -4,9 +4,8 @@
 #
 #   scripts/mobile/mobile-assets.sh <ios|android> <out-dir>
 #
-# build-core.sh runs it after bindgen. Until F4 moves the apps onto build-core.sh, Xcode
-# (project.yml) and Gradle (app/build.gradle.kts) call it directly. Files are only rewritten when
-# their content changes, so an unchanged build recompiles nothing.
+# build-core.sh runs it after bindgen; the apps never call it directly. Files are only rewritten
+# when their content changes, so an unchanged build recompiles nothing.
 # CARGO_TARGET_DIR defaults to <repo root>/target and may never point inside apps/ (see
 # scripts/mobile/target-dir.sh).
 set -euo pipefail

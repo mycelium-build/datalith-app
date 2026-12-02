@@ -5,17 +5,22 @@
 #
 # Xcode's pre-build phase and Gradle's preBuild task both call it.
 #
+# The library carries every UniFFI namespace the app uses: the core's and, until X1, the old FFI
+# crate of that platform (cargo feature legacy-ios or legacy-android, architecture §9.1). Bindings
+# are generated for all of them.
+#
 # iOS: builds ONE static library, for the simulator or the device depending on PLATFORM_NAME
 # (Xcode sets it; the simulator when unset), and leaves it in place under
 # $CARGO_TARGET_DIR/<triple>/<profile>/libdatalith_native_core.a for the app to link. Writes
-#   <out-dir>/DatalithCore.swift
-#   <out-dir>/include/DatalithCoreFFI.h and <out-dir>/include/module.modulemap
+#   <out-dir>/DatalithCore.swift and, during the migration, <out-dir>/DatalithBindings.swift
+#   <out-dir>/include/<module>FFI.h per namespace and one <out-dir>/include/module.modulemap
 #   <out-dir>/Icons.xcassets and <out-dir>/IconAssets.swift (scripts/mobile/mobile-assets.sh)
 # With --xcframework (release packaging only) it builds both slices and also writes
 #   <out-dir>/DatalithCoreFFI.xcframework
 #
 # Android: builds ONE arm64-v8a shared library and writes
-#   <out-dir>/kotlin/build/mycelium/datalith/core/datalith_native_core.kt
+#   <out-dir>/kotlin/build/mycelium/datalith/core/datalith_native_core.kt and, during the migration,
+#   <out-dir>/kotlin/uniffi/datalith_android_ffi/datalith_android_ffi.kt
 #   <out-dir>/jniLibs/arm64-v8a/libdatalith_native_core.so (stripped; the unstripped file stays in
 #   the target directory)
 #   <out-dir>/res/{drawable,font} and <out-dir>/kotlin/build/mycelium/datalith/core/IconAssets.kt
@@ -95,10 +100,12 @@ case "$platform" in
                 ;;
         esac
         artefact="lib$lib_name.a"
+        features=legacy-ios
         ;;
     android)
         triple=aarch64-linux-android
         artefact="lib$lib_name.so"
+        features=legacy-android
         ;;
     *) usage ;;
 esac
@@ -167,15 +174,17 @@ case "$platform" in
     ios)
         build_ios() {
             env "${ios_flags[@]}" cargo rustc --locked -p "$package" --lib --profile "$profile" --target "$1" \
-                --crate-type staticlib
+                --crate-type staticlib --features "$features"
         }
         build_ios "$triple"
         [[ -f "$library" ]] || { echo "build-core: $library was not produced" >&2; exit 1; }
         "$bindgen" generate --library "$library" --language swift --no-format \
             --out-dir "$stage/swift"
+        # One header per namespace and one module map that declares every FFI module.
         mkdir -p "$stage/include"
-        mv "$stage/swift/DatalithCoreFFI.h" "$stage/include/"
-        mv "$stage/swift/DatalithCoreFFI.modulemap" "$stage/include/module.modulemap"
+        mv "$stage"/swift/*.h "$stage/include/"
+        for map in "$stage"/swift/*.modulemap; do cat "$map"; echo; done >"$stage/include/module.modulemap"
+        rm "$stage"/swift/*.modulemap
         if $xcframework; then
             for other in aarch64-apple-ios-sim aarch64-apple-ios; do
                 [[ "$other" == "$triple" ]] || build_ios "$other"
@@ -194,7 +203,9 @@ case "$platform" in
         publish "$stage/assets/Icons.xcassets" "$out/Icons.xcassets"
         publish "$stage/assets/IconAssets.swift" "$out/IconAssets.swift"
         publish "$stage/include" "$out/include"
-        publish "$stage/swift/DatalithCore.swift" "$out/DatalithCore.swift"
+        for swift in "$stage"/swift/*.swift; do
+            publish "$swift" "$out/${swift##*/}"
+        done
         echo "build-core: link $library"
         ;;
     android)
@@ -208,7 +219,7 @@ case "$platform" in
         [[ -x "$llvm_strip" ]] || { echo "build-core: llvm-strip not found in $ANDROID_NDK_HOME" >&2; exit 1; }
         # cargo-ndk forwards `rustc`, so the crate stays `crate-type = ["lib"]`.
         cargo ndk -t arm64-v8a --platform 29 rustc --locked -p "$package" --lib \
-            --profile "$profile" --crate-type cdylib
+            --profile "$profile" --crate-type cdylib --features "$features"
         [[ -f "$library" ]] || { echo "build-core: $library was not produced" >&2; exit 1; }
         "$bindgen" generate --library "$library" --language kotlin --no-format \
             --out-dir "$stage/kotlin"

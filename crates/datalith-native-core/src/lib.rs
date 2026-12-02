@@ -24,7 +24,7 @@ pub use platform::{
     DocumentAttributes, DocumentProvider, Platform, PlatformError, ShellSink, VaultAccess,
 };
 pub use view::{
-    Action, AppConfig, Effect, LayoutClass, PlatformKind, Route, ShellView, ThemeView, Update,
+    Action, AppConfig, Effect, LayoutClass, PlatformKind, ShellView, ThemeView, Update,
 };
 
 uniffi::setup_scaffolding!();

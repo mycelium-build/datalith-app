@@ -5,16 +5,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+# Linked into datalith-native-core (feature legacy-android) until X1 deletes this crate.
 [lib]
-crate-type = ["cdylib", "lib"]
-
-[features]
-bindgen = ["uniffi/cli"]
-
-[[bin]]
-name = "android-uniffi-bindgen"
-path = "src/bin/bindgen.rs"
-required-features = ["bindgen"]
+crate-type = ["lib"]
 
 [dependencies]
 serde_json.workspace = true

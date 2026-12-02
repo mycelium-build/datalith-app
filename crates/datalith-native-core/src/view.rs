@@ -43,18 +43,9 @@ pub enum Action {
     SystemAppearanceChanged { dark: bool },
 }
 
-/// Which screen the content area shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, uniffi::Enum)]
-pub enum Route {
-    /// No vault is open yet.
-    #[default]
-    NoVault,
-}
-
-/// Navigation chrome (§2.3). S1C adds the drawer, search, settings stack, sheet and toasts.
+/// Navigation chrome (§2.3). S1C adds the route, drawer, search, settings stack, sheet and toasts.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, uniffi::Record)]
 pub struct ShellView {
-    pub route: Route,
     pub layout: LayoutClass,
     /// True from launch until the preferences are read, after `AppStarted`.
     pub loading: bool,

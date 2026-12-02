@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use crate::prefs::Prefs;
-use crate::view::{Action, AppConfig, Effect, Route, ShellView, ThemeView, Update};
+use crate::view::{Action, AppConfig, Effect, ShellView, ThemeView, Update};
 
 /// How long preference changes wait before they are written, so a burst is one write.
 pub const PREFS_DEBOUNCE: Duration = Duration::from_millis(500);
@@ -30,7 +30,6 @@ impl State {
     #[must_use]
     pub fn new(config: AppConfig) -> Self {
         let shell = ShellView {
-            route: Route::default(),
             layout: config.layout,
             loading: true,
         };
