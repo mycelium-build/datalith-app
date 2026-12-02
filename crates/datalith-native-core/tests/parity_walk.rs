@@ -2,9 +2,11 @@
 //! state of the catalog's walk, and the walk lists, per step, the keys both apps must show.
 #![allow(clippy::panic_in_result_fn, reason = "a test fails by asserting")]
 
-use datalith_native_core::catalog::{self, Capabilities, WALK};
+use datalith_native_core::catalog::{self, Capabilities, ItemModel, WALK};
 use datalith_native_core::testing::TestShell;
-use datalith_native_core::{Action, AppConfig, CommandId, LayoutClass, PlatformKind, SurfaceId};
+use datalith_native_core::{
+    Action, AppConfig, CommandId, IconId, Item, LayoutClass, PlatformKind, SurfaceId,
+};
 
 fn config(dir: &std::path::Path, platform: PlatformKind) -> AppConfig {
     AppConfig {
@@ -17,32 +19,18 @@ fn config(dir: &std::path::Path, platform: PlatformKind) -> AppConfig {
     }
 }
 
-/// What one platform shows in a walk step: per surface of the step's screen, its items in order.
-type Shown = Vec<(SurfaceId, Vec<(String, u8, u16)>)>;
+/// What a walk step shows, surface by surface: per surface, its complete items in order.
+type Shown<T> = Vec<(SurfaceId, Vec<T>)>;
 
-/// Each platform shows, surface by surface, exactly the step's entries, in catalog order, with
-/// their groups: no entry missing, none extra, none moved, and no surface left empty that should
-/// not be. Comparing whole ordered lists per surface is what makes an empty toolbar fail.
+/// Each platform shows, surface by surface, exactly the step's items, in catalog order, whole:
+/// command, label (its `TextId` and the resolved string), icon, enabled, marked, group and order.
+/// No entry missing, none extra, none moved, none greyed, relabelled or redrawn on one platform,
+/// and no surface left empty that should not be. Comparing whole ordered lists per surface is what
+/// makes an empty toolbar fail.
 #[test]
 fn walk_items_are_the_same_on_both_platforms() {
     for step in WALK {
-        let expected: Shown = step
-            .surfaces()
-            .into_iter()
-            .map(|(surface, shown)| {
-                let entries = shown
-                    .iter()
-                    .map(|placement| {
-                        (
-                            placement.command.spec().key.to_owned(),
-                            placement.group,
-                            placement.order,
-                        )
-                    })
-                    .collect();
-                (surface, entries)
-            })
-            .collect();
+        let expected: Shown<ItemModel> = step.expected();
         assert_eq!(
             expected
                 .iter()
@@ -52,27 +40,41 @@ fn walk_items_are_the_same_on_both_platforms() {
             "{}: the walk lists every surface of its screen, in order",
             step.key
         );
+        let resolved: Shown<Item> = expected
+            .iter()
+            .map(|(surface, models)| {
+                let items = models.iter().map(|model| model.resolve("en")).collect();
+                (*surface, items)
+            })
+            .collect();
         for platform in [PlatformKind::Ios, PlatformKind::Android] {
             let platform_context = catalog::Context {
                 capabilities: Capabilities::for_platform(platform),
                 ..step.context()
             };
-            let shown: Shown = step
+            let models: Shown<ItemModel> = step
+                .screen
+                .surfaces()
+                .iter()
+                .map(|surface| (*surface, catalog::item_models(*surface, &platform_context)))
+                .collect();
+            assert_eq!(
+                models, expected,
+                "{}: {platform:?} does not show the walk's items, surface by surface",
+                step.key
+            );
+            let shown: Shown<Item> = step
                 .screen
                 .surfaces()
                 .iter()
                 .map(|surface| {
-                    let items = catalog::surface_view(*surface, &platform_context, "en").items;
-                    let entries = items
-                        .into_iter()
-                        .map(|item| (item.key, item.group, item.order))
-                        .collect();
-                    (*surface, entries)
+                    let view = catalog::surface_view(*surface, &platform_context, "en");
+                    (*surface, view.items)
                 })
                 .collect();
             assert_eq!(
-                shown, expected,
-                "{}: {platform:?} does not show the walk's entries, surface by surface",
+                shown, resolved,
+                "{}: {platform:?} does not show the walk's items as the shells get them",
                 step.key
             );
         }
@@ -98,6 +100,46 @@ fn walk_steps_keep_surface_boundaries() {
             .flat_map(|surface| surface.items.iter().map(|item| item.key.as_str()))
             .collect();
         assert_eq!(keys, spec.keys(), "{}", spec.key);
+        // The report carries each item whole: what the device walk reads back (identifier,
+        // accessibility label, enabled state) and what the host compares.
+        let reported: Vec<(String, String, bool, bool, IconId, u8, u16)> = step
+            .surfaces
+            .iter()
+            .flat_map(|surface| {
+                surface.items.iter().map(|item| {
+                    (
+                        item.key.clone(),
+                        item.label.clone(),
+                        item.enabled,
+                        item.marked,
+                        item.icon,
+                        item.group,
+                        item.order,
+                    )
+                })
+            })
+            .collect();
+        let expected: Vec<(String, String, bool, bool, IconId, u8, u16)> = spec
+            .expected()
+            .into_iter()
+            .flat_map(|(_, models)| models)
+            .map(|model| {
+                let item = model.resolve("en");
+                (
+                    item.key,
+                    item.label,
+                    item.enabled,
+                    item.marked,
+                    item.icon,
+                    item.group,
+                    item.order,
+                )
+            })
+            .collect();
+        assert_eq!(reported, expected, "{}", spec.key);
+        for item in step.surfaces.iter().flat_map(|surface| &surface.items) {
+            assert_eq!(item.label_key, item.command.spec().label.key());
+        }
     }
 }
 

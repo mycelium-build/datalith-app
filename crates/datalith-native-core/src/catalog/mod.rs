@@ -451,28 +451,66 @@ pub struct Item {
     pub order: u16,
 }
 
-/// The items of `surface` in `context`: its placements whose availability holds, in catalog order.
+/// An [`Item`] before its label is resolved: what the parity walk compares, label by [`TextId`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ItemModel {
+    pub command: CommandId,
+    pub label: TextId,
+    pub icon: IconId,
+    pub enabled: bool,
+    pub marked: bool,
+    pub group: u8,
+    pub order: u16,
+}
+
+impl ItemModel {
+    /// The item as the shells get it, its label in the language of `locale`.
+    #[must_use]
+    pub fn resolve(self, locale: &str) -> Item {
+        Item {
+            key: self.command.spec().key.to_owned(),
+            command: self.command,
+            icon: self.icon,
+            label: strings::text(self.label, locale).to_owned(),
+            enabled: self.enabled,
+            marked: self.marked,
+            group: self.group,
+            order: self.order,
+        }
+    }
+}
+
+/// The item models of `surface` in `context`: its placements whose availability holds, in
+/// catalog order.
 ///
 /// They come enabled and unmarked. A view model starts from these and sets `enabled` and `marked`;
 /// there is no second list of what a surface holds.
 #[must_use]
-pub fn items(surface: SurfaceId, context: &Context, locale: &str) -> Vec<Item> {
+pub fn item_models(surface: SurfaceId, context: &Context) -> Vec<ItemModel> {
     placements(surface)
         .into_iter()
         .filter(|placement| placement.command.spec().availability.holds(context))
         .map(|placement| {
             let spec = placement.command.spec();
-            Item {
-                key: spec.key.to_owned(),
+            ItemModel {
                 command: placement.command,
+                label: spec.label,
                 icon: spec.icon,
-                label: strings::text(spec.label, locale).to_owned(),
                 enabled: true,
                 marked: false,
                 group: placement.group,
                 order: placement.order,
             }
         })
+        .collect()
+}
+
+/// The items of `surface` in `context`: its [`item_models`], resolved.
+#[must_use]
+pub fn items(surface: SurfaceId, context: &Context, locale: &str) -> Vec<Item> {
+    item_models(surface, context)
+        .into_iter()
+        .map(|model| model.resolve(locale))
         .collect()
 }
 

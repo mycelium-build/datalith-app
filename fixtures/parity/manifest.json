@@ -333,8 +333,12 @@
         {
           "items": [
             {
+              "enabled": true,
               "group": 0,
+              "icon": "Gear",
               "key": "settings.open",
+              "label": "command.settings.open",
+              "marked": false,
               "order": 0
             }
           ],

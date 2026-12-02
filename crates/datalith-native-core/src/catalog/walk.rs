@@ -7,7 +7,12 @@
 
 use serde_json::{Value, json};
 
-use super::{Capabilities, Context, Placement, ScreenId, SurfaceId, layout_name, placements};
+use super::{
+    Capabilities, CommandId, Context, ItemModel, Placement, ScreenId, SurfaceId, layout_name,
+    placements,
+};
+use crate::IconId;
+use crate::strings::{self, FALLBACK};
 use crate::view::LayoutClass;
 
 /// A state of the parity walk: what both apps must show once the core is put in it.
@@ -18,6 +23,10 @@ pub struct WalkSpec {
     pub writable: bool,
     pub layout: LayoutClass,
     pub keyboard_up: bool,
+    /// The commands the step shows greyed; every other entry is enabled.
+    pub disabled: &'static [CommandId],
+    /// The commands the step shows marked (the accent dot of an active filter).
+    pub marked: &'static [CommandId],
 }
 
 impl WalkSpec {
@@ -52,6 +61,34 @@ impl WalkSpec {
             .collect()
     }
 
+    /// Each surface of the step's screen with the complete item both apps must show for each
+    /// entry: command, label, icon, enabled, marked, group and order, all taken from the catalog
+    /// and the step, never from the code that builds the items.
+    #[must_use]
+    pub fn expected(&self) -> Vec<(SurfaceId, Vec<ItemModel>)> {
+        self.surfaces()
+            .into_iter()
+            .map(|(surface, shown)| {
+                let models = shown
+                    .iter()
+                    .map(|placement| {
+                        let spec = placement.command.spec();
+                        ItemModel {
+                            command: placement.command,
+                            label: spec.label,
+                            icon: spec.icon,
+                            enabled: !self.disabled.contains(&placement.command),
+                            marked: self.marked.contains(&placement.command),
+                            group: placement.group,
+                            order: placement.order,
+                        }
+                    })
+                    .collect();
+                (surface, models)
+            })
+            .collect()
+    }
+
     /// Every key the step shows, on all its surfaces. Only for coverage: what an app shows is
     /// compared surface by surface, with [`WalkSpec::surfaces`].
     #[must_use]
@@ -64,12 +101,40 @@ impl WalkSpec {
     }
 }
 
-/// An entry a walk step must show: what the shell's walk test reads back from the screen.
+/// An entry a walk step must show, whole: what the shell's walk test reads back from the screen.
+///
+/// The device walk (S1) finds each entry by `key` (its accessibility identifier or test tag) and
+/// reads its accessibility label, which must be `label`, and its enabled state; the host walk
+/// compares every field. The walk runs in English.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
 pub struct WalkItem {
     pub key: String,
+    pub command: CommandId,
+    /// The label's key in `strings/<language>.toml`, for the report.
+    pub label_key: String,
+    /// The label, resolved: the entry's accessibility label.
+    pub label: String,
+    pub icon: IconId,
+    pub enabled: bool,
+    pub marked: bool,
     pub group: u8,
     pub order: u16,
+}
+
+impl WalkItem {
+    fn of(model: ItemModel) -> Self {
+        Self {
+            key: model.command.spec().key.to_owned(),
+            command: model.command,
+            label_key: model.label.key().to_owned(),
+            label: strings::text(model.label, FALLBACK).to_owned(),
+            icon: model.icon,
+            enabled: model.enabled,
+            marked: model.marked,
+            group: model.group,
+            order: model.order,
+        }
+    }
 }
 
 /// One surface of a walk step, with its entries in the order the app must show them.
@@ -99,19 +164,12 @@ impl From<&WalkSpec> for WalkStep {
             key: spec.key.to_owned(),
             screen: spec.screen,
             surfaces: spec
-                .surfaces()
+                .expected()
                 .into_iter()
-                .map(|(surface, shown)| WalkSurface {
+                .map(|(surface, models)| WalkSurface {
                     surface,
                     key: surface.key().to_owned(),
-                    items: shown
-                        .iter()
-                        .map(|placement| WalkItem {
-                            key: placement.command.spec().key.to_owned(),
-                            group: placement.group,
-                            order: placement.order,
-                        })
-                        .collect(),
+                    items: models.into_iter().map(WalkItem::of).collect(),
                 })
                 .collect(),
         }
@@ -137,7 +195,15 @@ pub(super) fn manifest() -> Vec<Value> {
                         .items
                         .iter()
                         .map(|item| {
-                            json!({ "key": item.key, "group": item.group, "order": item.order })
+                            json!({
+                                "key": item.key,
+                                "label": item.label_key,
+                                "icon": item.icon.name(),
+                                "enabled": item.enabled,
+                                "marked": item.marked,
+                                "group": item.group,
+                                "order": item.order,
+                            })
                         })
                         .collect();
                     json!({ "surface": surface.key, "items": items })

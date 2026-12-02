@@ -54,4 +54,6 @@ pub const WALK: &[WalkSpec] = &[WalkSpec {
     writable: true,
     layout: LayoutClass::Compact,
     keyboard_up: false,
+    disabled: &[],
+    marked: &[],
 }];
