@@ -10,6 +10,7 @@ members = [
   "crates/datalith-server",
   "crates/datalith-ui",
   "crates/datalith-vault",
+  "tools/mobile-assets",
   "tools/uniffi-bindgen",
 ]
 # `cargo build`, `cargo run` and `cargo build --release` at the root build the desktop app.

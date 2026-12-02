@@ -1,0 +1,18 @@
+[package]
+name = "datalith-mobile-assets"
+description = "Host tool that generates the icon, logo and font resources of the iOS and Android apps from the desktop's assets/ folder (architecture §12.8)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "mobile-assets"
+path = "src/main.rs"
+
+[dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,204 @@
+{
+  "icons": [
+    {
+      "id": "ArrowDown",
+      "stem": "arrow-down"
+    },
+    {
+      "id": "ArrowDownAz",
+      "stem": "arrow-down-a-z"
+    },
+    {
+      "id": "ArrowLeft",
+      "stem": "arrow-left"
+    },
+    {
+      "id": "ArrowRight",
+      "stem": "arrow-right"
+    },
+    {
+      "id": "ArrowUp",
+      "stem": "arrow-up"
+    },
+    {
+      "id": "ArrowUpAz",
+      "stem": "arrow-up-a-z"
+    },
+    {
+      "id": "ArrowUpRight",
+      "stem": "arrow-up-right"
+    },
+    {
+      "id": "Base",
+      "stem": "base"
+    },
+    {
+      "id": "Bold",
+      "stem": "bold"
+    },
+    {
+      "id": "Check",
+      "stem": "check"
+    },
+    {
+      "id": "Checkbox",
+      "stem": "checkbox"
+    },
+    {
+      "id": "ChevronDown",
+      "stem": "chevron-down"
+    },
+    {
+      "id": "ChevronLeft",
+      "stem": "chevron-left"
+    },
+    {
+      "id": "ChevronRight",
+      "stem": "chevron-right"
+    },
+    {
+      "id": "Close",
+      "stem": "close"
+    },
+    {
+      "id": "Contrast",
+      "stem": "contrast"
+    },
+    {
+      "id": "Download",
+      "stem": "download"
+    },
+    {
+      "id": "Eye",
+      "stem": "eye"
+    },
+    {
+      "id": "File",
+      "stem": "file"
+    },
+    {
+      "id": "Folder",
+      "stem": "folder"
+    },
+    {
+      "id": "FolderOpen",
+      "stem": "folder-open"
+    },
+    {
+      "id": "FolderPlus",
+      "stem": "folder-plus"
+    },
+    {
+      "id": "Funnel",
+      "stem": "funnel"
+    },
+    {
+      "id": "Gear",
+      "stem": "gear"
+    },
+    {
+      "id": "Graph",
+      "stem": "graph"
+    },
+    {
+      "id": "Heading",
+      "stem": "heading"
+    },
+    {
+      "id": "Image",
+      "stem": "image"
+    },
+    {
+      "id": "Inbox",
+      "stem": "inbox"
+    },
+    {
+      "id": "Indent",
+      "stem": "indent"
+    },
+    {
+      "id": "Italic",
+      "stem": "italic"
+    },
+    {
+      "id": "LayoutDashboard",
+      "stem": "layout-dashboard"
+    },
+    {
+      "id": "Link",
+      "stem": "link"
+    },
+    {
+      "id": "Lock",
+      "stem": "lock"
+    },
+    {
+      "id": "Maximize",
+      "stem": "maximize"
+    },
+    {
+      "id": "Menu",
+      "stem": "menu"
+    },
+    {
+      "id": "Moon",
+      "stem": "moon"
+    },
+    {
+      "id": "Note",
+      "stem": "note"
+    },
+    {
+      "id": "NotePlus",
+      "stem": "note-plus"
+    },
+    {
+      "id": "Outdent",
+      "stem": "outdent"
+    },
+    {
+      "id": "Pen",
+      "stem": "pen"
+    },
+    {
+      "id": "Redo",
+      "stem": "redo"
+    },
+    {
+      "id": "Search",
+      "stem": "search"
+    },
+    {
+      "id": "Share",
+      "stem": "share"
+    },
+    {
+      "id": "Sidebar",
+      "stem": "sidebar"
+    },
+    {
+      "id": "Sun",
+      "stem": "sun"
+    },
+    {
+      "id": "Target",
+      "stem": "target"
+    },
+    {
+      "id": "Todo",
+      "stem": "todo"
+    },
+    {
+      "id": "Trash",
+      "stem": "trash"
+    },
+    {
+      "id": "TriangleAlert",
+      "stem": "triangle-alert"
+    },
+    {
+      "id": "Undo",
+      "stem": "undo"
+    }
+  ]
+}
