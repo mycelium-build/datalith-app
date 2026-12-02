@@ -1879,6 +1879,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "datalith-native-core"
+version = "1.1.2"
+dependencies = [
+ "uniffi",
+]
+
+[[package]]
 name = "datalith-server"
 version = "1.1.2"
 dependencies = [
@@ -1906,6 +1913,13 @@ dependencies = [
  "time",
  "txtodo",
  "yaml_serde",
+]
+
+[[package]]
+name = "datalith-uniffi-bindgen"
+version = "1.1.2"
+dependencies = [
+ "uniffi",
 ]
 
 [[package]]

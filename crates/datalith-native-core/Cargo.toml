@@ -1,0 +1,21 @@
+[package]
+name = "datalith-native-core"
+description = "Datalith Native core: state machine, view models and the UniFFI surface shared by the iOS and Android shells."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Only `lib`: scripts/mobile/build-core.sh asks for a staticlib (iOS) or a cdylib (Android) per
+# build with `cargo rustc --crate-type`, so host test builds link neither.
+# Allowed dependencies: datalith-core, datalith-vault, txtodo. Never datalith-ui, gpui*,
+# datalith-server or datalith-desktop (scripts/mobile/check-core-deps.sh, deny.toml).
+[lib]
+crate-type = ["lib"]
+
+[dependencies]
+uniffi.workspace = true
+
+[lints]
+workspace = true

@@ -4,9 +4,11 @@ members = [
   "apps/desktop",
   "apps/native-android/ffi",
   "crates/datalith-core",
+  "crates/datalith-native-core",
   "crates/datalith-server",
   "crates/datalith-ui",
   "crates/datalith-vault",
+  "tools/uniffi-bindgen",
 ]
 # `cargo build`, `cargo run` and `cargo build --release` at the root build the desktop app.
 default-members = ["apps/desktop"]
@@ -61,6 +63,7 @@ embed-resource = "3.0.9"
 criterion = { version = "0.8.2", features = ["html_reports"] }
 minisign = "0.10"
 base64 = "0.23"
+uniffi = "0.33.0"
 
 [workspace.lints.clippy]
 pedantic = { level = "deny", priority = -1 }
@@ -83,3 +86,4 @@ as_conversions = "deny"
 
 [profile.dev.package."*"]
 debug = "line-tables-only"
+

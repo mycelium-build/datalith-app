@@ -1,0 +1,7 @@
+[bindings.swift]
+module_name = "DatalithCore"
+ffi_module_name = "DatalithCoreFFI"
+
+[bindings.kotlin]
+package_name = "build.mycelium.datalith.core"
+cdylib_name = "datalith_native_core"
