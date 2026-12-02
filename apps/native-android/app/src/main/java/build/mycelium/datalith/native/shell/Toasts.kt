@@ -114,7 +114,7 @@ private fun ToastCard(notice: Notice, queue: ToastQueue) {
             when (notice.kind) {
                 ToastKind.Success -> R.drawable.check
                 ToastKind.Error,
-                ToastKind.Warning -> R.drawable.alert
+                ToastKind.Warning -> R.drawable.triangle_alert
                 ToastKind.Info -> R.drawable.note
             },
             tint = tint,

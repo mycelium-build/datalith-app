@@ -1,4 +1,0 @@
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
-    android:src="@drawable/launcher_foreground_pixels"
-    android:gravity="fill"
-    android:filter="false" />

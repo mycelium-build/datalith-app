@@ -22,12 +22,16 @@ val notices = tasks.register<Sync>("bundleNotices") {
     }
     into(layout.buildDirectory.dir("generated/noticeAssets"))
 }
-val fonts = tasks.register<Sync>("bundleFonts") {
-    from(rootDir.resolve("../../assets/fonts/Pixeloid/PixeloidSans-Bold.ttf")) {
-        rename { "pixeloid_bold.ttf" }
-        into("font")
-    }
-    into(layout.buildDirectory.dir("generated/fontRes"))
+// Icons, logo and fonts come from the desktop's assets/ (architecture §12.8). F4 moves this into
+// scripts/mobile/build-core.sh, which runs the same tool; IconAssets.kt joins the Kotlin sources then.
+val generatedAssets = layout.buildDirectory.dir("generated/datalith")
+val icons = tasks.register<Exec>("generateAssets") {
+    workingDir(rootDir)
+    commandLine("bash", "../../scripts/mobile/mobile-assets.sh", "android", generatedAssets.get().asFile)
+    inputs.files(fileTree(rootDir.resolve("../../assets/icons")), fileTree(rootDir.resolve("../../assets/fonts/Pixeloid")),
+        rootDir.resolve("../../assets/logo/stable/datalith.svg"), rootDir.resolve("../../fixtures/parity/manifest.json"),
+        fileTree(rootDir.resolve("../../tools/mobile-assets")), rootDir.resolve("../../scripts/mobile/mobile-assets.sh"))
+    outputs.dir(generatedAssets)
 }
 android {
     namespace = "build.mycelium.datalith.android"
@@ -62,14 +66,14 @@ android {
             .configureEach { dependsOn(rust) }
     }
     sourceSets["main"].apply {
-        res.directories.add(layout.buildDirectory.dir("generated/fontRes").get().asFile.path)
+        res.directories.add(generatedAssets.get().dir("res").asFile.path)
         assets.directories.add(layout.buildDirectory.dir("generated/noticeAssets").get().asFile.path)
     }
 }
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
     it.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
 }
-tasks.named("preBuild") { dependsOn(notices, fonts) }
+tasks.named("preBuild") { dependsOn(notices, icons) }
 dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
