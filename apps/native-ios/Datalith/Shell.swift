@@ -17,13 +17,11 @@ struct Shell: View {
       let layout = PaneLayout(size: geo.size, regular: horizontalSize == .regular,
                               accessible: size.isAccessibilitySize, docked: model.docked,
                               editing: model.editing, fold: fold, division: division(in: geo))
-      let origin = geo.frame(in: .global).origin
       let wide = layout.wide
       let width = layout.sidebar.width
       let reveal = model.settings ? 0 : min(width, max(0, (model.drawer ? width : 0) + translation))
       ZStack(alignment: .topLeading) {
         contentPane(wide: wide)
-          .environment(\.horizontalHinge, layout.band.isNull ? nil : layout.band.offsetBy(dx: origin.x, dy: origin.y))
           .environment(\.presentsInPane, layout.presentationPane != nil)
           .frame(width: layout.content.width, height: layout.content.height)
           .offset(x: layout.content.minX, y: layout.content.minY)
@@ -34,11 +32,6 @@ struct Shell: View {
             }
             .frame(width: width, height: layout.sidebar.height)
             .offset(x: layout.sidebar.minX, y: layout.sidebar.minY)
-        }
-        if !layout.band.isNull {
-          Theme.canvas.frame(width: layout.band.width, height: layout.band.height)
-            .contentShape(Rectangle()).accessibilityHidden(true)
-            .offset(x: layout.band.minX, y: layout.band.minY)
         }
         if !wide {
           if reveal > 0 {

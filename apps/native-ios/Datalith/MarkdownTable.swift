@@ -56,31 +56,22 @@ final class MarkdownTable: NSTextAttachment {
   }
 }
 
-class HingeTextView: UITextView {
-  var windowHinge: CGRect? {
-    didSet { if oldValue != windowHinge { setNeedsLayout() } }
-  }
-  private var lastExclusion = CGRect.null
-
-  override func layoutSubviews() {
-    // TextKit's exclusion path moves through document coordinates as the user
-    // scrolls. A line crossing a flat horizontal hinge reflows below the band.
-    let overlap = windowHinge.flatMap { band in window.map { convert(band, from: $0).intersection(bounds) } }
-    let exclusion = overlap.flatMap { rect in
-      rect.isEmpty ? nil : CGRect(x: 0, y: rect.minY - textContainerInset.top,
-                                  width: bounds.width, height: rect.height)
-    } ?? .null
-    if exclusion != lastExclusion {
-      lastExclusion = exclusion
-      textContainer.exclusionPaths = exclusion.isNull ? [] : [UIBezierPath(rect: exclusion)]
-    }
-    super.layoutSubviews()
-  }
-}
-
-final class ReaderTextView: HingeTextView {
+final class ReaderTextView: UITextView {
   var restoredOffset: CGFloat?
   private var overlays: [(range: NSRange, view: UIView, size: CGSize?)] = []
+
+  // A point offset alone changes the first visible passage when the pane width changes.
+  private var scrollAnchor: (character: Int, lineOffset: CGFloat, width: CGFloat)?
+
+  func rememberTopLine() {
+    let point = CGPoint(x: textContainer.lineFragmentPadding, y: contentOffset.y - textContainerInset.top)
+    let glyph = layoutManager.glyphIndex(for: point, in: textContainer)
+    guard glyph < layoutManager.numberOfGlyphs else { return }
+    let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+    scrollAnchor = (layoutManager.characterIndexForGlyph(at: glyph), point.y - line.minY, bounds.width)
+  }
+
+  func clearTopLine() { scrollAnchor = nil }
 
   func installAttachments(activate: @escaping (Int) -> Void) {
     for overlay in overlays { overlay.view.removeFromSuperview() }
@@ -122,7 +113,13 @@ final class ReaderTextView: HingeTextView {
     guard bounds.width > 0, bounds.height > 0 else { return }
     if let restoredOffset, window != nil, !isTracking, !isDecelerating {
       layoutManager.ensureLayout(for: textContainer)
-      let target = min(max(0, contentSize.height - bounds.height), max(0, restoredOffset))
+      var offset = restoredOffset
+      if let anchor = scrollAnchor, anchor.width != bounds.width, anchor.character < textStorage.length {
+        let glyph = layoutManager.glyphIndexForCharacter(at: anchor.character)
+        let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        offset = textContainerInset.top + line.minY + anchor.lineOffset
+      }
+      let target = min(max(0, contentSize.height - bounds.height), max(0, offset))
       if abs(contentOffset.y - target) > 0.1 { contentOffset.y = target }
     }
     for overlay in overlays {

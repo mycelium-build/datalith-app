@@ -54,7 +54,6 @@ private struct ReadingText: UIViewRepresentable {
   let model: AppModel
   @Environment(\.dynamicTypeSize) private var size
 
-  @Environment(\.horizontalHinge) private var hinge
   @Environment(\.themeRevision) private var appearance
   @Environment(\.colorScheme) private var scheme
 
@@ -80,7 +79,8 @@ private struct ReadingText: UIViewRepresentable {
       if model.path == path, !model.editing,
         scrollView.isDragging || scrollView.isDecelerating
       {
-        model.readerOffset = (scrollView as? ReaderTextView)?.contentOffset.y
+        (scrollView as? ReaderTextView)?.rememberTopLine()
+        model.readerOffset = scrollView.contentOffset.y
       }
     }
 
@@ -180,7 +180,6 @@ private struct ReadingText: UIViewRepresentable {
   }
 
   func updateUIView(_ view: ReaderTextView, context: Context) {
-    view.windowHinge = hinge
     guard !model.editing else { return }
     let c = context.coordinator
     guard
@@ -189,6 +188,7 @@ private struct ReadingText: UIViewRepresentable {
     else { return }
     c.appearance = appearance
     view.linkTextAttributes = [.foregroundColor: Theme.link, .underlineStyle: NSUnderlineStyle.single.rawValue]
+    if c.lastSource != model.source { view.clearTopLine() }
     c.lastSource = model.source
     c.lastScheme = scheme
     c.lastSize = size

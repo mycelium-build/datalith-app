@@ -1,7 +1,6 @@
 import SwiftUI
 
 extension EnvironmentValues {
-  @Entry var horizontalHinge: CGRect? = nil
   @Entry var presentsInPane = false
 }
 

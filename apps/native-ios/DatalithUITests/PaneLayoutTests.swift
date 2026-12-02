@@ -31,18 +31,19 @@ final class PaneLayoutTests: XCTestCase {
       XCTAssertEqual(panes.sidebar.maxX, vertical.minX)
       XCTAssertEqual(panes.content.minX, vertical.maxX)
     }
-    for editing in [false, true] {
-      let panes = PaneLayout(size: size, regular: false, accessible: false, docked: true,
-                             editing: editing, fold: .partial, division: horizontal)
-      XCTAssertEqual(panes.posture, .tabletop)
-      XCTAssertEqual(panes.content.maxY, horizontal.minY)
-      if editing { XCTAssertTrue(panes.sidebar.isEmpty) }
-      else { XCTAssertEqual(panes.sidebar.minY, horizontal.maxY) }
+    for state: FoldState in [.partial, .flat] {
+      for editing in [false, true] {
+        let panes = PaneLayout(size: size, regular: false, accessible: false, docked: true,
+                               editing: editing, fold: state, division: horizontal)
+        XCTAssertEqual(panes.posture, .tabletop)
+        XCTAssertEqual(panes.content, CGRect(x: 0, y: 0, width: size.width, height: horizontal.minY))
+        XCTAssertEqual(panes.presentationPane, panes.content)
+        if editing { XCTAssertTrue(panes.sidebar.isEmpty) }
+        else {
+          XCTAssertEqual(panes.sidebar.minY, horizontal.maxY)
+          XCTAssertEqual(panes.sidebar.maxY, size.height)
+        }
+      }
     }
-    let flat = PaneLayout(size: size, regular: false, accessible: false, docked: true,
-                          editing: false, fold: .flat, division: horizontal)
-    XCTAssertEqual(flat.posture, .flatHorizontal)
-    XCTAssertEqual(flat.band, horizontal)
-    XCTAssertEqual(flat.sidebar.maxX, flat.content.minX)
   }
 }

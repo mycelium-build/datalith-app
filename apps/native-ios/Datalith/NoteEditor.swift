@@ -199,7 +199,7 @@ private struct EditorToolbar: View {
   }
 }
 
-private final class CaretTextView: HingeTextView, DocumentShortcutSource {
+private final class CaretTextView: UITextView, DocumentShortcutSource {
   var initialCaretY: CGFloat?
   var focusOnOpen = false
   weak var controls: EditorControls?
@@ -279,7 +279,6 @@ private struct SourceEditor: UIViewRepresentable {
   let model: AppModel
   let controls: EditorControls
   @Environment(\.colorScheme) var scheme
-  @Environment(\.horizontalHinge) private var hinge
   @Environment(\.themeRevision) var appearance
   @Environment(\.dynamicTypeSize) var size
 
@@ -408,7 +407,6 @@ private struct SourceEditor: UIViewRepresentable {
     return view
   }
   func updateUIView(_ view: UITextView, context: Context) {
-    (view as? CaretTextView)?.windowHinge = hinge
     let changed = view.text != model.source
     if changed {
       let selection = view.selectedRange
