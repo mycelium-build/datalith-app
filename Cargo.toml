@@ -87,3 +87,12 @@ as_conversions = "deny"
 [profile.dev.package."*"]
 debug = "line-tables-only"
 
+# Datalith Native builds (scripts/mobile/build-core.sh). Line tables keep symbolication working
+# while the debug library stays small.
+[profile.mobile-dev]
+inherits = "dev"
+debug = "line-tables-only"
+
+[profile.mobile-release]
+inherits = "release"
+lto = "thin"

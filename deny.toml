@@ -58,6 +58,14 @@ ignore = false
 multiple-versions = "warn"
 wildcards = "warn"
 allow-wildcard-paths = true
+# Only the listed wrappers may depend directly on the desktop UI and GPUI, so the Datalith Native
+# core (crates/datalith-native-core) never links them. scripts/mobile/check-core-deps.sh is the
+# authoritative check (every target, dev-dependencies, every gpui* crate); this repeats it here.
+# F2 adds datalith-parity (dev-only tests) to the datalith-ui wrappers.
+deny = [
+    { crate = "datalith-ui", wrappers = ["datalith-desktop"] },
+    { crate = "gpui-kit", wrappers = ["datalith-ui", "datalith-desktop"] },
+]
 
 [sources]
 unknown-registry = "deny"
