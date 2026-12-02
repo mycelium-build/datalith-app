@@ -38,9 +38,86 @@ fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-/// The `TextId::Name` paths of a Rust source, read from its tokens.
+/// Files that are test code as a whole.
+const TEST_FILES: &[&str] = &["src/tests.rs", "src/testing.rs"];
+
+/// The tokens without test code: each item under `#[test]` or a `cfg` that names `test`
+/// (`#[cfg(test)] mod tests { … }`, `#[cfg(any(test, feature = "…"))]`), attributes included.
+fn without_test_code(tokens: Vec<scan::Token>) -> Vec<scan::Token> {
+    let at = |index: usize| tokens.get(index);
+    // The attribute starting at `index` (`#[`): its end, and whether it marks test code.
+    let attribute = |index: usize| -> Option<(usize, bool)> {
+        if !(at(index)?.is_punct('#') && at(index.saturating_add(1))?.is_punct('[')) {
+            return None;
+        }
+        let mut depth = 0_usize;
+        for end in index.saturating_add(1)..tokens.len() {
+            let token = at(end)?;
+            if token.is_punct('[') {
+                depth = depth.saturating_add(1);
+            } else if token.is_punct(']') {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    let inner = tokens.get(index.saturating_add(2)..end)?;
+                    let test = matches!(inner, [only] if only.is_ident("test"))
+                        || (inner.first().is_some_and(|token| token.is_ident("cfg"))
+                            && inner.iter().any(|token| token.is_ident("test")));
+                    return Some((end, test));
+                }
+            }
+        }
+        None
+    };
+    let mut skipped = vec![false; tokens.len()];
+    let mut index = 0;
+    while index < tokens.len() {
+        let Some((end, true)) = attribute(index) else {
+            index = index.saturating_add(1);
+            continue;
+        };
+        // The item: further attributes, then up to its `;` or its closing brace.
+        let mut cursor = end.saturating_add(1);
+        while let Some((next, _)) = attribute(cursor) {
+            cursor = next.saturating_add(1);
+        }
+        let (mut depth, mut parens) = (0_usize, 0_usize);
+        while let Some(token) = at(cursor) {
+            if token.is_punct('(') {
+                parens = parens.saturating_add(1);
+            } else if token.is_punct(')') {
+                parens = parens.saturating_sub(1);
+            } else if token.is_punct('{') {
+                depth = depth.saturating_add(1);
+            } else if token.is_punct('}') {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    break;
+                }
+            } else if token.is_punct(';') && depth == 0 && parens == 0 {
+                break;
+            }
+            cursor = cursor.saturating_add(1);
+        }
+        for flag in skipped
+            .iter_mut()
+            .take(cursor.saturating_add(1))
+            .skip(index)
+        {
+            *flag = true;
+        }
+        index = cursor.saturating_add(1);
+    }
+    tokens
+        .into_iter()
+        .zip(skipped)
+        .filter(|(_, skipped)| !skipped)
+        .map(|(token, _)| token)
+        .collect()
+}
+
+/// The `TextId::Name` paths of a Rust source's non-test code, read from its tokens.
 fn text_ids(source: &str) -> Vec<String> {
-    let tokens = scan::scan(source, scan::Lang::Rust).tokens;
+    let tokens = without_test_code(scan::scan(source, scan::Lang::Rust).tokens);
     tokens
         .windows(4)
         .filter(|four| {
@@ -62,12 +139,56 @@ const PLATFORM_READERS: &[&str] = &[
     "src/testing.rs",
 ];
 
-/// Files that may name the legacy bridge's features: the crate root re-exports the old FFI crates
-/// until X1 (architecture §9.1).
-const LEGACY_BRIDGE: &[&str] = &["src/lib.rs"];
+/// The legacy bridge's items, the only code a platform feature may gate: the crate root
+/// re-exports the old FFI crates until X1 (architecture §9.1). File, feature, crate, alias.
+const LEGACY_BRIDGE: &[(&str, &str, &str, &str)] = &[
+    (
+        "src/lib.rs",
+        "legacy-android",
+        "datalith_android_ffi",
+        "legacy_android",
+    ),
+    (
+        "src/lib.rs",
+        "legacy-ios",
+        "datalith_native_ios_ffi",
+        "legacy_ios",
+    ),
+];
+
+/// Whether the feature gate at `at` (the feature's name) gates a bridge re-export: the attribute
+/// closes, then `pub use <crate> as <alias>;` follows, as [`LEGACY_BRIDGE`] lists it.
+fn gates_bridge(name: &str, tokens: &[scan::Token], at: usize) -> bool {
+    let Some(feature) = tokens.get(at) else {
+        return false;
+    };
+    let Some(close) = (at..tokens.len())
+        .find(|index| tokens.get(*index).is_some_and(|token| token.is_punct(']')))
+    else {
+        return false;
+    };
+    let item: Vec<&str> = tokens
+        .iter()
+        .skip(close.saturating_add(1))
+        .take(6)
+        .map(|token| token.text.as_str())
+        .collect();
+    let attribute: Vec<&str> = tokens
+        .get(at.saturating_sub(5)..=close)
+        .unwrap_or_default()
+        .iter()
+        .map(|token| token.text.as_str())
+        .collect();
+    LEGACY_BRIDGE.iter().any(|(file, gate, krate, alias)| {
+        *file == name
+            && feature.text == *gate
+            && attribute == ["[", "cfg", "(", "feature", "=", gate, ")", "]"]
+            && item == ["pub", "use", krate, "as", alias, ";"]
+    })
+}
 
 /// Where a core source reads the platform or the target: `PlatformKind::`, `.platform`, a
-/// `target_os`-like cfg, a mobile feature gate.
+/// `target_os`-like cfg, `std::env::consts`, a mobile feature gate.
 fn platform_reads(name: &str, source: &str) -> Vec<(usize, String)> {
     let tokens = scan::scan(source, scan::Lang::Rust).tokens;
     let mut out = Vec::new();
@@ -92,6 +213,19 @@ fn platform_reads(name: &str, source: &str) -> Vec<(usize, String)> {
             && name != "src/catalog/capabilities.rs"
         {
             "a target cfg"
+        } else if token.is_ident("consts")
+            && name != "src/catalog/capabilities.rs"
+            && (at
+                .checked_sub(3)
+                .and_then(|before| tokens.get(before))
+                .is_some_and(|before| before.is_ident("env"))
+                || tokens.get(at.saturating_add(3)).is_some_and(|after| {
+                    ["OS", "FAMILY", "ARCH"]
+                        .iter()
+                        .any(|constant| after.is_ident(constant))
+                }))
+        {
+            "std::env::consts"
         } else if token.kind == scan::Kind::Str
             && (token.text.contains("ios") || token.text.contains("android"))
             && previous.is_some_and(|previous| previous.is_punct('='))
@@ -99,7 +233,7 @@ fn platform_reads(name: &str, source: &str) -> Vec<(usize, String)> {
                 .checked_sub(2)
                 .and_then(|before| tokens.get(before))
                 .is_some_and(|before| before.is_ident("feature"))
-            && !LEGACY_BRIDGE.contains(&name)
+            && !gates_bridge(name, &tokens, at)
         {
             "a platform feature gate"
         } else {
@@ -123,9 +257,33 @@ fn checks_read_tokens_not_text() {
     );
     let lines: Vec<usize> = reads.iter().map(|(line, _)| *line).collect();
     assert_eq!(lines, [2, 3, 4]);
+    let bridge = "#[cfg(feature = \"legacy-ios\")]\npub use datalith_native_ios_ffi as legacy_ios;";
+    assert_eq!(platform_reads("src/lib.rs", bridge), []);
+    // The exemption is the bridge item's, not the file's.
+    assert_eq!(platform_reads("src/catalog/mod.rs", bridge).len(), 1);
     assert_eq!(
-        platform_reads("src/lib.rs", "#[cfg(feature = \"legacy-ios\")]"),
-        []
+        platform_reads(
+            "src/lib.rs",
+            "#[cfg(feature = \"legacy-ios\")]\nfn ios_only() {}\n\
+             #[cfg(feature = \"legacy-android\")]\npub use datalith_native_ios_ffi as legacy_ios;"
+        )
+        .len(),
+        2
+    );
+    // The target read at run time.
+    let reads = platform_reads(
+        "src/view.rs",
+        "if std::env::consts::OS == \"ios\" {}\nuse std::env::consts;\nlet f = consts::FAMILY;",
+    );
+    let lines: Vec<usize> = reads.iter().map(|(line, _)| *line).collect();
+    assert_eq!(lines, [1, 2, 3]);
+    // Test code does not use a string.
+    assert_eq!(
+        text_ids(
+            "#[cfg(test)]\nmod tests { fn f() { TextId::A; } }\n#[test]\nfn t() { TextId::B; }\n\
+             #[cfg(any(test, feature = \"test-support\"))]\npub mod testing;\nfn g() { TextId::C; }"
+        ),
+        ["C"]
     );
 }
 
@@ -368,6 +526,12 @@ fn parity_strings_are_complete() {
     let used: BTreeSet<String> = sources
         .iter()
         .filter(|path| !path.ends_with("strings.rs"))
+        .filter(|path| {
+            !TEST_FILES.iter().any(|file| {
+                path.strip_prefix(crate_dir())
+                    .is_ok_and(|path| path == Path::new(file))
+            })
+        })
         .flat_map(|path| text_ids(&read(path)))
         .collect();
     let unused: Vec<&str> = TextId::ALL
