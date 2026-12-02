@@ -2,7 +2,9 @@ name: Datalith
 options:
   deploymentTarget:
     iOS: "18.0"
-  preGenCommand: scripts/prepare-assets.sh && scripts/build-ffi.sh
+  # Icons come from assets/icons through tools/mobile-assets (architecture §12.8). F4 replaces
+  # this and the bridge phases below with scripts/mobile/build-core.sh.
+  preGenCommand: ../../scripts/mobile/mobile-assets.sh ios Generated && scripts/build-identity.sh && scripts/build-ffi.sh
 targets:
   Datalith:
     type: application
@@ -16,7 +18,7 @@ targets:
       - Shared/ShareBarTheme.swift
       - Generated/DatalithBindings.swift
       - Generated/Icons.xcassets
-      - path: AppIcon/datalith.icon
+      - path: ../../assets/logo/stable/datalith.icon
         buildPhase: resources
         type: file
       - path: ../../assets/fonts/Pixeloid/PixeloidSans.ttf
@@ -113,6 +115,10 @@ targets:
     platform: iOS
     sources:
       - DatalithUITests
+      - path: ../../fixtures/themes/Orchard.json
+        buildPhase: resources
+      - path: ../../fixtures/themes/Broken.json
+        buildPhase: resources
       - Datalith/EmphasisEdit.swift
       - Datalith/GraphTransform.swift
       - Datalith/PaneLayout.swift
@@ -146,6 +152,12 @@ aggregateTargets:
         basedOnDependencyAnalysis: false
         outputFiles: ["$(SRCROOT)/Generated/BuildIdentity.plist"]
         script: '"$SRCROOT/scripts/build-identity.sh"'
+      - name: Generate icons
+        basedOnDependencyAnalysis: false
+        outputFiles: ["$(SRCROOT)/Generated/Icons.xcassets"]
+        script: |
+          /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+            CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$SRCROOT/../../target}" "$SRCROOT/../../scripts/mobile/mobile-assets.sh" ios "$SRCROOT/Generated"
       - name: Build Datalith bindings
         basedOnDependencyAnalysis: false
         outputFiles:

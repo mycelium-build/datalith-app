@@ -172,7 +172,7 @@ private struct SidebarToolbar: UIViewRepresentable {
     let rename = button("pen", label: "Rename", id: "rename") {
       if let path = model.path, let current = model.filesByPath[path] { model.browserSheet = .rename(current) }
     }
-    let settings = button("settings-gear", label: "Settings", id: "settings") { model.settings = true }
+    let settings = button("gear", label: "Settings", id: "settings") { model.settings = true }
     var items = [UIBarButtonItem]()
     for control in [note, folder, rename, settings] {
       if !items.isEmpty { items.append(.flexibleSpace()) }
