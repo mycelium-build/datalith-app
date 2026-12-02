@@ -1455,32 +1455,39 @@ fn baseline_text(baseline: &Baseline) -> String {
     text
 }
 
-/// Every committed version of the baseline reachable from HEAD, newest first. Empty when git or
-/// the history is not there (a shallow clone has one version).
-fn committed_baselines() -> Vec<(String, i64, Baseline)> {
+/// Every committed version of the baseline reachable from HEAD, newest first, and the versions
+/// that could not be read. Empty when git or the history is not there (a shallow clone has one
+/// version, which check-parity.sh refuses under CI).
+fn committed_baselines() -> (Vec<(String, i64, Baseline)>, Vec<String>) {
     let root = repo();
-    let Ok(log) = Command::new("git")
-        .arg("-C")
-        .arg(&root)
-        .args(["log", "--format=%h", "--", BASELINE])
-        .output()
-    else {
-        return Vec::new();
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
     };
-    String::from_utf8_lossy(&log.stdout)
-        .lines()
-        .filter_map(|commit| {
-            let shown = Command::new("git")
-                .arg("-C")
-                .arg(&root)
-                .args(["show", &format!("{commit}:{BASELINE}")])
-                .output()
-                .ok()
-                .filter(|output| output.status.success())?;
-            let (format, baseline) = baseline_from(&String::from_utf8_lossy(&shown.stdout)).ok()?;
-            Some((commit.to_owned(), format, baseline))
-        })
-        .collect()
+    let Some(log) = git(&["log", "--format=%h", "--", BASELINE]) else {
+        return (Vec::new(), vec![format!("git log -- {BASELINE} failed")]);
+    };
+    let mut versions = Vec::new();
+    let mut unreadable = Vec::new();
+    for commit in String::from_utf8_lossy(&log.stdout).lines() {
+        // In a partial clone the blob is fetched here; a failed fetch must not drop a version.
+        let Some(shown) = git(&["show", &format!("{commit}:{BASELINE}")]) else {
+            unreadable.push(format!("{BASELINE} at {commit} could not be read"));
+            continue;
+        };
+        match baseline_from(&String::from_utf8_lossy(&shown.stdout)) {
+            Ok((format, baseline)) => versions.push((commit.to_owned(), format, baseline)),
+            Err(error) => {
+                unreadable.push(format!("{BASELINE} at {commit} does not parse: {error}"))
+            }
+        }
+    }
+    (versions, unreadable)
 }
 
 /// Where `newer` holds more than `older`: a new file, a new rule, a higher count.
@@ -1646,8 +1653,17 @@ fn baseline() -> Baseline {
 /// The baseline problems that need git: a count raised against a committed version of the same
 /// format.
 fn baseline_history(current: &Baseline) -> Vec<String> {
-    let versions = committed_baselines();
+    let (versions, unreadable) = committed_baselines();
     let mut problems = Vec::new();
+    // Under CI every committed version must be compared: one that is skipped could hide a raise.
+    // Locally (no git, an offline partial clone) the ratchet checks what it can read.
+    if std::env::var_os("CI").is_some() {
+        problems.extend(
+            unreadable
+                .into_iter()
+                .map(|problem| format!("{problem}: the ratchet needs every version under CI")),
+        );
+    }
     for (commit, format, committed) in &versions {
         if *format != BASELINE_FORMAT {
             continue;
