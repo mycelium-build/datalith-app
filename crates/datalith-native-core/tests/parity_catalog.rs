@@ -163,7 +163,6 @@ fn parity_catalog_is_closed() {
     // What the shells get is the same catalog.
     let shells = catalog("en");
     assert_eq!(shells.commands.len(), CommandId::ALL.len());
-    assert_eq!(shells.walk.len(), WALK.len());
 }
 
 /// Every setting has a page, a label, a valid default, and one spec.

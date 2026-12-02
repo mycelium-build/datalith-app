@@ -4,10 +4,13 @@
 //! datalith-native-core --test parity_catalog` then writes them into the manifest.
 
 use super::{
-    Availability, ChoiceSpec, CommandId, Placement, ScreenId, SettingId, SettingKind, SettingSpec,
-    SettingValue, SettingsPageId, SurfaceId, WalkSpec,
+    Availability, ChoiceSpec, CommandId, Placement, SettingId, SettingKind, SettingSpec,
+    SettingValue, SettingsPageId, SurfaceId,
 };
+#[cfg(any(feature = "parity-walk", feature = "test-support"))]
+use super::{ScreenId, WalkSpec};
 use crate::strings::TextId;
+#[cfg(any(feature = "parity-walk", feature = "test-support"))]
 use crate::view::LayoutClass;
 
 /// Every command's place. A command with none (and no shortcut) fails `parity_catalog_is_closed`.
@@ -43,7 +46,8 @@ pub const SETTINGS: &[SettingSpec] = &[SettingSpec {
 }];
 
 /// The parity walk's states, one per screen and surface at least (§12.7). Each slice's `C`
-/// teaches `Action::ParityShow` to prepare its states on the bundled docs vault.
+/// teaches `Action::ParityShow` to prepare its states on the bundled docs vault. Debug builds only.
+#[cfg(any(feature = "parity-walk", feature = "test-support"))]
 pub const WALK: &[WalkSpec] = &[WalkSpec {
     key: "sidebar",
     screen: ScreenId::Sidebar,

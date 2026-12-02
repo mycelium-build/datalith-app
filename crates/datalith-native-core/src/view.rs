@@ -51,7 +51,7 @@ pub enum Action {
     Command {
         id: CommandId,
     },
-    /// Puts the core in a state of the parity walk (§12.7), by its key in `Catalog.walk`. Debug
+    /// Puts the core in a state of the parity walk (§12.7), by its key in `parity_walk()`. Debug
     /// builds only: the walk tests dispatch it, never the app.
     #[cfg(feature = "parity-walk")]
     ParityShow {

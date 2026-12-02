@@ -26,8 +26,15 @@ use std::sync::Arc;
 
 pub use catalog::{
     Catalog, CommandEntry, CommandId, Item, ScreenEntry, ScreenId, SurfaceEntry, SurfaceId,
-    SurfaceKind, SurfaceView, WalkStep,
+    SurfaceKind, SurfaceView,
 };
+#[cfg(any(feature = "parity-walk", feature = "test-support"))]
+pub use catalog::{WalkItem, WalkStep, WalkSurface};
+
+// The parity walk is a debug tool (architecture §12.7): a release build must never carry
+// `Action::ParityShow` or the walk states. build-core.sh turns the feature on for debug only.
+#[cfg(all(feature = "parity-walk", not(debug_assertions)))]
+compile_error!("the parity-walk feature is for debug builds only: never build a release with it");
 pub use icons::{ICON_CELLS, IconId, icon_pixels};
 pub use platform::{
     DocumentAttributes, DocumentProvider, Platform, PlatformError, ShellSink, VaultAccess,
@@ -72,6 +79,15 @@ impl std::error::Error for CoreError {}
 #[must_use]
 pub fn catalog(locale: &str) -> Catalog {
     catalog::build(locale)
+}
+
+/// The parity walk (architecture §12.7): per step, per surface, the entries both apps must show.
+/// Debug builds only, for the shells' walk tests.
+#[cfg(feature = "parity-walk")]
+#[uniffi::export]
+#[must_use]
+pub fn parity_walk() -> Vec<WalkStep> {
+    catalog::walk::steps()
 }
 
 /// The core as one shell sees it.

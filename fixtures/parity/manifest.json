@@ -327,11 +327,20 @@
     {
       "key": "sidebar",
       "keyboard_up": false,
-      "keys": [
-        "settings.open"
-      ],
       "layout": "Compact",
       "screen": "Sidebar",
+      "surfaces": [
+        {
+          "items": [
+            {
+              "group": 0,
+              "key": "settings.open",
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.toolbar"
+        }
+      ],
       "writable": true
     }
   ]

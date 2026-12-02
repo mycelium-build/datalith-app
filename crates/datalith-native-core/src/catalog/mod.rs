@@ -10,11 +10,18 @@
 
 pub mod capabilities;
 mod table;
+#[cfg(any(feature = "parity-walk", feature = "test-support"))]
+pub mod walk;
 
+#[cfg(any(feature = "parity-walk", feature = "test-support"))]
 use serde_json::{Value, json};
 
 pub use capabilities::{ASYMMETRIC, Capabilities, Capability};
-pub use table::{COMMAND_PLACEMENTS, SETTINGS, WALK};
+#[cfg(any(feature = "parity-walk", feature = "test-support"))]
+pub use table::WALK;
+pub use table::{COMMAND_PLACEMENTS, SETTINGS};
+#[cfg(any(feature = "parity-walk", feature = "test-support"))]
+pub use walk::{WalkItem, WalkSpec, WalkStep, WalkSurface};
 
 use crate::IconId;
 use crate::macros::Variants;
@@ -178,6 +185,7 @@ impl Availability {
         }
     }
 
+    #[cfg(any(feature = "parity-walk", feature = "test-support"))]
     fn to_json(self) -> Value {
         match self {
             Self::Always => json!("Always"),
@@ -196,6 +204,7 @@ impl Availability {
     }
 }
 
+#[cfg(any(feature = "parity-walk", feature = "test-support"))]
 const fn layout_name(layout: LayoutClass) -> &'static str {
     match layout {
         LayoutClass::Compact => "Compact",
@@ -259,6 +268,7 @@ pub enum TitleRule {
 }
 
 impl TitleRule {
+    #[cfg(any(feature = "parity-walk", feature = "test-support"))]
     fn to_json(self) -> Value {
         match self {
             Self::Text(text) => json!({ "Text": text.key() }),
@@ -381,6 +391,7 @@ pub struct SettingSpec {
 }
 
 impl SettingKind {
+    #[cfg(any(feature = "parity-walk", feature = "test-support"))]
     fn to_json(self) -> Value {
         match self {
             Self::Choice { options } => json!({ "Choice": options
@@ -399,48 +410,12 @@ impl SettingKind {
 }
 
 impl SettingValue {
+    #[cfg(any(feature = "parity-walk", feature = "test-support"))]
     fn to_json(self) -> Value {
         match self {
             Self::None => Value::Null,
             Self::Choice(key) => json!(key),
         }
-    }
-}
-
-/// A state of the parity walk: what both apps must show once the core is put in it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WalkSpec {
-    pub key: &'static str,
-    pub screen: ScreenId,
-    pub writable: bool,
-    pub layout: LayoutClass,
-    pub keyboard_up: bool,
-}
-
-impl WalkSpec {
-    /// The context the step's entries are evaluated in, with only what both platforms give.
-    #[must_use]
-    pub const fn context(&self) -> Context {
-        Context {
-            capabilities: Capabilities::BOTH,
-            writable: self.writable,
-            layout: self.layout,
-            screen: Some(self.screen),
-            keyboard_up: self.keyboard_up,
-        }
-    }
-
-    /// The keys both apps must expose in this step, surface by surface, in catalog order.
-    #[must_use]
-    pub fn keys(&self) -> Vec<&'static str> {
-        let context = self.context();
-        self.screen
-            .surfaces()
-            .iter()
-            .flat_map(|surface| placements(*surface))
-            .filter(|placement| placement.command.spec().availability.holds(&context))
-            .map(|placement| placement.command.spec().key)
-            .collect()
     }
 }
 
@@ -472,6 +447,8 @@ pub struct Item {
     /// The group of the surface it belongs to: the shell keeps a group together and may draw a
     /// separator between groups.
     pub group: u8,
+    /// Its order in the group. Items come sorted by group, then order: the shell keeps that order.
+    pub order: u16,
 }
 
 /// The items of `surface` in `context`: its placements whose availability holds, in catalog order.
@@ -493,6 +470,7 @@ pub fn items(surface: SurfaceId, context: &Context, locale: &str) -> Vec<Item> {
                 enabled: true,
                 marked: false,
                 group: placement.group,
+                order: placement.order,
             }
         })
         .collect()
@@ -543,22 +521,12 @@ pub struct ScreenEntry {
     pub surfaces: Vec<SurfaceId>,
 }
 
-/// A step of the parity walk: the shell's walk test dispatches `Action::ParityShow { step: key }`
-/// and reports the identifiers it finds on screen, which must be `keys`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
-pub struct WalkStep {
-    pub key: String,
-    pub screen: ScreenId,
-    pub keys: Vec<String>,
-}
-
 /// The catalog as the shells get it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
 pub struct Catalog {
     pub commands: Vec<CommandEntry>,
     pub surfaces: Vec<SurfaceEntry>,
     pub screens: Vec<ScreenEntry>,
-    pub walk: Vec<WalkStep>,
 }
 
 /// The catalog, with labels in the language of `locale` (English when it has no table).
@@ -598,19 +566,12 @@ pub fn build(locale: &str) -> Catalog {
                 surfaces: id.surfaces().to_vec(),
             })
             .collect(),
-        walk: WALK
-            .iter()
-            .map(|step| WalkStep {
-                key: step.key.to_owned(),
-                screen: step.screen,
-                keys: step.keys().into_iter().map(str::to_owned).collect(),
-            })
-            .collect(),
     }
 }
 
 /// `fixtures/parity/manifest.json`: the whole catalog, English labels resolved, and the icon list
-/// `tools/mobile-assets` generates the apps' resources from.
+/// `tools/mobile-assets` generates the apps' resources from. Host tests only: it records the walk.
+#[cfg(any(feature = "parity-walk", feature = "test-support"))]
 #[must_use]
 pub fn manifest() -> Value {
     canonical(manifest_unsorted())
@@ -618,6 +579,7 @@ pub fn manifest() -> Value {
 
 /// `value` with every object's keys in sorted order, whether or not a crate of the build turns on
 /// `serde_json`'s `preserve_order`: the committed manifest is the same from every build.
+#[cfg(any(feature = "parity-walk", feature = "test-support"))]
 fn canonical(value: Value) -> Value {
     match value {
         Value::Object(map) => {
@@ -634,6 +596,7 @@ fn canonical(value: Value) -> Value {
     }
 }
 
+#[cfg(any(feature = "parity-walk", feature = "test-support"))]
 fn manifest_unsorted() -> Value {
     let commands: Vec<Value> = CommandId::ALL
         .iter()
@@ -700,7 +663,7 @@ fn manifest_unsorted() -> Value {
             )
         })
         .collect();
-    let walk = manifest_walk();
+    let walk = walk::manifest();
     let strings: serde_json::Map<String, Value> = TextId::ALL
         .iter()
         .map(|id| {
@@ -729,6 +692,7 @@ fn manifest_unsorted() -> Value {
 }
 
 /// The settings schema and its pages, as the manifest records them.
+#[cfg(any(feature = "parity-walk", feature = "test-support"))]
 fn manifest_settings() -> (Vec<Value>, Vec<Value>) {
     let settings = SETTINGS
         .iter()
@@ -751,20 +715,4 @@ fn manifest_settings() -> (Vec<Value>, Vec<Value>) {
         .map(|page| json!({ "key": page.key(), "title": page.title().key() }))
         .collect();
     (settings, pages)
-}
-
-/// The walk steps, as the manifest records them.
-fn manifest_walk() -> Vec<Value> {
-    WALK.iter()
-        .map(|step| {
-            json!({
-                "key": step.key,
-                "screen": step.screen.name(),
-                "writable": step.writable,
-                "layout": layout_name(step.layout),
-                "keyboard_up": step.keyboard_up,
-                "keys": step.keys(),
-            })
-        })
-        .collect()
 }
