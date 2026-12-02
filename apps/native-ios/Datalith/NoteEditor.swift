@@ -281,7 +281,12 @@ private final class CaretTextView: UITextView, DocumentShortcutSource {
     guard window != nil else { return }
     if focusOnOpen {
       focusOnOpen = false
-      if !becomeFirstResponder() { focusOnOpen = true }
+      // Let the reader finish its gesture before the mounted editor takes focus.
+      DispatchQueue.main.async { [weak self] in
+        guard let self, window != nil else { return }
+        focusOnOpen = !becomeFirstResponder()
+        revealCaret()
+      }
     }
     guard lastViewport != bounds.size else { return }
     lastViewport = bounds.size

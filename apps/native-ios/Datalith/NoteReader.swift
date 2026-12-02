@@ -181,6 +181,9 @@ private struct ReadingText: UIViewRepresentable {
   }
 
   func updateUIView(_ view: ReaderTextView, context: Context) {
+    // The reader stays mounted to preserve its scroll position.
+    let selectable = !model.editing
+    if view.isSelectable != selectable { view.isSelectable = selectable }
     guard !model.editing else { return }
     let c = context.coordinator
     guard

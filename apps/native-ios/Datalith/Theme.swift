@@ -169,13 +169,14 @@ struct Pixel: View {
 }
 
 struct IconAction: View {
+  @Environment(\.isEnabled) private var enabled
   let icon: String
   let label: String
   let id: String
   let action: () -> Void
   var body: some View {
     Button(action: action) {
-      Pixel(icon).frame(
+      Pixel(icon).foregroundStyle(enabled ? Theme.ink : Color(uiColor: .tertiaryLabel)).frame(
         minWidth: 44, minHeight: 44
       ).contentShape(Rectangle())
     }

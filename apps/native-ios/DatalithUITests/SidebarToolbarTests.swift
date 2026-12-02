@@ -56,8 +56,10 @@ final class SidebarToolbarTests: XCTestCase {
     let buttons = ["sidebarNewNote", "newFolder", "rename", "settings"].map { app.buttons[$0] }
     for item in buttons {
       XCTAssertTrue(item.isHittable)
-      XCTAssertGreaterThanOrEqual(item.frame.width, 44)
-      XCTAssertGreaterThanOrEqual(item.frame.height, 44)
+      // Accessibility converts window coordinates through floating-point transforms.
+      let scale = UIScreen.main.scale
+      XCTAssertGreaterThanOrEqual((item.frame.width * scale).rounded(), 44 * scale)
+      XCTAssertGreaterThanOrEqual((item.frame.height * scale).rounded(), 44 * scale)
       XCTAssertTrue(app.frame.contains(item.frame))
     }
     capture("sidebar-largest-type")
