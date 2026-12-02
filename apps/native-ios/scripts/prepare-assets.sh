@@ -4,9 +4,9 @@ app=$(cd "$(dirname "$0")/.." && pwd)
 assets="$app/Generated/Icons.xcassets"
 mkdir -p "$assets"
 printf '%s\n' '{"info":{"author":"xcode","version":1}}' > "$assets/Contents.json"
-for icon in share arrow-up-right arrow-left arrow-right base check chevron-down chevron-right file folder folder-open gear eye heading bold italic link image note pen search todo undo sidebar folder-plus note-plus lock close funnel inbox graph maximize menu layout-dashboard; do
-    source="$app/../../assets/icons/$icon.svg"
-    [[ -f "$source" ]] || source="$app/Icons/$icon.svg"
+for icon in share arrow-up-right arrow-left arrow-right base check chevron-down chevron-right file folder folder-open settings-gear eye heading bold italic link image note pen search todo undo sidebar folder-plus note-plus lock close funnel inbox graph maximize menu layout-dashboard; do
+    source="$app/Icons/$icon.svg"
+    [[ -f "$source" ]] || source="$app/../../assets/icons/$icon.svg"
     dest="$assets/$icon.imageset"
     mkdir -p "$dest"
     cp "$source" "$dest/icon.svg"
