@@ -1,0 +1,24 @@
+[package]
+name = "datalith-parity"
+description = "Dev-only desktop parity tests: computes values through the desktop's code paths and pins them as goldens that Datalith Native must match."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Never a dependency of anything: the goldens in fixtures/parity/golden are the only link between
+# this crate and datalith-native-core (architecture §7.2).
+# The F2 goldens come from shared crates only. The goldens whose logic lives in the desktop UI
+# (theme tokens through gpui-kit, desktop icons) add datalith-ui here; deny.toml already lists this
+# crate as its only wrapper besides the desktop.
+[dependencies]
+datalith-core.workspace = true
+datalith-vault = { workspace = true, features = ["test-support"] }
+anyhow.workspace = true
+pollster.workspace = true
+serde_json.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

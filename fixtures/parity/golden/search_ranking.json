@@ -1,0 +1,562 @@
+[
+  {
+    "hits": [
+      {
+        "excerpt": "…so you can jump between them without reaching for the mouse.  # What is searchable  Search covers files…",
+        "highlights": [
+          [
+            40,
+            48
+          ],
+          [
+            75,
+            85
+          ],
+          [
+            87,
+            93
+          ]
+        ],
+        "name": "Search.md",
+        "path": "Search.md",
+        "score": 48.949104
+      },
+      {
+        "excerpt": "…view or a Markdown preview). - **Text search**: file names and contents are indexed and searchable. - **Wiki Links**: `[[links]]` are…",
+        "highlights": [
+          [
+            41,
+            47
+          ],
+          [
+            91,
+            101
+          ]
+        ],
+        "name": "FileTypes.md",
+        "path": "FileTypes.md",
+        "score": 15.8809805
+      },
+      {
+        "excerpt": "…to another. - Press `Cmd/Ctrl+F` to search a file. - **Filter** to view all, active, or completed tasks. - **Sort** by created date and…",
+        "highlights": [
+          [
+            39,
+            45
+          ]
+        ],
+        "name": "TodoTxt.md",
+        "path": "formats/TodoTxt.md",
+        "score": 7.9536633
+      },
+      {
+        "excerpt": "…the sidebar work @guide (C) Try the search with ⌘⇧F @guide     Or use Overview.base (D) Discover…",
+        "highlights": [
+          [
+            39,
+            45
+          ]
+        ],
+        "name": "Tour.todotxt",
+        "path": "Tour.todotxt",
+        "score": 7.714587
+      },
+      {
+        "excerpt": "…files, tabs, and the sidebar work - [[Search]]: find files and their contents - [[Shortcuts]]: the keybindings that…",
+        "highlights": [
+          [
+            41,
+            47
+          ]
+        ],
+        "name": "Welcome.md",
+        "path": "Welcome.md",
+        "score": 6.666513
+      },
+      {
+        "excerpt": "…a catalog, and derives search results, wiki-link connections, and graph views.  - **Navigate → Open Vault** opens a folder from disk. Your…",
+        "highlights": [
+          [
+            26,
+            32
+          ]
+        ],
+        "name": "Basics.md",
+        "path": "Basics.md",
+        "score": 6.35208
+      },
+      {
+        "excerpt": "…theme**, **Quick switcher** and **Search files** respond. - Keys belong to one action per place. Saving…",
+        "highlights": [
+          [
+            37,
+            43
+          ]
+        ],
+        "name": "Shortcuts.md",
+        "path": "Shortcuts.md",
+        "score": 5.971875
+      },
+      {
+        "excerpt": "…archived\"'     - 'file.mtime > now() - \"1 week\"'  properties:   file.name:     displayName: Note   file.mtime:     displayName: Updated…",
+        "highlights": [
+          [
+            3,
+            11
+          ]
+        ],
+        "name": "Overview.md",
+        "path": "formats/bases/Overview.md",
+        "score": 4.329992
+      },
+      {
+        "excerpt": "…HTTP server embedded in Datalith, reachable only from your own machine (`127.0…",
+        "highlights": [
+          [
+            37,
+            46
+          ]
+        ],
+        "name": "Local Server.md",
+        "path": "Local Server.md",
+        "score": 1.8371407
+      },
+      {
+        "excerpt": "…The archived copy of the duplicated note. The lighthouse was decommissioned…",
+        "highlights": [
+          [
+            7,
+            15
+          ]
+        ],
+        "name": "Same Name.md",
+        "path": "parity/archive/Same Name.md",
+        "score": 1.5401587
+      },
+      {
+        "excerpt": "…A **List View** renders each matching file as one compact row. Declare it with `type: list`:  ```yaml views…",
+        "highlights": [
+          [
+            27,
+            31
+          ]
+        ],
+        "name": "List.md",
+        "path": "formats/bases/List.md",
+        "score": 1.2119768
+      },
+      {
+        "excerpt": "…- 'status != \"archived…",
+        "highlights": [
+          [
+            17,
+            25
+          ]
+        ],
+        "name": "Graph.md",
+        "path": "formats/bases/Graph.md",
+        "score": 1.1124445
+      },
+      {
+        "excerpt": "…one or more light or dark variants, each with its own colors, syntax styles, and fonts. Use this reference…",
+        "highlights": [
+          [
+            39,
+            43
+          ]
+        ],
+        "name": "Themes.md",
+        "path": "formats/Themes.md",
+        "score": 0.82091916
+      },
+      {
+        "excerpt": "…· Rating roundedAverage: 4.0`), and each grouped section shows its own aggregates under the group title.  All…",
+        "highlights": [
+          [
+            40,
+            44
+          ]
+        ],
+        "name": "Cards.md",
+        "path": "formats/bases/Cards.md",
+        "score": 0.81997114
+      },
+      {
+        "excerpt": "…select the appropriate Template for each site. For more information about editing Templates, go to extension options, where a reference bar…",
+        "highlights": [
+          [
+            39,
+            43
+          ]
+        ],
+        "name": "Clipper.md",
+        "path": "Clipper.md",
+        "score": 0.5745847
+      }
+    ],
+    "query": "search"
+  },
+  {
+    "hits": [
+      {
+        "excerpt": "The archived copy of the duplicated note. The lighthouse was decommissioned. ",
+        "highlights": [],
+        "name": "Same Name.md",
+        "path": "parity/archive/Same Name.md",
+        "score": 60.58822
+      },
+      {
+        "excerpt": "The current copy of the duplicated note. It mentions the lighthouse keeper. ",
+        "highlights": [],
+        "name": "Same Name.md",
+        "path": "parity/notes/Same Name.md",
+        "score": 60.58822
+      },
+      {
+        "excerpt": "…your last used and recent vaults (name and path). | | `POST` | `/api/notes` | Saves a note, returns the vault…",
+        "highlights": [
+          [
+            37,
+            41
+          ],
+          [
+            81,
+            86
+          ]
+        ],
+        "name": "Local Server.md",
+        "path": "Local Server.md",
+        "score": 30.978718
+      },
+      {
+        "excerpt": "…Formula names are referenced with `formula.<name>` or the shorthand shown above.  Supported file properties are:  - `file.name`: file name…",
+        "highlights": [
+          [
+            11,
+            16
+          ],
+          [
+            47,
+            51
+          ],
+          [
+            125,
+            129
+          ],
+          [
+            137,
+            141
+          ]
+        ],
+        "name": "Overview.md",
+        "path": "formats/bases/Overview.md",
+        "score": 21.840614
+      },
+      {
+        "excerpt": "…vault, the folder is created on first save, colliding names get a number, and…",
+        "highlights": [
+          [
+            41,
+            45
+          ],
+          [
+            57,
+            62
+          ]
+        ],
+        "name": "Clipper.md",
+        "path": "Clipper.md",
+        "score": 18.50607
+      },
+      {
+        "excerpt": "…name.  Deleting a custom theme or variant can be undone.  ## Editing a theme  Changes are saved automatically. Changes to the active variant…",
+        "highlights": [
+          [
+            3,
+            7
+          ],
+          [
+            93,
+            98
+          ]
+        ],
+        "name": "Settings.md",
+        "path": "Settings.md",
+        "score": 18.463402
+      },
+      {
+        "excerpt": "…than zero. Acceleration and velocity safety limits remain internal and…",
+        "highlights": [
+          [
+            40,
+            46
+          ]
+        ],
+        "name": "Graph.md",
+        "path": "formats/bases/Graph.md",
+        "score": 16.69544
+      },
+      {
+        "excerpt": "…label: `[[Welcome|home]]`. A name-only link resolves to the unique same-folder target; a path link is exact. Use **Cmd/Ctrl+Enter** on a…",
+        "highlights": [
+          [
+            32,
+            36
+          ],
+          [
+            70,
+            74
+          ]
+        ],
+        "name": "Markdown.md",
+        "path": "formats/Markdown.md",
+        "score": 16.104656
+      },
+      {
+        "excerpt": "…palette or related colors. Some optional editor colors remain unset. Variants do not inherit colors or…",
+        "highlights": [
+          [
+            30,
+            34
+          ]
+        ],
+        "name": "Themes.md",
+        "path": "formats/Themes.md",
+        "score": 15.206032
+      },
+      {
+        "excerpt": "…a search index of your Vault's file names and contents, so you can find files even when you don't…",
+        "highlights": [
+          [
+            39,
+            44
+          ]
+        ],
+        "name": "Search.md",
+        "path": "Search.md",
+        "score": 12.792536
+      },
+      {
+        "excerpt": "…numeric image aspect ratio, default is `1`. - `cardSize`: target card width in pixels, default is `200`. - `bodyHeight`: size of the…",
+        "highlights": [
+          [
+            3,
+            10
+          ]
+        ],
+        "name": "Cards.md",
+        "path": "formats/bases/Cards.md",
+        "score": 12.459071
+      },
+      {
+        "excerpt": "…New Folder**.  # Write some content  If you created a Markdown file, you are in **edit mode** by default. Write normally: headings, lists…",
+        "highlights": [
+          [
+            26,
+            30
+          ]
+        ],
+        "name": "Basics.md",
+        "path": "Basics.md",
+        "score": 11.780315
+      },
+      {
+        "excerpt": "…that another binding takes over somewhere, such as while typing. - Hover a row to **Reset** it to its default or **Remove** its…",
+        "highlights": [
+          [
+            35,
+            44
+          ]
+        ],
+        "name": "Shortcuts.md",
+        "path": "Shortcuts.md",
+        "score": 11.709833
+      },
+      {
+        "excerpt": "…yaml views:   - type: table     name: Recently updated     order:       - file.name       - status       - file.mtime     sort…",
+        "highlights": [
+          [
+            35,
+            39
+          ],
+          [
+            82,
+            86
+          ]
+        ],
+        "name": "Table.md",
+        "path": "formats/bases/Table.md",
+        "score": 10.468088
+      },
+      {
+        "excerpt": "…type: list     name: Reading list     order:       - file.name       - author     markers: bullets     indentProperties: true     separators…",
+        "highlights": [
+          [
+            18,
+            22
+          ],
+          [
+            61,
+            65
+          ]
+        ],
+        "name": "List.md",
+        "path": "formats/bases/List.md",
+        "score": 9.752239
+      },
+      {
+        "excerpt": "…free text of the task. - **Project** `+name` and **Context** `@name`: tagging tokens in the description…",
+        "highlights": [
+          [
+            42,
+            46
+          ],
+          [
+            66,
+            70
+          ]
+        ],
+        "name": "TodoTxt.md",
+        "path": "formats/TodoTxt.md",
+        "score": 8.347163
+      },
+      {
+        "excerpt": "--- title: Atomic Habits author: James Clear status: done pages: 320 progress: 320 rating: 4 cover: \"[[covers/atomic-habits.png]]\" tags…",
+        "highlights": [
+          [
+            33,
+            38
+          ]
+        ],
+        "name": "Atomic Habits.md",
+        "path": "examples/bases/notes/projects/Atomic Habits.md",
+        "score": 7.0555887
+      },
+      {
+        "excerpt": "…preview). - **Text search**: file names and contents are indexed and searchable. - **Wiki Links**: `[[links]]` are…",
+        "highlights": [
+          [
+            37,
+            42
+          ]
+        ],
+        "name": "FileTypes.md",
+        "path": "FileTypes.md",
+        "score": 5.9334145
+      },
+      {
+        "excerpt": "…line names the zeppelin again…",
+        "highlights": [
+          [
+            8,
+            13
+          ]
+        ],
+        "name": "Large.md",
+        "path": "parity/Large.md",
+        "score": 0.10236238
+      }
+    ],
+    "query": "Same Name"
+  },
+  {
+    "hits": [
+      {
+        "excerpt": "…copy of the duplicated note. The lighthouse was decommissioned…",
+        "highlights": [
+          [
+            36,
+            46
+          ]
+        ],
+        "name": "Same Name.md",
+        "path": "parity/archive/Same Name.md",
+        "score": 12.32127
+      },
+      {
+        "excerpt": "…the duplicated note. It mentions the lighthouse keeper…",
+        "highlights": [
+          [
+            40,
+            50
+          ]
+        ],
+        "name": "Same Name.md",
+        "path": "parity/notes/Same Name.md",
+        "score": 12.288499
+      },
+      {
+        "excerpt": "…not parse. The body still mentions the lighthouse…",
+        "highlights": [
+          [
+            42,
+            52
+          ]
+        ],
+        "name": "Broken Front Matter.md",
+        "path": "parity/Broken Front Matter.md",
+        "score": 12.12722
+      }
+    ],
+    "query": "lighthouse"
+  },
+  {
+    "hits": [
+      {
+        "excerpt": "…𝄞 and smile 😀 surround the word harmonica, so offsets must count UTF-16 units.  Flags 🇫🇷🇮🇹 and a family…",
+        "highlights": [
+          [
+            41,
+            50
+          ]
+        ],
+        "name": "Surrogates.md",
+        "path": "parity/Surrogates.md",
+        "score": 17.032164
+      }
+    ],
+    "query": "harmonica"
+  },
+  {
+    "hits": [
+      {
+        "excerpt": "…lantern willow ember canvas.  A zeppelin crosses the middle of…",
+        "highlights": [
+          [
+            35,
+            43
+          ]
+        ],
+        "name": "Large.md",
+        "path": "parity/Large.md",
+        "score": 0.41469523
+      }
+    ],
+    "query": "zeppelin"
+  },
+  {
+    "hits": [
+      {
+        "excerpt": "…nodes do not create labels.  # Physics  The optional `physics…",
+        "highlights": [
+          [
+            34,
+            41
+          ],
+          [
+            57,
+            64
+          ]
+        ],
+        "name": "Graph.md",
+        "path": "formats/bases/Graph.md",
+        "score": 40.8114
+      }
+    ],
+    "query": "graph physics"
+  },
+  {
+    "hits": [],
+    "query": " ab "
+  }
+]

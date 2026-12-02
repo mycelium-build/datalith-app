@@ -6,6 +6,7 @@ members = [
   "apps/native-ios/ffi",
   "crates/datalith-core",
   "crates/datalith-native-core",
+  "crates/datalith-parity",
   "crates/datalith-server",
   "crates/datalith-ui",
   "crates/datalith-vault",

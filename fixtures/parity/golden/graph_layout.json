@@ -1,0 +1,1413 @@
+[
+  {
+    "base": "Overview.base",
+    "positions": [
+      [
+        "Basics.md",
+        -168.1249,
+        -24.220364
+      ],
+      [
+        "Clipper.md",
+        -196.49591,
+        343.6235
+      ],
+      [
+        "FileTypes.md",
+        -284.10565,
+        84.72065
+      ],
+      [
+        "Local Server.md",
+        -66.557976,
+        380.457
+      ],
+      [
+        "Overview.base",
+        -186.07144,
+        -265.47607
+      ],
+      [
+        "Search.md",
+        -126.578804,
+        -24.365664
+      ],
+      [
+        "Settings.md",
+        -271.73712,
+        -54.13667
+      ],
+      [
+        "Shortcuts.md",
+        -223.76605,
+        -156.28464
+      ],
+      [
+        "Tour.todotxt",
+        36.741016,
+        -145.0141
+      ],
+      [
+        "Welcome.md",
+        -120.63059,
+        -145.05992
+      ],
+      [
+        "examples/bases/Library.base",
+        399.2273,
+        -186.30078
+      ],
+      [
+        "examples/bases/notes/covers/atomic-habits.png",
+        -137.2482,
+        325.50015
+      ],
+      [
+        "examples/bases/notes/covers/deep-work.png",
+        -112.89697,
+        265.79132
+      ],
+      [
+        "examples/bases/notes/covers/pragmatic-programmer.png",
+        -354.41193,
+        106.427025
+      ],
+      [
+        "examples/bases/notes/covers/slow-productivity.png",
+        -292.0351,
+        -132.7187
+      ],
+      [
+        "examples/bases/notes/covers/thinking-in-systems.png",
+        -294.93497,
+        42.66677
+      ],
+      [
+        "examples/bases/notes/projects/Atomic Habits.md",
+        -268.52957,
+        277.09705
+      ],
+      [
+        "examples/bases/notes/projects/Deep Work.md",
+        -206.85767,
+        162.65883
+      ],
+      [
+        "examples/bases/notes/projects/Reading Queue.md",
+        -163.46214,
+        274.30725
+      ],
+      [
+        "examples/bases/notes/reading/Slow Productivity.md",
+        -316.0192,
+        6.0441375
+      ],
+      [
+        "examples/bases/notes/reading/The Pragmatic Programmer.md",
+        -299.10956,
+        227.35419
+      ],
+      [
+        "examples/bases/notes/reading/Thinking in Systems.md",
+        -275.9305,
+        182.02058
+      ],
+      [
+        "formats/Markdown.md",
+        -13.41898,
+        40.12572
+      ],
+      [
+        "formats/Properties.md",
+        -160.39014,
+        78.60603
+      ],
+      [
+        "formats/Themes.md",
+        -246.25838,
+        88.31772
+      ],
+      [
+        "formats/TodoTxt.md",
+        16.096064,
+        -260.08893
+      ],
+      [
+        "formats/bases/Cards.md",
+        -246.56418,
+        142.12938
+      ],
+      [
+        "formats/bases/Graph.md",
+        38.931046,
+        14.745757
+      ],
+      [
+        "formats/bases/List.md",
+        -230.81065,
+        50.486313
+      ],
+      [
+        "formats/bases/Overview.md",
+        -115.39271,
+        114.08719
+      ],
+      [
+        "formats/bases/Table.md",
+        -191.57625,
+        226.52913
+      ],
+      [
+        "parity/Broken Front Matter.md",
+        266.72137,
+        -254.26656
+      ],
+      [
+        "parity/Errors.todotxt",
+        -24.10959,
+        -422.94656
+      ],
+      [
+        "parity/Large.md",
+        395.2361,
+        -53.473618
+      ],
+      [
+        "parity/Lists.md",
+        418.10742,
+        14.165583
+      ],
+      [
+        "parity/Surrogates.md",
+        328.1367,
+        -164.01659
+      ],
+      [
+        "parity/archive/Same Name.md",
+        345.24942,
+        237.82724
+      ],
+      [
+        "parity/graph/Graph.base",
+        -149.37056,
+        404.75415
+      ],
+      [
+        "parity/graph/nodes/Node 001.md",
+        33.839725,
+        -102.75422
+      ],
+      [
+        "parity/graph/nodes/Node 002.md",
+        71.66014,
+        -286.82486
+      ],
+      [
+        "parity/graph/nodes/Node 003.md",
+        170.98827,
+        -248.38486
+      ],
+      [
+        "parity/graph/nodes/Node 004.md",
+        0.053952273,
+        -224.18544
+      ],
+      [
+        "parity/graph/nodes/Node 005.md",
+        106.55332,
+        -178.53423
+      ],
+      [
+        "parity/graph/nodes/Node 006.md",
+        191.37575,
+        -19.817858
+      ],
+      [
+        "parity/graph/nodes/Node 007.md",
+        -23.587591,
+        4.5594387
+      ],
+      [
+        "parity/graph/nodes/Node 008.md",
+        -119.1407,
+        -75.14924
+      ],
+      [
+        "parity/graph/nodes/Node 009.md",
+        67.983376,
+        -70.70271
+      ],
+      [
+        "parity/graph/nodes/Node 010.md",
+        82.56671,
+        -207.58638
+      ],
+      [
+        "parity/graph/nodes/Node 011.md",
+        2.7294612,
+        -108.63328
+      ],
+      [
+        "parity/graph/nodes/Node 012.md",
+        172.88815,
+        -183.64366
+      ],
+      [
+        "parity/graph/nodes/Node 013.md",
+        97.437645,
+        -48.06711
+      ],
+      [
+        "parity/graph/nodes/Node 014.md",
+        266.75626,
+        -14.813313
+      ],
+      [
+        "parity/graph/nodes/Node 015.md",
+        157.81934,
+        -144.68724
+      ],
+      [
+        "parity/graph/nodes/Node 016.md",
+        158.96123,
+        6.8238645
+      ],
+      [
+        "parity/graph/nodes/Node 017.md",
+        -44.47218,
+        88.0386
+      ],
+      [
+        "parity/graph/nodes/Node 018.md",
+        0.35125253,
+        -40.818653
+      ],
+      [
+        "parity/graph/nodes/Node 019.md",
+        63.294357,
+        144.35341
+      ],
+      [
+        "parity/graph/nodes/Node 020.md",
+        -75.03752,
+        167.06174
+      ],
+      [
+        "parity/graph/nodes/Node 021.md",
+        38.508823,
+        52.87418
+      ],
+      [
+        "parity/graph/nodes/Node 022.md",
+        79.08966,
+        -100.82951
+      ],
+      [
+        "parity/graph/nodes/Node 023.md",
+        122.75112,
+        8.816058
+      ],
+      [
+        "parity/graph/nodes/Node 024.md",
+        -28.505701,
+        60.786304
+      ],
+      [
+        "parity/graph/nodes/Node 025.md",
+        73.61476,
+        226.08208
+      ],
+      [
+        "parity/graph/nodes/Node 026.md",
+        -21.462866,
+        215.792
+      ],
+      [
+        "parity/graph/nodes/Node 027.md",
+        -86.881874,
+        55.480335
+      ],
+      [
+        "parity/graph/nodes/Node 028.md",
+        -7.55939,
+        -134.54819
+      ],
+      [
+        "parity/graph/nodes/Node 029.md",
+        17.415388,
+        25.506254
+      ],
+      [
+        "parity/graph/nodes/Node 030.md",
+        172.07942,
+        184.4092
+      ],
+      [
+        "parity/graph/nodes/Node 031.md",
+        66.20946,
+        285.8729
+      ],
+      [
+        "parity/graph/nodes/Node 032.md",
+        -10.509106,
+        112.57223
+      ],
+      [
+        "parity/graph/nodes/Node 033.md",
+        -58.72215,
+        -47.98025
+      ],
+      [
+        "parity/graph/nodes/Node 034.md",
+        -80.61821,
+        -197.04494
+      ],
+      [
+        "parity/graph/nodes/Node 035.md",
+        -159.48181,
+        -67.9628
+      ],
+      [
+        "parity/graph/nodes/Node 036.md",
+        -78.329315,
+        -128.6803
+      ],
+      [
+        "parity/graph/nodes/Node 037.md",
+        -88.63815,
+        4.701806
+      ],
+      [
+        "parity/graph/nodes/Node 038.md",
+        -48.779076,
+        -111.91599
+      ],
+      [
+        "parity/graph/nodes/Node 039.md",
+        -222.30244,
+        -105.614174
+      ],
+      [
+        "parity/graph/nodes/Node 040.md",
+        -186.38425,
+        22.691748
+      ],
+      [
+        "parity/graph/nodes/Node 041.md",
+        5.4252634,
+        132.8613
+      ],
+      [
+        "parity/graph/nodes/Node 042.md",
+        82.158966,
+        -5.354433
+      ],
+      [
+        "parity/graph/nodes/Node 043.md",
+        171.63914,
+        -105.5355
+      ],
+      [
+        "parity/graph/nodes/Node 044.md",
+        125.13427,
+        136.10405
+      ],
+      [
+        "parity/graph/nodes/Node 045.md",
+        -3.239634,
+        302.60403
+      ],
+      [
+        "parity/graph/nodes/Node 046.md",
+        122.71084,
+        298.37018
+      ],
+      [
+        "parity/graph/nodes/Node 047.md",
+        -52.21261,
+        232.65784
+      ],
+      [
+        "parity/graph/nodes/Node 048.md",
+        -111.81199,
+        29.039701
+      ],
+      [
+        "parity/graph/nodes/Node 049.md",
+        37.32978,
+        -52.126617
+      ],
+      [
+        "parity/graph/nodes/Node 050.md",
+        -39.84896,
+        -141.67354
+      ],
+      [
+        "parity/graph/nodes/Node 051.md",
+        -143.12839,
+        -119.20251
+      ],
+      [
+        "parity/graph/nodes/Node 052.md",
+        -153.01114,
+        35.456577
+      ],
+      [
+        "parity/graph/nodes/Node 053.md",
+        -10.440469,
+        82.57507
+      ],
+      [
+        "parity/graph/nodes/Node 054.md",
+        -59.6684,
+        -21.19144
+      ],
+      [
+        "parity/graph/nodes/Node 055.md",
+        -122.875046,
+        75.63827
+      ],
+      [
+        "parity/graph/nodes/Node 056.md",
+        0.5765751,
+        197.60258
+      ],
+      [
+        "parity/graph/nodes/Node 057.md",
+        -132.64275,
+        145.08241
+      ],
+      [
+        "parity/graph/nodes/Node 058.md",
+        43.071175,
+        124.44921
+      ],
+      [
+        "parity/graph/nodes/Node 059.md",
+        199.80522,
+        154.03806
+      ],
+      [
+        "parity/graph/nodes/Node 060.md",
+        68.28071,
+        88.52655
+      ],
+      [
+        "parity/graph/nodes/Node 061.md",
+        143.56923,
+        177.28749
+      ],
+      [
+        "parity/graph/nodes/Node 062.md",
+        273.77332,
+        230.55067
+      ],
+      [
+        "parity/graph/nodes/Node 063.md",
+        161.87349,
+        263.73608
+      ],
+      [
+        "parity/graph/nodes/Node 064.md",
+        125.96105,
+        100.160126
+      ],
+      [
+        "parity/graph/nodes/Node 065.md",
+        10.836136,
+        -15.213253
+      ],
+      [
+        "parity/graph/nodes/Node 066.md",
+        120.52558,
+        -216.35797
+      ],
+      [
+        "parity/graph/nodes/Node 067.md",
+        149.85596,
+        -45.660442
+      ],
+      [
+        "parity/graph/nodes/Node 068.md",
+        -66.18947,
+        -83.18393
+      ],
+      [
+        "parity/graph/nodes/Node 069.md",
+        86.00188,
+        -143.2687
+      ],
+      [
+        "parity/graph/nodes/Node 070.md",
+        237.94794,
+        -79.96917
+      ],
+      [
+        "parity/graph/nodes/Node 071.md",
+        170.03104,
+        73.01
+      ],
+      [
+        "parity/graph/nodes/Node 072.md",
+        90.86495,
+        183.3574
+      ],
+      [
+        "parity/graph/nodes/Node 073.md",
+        278.66003,
+        87.970055
+      ],
+      [
+        "parity/graph/nodes/Node 074.md",
+        278.89783,
+        -76.85915
+      ],
+      [
+        "parity/graph/nodes/Node 075.md",
+        148.00017,
+        -80.96521
+      ],
+      [
+        "parity/graph/nodes/Node 076.md",
+        55.85547,
+        -180.8212
+      ],
+      [
+        "parity/graph/nodes/Node 077.md",
+        45.896656,
+        -19.627773
+      ],
+      [
+        "parity/graph/nodes/Node 078.md",
+        110.22447,
+        58.430893
+      ],
+      [
+        "parity/graph/nodes/Node 079.md",
+        -28.317213,
+        -60.9899
+      ],
+      [
+        "parity/graph/nodes/Node 080.md",
+        -178.40332,
+        -101.62107
+      ],
+      [
+        "parity/graph/nodes/Node 081.md",
+        -206.45302,
+        -221.97417
+      ],
+      [
+        "parity/graph/nodes/Node 082.md",
+        -37.90039,
+        -274.73306
+      ],
+      [
+        "parity/graph/nodes/Node 083.md",
+        113.53781,
+        -276.2341
+      ],
+      [
+        "parity/graph/nodes/Node 084.md",
+        19.97394,
+        -181.21596
+      ],
+      [
+        "parity/graph/nodes/Node 085.md",
+        117.00825,
+        -28.869913
+      ],
+      [
+        "parity/graph/nodes/Node 086.md",
+        -14.639615,
+        -178.9722
+      ],
+      [
+        "parity/graph/nodes/Node 087.md",
+        -169.63309,
+        -183.52141
+      ],
+      [
+        "parity/graph/nodes/Node 088.md",
+        -220.46982,
+        2.2384255
+      ],
+      [
+        "parity/graph/nodes/Node 089.md",
+        -108.937515,
+        185.4692
+      ],
+      [
+        "parity/graph/nodes/Node 090.md",
+        27.480347,
+        224.97363
+      ],
+      [
+        "parity/graph/nodes/Node 091.md",
+        -59.150078,
+        59.569725
+      ],
+      [
+        "parity/graph/nodes/Node 092.md",
+        7.356419,
+        162.6862
+      ],
+      [
+        "parity/graph/nodes/Node 093.md",
+        136.29556,
+        217.48706
+      ],
+      [
+        "parity/graph/nodes/Node 094.md",
+        168.9953,
+        44.27447
+      ],
+      [
+        "parity/graph/nodes/Node 095.md",
+        125.85163,
+        -109.16675
+      ],
+      [
+        "parity/graph/nodes/Node 096.md",
+        27.04567,
+        -292.75314
+      ],
+      [
+        "parity/graph/nodes/Node 097.md",
+        -42.543877,
+        -209.76656
+      ],
+      [
+        "parity/graph/nodes/Node 098.md",
+        187.48607,
+        -63.75513
+      ],
+      [
+        "parity/graph/nodes/Node 099.md",
+        245.1618,
+        119.0131
+      ],
+      [
+        "parity/graph/nodes/Node 100.md",
+        226.07309,
+        -0.4545421
+      ],
+      [
+        "parity/graph/nodes/Node 101.md",
+        124.658844,
+        -151.31972
+      ],
+      [
+        "parity/graph/nodes/Node 102.md",
+        16.092796,
+        -78.74863
+      ],
+      [
+        "parity/graph/nodes/Node 103.md",
+        83.04728,
+        30.970135
+      ],
+      [
+        "parity/graph/nodes/Node 104.md",
+        -32.73865,
+        172.69183
+      ],
+      [
+        "parity/graph/nodes/Node 105.md",
+        105.91244,
+        251.68932
+      ],
+      [
+        "parity/graph/nodes/Node 106.md",
+        90.40627,
+        109.00794
+      ],
+      [
+        "parity/graph/nodes/Node 107.md",
+        242.54147,
+        63.970165
+      ],
+      [
+        "parity/graph/nodes/Node 108.md",
+        299.00574,
+        -37.504932
+      ],
+      [
+        "parity/graph/nodes/Node 109.md",
+        201.94815,
+        112.0914
+      ],
+      [
+        "parity/graph/nodes/Node 110.md",
+        211.32916,
+        258.96152
+      ],
+      [
+        "parity/graph/nodes/Node 111.md",
+        30.860815,
+        265.51407
+      ],
+      [
+        "parity/graph/nodes/Node 112.md",
+        -65.08618,
+        113.41693
+      ],
+      [
+        "parity/graph/nodes/Node 113.md",
+        185.95119,
+        -354.72528
+      ],
+      [
+        "parity/graph/nodes/Node 114.md",
+        445.03058,
+        79.61037
+      ],
+      [
+        "parity/graph/nodes/Node 115.md",
+        405.31906,
+        179.8089
+      ],
+      [
+        "parity/graph/nodes/Node 116.md",
+        315.18158,
+        -306.6056
+      ],
+      [
+        "parity/graph/nodes/Node 117.md",
+        312.94144,
+        329.54227
+      ],
+      [
+        "parity/graph/nodes/Node 118.md",
+        -404.16675,
+        -76.605965
+      ],
+      [
+        "parity/graph/nodes/Node 119.md",
+        87.454155,
+        -425.75217
+      ],
+      [
+        "parity/graph/nodes/Node 120.md",
+        -369.58575,
+        -192.79958
+      ],
+      [
+        "parity/notes/Same Name.md",
+        213.88322,
+        -414.7039
+      ]
+    ],
+    "sleeping": false,
+    "steps": 300,
+    "view": "Wiki"
+  },
+  {
+    "base": "parity/graph/Graph.base",
+    "positions": [
+      [
+        "parity/graph/nodes/Node 001.md",
+        -22.711195,
+        17.24841
+      ],
+      [
+        "parity/graph/nodes/Node 002.md",
+        48.811615,
+        -182.36246
+      ],
+      [
+        "parity/graph/nodes/Node 003.md",
+        158.11436,
+        -194.97679
+      ],
+      [
+        "parity/graph/nodes/Node 004.md",
+        38.57341,
+        -238.60535
+      ],
+      [
+        "parity/graph/nodes/Node 005.md",
+        33.415504,
+        -152.02682
+      ],
+      [
+        "parity/graph/nodes/Node 006.md",
+        154.24525,
+        -81.706116
+      ],
+      [
+        "parity/graph/nodes/Node 007.md",
+        -11.707318,
+        -27.39599
+      ],
+      [
+        "parity/graph/nodes/Node 008.md",
+        -128.29915,
+        -38.543507
+      ],
+      [
+        "parity/graph/nodes/Node 009.md",
+        60.33429,
+        -35.802456
+      ],
+      [
+        "parity/graph/nodes/Node 010.md",
+        84.643845,
+        -154.85225
+      ],
+      [
+        "parity/graph/nodes/Node 011.md",
+        -29.803501,
+        -150.04022
+      ],
+      [
+        "parity/graph/nodes/Node 012.md",
+        97.99557,
+        -184.81754
+      ],
+      [
+        "parity/graph/nodes/Node 013.md",
+        85.45196,
+        -56.634678
+      ],
+      [
+        "parity/graph/nodes/Node 014.md",
+        230.42534,
+        -33.30991
+      ],
+      [
+        "parity/graph/nodes/Node 015.md",
+        118.46497,
+        -94.651886
+      ],
+      [
+        "parity/graph/nodes/Node 016.md",
+        107.14593,
+        20.627226
+      ],
+      [
+        "parity/graph/nodes/Node 017.md",
+        -14.880637,
+        66.6946
+      ],
+      [
+        "parity/graph/nodes/Node 018.md",
+        117.58348,
+        58.5761
+      ],
+      [
+        "parity/graph/nodes/Node 019.md",
+        23.360563,
+        119.96696
+      ],
+      [
+        "parity/graph/nodes/Node 020.md",
+        86.81186,
+        61.400608
+      ],
+      [
+        "parity/graph/nodes/Node 021.md",
+        37.22735,
+        -17.790411
+      ],
+      [
+        "parity/graph/nodes/Node 022.md",
+        125.2682,
+        -34.829723
+      ],
+      [
+        "parity/graph/nodes/Node 023.md",
+        17.747461,
+        11.267064
+      ],
+      [
+        "parity/graph/nodes/Node 024.md",
+        -11.314943,
+        122.96818
+      ],
+      [
+        "parity/graph/nodes/Node 025.md",
+        30.663515,
+        224.85402
+      ],
+      [
+        "parity/graph/nodes/Node 026.md",
+        -82.58184,
+        190.50427
+      ],
+      [
+        "parity/graph/nodes/Node 027.md",
+        -133.54193,
+        66.74268
+      ],
+      [
+        "parity/graph/nodes/Node 028.md",
+        -111.98105,
+        -98.45358
+      ],
+      [
+        "parity/graph/nodes/Node 029.md",
+        -12.584768,
+        -60.816124
+      ],
+      [
+        "parity/graph/nodes/Node 030.md",
+        62.504753,
+        85.68374
+      ],
+      [
+        "parity/graph/nodes/Node 031.md",
+        -8.470455,
+        233.60327
+      ],
+      [
+        "parity/graph/nodes/Node 032.md",
+        -111.53477,
+        138.81793
+      ],
+      [
+        "parity/graph/nodes/Node 033.md",
+        -160.54237,
+        11.112762
+      ],
+      [
+        "parity/graph/nodes/Node 034.md",
+        -70.88138,
+        -143.07805
+      ],
+      [
+        "parity/graph/nodes/Node 035.md",
+        -77.99239,
+        -41.962204
+      ],
+      [
+        "parity/graph/nodes/Node 036.md",
+        -111.50936,
+        -133.19485
+      ],
+      [
+        "parity/graph/nodes/Node 037.md",
+        -175.31723,
+        -34.74537
+      ],
+      [
+        "parity/graph/nodes/Node 038.md",
+        -59.95743,
+        -114.965
+      ],
+      [
+        "parity/graph/nodes/Node 039.md",
+        -162.34993,
+        -85.21545
+      ],
+      [
+        "parity/graph/nodes/Node 040.md",
+        -99.05311,
+        22.302416
+      ],
+      [
+        "parity/graph/nodes/Node 041.md",
+        72.87828,
+        28.546055
+      ],
+      [
+        "parity/graph/nodes/Node 042.md",
+        121.65371,
+        -60.323357
+      ],
+      [
+        "parity/graph/nodes/Node 043.md",
+        90.55614,
+        -125.95714
+      ],
+      [
+        "parity/graph/nodes/Node 044.md",
+        30.973724,
+        63.195065
+      ],
+      [
+        "parity/graph/nodes/Node 045.md",
+        -29.355976,
+        203.88657
+      ],
+      [
+        "parity/graph/nodes/Node 046.md",
+        90.32652,
+        247.47395
+      ],
+      [
+        "parity/graph/nodes/Node 047.md",
+        -54.368305,
+        242.90427
+      ],
+      [
+        "parity/graph/nodes/Node 048.md",
+        -149.775,
+        144.12267
+      ],
+      [
+        "parity/graph/nodes/Node 049.md",
+        -91.04028,
+        58.935345
+      ],
+      [
+        "parity/graph/nodes/Node 050.md",
+        -53.98175,
+        -69.8753
+      ],
+      [
+        "parity/graph/nodes/Node 051.md",
+        -112.58709,
+        -64.69519
+      ],
+      [
+        "parity/graph/nodes/Node 052.md",
+        -187.77783,
+        24.89994
+      ],
+      [
+        "parity/graph/nodes/Node 053.md",
+        -129.29904,
+        17.02679
+      ],
+      [
+        "parity/graph/nodes/Node 054.md",
+        -84.13835,
+        -82.59128
+      ],
+      [
+        "parity/graph/nodes/Node 055.md",
+        -222.53722,
+        -71.51358
+      ],
+      [
+        "parity/graph/nodes/Node 056.md",
+        -227.85162,
+        34.171165
+      ],
+      [
+        "parity/graph/nodes/Node 057.md",
+        -93.7874,
+        103.96965
+      ],
+      [
+        "parity/graph/nodes/Node 058.md",
+        25.494884,
+        167.08824
+      ],
+      [
+        "parity/graph/nodes/Node 059.md",
+        137.51552,
+        167.39108
+      ],
+      [
+        "parity/graph/nodes/Node 060.md",
+        164.14322,
+        72.14266
+      ],
+      [
+        "parity/graph/nodes/Node 061.md",
+        98.65948,
+        172.7538
+      ],
+      [
+        "parity/graph/nodes/Node 062.md",
+        205.73624,
+        184.25462
+      ],
+      [
+        "parity/graph/nodes/Node 063.md",
+        131.3381,
+        234.70815
+      ],
+      [
+        "parity/graph/nodes/Node 064.md",
+        85.30357,
+        118.551674
+      ],
+      [
+        "parity/graph/nodes/Node 065.md",
+        16.049065,
+        -27.984865
+      ],
+      [
+        "parity/graph/nodes/Node 066.md",
+        148.82466,
+        -143.693
+      ],
+      [
+        "parity/graph/nodes/Node 067.md",
+        141.6609,
+        2.6035855
+      ],
+      [
+        "parity/graph/nodes/Node 068.md",
+        -41.013054,
+        1.8523111
+      ],
+      [
+        "parity/graph/nodes/Node 069.md",
+        32.29441,
+        -114.52026
+      ],
+      [
+        "parity/graph/nodes/Node 070.md",
+        174.34074,
+        -111.62484
+      ],
+      [
+        "parity/graph/nodes/Node 071.md",
+        44.31806,
+        33.843067
+      ],
+      [
+        "parity/graph/nodes/Node 072.md",
+        67.381744,
+        150.82024
+      ],
+      [
+        "parity/graph/nodes/Node 073.md",
+        212.57217,
+        73.75639
+      ],
+      [
+        "parity/graph/nodes/Node 074.md",
+        199.15738,
+        -54.418587
+      ],
+      [
+        "parity/graph/nodes/Node 075.md",
+        87.72862,
+        -91.64572
+      ],
+      [
+        "parity/graph/nodes/Node 076.md",
+        -6.7004385,
+        -133.89415
+      ],
+      [
+        "parity/graph/nodes/Node 077.md",
+        -53.03293,
+        -27.682554
+      ],
+      [
+        "parity/graph/nodes/Node 078.md",
+        8.417677,
+        41.216175
+      ],
+      [
+        "parity/graph/nodes/Node 079.md",
+        -88.381424,
+        -2.9631853
+      ],
+      [
+        "parity/graph/nodes/Node 080.md",
+        -189.64667,
+        -58.774197
+      ],
+      [
+        "parity/graph/nodes/Node 081.md",
+        -163.13475,
+        -175.15727
+      ],
+      [
+        "parity/graph/nodes/Node 082.md",
+        -21.58827,
+        -234.86865
+      ],
+      [
+        "parity/graph/nodes/Node 083.md",
+        94.669754,
+        -225.58101
+      ],
+      [
+        "parity/graph/nodes/Node 084.md",
+        -13.271936,
+        -195.94559
+      ],
+      [
+        "parity/graph/nodes/Node 085.md",
+        27.221027,
+        -58.02792
+      ],
+      [
+        "parity/graph/nodes/Node 086.md",
+        -59.23303,
+        -188.47322
+      ],
+      [
+        "parity/graph/nodes/Node 087.md",
+        -187.95236,
+        -113.75841
+      ],
+      [
+        "parity/graph/nodes/Node 088.md",
+        -203.77284,
+        72.87186
+      ],
+      [
+        "parity/graph/nodes/Node 089.md",
+        -54.844055,
+        172.54362
+      ],
+      [
+        "parity/graph/nodes/Node 090.md",
+        -135.88739,
+        190.5842
+      ],
+      [
+        "parity/graph/nodes/Node 091.md",
+        -158.94601,
+        100.936844
+      ],
+      [
+        "parity/graph/nodes/Node 092.md",
+        -38.44916,
+        90.00476
+      ],
+      [
+        "parity/graph/nodes/Node 093.md",
+        5.552356,
+        189.68898
+      ],
+      [
+        "parity/graph/nodes/Node 094.md",
+        122.25306,
+        121.08132
+      ],
+      [
+        "parity/graph/nodes/Node 095.md",
+        93.49125,
+        -10.623404
+      ],
+      [
+        "parity/graph/nodes/Node 096.md",
+        5.8567233,
+        -160.0439
+      ],
+      [
+        "parity/graph/nodes/Node 097.md",
+        -103.43301,
+        -175.4108
+      ],
+      [
+        "parity/graph/nodes/Node 098.md",
+        43.780327,
+        -79.316895
+      ],
+      [
+        "parity/graph/nodes/Node 099.md",
+        187.96594,
+        94.452995
+      ],
+      [
+        "parity/graph/nodes/Node 100.md",
+        169.79126,
+        -24.71807
+      ],
+      [
+        "parity/graph/nodes/Node 101.md",
+        58.16759,
+        -128.14409
+      ],
+      [
+        "parity/graph/nodes/Node 102.md",
+        -23.35358,
+        -94.94413
+      ],
+      [
+        "parity/graph/nodes/Node 103.md",
+        -54.827038,
+        43.002674
+      ],
+      [
+        "parity/graph/nodes/Node 104.md",
+        -24.119654,
+        155.51845
+      ],
+      [
+        "parity/graph/nodes/Node 105.md",
+        75.88851,
+        214.62823
+      ],
+      [
+        "parity/graph/nodes/Node 106.md",
+        51.147552,
+        117.48275
+      ],
+      [
+        "parity/graph/nodes/Node 107.md",
+        152.30104,
+        42.70493
+      ],
+      [
+        "parity/graph/nodes/Node 108.md",
+        216.14885,
+        11.067609
+      ],
+      [
+        "parity/graph/nodes/Node 109.md",
+        160.58388,
+        129.88367
+      ],
+      [
+        "parity/graph/nodes/Node 110.md",
+        203.09404,
+        224.60701
+      ],
+      [
+        "parity/graph/nodes/Node 111.md",
+        50.35625,
+        258.9593
+      ],
+      [
+        "parity/graph/nodes/Node 112.md",
+        -69.5835,
+        149.48071
+      ],
+      [
+        "parity/graph/nodes/Node 113.md",
+        185.13806,
+        -310.6127
+      ],
+      [
+        "parity/graph/nodes/Node 114.md",
+        372.0239,
+        21.10021
+      ],
+      [
+        "parity/graph/nodes/Node 115.md",
+        350.56293,
+        157.01491
+      ],
+      [
+        "parity/graph/nodes/Node 116.md",
+        267.1079,
+        -266.27277
+      ],
+      [
+        "parity/graph/nodes/Node 117.md",
+        279.9133,
+        280.40997
+      ],
+      [
+        "parity/graph/nodes/Node 118.md",
+        -352.29184,
+        -56.741806
+      ],
+      [
+        "parity/graph/nodes/Node 119.md",
+        85.56179,
+        -371.5165
+      ],
+      [
+        "parity/graph/nodes/Node 120.md",
+        -272.68433,
+        -242.38954
+      ]
+    ],
+    "sleeping": false,
+    "steps": 300,
+    "view": "Network"
+  }
+]

@@ -1906,6 +1906,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "datalith-parity"
+version = "1.1.2"
+dependencies = [
+ "anyhow",
+ "datalith-core",
+ "datalith-vault",
+ "pollster 1.0.1",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "datalith-server"
 version = "1.1.2"
 dependencies = [

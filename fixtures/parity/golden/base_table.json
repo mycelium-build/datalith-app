@@ -1,0 +1,2503 @@
+[
+  {
+    "base": "examples/bases/Library.base",
+    "columns": [
+      {
+        "key": "title",
+        "label": "Title"
+      },
+      {
+        "key": "author",
+        "label": "Author"
+      },
+      {
+        "key": "status",
+        "label": "Status"
+      },
+      {
+        "key": "rating",
+        "label": "Rating"
+      },
+      {
+        "key": "formula.completion",
+        "label": "Read %"
+      },
+      {
+        "key": "file.tags",
+        "label": "tags"
+      },
+      {
+        "key": "file.links",
+        "label": "links"
+      },
+      {
+        "key": "file.mtime",
+        "label": "Updated"
+      }
+    ],
+    "footer": [
+      {
+        "key": "file.mtime",
+        "label": "Updated",
+        "text": "<time>",
+        "title": "Latest"
+      },
+      {
+        "key": "file.size",
+        "label": "size",
+        "text": "6",
+        "title": "Filled"
+      },
+      {
+        "key": "formula.score",
+        "label": "score",
+        "text": "97",
+        "title": "Max"
+      },
+      {
+        "key": "pages",
+        "label": "pages",
+        "text": "1473",
+        "title": "Sum"
+      },
+      {
+        "key": "rating",
+        "label": "Rating",
+        "text": "3.5",
+        "title": "roundedAverage"
+      }
+    ],
+    "groups": [
+      {
+        "count": 1,
+        "heading": "backlog",
+        "rows": [
+          {
+            "cells": [
+              {
+                "editable": true,
+                "text": "Slow Productivity"
+              },
+              {
+                "editable": true,
+                "text": "Cal Newport"
+              },
+              {
+                "editable": true,
+                "text": "backlog"
+              },
+              {
+                "editable": true,
+                "text": "0"
+              },
+              {
+                "editable": false,
+                "text": "0"
+              },
+              {
+                "editable": false,
+                "text": "focus"
+              },
+              {
+                "editable": false,
+                "text": "slow-productivity, Deep Work"
+              },
+              {
+                "editable": false,
+                "text": "<time>"
+              }
+            ],
+            "path": "examples/bases/notes/reading/Slow Productivity.md"
+          }
+        ],
+        "summaries": [
+          {
+            "key": "file.mtime",
+            "label": "Updated",
+            "text": "<time>",
+            "title": "Latest"
+          },
+          {
+            "key": "file.size",
+            "label": "size",
+            "text": "1",
+            "title": "Filled"
+          },
+          {
+            "key": "formula.score",
+            "label": "score",
+            "text": "-2.6",
+            "title": "Max"
+          },
+          {
+            "key": "pages",
+            "label": "pages",
+            "text": "256",
+            "title": "Sum"
+          },
+          {
+            "key": "rating",
+            "label": "Rating",
+            "text": "0",
+            "title": "roundedAverage"
+          }
+        ]
+      },
+      {
+        "count": 3,
+        "heading": "done",
+        "rows": [
+          {
+            "cells": [
+              {
+                "editable": true,
+                "text": "Deep Work"
+              },
+              {
+                "editable": true,
+                "text": "Cal Newport"
+              },
+              {
+                "editable": true,
+                "text": "done"
+              },
+              {
+                "editable": true,
+                "text": "5"
+              },
+              {
+                "editable": false,
+                "text": "100"
+              },
+              {
+                "editable": false,
+                "text": "focus, source/book"
+              },
+              {
+                "editable": false,
+                "text": "deep-work, Atomic Habits, Reading Queue"
+              },
+              {
+                "editable": false,
+                "text": "<time>"
+              }
+            ],
+            "path": "examples/bases/notes/projects/Deep Work.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": true,
+                "text": "Atomic Habits"
+              },
+              {
+                "editable": true,
+                "text": "James Clear"
+              },
+              {
+                "editable": true,
+                "text": "done"
+              },
+              {
+                "editable": true,
+                "text": "4"
+              },
+              {
+                "editable": false,
+                "text": "100"
+              },
+              {
+                "editable": false,
+                "text": "habits"
+              },
+              {
+                "editable": false,
+                "text": "atomic-habits, Deep Work, Reading Queue"
+              },
+              {
+                "editable": false,
+                "text": "<time>"
+              }
+            ],
+            "path": "examples/bases/notes/projects/Atomic Habits.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": true,
+                "text": "Reading Queue"
+              },
+              {
+                "editable": true,
+                "text": ""
+              },
+              {
+                "editable": true,
+                "text": "done"
+              },
+              {
+                "editable": true,
+                "text": "3"
+              },
+              {
+                "editable": false,
+                "text": "100"
+              },
+              {
+                "editable": false,
+                "text": "index"
+              },
+              {
+                "editable": false,
+                "text": "Atomic Habits, Thinking in Systems, The Pragmatic Programmer"
+              },
+              {
+                "editable": false,
+                "text": "<time>"
+              }
+            ],
+            "path": "examples/bases/notes/projects/Reading Queue.md"
+          }
+        ],
+        "summaries": [
+          {
+            "key": "file.mtime",
+            "label": "Updated",
+            "text": "<time>",
+            "title": "Latest"
+          },
+          {
+            "key": "file.size",
+            "label": "size",
+            "text": "3",
+            "title": "Filled"
+          },
+          {
+            "key": "formula.score",
+            "label": "score",
+            "text": "97",
+            "title": "Max"
+          },
+          {
+            "key": "pages",
+            "label": "pages",
+            "text": "625",
+            "title": "Sum"
+          },
+          {
+            "key": "rating",
+            "label": "Rating",
+            "text": "4",
+            "title": "roundedAverage"
+          }
+        ]
+      },
+      {
+        "count": 2,
+        "heading": "reading",
+        "rows": [
+          {
+            "cells": [
+              {
+                "editable": true,
+                "text": "The Pragmatic Programmer"
+              },
+              {
+                "editable": true,
+                "text": "Hunt & Thomas"
+              },
+              {
+                "editable": true,
+                "text": "reading"
+              },
+              {
+                "editable": true,
+                "text": "5"
+              },
+              {
+                "editable": false,
+                "text": "60"
+              },
+              {
+                "editable": false,
+                "text": "craft"
+              },
+              {
+                "editable": false,
+                "text": "pragmatic-programmer"
+              },
+              {
+                "editable": false,
+                "text": "<time>"
+              }
+            ],
+            "path": "examples/bases/notes/reading/The Pragmatic Programmer.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": true,
+                "text": "Thinking in Systems"
+              },
+              {
+                "editable": true,
+                "text": "Donella Meadows"
+              },
+              {
+                "editable": true,
+                "text": "reading"
+              },
+              {
+                "editable": true,
+                "text": "4"
+              },
+              {
+                "editable": false,
+                "text": "63"
+              },
+              {
+                "editable": false,
+                "text": "systems"
+              },
+              {
+                "editable": false,
+                "text": "thinking-in-systems"
+              },
+              {
+                "editable": false,
+                "text": "<time>"
+              }
+            ],
+            "path": "examples/bases/notes/reading/Thinking in Systems.md"
+          }
+        ],
+        "summaries": [
+          {
+            "key": "file.mtime",
+            "label": "Updated",
+            "text": "<time>",
+            "title": "Latest"
+          },
+          {
+            "key": "file.size",
+            "label": "size",
+            "text": "2",
+            "title": "Filled"
+          },
+          {
+            "key": "formula.score",
+            "label": "score",
+            "text": "96.5",
+            "title": "Max"
+          },
+          {
+            "key": "pages",
+            "label": "pages",
+            "text": "592",
+            "title": "Sum"
+          },
+          {
+            "key": "rating",
+            "label": "Rating",
+            "text": "4.5",
+            "title": "roundedAverage"
+          }
+        ]
+      }
+    ],
+    "layout": "table",
+    "view": "Library by status"
+  },
+  {
+    "base": "Overview.base",
+    "columns": [
+      {
+        "key": "file.name",
+        "label": "name"
+      },
+      {
+        "key": "category",
+        "label": "category"
+      }
+    ],
+    "footer": [],
+    "groups": [
+      {
+        "count": 159,
+        "heading": null,
+        "rows": [
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Atomic Habits"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "examples/bases/notes/projects/Atomic Habits.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Basics"
+              },
+              {
+                "editable": true,
+                "text": "guide"
+              }
+            ],
+            "path": "Basics.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Broken Front Matter"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/Broken Front Matter.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Cards"
+              },
+              {
+                "editable": true,
+                "text": "format"
+              }
+            ],
+            "path": "formats/bases/Cards.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Clipper"
+              },
+              {
+                "editable": true,
+                "text": "reference"
+              }
+            ],
+            "path": "Clipper.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Deep Work"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "examples/bases/notes/projects/Deep Work.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Errors"
+              },
+              {
+                "editable": false,
+                "text": ""
+              }
+            ],
+            "path": "parity/Errors.todotxt"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "FileTypes"
+              },
+              {
+                "editable": true,
+                "text": "reference"
+              }
+            ],
+            "path": "FileTypes.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Graph"
+              },
+              {
+                "editable": true,
+                "text": "format"
+              }
+            ],
+            "path": "formats/bases/Graph.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Graph"
+              },
+              {
+                "editable": false,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/Graph.base"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Large"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/Large.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Library"
+              },
+              {
+                "editable": false,
+                "text": ""
+              }
+            ],
+            "path": "examples/bases/Library.base"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "List"
+              },
+              {
+                "editable": true,
+                "text": "format"
+              }
+            ],
+            "path": "formats/bases/List.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Lists"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/Lists.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Local Server"
+              },
+              {
+                "editable": true,
+                "text": "reference"
+              }
+            ],
+            "path": "Local Server.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Markdown"
+              },
+              {
+                "editable": true,
+                "text": "format"
+              }
+            ],
+            "path": "formats/Markdown.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 001"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 001.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 002"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 002.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 003"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 003.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 004"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 004.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 005"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 005.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 006"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 006.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 007"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 007.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 008"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 008.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 009"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 009.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 010"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 010.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 011"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 011.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 012"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 012.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 013"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 013.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 014"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 014.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 015"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 015.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 016"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 016.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 017"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 017.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 018"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 018.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 019"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 019.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 020"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 020.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 021"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 021.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 022"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 022.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 023"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 023.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 024"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 024.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 025"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 025.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 026"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 026.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 027"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 027.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 028"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 028.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 029"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 029.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 030"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 030.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 031"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 031.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 032"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 032.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 033"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 033.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 034"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 034.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 035"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 035.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 036"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 036.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 037"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 037.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 038"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 038.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 039"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 039.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 040"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 040.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 041"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 041.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 042"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 042.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 043"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 043.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 044"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 044.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 045"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 045.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 046"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 046.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 047"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 047.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 048"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 048.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 049"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 049.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 050"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 050.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 051"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 051.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 052"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 052.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 053"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 053.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 054"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 054.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 055"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 055.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 056"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 056.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 057"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 057.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 058"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 058.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 059"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 059.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 060"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 060.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 061"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 061.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 062"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 062.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 063"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 063.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 064"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 064.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 065"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 065.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 066"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 066.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 067"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 067.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 068"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 068.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 069"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 069.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 070"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 070.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 071"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 071.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 072"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 072.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 073"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 073.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 074"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 074.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 075"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 075.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 076"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 076.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 077"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 077.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 078"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 078.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 079"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 079.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 080"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 080.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 081"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 081.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 082"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 082.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 083"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 083.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 084"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 084.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 085"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 085.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 086"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 086.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 087"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 087.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 088"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 088.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 089"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 089.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 090"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 090.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 091"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 091.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 092"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 092.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 093"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 093.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 094"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 094.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 095"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 095.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 096"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 096.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 097"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 097.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 098"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 098.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 099"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 099.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 100"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 100.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 101"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 101.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 102"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 102.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 103"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 103.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 104"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 104.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 105"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 105.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 106"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 106.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 107"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 107.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 108"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 108.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 109"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 109.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 110"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 110.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 111"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 111.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 112"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 112.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 113"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 113.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 114"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 114.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 115"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 115.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 116"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 116.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 117"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 117.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 118"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 118.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 119"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 119.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Node 120"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/graph/nodes/Node 120.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Overview"
+              },
+              {
+                "editable": false,
+                "text": ""
+              }
+            ],
+            "path": "Overview.base"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Overview"
+              },
+              {
+                "editable": true,
+                "text": "format"
+              }
+            ],
+            "path": "formats/bases/Overview.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Properties"
+              },
+              {
+                "editable": true,
+                "text": "format"
+              }
+            ],
+            "path": "formats/Properties.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Reading Queue"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "examples/bases/notes/projects/Reading Queue.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Same Name"
+              },
+              {
+                "editable": true,
+                "text": "parity"
+              }
+            ],
+            "path": "parity/archive/Same Name.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Same Name"
+              },
+              {
+                "editable": true,
+                "text": "parity"
+              }
+            ],
+            "path": "parity/notes/Same Name.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Search"
+              },
+              {
+                "editable": true,
+                "text": "guide"
+              }
+            ],
+            "path": "Search.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Settings"
+              },
+              {
+                "editable": true,
+                "text": "reference"
+              }
+            ],
+            "path": "Settings.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Shortcuts"
+              },
+              {
+                "editable": true,
+                "text": "reference"
+              }
+            ],
+            "path": "Shortcuts.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Slow Productivity"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "examples/bases/notes/reading/Slow Productivity.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Surrogates"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "parity/Surrogates.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Table"
+              },
+              {
+                "editable": true,
+                "text": "format"
+              }
+            ],
+            "path": "formats/bases/Table.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "The Pragmatic Programmer"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "examples/bases/notes/reading/The Pragmatic Programmer.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Themes"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "formats/Themes.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Thinking in Systems"
+              },
+              {
+                "editable": true,
+                "text": ""
+              }
+            ],
+            "path": "examples/bases/notes/reading/Thinking in Systems.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "TodoTxt"
+              },
+              {
+                "editable": true,
+                "text": "format"
+              }
+            ],
+            "path": "formats/TodoTxt.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Tour"
+              },
+              {
+                "editable": false,
+                "text": ""
+              }
+            ],
+            "path": "Tour.todotxt"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Welcome"
+              },
+              {
+                "editable": true,
+                "text": "welcome"
+              }
+            ],
+            "path": "Welcome.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "atomic-habits"
+              },
+              {
+                "editable": false,
+                "text": ""
+              }
+            ],
+            "path": "examples/bases/notes/covers/atomic-habits.png"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "deep-work"
+              },
+              {
+                "editable": false,
+                "text": ""
+              }
+            ],
+            "path": "examples/bases/notes/covers/deep-work.png"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "pragmatic-programmer"
+              },
+              {
+                "editable": false,
+                "text": ""
+              }
+            ],
+            "path": "examples/bases/notes/covers/pragmatic-programmer.png"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "slow-productivity"
+              },
+              {
+                "editable": false,
+                "text": ""
+              }
+            ],
+            "path": "examples/bases/notes/covers/slow-productivity.png"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "thinking-in-systems"
+              },
+              {
+                "editable": false,
+                "text": ""
+              }
+            ],
+            "path": "examples/bases/notes/covers/thinking-in-systems.png"
+          }
+        ],
+        "summaries": []
+      }
+    ],
+    "layout": "table",
+    "view": "Notes"
+  }
+]

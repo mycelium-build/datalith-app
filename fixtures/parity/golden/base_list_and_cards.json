@@ -1,0 +1,246 @@
+[
+  {
+    "base": "examples/bases/Library.base",
+    "columns": [
+      {
+        "key": "title",
+        "label": "Title"
+      },
+      {
+        "key": "author",
+        "label": "Author"
+      },
+      {
+        "key": "formula.completion",
+        "label": "Read %"
+      },
+      {
+        "key": "formula.score",
+        "label": "score"
+      }
+    ],
+    "footer": [],
+    "groups": [
+      {
+        "count": 2,
+        "heading": null,
+        "rows": [
+          {
+            "cells": [
+              {
+                "editable": true,
+                "text": "The Pragmatic Programmer"
+              },
+              {
+                "editable": true,
+                "text": "Hunt & Thomas"
+              },
+              {
+                "editable": false,
+                "text": "60"
+              },
+              {
+                "editable": false,
+                "text": "96.5"
+              }
+            ],
+            "marker": "1. ",
+            "path": "examples/bases/notes/reading/The Pragmatic Programmer.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": true,
+                "text": "Thinking in Systems"
+              },
+              {
+                "editable": true,
+                "text": "Donella Meadows"
+              },
+              {
+                "editable": false,
+                "text": "63"
+              },
+              {
+                "editable": false,
+                "text": "77.6"
+              }
+            ],
+            "marker": "2. ",
+            "path": "examples/bases/notes/reading/Thinking in Systems.md"
+          }
+        ],
+        "summaries": []
+      }
+    ],
+    "indent_properties": true,
+    "layout": "list",
+    "separators": " · ",
+    "view": "Recently touched"
+  },
+  {
+    "base": "examples/bases/Library.base",
+    "columns": [
+      {
+        "key": "title",
+        "label": "Title"
+      },
+      {
+        "key": "author",
+        "label": "Author"
+      },
+      {
+        "key": "status",
+        "label": "Status"
+      },
+      {
+        "key": "rating",
+        "label": "Rating"
+      }
+    ],
+    "footer": [],
+    "groups": [
+      {
+        "count": 6,
+        "heading": null,
+        "rows": [
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Atomic Habits"
+              },
+              {
+                "editable": false,
+                "text": "James Clear"
+              },
+              {
+                "editable": false,
+                "text": "done"
+              },
+              {
+                "editable": false,
+                "text": "4"
+              }
+            ],
+            "cover": "examples/bases/notes/covers/atomic-habits.png",
+            "path": "examples/bases/notes/projects/Atomic Habits.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Deep Work"
+              },
+              {
+                "editable": false,
+                "text": "Cal Newport"
+              },
+              {
+                "editable": false,
+                "text": "done"
+              },
+              {
+                "editable": false,
+                "text": "5"
+              }
+            ],
+            "cover": "examples/bases/notes/covers/deep-work.png",
+            "path": "examples/bases/notes/projects/Deep Work.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Reading Queue"
+              },
+              {
+                "editable": false,
+                "text": ""
+              },
+              {
+                "editable": false,
+                "text": "done"
+              },
+              {
+                "editable": false,
+                "text": "3"
+              }
+            ],
+            "cover": null,
+            "path": "examples/bases/notes/projects/Reading Queue.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Slow Productivity"
+              },
+              {
+                "editable": false,
+                "text": "Cal Newport"
+              },
+              {
+                "editable": false,
+                "text": "backlog"
+              },
+              {
+                "editable": false,
+                "text": "0"
+              }
+            ],
+            "cover": "examples/bases/notes/covers/slow-productivity.png",
+            "path": "examples/bases/notes/reading/Slow Productivity.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "The Pragmatic Programmer"
+              },
+              {
+                "editable": false,
+                "text": "Hunt & Thomas"
+              },
+              {
+                "editable": false,
+                "text": "reading"
+              },
+              {
+                "editable": false,
+                "text": "5"
+              }
+            ],
+            "cover": "examples/bases/notes/covers/pragmatic-programmer.png",
+            "path": "examples/bases/notes/reading/The Pragmatic Programmer.md"
+          },
+          {
+            "cells": [
+              {
+                "editable": false,
+                "text": "Thinking in Systems"
+              },
+              {
+                "editable": false,
+                "text": "Donella Meadows"
+              },
+              {
+                "editable": false,
+                "text": "reading"
+              },
+              {
+                "editable": false,
+                "text": "4"
+              }
+            ],
+            "cover": "examples/bases/notes/covers/thinking-in-systems.png",
+            "path": "examples/bases/notes/reading/Thinking in Systems.md"
+          }
+        ],
+        "summaries": []
+      }
+    ],
+    "layout": "cards",
+    "view": "Covers"
+  }
+]
