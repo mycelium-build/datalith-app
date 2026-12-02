@@ -1,11 +1,15 @@
 //! `prefs.json`: every preference of the app in one versioned file in `data_dir`, written
 //! atomically by the core (architecture §2.5). The slices add their fields.
 
+use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+use crate::files::{RecentVault, VaultMemory};
+use crate::vault::VaultRef;
 
 /// The file name inside `AppConfig::data_dir`.
 pub const FILE_NAME: &str = "prefs.json";
@@ -19,6 +23,12 @@ pub struct Prefs {
     pub version: u32,
     /// Launches counted so far; the empty-content hint stops after the third (§2.3).
     pub launches: u32,
+    /// The vaults the user opened, most recent first, with their opaque grants.
+    pub recent_vaults: Vec<RecentVault>,
+    /// The vault reopened at launch.
+    pub open_vault: Option<VaultRef>,
+    /// Expanded folders and the current file, per vault (`VaultRef::key`).
+    pub vaults: BTreeMap<String, VaultMemory>,
     /// Keys this build does not know, kept as they are so nothing is lost on a rewrite.
     #[serde(flatten)]
     pub unknown: Map<String, Value>,

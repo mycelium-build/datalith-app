@@ -15,14 +15,32 @@ use crate::IconId;
 use crate::strings::{self, FALLBACK};
 use crate::view::LayoutClass;
 
+/// The vault a walk state is prepared on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WalkVault {
+    /// None open: the first run.
+    None,
+    /// A fresh, writable copy of the bundled docs vault.
+    Copy,
+    /// The bundled docs vault itself, read-only.
+    Documentation,
+}
+
 /// A state of the parity walk: what both apps must show once the core is put in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WalkSpec {
     pub key: &'static str,
     pub screen: ScreenId,
+    pub vault: WalkVault,
     pub writable: bool,
     pub layout: LayoutClass,
     pub keyboard_up: bool,
+    /// The current file, vault-relative.
+    pub current: Option<&'static str>,
+    /// The sheet open over the screen, one of its `sheets()`.
+    pub sheet: Option<SurfaceId>,
+    /// The row the sheet acts on (a file or folder action sheet), vault-relative.
+    pub target: Option<&'static str>,
     /// The commands the step shows greyed; every other entry is enabled.
     pub disabled: &'static [CommandId],
     /// The commands the step shows marked (the accent dot of an active filter).
@@ -42,21 +60,31 @@ impl WalkSpec {
         }
     }
 
-    /// Each surface of the step's screen, in the screen's order, with the placements both apps
-    /// must show on it, in catalog order. A surface with nothing to show is listed, empty: an app
-    /// that shows an entry there fails as surely as one that leaves an entry out.
+    /// The surfaces the step shows: its screen's, in order, then its sheet's.
     #[must_use]
-    pub fn surfaces(&self) -> Vec<(SurfaceId, Vec<Placement>)> {
-        let context = self.context();
+    pub fn surface_ids(&self) -> Vec<SurfaceId> {
         self.screen
             .surfaces()
             .iter()
+            .copied()
+            .chain(self.sheet)
+            .collect()
+    }
+
+    /// Each surface of the step ([`Self::surface_ids`]) with the placements both apps must show on
+    /// it, in catalog order. A surface with nothing to show is listed, empty: an app that shows an
+    /// entry there fails as surely as one that leaves an entry out.
+    #[must_use]
+    pub fn surfaces(&self) -> Vec<(SurfaceId, Vec<Placement>)> {
+        let context = self.context();
+        self.surface_ids()
+            .into_iter()
             .map(|surface| {
-                let shown = placements(*surface)
+                let shown = placements(surface)
                     .into_iter()
-                    .filter(|placement| placement.command.spec().availability.holds(&context))
+                    .filter(|placement| placement.shown(&context))
                     .collect();
-                (*surface, shown)
+                (surface, shown)
             })
             .collect()
     }
@@ -215,6 +243,10 @@ pub(super) fn manifest() -> Vec<Value> {
                 "writable": spec.writable,
                 "layout": layout_name(spec.layout),
                 "keyboard_up": spec.keyboard_up,
+                "vault": format!("{:?}", spec.vault),
+                "current": spec.current,
+                "sheet": spec.sheet.map(SurfaceId::name),
+                "target": spec.target,
                 "surfaces": surfaces,
             })
         })

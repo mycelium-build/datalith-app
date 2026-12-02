@@ -1,0 +1,613 @@
+//! The open vault, on the IO side (architecture §2.5, §6).
+//!
+//! One [`VaultSession`] at a time, opened, read and written on io-serial only. `update` never
+//! touches it: it sends [`crate::update::Job`]s and gets plain values back.
+//!
+//! The session owns the vault's one `VaultCatalog` (and, on Android, the provider mount behind
+//! it). During the migration the old FFI namespaces wrap that same catalog (`Vault::from_catalog`),
+//! never a second one (§9.1): see `App::legacy_ios_vault` and `App::legacy_android_vault`.
+
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+
+use datalith_core::file_types::{FileKind, registered_file_types};
+use datalith_vault::source::provider::{Attributes, DocumentProvider as Backend, Mount};
+use datalith_vault::source::{self, EmbeddedVault};
+use datalith_vault::{CatalogState, VaultCatalog, environment, file_ops, path as vault_path};
+use serde::{Deserialize, Serialize};
+
+use crate::platform::{DocumentProvider, Platform, VaultAccess};
+use crate::view::FileRowKind;
+
+include!(concat!(env!("OUT_DIR"), "/docs_vault.rs"));
+
+/// The documentation vault, embedded read-only (the vault switcher's first entry).
+pub const DOCUMENTATION: EmbeddedVault =
+    EmbeddedVault::new("documentation", "Datalith Documentation", DOCS_FILES);
+
+static ENVIRONMENT_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Declares the embedded documentation and where vault caches live, once per process. The first
+/// caller wins: an old FFI namespace that declared the same documentation first is equivalent.
+pub fn init_environment(cache_dir: &Path) {
+    ENVIRONMENT_DIR.get_or_init(|| cache_dir.to_owned());
+    environment::init(environment::VaultEnvironment {
+        embedded_vaults: &[DOCUMENTATION],
+        channel_directory: None,
+        app_data_dir: || ENVIRONMENT_DIR.get().cloned().unwrap_or_default(),
+    });
+}
+
+/// Which vault: what `prefs.json` remembers and what a job opens.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum VaultRef {
+    /// The embedded documentation, read-only.
+    Documentation,
+    /// A folder the user granted; the grant is the shell's opaque token.
+    Folder { grant: String },
+    /// A writable copy of the documentation for the parity walk (§12.7). Never remembered.
+    #[cfg(feature = "parity-walk")]
+    #[serde(skip)]
+    WalkCopy,
+}
+
+impl VaultRef {
+    /// Its key in `prefs.json`'s per-vault memory.
+    #[must_use]
+    pub fn key(&self) -> String {
+        match self {
+            Self::Documentation => "documentation".to_owned(),
+            Self::Folder { grant } => format!("folder:{grant}"),
+            #[cfg(feature = "parity-walk")]
+            Self::WalkCopy => "walk".to_owned(),
+        }
+    }
+
+    /// Whether the app remembers it across launches.
+    #[must_use]
+    pub const fn remembered(&self) -> bool {
+        match self {
+            Self::Documentation | Self::Folder { .. } => true,
+            #[cfg(feature = "parity-walk")]
+            Self::WalkCopy => false,
+        }
+    }
+
+    #[must_use]
+    pub fn grant(&self) -> Option<&str> {
+        match self {
+            Self::Folder { grant } => Some(grant),
+            Self::Documentation => None,
+            #[cfg(feature = "parity-walk")]
+            Self::WalkCopy => None,
+        }
+    }
+}
+
+/// One file or folder of the tree, in depth-first order: folders first, then by name.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TreeEntry {
+    /// Vault-relative, `/`-separated: the row id.
+    pub path: String,
+    pub name: String,
+    pub kind: FileRowKind,
+    /// 0 at the root.
+    pub depth: u32,
+}
+
+impl TreeEntry {
+    #[must_use]
+    pub fn is_folder(&self) -> bool {
+        self.kind == FileRowKind::Folder
+    }
+}
+
+/// What opening a vault gives `update`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Opened {
+    /// The folder's name; `None` for the documentation, which `update` names from the table.
+    pub name: Option<String>,
+    pub writable: bool,
+    pub entries: Vec<TreeEntry>,
+}
+
+/// What a new item is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NewKind {
+    Note,
+    Todo,
+    Base,
+    Folder,
+}
+
+impl NewKind {
+    /// The extension a new item of this kind gets, with its dot; empty for a folder.
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Note => ".md",
+            Self::Todo => ".todotxt",
+            Self::Base => ".base",
+            Self::Folder => "",
+        }
+    }
+}
+
+/// A write to the vault, on io-serial. Paths are vault-relative; `""` is the root.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum FileOp {
+    /// `name` already carries its extension.
+    Create {
+        folder: String,
+        name: String,
+        kind: NewKind,
+    },
+    /// A rename or a move: `to` is the whole new vault-relative path. Links are rewritten.
+    Rename {
+        path: String,
+        to: String,
+    },
+    Duplicate {
+        path: String,
+    },
+    /// Moves the item aside; `token` names it for an undo.
+    Delete {
+        path: String,
+        token: u64,
+    },
+    /// Puts a deleted item back. `reopen`: it was the current file when it was deleted.
+    Restore {
+        token: u64,
+        path: String,
+        reopen: bool,
+    },
+}
+
+/// What a write did.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum FileDone {
+    Created { path: String },
+    Renamed { links: u64, complete: bool },
+    Duplicated { path: String },
+    Deleted,
+    Restored,
+}
+
+/// Why a write was refused or failed. Not `message`: Kotlin exceptions already have one.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum FileError {
+    /// Something already has that name.
+    NameTaken,
+    /// The path is not a valid item of this vault.
+    Invalid,
+    Failed {
+        reason: String,
+    },
+}
+
+/// A vault the core opened. One at a time; replacing it releases the grant of the old one.
+pub struct VaultSession {
+    pub id: u64,
+    pub target: VaultRef,
+    root: PathBuf,
+    catalog: VaultCatalog,
+    writable: bool,
+    // Dropped after the catalog: the provider backs it until then.
+    _mount: Option<Mount>,
+    legacy: crate::legacy::LegacyVaults,
+}
+
+impl std::fmt::Debug for VaultSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VaultSession")
+            .field("id", &self.id)
+            .field("target", &self.target)
+            .field("root", &self.root)
+            .finish_non_exhaustive()
+    }
+}
+
+impl VaultSession {
+    /// The session's one catalog. The old FFI namespaces wrap this one, never a second.
+    #[must_use]
+    pub const fn catalog(&self) -> &VaultCatalog {
+        &self.catalog
+    }
+
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    #[must_use]
+    pub const fn writable(&self) -> bool {
+        self.writable
+    }
+
+    /// The old namespaces' wrappers of this session's catalog (the legacy bridge, until X1).
+    #[must_use]
+    pub const fn legacy(&self) -> &crate::legacy::LegacyVaults {
+        &self.legacy
+    }
+
+    fn resolve(&self, key: &str) -> Result<PathBuf, FileError> {
+        if key.is_empty() {
+            return Ok(self.root.clone());
+        }
+        let hidden = Path::new(key).components().any(|part| match part {
+            Component::Normal(name) => name.to_string_lossy().starts_with('.'),
+            Component::CurDir
+            | Component::ParentDir
+            | Component::RootDir
+            | Component::Prefix(_) => true,
+        });
+        if hidden {
+            return Err(FileError::Invalid);
+        }
+        vault_path::path_from_vault_relative(key, &self.root)
+            .ok()
+            .flatten()
+            .filter(|path| path.starts_with(&self.root))
+            .ok_or(FileError::Invalid)
+    }
+
+    fn relative(&self, path: &Path) -> String {
+        relative(&self.root, path)
+    }
+
+    /// The whole tree.
+    ///
+    /// # Errors
+    /// The root cannot be listed.
+    pub fn entries(&self) -> Result<Vec<TreeEntry>, String> {
+        let mut out = Vec::new();
+        self.collect(&self.root, 0, &mut out)
+            .map_err(|error| error.to_string())?;
+        Ok(out)
+    }
+
+    fn collect(&self, dir: &Path, depth: u32, out: &mut Vec<TreeEntry>) -> std::io::Result<()> {
+        let mut children: Vec<(bool, String, PathBuf)> = Vec::new();
+        for path in source::read_dir(dir)? {
+            let name = vault_path::display_name(&path).to_owned();
+            if name.starts_with('.') || (!source::is_provider(&path) && path.is_symlink()) {
+                continue;
+            }
+            let folder = source::is_dir(&path);
+            if !folder && !source::is_file(&path) {
+                continue;
+            }
+            children.push((folder, name, path));
+        }
+        children.sort_by_cached_key(|(folder, name, path)| {
+            (!*folder, name.to_lowercase(), path.clone())
+        });
+        for (folder, name, path) in children {
+            let kind = if folder {
+                FileRowKind::Folder
+            } else {
+                kind_of(&path)
+            };
+            out.push(TreeEntry {
+                path: self.relative(&path),
+                name,
+                kind,
+                depth,
+            });
+            if folder {
+                // A folder that cannot be listed shows empty rather than failing the tree.
+                let _ = self.collect(&path, depth.saturating_add(1), out);
+            }
+        }
+        Ok(())
+    }
+
+    fn apply(&self, op: &FileOp, undo: &UndoStore) -> Result<FileDone, FileError> {
+        if !self.writable {
+            return Err(FileError::Failed {
+                reason: "This vault is read-only".to_owned(),
+            });
+        }
+        match op {
+            FileOp::Create { folder, name, kind } => {
+                let folder = self.resolve(folder)?;
+                if !source::is_dir(&folder) || !valid_name(name) {
+                    return Err(FileError::Invalid);
+                }
+                let target = folder.join(name);
+                if source::exists(&target) {
+                    return Err(FileError::NameTaken);
+                }
+                if *kind == NewKind::Folder {
+                    source::create_dir(&target).map_err(failed)?;
+                } else {
+                    let content = if *kind == NewKind::Base {
+                        file_ops::NEW_BASE_CONTENT
+                    } else {
+                        ""
+                    };
+                    source::save_version(&target, None, content.as_bytes()).map_err(failed)?;
+                }
+                self.catalog.refresh_paths(vec![target.clone()]);
+                Ok(FileDone::Created {
+                    path: self.relative(&target),
+                })
+            }
+            FileOp::Rename { path, to } => {
+                let old = self.resolve(path)?;
+                let new = self.resolve(to)?;
+                if path.is_empty() || to.is_empty() || new.starts_with(&old) {
+                    return Err(FileError::Invalid);
+                }
+                if !source::exists(&old) {
+                    return Err(FileError::Invalid);
+                }
+                if source::exists(&new) {
+                    return Err(FileError::NameTaken);
+                }
+                // Links are rewritten from the index: wait for the first sync.
+                self.catalog.await_initial_sync().map_err(failed)?;
+                if self.catalog.state() != CatalogState::Ready {
+                    return Err(FileError::Failed {
+                        reason: "The index is unavailable".to_owned(),
+                    });
+                }
+                let result = file_ops::rename(&self.catalog, &old, &new).map_err(failed)?;
+                self.catalog.refresh_paths(vec![old, new]);
+                Ok(FileDone::Renamed {
+                    links: u64::try_from(result.updated_links).unwrap_or(u64::MAX),
+                    complete: result.updated_sources == result.total_sources,
+                })
+            }
+            FileOp::Duplicate { path } => {
+                let target = self.resolve(path)?;
+                if path.is_empty() || !source::exists(&target) {
+                    return Err(FileError::Invalid);
+                }
+                let copy = file_ops::duplicate(&target).map_err(failed)?;
+                self.catalog.refresh_paths(vec![copy.clone()]);
+                Ok(FileDone::Duplicated {
+                    path: self.relative(&copy),
+                })
+            }
+            FileOp::Delete { path, token } => {
+                let target = self.resolve(path)?;
+                if path.is_empty() || !source::exists(&target) {
+                    return Err(FileError::Invalid);
+                }
+                let deleted = file_ops::delete(&self.root, &target).map_err(failed)?;
+                self.catalog.refresh_paths(vec![target]);
+                undo.lock().unwrap_or_else(PoisonError::into_inner).insert(
+                    *token,
+                    Undo {
+                        root: self.root.clone(),
+                        deleted,
+                    },
+                );
+                Ok(FileDone::Deleted)
+            }
+            FileOp::Restore { token, .. } => {
+                let undo = undo
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(token)
+                    .ok_or(FileError::Invalid)?;
+                if undo.root != self.root {
+                    return Err(FileError::Invalid);
+                }
+                file_ops::restore(&undo.deleted).map_err(failed)?;
+                self.catalog.refresh_paths(vec![undo.deleted.original]);
+                Ok(FileDone::Restored)
+            }
+        }
+    }
+}
+
+fn failed(error: impl std::fmt::Display) -> FileError {
+    FileError::Failed {
+        reason: format!("{error:#}"),
+    }
+}
+
+/// A deleted item, restorable while its toast lives (§2.6).
+pub struct Undo {
+    root: PathBuf,
+    deleted: file_ops::Deleted,
+}
+
+/// The undo tokens of the toasts alive, by token.
+pub type UndoStore = Mutex<BTreeMap<u64, Undo>>;
+
+/// The vault-relative path of `path`, `/`-separated.
+#[must_use]
+pub fn relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// The kind of a file, by the desktop's registered file types (§11, decision 14: other files
+/// are listed and not opened).
+#[must_use]
+pub fn kind_of(path: &Path) -> FileRowKind {
+    match registered_file_types().kind(path) {
+        Some(FileKind::Markdown) => FileRowKind::Note,
+        Some(FileKind::TodoTxt) => FileRowKind::Todo,
+        Some(FileKind::Base) => FileRowKind::Base,
+        Some(FileKind::Image) => FileRowKind::Image,
+        None => FileRowKind::Other,
+    }
+}
+
+/// A name an item may take: not empty, no separator, no leading dot, no control character
+/// (`file_actions::validate_name` of the old iOS crate).
+#[must_use]
+pub fn valid_name(name: &str) -> bool {
+    !(name.trim().is_empty()
+        || name.starts_with('.')
+        || name.contains(['/', '\\', ':'])
+        || name.chars().any(char::is_control))
+}
+
+/// Opens a vault on io-serial.
+///
+/// # Errors
+/// The grant cannot be resolved, or the folder or its catalog cannot be opened.
+pub fn open(
+    id: u64,
+    target: &VaultRef,
+    platform: Option<&Arc<dyn Platform>>,
+    cache_dir: &Path,
+) -> Result<VaultSession, String> {
+    let (root, mount) = match target {
+        VaultRef::Documentation => (DOCUMENTATION.root(), None),
+        VaultRef::Folder { grant } => {
+            let platform = platform.ok_or("no platform to resolve the grant")?;
+            match platform
+                .resolve_vault(grant.clone())
+                .map_err(|error| error.to_string())?
+            {
+                VaultAccess::Folder { path } => {
+                    let root = Path::new(&path)
+                        .canonicalize()
+                        .map_err(|error| format!("{path}: {error}"))?;
+                    (root, None)
+                }
+                VaultAccess::Provider { provider } => {
+                    let key = datalith_vault::draft::storage_key(grant.as_bytes());
+                    let mount = Mount::new(&key, Arc::new(Provider(provider)))
+                        .map_err(|error| error.to_string())?;
+                    (mount.root().to_owned(), Some(mount))
+                }
+            }
+        }
+        #[cfg(feature = "parity-walk")]
+        VaultRef::WalkCopy => (walk_copy(cache_dir, id)?, None),
+    };
+    #[cfg(not(feature = "parity-walk"))]
+    let _ = cache_dir;
+    if !source::is_dir(&root) {
+        return Err(format!("{} is not a folder", root.display()));
+    }
+    let catalog =
+        VaultCatalog::open(&root, registered_file_types()).map_err(|error| format!("{error:#}"))?;
+    let writable = !source::is_read_only(&root)
+        && (source::is_provider(&root)
+            || root
+                .metadata()
+                .is_ok_and(|meta| !meta.permissions().readonly()));
+    Ok(VaultSession {
+        id,
+        target: target.clone(),
+        root,
+        catalog,
+        writable,
+        _mount: mount,
+        legacy: crate::legacy::LegacyVaults::default(),
+    })
+}
+
+/// Writes a fresh copy of the documentation under `cache_dir`, for the parity walk: one folder
+/// per session, so a catalog still winding down never shares a folder with the next. Older copies
+/// are removed when they can be.
+#[cfg(feature = "parity-walk")]
+fn walk_copy(cache_dir: &Path, session: u64) -> Result<PathBuf, String> {
+    let walk = cache_dir.join("parity-walk");
+    if let Ok(entries) = std::fs::read_dir(&walk) {
+        for entry in entries.flatten() {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+    let root = walk
+        .join(session.to_string())
+        .join("Datalith Documentation");
+    let describe = |error: std::io::Error| format!("{}: {error}", root.display());
+    for (name, bytes) in DOCS_FILES {
+        let path = root.join(name);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(describe)?;
+        }
+        std::fs::write(&path, bytes).map_err(describe)?;
+    }
+    root.canonicalize().map_err(describe)
+}
+
+/// The shell's document provider as `datalith-vault` reads it (Android SAF).
+struct Provider(Arc<dyn DocumentProvider>);
+
+fn name(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+impl Backend for Provider {
+    fn list(&self, directory: &Path) -> std::io::Result<Vec<String>> {
+        self.0.list(name(directory)).map_err(std::io::Error::other)
+    }
+    fn is_directory(&self, path: &Path) -> std::io::Result<bool> {
+        self.0
+            .is_directory(name(path))
+            .map_err(std::io::Error::other)
+    }
+    fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        self.0.read(name(path)).map_err(std::io::Error::other)
+    }
+    fn attributes(&self, path: &Path) -> std::io::Result<Attributes> {
+        self.0
+            .attributes(name(path))
+            .map(|attributes| Attributes {
+                size: attributes.size,
+                modified_ns: attributes.modified_ns,
+                created_ns: 0,
+            })
+            .map_err(std::io::Error::other)
+    }
+    fn save(&self, path: &Path, expected: Option<&[u8]>, content: &[u8]) -> std::io::Result<()> {
+        self.0
+            .save(name(path), expected.map(<[u8]>::to_vec), content.to_vec())
+            .map_err(std::io::Error::other)
+    }
+    fn mkdir(&self, path: &Path) -> std::io::Result<()> {
+        self.0.mkdir(name(path)).map_err(std::io::Error::other)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        self.0
+            .rename(name(from), name(to))
+            .map_err(std::io::Error::other)
+    }
+}
+
+/// The slot holding the open session, shared by the lanes and the `App` (for the legacy bridge).
+pub type SessionSlot = Arc<Mutex<Option<Arc<VaultSession>>>>;
+
+/// Runs a write against the open session `session`, then reads its tree.
+///
+/// # Errors
+/// The session is not open any more, or the write was refused or failed.
+pub fn apply(
+    slot: &SessionSlot,
+    session: u64,
+    op: &FileOp,
+    undo: &UndoStore,
+) -> Result<(FileDone, Vec<TreeEntry>), FileError> {
+    let current = current(slot, session).ok_or(FileError::Invalid)?;
+    let done = current.apply(op, undo)?;
+    let entries = current
+        .entries()
+        .map_err(|reason| FileError::Failed { reason })?;
+    Ok((done, entries))
+}
+
+/// The open session, when it is `session`.
+#[must_use]
+pub fn current(slot: &SessionSlot, session: u64) -> Option<Arc<VaultSession>> {
+    slot.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .filter(|current| current.id == session)
+        .map(Arc::clone)
+}

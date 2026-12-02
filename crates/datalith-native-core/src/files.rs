@@ -1,0 +1,1202 @@
+//! The vault session as state, the sidebar, the file actions and their sheets (S1C; spec §5.1,
+//! §5.12; iOS §4.1, §4.11). Pure: the IO is `crate::vault`, run on io-serial through jobs.
+//!
+//! Rules written once for both apps:
+//! - Opening a file from the sidebar creates no history and clears ← → (§11, decision 1).
+//! - A plain file (`.txt`, `.json`…) is listed and not opened: a tap gives its action sheet
+//!   (§11, decision 14).
+//! - The sidebar toolbar greys a write action it cannot run; the sheets hide them in a read-only
+//!   vault (placement availability in the catalog). No write job ever leaves a read-only vault.
+//! - New note and New folder act in the current file's folder, else at the root; Rename acts on
+//!   the current file. A sheet's actions act on its row.
+//! - A name is validated before any write; a collision comes back as the sheet's error and the
+//!   sheet stays open, never a silent numbered suffix.
+//! - Delete has no confirmation: its toast's Undo restores the item, and the file again becomes
+//!   current if it was.
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+
+use crate::IconId;
+use crate::catalog::{self, CommandId, Context, ScreenId, SurfaceId, SurfaceView};
+use crate::strings::{self, TextId};
+use crate::toasts::{self, UndoRef};
+use crate::update::{Job, Outbox, State, mark_prefs_dirty};
+use crate::vault::{FileDone, FileError, FileOp, NewKind, Opened, TreeEntry, VaultRef, valid_name};
+use crate::view::{
+    Effect, FileRow, FileRowKind, FolderChoice, LayoutClass, SheetView, ShellRoute, SidebarView,
+    ToastKind, VaultRow,
+};
+
+/// How many recent vaults the switcher keeps.
+pub const MAX_RECENT_VAULTS: usize = 10;
+
+/// A vault the user opened, as `prefs.json` remembers it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentVault {
+    pub grant: String,
+    pub name: String,
+}
+
+/// What `prefs.json` remembers per vault: expanded folders and the current file.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VaultMemory {
+    pub expanded: BTreeSet<String>,
+    pub current: Option<String>,
+}
+
+/// The open vault as `update` knows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenVault {
+    /// Results of jobs for another session are dropped.
+    pub session: u64,
+    pub target: VaultRef,
+    pub name: String,
+    /// The open job reported back.
+    pub ready: bool,
+    pub writable: bool,
+    pub entries: Vec<TreeEntry>,
+    pub expanded: BTreeSet<String>,
+    /// The current file: the highlighted row, the file the content shows.
+    pub current: Option<String>,
+    /// A tree read is queued.
+    pub tree_queued: bool,
+}
+
+impl OpenVault {
+    #[must_use]
+    pub fn entry(&self, path: &str) -> Option<&TreeEntry> {
+        self.entries.iter().find(|entry| entry.path == path)
+    }
+
+    fn is_folder(&self, path: &str) -> bool {
+        path.is_empty() || self.entry(path).is_some_and(TreeEntry::is_folder)
+    }
+
+    /// Drops what no longer exists: a current file gone, a folder gone.
+    fn prune(&mut self) {
+        let folders: BTreeSet<&str> = self
+            .entries
+            .iter()
+            .filter(|entry| entry.is_folder())
+            .map(|entry| entry.path.as_str())
+            .collect();
+        self.expanded.retain(|path| folders.contains(path.as_str()));
+        if self
+            .current
+            .as_deref()
+            .is_some_and(|path| self.entry(path).is_none_or(TreeEntry::is_folder))
+        {
+            self.current = None;
+        }
+    }
+
+    /// Follows a rename or a move: `from` and what is under it now live at `to`.
+    fn rewrite(&mut self, from: &str, to: &str) {
+        let map = |path: &str| -> String {
+            if path == from {
+                to.to_owned()
+            } else if let Some(rest) = path.strip_prefix(&format!("{from}/")) {
+                format!("{to}/{rest}")
+            } else {
+                path.to_owned()
+            }
+        };
+        self.expanded = self.expanded.iter().map(|path| map(path)).collect();
+        self.current = self.current.as_deref().map(map);
+    }
+
+    /// Expands every folder above `path`.
+    fn reveal(&mut self, path: &str) {
+        let mut folder = parent(path);
+        while !folder.is_empty() {
+            self.expanded.insert(folder.clone());
+            folder = parent(&folder);
+        }
+    }
+}
+
+/// The sheet shown, as `update` knows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sheet {
+    FileActions {
+        path: String,
+    },
+    FolderActions {
+        path: String,
+    },
+    TreeActions,
+    NewItem {
+        folder: String,
+    },
+    Name {
+        intent: NameIntent,
+        /// The text the field starts with; the field keeps what the user types.
+        initial: String,
+        error: Option<TextId>,
+        /// A write is running: further submits wait for it.
+        busy: bool,
+    },
+    MoveTo {
+        path: String,
+    },
+    Vaults,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NameIntent {
+    Create { folder: String, kind: NewKind },
+    Rename { path: String },
+}
+
+impl Sheet {
+    /// The catalog surface the sheet shows, if it shows one.
+    #[must_use]
+    pub const fn surface(&self) -> Option<SurfaceId> {
+        match self {
+            Self::FileActions { .. } => Some(SurfaceId::FileActions),
+            Self::FolderActions { .. } => Some(SurfaceId::FolderActions),
+            Self::TreeActions => Some(SurfaceId::TreeActions),
+            Self::NewItem { .. } => Some(SurfaceId::NewItem),
+            Self::Vaults => Some(SurfaceId::VaultSwitcher),
+            Self::Name { .. } | Self::MoveTo { .. } => None,
+        }
+    }
+}
+
+/// The folder of a vault-relative path; `""` is the root.
+#[must_use]
+pub fn parent(path: &str) -> String {
+    path.rsplit_once('/')
+        .map_or_else(String::new, |(folder, _)| folder.to_owned())
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit_once('/').map_or(path, |(_, name)| name)
+}
+
+fn join(folder: &str, name: &str) -> String {
+    if folder.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{folder}/{name}")
+    }
+}
+
+fn under(path: &str, ancestor: &str) -> bool {
+    path == ancestor || path.starts_with(&format!("{ancestor}/"))
+}
+
+fn utf16(text: &str) -> u32 {
+    u32::try_from(text.encode_utf16().count()).unwrap_or(u32::MAX)
+}
+
+/// The open vault, once its open job reported back.
+#[must_use]
+pub fn ready(state: &State) -> Option<&OpenVault> {
+    state.vault.as_ref().filter(|vault| vault.ready)
+}
+
+/// Whether a write can run now.
+#[must_use]
+pub fn writable(state: &State) -> bool {
+    ready(state).is_some_and(|vault| vault.writable)
+}
+
+/// The context a surface of `screen` is built in.
+#[must_use]
+pub fn context(state: &State, screen: ScreenId) -> Context {
+    Context {
+        capabilities: state.capabilities,
+        writable: state.vault.as_ref().is_some_and(|vault| vault.writable),
+        layout: state.layout,
+        screen: Some(screen),
+        keyboard_up: false,
+    }
+}
+
+/// The folder the toolbar's New note and New folder create in: the current file's, else the root.
+fn toolbar_folder(state: &State) -> String {
+    state
+        .vault
+        .as_ref()
+        .and_then(|vault| vault.current.as_deref())
+        .map_or_default(parent)
+}
+
+/// Whether the toolbar can run `command` now: greyed otherwise, never hidden.
+fn toolbar_enabled(state: &State, command: CommandId) -> bool {
+    match command {
+        CommandId::FileNewNote | CommandId::FileNewFolder => writable(state),
+        CommandId::FileRename => {
+            writable(state) && ready(state).is_some_and(|vault| vault.current.is_some())
+        }
+        CommandId::SettingsOpen
+        | CommandId::FileNewTodo
+        | CommandId::FileNewBase
+        | CommandId::FileMove
+        | CommandId::FileDuplicate
+        | CommandId::FileCopyPath
+        | CommandId::FileDelete
+        | CommandId::VaultSwitch
+        | CommandId::VaultOpenFolder
+        | CommandId::VaultOpenDocumentation => true,
+    }
+}
+
+fn surface(state: &State, screen: ScreenId, surface: SurfaceId) -> SurfaceView {
+    let context = context(state, screen);
+    let documentation = state
+        .vault
+        .as_ref()
+        .is_some_and(|vault| vault.target == VaultRef::Documentation);
+    let items = catalog::item_models(surface, &context)
+        .into_iter()
+        .map(|mut model| {
+            if surface == SurfaceId::SidebarToolbar {
+                model.enabled = toolbar_enabled(state, model.command);
+            }
+            // The switcher checks the documentation when it is the open vault.
+            model.marked = surface == SurfaceId::VaultSwitcher
+                && model.command == CommandId::VaultOpenDocumentation
+                && documentation;
+            model.resolve(&state.config.locale)
+        })
+        .collect();
+    SurfaceView {
+        surface,
+        kind: surface.kind(),
+        items,
+    }
+}
+
+/// Where the command came from: a sheet it is shown on, the toolbars, or nowhere.
+enum Origin {
+    Sheet,
+    Bar,
+}
+
+fn origin(state: &State, command: CommandId) -> Option<Origin> {
+    let shown_on = |surface: SurfaceId, screen: ScreenId| {
+        let context = context(state, screen);
+        catalog::placements(surface)
+            .iter()
+            .any(|placement| placement.command == command && placement.shown(&context))
+    };
+    if let Some(sheet) = state.sheet.as_ref().and_then(Sheet::surface) {
+        return shown_on(sheet, ScreenId::Sidebar).then_some(Origin::Sheet);
+    }
+    if state.vault.is_none() {
+        return shown_on(SurfaceId::NoVault, ScreenId::NoVault).then_some(Origin::Bar);
+    }
+    let on_bar = [SurfaceId::SidebarHeader, SurfaceId::SidebarToolbar]
+        .into_iter()
+        .any(|bar| shown_on(bar, ScreenId::Sidebar));
+    (on_bar && toolbar_enabled(state, command)).then_some(Origin::Bar)
+}
+
+/// The row a command acts on: its sheet's, else the current file.
+fn target_path(state: &State, origin: &Origin) -> Option<String> {
+    match (origin, &state.sheet) {
+        (Origin::Sheet, Some(Sheet::FileActions { path } | Sheet::FolderActions { path })) => {
+            Some(path.clone())
+        }
+        (Origin::Sheet, _) => None,
+        (Origin::Bar, _) => ready(state).and_then(|vault| vault.current.clone()),
+    }
+}
+
+/// The folder a new item goes in: its sheet's, else the toolbar's.
+fn target_folder(state: &State, origin: &Origin) -> Option<String> {
+    match (origin, &state.sheet) {
+        (Origin::Sheet, Some(Sheet::FolderActions { path })) => Some(path.clone()),
+        (Origin::Sheet, Some(Sheet::TreeActions)) => Some(String::new()),
+        (Origin::Sheet, Some(Sheet::NewItem { folder })) => Some(folder.clone()),
+        (Origin::Sheet, _) => None,
+        (Origin::Bar, _) => Some(toolbar_folder(state)),
+    }
+}
+
+const fn default_name(kind: NewKind) -> TextId {
+    match kind {
+        NewKind::Folder => TextId::NameNewFolder,
+        NewKind::Note | NewKind::Todo | NewKind::Base => TextId::NameUntitled,
+    }
+}
+
+/// A catalog command of S1.
+pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) {
+    let Some(origin) = origin(state, id) else {
+        return;
+    };
+    let kind = match id {
+        CommandId::FileNewNote => Some(NewKind::Note),
+        CommandId::FileNewTodo => Some(NewKind::Todo),
+        CommandId::FileNewBase => Some(NewKind::Base),
+        CommandId::FileNewFolder => Some(NewKind::Folder),
+        _ => None,
+    };
+    match id {
+        // S8C opens Settings.
+        CommandId::SettingsOpen => {}
+        CommandId::VaultSwitch => state.sheet = Some(Sheet::Vaults),
+        CommandId::VaultOpenFolder => {
+            state.sheet = None;
+            out.effects.push(Effect::PickFolder);
+        }
+        CommandId::VaultOpenDocumentation => {
+            state.sheet = None;
+            if state.vault.as_ref().map(|vault| &vault.target) != Some(&VaultRef::Documentation) {
+                open_vault(state, VaultRef::Documentation, out);
+            }
+        }
+        CommandId::FileNewNote
+        | CommandId::FileNewTodo
+        | CommandId::FileNewBase
+        | CommandId::FileNewFolder => {
+            let (Some(kind), Some(folder), true) =
+                (kind, target_folder(state, &origin), writable(state))
+            else {
+                return;
+            };
+            if ready(state).is_some_and(|vault| vault.is_folder(&folder)) {
+                state.sheet = Some(Sheet::Name {
+                    intent: NameIntent::Create { folder, kind },
+                    initial: strings::text(default_name(kind), &state.config.locale).to_owned(),
+                    error: None,
+                    busy: false,
+                });
+            }
+        }
+        CommandId::FileRename
+        | CommandId::FileMove
+        | CommandId::FileDuplicate
+        | CommandId::FileCopyPath
+        | CommandId::FileDelete => {
+            let Some(path) = target_path(state, &origin) else {
+                return;
+            };
+            if path.is_empty() || ready(state).and_then(|vault| vault.entry(&path)).is_none() {
+                return;
+            }
+            if id == CommandId::FileCopyPath {
+                state.sheet = None;
+                out.effects.push(Effect::CopyText { text: path });
+                let text = strings::text(TextId::ToastPathCopied, &state.config.locale).to_owned();
+                toasts::push(state, ToastKind::Success, IconId::Link, text, None, out);
+                return;
+            }
+            if !writable(state) {
+                return;
+            }
+            file_action(state, id, path, out);
+        }
+    }
+}
+
+fn file_action(state: &mut State, id: CommandId, path: String, out: &mut Outbox) {
+    let Some(session) = ready(state).map(|vault| vault.session) else {
+        return;
+    };
+    match id {
+        CommandId::FileRename => {
+            let initial = file_name(&path).to_owned();
+            state.sheet = Some(Sheet::Name {
+                intent: NameIntent::Rename { path },
+                initial,
+                error: None,
+                busy: false,
+            });
+        }
+        CommandId::FileMove => state.sheet = Some(Sheet::MoveTo { path }),
+        CommandId::FileDuplicate => {
+            state.sheet = None;
+            out.jobs.push(Job::File {
+                session,
+                op: FileOp::Duplicate { path },
+            });
+        }
+        CommandId::FileDelete => {
+            state.sheet = None;
+            state.next_token = state.next_token.saturating_add(1);
+            out.jobs.push(Job::File {
+                session,
+                op: FileOp::Delete {
+                    path,
+                    token: state.next_token,
+                },
+            });
+        }
+        _ => {}
+    }
+}
+
+/// A long press on a catalog item: on New note, the other new items.
+pub fn command_long_pressed(state: &mut State, id: CommandId) {
+    if id == CommandId::FileNewNote && state.sheet.is_none() && writable(state) {
+        state.sheet = Some(Sheet::NewItem {
+            folder: toolbar_folder(state),
+        });
+    }
+}
+
+/// Opens `target`, replacing the open vault.
+pub fn open_vault(state: &mut State, target: VaultRef, out: &mut Outbox) {
+    toasts::end_undoable(state, out);
+    // A sheet acts on the vault it was opened over.
+    state.sheet = None;
+    state.sessions = state.sessions.saturating_add(1);
+    let memory = state
+        .prefs
+        .as_ref()
+        .and_then(|prefs| prefs.vaults.get(&target.key()))
+        .cloned()
+        .unwrap_or_default();
+    let name = match target.grant() {
+        Some(grant) => state
+            .prefs
+            .as_ref()
+            .and_then(|prefs| {
+                prefs
+                    .recent_vaults
+                    .iter()
+                    .find(|recent| recent.grant == grant)
+            })
+            .map_or_else(|| grant.to_owned(), |recent| recent.name.clone()),
+        None => strings::text(TextId::CommandVaultDocumentation, &state.config.locale).to_owned(),
+    };
+    state.vault = Some(OpenVault {
+        session: state.sessions,
+        target: target.clone(),
+        name,
+        ready: false,
+        writable: false,
+        entries: Vec::new(),
+        expanded: memory.expanded,
+        current: memory.current,
+        tree_queued: false,
+    });
+    if target.remembered()
+        && let Some(prefs) = state.prefs.as_mut()
+        && prefs.open_vault.as_ref() != Some(&target)
+    {
+        prefs.open_vault = Some(target.clone());
+        mark_prefs_dirty(state, out);
+    }
+    out.jobs.push(Job::OpenVault {
+        session: state.sessions,
+        target,
+    });
+}
+
+/// Closes the open vault: the first-run screen.
+pub fn close_vault(state: &mut State, out: &mut Outbox) {
+    toasts::end_undoable(state, out);
+    if let Some(vault) = state.vault.take() {
+        out.jobs.push(Job::CloseVault {
+            session: vault.session,
+        });
+    }
+    state.sheet = None;
+    state.drawer_open = false;
+    state.search_open = false;
+}
+
+/// Writes the vault's memory into the preferences when it changed.
+pub fn remember(state: &mut State, out: &mut Outbox) {
+    let Some(vault) = state
+        .vault
+        .as_ref()
+        .filter(|vault| vault.target.remembered())
+    else {
+        return;
+    };
+    let memory = VaultMemory {
+        expanded: vault.expanded.clone(),
+        current: vault.current.clone(),
+    };
+    let key = vault.target.key();
+    if let Some(prefs) = state.prefs.as_mut()
+        && prefs.vaults.get(&key) != Some(&memory)
+    {
+        prefs.vaults.insert(key, memory);
+        mark_prefs_dirty(state, out);
+    }
+}
+
+/// The open job reported back.
+pub fn vault_opened(
+    state: &mut State,
+    session: u64,
+    result: Result<Opened, String>,
+    out: &mut Outbox,
+) {
+    let Some(vault) = state
+        .vault
+        .as_mut()
+        .filter(|vault| vault.session == session)
+    else {
+        return;
+    };
+    let Ok(opened) = result else {
+        open_failed(state, out);
+        return;
+    };
+    vault.ready = true;
+    vault.writable = opened.writable;
+    vault.entries = opened.entries;
+    vault.prune();
+    if let VaultRef::Folder { grant } = vault.target.clone() {
+        let name = state
+            .prefs
+            .as_ref()
+            .and_then(|prefs| prefs.recent_vaults.iter().find(|r| r.grant == grant))
+            .map(|recent| recent.name.clone())
+            .or(opened.name)
+            .unwrap_or_else(|| grant.clone());
+        vault.name.clone_from(&name);
+        state.stale.remove(&grant);
+        add_recent(state, RecentVault { grant, name }, out);
+    }
+    remember(state, out);
+    #[cfg(feature = "parity-walk")]
+    if let Some(spec) = state.walk_pending.take() {
+        crate::update::apply_walk(state, spec);
+    }
+}
+
+/// The open vault could not be opened: a toast, and a folder's grant is marked stale. The
+/// documentation is embedded, so the app falls back to it: the switcher stays reachable from it,
+/// with the failed vault muted.
+fn open_failed(state: &mut State, out: &mut Outbox) {
+    let failed = state.vault.take();
+    let name = failed.as_ref().map_or_default(|vault| vault.name.clone());
+    let text = strings::format(
+        TextId::ToastVaultUnavailable,
+        &state.config.locale,
+        &[("name", &name)],
+    );
+    toasts::push(
+        state,
+        ToastKind::Error,
+        IconId::TriangleAlert,
+        text,
+        None,
+        out,
+    );
+    if let Some(VaultRef::Folder { grant }) = failed.map(|vault| vault.target) {
+        state.stale.insert(grant);
+        open_vault(state, VaultRef::Documentation, out);
+    } else {
+        if let Some(prefs) = state.prefs.as_mut() {
+            prefs.open_vault = None;
+        }
+        mark_prefs_dirty(state, out);
+    }
+}
+
+fn add_recent(state: &mut State, recent: RecentVault, out: &mut Outbox) {
+    let Some(prefs) = state.prefs.as_mut() else {
+        return;
+    };
+    if prefs.recent_vaults.first() == Some(&recent) {
+        return;
+    }
+    prefs
+        .recent_vaults
+        .retain(|known| known.grant != recent.grant);
+    prefs.recent_vaults.insert(0, recent);
+    prefs.recent_vaults.truncate(MAX_RECENT_VAULTS);
+    mark_prefs_dirty(state, out);
+}
+
+/// The folder picker returned a grant.
+pub fn vault_picked(state: &mut State, grant: String, name: String, out: &mut Outbox) {
+    if state.prefs.is_none() {
+        return;
+    }
+    state.sheet = None;
+    state.stale.remove(&grant);
+    add_recent(
+        state,
+        RecentVault {
+            grant: grant.clone(),
+            name,
+        },
+        out,
+    );
+    let target = VaultRef::Folder { grant };
+    // Picking the open folder again keeps its session.
+    if state.vault.as_ref().map(|vault| &vault.target) != Some(&target) {
+        open_vault(state, target, out);
+    }
+}
+
+/// A recent vault row.
+pub fn vault_selected(state: &mut State, grant: String, out: &mut Outbox) {
+    let known = state
+        .prefs
+        .as_ref()
+        .is_some_and(|prefs| prefs.recent_vaults.iter().any(|r| r.grant == grant));
+    if !known {
+        return;
+    }
+    state.sheet = None;
+    if state.stale.contains(&grant) {
+        // A grant that failed: ask for the folder again.
+        out.effects.push(Effect::PickFolder);
+        return;
+    }
+    let target = VaultRef::Folder { grant };
+    if state.vault.as_ref().map(|vault| &vault.target) != Some(&target) {
+        open_vault(state, target, out);
+    }
+}
+
+/// "Remove" on a recent vault row. Removing the open vault opens the next recent one, else the
+/// documentation.
+pub fn vault_removed(state: &mut State, grant: &str, out: &mut Outbox) {
+    let Some(prefs) = state.prefs.as_mut() else {
+        return;
+    };
+    let before = prefs.recent_vaults.len();
+    prefs.recent_vaults.retain(|recent| recent.grant != grant);
+    if prefs.recent_vaults.len() == before {
+        return;
+    }
+    let target = VaultRef::Folder {
+        grant: grant.to_owned(),
+    };
+    prefs.vaults.remove(&target.key());
+    let next = prefs.recent_vaults.first().map(|recent| VaultRef::Folder {
+        grant: recent.grant.clone(),
+    });
+    state.stale.remove(grant);
+    mark_prefs_dirty(state, out);
+    if state.vault.as_ref().map(|vault| &vault.target) == Some(&target) {
+        open_vault(state, next.unwrap_or(VaultRef::Documentation), out);
+    }
+}
+
+pub fn folder_toggled(state: &mut State, path: &str, out: &mut Outbox) {
+    let Some(vault) = state.vault.as_mut().filter(|vault| vault.ready) else {
+        return;
+    };
+    if !vault.entry(path).is_some_and(TreeEntry::is_folder) {
+        return;
+    }
+    if !vault.expanded.remove(path) {
+        vault.expanded.insert(path.to_owned());
+    }
+    remember(state, out);
+}
+
+pub fn file_opened(state: &mut State, path: &str, out: &mut Outbox) {
+    let Some(entry) = ready(state).and_then(|vault| vault.entry(path)).cloned() else {
+        return;
+    };
+    match entry.kind {
+        FileRowKind::Folder => folder_toggled(state, path, out),
+        FileRowKind::Other => {
+            state.sheet = Some(Sheet::FileActions {
+                path: path.to_owned(),
+            });
+        }
+        FileRowKind::Note | FileRowKind::Todo | FileRowKind::Base | FileRowKind::Image => {
+            if let Some(vault) = state.vault.as_mut() {
+                vault.current = Some(path.to_owned());
+            }
+            state.sheet = None;
+            if state.layout == LayoutClass::Compact {
+                state.drawer_open = false;
+            }
+            remember(state, out);
+        }
+    }
+}
+
+pub fn row_long_pressed(state: &mut State, path: &str) {
+    let Some(entry) = ready(state).and_then(|vault| vault.entry(path)) else {
+        return;
+    };
+    let path = path.to_owned();
+    state.sheet = Some(if entry.is_folder() {
+        Sheet::FolderActions { path }
+    } else {
+        Sheet::FileActions { path }
+    });
+}
+
+pub fn empty_tree_long_pressed(state: &mut State) {
+    if writable(state) {
+        state.sheet = Some(Sheet::TreeActions);
+    }
+}
+
+/// Moves `path` into `folder`, rewriting links.
+pub fn row_dropped(state: &mut State, path: &str, folder: &str, out: &mut Outbox) {
+    if matches!(state.sheet, Some(Sheet::MoveTo { .. })) {
+        state.sheet = None;
+    }
+    let Some(vault) = ready(state).filter(|vault| vault.writable) else {
+        return;
+    };
+    if path.is_empty()
+        || vault.entry(path).is_none()
+        || !vault.is_folder(folder)
+        || under(folder, path)
+        || parent(path) == folder
+    {
+        return;
+    }
+    out.jobs.push(Job::File {
+        session: vault.session,
+        op: FileOp::Rename {
+            path: path.to_owned(),
+            to: join(folder, file_name(path)),
+        },
+    });
+}
+
+/// Return in the name sheet.
+pub fn sheet_submitted(state: &mut State, text: &str, out: &mut Outbox) {
+    let Some(Sheet::Name {
+        intent,
+        error,
+        busy,
+        ..
+    }) = state.sheet.as_mut()
+    else {
+        return;
+    };
+    if *busy {
+        return;
+    }
+    let Some(session) = state
+        .vault
+        .as_ref()
+        .filter(|vault| vault.ready && vault.writable)
+        .map(|vault| vault.session)
+    else {
+        state.sheet = None;
+        return;
+    };
+    let name = text.trim();
+    if name.is_empty() {
+        *error = Some(TextId::ErrorNameEmpty);
+        return;
+    }
+    if !valid_name(name) {
+        *error = Some(TextId::ErrorNameInvalid);
+        return;
+    }
+    let op = match intent {
+        NameIntent::Create { folder, kind } => {
+            let extension = kind.extension();
+            let full = if name.to_lowercase().ends_with(extension) {
+                name.to_owned()
+            } else {
+                format!("{name}{extension}")
+            };
+            FileOp::Create {
+                folder: folder.clone(),
+                name: full,
+                kind: *kind,
+            }
+        }
+        NameIntent::Rename { path } => {
+            if file_name(path) == name {
+                state.sheet = None;
+                return;
+            }
+            FileOp::Rename {
+                path: path.clone(),
+                to: join(&parent(path), name),
+            }
+        }
+    };
+    *busy = true;
+    out.jobs.push(Job::File { session, op });
+}
+
+/// A catalog event: the tree changed on disk.
+pub fn vault_changed(state: &mut State, session: u64, out: &mut Outbox) {
+    if let Some(vault) = state
+        .vault
+        .as_mut()
+        .filter(|vault| vault.session == session && vault.ready && !vault.tree_queued)
+    {
+        vault.tree_queued = true;
+        out.jobs.push(Job::ReadTree { session });
+    }
+}
+
+pub fn tree_read(
+    state: &mut State,
+    session: u64,
+    result: Result<Vec<TreeEntry>, String>,
+    out: &mut Outbox,
+) {
+    let Some(vault) = state
+        .vault
+        .as_mut()
+        .filter(|vault| vault.session == session)
+    else {
+        return;
+    };
+    vault.tree_queued = false;
+    if let Ok(entries) = result {
+        vault.entries = entries;
+        vault.prune();
+        sheet_target_gone(state);
+        remember(state, out);
+    }
+}
+
+/// Closes a sheet whose row no longer exists.
+fn sheet_target_gone(state: &mut State) {
+    let row = match &state.sheet {
+        Some(
+            Sheet::FileActions { path }
+            | Sheet::FolderActions { path }
+            | Sheet::MoveTo { path }
+            | Sheet::NewItem { folder: path }
+            | Sheet::Name {
+                intent: NameIntent::Rename { path } | NameIntent::Create { folder: path, .. },
+                busy: false,
+                ..
+            },
+        ) => Some(path.as_str()),
+        Some(Sheet::Name { busy: true, .. } | Sheet::TreeActions | Sheet::Vaults) | None => None,
+    };
+    let gone = row.is_some_and(|path| {
+        ready(state).is_none_or(|vault| !path.is_empty() && vault.entry(path).is_none())
+    });
+    if gone {
+        state.sheet = None;
+    }
+}
+
+const fn name_sheet_busy(state: &State) -> bool {
+    matches!(state.sheet, Some(Sheet::Name { busy: true, .. }))
+}
+
+/// A write reported back.
+pub fn file_done(
+    state: &mut State,
+    session: u64,
+    op: &FileOp,
+    result: Result<(FileDone, Vec<TreeEntry>), FileError>,
+    out: &mut Outbox,
+) {
+    if state.vault.as_ref().map(|vault| vault.session) != Some(session) {
+        if let (FileOp::Delete { token, .. }, Ok(_)) = (op, &result) {
+            out.jobs.push(Job::ForgetUndo { token: *token });
+        }
+        return;
+    }
+    match result {
+        Ok((done, entries)) => file_succeeded(state, session, op, done, entries, out),
+        Err(error) => file_failed(state, op, error, out),
+    }
+}
+
+fn file_succeeded(
+    state: &mut State,
+    session: u64,
+    op: &FileOp,
+    done: FileDone,
+    entries: Vec<TreeEntry>,
+    out: &mut Outbox,
+) {
+    let locale = state.config.locale.clone();
+    let busy = name_sheet_busy(state);
+    if let Some(vault) = state.vault.as_mut() {
+        vault.entries = entries;
+    }
+    match (op, done) {
+        (FileOp::Create { kind, .. }, FileDone::Created { path }) => {
+            if busy {
+                state.sheet = None;
+            }
+            if let Some(vault) = state.vault.as_mut() {
+                vault.reveal(&path);
+                if *kind != NewKind::Folder {
+                    vault.current = Some(path);
+                }
+            }
+            if *kind != NewKind::Folder && state.layout == LayoutClass::Compact {
+                state.drawer_open = false;
+            }
+        }
+        (FileOp::Rename { path, to }, FileDone::Renamed { links, complete }) => {
+            if busy || matches!(state.sheet, Some(Sheet::MoveTo { .. })) {
+                state.sheet = None;
+            }
+            if let Some(vault) = state.vault.as_mut() {
+                vault.rewrite(path, to);
+                vault.reveal(to);
+            }
+            if !complete {
+                let text = strings::text(TextId::ToastLinksIncomplete, &locale).to_owned();
+                toasts::push(
+                    state,
+                    ToastKind::Warning,
+                    IconId::TriangleAlert,
+                    text,
+                    None,
+                    out,
+                );
+            } else if links > 0 {
+                let count = links.to_string();
+                let text = strings::format(TextId::ToastRenamed, &locale, &[("count", &count)]);
+                toasts::push(state, ToastKind::Success, IconId::Pen, text, None, out);
+            }
+        }
+        (FileOp::Delete { path, token }, FileDone::Deleted) => {
+            let mut reopen = false;
+            if let Some(vault) = state.vault.as_mut()
+                && vault
+                    .current
+                    .as_deref()
+                    .is_some_and(|current| under(current, path))
+            {
+                reopen = vault.current.as_deref() == Some(path.as_str());
+                vault.current = None;
+            }
+            let text = strings::format(TextId::ToastDeleted, &locale, &[("name", file_name(path))]);
+            let undo = UndoRef {
+                session,
+                token: *token,
+                path: path.clone(),
+                reopen,
+            };
+            toasts::push(state, ToastKind::Info, IconId::Trash, text, Some(undo), out);
+        }
+        (FileOp::Restore { path, reopen, .. }, FileDone::Restored) => {
+            if let Some(vault) = state.vault.as_mut() {
+                vault.reveal(path);
+                if *reopen {
+                    vault.current = Some(path.clone());
+                }
+            }
+        }
+        _ => {}
+    }
+    if let Some(vault) = state.vault.as_mut() {
+        vault.prune();
+    }
+    sheet_target_gone(state);
+    remember(state, out);
+}
+
+fn file_failed(state: &mut State, op: &FileOp, error: FileError, out: &mut Outbox) {
+    let locale = state.config.locale.clone();
+    if name_sheet_busy(state)
+        && matches!(op, FileOp::Create { .. } | FileOp::Rename { .. })
+        && let Some(Sheet::Name {
+            error: shown, busy, ..
+        }) = state.sheet.as_mut()
+    {
+        let inline = match &error {
+            FileError::NameTaken => Some(TextId::ErrorNameTaken),
+            FileError::Invalid => Some(TextId::ErrorNameInvalid),
+            FileError::Failed { .. } => None,
+        };
+        if inline.is_some() {
+            *shown = inline;
+            *busy = false;
+            return;
+        }
+        state.sheet = None;
+    }
+    let reason = match error {
+        FileError::NameTaken => strings::text(TextId::ErrorNameTaken, &locale).to_owned(),
+        FileError::Invalid => strings::text(TextId::ErrorNameInvalid, &locale).to_owned(),
+        FileError::Failed { reason } => reason,
+    };
+    let text = strings::format(TextId::ToastFailed, &locale, &[("reason", &reason)]);
+    toasts::push(
+        state,
+        ToastKind::Error,
+        IconId::TriangleAlert,
+        text,
+        None,
+        out,
+    );
+}
+
+const fn row_icon(kind: FileRowKind, expanded: bool) -> IconId {
+    match kind {
+        FileRowKind::Folder if expanded => IconId::FolderOpen,
+        FileRowKind::Folder => IconId::Folder,
+        FileRowKind::Note => IconId::Note,
+        FileRowKind::Todo => IconId::Todo,
+        FileRowKind::Base => IconId::Base,
+        FileRowKind::Image => IconId::Image,
+        FileRowKind::Other => IconId::File,
+    }
+}
+
+/// The rows a shell shows: every entry whose folders above are all expanded.
+#[must_use]
+pub fn visible_rows(vault: &OpenVault) -> Vec<FileRow> {
+    let mut rows = Vec::new();
+    let mut collapsed_at: Option<u32> = None;
+    for entry in &vault.entries {
+        if let Some(depth) = collapsed_at {
+            if entry.depth > depth {
+                continue;
+            }
+            collapsed_at = None;
+        }
+        let expanded = entry.is_folder() && vault.expanded.contains(&entry.path);
+        if entry.is_folder() && !expanded {
+            collapsed_at = Some(entry.depth);
+        }
+        rows.push(FileRow {
+            path: entry.path.clone(),
+            name: entry.name.clone(),
+            kind: entry.kind,
+            icon: row_icon(entry.kind, expanded),
+            depth: entry.depth,
+            expanded,
+            selected: vault.current.as_deref() == Some(entry.path.as_str()),
+        });
+    }
+    rows
+}
+
+#[must_use]
+pub fn sidebar_view(state: &State) -> SidebarView {
+    let locale = &state.config.locale;
+    let vault = state.vault.as_ref();
+    let rows = vault.map_or_default(visible_rows);
+    let ready = vault.is_some_and(|vault| vault.ready);
+    SidebarView {
+        vault_name: vault.map_or_default(|vault| vault.name.clone()),
+        read_only: vault
+            .filter(|vault| vault.ready && !vault.writable)
+            .map(|_| strings::text(TextId::SidebarReadOnly, locale).to_owned()),
+        loading: vault.is_some() && !ready,
+        header: surface(state, ScreenId::Sidebar, SurfaceId::SidebarHeader),
+        empty_hint: (ready && rows.is_empty())
+            .then(|| strings::text(TextId::SidebarEmpty, locale).to_owned()),
+        rows,
+        toolbar: surface(state, ScreenId::Sidebar, SurfaceId::SidebarToolbar),
+    }
+}
+
+#[must_use]
+pub fn route(state: &State) -> ShellRoute {
+    if state.vault.is_some() {
+        ShellRoute::Vault
+    } else {
+        ShellRoute::NoVault {
+            title: strings::text(TextId::ScreenNoVaultTitle, &state.config.locale).to_owned(),
+            actions: surface(state, ScreenId::NoVault, SurfaceId::NoVault),
+        }
+    }
+}
+
+#[must_use]
+pub fn sheet_view(state: &State) -> Option<SheetView> {
+    let sheet = state.sheet.as_ref()?;
+    let vault = state.vault.as_ref();
+    let locale = &state.config.locale;
+    Some(match sheet {
+        Sheet::FileActions { path } | Sheet::FolderActions { path } => {
+            let entry = vault.and_then(|vault| vault.entry(path));
+            SheetView::Actions {
+                title: entry.map(|entry| entry.name.clone()),
+                icon: entry.map(|entry| row_icon(entry.kind, false)),
+                actions: surface(state, ScreenId::Sidebar, sheet.surface()?),
+            }
+        }
+        Sheet::TreeActions | Sheet::NewItem { .. } => SheetView::Actions {
+            title: None,
+            icon: None,
+            actions: surface(state, ScreenId::Sidebar, sheet.surface()?),
+        },
+        Sheet::Vaults => {
+            let current = vault.and_then(|vault| vault.target.grant());
+            let rows = state
+                .prefs
+                .as_ref()
+                .map_or_default(|prefs| prefs.recent_vaults.as_slice())
+                .iter()
+                .map(|recent| VaultRow {
+                    grant: recent.grant.clone(),
+                    name: recent.name.clone(),
+                    current: current == Some(recent.grant.as_str()),
+                    stale: state.stale.contains(&recent.grant),
+                })
+                .collect();
+            SheetView::Vaults {
+                rows,
+                actions: surface(state, ScreenId::Sidebar, SurfaceId::VaultSwitcher),
+            }
+        }
+        Sheet::Name {
+            intent,
+            initial,
+            error,
+            ..
+        } => {
+            let (title, selected) = match intent {
+                NameIntent::Create { kind, .. } => {
+                    let command = match kind {
+                        NewKind::Note => CommandId::FileNewNote,
+                        NewKind::Todo => CommandId::FileNewTodo,
+                        NewKind::Base => CommandId::FileNewBase,
+                        NewKind::Folder => CommandId::FileNewFolder,
+                    };
+                    (command.spec().label, initial.as_str())
+                }
+                NameIntent::Rename { path } => {
+                    let folder = vault.is_some_and(|vault| vault.is_folder(path));
+                    // The base name is selected, without the extension.
+                    let stem = match initial.rsplit_once('.') {
+                        Some((stem, _)) if !folder && !stem.is_empty() => stem,
+                        _ => initial.as_str(),
+                    };
+                    (TextId::CommandFileRename, stem)
+                }
+            };
+            SheetView::Name {
+                title: strings::text(title, locale).to_owned(),
+                text: initial.clone(),
+                selection_start: 0,
+                selection_end: utf16(selected),
+                error: error.map(|error| strings::text(error, locale).to_owned()),
+            }
+        }
+        Sheet::MoveTo { path } => {
+            let mut folders = vec![FolderChoice {
+                path: String::new(),
+                name: vault.map_or_default(|vault| vault.name.clone()),
+                depth: 0,
+                enabled: !parent(path).is_empty(),
+            }];
+            folders.extend(
+                vault
+                    .map_or_default(|vault| vault.entries.as_slice())
+                    .iter()
+                    .filter(|entry| entry.is_folder())
+                    .map(|entry| FolderChoice {
+                        path: entry.path.clone(),
+                        name: entry.name.clone(),
+                        depth: entry.depth.saturating_add(1),
+                        enabled: entry.path != parent(path) && !under(&entry.path, path),
+                    }),
+            );
+            SheetView::MoveTo {
+                title: strings::text(TextId::CommandFileMove, locale).to_owned(),
+                path: path.clone(),
+                folders,
+            }
+        }
+    })
+}

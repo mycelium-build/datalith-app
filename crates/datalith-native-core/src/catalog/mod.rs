@@ -21,12 +21,12 @@ pub use capabilities::{ASYMMETRIC, Capabilities, Capability};
 pub use table::WALK;
 pub use table::{COMMAND_PLACEMENTS, SETTINGS};
 #[cfg(any(feature = "parity-walk", feature = "test-support"))]
-pub use walk::{WalkItem, WalkSpec, WalkStep, WalkSurface};
+pub use walk::{WalkItem, WalkSpec, WalkStep, WalkSurface, WalkVault};
 
 use crate::IconId;
 use crate::macros::Variants;
 use crate::strings::{self, TextId};
-use crate::view::{Effect, LayoutClass};
+use crate::view::{Effect, LayoutClass, SheetView, ShellRoute, ToastKind};
 
 flat_enum! {
     /// A function the user can trigger, from any surface: a bar, a toolbar, a sheet row, a
@@ -34,6 +34,18 @@ flat_enum! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, uniffi::Enum)]
     pub enum CommandId {
         SettingsOpen,
+        FileNewNote,
+        FileNewTodo,
+        FileNewBase,
+        FileNewFolder,
+        FileRename,
+        FileMove,
+        FileDuplicate,
+        FileCopyPath,
+        FileDelete,
+        VaultSwitch,
+        VaultOpenFolder,
+        VaultOpenDocumentation,
     }
 }
 
@@ -43,6 +55,20 @@ flat_enum! {
     pub enum SurfaceId {
         /// The toolbar of the sidebar: file and vault actions and Settings (handbook).
         SidebarToolbar,
+        /// Beside the vault name at the top of the sidebar: the vault switcher.
+        SidebarHeader,
+        /// The sheet of a file row's long press.
+        FileActions,
+        /// The sheet of a folder row's long press.
+        FolderActions,
+        /// The sheet of a long press on the tree's empty space: new items at the root.
+        TreeActions,
+        /// The sheet of a long press on New note: the other new items.
+        NewItem,
+        /// The vault switcher's actions, under the recent vaults.
+        VaultSwitcher,
+        /// The first-run screen's actions.
+        NoVault,
     }
 }
 
@@ -68,6 +94,8 @@ flat_enum! {
     pub enum ScreenId {
         /// The file tree, as a drawer or docked.
         Sidebar,
+        /// No vault open yet: the first run.
+        NoVault,
     }
 }
 
@@ -105,6 +133,9 @@ flat_enum! {
 /// `SettingControl`, `SpanRole` and `ToastKind` as they define them.
 pub const CLOSED_KINDS: &[ClosedKind] = &[
     ClosedKind::of::<Effect>(),
+    ClosedKind::of::<ShellRoute>(),
+    ClosedKind::of::<SheetView>(),
+    ClosedKind::of::<ToastKind>(),
     ClosedKind::of::<SurfaceId>(),
     ClosedKind::of::<SurfaceKind>(),
     ClosedKind::of::<ScreenId>(),
@@ -223,20 +254,78 @@ pub struct CommandSpec {
     pub availability: Availability,
     /// The key of its hardware shortcut, without the modifier, which is the platform's.
     pub shortcut: Option<&'static str>,
+    /// It destroys something (Delete): drawn in the error colour, last in its sheet.
+    pub destructive: bool,
+}
+
+impl CommandSpec {
+    const fn new(key: &'static str, label: TextId, icon: IconId) -> Self {
+        Self {
+            key,
+            label,
+            icon,
+            availability: Availability::Always,
+            shortcut: None,
+            destructive: false,
+        }
+    }
 }
 
 impl CommandId {
     #[must_use]
     pub const fn spec(self) -> CommandSpec {
         match self {
-            Self::SettingsOpen => CommandSpec {
-                key: "settings.open",
-                label: TextId::CommandSettingsOpen,
-                // The desktop's gear (architecture §11).
-                icon: IconId::Gear,
-                availability: Availability::Always,
-                shortcut: None,
+            // The desktop's gear (architecture §11).
+            Self::SettingsOpen => {
+                CommandSpec::new("settings.open", TextId::CommandSettingsOpen, IconId::Gear)
+            }
+            Self::FileNewNote => CommandSpec::new(
+                "file.new_note",
+                TextId::CommandFileNewNote,
+                IconId::NotePlus,
+            ),
+            Self::FileNewTodo => {
+                CommandSpec::new("file.new_todo", TextId::CommandFileNewTodo, IconId::Todo)
+            }
+            Self::FileNewBase => {
+                CommandSpec::new("file.new_base", TextId::CommandFileNewBase, IconId::Base)
+            }
+            Self::FileNewFolder => CommandSpec::new(
+                "file.new_folder",
+                TextId::CommandFileNewFolder,
+                IconId::FolderPlus,
+            ),
+            Self::FileRename => {
+                CommandSpec::new("file.rename", TextId::CommandFileRename, IconId::Pen)
+            }
+            Self::FileMove => {
+                CommandSpec::new("file.move", TextId::CommandFileMove, IconId::FolderOpen)
+            }
+            Self::FileDuplicate => {
+                CommandSpec::new("file.duplicate", TextId::CommandFileDuplicate, IconId::Copy)
+            }
+            Self::FileCopyPath => {
+                CommandSpec::new("file.copy_path", TextId::CommandFileCopyPath, IconId::Link)
+            }
+            Self::FileDelete => CommandSpec {
+                destructive: true,
+                ..CommandSpec::new("file.delete", TextId::CommandFileDelete, IconId::Trash)
             },
+            Self::VaultSwitch => CommandSpec::new(
+                "vault.switch",
+                TextId::CommandVaultSwitch,
+                IconId::ChevronDown,
+            ),
+            Self::VaultOpenFolder => CommandSpec::new(
+                "vault.open_folder",
+                TextId::CommandVaultOpenFolder,
+                IconId::Folder,
+            ),
+            Self::VaultOpenDocumentation => CommandSpec::new(
+                "vault.documentation",
+                TextId::CommandVaultDocumentation,
+                IconId::Book,
+            ),
         }
     }
 }
@@ -246,13 +335,26 @@ impl SurfaceId {
     pub const fn key(self) -> &'static str {
         match self {
             Self::SidebarToolbar => "sidebar.toolbar",
+            Self::SidebarHeader => "sidebar.header",
+            Self::FileActions => "sheet.file_actions",
+            Self::FolderActions => "sheet.folder_actions",
+            Self::TreeActions => "sheet.tree_actions",
+            Self::NewItem => "sheet.new_item",
+            Self::VaultSwitcher => "sheet.vaults",
+            Self::NoVault => "no_vault.actions",
         }
     }
 
     #[must_use]
     pub const fn kind(self) -> SurfaceKind {
         match self {
-            Self::SidebarToolbar => SurfaceKind::Bar,
+            Self::SidebarToolbar | Self::SidebarHeader => SurfaceKind::Bar,
+            Self::FileActions
+            | Self::FolderActions
+            | Self::TreeActions
+            | Self::NewItem
+            | Self::VaultSwitcher
+            | Self::NoVault => SurfaceKind::ActionList,
         }
     }
 }
@@ -283,6 +385,7 @@ impl ScreenId {
     pub const fn key(self) -> &'static str {
         match self {
             Self::Sidebar => "sidebar",
+            Self::NoVault => "no_vault",
         }
     }
 
@@ -290,6 +393,7 @@ impl ScreenId {
     pub const fn title(self) -> TitleRule {
         match self {
             Self::Sidebar => TitleRule::VaultName,
+            Self::NoVault => TitleRule::Text(TextId::ScreenNoVaultTitle),
         }
     }
 
@@ -297,7 +401,23 @@ impl ScreenId {
     #[must_use]
     pub const fn surfaces(self) -> &'static [SurfaceId] {
         match self {
-            Self::Sidebar => &[SurfaceId::SidebarToolbar],
+            Self::Sidebar => &[SurfaceId::SidebarHeader, SurfaceId::SidebarToolbar],
+            Self::NoVault => &[SurfaceId::NoVault],
+        }
+    }
+
+    /// The sheets presented over the screen, each a surface shown only while its sheet is open.
+    #[must_use]
+    pub const fn sheets(self) -> &'static [SurfaceId] {
+        match self {
+            Self::Sidebar => &[
+                SurfaceId::FileActions,
+                SurfaceId::FolderActions,
+                SurfaceId::TreeActions,
+                SurfaceId::NewItem,
+                SurfaceId::VaultSwitcher,
+            ],
+            Self::NoVault => &[],
         }
     }
 }
@@ -326,6 +446,17 @@ pub struct Placement {
     pub group: u8,
     pub order: u16,
     pub command: CommandId,
+    /// When the entry is on this surface, besides its command's own availability: a sheet hides
+    /// a write action in a read-only vault where a toolbar greys it.
+    pub availability: Availability,
+}
+
+impl Placement {
+    /// Whether the entry is shown in `context`.
+    #[must_use]
+    pub fn shown(&self, context: &Context) -> bool {
+        self.availability.holds(context) && self.command.spec().availability.holds(context)
+    }
 }
 
 /// One value of a `Choice` setting.
@@ -442,8 +573,10 @@ pub struct Item {
     pub label: String,
     /// Greyed, never hidden: a shell never filters.
     pub enabled: bool,
-    /// The accent dot of an active filter.
+    /// The accent dot of an active filter, or the check of the current choice in a list.
     pub marked: bool,
+    /// Drawn in the error colour (Delete).
+    pub destructive: bool,
     /// The group of the surface it belongs to: the shell keeps a group together and may draw a
     /// separator between groups.
     pub group: u8,
@@ -474,6 +607,7 @@ impl ItemModel {
             label: strings::text(self.label, locale).to_owned(),
             enabled: self.enabled,
             marked: self.marked,
+            destructive: self.command.spec().destructive,
             group: self.group,
             order: self.order,
         }
@@ -489,7 +623,7 @@ impl ItemModel {
 pub fn item_models(surface: SurfaceId, context: &Context) -> Vec<ItemModel> {
     placements(surface)
         .into_iter()
-        .filter(|placement| placement.command.spec().availability.holds(context))
+        .filter(|placement| placement.shown(context))
         .map(|placement| {
             let spec = placement.command.spec();
             ItemModel {
@@ -557,6 +691,8 @@ pub struct ScreenEntry {
     pub id: ScreenId,
     pub key: String,
     pub surfaces: Vec<SurfaceId>,
+    /// The surfaces of the sheets presented over it.
+    pub sheets: Vec<SurfaceId>,
 }
 
 /// The catalog as the shells get it.
@@ -602,6 +738,7 @@ pub fn build(locale: &str) -> Catalog {
                 id: *id,
                 key: id.key().to_owned(),
                 surfaces: id.surfaces().to_vec(),
+                sheets: id.sheets().to_vec(),
             })
             .collect(),
     }
@@ -647,6 +784,7 @@ fn manifest_unsorted() -> Value {
                 "icon": spec.icon.name(),
                 "availability": spec.availability.to_json(),
                 "shortcut": spec.shortcut,
+                "destructive": spec.destructive,
             })
         })
         .collect();
@@ -661,6 +799,7 @@ fn manifest_unsorted() -> Value {
                         "group": placement.group,
                         "order": placement.order,
                         "command": placement.command.name(),
+                        "availability": placement.availability.to_json(),
                     })
                 })
                 .collect();
@@ -680,6 +819,7 @@ fn manifest_unsorted() -> Value {
                 "key": id.key(),
                 "title": id.title().to_json(),
                 "surfaces": id.surfaces().iter().map(|surface| surface.name()).collect::<Vec<_>>(),
+                "sheets": id.sheets().iter().map(|surface| surface.name()).collect::<Vec<_>>(),
             })
         })
         .collect();

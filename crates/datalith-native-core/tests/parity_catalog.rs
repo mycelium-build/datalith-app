@@ -142,6 +142,10 @@ const PLATFORM_READERS: &[&str] = &[
     "src/testing.rs",
 ];
 
+/// The legacy bridge's hand-over of the core's vault session to the old screens: the one file
+/// whose code a legacy feature may gate, deleted in X1 (architecture §9.1).
+const LEGACY_HAND_OVER: &str = "src/legacy.rs";
+
 /// The legacy bridge's items, the only code a platform feature may gate: the crate root
 /// re-exports the old FFI crates until X1 (architecture §9.1). File, feature, crate, alias.
 const LEGACY_BRIDGE: &[(&str, &str, &str, &str)] = &[
@@ -237,6 +241,7 @@ fn platform_reads(name: &str, source: &str) -> Vec<(usize, String)> {
                 .and_then(|before| tokens.get(before))
                 .is_some_and(|before| before.is_ident("feature"))
             && !gates_bridge(name, &tokens, at)
+            && name != LEGACY_HAND_OVER
         {
             "a platform feature gate"
         } else {
@@ -378,9 +383,9 @@ fn parity_catalog_is_closed() {
     // Every surface belongs to a screen.
     for surface in SurfaceId::ALL {
         assert!(
-            ScreenId::ALL
-                .iter()
-                .any(|screen| screen.surfaces().contains(surface)),
+            ScreenId::ALL.iter().any(|screen| {
+                screen.surfaces().contains(surface) || screen.sheets().contains(surface)
+            }),
             "{} is on no screen",
             surface.name()
         );

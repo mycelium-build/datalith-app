@@ -6,9 +6,42 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
+use std::sync::Arc;
+
 use crate::core::{Core, JobContext};
+use crate::platform::{Platform, PlatformError, VaultAccess};
 use crate::update::{Event, Job, Outbox, State, TimerId, TimerOp};
 use crate::view::{Action, AppConfig, Effect, Update};
+
+/// A host whose grants are folder paths, as iOS resolves a bookmark. It records the grants it
+/// resolves and releases.
+#[derive(Debug, Default)]
+pub struct FolderPlatform {
+    pub log: std::sync::Mutex<Vec<String>>,
+}
+
+impl Platform for FolderPlatform {
+    fn resolve_vault(&self, grant: String) -> Result<VaultAccess, PlatformError> {
+        if let Ok(mut log) = self.log.lock() {
+            log.push(format!("resolve {grant}"));
+        }
+        if std::path::Path::new(&grant).is_dir() {
+            Ok(VaultAccess::Folder { path: grant })
+        } else {
+            Err(PlatformError::Failed {
+                reason: format!("{grant} is gone"),
+            })
+        }
+    }
+    fn release_vault(&self, grant: String) {
+        if let Ok(mut log) = self.log.lock() {
+            log.push(format!("release {grant}"));
+        }
+    }
+    fn today(&self) -> String {
+        "2026-12-02".to_owned()
+    }
+}
 
 pub struct TestShell {
     core: Core,
@@ -23,13 +56,36 @@ pub struct TestShell {
     pub updates: Vec<Update>,
     /// Every effect delivered, in order.
     pub effects: Vec<Effect>,
+    /// Every job the core asked for, in order.
+    pub jobs: Vec<Job>,
+    pub platform: Arc<FolderPlatform>,
+}
+
+impl Drop for TestShell {
+    /// Lets the open catalog finish its first sync, so no background indexing of one test runs
+    /// into the next.
+    fn drop(&mut self) {
+        if let Some(session) = self
+            .context
+            .session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+        {
+            let _ = session.catalog().await_initial_sync();
+        }
+    }
 }
 
 impl TestShell {
     #[must_use]
     pub fn new(config: AppConfig) -> Self {
-        let context = JobContext::new(&config);
+        let platform = Arc::new(FolderPlatform::default());
+        let host: Arc<dyn Platform> = platform.clone();
+        let context = JobContext::new(&config, Some(host));
         Self {
+            jobs: Vec::new(),
+            platform,
             core: Core::new(config),
             context,
             now: Duration::ZERO,
@@ -120,6 +176,12 @@ impl TestShell {
         self.core.state()
     }
 
+    /// The job context: the session the lanes hold.
+    #[must_use]
+    pub const fn context(&self) -> &JobContext {
+        &self.context
+    }
+
     /// Every slice, as a shell holds it after the updates delivered so far.
     #[must_use]
     pub fn snapshot(&self) -> Update {
@@ -144,6 +206,7 @@ impl TestShell {
             }
         }
         for job in jobs {
+            self.jobs.push(job.clone());
             if self.defer_jobs {
                 self.pending.push_back(job);
             } else {

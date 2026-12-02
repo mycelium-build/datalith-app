@@ -46,6 +46,33 @@ texts! {
     SettingGeneralOpenMode => "setting.general.open_mode",
     SettingGeneralOpenModeReading => "setting.general.open_mode.reading",
     SettingGeneralOpenModeEditing => "setting.general.open_mode.editing",
+    CommandFileNewNote => "command.file.new_note",
+    CommandFileNewTodo => "command.file.new_todo",
+    CommandFileNewBase => "command.file.new_base",
+    CommandFileNewFolder => "command.file.new_folder",
+    CommandFileRename => "command.file.rename",
+    CommandFileMove => "command.file.move",
+    CommandFileDuplicate => "command.file.duplicate",
+    CommandFileCopyPath => "command.file.copy_path",
+    CommandFileDelete => "command.file.delete",
+    CommandVaultSwitch => "command.vault.switch",
+    CommandVaultOpenFolder => "command.vault.open_folder",
+    CommandVaultDocumentation => "command.vault.documentation",
+    ScreenNoVaultTitle => "screen.no_vault.title",
+    SidebarReadOnly => "sidebar.read_only",
+    SidebarEmpty => "sidebar.empty",
+    NameUntitled => "name.untitled",
+    NameNewFolder => "name.new_folder",
+    ErrorNameEmpty => "error.name_empty",
+    ErrorNameInvalid => "error.name_invalid",
+    ErrorNameTaken => "error.name_taken",
+    ToastUndo => "toast.undo",
+    ToastDeleted => "toast.deleted",
+    ToastPathCopied => "toast.path_copied",
+    ToastRenamed => "toast.renamed",
+    ToastLinksIncomplete => "toast.links_incomplete",
+    ToastVaultUnavailable => "toast.vault_unavailable",
+    ToastFailed => "toast.failed",
 }
 
 /// The language every other one falls back to, key by key.
@@ -134,9 +161,27 @@ pub fn text(id: TextId, locale: &str) -> &'static str {
         .unwrap_or_else(|| id.key())
 }
 
+/// The text of `id` with each `{name}` replaced by its value in `values`.
+#[must_use]
+pub fn format(id: TextId, locale: &str, values: &[(&str, &str)]) -> String {
+    values
+        .iter()
+        .fold(text(id, locale).to_owned(), |text, (name, value)| {
+            text.replace(&format!("{{{name}}}"), value)
+        })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{TextId, language, parse, text};
+    use super::{TextId, format, language, parse, text};
+
+    #[test]
+    fn placeholders_are_replaced() {
+        assert_eq!(
+            format(TextId::ToastDeleted, "en", &[("name", "Basics.md")]),
+            "Deleted Basics.md"
+        );
+    }
 
     #[test]
     fn locales_fall_back_to_english() {

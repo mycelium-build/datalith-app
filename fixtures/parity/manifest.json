@@ -37,25 +37,158 @@
       "LeaveApp"
     ],
     "ScreenId": [
-      "Sidebar"
+      "Sidebar",
+      "NoVault"
+    ],
+    "SheetView": [
+      "Actions",
+      "Name",
+      "MoveTo",
+      "Vaults"
+    ],
+    "ShellRoute": [
+      "NoVault",
+      "Vault"
     ],
     "SurfaceId": [
-      "SidebarToolbar"
+      "SidebarToolbar",
+      "SidebarHeader",
+      "FileActions",
+      "FolderActions",
+      "TreeActions",
+      "NewItem",
+      "VaultSwitcher",
+      "NoVault"
     ],
     "SurfaceKind": [
       "Bar",
       "ActionList",
       "Form",
       "SettingsPage"
+    ],
+    "ToastKind": [
+      "Info",
+      "Success",
+      "Warning",
+      "Error"
     ]
   },
   "commands": [
     {
       "availability": "Always",
+      "destructive": false,
       "icon": "Gear",
       "id": "SettingsOpen",
       "key": "settings.open",
       "label": "Settings",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "NotePlus",
+      "id": "FileNewNote",
+      "key": "file.new_note",
+      "label": "New note",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Todo",
+      "id": "FileNewTodo",
+      "key": "file.new_todo",
+      "label": "New todo list",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Base",
+      "id": "FileNewBase",
+      "key": "file.new_base",
+      "label": "New base",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "FolderPlus",
+      "id": "FileNewFolder",
+      "key": "file.new_folder",
+      "label": "New folder",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Pen",
+      "id": "FileRename",
+      "key": "file.rename",
+      "label": "Rename",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "FolderOpen",
+      "id": "FileMove",
+      "key": "file.move",
+      "label": "Move to…",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Copy",
+      "id": "FileDuplicate",
+      "key": "file.duplicate",
+      "label": "Duplicate",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Link",
+      "id": "FileCopyPath",
+      "key": "file.copy_path",
+      "label": "Copy vault-relative path",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": true,
+      "icon": "Trash",
+      "id": "FileDelete",
+      "key": "file.delete",
+      "label": "Delete",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "ChevronDown",
+      "id": "VaultSwitch",
+      "key": "vault.switch",
+      "label": "Switch vault",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Folder",
+      "id": "VaultOpenFolder",
+      "key": "vault.open_folder",
+      "label": "Open folder…",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Book",
+      "id": "VaultOpenDocumentation",
+      "key": "vault.documentation",
+      "label": "Datalith Documentation",
       "shortcut": null
     }
   ],
@@ -97,6 +230,10 @@
       "stem": "bold"
     },
     {
+      "id": "Book",
+      "stem": "book"
+    },
+    {
       "id": "Check",
       "stem": "check"
     },
@@ -123,6 +260,10 @@
     {
       "id": "Contrast",
       "stem": "contrast"
+    },
+    {
+      "id": "Copy",
+      "stem": "copy"
     },
     {
       "id": "Download",
@@ -265,10 +406,29 @@
     {
       "id": "Sidebar",
       "key": "sidebar",
+      "sheets": [
+        "FileActions",
+        "FolderActions",
+        "TreeActions",
+        "NewItem",
+        "VaultSwitcher"
+      ],
       "surfaces": [
+        "SidebarHeader",
         "SidebarToolbar"
       ],
       "title": "VaultName"
+    },
+    {
+      "id": "NoVault",
+      "key": "no_vault",
+      "sheets": [],
+      "surfaces": [
+        "NoVault"
+      ],
+      "title": {
+        "Text": "screen.no_vault.title"
+      }
     }
   ],
   "settings": [
@@ -302,12 +462,39 @@
     }
   ],
   "strings": {
+    "command.file.copy_path": "Copy vault-relative path",
+    "command.file.delete": "Delete",
+    "command.file.duplicate": "Duplicate",
+    "command.file.move": "Move to…",
+    "command.file.new_base": "New base",
+    "command.file.new_folder": "New folder",
+    "command.file.new_note": "New note",
+    "command.file.new_todo": "New todo list",
+    "command.file.rename": "Rename",
     "command.settings.open": "Settings",
+    "command.vault.documentation": "Datalith Documentation",
+    "command.vault.open_folder": "Open folder…",
+    "command.vault.switch": "Switch vault",
+    "error.name_empty": "Enter a name",
+    "error.name_invalid": "Enter a valid name",
+    "error.name_taken": "That name is already in use",
+    "name.new_folder": "New folder",
+    "name.untitled": "Untitled",
+    "screen.no_vault.title": "Datalith",
     "setting.general.open_mode": "Open notes in",
     "setting.general.open_mode.editing": "Editing",
     "setting.general.open_mode.reading": "Reading",
     "setting.group.general": "General",
-    "settings.root.title": "Settings"
+    "settings.root.title": "Settings",
+    "sidebar.empty": "No files yet",
+    "sidebar.read_only": "Read only",
+    "toast.deleted": "Deleted {name}",
+    "toast.failed": "Something went wrong: {reason}",
+    "toast.links_incomplete": "Some links could not be updated",
+    "toast.path_copied": "Path copied",
+    "toast.renamed": "Renamed · {count} links updated",
+    "toast.undo": "Undo",
+    "toast.vault_unavailable": "Can't open {name}"
   },
   "surfaces": [
     {
@@ -316,25 +503,322 @@
       "kind": "Bar",
       "placements": [
         {
-          "command": "SettingsOpen",
+          "availability": "Always",
+          "command": "FileNewNote",
           "group": 0,
           "order": 0
+        },
+        {
+          "availability": "Always",
+          "command": "FileNewFolder",
+          "group": 0,
+          "order": 1
+        },
+        {
+          "availability": "Always",
+          "command": "FileRename",
+          "group": 0,
+          "order": 2
+        },
+        {
+          "availability": "Always",
+          "command": "SettingsOpen",
+          "group": 1,
+          "order": 0
+        }
+      ]
+    },
+    {
+      "id": "SidebarHeader",
+      "key": "sidebar.header",
+      "kind": "Bar",
+      "placements": [
+        {
+          "availability": "Always",
+          "command": "VaultSwitch",
+          "group": 0,
+          "order": 0
+        }
+      ]
+    },
+    {
+      "id": "FileActions",
+      "key": "sheet.file_actions",
+      "kind": "ActionList",
+      "placements": [
+        {
+          "availability": "Writable",
+          "command": "FileRename",
+          "group": 0,
+          "order": 0
+        },
+        {
+          "availability": "Writable",
+          "command": "FileMove",
+          "group": 0,
+          "order": 1
+        },
+        {
+          "availability": "Writable",
+          "command": "FileDuplicate",
+          "group": 0,
+          "order": 2
+        },
+        {
+          "availability": "Always",
+          "command": "FileCopyPath",
+          "group": 1,
+          "order": 0
+        },
+        {
+          "availability": "Writable",
+          "command": "FileDelete",
+          "group": 2,
+          "order": 0
+        }
+      ]
+    },
+    {
+      "id": "FolderActions",
+      "key": "sheet.folder_actions",
+      "kind": "ActionList",
+      "placements": [
+        {
+          "availability": "Writable",
+          "command": "FileNewNote",
+          "group": 0,
+          "order": 0
+        },
+        {
+          "availability": "Writable",
+          "command": "FileNewTodo",
+          "group": 0,
+          "order": 1
+        },
+        {
+          "availability": "Writable",
+          "command": "FileNewBase",
+          "group": 0,
+          "order": 2
+        },
+        {
+          "availability": "Writable",
+          "command": "FileNewFolder",
+          "group": 0,
+          "order": 3
+        },
+        {
+          "availability": "Writable",
+          "command": "FileRename",
+          "group": 1,
+          "order": 0
+        },
+        {
+          "availability": "Writable",
+          "command": "FileMove",
+          "group": 1,
+          "order": 1
+        },
+        {
+          "availability": "Writable",
+          "command": "FileDuplicate",
+          "group": 1,
+          "order": 2
+        },
+        {
+          "availability": "Always",
+          "command": "FileCopyPath",
+          "group": 2,
+          "order": 0
+        },
+        {
+          "availability": "Writable",
+          "command": "FileDelete",
+          "group": 3,
+          "order": 0
+        }
+      ]
+    },
+    {
+      "id": "TreeActions",
+      "key": "sheet.tree_actions",
+      "kind": "ActionList",
+      "placements": [
+        {
+          "availability": "Writable",
+          "command": "FileNewNote",
+          "group": 0,
+          "order": 0
+        },
+        {
+          "availability": "Writable",
+          "command": "FileNewTodo",
+          "group": 0,
+          "order": 1
+        },
+        {
+          "availability": "Writable",
+          "command": "FileNewBase",
+          "group": 0,
+          "order": 2
+        },
+        {
+          "availability": "Writable",
+          "command": "FileNewFolder",
+          "group": 0,
+          "order": 3
+        }
+      ]
+    },
+    {
+      "id": "NewItem",
+      "key": "sheet.new_item",
+      "kind": "ActionList",
+      "placements": [
+        {
+          "availability": "Writable",
+          "command": "FileNewTodo",
+          "group": 0,
+          "order": 0
+        },
+        {
+          "availability": "Writable",
+          "command": "FileNewBase",
+          "group": 0,
+          "order": 1
+        }
+      ]
+    },
+    {
+      "id": "VaultSwitcher",
+      "key": "sheet.vaults",
+      "kind": "ActionList",
+      "placements": [
+        {
+          "availability": "Always",
+          "command": "VaultOpenDocumentation",
+          "group": 0,
+          "order": 0
+        },
+        {
+          "availability": "Always",
+          "command": "VaultOpenFolder",
+          "group": 0,
+          "order": 1
+        }
+      ]
+    },
+    {
+      "id": "NoVault",
+      "key": "no_vault.actions",
+      "kind": "ActionList",
+      "placements": [
+        {
+          "availability": "Always",
+          "command": "VaultOpenFolder",
+          "group": 0,
+          "order": 0
+        },
+        {
+          "availability": "Always",
+          "command": "VaultOpenDocumentation",
+          "group": 0,
+          "order": 1
         }
       ]
     }
   ],
   "walk": [
     {
-      "key": "sidebar",
+      "current": null,
+      "key": "no_vault",
       "keyboard_up": false,
       "layout": "Compact",
-      "screen": "Sidebar",
+      "screen": "NoVault",
+      "sheet": null,
       "surfaces": [
         {
           "items": [
             {
               "enabled": true,
               "group": 0,
+              "icon": "Folder",
+              "key": "vault.open_folder",
+              "label": "command.vault.open_folder",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Book",
+              "key": "vault.documentation",
+              "label": "command.vault.documentation",
+              "marked": false,
+              "order": 1
+            }
+          ],
+          "surface": "no_vault.actions"
+        }
+      ],
+      "target": null,
+      "vault": "None",
+      "writable": false
+    },
+    {
+      "current": "Welcome.md",
+      "key": "sidebar",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Sidebar",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "vault.switch",
+              "label": "command.vault.switch",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "NotePlus",
+              "key": "file.new_note",
+              "label": "command.file.new_note",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "FolderPlus",
+              "key": "file.new_folder",
+              "label": "command.file.new_folder",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Pen",
+              "key": "file.rename",
+              "label": "command.file.rename",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 1,
               "icon": "Gear",
               "key": "settings.open",
               "label": "command.settings.open",
@@ -345,7 +829,949 @@
           "surface": "sidebar.toolbar"
         }
       ],
+      "target": null,
+      "vault": "Copy",
       "writable": true
+    },
+    {
+      "current": null,
+      "key": "sidebar.no_file",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Sidebar",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "vault.switch",
+              "label": "command.vault.switch",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "NotePlus",
+              "key": "file.new_note",
+              "label": "command.file.new_note",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "FolderPlus",
+              "key": "file.new_folder",
+              "label": "command.file.new_folder",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "Pen",
+              "key": "file.rename",
+              "label": "command.file.rename",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Gear",
+              "key": "settings.open",
+              "label": "command.settings.open",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.toolbar"
+        }
+      ],
+      "target": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Welcome.md",
+      "key": "sidebar.read_only",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Sidebar",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "vault.switch",
+              "label": "command.vault.switch",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "NotePlus",
+              "key": "file.new_note",
+              "label": "command.file.new_note",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "FolderPlus",
+              "key": "file.new_folder",
+              "label": "command.file.new_folder",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "Pen",
+              "key": "file.rename",
+              "label": "command.file.rename",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Gear",
+              "key": "settings.open",
+              "label": "command.settings.open",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.toolbar"
+        }
+      ],
+      "target": null,
+      "vault": "Documentation",
+      "writable": false
+    },
+    {
+      "current": "Welcome.md",
+      "key": "sidebar.wide",
+      "keyboard_up": false,
+      "layout": "Wide",
+      "screen": "Sidebar",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "vault.switch",
+              "label": "command.vault.switch",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "NotePlus",
+              "key": "file.new_note",
+              "label": "command.file.new_note",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "FolderPlus",
+              "key": "file.new_folder",
+              "label": "command.file.new_folder",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Pen",
+              "key": "file.rename",
+              "label": "command.file.rename",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Gear",
+              "key": "settings.open",
+              "label": "command.settings.open",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.toolbar"
+        }
+      ],
+      "target": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Welcome.md",
+      "key": "sheet.file_actions",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Sidebar",
+      "sheet": "FileActions",
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "vault.switch",
+              "label": "command.vault.switch",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "NotePlus",
+              "key": "file.new_note",
+              "label": "command.file.new_note",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "FolderPlus",
+              "key": "file.new_folder",
+              "label": "command.file.new_folder",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Pen",
+              "key": "file.rename",
+              "label": "command.file.rename",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Gear",
+              "key": "settings.open",
+              "label": "command.settings.open",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.toolbar"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Pen",
+              "key": "file.rename",
+              "label": "command.file.rename",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "FolderOpen",
+              "key": "file.move",
+              "label": "command.file.move",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Copy",
+              "key": "file.duplicate",
+              "label": "command.file.duplicate",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Link",
+              "key": "file.copy_path",
+              "label": "command.file.copy_path",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Trash",
+              "key": "file.delete",
+              "label": "command.file.delete",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sheet.file_actions"
+        }
+      ],
+      "target": "Basics.md",
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Welcome.md",
+      "key": "sheet.file_actions.read_only",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Sidebar",
+      "sheet": "FileActions",
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "vault.switch",
+              "label": "command.vault.switch",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "NotePlus",
+              "key": "file.new_note",
+              "label": "command.file.new_note",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "FolderPlus",
+              "key": "file.new_folder",
+              "label": "command.file.new_folder",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "Pen",
+              "key": "file.rename",
+              "label": "command.file.rename",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Gear",
+              "key": "settings.open",
+              "label": "command.settings.open",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.toolbar"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Link",
+              "key": "file.copy_path",
+              "label": "command.file.copy_path",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sheet.file_actions"
+        }
+      ],
+      "target": "Basics.md",
+      "vault": "Documentation",
+      "writable": false
+    },
+    {
+      "current": "Welcome.md",
+      "key": "sheet.folder_actions",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Sidebar",
+      "sheet": "FolderActions",
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "vault.switch",
+              "label": "command.vault.switch",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "NotePlus",
+              "key": "file.new_note",
+              "label": "command.file.new_note",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "FolderPlus",
+              "key": "file.new_folder",
+              "label": "command.file.new_folder",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Pen",
+              "key": "file.rename",
+              "label": "command.file.rename",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Gear",
+              "key": "settings.open",
+              "label": "command.settings.open",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.toolbar"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "NotePlus",
+              "key": "file.new_note",
+              "label": "command.file.new_note",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Todo",
+              "key": "file.new_todo",
+              "label": "command.file.new_todo",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Base",
+              "key": "file.new_base",
+              "label": "command.file.new_base",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "FolderPlus",
+              "key": "file.new_folder",
+              "label": "command.file.new_folder",
+              "marked": false,
+              "order": 3
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Pen",
+              "key": "file.rename",
+              "label": "command.file.rename",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "FolderOpen",
+              "key": "file.move",
+              "label": "command.file.move",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Copy",
+              "key": "file.duplicate",
+              "label": "command.file.duplicate",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Link",
+              "key": "file.copy_path",
+              "label": "command.file.copy_path",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 3,
+              "icon": "Trash",
+              "key": "file.delete",
+              "label": "command.file.delete",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sheet.folder_actions"
+        }
+      ],
+      "target": "formats",
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Welcome.md",
+      "key": "sheet.tree_actions",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Sidebar",
+      "sheet": "TreeActions",
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "vault.switch",
+              "label": "command.vault.switch",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "NotePlus",
+              "key": "file.new_note",
+              "label": "command.file.new_note",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "FolderPlus",
+              "key": "file.new_folder",
+              "label": "command.file.new_folder",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Pen",
+              "key": "file.rename",
+              "label": "command.file.rename",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Gear",
+              "key": "settings.open",
+              "label": "command.settings.open",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.toolbar"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "NotePlus",
+              "key": "file.new_note",
+              "label": "command.file.new_note",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Todo",
+              "key": "file.new_todo",
+              "label": "command.file.new_todo",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Base",
+              "key": "file.new_base",
+              "label": "command.file.new_base",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "FolderPlus",
+              "key": "file.new_folder",
+              "label": "command.file.new_folder",
+              "marked": false,
+              "order": 3
+            }
+          ],
+          "surface": "sheet.tree_actions"
+        }
+      ],
+      "target": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Welcome.md",
+      "key": "sheet.new_item",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Sidebar",
+      "sheet": "NewItem",
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "vault.switch",
+              "label": "command.vault.switch",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "NotePlus",
+              "key": "file.new_note",
+              "label": "command.file.new_note",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "FolderPlus",
+              "key": "file.new_folder",
+              "label": "command.file.new_folder",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Pen",
+              "key": "file.rename",
+              "label": "command.file.rename",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Gear",
+              "key": "settings.open",
+              "label": "command.settings.open",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.toolbar"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Todo",
+              "key": "file.new_todo",
+              "label": "command.file.new_todo",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Base",
+              "key": "file.new_base",
+              "label": "command.file.new_base",
+              "marked": false,
+              "order": 1
+            }
+          ],
+          "surface": "sheet.new_item"
+        }
+      ],
+      "target": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Welcome.md",
+      "key": "sheet.vaults",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Sidebar",
+      "sheet": "VaultSwitcher",
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "vault.switch",
+              "label": "command.vault.switch",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "NotePlus",
+              "key": "file.new_note",
+              "label": "command.file.new_note",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "FolderPlus",
+              "key": "file.new_folder",
+              "label": "command.file.new_folder",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Pen",
+              "key": "file.rename",
+              "label": "command.file.rename",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Gear",
+              "key": "settings.open",
+              "label": "command.settings.open",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.toolbar"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Book",
+              "key": "vault.documentation",
+              "label": "command.vault.documentation",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Folder",
+              "key": "vault.open_folder",
+              "label": "command.vault.open_folder",
+              "marked": false,
+              "order": 1
+            }
+          ],
+          "surface": "sheet.vaults"
+        }
+      ],
+      "target": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Welcome.md",
+      "key": "sheet.vaults.documentation",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Sidebar",
+      "sheet": "VaultSwitcher",
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "vault.switch",
+              "label": "command.vault.switch",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "NotePlus",
+              "key": "file.new_note",
+              "label": "command.file.new_note",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "FolderPlus",
+              "key": "file.new_folder",
+              "label": "command.file.new_folder",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "Pen",
+              "key": "file.rename",
+              "label": "command.file.rename",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Gear",
+              "key": "settings.open",
+              "label": "command.settings.open",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sidebar.toolbar"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Book",
+              "key": "vault.documentation",
+              "label": "command.vault.documentation",
+              "marked": true,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Folder",
+              "key": "vault.open_folder",
+              "label": "command.vault.open_folder",
+              "marked": false,
+              "order": 1
+            }
+          ],
+          "surface": "sheet.vaults"
+        }
+      ],
+      "target": null,
+      "vault": "Documentation",
+      "writable": false
     }
   ]
 }

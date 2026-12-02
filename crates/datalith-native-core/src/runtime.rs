@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use crate::core::{Core, JobContext};
 use crate::platform::{Platform, ShellSink};
 use crate::update::{Event, Job, JobResult, Lane as LaneKind, Outbox, QueryKind, TimerId, TimerOp};
+use crate::vault::{SessionSlot, VaultSession};
 use crate::view::{AppConfig, Update};
 
 /// The IO lanes need deep stacks: opening a catalog already needs one on Android.
@@ -45,6 +46,7 @@ pub struct Runtime {
     mailbox: mpsc::Sender<Message>,
     snapshot: Arc<Mutex<Update>>,
     failure: Failure,
+    session: SessionSlot,
 }
 
 impl Runtime {
@@ -72,7 +74,12 @@ impl Runtime {
         runner: &Runner,
     ) -> std::io::Result<Self> {
         let (mailbox, inbox) = mpsc::channel();
-        let context = JobContext::new(&config);
+        let mut context = JobContext::new(&config, Some(platform));
+        let events = mailbox.clone();
+        context.notify = Some(Arc::new(move |event| {
+            let _ = events.send(Message::Event(event));
+        }));
+        let session = Arc::clone(&context.session);
         let core = Core::new(config);
         let snapshot = Arc::new(Mutex::new(core.snapshot()));
         let failure = Failure::default();
@@ -86,7 +93,6 @@ impl Runtime {
             serial_in_flight: 0,
             snapshot: Arc::clone(&snapshot),
             failure: Arc::clone(&failure),
-            _platform: platform,
         };
         std::thread::Builder::new()
             .name("datalith-core".into())
@@ -95,6 +101,7 @@ impl Runtime {
             mailbox,
             snapshot,
             failure,
+            session,
         })
     }
 
@@ -117,6 +124,15 @@ impl Runtime {
     #[must_use]
     pub fn failure(&self) -> Option<String> {
         self.failure
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The vault session the core opened, if any.
+    #[must_use]
+    pub fn session(&self) -> Option<Arc<VaultSession>> {
+        self.session
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
@@ -148,8 +164,6 @@ struct CoreThread {
     serial_in_flight: usize,
     snapshot: Arc<Mutex<Update>>,
     failure: Failure,
-    /// S1C resolves vaults through it on the lanes.
-    _platform: Arc<dyn Platform>,
 }
 
 impl CoreThread {

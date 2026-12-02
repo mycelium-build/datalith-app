@@ -12,14 +12,18 @@ pub mod macros;
 
 pub mod catalog;
 pub mod core;
+pub mod files;
 mod icons;
+pub mod legacy;
 pub mod platform;
 pub mod prefs;
 pub mod runtime;
 pub mod strings;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
+pub mod toasts;
 pub mod update;
+pub mod vault;
 pub mod view;
 
 use std::sync::Arc;
@@ -40,8 +44,9 @@ pub use platform::{
     DocumentAttributes, DocumentProvider, Platform, PlatformError, ShellSink, VaultAccess,
 };
 pub use view::{
-    Action, AppConfig, Effect, LayoutClass, LifecycleView, PlatformKind, PrefsStatus, ShellView,
-    ThemeView, Update,
+    Action, AppConfig, Effect, FileRow, FileRowKind, FolderChoice, LayoutClass, LifecycleView,
+    PlatformKind, PrefsStatus, SheetView, ShellRoute, ShellView, SidebarView, ThemeView, Toast,
+    ToastKind, Update, VaultRow,
 };
 
 uniffi::setup_scaffolding!();
@@ -136,6 +141,15 @@ impl App {
     #[must_use]
     pub fn version(&self) -> String {
         env!("CARGO_PKG_VERSION").to_owned()
+    }
+}
+
+impl App {
+    /// The vault session the core opened, if any (the legacy bridge hands it over).
+    /// Rust only: `UniFFI` never sees it.
+    #[must_use]
+    pub fn session(&self) -> Option<Arc<vault::VaultSession>> {
+        self.runtime.session()
     }
 }
 

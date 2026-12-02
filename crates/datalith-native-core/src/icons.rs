@@ -101,6 +101,7 @@ icons! {
     ArrowUpRight => "arrow-up-right",
     Base => "base",
     Bold => "bold",
+    Book => "book",
     Check => "check",
     /// The Task key of the keyboard bar.
     Checkbox => "checkbox",
@@ -109,6 +110,7 @@ icons! {
     ChevronRight => "chevron-right",
     Close => "close",
     Contrast => "contrast",
+    Copy => "copy",
     Download => "download",
     Eye => "eye",
     File => "file",

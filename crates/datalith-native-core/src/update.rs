@@ -5,10 +5,16 @@
 
 use std::time::Duration;
 
-use crate::catalog::Capabilities;
+use std::collections::BTreeSet;
+
+use crate::catalog::{Capabilities, Capability};
+use crate::files::{self, OpenVault, Sheet};
 use crate::prefs::Prefs;
+use crate::toasts::{self, ToastEntry};
+use crate::vault::{FileDone, FileError, FileOp, Opened, TreeEntry, VaultRef};
 use crate::view::{
-    Action, AppConfig, Effect, LifecycleView, PrefsStatus, ShellView, ThemeView, Update,
+    Action, AppConfig, Effect, LayoutClass, LifecycleView, PrefsStatus, ShellView, ThemeView,
+    Update,
 };
 
 /// How long preference changes wait before they are written, so a burst is one write.
@@ -16,6 +22,10 @@ pub const PREFS_DEBOUNCE: Duration = Duration::from_millis(500);
 
 /// Everything the core owns. Only the core thread touches it.
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags of the state, not a mode"
+)]
 pub struct State {
     pub config: AppConfig,
     /// `None` until `prefs.json` was read at start.
@@ -39,7 +49,26 @@ pub struct State {
     /// The parity walk state last shown, by its key.
     #[cfg(feature = "parity-walk")]
     pub walk_step: Option<&'static str>,
-    pub shell: ShellView,
+    /// A walk state waiting for its vault to open.
+    #[cfg(feature = "parity-walk")]
+    pub walk_pending: Option<&'static crate::catalog::WalkSpec>,
+    pub layout: LayoutClass,
+    /// True until the preferences are read.
+    pub loading: bool,
+    /// The open vault, from the moment its open job is queued.
+    pub vault: Option<OpenVault>,
+    /// The last vault session number handed out.
+    pub sessions: u64,
+    /// Recent vaults whose grant failed: muted in the switcher.
+    pub stale: BTreeSet<String>,
+    pub sheet: Option<Sheet>,
+    pub drawer_open: bool,
+    pub search_open: bool,
+    /// Oldest first.
+    pub toasts: Vec<ToastEntry>,
+    pub next_toast: u64,
+    /// The last undo token handed out.
+    pub next_token: u64,
     pub theme: ThemeView,
     pub lifecycle: LifecycleView,
 }
@@ -47,10 +76,6 @@ pub struct State {
 impl State {
     #[must_use]
     pub fn new(config: AppConfig) -> Self {
-        let shell = ShellView {
-            layout: config.layout,
-            loading: true,
-        };
         let theme = ThemeView {
             dark: config.system_dark,
         };
@@ -58,6 +83,19 @@ impl State {
             capabilities: Capabilities::of(&config),
             #[cfg(feature = "parity-walk")]
             walk_step: None,
+            #[cfg(feature = "parity-walk")]
+            walk_pending: None,
+            layout: config.layout,
+            loading: true,
+            vault: None,
+            sessions: 0,
+            stale: BTreeSet::new(),
+            sheet: None,
+            drawer_open: false,
+            search_open: false,
+            toasts: Vec::new(),
+            next_toast: 0,
+            next_token: 0,
             config,
             prefs: None,
             prefs_dirty: false,
@@ -67,7 +105,6 @@ impl State {
             prefs_saving: 0,
             pauses: 0,
             stopping: false,
-            shell,
             theme,
             lifecycle: LifecycleView::default(),
         }
@@ -77,10 +114,49 @@ impl State {
     #[must_use]
     pub fn snapshot(&self) -> Update {
         Update {
-            shell: Some(self.shell.clone()),
+            shell: Some(self.shell_view()),
+            sidebar: Some(files::sidebar_view(self)),
             theme: Some(self.theme.clone()),
             lifecycle: Some(self.lifecycle.clone()),
         }
+    }
+
+    /// Navigation chrome, from the state.
+    #[must_use]
+    pub fn shell_view(&self) -> ShellView {
+        ShellView {
+            layout: self.layout,
+            loading: self.loading,
+            route: files::route(self),
+            drawer_open: self.drawer_open,
+            search_open: self.search_open,
+            sheet: files::sheet_view(self),
+            toasts: self
+                .toasts
+                .iter()
+                .map(|toast| toast.view(&self.config.locale))
+                .collect(),
+            drawer_swipe: self.drawer_swipe(),
+            search_pull: self.search_pull(),
+        }
+    }
+
+    /// A one-finger swipe right may open the drawer: on content, compact, with nothing over it.
+    /// Never while editing (S3C adds the editor to this rule).
+    #[must_use]
+    pub fn drawer_swipe(&self) -> bool {
+        self.vault.is_some()
+            && self.layout == LayoutClass::Compact
+            && self.sheet.is_none()
+            && !self.search_open
+            && !self.drawer_open
+    }
+
+    /// A pull down may reveal search: on content, never from the drawer or under a sheet, and
+    /// never while editing (S3C).
+    #[must_use]
+    pub const fn search_pull(&self) -> bool {
+        self.vault.is_some() && self.sheet.is_none() && !self.drawer_open && !self.search_open
     }
 
     /// Whether `AppStarted` was handled.
@@ -111,6 +187,10 @@ pub enum Event {
     Action(Action),
     Job(JobResult),
     Timer(TimerId),
+    /// The open vault's catalog saw its tree change on disk.
+    VaultChanged {
+        session: u64,
+    },
     /// The app object is going away: write what is pending, and what the jobs still running make
     /// pending.
     Stopping,
@@ -135,13 +215,39 @@ pub enum QueryKind {}
 pub enum Job {
     LoadPrefs,
     SavePrefs(Prefs),
+    /// Replaces the open session with `target`.
+    OpenVault {
+        session: u64,
+        target: VaultRef,
+    },
+    /// Drops the session, if it is still open.
+    CloseVault {
+        session: u64,
+    },
+    ReadTree {
+        session: u64,
+    },
+    File {
+        session: u64,
+        op: FileOp,
+    },
+    /// Drops a delete's undo token: its toast ended.
+    ForgetUndo {
+        token: u64,
+    },
 }
 
 impl Job {
     #[must_use]
     pub const fn lane(&self) -> Lane {
         match self {
-            Self::LoadPrefs | Self::SavePrefs(_) => Lane::Serial,
+            Self::LoadPrefs
+            | Self::SavePrefs(_)
+            | Self::OpenVault { .. }
+            | Self::CloseVault { .. }
+            | Self::ReadTree { .. }
+            | Self::File { .. }
+            | Self::ForgetUndo { .. } => Lane::Serial,
         }
     }
 }
@@ -152,12 +258,29 @@ pub enum JobResult {
     /// `Ok(None)`: there is no `prefs.json` yet.
     PrefsLoaded(Result<Option<Prefs>, String>),
     PrefsSaved(Result<(), String>),
+    VaultOpened {
+        session: u64,
+        result: Result<Opened, String>,
+    },
+    VaultClosed,
+    TreeRead {
+        session: u64,
+        result: Result<Vec<TreeEntry>, String>,
+    },
+    FileDone {
+        session: u64,
+        op: FileOp,
+        result: Result<(FileDone, Vec<TreeEntry>), FileError>,
+    },
+    UndoForgotten,
 }
 
 /// The core's timers: one of each at most, re-arming replaces the deadline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum TimerId {
     PrefsFlush,
+    /// A toast's end.
+    Toast(u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,6 +302,8 @@ pub fn update(state: &mut State, event: Event, out: &mut Outbox) {
         Event::Action(action) => action_event(state, &action, out),
         Event::Job(result) => job_result(state, result, out),
         Event::Timer(TimerId::PrefsFlush) => flush_prefs(state, out),
+        Event::Timer(TimerId::Toast(id)) => toasts::end(state, id, out),
+        Event::VaultChanged { session } => files::vault_changed(state, session, out),
         Event::Stopping => {
             state.stopping = true;
             flush_now(state, out);
@@ -202,23 +327,141 @@ fn action_event(state: &mut State, action: &Action, out: &mut Outbox) {
             flush_now(state, out);
         }
         Action::AppResumed => {}
-        Action::LayoutChanged { class } => state.shell.layout = class,
+        Action::LayoutChanged { class } => {
+            state.layout = class;
+            // Wide layouts dock the sidebar: there is no drawer to keep open.
+            if class == LayoutClass::Wide {
+                state.drawer_open = false;
+            }
+        }
         Action::SystemAppearanceChanged { dark } => state.theme.dark = dark,
-        // Each slice gives its commands their behaviour; F5 only routes them here.
-        Action::Command { .. } => {}
+        Action::SystemBack => {
+            if state.capabilities.has(Capability::SystemBack) && !dismiss(state) {
+                out.effects.push(Effect::LeaveApp);
+            }
+        }
+        Action::Dismiss => {
+            dismiss(state);
+        }
+        Action::Command { id } => files::command(state, id, out),
+        Action::CommandLongPressed { id } => files::command_long_pressed(state, id),
+        Action::DrawerSettled { open } => {
+            if !open {
+                state.drawer_open = false;
+            } else if state.drawer_swipe() {
+                state.drawer_open = true;
+            }
+        }
+        Action::SearchSettled { open } => {
+            if !open {
+                state.search_open = false;
+            } else if state.search_pull() {
+                state.search_open = true;
+            }
+        }
+        Action::SheetDismissed => {
+            // A write the name sheet started still reports back; the sheet just goes.
+            state.sheet = None;
+        }
+        Action::SheetSubmit { ref text } => files::sheet_submitted(state, text, out),
+        Action::ToastAction { id } => toasts::act(state, id, out),
+        Action::ToastDismissed { id } => toasts::end(state, id, out),
+        Action::ToastHeld { id, held } => toasts::hold(state, id, held, out),
+        Action::VaultPicked {
+            ref grant,
+            ref name,
+        } => files::vault_picked(state, grant.clone(), name.clone(), out),
+        Action::VaultSelected { ref grant } => files::vault_selected(state, grant.clone(), out),
+        Action::VaultRemoved { ref grant } => files::vault_removed(state, grant, out),
+        Action::FolderToggled { ref path } => files::folder_toggled(state, path, out),
+        Action::FileOpened { ref path } => files::file_opened(state, path, out),
+        Action::RowLongPressed { ref path } => files::row_long_pressed(state, path),
+        Action::EmptyTreeLongPressed => files::empty_tree_long_pressed(state),
+        Action::RowDropped {
+            ref path,
+            ref folder,
+        } => files::row_dropped(state, path, folder, out),
         #[cfg(feature = "parity-walk")]
-        Action::ParityShow { ref step } => show_walk_step(state, step),
+        Action::ParityShow { ref step } => show_walk_step(state, step, out),
     }
 }
 
-/// Puts the core in a state of the parity walk. An unknown step changes nothing. Each slice's `C`
-/// prepares its screens here on the bundled docs vault; F5 applies the layout and records the step.
-#[cfg(feature = "parity-walk")]
-fn show_walk_step(state: &mut State, step: &str) {
-    if let Some(spec) = crate::catalog::WALK.iter().find(|spec| spec.key == step) {
-        state.shell.layout = spec.layout;
-        state.walk_step = Some(spec.key);
+/// The first steps of the system Back order (handbook "Android system Back order"), shared with
+/// Escape: close the sheet, else search, else the drawer. S3C adds leaving editing and S2C going
+/// back in history. False when there was nothing to close: Back then leaves the app.
+fn dismiss(state: &mut State) -> bool {
+    if state.sheet.take().is_some() {
+        return true;
     }
+    if state.search_open {
+        state.search_open = false;
+        return true;
+    }
+    if state.drawer_open {
+        state.drawer_open = false;
+        return true;
+    }
+    false
+}
+
+/// Puts the core in a state of the parity walk. An unknown step changes nothing. The vault is a
+/// writable copy of the bundled docs vault (reused while it stays open) or the docs vault itself;
+/// the step's file, sheet and row are set once it is open.
+#[cfg(feature = "parity-walk")]
+fn show_walk_step(state: &mut State, step: &str, out: &mut Outbox) {
+    use crate::catalog::WalkVault;
+    let Some(spec) = crate::catalog::WALK.iter().find(|spec| spec.key == step) else {
+        return;
+    };
+    state.layout = spec.layout;
+    state.walk_step = Some(spec.key);
+    state.sheet = None;
+    state.drawer_open = false;
+    state.search_open = false;
+    state.walk_pending = None;
+    let target = match spec.vault {
+        WalkVault::None => {
+            files::close_vault(state, out);
+            return;
+        }
+        WalkVault::Copy => VaultRef::WalkCopy,
+        WalkVault::Documentation => VaultRef::Documentation,
+    };
+    if state
+        .vault
+        .as_ref()
+        .is_some_and(|vault| vault.ready && vault.target == target)
+    {
+        apply_walk(state, spec);
+    } else {
+        state.walk_pending = Some(spec);
+        files::open_vault(state, target, out);
+    }
+}
+
+/// Sets a walk state's current file and sheet on its open vault.
+#[cfg(feature = "parity-walk")]
+pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec) {
+    use crate::catalog::SurfaceId;
+    let Some(vault) = state.vault.as_mut() else {
+        return;
+    };
+    vault.current = spec
+        .current
+        .filter(|path| vault.entry(path).is_some())
+        .map(str::to_owned);
+    let target = spec.target.unwrap_or_default().to_owned();
+    let folder = vault.current.as_deref().map_or_default(files::parent);
+    state.sheet = spec.sheet.map(|surface| match surface {
+        SurfaceId::FileActions => Sheet::FileActions { path: target },
+        SurfaceId::FolderActions => Sheet::FolderActions { path: target },
+        SurfaceId::TreeActions => Sheet::TreeActions,
+        SurfaceId::NewItem => Sheet::NewItem { folder },
+        SurfaceId::VaultSwitcher
+        | SurfaceId::SidebarToolbar
+        | SurfaceId::SidebarHeader
+        | SurfaceId::NoVault => Sheet::Vaults,
+    });
 }
 
 fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
@@ -235,9 +478,14 @@ fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
                 }
             };
             prefs.launches = prefs.launches.saturating_add(1);
+            let reopen = prefs.open_vault.clone();
             state.prefs = Some(prefs);
-            state.shell.loading = false;
+            state.loading = false;
             mark_prefs_dirty(state, out);
+            // The vault open at the last launch, unless a walk state opened one already.
+            if let (Some(target), None) = (reopen, &state.vault) {
+                files::open_vault(state, target, out);
+            }
             if state.pause_pending() || state.stopping {
                 flush_now(state, out);
             }
@@ -253,10 +501,21 @@ fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
                 }
             }
         }
+        JobResult::VaultOpened { session, result } => {
+            files::vault_opened(state, session, result, out);
+        }
+        JobResult::TreeRead { session, result } => files::tree_read(state, session, result, out),
+        JobResult::FileDone {
+            session,
+            op,
+            result,
+        } => files::file_done(state, session, &op, result, out),
+        JobResult::VaultClosed | JobResult::UndoForgotten => {}
     }
 }
 
-fn mark_prefs_dirty(state: &mut State, out: &mut Outbox) {
+/// Queues a debounced write of `prefs.json`.
+pub fn mark_prefs_dirty(state: &mut State, out: &mut Outbox) {
     if state.prefs_unreadable.is_some() {
         return;
     }
