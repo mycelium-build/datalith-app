@@ -14,8 +14,15 @@ publish.workspace = true
 [lib]
 crate-type = ["lib"]
 
+[features]
+# `testing::TestShell` for the tests of other crates and of tests/.
+test-support = []
+
 [dependencies]
 uniffi.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile = "3"
 
 [lints]
 workspace = true
@@ -24,7 +31,6 @@ workspace = true
 # goldens until the slices move each screen into this crate (architecture §7.2, §9.2 F2).
 [dev-dependencies]
 datalith-android-ffi = { path = "../../apps/native-android/ffi" }
+datalith-native-core = { path = ".", features = ["test-support"] }
 datalith-vault = { workspace = true, features = ["test-support"] }
 pollster.workspace = true
-serde_json.workspace = true
-tempfile = "3"
