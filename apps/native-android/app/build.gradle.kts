@@ -29,7 +29,8 @@ val icons = tasks.register<Exec>("generateAssets") {
     workingDir(rootDir)
     commandLine("bash", "../../scripts/mobile/mobile-assets.sh", "android", generatedAssets.get().asFile)
     inputs.files(fileTree(rootDir.resolve("../../assets/icons")), fileTree(rootDir.resolve("../../assets/fonts/Pixeloid")),
-        rootDir.resolve("../../assets/logo/stable/datalith.svg"), rootDir.resolve("../../fixtures/parity/manifest.json"),
+        rootDir.resolve("../../assets/logo/stable/datalith.svg"), rootDir.resolve("../../assets/logo/datalith.txt"),
+        rootDir.resolve("../../fixtures/parity/manifest.json"),
         fileTree(rootDir.resolve("../../tools/mobile-assets")), rootDir.resolve("../../scripts/mobile/mobile-assets.sh"))
     outputs.dir(generatedAssets)
 }

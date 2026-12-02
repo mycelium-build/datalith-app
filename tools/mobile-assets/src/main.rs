@@ -11,7 +11,8 @@
 //! Android, under `<out-dir>`:
 //! - `res/drawable/<stem_with_underscores>.xml`: a 7×7 `VectorDrawable`, one path per opacity;
 //! - `res/drawable/datalith.xml`, `launcher_foreground.xml`, `launcher_monochrome.xml`: the logo
-//!   of `assets/logo/stable/datalith.svg` in the app and as the adaptive launcher icon's layers;
+//!   of `assets/logo/stable/datalith.svg` in the app and as the adaptive launcher icon's layers
+//!   (the themed layer masks the outline, right side and glyphs of `assets/logo/datalith.txt`);
 //! - `res/font/pixeloid.ttf`, `pixeloid_bold.ttf`: both Pixeloid files of `assets/fonts`;
 //! - `kotlin/build/mycelium/datalith/core/IconAssets.kt`: `IconId.drawable`, the drawable of every
 //!   icon.
@@ -39,6 +40,11 @@ const ANDROID_R_PACKAGE: &str = "build.mycelium.datalith.android";
 const CORE_KOTLIN_PACKAGE: &str = "build.mycelium.datalith.core";
 /// The logo the apps show, the Stable channel's (architecture §12.8).
 const LOGO: &str = "assets/logo/stable/datalith.svg";
+/// The logo's drawing, which `scripts/app_icon.py` colours: `M` outline, `1` right side, `2` left
+/// side, `0` top, `I` glyphs.
+const LOGO_DRAWING: &str = "assets/logo/datalith.txt";
+/// The cells of the themed launcher layer: outline, right side and glyphs.
+const MONOCHROME_CELLS: [char; 3] = ['M', '1', 'I'];
 /// Both Pixeloid files, with their Android resource names.
 const FONTS: [(&str, &str); 2] = [
     ("assets/fonts/Pixeloid/PixeloidSans.ttf", "pixeloid.ttf"),
@@ -281,19 +287,9 @@ fn android(root: &Path, icons: &[Icon]) -> Result<Outputs> {
         drawable.join("launcher_foreground.xml"),
         vector(LOGO, &logo, LAUNCHER_CANVAS, LAUNCHER_CANVAS, launcher)?,
     );
-    // The themed (monochrome) layer: the logo's shape in one colour, which the system tints.
-    let silhouette = svg::PixelArt {
-        size: logo.size,
-        cells: logo
-            .cells
-            .iter()
-            .map(|cell| svg::Cell {
-                fill: Some("#ffffff".to_owned()),
-                opacity: None,
-                ..cell.clone()
-            })
-            .collect(),
-    };
+    // The themed (monochrome) layer: the monolith's outline, its right side and the glyphs, in one
+    // colour the system tints; the left side and the top stay transparent (scripts/app_icon.py).
+    let silhouette = monochrome(&read_text(&root.join(LOGO_DRAWING))?, &logo)?;
     outputs.add(
         drawable.join("launcher_monochrome.xml"),
         vector(
@@ -308,6 +304,50 @@ fn android(root: &Path, icons: &[Icon]) -> Result<Outputs> {
         outputs.add(font.join(name), read(&root.join(source))?);
     }
     Ok(outputs)
+}
+
+/// The themed launcher layer: the cells of `drawing` (`assets/logo/datalith.txt`) marked `M`, `1` or
+/// `I`, opaque white. Every painted cell of the drawing must be a cell of `logo`, and the reverse,
+/// so the mask cannot drift from the coloured logo.
+fn monochrome(drawing: &str, logo: &svg::PixelArt) -> Result<svg::PixelArt> {
+    let mut painted = Vec::new();
+    let mut cells = Vec::new();
+    for (y, row) in drawing.lines().enumerate() {
+        for (x, mark) in row.chars().enumerate() {
+            if mark == ' ' {
+                continue;
+            }
+            if !matches!(mark, 'M' | '1' | '2' | 'I' | '0') {
+                return Err(format!("{LOGO_DRAWING}: unexpected {mark:?} at {x},{y}"));
+            }
+            let (x, y) = (
+                u32::try_from(x).map_err(|e| e.to_string())?,
+                u32::try_from(y).map_err(|e| e.to_string())?,
+            );
+            if x >= logo.size || y >= logo.size {
+                return Err(format!("{LOGO_DRAWING}: {x},{y} is outside the logo"));
+            }
+            painted.push((x, y));
+            if MONOCHROME_CELLS.contains(&mark) {
+                cells.push(svg::Cell {
+                    x,
+                    y,
+                    fill: Some("#ffffff".to_owned()),
+                    opacity: None,
+                });
+            }
+        }
+    }
+    let mut drawn: Vec<(u32, u32)> = logo.cells.iter().map(|cell| (cell.x, cell.y)).collect();
+    drawn.sort_unstable();
+    painted.sort_unstable();
+    if drawn != painted {
+        return Err(format!("{LOGO_DRAWING} and {LOGO} paint different cells"));
+    }
+    Ok(svg::PixelArt {
+        size: logo.size,
+        cells,
+    })
 }
 
 /// The launcher canvas the logo needs: the logo plus a margin on both sides.
@@ -384,7 +424,21 @@ fn vector(
 
 #[cfg(test)]
 mod tests {
-    use super::{android_name, kotlin_case, swift_case};
+    #![allow(
+        clippy::unwrap_used,
+        clippy::panic,
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        reason = "a test fails by panicking; the sizes are small constants"
+    )]
+
+    use std::path::Path;
+
+    use super::{
+        LAUNCHER_CANVAS, LAUNCHER_OFFSET, LAUNCHER_SCALE, android, android_name, kotlin_case,
+        read_icons, swift_case,
+    };
 
     #[test]
     fn names_follow_uniffi_and_android() {
@@ -393,5 +447,99 @@ mod tests {
         assert_eq!(kotlin_case("ArrowUpAz"), "ARROW_UP_AZ");
         assert_eq!(kotlin_case("TriangleAlert"), "TRIANGLE_ALERT");
         assert_eq!(android_name("arrow-up-a-z"), "arrow_up_a_z");
+    }
+
+    /// The alpha of `launcher_monochrome_pixels.png`, the bitmap the generated layer replaced, one
+    /// character per logo cell (2×2 launcher units): `#` opaque, `.` transparent.
+    const MONOCHROME: [&str; 32] = [
+        "................................",
+        "...............##...............",
+        ".............##..##.............",
+        "...........##......##...........",
+        ".........##..........##.........",
+        "........#..............#........",
+        ".......#................#.......",
+        ".......#.............##.#.......",
+        ".......#...........####.#.......",
+        ".......#..#......######.#.......",
+        ".......#..#.....#######.#.......",
+        ".......#..###...#######.#.......",
+        ".......#..#.#.#.#######.#.......",
+        ".......#..#.#.#.#######.#.......",
+        ".......#....###.#######.#.......",
+        ".......#..#.#.#.#######.#.......",
+        ".......#..#.#...#######.#.......",
+        ".......#..#...#.#######.#.......",
+        ".......#..###.#.#######.#.......",
+        ".......#..#.#...#######.#.......",
+        ".......#..#.#.#.#######.#.......",
+        ".......#....#.#.#######.#.......",
+        ".......#..#.###.#######.#.......",
+        ".......#..#.#.#.#######.#.......",
+        ".......#....#.#.#######.#.......",
+        ".......#....#...#######.#.......",
+        "........#.......#####..#........",
+        ".........##.....###..##.........",
+        "...........##...#..##...........",
+        ".............##..##.............",
+        "...............##...............",
+        "................................",
+    ];
+
+    /// The opaque units of a generated vector: every `M x,y h w v h h-w z` rectangle filled at
+    /// alpha 1.
+    fn alpha_grid(xml: &str, size: usize) -> Vec<Vec<bool>> {
+        let mut grid = vec![vec![false; size]; size];
+        for path in xml.split("<path").skip(1) {
+            assert!(path.contains("android:fillAlpha=\"1\""), "{path}");
+            let data = path
+                .split_once("android:pathData=\"")
+                .and_then(|(_, rest)| rest.split_once('"'))
+                .unwrap()
+                .0;
+            for rect in data.split('M').skip(1) {
+                let numbers: Vec<usize> = rect
+                    .trim_end_matches('z')
+                    .split(['h', 'v', ','])
+                    .map(|n| n.trim_start_matches('-').parse().unwrap())
+                    .collect();
+                let [x, y, width, height, _] = numbers[..] else {
+                    panic!("unexpected rectangle {rect}");
+                };
+                for row in &mut grid[y..y + height] {
+                    for unit in &mut row[x..x + width] {
+                        assert!(!*unit, "a unit is painted twice");
+                        *unit = true;
+                    }
+                }
+            }
+        }
+        grid
+    }
+
+    #[test]
+    fn monochrome_launcher_layer_keeps_the_old_mask() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let outputs = android(&root, &read_icons(&root).unwrap()).unwrap();
+        let xml =
+            std::str::from_utf8(&outputs.files[Path::new("res/drawable/launcher_monochrome.xml")])
+                .unwrap();
+        let canvas = LAUNCHER_CANVAS as usize;
+        let (scale, offset) = (LAUNCHER_SCALE as usize, LAUNCHER_OFFSET as usize);
+        let expected: Vec<Vec<bool>> = (0..canvas)
+            .map(|y| {
+                (0..canvas)
+                    .map(|x| {
+                        x >= offset
+                            && y >= offset
+                            && MONOCHROME
+                                .get((y - offset) / scale)
+                                .and_then(|row| row.as_bytes().get((x - offset) / scale))
+                                == Some(&b'#')
+                    })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(alpha_grid(xml, canvas), expected);
     }
 }
