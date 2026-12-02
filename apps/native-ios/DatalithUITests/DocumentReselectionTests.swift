@@ -27,7 +27,13 @@ final class DocumentReselectionTests: XCTestCase {
   private func reselect(_ path: String, visible: XCUIElement) {
     XCTAssertTrue(visible.waitForExistence(timeout: 8))
     let row = app.buttons["tree." + path]
-    if !row.isHittable { app.swipeRight() }
+    if !row.exists || !row.isHittable {
+      // A graph node owns a drag that begins on it. Start on the document header.
+      let header = app.staticTexts["documentTitle"].frame
+      let start = app.coordinate(withNormalizedOffset: .zero)
+        .withOffset(CGVector(dx: 20, dy: header.midY))
+      start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: app.frame.width * 0.7, dy: 0)))
+    }
     XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 4))
     XCTAssertTrue(row.isSelected)
     row.tap()
