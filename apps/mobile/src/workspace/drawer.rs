@@ -193,6 +193,16 @@ impl Slide {
         self.dragging = false;
         self.samples.clear();
     }
+
+    /// Keep a drawer at its chosen edge through a resize. A finger still
+    /// holding it keeps the same fraction open in the new geometry.
+    pub fn resize(&mut self, old_extent: f32, new_extent: f32) {
+        if self.dragging && old_extent > 0. {
+            self.position = (self.position / old_extent).clamp(0., 1.) * new_extent;
+        } else {
+            self.reset(if self.open() { new_extent } else { 0. });
+        }
+    }
 }
 
 #[cfg(test)]
@@ -208,6 +218,23 @@ mod tests {
         );
         assert!(settles_open(200., 0., 300.), "past halfway, slowly");
         assert!(!settles_open(100., 100., 300.), "short of halfway, slowly");
+    }
+
+    #[test]
+    fn rotation_keeps_the_drawer_at_its_edge_or_under_the_finger() {
+        for reduce_motion in [false, true] {
+            let mut drawer = Slide::default();
+            drawer.settle_to(360., 360., reduce_motion);
+            drawer.resize(360., 324.);
+            assert!((drawer.position() - 324.).abs() < f32::EPSILON);
+            drawer.grab();
+            drawer.drag(-162., 324.);
+            drawer.resize(324., 360.);
+            assert!((drawer.position() - 180.).abs() < f32::EPSILON);
+            drawer.settle_to(0., 360., reduce_motion);
+            drawer.resize(360., 324.);
+            assert!(!drawer.shown());
+        }
     }
 
     #[test]

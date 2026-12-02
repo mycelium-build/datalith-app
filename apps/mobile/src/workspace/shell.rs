@@ -302,6 +302,10 @@ impl Workspace {
         };
         if sidebar.is_none() {
             self.shell.sidebar.reset(0.);
+        } else if (sidebar_width - self.shell.facts.sidebar_width).abs() > f32::EPSILON {
+            self.shell
+                .sidebar
+                .resize(self.shell.facts.sidebar_width, sidebar_width);
         }
         // A task list is always "edited", with no reading mode: only text
         // being typed, or a note or definition in Edit, holds search back.
