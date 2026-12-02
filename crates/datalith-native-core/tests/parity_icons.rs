@@ -271,6 +271,10 @@ fn enum_labels(text: &str, labels: &mut BTreeMap<String, String>) {
                 && variant.chars().all(|c| c.is_ascii_alphanumeric())
                 && let Some(label) = quoted(rest)
             {
+                assert!(
+                    !label.trim().is_empty(),
+                    "{name}.{variant}: an action label must not be blank"
+                );
                 labels.insert(format!("{name}.{variant}"), label.to_owned());
             }
         }
@@ -312,13 +316,22 @@ fn labelled_icons(
                     .rfind(|c: char| !c.is_ascii_alphanumeric() && c != '.')
                     .map_or(0, |at| at + 1);
                 let action = &before[start..];
-                if action.contains('.') {
-                    // An action → icon table: every entry must be read, never skipped.
-                    let label = labels.get(action).unwrap_or_else(|| {
-                        panic!("{action} → {name}: no `enum class` entry labels {action}")
-                    });
-                    pairs.push((label.clone(), stem));
-                }
+                // An action → icon table: every entry must be read, never skipped. An imported
+                // variant (`Note to …`) is matched by its variant name, which must be unique.
+                let label = if action.contains('.') {
+                    labels.get(action).cloned()
+                } else {
+                    let suffix = format!(".{action}");
+                    let mut found = labels.iter().filter(|(key, _)| key.ends_with(&suffix));
+                    match (found.next(), found.next()) {
+                        (Some((_, label)), None) => Some(label.clone()),
+                        _ => None,
+                    }
+                };
+                let label = label.unwrap_or_else(|| {
+                    panic!("{action} → {name}: no `enum class` entry labels {action}")
+                });
+                pairs.push((label, stem));
             }
         }
     } else {
