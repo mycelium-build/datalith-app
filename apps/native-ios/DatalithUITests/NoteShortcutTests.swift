@@ -109,15 +109,18 @@ final class NoteShortcutTests: XCTestCase {
   }
 
   func testFormattingBarTogglesDoubleTappedWord() throws {
-    let app = try launchNote(editing: true, text: "Formatme", hardwareKeyboard: false)
+    let app = try launchNote(editing: true, text: "Formatting", hardwareKeyboard: false)
     let editor = app.textViews["noteEditor"]
+    let word = editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 42, dy: 28))
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+    word.tap()
     for (control, marker) in [("bold", "**"), ("italic", "*")] {
-      editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 42, dy: 28)).doubleTap()
+      word.doubleTap()
       let button = app.buttons["editor." + control]
       button.tap()
-      XCTAssertEqual(editor.value as? String, marker + "Formatme" + marker)
+      XCTAssertEqual(editor.value as? String, marker + "Formatting" + marker)
       button.tap()
-      XCTAssertEqual(editor.value as? String, "Formatme")
+      XCTAssertEqual(editor.value as? String, "Formatting")
     }
   }
 
