@@ -35,6 +35,35 @@ pub enum DatalithIcon {
 }
 
 impl DatalithIcon {
+    /// Every icon. `datalith-parity` pins the file each one draws, which Datalith Native must use
+    /// for the same concept.
+    pub const ALL: [Self; 18] = [
+        Self::Note,
+        Self::Book,
+        Self::Todo,
+        Self::Graph,
+        Self::Image,
+        Self::File,
+        Self::Pen,
+        Self::Funnel,
+        Self::ArrowUpAz,
+        Self::ArrowDownAz,
+        Self::Settings,
+        Self::Base,
+        Self::Link,
+        Self::Copy,
+        Self::Download,
+        Self::Shortcuts,
+        Self::Palette,
+        Self::Contrast,
+    ];
+
+    /// The asset this icon draws, `icons/<stem>.svg`.
+    #[must_use]
+    pub const fn file(self) -> &'static str {
+        self.asset().0
+    }
+
     const fn asset(self) -> (&'static str, &'static str) {
         match self {
             Self::Note => icon_asset!("icons/note.svg"),
