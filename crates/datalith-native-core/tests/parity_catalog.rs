@@ -3,6 +3,8 @@
 //! only to derive capabilities.
 #![allow(clippy::panic, reason = "a test fails by panicking")]
 
+mod scan;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -36,14 +38,95 @@ fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-/// Whether `text` holds `word` with no identifier character right after it.
-fn has_word(text: &str, word: &str) -> bool {
-    text.match_indices(word).any(|(at, _)| {
-        !text
-            .get(at.saturating_add(word.len())..)
-            .and_then(|rest| rest.chars().next())
-            .is_some_and(|next| next.is_alphanumeric() || next == '_')
-    })
+/// The `TextId::Name` paths of a Rust source, read from its tokens.
+fn text_ids(source: &str) -> Vec<String> {
+    let tokens = scan::scan(source, scan::Lang::Rust).tokens;
+    tokens
+        .windows(4)
+        .filter(|four| {
+            four.first().is_some_and(|token| token.is_ident("TextId"))
+                && four.get(1).is_some_and(|token| token.is_punct(':'))
+                && four.get(2).is_some_and(|token| token.is_punct(':'))
+        })
+        .filter_map(|four| four.get(3))
+        .filter(|token| token.kind == scan::Kind::Ident)
+        .map(|token| token.text.clone())
+        .collect()
+}
+
+/// Files that may read the platform: the capability table derives capabilities from it, test code
+/// builds configs.
+const PLATFORM_READERS: &[&str] = &[
+    "src/catalog/capabilities.rs",
+    "src/tests.rs",
+    "src/testing.rs",
+];
+
+/// Files that may name the legacy bridge's features: the crate root re-exports the old FFI crates
+/// until X1 (architecture §9.1).
+const LEGACY_BRIDGE: &[&str] = &["src/lib.rs"];
+
+/// Where a core source reads the platform or the target: `PlatformKind::`, `.platform`, a
+/// `target_os`-like cfg, a mobile feature gate.
+fn platform_reads(name: &str, source: &str) -> Vec<(usize, String)> {
+    let tokens = scan::scan(source, scan::Lang::Rust).tokens;
+    let mut out = Vec::new();
+    let reader = PLATFORM_READERS.contains(&name);
+    for (at, token) in tokens.iter().enumerate() {
+        let next = tokens.get(at.saturating_add(1));
+        let previous = at.checked_sub(1).and_then(|before| tokens.get(before));
+        let what = if token.is_ident("PlatformKind")
+            && next.is_some_and(|next| next.is_punct(':'))
+            && !reader
+        {
+            "PlatformKind::"
+        } else if token.is_ident("platform")
+            && previous.is_some_and(|previous| previous.is_punct('.'))
+            && !reader
+        {
+            ".platform"
+        } else if matches!(
+            token.text.as_str(),
+            "target_os" | "target_vendor" | "target_family" | "target_env" | "target_abi"
+        ) && token.kind == scan::Kind::Ident
+            && name != "src/catalog/capabilities.rs"
+        {
+            "a target cfg"
+        } else if token.kind == scan::Kind::Str
+            && (token.text.contains("ios") || token.text.contains("android"))
+            && previous.is_some_and(|previous| previous.is_punct('='))
+            && at
+                .checked_sub(2)
+                .and_then(|before| tokens.get(before))
+                .is_some_and(|before| before.is_ident("feature"))
+            && !LEGACY_BRIDGE.contains(&name)
+        {
+            "a platform feature gate"
+        } else {
+            continue;
+        };
+        out.push((token.line, what.to_owned()));
+    }
+    out
+}
+
+#[test]
+fn checks_read_tokens_not_text() {
+    assert_eq!(
+        text_ids("// TextId::A\nlet s = \"TextId::B\"; f(TextId::C);"),
+        ["C"]
+    );
+    let reads = platform_reads(
+        "src/catalog/mod.rs",
+        "// target_os\nif cfg!(target_os = \"android\") {}\n#[cfg(feature = \"legacy-ios\")]\n\
+         let p = config.platform;",
+    );
+    let lines: Vec<usize> = reads.iter().map(|(line, _)| *line).collect();
+    assert_eq!(lines, [2, 3, 4]);
+    assert_eq!(
+        platform_reads("src/lib.rs", "#[cfg(feature = \"legacy-ios\")]"),
+        []
+    );
 }
 
 #[test]
@@ -278,17 +361,18 @@ fn parity_strings_are_complete() {
         );
     }
 
-    // Every string is used by the crate's code.
+    // Every string is used by the crate's code: a `TextId::Name` path in it, not in a comment or a
+    // string literal.
     let mut sources = Vec::new();
     rust_sources(&crate_dir().join("src"), &mut sources);
-    let code: String = sources
+    let used: BTreeSet<String> = sources
         .iter()
         .filter(|path| !path.ends_with("strings.rs"))
-        .map(|path| read(path))
+        .flat_map(|path| text_ids(&read(path)))
         .collect();
     let unused: Vec<&str> = TextId::ALL
         .iter()
-        .filter(|id| !has_word(&code, &format!("TextId::{}", id.name())))
+        .filter(|id| !used.contains(id.name()))
         .map(|id| id.key())
         .collect();
     assert!(unused.is_empty(), "strings nobody uses: {unused:?}");
@@ -296,24 +380,30 @@ fn parity_strings_are_complete() {
 
 #[test]
 fn parity_platform_is_only_a_capability() {
-    // The platform is read in catalog/capabilities.rs only. Test code builds configs freely.
+    // The platform is read in catalog/capabilities.rs only, and the build target nowhere in the
+    // shared logic: a capability is the only way the two apps differ. Test code builds configs
+    // freely.
     let mut sources = Vec::new();
     rust_sources(&crate_dir().join("src"), &mut sources);
+    let mut problems = Vec::new();
     for path in &sources {
-        let name = path.strip_prefix(crate_dir()).unwrap_or(path);
-        if name.ends_with("catalog/capabilities.rs")
-            || name.ends_with("src/tests.rs")
-            || name.ends_with("src/testing.rs")
-        {
-            continue;
-        }
-        let text = read(path);
-        assert!(
-            !text.contains("PlatformKind::") && !has_word(&text, ".platform"),
-            "{} reads the platform: only catalog/capabilities.rs may, to derive capabilities",
-            name.display()
+        let name = path
+            .strip_prefix(crate_dir())
+            .unwrap_or(path)
+            .display()
+            .to_string();
+        problems.extend(
+            platform_reads(&name, &read(path))
+                .into_iter()
+                .map(|(line, what)| format!("{name}:{line}: {what}")),
         );
     }
+    assert!(
+        problems.is_empty(),
+        "the core reads the platform or the target outside catalog/capabilities.rs: declare a \
+         Capability and use Availability::Has (architecture §12.6):\n{}",
+        problems.join("\n")
+    );
 
     // The only asymmetric capability is the approved one; adding one is Luca's decision.
     let asymmetric: Vec<Capability> = Capability::ALL
