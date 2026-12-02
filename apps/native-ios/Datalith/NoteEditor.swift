@@ -210,7 +210,9 @@ private final class EditorToolbar: UIToolbar {
       }
     }
     actions.items = buttons
-    itemWidth = buttons.reduce(0) { $0 + $1.width } + 32
+    // UIKit adds spacing outside each item. Let the whole toolbar extend past
+    // the viewport so its trailing actions scroll into view instead of overflowing.
+    itemWidth = buttons.reduce(32) { $0 + $1.width + 24 }
     strip.contentOffset = .zero
     setNeedsLayout()
   }
