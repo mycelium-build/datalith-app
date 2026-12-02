@@ -1,0 +1,11 @@
+{
+  "name": "Orchard",
+  "themes": [
+    {
+      "name": "Orchard Day",
+      "mode": "light",
+      "colors": { "background": "#dccbdd", "foreground": "#291636", "primary.background": "#713054" },
+      "fonts": { "reading": "Georgia", "code": "Menlo" }
+    }
+  ]
+}

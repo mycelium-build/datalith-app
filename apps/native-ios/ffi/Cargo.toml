@@ -1,0 +1,37 @@
+[package]
+name = "datalith-native-ios-ffi"
+description = "Swift bindings to the Datalith vault and Markdown reader."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+conv.workspace = true
+pollster.workspace = true
+serde_json.workspace = true
+yaml_serde.workspace = true
+percent-encoding.workspace = true
+anyhow.workspace = true
+datalith-core.workspace = true
+datalith-vault.workspace = true
+pulldown-cmark.workspace = true
+uniffi = "0.33"
+thiserror = "2"
+tempfile = "3"
+txtodo.workspace = true
+time.workspace = true
+
+[lints]
+workspace = true

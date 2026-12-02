@@ -1,0 +1,253 @@
+import XCTest
+
+@MainActor
+final class NoteShortcutTests: XCTestCase {
+  private func launchNote(editing: Bool, text: String = "anchor", hardwareKeyboard: Bool = true) throws -> XCUIApplication {
+    continueAfterFailure = false
+    let vault = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: false)
+    addTeardownBlock { try FileManager.default.removeItem(at: vault) }
+    try text.write(
+      to: vault.appendingPathComponent("Shortcut.md"), atomically: true, encoding: .utf8)
+
+    for folder in ["North", "South"] {
+      let directory = vault.appendingPathComponent(folder)
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+      try "Shared needle in \(folder)/Atlas.md".write(
+        to: directory.appendingPathComponent("Atlas.md"), atomically: true, encoding: .utf8)
+    }
+
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "-DatalithVault", vault.path, "-DatalithDocument", "Shortcut.md",
+      "-defaultOpenMode", editing ? "editing" : "reading",
+    ]
+    app.launch()
+    addTeardownBlock { @MainActor in app.terminate() }
+    let initialView = editing ? app.textViews["noteEditor"] : app.buttons["document.toggleEdit"]
+    XCTAssertTrue(initialView.waitForExistence(timeout: 10))
+    // A synthesized key switches iPadOS to its hardware keyboard. Touch-only
+    // tests need the software keyboard to stay in place for the first double tap.
+    if hardwareKeyboard { app.typeKey(.shift, modifierFlags: []) }
+    return app
+  }
+
+  private func checkInsertion(_ key: String, delimiters: String) throws {
+    let app = try launchNote(editing: true)
+    let editor = app.textViews["noteEditor"]
+    // typeText uses text injection. A printable hardware key verifies that the
+    // simulator is delivering physical key events to this particular editor.
+    editor.typeKey("1", modifierFlags: [])
+    XCTAssertEqual(editor.value as? String, "1anchor")
+    editor.typeKey(key, modifierFlags: .command)
+    let expected = "1" + delimiters + "anchor"
+    let changed = expectation(for: NSPredicate(format: "value == %@", expected), evaluatedWith: editor)
+    XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed,
+                   "Expected \(expected), found \(String(describing: editor.value))")
+  }
+
+  private func pressHardwareKey(_ key: UIKeyboardHIDUsage) throws {
+    try XCUIDevice.shared.pressKeyboardUsage(UInt32(key.rawValue))
+  }
+
+  func testFirstReturnKeepsTheSettledReaderAtLargestType() throws {
+    continueAfterFailure = false
+    let vault = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: false)
+    addTeardownBlock { try FileManager.default.removeItem(at: vault) }
+    let file = "Review Fixture.md"
+    let text =
+      "# Review Fixture\n\n"
+      + (1...80).map {
+        "Paragraph \($0). The quick brown fox jumps over the lazy dog. "
+          + "This line gives the reading and editing views room to scroll.\n\n"
+      }.joined()
+    try text.write(to: vault.appendingPathComponent(file), atomically: true, encoding: .utf8)
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "-DatalithVault", vault.path, "-DatalithDocument", file, "-defaultOpenMode", "reading",
+      "-UIPreferredContentSizeCategoryName",
+      UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
+    ]
+    app.launch()
+    addTeardownBlock { @MainActor in app.terminate() }
+    let reader = app.textViews["noteReader"]
+    XCTAssertTrue(reader.waitForExistence(timeout: 10))
+    let point = reader.coordinate(withNormalizedOffset: CGVector(dx: 0.44, dy: 0.88))
+    point.press(
+      forDuration: 0.05, thenDragTo: point.withOffset(CGVector(dx: 0, dy: -399)),
+      withVelocity: XCUIGestureVelocity(887), thenHoldForDuration: 0)
+
+    // Compare the rendered lines away from the scroll indicator and system bars.
+    func pixels() throws -> Data {
+      let image = try XCTUnwrap(reader.screenshot().image.cgImage)
+      let crop = CGRect(
+        x: image.width / 8, y: image.height / 4,
+        width: image.width * 3 / 4, height: image.height / 2)
+      let body = try XCTUnwrap(image.cropping(to: crop))
+      return try XCTUnwrap(UIImage(cgImage: body).pngData())
+    }
+    var before = try pixels()
+    var stable = false
+    for _ in 0..<12 {
+      RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
+      let next = try pixels()
+      if next == before { stable = true; break }
+      before = next
+    }
+    XCTAssertTrue(stable, "The reference image must be taken after deceleration.")
+    point.doubleTap()
+    let done = app.buttons["editor.done"]
+    XCTAssertTrue(done.waitForExistence(timeout: 5))
+    let attachment = XCTAttachment(screenshot: app.screenshot())
+    attachment.name = "First edit at largest type"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+    done.tap()
+    XCTAssertTrue(reader.waitForExistence(timeout: 5))
+    XCTAssertTrue(try pixels() == before, "The reader's visible lines moved on the first return.")
+  }
+
+  func testFormattingBarTogglesDoubleTappedWord() throws {
+    let app = try launchNote(editing: true, text: "Formatting", hardwareKeyboard: false)
+    let editor = app.textViews["noteEditor"]
+    let word = editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 42, dy: 28))
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+    word.tap()
+    for (control, marker) in [("bold", "**"), ("italic", "*")] {
+      word.doubleTap()
+      let button = app.buttons["editor." + control]
+      button.tap()
+      XCTAssertEqual(editor.value as? String, marker + "Formatting" + marker)
+      button.tap()
+      XCTAssertEqual(editor.value as? String, "Formatting")
+    }
+  }
+
+  func testCommandBInsertsBoldDelimiters() throws {
+    try checkInsertion("b", delimiters: "****")
+  }
+
+  func testCommandIInsertsItalicDelimiters() throws {
+    try checkInsertion("i", delimiters: "**")
+  }
+
+  func testCommandKInsertsWikilinkDelimiters() throws {
+    try checkInsertion("k", delimiters: "[[]]")
+  }
+
+  func testEditButtonAndKeyboardDismissalShowReadAndShare() throws {
+    let app = try launchNote(editing: false, hardwareKeyboard: false)
+    let toggle = app.buttons["document.toggleEdit"]
+    XCTAssertEqual(toggle.label, "Edit")
+    toggle.tap()
+    let editor = app.textViews["noteEditor"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.toolbars["editor.toolbar"].buttons["editor.done"].isHittable)
+    let start = editor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
+    start.press(forDuration: 0.05, thenDragTo: end)
+    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+    XCTAssertEqual(toggle.label, "Read")
+    XCTAssertTrue(app.buttons["document.share"].isHittable)
+    toggle.tap()
+    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 5))
+  }
+
+  func testSingleTapReadsAndDoubleTapInsertsInsideMarkdownWord() throws {
+    let app = try launchNote(editing: false, text: "**abcdefghij**", hardwareKeyboard: false)
+    let reader = app.textViews["noteReader"]
+    let word = reader.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 58, dy: 27))
+    word.tap()
+    XCTAssertTrue(reader.exists)
+    word.doubleTap()
+    let editor = app.textViews["noteEditor"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 5))
+    editor.typeText("9")
+    let result = try XCTUnwrap(editor.value as? String)
+    XCTAssertTrue(result.hasPrefix("**a") && result.hasSuffix("j**"))
+    XCTAssertEqual(result.replacingOccurrences(of: "9", with: ""), "**abcdefghij**")
+    XCTAssertTrue(result.contains("9"))
+    app.buttons["editor.done"].tap()
+    XCTAssertTrue(reader.waitForExistence(timeout: 5))
+  }
+
+  func testSingleTapFollowsWikilink() throws {
+    let app = try launchNote(editing: false, text: "[[North/Atlas|Open Atlas]]", hardwareKeyboard: false)
+    let reader = app.descendants(matching: .any)["noteReader"].firstMatch
+    reader.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 44, dy: 27)).tap()
+    XCTAssertTrue(app.buttons["back"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    XCTAssertEqual(app.staticTexts["documentTitle"].label, "Atlas")
+    XCTAssertFalse(app.textViews["noteEditor"].exists)
+  }
+
+  func testCommandETogglesReadingAndEditing() throws {
+    let app = try launchNote(editing: false)
+    app.typeKey("e", modifierFlags: .command)
+    let editor = app.textViews["noteEditor"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 5))
+    editor.typeKey("e", modifierFlags: .command)
+    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 5))
+  }
+
+  func testEscapeReturnsToReading() throws {
+    let app = try launchNote(editing: true)
+    try pressHardwareKey(.keyboardEscape)
+    let reader = app.textViews["noteReader"]
+    XCTAssertTrue(reader.waitForExistence(timeout: 5))
+    try pressHardwareKey(.keyboardEscape)
+    XCTAssertTrue(reader.exists)
+    XCTAssertEqual(app.staticTexts["documentTitle"].label, "Shortcut")
+  }
+
+  func testSearchShortcutsAndExplicitSelection() throws {
+    let app = try launchNote(editing: false)
+    let field = app.textFields["searchField"]
+    app.typeKey("k", modifierFlags: .command)
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["recent.Shortcut.md"].exists)
+    // Check delivery to the newly focused field before sending the unscoped HID Escape.
+    field.typeKey("1", modifierFlags: [])
+    XCTAssertEqual(field.value as? String, "1")
+    try pressHardwareKey(.keyboardEscape)
+    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 5))
+    XCTAssertFalse(field.exists)
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
+
+    app.typeKey("f", modifierFlags: [.command, .shift])
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    field.typeText("needle")
+    let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'result.'"))
+    XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 5))
+    let first = rows.element(boundBy: 0)
+    XCTAssertFalse(first.isSelected)
+    field.typeKey(.downArrow, modifierFlags: [])
+    XCTAssertTrue(first.isSelected)
+    field.typeKey(.downArrow, modifierFlags: [])
+    XCTAssertTrue(rows.element(boundBy: 1).isSelected)
+    field.typeKey(.upArrow, modifierFlags: [])
+    XCTAssertTrue(first.isSelected)
+    let path = String(first.identifier.dropFirst("result.".count))
+    try pressHardwareKey(.keyboardReturnOrEnter)
+    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 5))
+    XCTAssertTrue((app.textViews["noteReader"].value as? String)?.contains(path) == true)
+    XCTAssertEqual(app.staticTexts["documentTitle"].label, "Atlas")
+    XCTAssertFalse(app.buttons["back"].isEnabled)
+    XCTAssertFalse(app.buttons["forward"].isEnabled)
+  }
+
+  func testReturnWithNoSelectionDismissesKeyboardOnly() throws {
+    let app = try launchNote(editing: false)
+    app.typeKey("k", modifierFlags: .command)
+    let field = app.textFields["searchField"]
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["recent.Shortcut.md"].exists)
+    field.typeText("anchor")
+    let row = app.buttons["result.Shortcut.md"]
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
+    XCTAssertTrue(row.label.contains("anchor"))
+    field.typeKey(.return, modifierFlags: [])
+    XCTAssertTrue(row.exists)
+    XCTAssertFalse(app.keyboards.firstMatch.exists)
+  }
+}

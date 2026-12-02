@@ -1,0 +1,170 @@
+import XCTest
+
+@MainActor
+final class TodoShortcutTests: XCTestCase {
+  private func launch(_ source: String, readOnly: Bool = false) throws -> (XCUIApplication, URL) {
+    continueAfterFailure = false
+    let vault = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: false)
+    let file = vault.appendingPathComponent("Checklist.todotxt")
+    try source.write(to: file, atomically: true, encoding: .utf8)
+    if readOnly {
+      try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: file.path)
+    }
+    addTeardownBlock { try FileManager.default.removeItem(at: vault) }
+    let app = XCUIApplication()
+    app.launchArguments = ["-DatalithVault", vault.path, "-DatalithDocument", "Checklist.todotxt"]
+    app.launch()
+    addTeardownBlock { @MainActor in app.terminate() }
+    XCTAssertTrue(app.buttons["todo.row.0"].waitForExistence(timeout: 10))
+    app.typeKey(.shift, modifierFlags: [])
+    return (app, file)
+  }
+
+  private func onDisk(_ file: URL, contains bytes: String) {
+    let saved = expectation(
+      for: NSPredicate { _, _ in
+        (try? String(contentsOf: file, encoding: .utf8))?.contains(bytes) == true
+      }, evaluatedWith: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 5), .completed)
+  }
+
+  func testCommandNAndConsecutiveReturnsThenCommandF() throws {
+    let (app, file) = try launch("Parent @home")
+    app.typeKey("n", modifierFlags: .command)
+    app.typeText("(B) Second +project\nThird\n")
+    onDisk(file, contains: "Third")
+    let text = try String(contentsOf: file, encoding: .utf8)
+    XCTAssertTrue(text.contains("(B) "))
+    XCTAssertTrue(text.contains(" Second +project"))
+    app.typeKey("f", modifierFlags: .command)
+    XCTAssertTrue(app.textFields["todoSearch"].waitForExistence(timeout: 5))
+    app.typeText("Second")
+    XCTAssertEqual(app.textFields["todoSearch"].value as? String, "Second")
+  }
+
+  func testOptionArrowsInTaskSheetAndSaveOnDismiss() throws {
+    let (app, file) = try launch("Parent")
+    app.buttons["todo.row.0"].tap()
+    let none = app.buttons["todo.priority.none"]
+    XCTAssertTrue(none.waitForExistence(timeout: 5))
+    app.typeKey(.upArrow, modifierFlags: .option)
+    XCTAssertTrue(app.buttons["todo.priority.E"].isSelected)
+    app.typeKey(.downArrow, modifierFlags: .option)
+    XCTAssertTrue(none.isSelected)
+    app.typeKey(.downArrow, modifierFlags: .option)
+    XCTAssertTrue(app.buttons["todo.priority.A"].isSelected)
+    dismissSheet(app)
+    onDisk(file, contains: "(A) Parent")
+  }
+
+  private func dismissSheet(_ app: XCUIApplication) {
+    // Regular-width forms are floating sheets. A tap on the visible dimming area dismisses them.
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3)).tap()
+  }
+
+  func testSubtaskDeleteAndUndoPersist() throws {
+    let (app, file) = try launch("Parent\nNext")
+    app.buttons["todo.check.0"].tap()
+    onDisk(file, contains: "x ")
+    app.buttons["todo.row.0"].tap()
+    app.buttons["Add subtask"].tap()
+    onDisk(file, contains: " New subtask")
+    let field = app.descendants(matching: .any)["todoDescription"].firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    app.typeText(" example")
+    dismissSheet(app)
+    onDisk(file, contains: "example")
+    let before = try String(contentsOf: file, encoding: .utf8)
+    app.buttons["todo.row.0"].tap()
+    app.buttons["Delete"].tap()
+    XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
+    XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "Next")
+    app.buttons["Undo"].tap()
+    onDisk(file, contains: before)
+  }
+
+  func testTourSubtaskSurvivesDeletingItsNewSibling() throws {
+    if UIDevice.current.userInterfaceIdiom == .pad {
+      let orientation = XCUIDevice.shared.orientation
+      XCUIDevice.shared.orientation = .landscapeLeft
+      addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = orientation }
+    }
+    let source = "(C) Try the search with ⌘⇧F @guide\n    Or use Overview.base\n(D) Discover the formats\n"
+    let (app, file) = try launch(source)
+    app.buttons["todo.row.0"].tap()
+    app.buttons["Add subtask"].tap()
+    onDisk(file, contains: " New subtask")
+    let inserted = try String(contentsOf: file, encoding: .utf8)
+    let lines = inserted.components(separatedBy: "\n")
+    XCTAssertEqual(lines[1], "    Or use Overview.base")
+    XCTAssertTrue(lines[2].hasPrefix("    "))
+    XCTAssertFalse(lines[2].hasPrefix("     "))
+    let sheet = XCTAttachment(screenshot: app.screenshot())
+    sheet.name = "New Tour subtask before scrolling"
+    sheet.lifetime = .keepAlways
+    add(sheet)
+    let delete = app.buttons["Delete"]
+    let form = app.collectionViews["todo.taskForm"]
+    for _ in 0..<4 where !delete.isHittable { form.swipeUp() }
+    XCTAssertTrue(delete.isHittable)
+    delete.tap()
+    onDisk(file, contains: "Or use Overview.base\n(D)")
+    let restored = try String(contentsOf: file, encoding: .utf8)
+    XCTAssertEqual(restored, source)
+    let proof = XCTAttachment(string: inserted + "\n--- After deleting the new child ---\n" + restored)
+    proof.name = "Tour disk contents"
+    proof.lifetime = .keepAlways
+    add(proof)
+  }
+
+  func testPillDisclosureFilterAndDateControls() throws {
+    let source = "(F) 2026-01-03 Parent @home\n    (B) Child\nOther @office"
+    let (app, file) = try launch(source)
+    app.buttons["@office"].tap()
+    XCTAssertFalse(app.buttons["todo.row.0"].exists)
+    XCTAssertTrue(app.buttons["todo.row.2"].exists)
+    app.buttons["Clear @office"].tap()
+
+    app.buttons["Subtasks"].tap()
+    XCTAssertFalse(app.buttons["todo.row.1"].exists)
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(app.buttons["todo.row.0"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["todo.row.1"].exists)
+    app.buttons["Subtasks"].tap()
+    XCTAssertTrue(app.buttons["todo.row.1"].exists)
+
+    app.buttons["todoFilter"].tap()
+    app.buttons["Completed"].tap()
+    dismissSheet(app)
+    XCTAssertTrue(app.staticTexts["No tasks to display"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.textFields["todoAdd"].exists)
+    app.buttons["Clear Completed"].tap()
+    app.buttons["todo.row.0"].tap()
+    XCTAssertTrue(app.buttons["todo.priority.F"].isSelected)
+    app.buttons["Clear date"].tap()
+    dismissSheet(app)
+    onDisk(file, contains: "(F) Parent @home")
+    app.buttons["todo.row.0"].tap()
+    app.buttons["Set date"].tap()
+    XCTAssertTrue(app.datePickers.firstMatch.exists)
+    dismissSheet(app)
+    let date = DateFormatter()
+    date.locale = Locale(identifier: "en_US_POSIX")
+    date.dateFormat = "yyyy-MM-dd"
+    onDisk(file, contains: "(F) " + date.string(from: Date()) + " Parent @home")
+  }
+
+  func testReadOnlyFileHasNoWritePath() throws {
+    let (app, file) = try launch("Read only", readOnly: true)
+    XCTAssertFalse(app.textFields["todoAdd"].exists)
+    XCTAssertFalse(app.buttons["todo.check.0"].isEnabled)
+    app.buttons["todo.row.0"].tap()
+    XCTAssertFalse(app.buttons["Delete"].exists)
+    XCTAssertFalse(app.buttons["Add subtask"].isEnabled)
+    XCTAssertFalse(app.buttons["todo.priority.A"].isEnabled)
+    app.typeKey(.downArrow, modifierFlags: .option)
+    XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "Read only")
+  }
+}
