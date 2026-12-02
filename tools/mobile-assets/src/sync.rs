@@ -1,11 +1,19 @@
 //! Writes generated files only when their content changes, so Xcode and Gradle see no new mtime
 //! on an unchanged build (the same rule as `scripts/mobile/build-core.sh`'s `publish`).
+//!
+//! Xcode's build phase, `XcodeGen`'s pre-generation command, Gradle and `build-core.sh` may all
+//! target one output directory at once: a run holds an exclusive lock on `<out>/.mobile-assets.lock`
+//! from its first write to its last removal, and stages every file under a name of its own.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::Result;
+
+/// The lock file of an output directory, beside the owned directories, never removed.
+const LOCK: &str = ".mobile-assets.lock";
 
 /// What one run generates under the output directory.
 #[derive(Default)]
@@ -22,8 +30,32 @@ impl Outputs {
     }
 }
 
+/// A staging name no other run or write uses: process id and a counter.
+fn staged_name(name: &str) -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    format!(".{name}.{}-{n}.mobile-assets", std::process::id())
+}
+
 /// Brings `out` in line with `outputs` and returns how many files it wrote or removed.
 pub fn write(out: &Path, outputs: &Outputs) -> Result<usize> {
+    fs::create_dir_all(out).map_err(|e| format!("create {}: {e}", out.display()))?;
+    let lock_path = out.join(LOCK);
+    let lock = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock_path)
+        .map_err(|e| format!("open {}: {e}", lock_path.display()))?;
+    // An advisory lock the system releases when the process ends, even when it is killed.
+    lock.lock()
+        .map_err(|e| format!("lock {}: {e}", lock_path.display()))?;
+    let changed = write_locked(out, outputs);
+    drop(lock);
+    changed
+}
+
+fn write_locked(out: &Path, outputs: &Outputs) -> Result<usize> {
     let mut changed = 0_usize;
     for (relative, bytes) in &outputs.files {
         let path = out.join(relative);
@@ -38,9 +70,12 @@ pub fn write(out: &Path, outputs: &Outputs) -> Result<usize> {
             .file_name()
             .ok_or_else(|| format!("{} has no file name", path.display()))?;
         // Written beside the target, then renamed over it: a reader never sees half a file.
-        let staged = parent.join(format!(".{}.mobile-assets", name.to_string_lossy()));
+        let staged = parent.join(staged_name(&name.to_string_lossy()));
         fs::write(&staged, bytes).map_err(|e| format!("write {}: {e}", staged.display()))?;
-        fs::rename(&staged, &path).map_err(|e| format!("replace {}: {e}", path.display()))?;
+        if let Err(e) = fs::rename(&staged, &path) {
+            let _ = fs::remove_file(&staged);
+            return Err(format!("replace {}: {e}", path.display()));
+        }
         changed = changed.saturating_add(1);
     }
     for dir in &outputs.owned_dirs {
@@ -118,6 +153,36 @@ mod tests {
             .modified()
             .unwrap();
         assert_eq!(modified, old);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn concurrent_runs_on_a_fresh_directory_all_succeed() {
+        let dir = std::env::temp_dir().join(format!("mobile-assets-race-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut outputs = Outputs {
+            owned_dirs: vec!["owned".into()],
+            ..Outputs::default()
+        };
+        for n in 0..50 {
+            outputs.add(format!("owned/{n}.txt"), format!("{n}"));
+        }
+        outputs.add("single.txt", "single");
+        std::thread::scope(|scope| {
+            // All four start before the first join.
+            let runs: [_; 4] = std::array::from_fn(|_| scope.spawn(|| write(&dir, &outputs)));
+            let changed: usize = runs
+                .into_iter()
+                .map(|run| run.join().unwrap().unwrap())
+                .sum();
+            // One run wrote everything; the others, serialised behind it, found nothing to do.
+            assert_eq!(changed, 51);
+        });
+        let names: Vec<_> = fs::read_dir(dir.join("owned"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names.len(), 50, "{names:?}");
         fs::remove_dir_all(&dir).unwrap();
     }
 }
