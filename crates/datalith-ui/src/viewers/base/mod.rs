@@ -6,6 +6,9 @@ mod list;
 mod preview;
 mod snapshot;
 mod table;
+mod touch;
+mod touch_table;
+mod touch_views;
 
 use cells::centered_message;
 use cells::{format_scalar_text, render_property_cell};
@@ -43,6 +46,93 @@ pub struct BaseViewer {
 }
 
 impl BaseViewer {
+    pub(crate) fn dismiss_control(&self, cx: &mut App) -> bool {
+        self.state.update(cx, |s, cx| {
+            let dismissed = if s.take_edit().is_some() || s.dismiss_board_control() {
+                true
+            } else if let Some(graph) = s.graph.clone()
+                && graph.update(cx, graph::GraphState::close_note_choice)
+            {
+                true
+            } else if s.fullscreen_image.take().is_some() {
+                true
+            } else if let Some(graph) = s.graph.clone()
+                && graph.update(cx, graph::GraphState::clear_selection)
+            {
+                true
+            } else {
+                s.selected_view
+                    .as_ref()
+                    .and_then(|name| s.touch_rows.get_mut(name))
+                    .and_then(|rows| rows.detail.take())
+                    .is_some()
+            };
+            if dismissed {
+                cx.notify();
+            }
+            dismissed
+        })
+    }
+
+    /// What the Base shows, for the bar of a touch screen.
+    pub(crate) fn touch_context(&self, cx: &App) -> crate::handler::TouchContext {
+        use crate::handler::TouchContext;
+        let state = self.state.read(cx);
+        let rows = TouchContext::Rows {
+            sheet: state.row_detail_open(),
+        };
+        let BaseStatus::Ready(snapshot) = &state.status else {
+            return rows;
+        };
+        match snapshot.definition.views.get(snapshot.view_index) {
+            Some(view) if view.view_type == ViewType::Graph => TouchContext::Graph,
+            Some(view) if view.view_type == ViewType::Kanban => TouchContext::Board {
+                create: state.can_create_card(view),
+                sheet: state.board_sheet_open(),
+            },
+            _ => rows,
+        }
+    }
+
+    pub(crate) fn new_card_columns(&self, cx: &App) -> Vec<(String, serde_json::Value)> {
+        self.state.read(cx).new_card_columns()
+    }
+
+    pub(crate) fn pick_view(&self, name: String, cx: &mut App) {
+        self.state.update(cx, |state, cx| {
+            if state.selected_view.as_ref() != Some(&name)
+                && state
+                    .definition
+                    .as_ref()
+                    .is_some_and(|d| d.views.iter().any(|v| v.name == name))
+            {
+                state.select_view(name, cx);
+            }
+        });
+    }
+
+    /// Runs a command of the touch bar.
+    pub(crate) fn touch_command(
+        &self,
+        command: &crate::handler::TouchCommand,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        use crate::handler::TouchCommand;
+        self.state.update(cx, |state, cx| match command {
+            TouchCommand::NewCard(column) => {
+                state.begin_card_in_column(column.as_ref(), window, cx);
+            }
+            TouchCommand::GraphFit => {
+                state.update_shown_graph(cx, graph::GraphState::reset_zoom);
+            }
+            TouchCommand::GraphFind => {
+                state.update_shown_graph(cx, graph::GraphState::toggle_note_list);
+            }
+            _ => {}
+        });
+    }
+
     pub(crate) fn new(
         input: Entity<EditorState>,
         catalog: Option<VaultCatalog>,
@@ -96,6 +186,9 @@ pub struct BaseViewState {
     /// graph camera/simulation reset only when this changes.
     last_source: String,
     selected_view: Option<String>,
+    touch_rows: std::collections::HashMap<String, touch::Rows>,
+    view_states: std::collections::HashMap<String, touch::SavedView>,
+    active_state: Option<String>,
     generation: u64,
     /// Monotonic identity handed to each stored snapshot,
     /// so viewers can cache derived data per snapshot instead of per render.
@@ -126,6 +219,9 @@ impl BaseViewState {
             fullscreen_image: None,
             last_source: String::new(),
             selected_view: None,
+            touch_rows: std::collections::HashMap::new(),
+            view_states: std::collections::HashMap::new(),
+            active_state: None,
             generation: 0,
             next_snapshot_id: 0,
             build_task: Task::ready(()),
@@ -182,11 +278,20 @@ impl BaseViewState {
                         state.next_snapshot_id = state.next_snapshot_id.wrapping_add(1);
                         snapshot.id = state.next_snapshot_id;
                         state.last_source.clone_from(&source);
+                        state.restore_mobile_view(&snapshot);
                         state.selected_view = snapshot
                             .definition
                             .views
                             .get(snapshot.view_index)
                             .map(|view| view.name.clone());
+                        if cfg!(any(target_os = "ios", target_os = "android"))
+                            && let Some(view) = snapshot.definition.views.get(snapshot.view_index)
+                        {
+                            state
+                                .touch_rows
+                                .entry(view.name.clone())
+                                .or_insert_with(|| touch::Rows::new(&snapshot, view));
+                        }
                         match snapshot.definition.views.get(snapshot.view_index) {
                             Some(view) if view.view_type == ViewType::List => {
                                 state
@@ -278,6 +383,13 @@ impl BaseViewState {
             table.edit = Some(edit);
         }
         cx.notify();
+    }
+
+    fn row_detail_open(&self) -> bool {
+        self.selected_view
+            .as_ref()
+            .and_then(|name| self.touch_rows.get(name))
+            .is_some_and(|rows| rows.detail.is_some())
     }
 
     fn clear_edits(&mut self) {
@@ -541,6 +653,9 @@ impl BaseViewState {
         let active = selected_name
             .map(str::to_string)
             .or_else(|| definition.views.first().map(|view| view.name.clone()));
+        if cfg!(any(target_os = "ios", target_os = "android")) && !self.preview {
+            return self.touch_view_line(definition, active.as_deref(), cx);
+        }
         h_flex()
             .gap_1()
             .px_2()
@@ -587,6 +702,12 @@ impl BaseViewState {
         let Some(view) = snapshot.definition.views.get(snapshot.view_index) else {
             return centered_message("Base view is missing", cx);
         };
+        if cfg!(any(target_os = "ios", target_os = "android"))
+            && !self.preview
+            && matches!(view.view_type, ViewType::List | ViewType::Table)
+        {
+            return self.render_touch_rows(snapshot, view, window, cx);
+        }
         match view.view_type {
             ViewType::List => self.render_list(snapshot, view, cx),
             ViewType::Table => self.render_table(snapshot, view, window, cx),

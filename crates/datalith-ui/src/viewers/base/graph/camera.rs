@@ -5,7 +5,7 @@ use super::model::ViewNode;
 pub(super) const MIN_ZOOM: f32 = 0.1;
 pub(super) const MAX_ZOOM: f32 = 8.0;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Camera {
     pub(super) pan: Point<f32>,
     pub(super) zoom: f32,
@@ -42,6 +42,24 @@ impl Camera {
             world.x.mul_add(-self.zoom, pointer.x - viewport.x / 2.0),
             world.y.mul_add(-self.zoom, pointer.y - viewport.y / 2.0),
         );
+    }
+
+    /// The camera `t` of the way from `self` to `to`, with `t` from 0 to 1:
+    /// the point in the middle of the screen moves straight and the zoom
+    /// changes evenly in scale, so a note flown to stays in sight.
+    pub(super) fn toward(self, to: Self, t: f32) -> Self {
+        let t = t.clamp(0., 1.);
+        let zoom = self.zoom * (to.zoom / self.zoom).powf(t);
+        let center = |camera: Self| point(-camera.pan.x / camera.zoom, -camera.pan.y / camera.zoom);
+        let (from, to) = (center(self), center(to));
+        let middle = point(
+            (to.x - from.x).mul_add(t, from.x),
+            (to.y - from.y).mul_add(t, from.y),
+        );
+        Self {
+            pan: point(-middle.x * zoom, -middle.y * zoom),
+            zoom,
+        }
     }
 
     pub(super) fn fit(&mut self, nodes: &[ViewNode], viewport: Point<f32>) {

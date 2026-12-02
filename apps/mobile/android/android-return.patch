@@ -1,0 +1,41 @@
+--- a/src/android/text_input.rs
++++ b/src/android/text_input.rs
+@@ -47,18 +47,19 @@
+             continue;
+         }
+         if event.kind == 5 {
+-            // The user hid the keyboard (back) but the input keeps focus: unlike 4 this
+-            // is not an Escape, which would close whatever owns the field (a search
+-            // overlay, with its query). See `jni::keyboard_hidden_by_user`.
++            // Back hides the keyboard while the field keeps focus and its current value.
+             finish_composition(slot);
+             super::jni::keyboard_hidden_by_user();
+             continue;
+         }
+-        if event.kind == 4 {
++        // Android keyboards deliver Return as a newline commit or an IME action.
++        // Dispatch the editor key so GPUI can submit a field or continue a Markdown list.
++        let enter = event.kind == 1 && matches!(event.text.as_str(), "\n" | "\r\n");
++        if event.kind == 4 || enter {
+             finish_composition(slot);
+             input(PlatformInput::KeyDown(KeyDownEvent {
+                 keystroke: Keystroke {
+-                    key: "escape".into(),
++                    key: "enter".into(),
+                     key_char: None,
+                     modifiers: Modifiers::default(),
+                 },
+--- a/src/android/window.rs
++++ b/src/android/window.rs
+@@ -1861,7 +1861,10 @@
+                     gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                         keystroke,
+                         is_held: false,
+-                        prefer_character_input: key_event.unicode_char != 0,
++                        // Android also supplies Unicode control characters for
++                        // Return and Tab. Those must reach GPUI's key bindings.
++                        prefer_character_input: char::from_u32(key_event.unicode_char)
++                            .is_some_and(|c| !c.is_control()),
+                     })
+                 } else if key_event.action == AKEY_EVENT_ACTION_UP {
+                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke })

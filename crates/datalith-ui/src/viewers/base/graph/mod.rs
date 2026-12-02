@@ -2,9 +2,11 @@
 
 mod camera;
 pub(super) mod model;
+mod motion;
 mod paint;
 mod physics;
 mod snapshot;
+mod touch;
 
 use std::path::PathBuf;
 
@@ -20,12 +22,8 @@ use crate::notifications;
 use datalith_core::base::GraphConfig;
 
 use self::camera::Camera;
-use self::model::{
-    GraphFocus, GraphSnapshot, LegendEntry, NODE_LABEL_WIDTH, hit_test_nodes, label_node_indices,
-};
+use self::model::{GraphSnapshot, LegendEntry, hit_test_nodes};
 use self::physics::Simulation;
-
-use paint::HOVER_DIM_OPACITY;
 
 /// Owns camera, simulation, and pointer state for one embedded graph view.
 pub(super) struct GraphState {
@@ -36,10 +34,27 @@ pub(super) struct GraphState {
     focus_handle: FocusHandle,
     camera: Camera,
     camera_fitted: bool,
+    /// The camera as the last fit left it: until someone moves it, it keeps
+    /// the whole graph in view while the layout spreads out.
+    fitted_camera: Option<Camera>,
     canvas_bounds: Option<Bounds<Pixels>>,
+    /// Where the touch sheet lies over the graph: a touch there is its own.
+    sheet_bounds: Option<Bounds<Pixels>>,
     pointer_position: Option<Point<f32>>,
     hovered_node: Option<usize>,
+    /// On touch screens, the note found in the list, lit up with its links.
+    selected: Option<PathBuf>,
+    /// The touch list that finds a note, when it is open.
+    find: Option<touch::Find>,
+    /// Whether the touch list was open, so the keyboard goes away with it.
+    found: bool,
     interaction: Option<PointerInteraction>,
+    /// Where the point between two fingers was, in the canvas.
+    pinch_center: Option<Point<f32>>,
+    /// How two fingers last moved the graph.
+    throw: motion::Throw,
+    /// The camera moving on its own.
+    motion: Option<motion::Motion>,
     simulation: Simulation,
 }
 
@@ -67,10 +82,18 @@ impl GraphState {
             focus_handle: cx.focus_handle(),
             camera: Camera::default(),
             camera_fitted: false,
+            fitted_camera: None,
             canvas_bounds: None,
+            sheet_bounds: None,
             pointer_position: None,
             hovered_node: None,
+            selected: None,
+            find: None,
+            found: false,
             interaction: None,
+            pinch_center: None,
+            throw: motion::Throw::default(),
+            motion: None,
             simulation: Simulation::default(),
         }
     }
@@ -84,19 +107,44 @@ impl GraphState {
     /// The simulation always restarts so the new layout settles from scratch.
     pub(super) fn set_snapshot(
         &mut self,
-        snapshot: Option<GraphSnapshot>,
+        mut snapshot: Option<GraphSnapshot>,
         reset_view: bool,
         cx: &mut Context<Self>,
     ) {
         if reset_view {
             self.camera = Camera::default();
             self.camera_fitted = false;
+            self.motion = None;
         }
         self.pointer_position = None;
         self.hovered_node = None;
         self.interaction = None;
+        self.pinch_center = None;
+        let mut simulation = Simulation::default();
+        if cfg!(any(target_os = "ios", target_os = "android"))
+            && !reset_view
+            && let (Some(previous), Some(next)) = (&self.snapshot, &mut snapshot)
+        {
+            let positions: std::collections::HashMap<_, _> = previous
+                .nodes
+                .iter()
+                .map(|n| (&n.relative_path, n.position))
+                .collect();
+            let mut kept_all = true;
+            for node in &mut next.nodes {
+                match positions.get(&node.relative_path) {
+                    Some(position) => node.position = *position,
+                    None => kept_all = false,
+                }
+            }
+            // A layout that keeps its nodes only settles what changed,
+            // instead of shaking every node again.
+            if kept_all {
+                simulation = Simulation::warm();
+            }
+        }
         self.snapshot = snapshot;
-        self.simulation = Simulation::default();
+        self.simulation = simulation;
         cx.notify();
     }
 
@@ -117,10 +165,58 @@ impl GraphState {
         cx.notify();
     }
 
-    /// Fits the camera to the nodes again on the next layout.
+    /// Flies back to the whole graph, then follows it as it spreads.
     pub(super) fn reset_zoom(&mut self, cx: &mut Context<Self>) {
-        self.camera_fitted = false;
+        match self.viewport().zip(self.snapshot.as_ref()) {
+            Some((viewport, snapshot)) => {
+                let mut whole = self.camera;
+                whole.fit(&snapshot.nodes, viewport);
+                self.fly_to(whole, true, cx);
+            }
+            None => self.camera_fitted = false,
+        }
         cx.notify();
+    }
+
+    /// Moves the camera to `to`, smoothly unless motion is reduced. A
+    /// camera that `fits` the graph then follows the layout as it spreads.
+    fn fly_to(&mut self, to: Camera, fits: bool, cx: &App) {
+        let flight = motion::Motion::flight(self.camera, to, fits);
+        if cx.reduce_motion() {
+            self.land(flight);
+        } else {
+            self.motion = Some(flight);
+        }
+    }
+
+    /// A finger takes the camera back from any motion of its own.
+    const fn hold_camera(&mut self) {
+        self.motion = None;
+    }
+
+    /// Advances the camera's own motion. Returns whether it goes on.
+    fn step_motion(&mut self) -> bool {
+        let Some(mut motion) = self.motion else {
+            return false;
+        };
+        let going = motion.step(&mut self.camera, std::time::Instant::now());
+        if going {
+            self.motion = Some(motion);
+        } else {
+            self.land(motion);
+        }
+        going
+    }
+
+    /// Ends a motion where it was going.
+    const fn land(&mut self, motion: motion::Motion) {
+        if let Some((destination, fits)) = motion.destination() {
+            self.camera = destination;
+            if fits {
+                self.fitted_camera = Some(destination);
+            }
+        }
+        self.motion = None;
     }
 
     fn viewport(&self) -> Option<Point<f32>> {
@@ -148,6 +244,7 @@ impl GraphState {
         {
             let viewport = point(f32::from(bounds.size.width), f32::from(bounds.size.height));
             self.camera.fit(&snapshot.nodes, viewport);
+            self.fitted_camera = Some(self.camera);
             self.camera_fitted = true;
             cx.notify();
         } else if changed {
@@ -269,7 +366,7 @@ impl GraphState {
             match &mut self.snapshot {
                 Some(snapshot) => snapshot.nodes.get_mut(index).map(|node| {
                     node.velocity = Point::default();
-                    node.relative_path.to_string_lossy().replace('\\', "/")
+                    node.relative_path.clone()
                 }),
                 None => None,
             }
@@ -282,7 +379,7 @@ impl GraphState {
         {
             let new_tab = event.modifiers.secondary(cx);
             if let Err(error) = self.handler.update(cx, |_handler, cx| {
-                cx.emit(FileHandlerEvent::LinkClicked(target, new_tab));
+                cx.emit(FileHandlerEvent::VaultFileRequested(target, new_tab));
             }) {
                 window.push_notification(notifications::graph_link_open_failed(&error), cx);
             }
@@ -307,36 +404,75 @@ impl GraphState {
         cx.notify();
     }
 
+    fn canvas_events(
+        root: gpui_kit::Stateful<gpui_kit::Div>,
+        touch: bool,
+        cx: &Context<Self>,
+    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+        if touch {
+            touch::canvas_events(root, cx)
+        } else {
+            root.on_mouse_down(MouseButton::Left, cx.listener(Self::handle_mouse_down))
+                .on_mouse_move(cx.listener(Self::handle_mouse_move))
+                .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_mouse_up))
+                .on_scroll(cx.listener(Self::handle_scroll))
+        }
+    }
     pub(super) fn render_canvas(&mut self, window: &Window, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
+        if self.step_motion() {
+            window.request_animation_frame();
+        }
         let pinned = self.interaction.and_then(|interaction| interaction.node);
         let hover_query = self
             .interaction
             .is_none()
             .then(|| self.pointer_position.zip(self.viewport()))
             .flatten();
+        let viewport = self.viewport();
         let Some(snapshot) = &mut self.snapshot else {
             return div().into_any_element();
         };
-        self.simulation.step(snapshot, pinned);
+        let touch = cfg!(any(target_os = "ios", target_os = "android")) && !self.preview;
+        // A note found in the list stays where it was found, unless a finger
+        // is moving a node.
+        let running = !touch || self.selected.is_none() || self.interaction.is_some();
+        if running {
+            self.simulation.step(snapshot, pinned);
+        }
         if let Some((pointer, viewport)) = hover_query {
             let world = self.camera.screen_to_world(pointer, viewport);
             self.hovered_node = hit_test_nodes(&snapshot.nodes, world);
         }
-        if !self.simulation.is_sleeping() {
+        if running && !self.simulation.is_sleeping() {
             window.request_animation_frame();
+            if let Some(viewport) = viewport
+                && self.fitted_camera == Some(self.camera)
+            {
+                self.camera.fit(&snapshot.nodes, viewport);
+                self.fitted_camera = Some(self.camera);
+            }
         }
 
-        let active_hover = self
-            .interaction
-            .is_none()
-            .then_some(self.hovered_node)
-            .flatten();
+        let active_hover = if touch {
+            pinned.or_else(|| touch::selected_index(snapshot, self.selected.as_deref()))
+        } else if self.interaction.is_none() {
+            self.hovered_node
+        } else {
+            None
+        };
         let snapshot_for_paint = snapshot.clone();
         let camera_for_paint = self.camera;
         let hovered_for_paint = active_hover;
-        let paint_theme = theme.clone();
+        let style = paint::GraphStyle {
+            label_font: gpui_kit::font(theme.font_family.clone()),
+            label_size: px(f32::from(window.rem_size()) * 0.875),
+            crisp_labels: touch,
+            theme: theme.clone(),
+        };
         let entity = cx.entity().downgrade();
+        let known_bounds = self.canvas_bounds;
+        let fitted = self.camera_fitted;
         let mut root = div()
             .id("graph-view")
             .size_full()
@@ -344,22 +480,25 @@ impl GraphState {
             .overflow_hidden()
             .bg(theme.background)
             .track_focus(&self.focus_handle)
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::handle_mouse_down))
-            .on_mouse_move(cx.listener(Self::handle_mouse_move))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_mouse_up))
-            .on_scroll(cx.listener(Self::handle_scroll))
-            .on_prepaint(move |bounds, _window, cx| update_canvas_bounds(&entity, bounds, cx))
+            // Deferred: a notification sent while this view is being drawn is
+            // lost, which left the labels laid out for the previous bounds.
+            .on_prepaint(move |bounds, window, cx| {
+                if known_bounds != Some(bounds) || !fitted {
+                    window.defer(cx, move |_, cx| update_canvas_bounds(&entity, bounds, cx));
+                }
+            })
             .child(
                 gpui_kit::canvas(
                     move |bounds, _window, _cx| (bounds, snapshot_for_paint, camera_for_paint),
-                    move |_bounds, (bounds, snapshot, camera), window, _cx| {
+                    move |_bounds, (bounds, snapshot, camera), window, cx| {
                         paint::paint_graph(
                             bounds,
                             &snapshot,
                             camera,
                             hovered_for_paint,
-                            &paint_theme,
+                            &style,
                             window,
+                            cx,
                         );
                     },
                 )
@@ -367,38 +506,12 @@ impl GraphState {
                 .size_full(),
             );
 
-        if let Some(bounds) = self.canvas_bounds {
-            let viewport = point(f32::from(bounds.size.width), f32::from(bounds.size.height));
-            let focus = active_hover.map(|source| GraphFocus::new(snapshot, source));
-            for index in label_node_indices(&snapshot.nodes, self.camera, viewport, active_hover) {
-                let Some(node) = snapshot.nodes.get(index) else {
-                    continue;
-                };
-                let hovered = active_hover == Some(index);
-                let screen = self.camera.world_to_screen(node.position, viewport);
-                let radius =
-                    (node.radius * if hovered { node.hover_size } else { 1.0 } * self.camera.zoom)
-                        .max(1.0);
-                let dimmed = focus
-                    .as_ref()
-                    .is_some_and(|focus| !focus.includes_node(index));
-                root = root.child(
-                    div()
-                        .absolute()
-                        .left(px(screen.x - NODE_LABEL_WIDTH / 2.0))
-                        .top(px(screen.y + radius + 6.0))
-                        .w(px(NODE_LABEL_WIDTH))
-                        .text_center()
-                        .text_sm()
-                        .whitespace_nowrap()
-                        .text_color(theme.foreground)
-                        .opacity(if dimmed { HOVER_DIM_OPACITY } else { 1.0 })
-                        .child(node.label.clone()),
-                );
-            }
-        }
+        root = Self::canvas_events(root, touch, cx);
 
-        if let Some(overlay) = render_overlay(&snapshot.legend, &snapshot.summaries, &theme) {
+        if touch {
+            root = root.children(touch::legend(&snapshot.legend, &snapshot.summaries, &theme));
+        } else if let Some(overlay) = render_overlay(&snapshot.legend, &snapshot.summaries, &theme)
+        {
             root = root.child(overlay);
         }
 
@@ -490,9 +603,18 @@ pub(super) fn build_graph_snapshot(
 impl Render for GraphState {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.snapshot.is_some() {
-            self.render_canvas(window, cx)
+            let canvas = self.render_canvas(window, cx);
+            if cfg!(any(target_os = "ios", target_os = "android")) && !self.preview {
+                self.prepare_find(window, cx);
+                self.touch_layout(canvas, window.rem_size(), cx)
+            } else {
+                canvas
+            }
         } else {
             div().into_any_element()
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::component::input::EditorState;
+use gpui_kit::component::input::{EditorState, RopeExt as _};
 use gpui_kit::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement as _,
     IntoElement, ParentElement, Render, Styled, Window, div, prelude::FluentBuilder as _,
@@ -34,8 +34,28 @@ pub enum ViewMode {
     View,
 }
 
+pub use crate::todo_txt::TaskDeletion;
+
 pub enum FileHandlerEvent {
+    TaskDeleted(TaskDeletion),
+    PickTaskDate {
+        index: usize,
+        description: String,
+        date: String,
+    },
+    ChooseBaseView {
+        views: Vec<(String, datalith_core::base::ViewType)>,
+        active: Option<String>,
+    },
     LinkClicked(String, bool),
+    VaultFileRequested(std::path::PathBuf, bool),
+    /// A tap on a note being read, on a touch screen: edit it with the
+    /// cursor at byte `offset` of its text, whose line was tapped `top`
+    /// below the top of the note.
+    EditRequested {
+        offset: usize,
+        top: gpui_kit::Pixels,
+    },
 }
 
 pub struct FileHandler {
@@ -102,6 +122,14 @@ impl FileHandler {
         Ok(outcome)
     }
 
+    pub fn dismiss_view_control(&self, window: &mut Window, cx: &mut App) -> bool {
+        if let Some(EditorKind::TodoTxt(tasks)) = &self.editor {
+            return tasks.dismiss_sheet(window, cx);
+        }
+        self.mode == ViewMode::View
+            && matches!(&self.viewer, Some(ViewerKind::Base(base)) if base.dismiss_control(cx))
+    }
+
     #[must_use]
     pub fn is_editing(&self) -> bool {
         self.mode == ViewMode::Edit
@@ -140,8 +168,78 @@ impl FileHandler {
         {
             viewer.refresh(cx);
         }
+        self.keep_place(mode, cx);
         self.mode = mode;
         cx.notify();
+    }
+
+    /// Edits the note with the cursor at byte `offset`, its line kept `top`
+    /// below the top of the view: where the reader tapped. Does nothing when
+    /// the document cannot be edited.
+    pub fn edit_at(&mut self, offset: usize, top: gpui_kit::Pixels, cx: &mut Context<Self>) {
+        if !self.can_toggle_mode() || self.mode == ViewMode::Edit {
+            return;
+        }
+        let Some(input) = self.input().cloned() else {
+            return;
+        };
+        self.mode = ViewMode::Edit;
+        let laid_out = input.update(cx, |state, cx| {
+            let text = state.value();
+            let mut offset = offset.min(text.len());
+            while !text.is_char_boundary(offset) {
+                offset = offset.saturating_sub(1);
+            }
+            state.set_selected_range(offset..offset, cx);
+            scroll_line_to(state, offset, top, cx)
+        });
+        if !laid_out {
+            cx.spawn(async move |_, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(50))
+                    .await;
+                input.update(cx, |state, cx| {
+                    let offset = state.cursor();
+                    scroll_line_to(state, offset, top, cx);
+                });
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    /// Keeps a note's place across a switch to `mode`: editing opens at the
+    /// block being read, and reading at the block being edited.
+    fn keep_place(&self, mode: ViewMode, cx: &mut Context<Self>) {
+        let (Some(ViewerKind::Markdown(viewer)), Some(input)) = (&self.viewer, self.input()) else {
+            return;
+        };
+        match mode {
+            ViewMode::Edit => {
+                let Some(offset) = viewer.reading_offset(cx) else {
+                    return;
+                };
+                let laid_out = input.update(cx, |state, cx| {
+                    state.set_selected_range(offset..offset, cx);
+                    scroll_line_to_top(state, offset, cx)
+                });
+                // An editor never shown yet has no lines to measure: it
+                // puts the line at the top after its first frame.
+                if !laid_out {
+                    let input = input.clone();
+                    cx.spawn(async move |_, cx| {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(50))
+                            .await;
+                        input.update(cx, |state, cx| {
+                            scroll_line_to_top(state, offset, cx);
+                        });
+                    })
+                    .detach();
+                }
+            }
+            ViewMode::View => viewer.show_offset(input.read(cx).cursor(), cx),
+        }
     }
 
     pub fn set_vault_catalog(&mut self, catalog: VaultCatalog, cx: &mut Context<Self>) {
@@ -224,5 +322,157 @@ impl Render for FileHandler {
             .min_h_0()
             .overflow_hidden()
             .child(content)
+    }
+}
+
+/// Scrolls the editor so the line holding `offset` sits near its top, once
+/// it has been laid out. Returns whether it had been.
+fn scroll_line_to_top(
+    state: &mut EditorState,
+    offset: usize,
+    cx: &mut Context<EditorState>,
+) -> bool {
+    let Some(line_height) = state.line_height() else {
+        return false;
+    };
+    let line = state.text().offset_to_point(offset).row;
+    let row = state.display_map().buffer_line_to_display_row(line);
+    let rows = f32::from(u16::try_from(row.saturating_sub(1)).unwrap_or(u16::MAX));
+    state.set_scroll_offset(
+        gpui_kit::point(
+            gpui_kit::px(0.),
+            gpui_kit::px(-f32::from(line_height) * rows),
+        ),
+        cx,
+    );
+    true
+}
+
+/// Scrolls the editor so the display row holding `offset` sits `top` below
+/// its top, as near as the text allows, once it has been laid out. Returns
+/// whether it had been.
+fn scroll_line_to(
+    state: &mut EditorState,
+    offset: usize,
+    top: gpui_kit::Pixels,
+    cx: &mut Context<EditorState>,
+) -> bool {
+    let Some(line_height) = state.line_height() else {
+        return false;
+    };
+    let point = state.text().offset_to_point(offset);
+    let row = state
+        .display_map()
+        .buffer_pos_to_display_pos(gpui_kit::component::input::BufferPoint {
+            line: point.row,
+            col: point.column,
+        })
+        .row;
+    let rows = f32::from(u16::try_from(row).unwrap_or(u16::MAX));
+    let line = f32::from(line_height);
+    // The row the finger touched sits under it, its middle at `top`.
+    let scroll = (rows.mul_add(line, line / 2.) - f32::from(top)).max(0.);
+    state.set_scroll_offset(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-scroll)), cx);
+    true
+}
+
+/// What a document shows, as far as the commands of a touch bar go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchContext {
+    /// A note, an image, plain text: nothing of its own to command.
+    Document,
+    /// A task list. `sheet`: the details of a task cover the bottom of the
+    /// screen.
+    Tasks { writable: bool, sheet: bool },
+    /// A Base showing rows: a table, a list or cards.
+    Rows { sheet: bool },
+    /// A Base showing one column of a board. `create`: a card can be added
+    /// to it.
+    Board { create: bool, sheet: bool },
+    /// A Base showing a graph.
+    Graph,
+}
+
+/// A command a touch bar sends to the document shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TouchCommand {
+    TaskFilter(usize),
+    TaskPriority(char),
+    SetTaskDate {
+        index: usize,
+        description: String,
+        date: String,
+    },
+    TaskTag(String),
+    TaskSort(usize),
+    ReverseTaskSort,
+    /// Adds a card to the chosen column, or the one shown in a narrow pane.
+    NewCard(Option<serde_json::Value>),
+    GraphFit,
+    /// Opens or closes the list of the graph's notes.
+    GraphFind,
+}
+
+/// The filters and sort orders of a task list, and which are chosen.
+pub struct TaskChoices {
+    pub filters: Vec<&'static str>,
+    pub filter: usize,
+    pub sorts: Vec<&'static str>,
+    pub sort: usize,
+    pub descending: bool,
+    pub priority: Option<char>,
+    pub tags: Vec<TaskTag>,
+}
+
+pub struct TaskTag {
+    pub name: String,
+    pub count: usize,
+    pub selected: bool,
+}
+
+impl FileHandler {
+    /// What the document shows, for the bar of a touch screen.
+    #[must_use]
+    pub fn touch_context(&self, cx: &App) -> TouchContext {
+        if let Some(EditorKind::TodoTxt(tasks)) = &self.editor {
+            return tasks.touch_context(cx);
+        }
+        match &self.viewer {
+            Some(ViewerKind::Base(base)) if !self.is_editing() => base.touch_context(cx),
+            _ => TouchContext::Document,
+        }
+    }
+
+    /// Destinations for New card when the board shows several columns at once.
+    pub fn new_card_columns(&self, cx: &App) -> Vec<(String, serde_json::Value)> {
+        match &self.viewer {
+            Some(ViewerKind::Base(base)) if !self.is_editing() => base.new_card_columns(cx),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Runs a command of the touch bar on the document shown.
+    pub fn touch_command(&self, command: TouchCommand, window: &mut Window, cx: &mut App) {
+        if let Some(EditorKind::TodoTxt(tasks)) = &self.editor {
+            tasks.touch_command(command, window, cx);
+        } else if let Some(ViewerKind::Base(base)) = &self.viewer {
+            base.touch_command(&command, window, cx);
+        }
+    }
+
+    /// Selects the named view when the Base picker returns.
+    pub fn pick_base_view(&self, name: String, cx: &mut App) {
+        if let Some(ViewerKind::Base(base)) = &self.viewer {
+            base.pick_view(name, cx);
+        }
+    }
+
+    /// The filters and sort orders, when the document is a task list.
+    #[must_use]
+    pub fn task_choices(&self, cx: &App) -> Option<TaskChoices> {
+        match &self.editor {
+            Some(EditorKind::TodoTxt(tasks)) => Some(tasks.choices(cx)),
+            _ => None,
+        }
     }
 }

@@ -1,0 +1,305 @@
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -78,6 +78,8 @@
+ pub(crate) mod frame_demand;
+ #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+ pub(crate) mod frame_pacer;
++#[cfg_attr(not(target_os = "android"), allow(dead_code))]
++pub(crate) mod pinch;
+ pub mod momentum;
+ #[cfg(all(feature = "offscreen", any(target_os = "ios", target_os = "android")))]
+ pub mod offscreen;
+diff --git a/src/android/window.rs b/src/android/window.rs
+--- a/src/android/window.rs
++++ b/src/android/window.rs
+@@ -1770,6 +1770,8 @@
+             };
+             let mut active_touches = HashMap::new();
+             let mut fling_guard = crate::fling_guard::FlingGuard::new();
++            // Two fingers pinch; GPUI's recognizer sees one finger at a time.
++            let mut pinch = crate::pinch::PinchRecognizer::new();
+             self.window.on_touch(move |touch| {
+                 let phase = match touch.action {
+                     0 => gpui::TouchPhase::Started,
+@@ -1801,8 +1803,15 @@
+                     force: None,
+                 };
+                 let mut cb = cb.lock();
+-                fling_guard.relay(event, &mut next_touch_id, |event| {
+-                    cb(gpui::PlatformInput::Touch(event));
++                pinch.relay(event, |relayed| match relayed {
++                    crate::pinch::Relayed::Touch(event) => {
++                        fling_guard.relay(event, &mut next_touch_id, |event| {
++                            cb(gpui::PlatformInput::Touch(event));
++                        });
++                    }
++                    crate::pinch::Relayed::Pinch(event) => {
++                        cb(gpui::PlatformInput::Pinch(event));
++                    }
+                 });
+                 if matches!(phase, gpui::TouchPhase::Ended | gpui::TouchPhase::Cancelled) {
+                     active_touches.remove(&touch.id);
+diff --git a/src/pinch.rs b/src/pinch.rs
+new file mode 100644
+--- /dev/null
++++ b/src/pinch.rs
+@@ -0,0 +1,258 @@
++//! Turns two fingers into a pinch, which GPUI's touch recognizer does not.
++//!
++//! GPUI recognizes taps, pans and long presses from single contacts, and
++//! zooms only from a trackpad's [`PinchEvent`]. When a second finger lands,
++//! the contact the first one started is cancelled — the pan or drag it began
++//! lets go, as UIKit's pinch recognizer does on iOS — and both fingers then
++//! drive a pinch: each move reports the change in their spread since the
++//! previous one, at the point between them. A finger that took part in a pinch
++//! reaches GPUI no more until it lifts, so the one left down never turns into
++//! a pan.
++//!
++//! Main thread only, like everything in GPUI.
++
++use std::collections::{HashMap, HashSet};
++
++use gpui::{Modifiers, PinchEvent, Pixels, Point, TouchEvent, TouchId, TouchPhase};
++
++/// What goes on to GPUI.
++pub(crate) enum Relayed {
++    Touch(TouchEvent),
++    Pinch(PinchEvent),
++}
++
++/// Two fingers closer than this, in pixels, report no change of spread.
++const MIN_SPREAD: f32 = 1.0;
++
++#[derive(Default)]
++pub(crate) struct PinchRecognizer {
++    /// Where each finger down is.
++    contacts: HashMap<TouchId, Point<Pixels>>,
++    /// The fingers of the pinch under way and their last spread.
++    pinch: Option<(TouchId, TouchId, f32)>,
++    /// Fingers that pinched, or landed during a pinch, until they lift.
++    held: HashSet<TouchId>,
++}
++
++impl PinchRecognizer {
++    pub(crate) fn new() -> Self {
++        Self::default()
++    }
++
++    pub(crate) fn relay(&mut self, event: TouchEvent, mut emit: impl FnMut(Relayed)) {
++        let id = event.id;
++        match event.phase {
++            TouchPhase::Started => {
++                let first = (self.held.is_empty() && self.contacts.len() == 1)
++                    .then(|| self.contacts.iter().next().map(|(id, at)| (*id, *at)))
++                    .flatten();
++                self.contacts.insert(id, event.position);
++                if !self.held.is_empty() {
++                    self.held.insert(id);
++                    return;
++                }
++                let Some((other, at)) = first else {
++                    emit(Relayed::Touch(event));
++                    return;
++                };
++                emit(Relayed::Touch(TouchEvent {
++                    id: other,
++                    phase: TouchPhase::Cancelled,
++                    position: at,
++                    predicted_position: None,
++                    force: None,
++                }));
++                self.held.extend([other, id]);
++                self.pinch = Some((other, id, spread(at, event.position)));
++                emit(Relayed::Pinch(pinch(midpoint(at, event.position), 0., TouchPhase::Started)));
++            }
++            TouchPhase::Moved => {
++                if let Some(at) = self.contacts.get_mut(&id) {
++                    *at = event.position;
++                }
++                if !self.held.contains(&id) {
++                    emit(Relayed::Touch(event));
++                    return;
++                }
++                let Some((a, b, last)) = self.pinch else {
++                    return;
++                };
++                if id != a && id != b {
++                    return;
++                }
++                let (Some(&first), Some(&second)) = (self.contacts.get(&a), self.contacts.get(&b))
++                else {
++                    return;
++                };
++                let now = spread(first, second);
++                let delta = if last >= MIN_SPREAD && now >= MIN_SPREAD {
++                    now / last - 1.
++                } else {
++                    0.
++                };
++                self.pinch = Some((a, b, now));
++                emit(Relayed::Pinch(pinch(midpoint(first, second), delta, TouchPhase::Moved)));
++            }
++            TouchPhase::Ended | TouchPhase::Cancelled => {
++                let at = self.contacts.remove(&id);
++                if !self.held.remove(&id) {
++                    emit(Relayed::Touch(event));
++                    return;
++                }
++                let Some((a, b, _)) = self.pinch else {
++                    return;
++                };
++                if id == a || id == b {
++                    self.pinch = None;
++                    let other = if id == a { b } else { a };
++                    let center = match (at, self.contacts.get(&other)) {
++                        (Some(at), Some(&other)) => midpoint(at, other),
++                        _ => event.position,
++                    };
++                    emit(Relayed::Pinch(pinch(center, 0., TouchPhase::Ended)));
++                }
++            }
++        }
++    }
++}
++
++fn spread(a: Point<Pixels>, b: Point<Pixels>) -> f32 {
++    f32::from(a.x - b.x).hypot(f32::from(a.y - b.y))
++}
++
++fn midpoint(a: Point<Pixels>, b: Point<Pixels>) -> Point<Pixels> {
++    gpui::point((a.x + b.x) / 2., (a.y + b.y) / 2.)
++}
++
++fn pinch(position: Point<Pixels>, delta: f32, phase: TouchPhase) -> PinchEvent {
++    PinchEvent {
++        position,
++        delta,
++        modifiers: Modifiers::default(),
++        phase,
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use gpui::{point, px};
++
++    fn touch(id: u64, phase: TouchPhase, x: f32, y: f32) -> TouchEvent {
++        TouchEvent {
++            id: TouchId(id),
++            phase,
++            position: point(px(x), px(y)),
++            predicted_position: None,
++            force: None,
++        }
++    }
++
++    /// What reached GPUI: `("touch", id, phase)` or `("pinch", delta, phase)`.
++    fn relay_all(
++        recognizer: &mut PinchRecognizer,
++        events: impl IntoIterator<Item = TouchEvent>,
++    ) -> Vec<(&'static str, f32, TouchPhase)> {
++        let mut out = Vec::new();
++        for event in events {
++            recognizer.relay(event, |relayed| {
++                out.push(match relayed {
++                    Relayed::Touch(touch) => ("touch", touch.id.0 as f32, touch.phase),
++                    Relayed::Pinch(pinch) => ("pinch", pinch.delta, pinch.phase),
++                })
++            });
++        }
++        out
++    }
++
++    #[test]
++    fn one_finger_is_relayed_as_is() {
++        let mut recognizer = PinchRecognizer::new();
++        let out = relay_all(
++            &mut recognizer,
++            [
++                touch(1, TouchPhase::Started, 100., 100.),
++                touch(1, TouchPhase::Moved, 120., 100.),
++                touch(1, TouchPhase::Ended, 120., 100.),
++            ],
++        );
++        assert_eq!(
++            out,
++            [
++                ("touch", 1., TouchPhase::Started),
++                ("touch", 1., TouchPhase::Moved),
++                ("touch", 1., TouchPhase::Ended),
++            ]
++        );
++    }
++
++    #[test]
++    fn a_second_finger_cancels_the_first_and_pinches() {
++        let mut recognizer = PinchRecognizer::new();
++        let out = relay_all(
++            &mut recognizer,
++            [
++                touch(1, TouchPhase::Started, 100., 100.),
++                touch(2, TouchPhase::Started, 200., 100.),
++                // Spread from 100 to 150: half again as large.
++                touch(2, TouchPhase::Moved, 250., 100.),
++                touch(1, TouchPhase::Ended, 100., 100.),
++                // The finger left down never pans.
++                touch(2, TouchPhase::Moved, 300., 100.),
++                touch(2, TouchPhase::Ended, 300., 100.),
++            ],
++        );
++        assert_eq!(
++            out,
++            [
++                ("touch", 1., TouchPhase::Started),
++                ("touch", 1., TouchPhase::Cancelled),
++                ("pinch", 0., TouchPhase::Started),
++                ("pinch", 0.5, TouchPhase::Moved),
++                ("pinch", 0., TouchPhase::Ended),
++            ]
++        );
++    }
++
++    #[test]
++    fn the_pinch_moves_with_the_point_between_the_fingers() {
++        let mut recognizer = PinchRecognizer::new();
++        let mut centers = Vec::new();
++        for event in [
++            touch(1, TouchPhase::Started, 100., 100.),
++            touch(2, TouchPhase::Started, 200., 100.),
++            touch(1, TouchPhase::Moved, 100., 160.),
++            touch(2, TouchPhase::Moved, 200., 160.),
++        ] {
++            recognizer.relay(event, |relayed| {
++                if let Relayed::Pinch(pinch) = relayed {
++                    centers.push((pinch.position, pinch.delta));
++                }
++            });
++        }
++        // Each finger moves in turn: the spread changes on the way, and is
++        // back where it was once both have moved.
++        let last = centers.last().copied().unwrap();
++        assert_eq!(last.0, point(px(150.), px(160.)));
++        let scale: f32 = centers.iter().map(|(_, delta)| 1. + delta).product();
++        assert!((scale - 1.).abs() < 1e-5, "scale {scale}");
++    }
++
++    #[test]
++    fn touches_are_relayed_again_once_every_pinching_finger_lifts() {
++        let mut recognizer = PinchRecognizer::new();
++        relay_all(
++            &mut recognizer,
++            [
++                touch(1, TouchPhase::Started, 100., 100.),
++                touch(2, TouchPhase::Started, 200., 100.),
++                touch(3, TouchPhase::Started, 300., 100.),
++                touch(1, TouchPhase::Ended, 100., 100.),
++                touch(2, TouchPhase::Ended, 200., 100.),
++                touch(3, TouchPhase::Ended, 300., 100.),
++            ],
++        );
++        let out = relay_all(&mut recognizer, [touch(4, TouchPhase::Started, 10., 10.)]);
++        assert_eq!(out, [("touch", 4., TouchPhase::Started)]);
++    }
++}

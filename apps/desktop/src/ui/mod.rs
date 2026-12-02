@@ -381,7 +381,7 @@ impl DatalithView {
         let Some(root) = self.root_path.clone() else {
             return;
         };
-        let base_name = format!("New Note.{extension}");
+        let base_name = format!("{}.{extension}", datalith_vault::file_ops::NEW_NOTE_NAME);
         let content = if extension == "base" {
             datalith_vault::file_ops::NEW_BASE_CONTENT
         } else {

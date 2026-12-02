@@ -82,6 +82,20 @@ paths = [
     "assets/fonts/Pixeloid/LICENSE.txt",
 ]
 
+[[asset]]
+id = "noto-sans"
+kind = "font"
+name = "Noto Sans"
+author = "Google"
+copyright = "Copyright 2012 Google Inc. All Rights Reserved."
+source = "https://github.com/pop-os/cosmic-text"
+revision = "c24886c2471e5606587c46090cd25dbbf209186b"
+license = "OFL-1.1"
+license_file = "assets/fonts/NotoSans/LICENSE.txt"
+distribution = "embedded"
+paths = ["assets/fonts/NotoSans/NotoSans-Regular.ttf", "assets/fonts/NotoSans/LICENSE.txt"]
+notes = "Fallback for Android devices missing GPUI's default font families."
+
 # --- Bundled themes (adapted via gpui-component)
 
 [[asset]]

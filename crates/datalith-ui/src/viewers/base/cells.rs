@@ -173,6 +173,11 @@ pub(super) fn render_editable_cell(
         .when(truncate, Styled::text_ellipsis)
         .whitespace_normal()
         .min_w(gpui_kit::px(80.))
+        // A touch needs more than a line of text to land on.
+        .when(
+            cfg!(any(target_os = "ios", target_os = "android")),
+            Styled::py_2,
+        )
         .cursor_pointer()
         .hover(|style| style.bg(theme.muted))
         .on_click(move |_: &ClickEvent, window, cx| {
@@ -202,7 +207,11 @@ fn render_property_cell_text(
     div().child(text).into_any_element()
 }
 
-fn cell_display_text(snapshot: &BaseSnapshot, row: &BaseRow, property: &DisplayProperty) -> String {
+pub(super) fn cell_display_text(
+    snapshot: &BaseSnapshot,
+    row: &BaseRow,
+    property: &DisplayProperty,
+) -> String {
     if property.source == "file.name" {
         return file_name(&row.path).unwrap_or_default().to_string();
     }
@@ -272,6 +281,7 @@ fn render_link(
         .active(|style| style.text_color(theme.link_active))
         .cursor_pointer()
         .on_click(move |event: &ClickEvent, _window, cx| {
+            cx.stop_propagation();
             if let Some(handler) = handler.upgrade() {
                 handler.update(cx, |_, cx| {
                     cx.emit(FileHandlerEvent::LinkClicked(

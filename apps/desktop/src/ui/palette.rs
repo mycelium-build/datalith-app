@@ -7,27 +7,24 @@ use gpui_kit::component::{
     v_flex, v_virtual_list,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext, Context, ElementId, Entity, FocusHandle, Focusable, FontWeight,
-    HighlightStyle, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement, Pixels,
-    ScrollStrategy, SharedString, Size, StatefulInteractiveElement, Styled, StyledText,
-    Subscription, Window, div, px, size,
+    AnyElement, App, AppContext, Context, ElementId, Entity, FocusHandle, Focusable, Hsla,
+    InteractiveElement, IntoElement, KeyBinding, ParentElement, Pixels, ScrollStrategy,
+    SharedString, Size, StatefulInteractiveElement, Styled, Subscription, Window, div, px, size,
 };
 
 use crate::ui::{DatalithView, modal};
+use datalith_ui::search;
 use datalith_vault::VaultCatalog;
 use datalith_vault::path::display_name;
 use datalith_vault::search::{SearchHit, picker};
 
 const PALETTE_CONTEXT: &str = "Palette";
 const BORDER_WIDTH: f32 = 2.0;
-const MIN_SEARCH_QUERY_LENGTH: usize = 3;
 const PALETTE_WIDTH: f32 = 600.0;
 const SEARCH_ITEM_HEIGHT: f32 = 56.0;
 const QUICK_SWITCHER_ITEM_HEIGHT: f32 = 28.0;
 const PALETTE_MAX_HEIGHT: f32 = 400.0;
 const SNIPPET_INDENT: f32 = 20.0;
-const SCORE_HIGH_RATIO: f32 = 0.66;
-const SCORE_MEDIUM_RATIO: f32 = 0.33;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PaletteKind {
@@ -52,42 +49,6 @@ pub struct Palette {
     scroll_handle: VirtualListScrollHandle,
 }
 
-fn score_color(cx: &Context<DatalithView>, score: f32, max_score: f32) -> Hsla {
-    let ratio = if max_score > 0.0 {
-        (score / max_score).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    if ratio >= SCORE_HIGH_RATIO {
-        cx.theme().success
-    } else if ratio >= SCORE_MEDIUM_RATIO {
-        cx.theme().warning
-    } else {
-        cx.theme().info
-    }
-}
-
-fn score_badge(score: f32, color: Hsla) -> impl IntoElement {
-    div()
-        .px_1p5()
-        .py_0p5()
-        .rounded_sm()
-        .flex_shrink_0()
-        .bg(color.opacity(0.15))
-        .text_xs()
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(color)
-        .child(format!("{score:.2}"))
-}
-
-fn snippet_highlight(cx: &Context<DatalithView>) -> HighlightStyle {
-    HighlightStyle {
-        background_color: Some(cx.theme().warning.opacity(0.3)),
-        font_weight: Some(FontWeight::SEMIBOLD),
-        ..Default::default()
-    }
-}
-
 fn render_search_hit(
     view: &DatalithView,
     hit: &SearchHit,
@@ -105,15 +66,8 @@ fn render_search_hit(
     };
     let path = hit.path.clone();
     let score = hit.score;
-    let color = score_color(cx, score, max_score);
-    let highlight = snippet_highlight(cx);
-    let highlights: Vec<_> = hit
-        .highlights
-        .iter()
-        .cloned()
-        .map(|range| (range, highlight))
-        .collect();
-    let snippet = StyledText::new(hit.snippet.clone()).with_highlights(highlights);
+    let color = search::score_color(cx, score, max_score);
+    let snippet = search::snippet(hit, cx);
 
     div()
         .px_2()
@@ -141,7 +95,7 @@ fn render_search_hit(
                         .min_w_0()
                         .child(Icon::new(file_icon).size_3())
                         .child(div().flex_1().min_w_0().truncate().child(file_name))
-                        .child(score_badge(score, color)),
+                        .child(search::score_badge(score, color)),
                 )
                 .child(
                     div()
@@ -220,12 +174,7 @@ impl Palette {
     }
 
     pub(crate) fn search(&mut self, catalog: Option<&VaultCatalog>, query: &SharedString) {
-        let query = query.trim().to_string();
-        self.search_results = if query.len() < MIN_SEARCH_QUERY_LENGTH {
-            Vec::new()
-        } else {
-            catalog.map_or_default(|catalog| catalog.search(&query))
-        };
+        self.search_results = search::run(catalog, query);
         self.item_sizes =
             vec![size(px(PALETTE_WIDTH), px(SEARCH_ITEM_HEIGHT)); self.search_results.len()];
     }
@@ -267,11 +216,7 @@ impl Palette {
         let entity = cx.entity();
         let kind = self.kind;
         let item_sizes = self.item_sizes.clone();
-        let max_score = self
-            .search_results
-            .iter()
-            .map(|hit| hit.score)
-            .fold(0.0_f32, f32::max);
+        let max_score = search::max_score(&self.search_results);
 
         v_virtual_list(
             entity,
@@ -381,22 +326,18 @@ impl Palette {
                 !self.quick_switcher_entries.is_empty(),
             ),
         };
-        if query.is_empty() {
-            return match self.kind {
-                PaletteKind::Search => {
-                    Self::render_body_hint(cx, "Start typing to search your vault")
-                        .into_any_element()
-                }
-                PaletteKind::QuickSwitcher if has_results => {
-                    self.render_results(cx).into_any_element()
-                }
-                PaletteKind::QuickSwitcher => {
-                    Self::render_body_hint(cx, "No files open in this vault").into_any_element()
-                }
-            };
+        if self.kind == PaletteKind::Search {
+            return search::hint(query, has_results).map_or_else(
+                || self.render_results(cx).into_any_element(),
+                |hint| Self::render_body_hint(cx, hint).into_any_element(),
+            );
         }
-        if self.kind == PaletteKind::Search && query.len() < MIN_SEARCH_QUERY_LENGTH {
-            return Self::render_body_hint(cx, "Keep typing to search").into_any_element();
+        if query.is_empty() {
+            return if has_results {
+                self.render_results(cx).into_any_element()
+            } else {
+                Self::render_body_hint(cx, "No files open in this vault").into_any_element()
+            };
         }
         if !has_results {
             return Self::render_body_hint(cx, "No files match your query").into_any_element();

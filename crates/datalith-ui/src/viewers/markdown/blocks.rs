@@ -1,46 +1,26 @@
 //! Block-level Markdown rendering: dispatch, blockquotes, lists, tables, code.
 
-use std::ops::Range;
-
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{
     ChildElement, Theme,
     checkbox::Checkbox,
     table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow},
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, ElementId, FontStyle, FontWeight, HighlightStyle, IntoElement, ParentElement,
-    SharedString, Styled, StyledText, div, px,
+    Styled, div, px,
 };
 
 use super::constants::{
     MD_BLOCKQUOTE_BORDER, MD_BLOCKQUOTE_PADDING, MD_CODE_BLOCK_PADDING, MD_CODE_BLOCK_RADIUS,
-    MD_CODE_FONT_SCALE, MD_HEADING_MARGIN, MD_LINE_HEIGHT, MD_LIST_INDENT, MD_PARAGRAPH_MARGIN,
+    MD_CODE_FONT_SCALE, MD_HEADING_MARGIN, MD_LIST_INDENT, MD_PARAGRAPH_MARGIN,
+    MD_TOUCH_CHECKBOX_WIDTH,
 };
-use super::{BlockContext, InlineStyle, MarkdownViewer};
-use crate::BASE_FONT_SIZE;
+use super::{BlockContext, InlineStyle, MarkdownViewer, TOUCH, toggle_task};
 use datalith_core::markdown::{ListItem, MarkdownBlock, MarkdownInline};
 
 impl MarkdownViewer {
-    pub(super) fn render_inline_code(
-        value: &str,
-        style: InlineStyle,
-        ctx: &BlockContext,
-    ) -> AnyElement {
-        let highlight = inline_highlight(
-            InlineStyle {
-                code: true,
-                ..style
-            },
-            ctx.appearance,
-        );
-        div()
-            .min_w_0()
-            .font_family(ctx.code_font.clone())
-            .child(StyledText::new(value.to_owned()).with_highlights([(0..value.len(), highlight)]))
-            .into_any_element()
-    }
-
     pub(super) fn render_blocks(
         &self,
         blocks: &[MarkdownBlock],
@@ -103,7 +83,7 @@ impl MarkdownViewer {
             .w_full()
             .min_w_0()
             .mt(px(margin_top))
-            .pl(px(MD_BLOCKQUOTE_PADDING))
+            .pl(px(MD_BLOCKQUOTE_PADDING * if TOUCH { 3. } else { 1. }))
             .border_l(px(MD_BLOCKQUOTE_BORDER))
             .border_color(ctx.appearance.border)
             .text_color(ctx.appearance.muted_foreground)
@@ -136,22 +116,31 @@ impl MarkdownViewer {
                     }
                 },
                 |checked| {
-                    let id = *ctx.element_id;
-                    *ctx.element_id = id.saturating_add(1);
-                    div()
-                        .flex()
-                        .items_center()
-                        .flex_shrink_0()
-                        .h(px(BASE_FONT_SIZE * MD_LINE_HEIGHT))
-                        .mr_1()
-                        .child(
-                            Checkbox::new(ElementId::NamedInteger(
-                                "md-task-check".into(),
-                                u64::try_from(id).unwrap_or_default(),
-                            ))
-                            .checked(checked),
-                        )
-                        .into_any_element()
+                    let task = ctx.tasks;
+                    ctx.tasks = task.saturating_add(1);
+                    let line = ctx.font_size * ctx.line_height;
+                    let checkbox = Checkbox::new(ElementId::NamedInteger(
+                        "md-task-check".into(),
+                        u64::try_from(task).unwrap_or_default(),
+                    ))
+                    .checked(checked)
+                    .tab_stop(false)
+                    .accessibility_label("Task")
+                    .items_center()
+                    .h(px(line))
+                    .when_some(ctx.input.clone(), |checkbox, input| {
+                        checkbox.on_click(move |_, window, cx| {
+                            toggle_task(&input, task, checked, window, cx);
+                        })
+                    });
+                    // On a touch screen the whole space before the text
+                    // takes the thumb.
+                    let checkbox = if TOUCH {
+                        checkbox.w(px(MD_TOUCH_CHECKBOX_WIDTH.max(line)))
+                    } else {
+                        checkbox.mr_1()
+                    };
+                    div().flex_shrink_0().child(checkbox).into_any_element()
                 },
             );
             div()
@@ -159,6 +148,7 @@ impl MarkdownViewer {
                 .items_start()
                 .w_full()
                 .min_w_0()
+                .when(TOUCH, |row| row.py(px(2.)))
                 .child(
                     div()
                         .flex()
@@ -222,20 +212,34 @@ impl MarkdownViewer {
     ) -> AnyElement {
         let label = language.map(|language| {
             div()
-                .text_size(px(BASE_FONT_SIZE * MD_CODE_FONT_SCALE * 0.8))
+                .text_size(px(ctx.font_size * MD_CODE_FONT_SCALE * 0.8))
                 .text_color(ctx.appearance.muted_foreground)
                 .child(language.clone())
         });
+        let content = gpui_kit::SharedString::from(content.to_owned());
+        let text = gpui_kit::StyledText::new(content.clone());
+        let code = div()
+            .relative()
+            .when(TOUCH && ctx.handler.is_some(), |code| {
+                let id = *ctx.element_id;
+                *ctx.element_id = id.saturating_add(1);
+                code.child(super::selection::underlay(
+                    id,
+                    content,
+                    text.layout().clone(),
+                ))
+            })
+            .child(text);
         div()
             .bg(ctx.appearance.muted)
             .font_family(ctx.code_font.clone())
-            .text_size(px(BASE_FONT_SIZE * MD_CODE_FONT_SCALE))
+            .text_size(px(ctx.font_size * MD_CODE_FONT_SCALE))
             .rounded(px(MD_CODE_BLOCK_RADIUS))
-            .p(px(MD_CODE_BLOCK_PADDING))
+            .p(px(MD_CODE_BLOCK_PADDING * if TOUCH { 3. } else { 1. }))
             .mt(px(margin_top))
             .overflow_x_scrollbar()
             .children(label)
-            .child(content.to_owned())
+            .child(code)
             .into_any_element()
     }
 }
@@ -257,19 +261,6 @@ fn block_margin_top(block: &MarkdownBlock, list_depth: usize, is_first: bool) ->
         _ if list_depth > 0 => 0.0,
         _ => MD_PARAGRAPH_MARGIN,
     }
-}
-
-pub(super) fn flush_inline_text(
-    elements: &mut Vec<AnyElement>,
-    text: &mut String,
-    highlights: &mut Vec<(Range<usize>, HighlightStyle)>,
-) {
-    if text.is_empty() {
-        return;
-    }
-    let styled = StyledText::new(SharedString::from(std::mem::take(text)))
-        .with_highlights(std::mem::take(highlights));
-    elements.push(div().min_w_0().child(styled).into_any_element());
 }
 
 pub(super) fn adjacent_image_run_end(inlines: &[MarkdownInline], start: usize) -> Option<usize> {

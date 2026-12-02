@@ -5,8 +5,15 @@ use conv::{ConvAsUtil, ConvUtil, UnwrapOrInf};
 use super::model::{GraphSnapshot, deterministic_position};
 
 const VELOCITY_DAMPING: f32 = 0.64;
-const COOLING: f32 = 0.996;
+const COOLING: f32 = 0.99;
 const SLEEP_ALPHA: f32 = 0.002;
+/// How warm a node being dragged keeps the layout: its neighbours follow it
+/// without the whole graph starting over.
+const DRAG_ALPHA: f32 = 0.3;
+/// Below this warmth, a layout whose nodes all move slower than
+/// [`SETTLED_SPEED`] pixels a frame is still and stops.
+const SETTLE_ALPHA: f32 = 0.2;
+const SETTLED_SPEED: f32 = 0.05;
 const BARNES_HUT_THETA: f32 = 1.0;
 const MAX_ACCELERATION: f32 = 4.0;
 const MAX_VELOCITY: f32 = 16.0;
@@ -107,6 +114,7 @@ impl Simulation {
         }
 
         let node_count = snapshot.nodes.len();
+        let mut fastest: f32 = 0.0;
         for (index, (node, force)) in snapshot.nodes.iter_mut().zip(forces).enumerate() {
             if pinned == Some(index) {
                 node.velocity = Point::default();
@@ -125,6 +133,7 @@ impl Simulation {
             );
             node.position.x += node.velocity.x;
             node.position.y += node.velocity.y;
+            fastest = fastest.max(vector_length(node.velocity));
             if !node.position.x.is_finite() || !node.position.y.is_finite() {
                 node.position =
                     deterministic_position(&node.relative_path.to_string_lossy(), node_count);
@@ -133,10 +142,21 @@ impl Simulation {
         }
 
         self.alpha *= COOLING;
+        if self.alpha < SETTLE_ALPHA && fastest < SETTLED_SPEED {
+            self.alpha = 0.0;
+        }
     }
 
+    /// A layout that starts as warm as a drag leaves it.
+    pub(super) const fn warm() -> Self {
+        Self { alpha: DRAG_ALPHA }
+    }
+
+    /// Warms the layout up for a node being moved.
     pub(super) const fn reheat(&mut self) {
-        self.alpha = 1.0;
+        if self.alpha < DRAG_ALPHA {
+            self.alpha = DRAG_ALPHA;
+        }
     }
 
     pub(super) const fn is_sleeping(self) -> bool {

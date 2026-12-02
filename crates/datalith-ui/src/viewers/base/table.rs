@@ -483,7 +483,7 @@ fn table_width(column_widths: &[Pixels]) -> Pixels {
     px(column_widths.iter().map(|width| f32::from(*width)).sum())
 }
 
-fn measure_text(
+pub(super) fn measure_text(
     text: &str,
     window: &Window,
     text_style: &gpui_kit::TextStyle,
@@ -511,7 +511,7 @@ fn measure_text(
         .fold(0.0, f32::max)
 }
 
-fn table_cell_text(
+pub(super) fn table_cell_text(
     snapshot: &BaseSnapshot,
     property: &datalith_core::base::DisplayProperty,
     row: &BaseRow,

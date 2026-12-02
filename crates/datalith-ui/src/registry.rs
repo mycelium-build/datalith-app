@@ -160,7 +160,9 @@ pub fn default_registry() -> FileRegistry {
                 let editor = editor?;
                 let state = editor.input()?.clone();
                 Some(ViewerKind::Markdown(
-                    MarkdownViewer::new(state, path.to_path_buf()).with_keyboard(cx),
+                    MarkdownViewer::new(state, path.to_path_buf())
+                        .with_keyboard(cx)
+                        .writable(!datalith_vault::source::is_read_only(path)),
                 ))
             }),
             reload_adapter: Some(reload_text),
@@ -188,9 +190,7 @@ pub fn default_registry() -> FileRegistry {
         FileTypeConfig {
             icon: DatalithIcon::Todo,
             editor_factory: Some(|path, window, cx| {
-                EditorKind::TodoTxt(TodoTxtEditor::new(TodoTxtEditor::new_state(
-                    path, window, cx,
-                )))
+                EditorKind::TodoTxt(TodoTxtEditor::for_document(path, window, cx))
             }),
             viewer_factory: None,
             reload_adapter: Some(reload_todo_txt),
