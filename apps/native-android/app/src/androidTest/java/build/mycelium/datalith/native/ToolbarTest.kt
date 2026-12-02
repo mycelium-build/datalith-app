@@ -56,7 +56,7 @@ class ToolbarTest {
         val cases =
             mutableListOf<Pair<Document?, List<String>>>(
                 null to emptyList(),
-                note to listOf("Share"),
+                note to listOf("Edit", "Share"),
                 note.copy(path = "Image.png") to listOf("Share"),
                 todo to listOf("Filter", "Sort"),
             )

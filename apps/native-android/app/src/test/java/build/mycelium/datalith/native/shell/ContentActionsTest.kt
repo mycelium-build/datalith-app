@@ -15,7 +15,10 @@ class ContentActionsTest {
             note.copy(path = "todo.txt", todo = TodoPage(emptyList(), emptyList(), emptyList(), 0))
         for (readOnly in listOf(false, true)) {
             assertEquals(emptyList<ContentAction>(), null.contentActions(readOnly))
-            assertEquals(listOf(Share), note.contentActions(readOnly))
+            assertEquals(
+                if (readOnly) listOf(Share) else listOf(ToggleEditing, Share),
+                note.contentActions(readOnly),
+            )
             assertEquals(listOf(Share), note.copy(path = "Image.png").contentActions(readOnly))
             assertEquals(listOf(Filter, Sort), todo.contentActions(readOnly))
             for (layout in BaseLayout.entries) {
