@@ -13,8 +13,10 @@
 #   android = { file = "apps/native-android/…/Search.kt", snippet = "IconButton(" }
 #
 # The line in each file carries the comment `parity-allow: <id>` at its end. A marker exempts
-# exactly one finding of its rule on its own line, in the file its site names, on a line holding
-# the snippet; an unused, misplaced or repeated marker fails, as does a marker with no exception.
+# exactly one finding of its rule on its own line, in the file its site names, and only a finding
+# inside the snippet, which is matched against the code of that line token by token, never against
+# the marker's comment; an unused, misplaced or repeated marker fails, as does a
+# marker with no exception.
 #
 # Legacy files (not yet moved onto the core) are not listed here: they are the ratchet of
 # scripts/mobile/parity-baseline.toml. There is no exception yet.
