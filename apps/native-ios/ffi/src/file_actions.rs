@@ -150,7 +150,7 @@ impl Vault {
     /// # Errors
     /// Returns an error when the sibling cannot be created.
     pub fn duplicate(&self, key: &str) -> Result<String, VaultError> {
-        self.record_path(file_ops::duplicate(&self.entry(key)?).map_err(failure)?)
+        self.record_path(file_ops::duplicate(&self.root, &self.entry(key)?).map_err(failure)?)
     }
 
     /// # Errors

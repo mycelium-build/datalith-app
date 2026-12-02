@@ -237,6 +237,7 @@ pub fn rename(catalog: &VaultCatalog, old_path: &Path, new_path: &Path) -> Resul
     }
 
     let total_sources = by_source.len();
+    let canonical_root = fs::canonicalize(&*root).ok();
 
     source::rename(old_path, new_path).with_context(|| {
         format!(
@@ -252,6 +253,10 @@ pub fn rename(catalog: &VaultCatalog, old_path: &Path, new_path: &Path) -> Resul
             let source_path = source_path
                 .strip_prefix(old_path)
                 .map_or_else(|_| source_path.clone(), |suffix| new_path.join(suffix));
+            // The index follows links: a source reached through one may live outside the vault.
+            if !source_inside(canonical_root.as_deref(), &source_path) {
+                return None;
+            }
             let Ok(content) = source::read_to_string(&source_path) else {
                 return None;
             };
@@ -275,6 +280,20 @@ pub fn rename(catalog: &VaultCatalog, old_path: &Path, new_path: &Path) -> Resul
     })
 }
 
+/// Whether a backlink source may be rewritten: a provider document, or a regular file on disk,
+/// not a link, whose real path lies inside the vault's canonical root (no linked folder above it
+/// leads out). A source failing this keeps its links, and the rename reports it incomplete.
+fn source_inside(canonical_root: Option<&Path>, path: &Path) -> bool {
+    if source::is_provider(path) {
+        return true;
+    }
+    let Some(root) = canonical_root else {
+        return false;
+    };
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
+        && fs::canonicalize(path).is_ok_and(|real| real.starts_with(root))
+}
+
 /// Deleted items stay restorable for this long before a later deletion purges them.
 const DELETED_RETENTION: std::time::Duration = std::time::Duration::from_hours(1);
 
@@ -285,14 +304,68 @@ pub struct Deleted {
     staged: PathBuf,
 }
 
-fn deleted_dir(vault_root: &Path) -> Result<PathBuf> {
-    Ok(crate::environment::vault_dir(vault_root)?.join("deleted"))
+/// The vault's private folder `name`, `.datalith[/channel]/name`, created if missing.
+///
+/// Purging, staging and restoring act inside it, so it must be what it looks like: every
+/// component from the vault's canonical root down is a real folder, never a link (a symbolic
+/// link, or a junction on Windows) that would lead those operations out of the vault. The
+/// returned path is canonical.
+fn private_dir(vault_root: &Path, name: &str) -> Result<PathBuf> {
+    let root = fs::canonicalize(vault_root)
+        .with_context(|| format!("Failed to resolve {}", vault_root.display()))?;
+    let directory = crate::environment::vault_dir(&root)?.join(name);
+    let relative = directory
+        .strip_prefix(&root)
+        .context("The vault's private folder is outside the vault")?;
+    let mut current = root.clone();
+    for component in relative.components() {
+        let std::path::Component::Normal(part) = component else {
+            bail!("Invalid private folder {}", directory.display());
+        };
+        current.push(part);
+        if let Err(error) = fs::create_dir(&current)
+            && error.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(error).with_context(|| format!("Failed to create {}", current.display()));
+        }
+        // `symlink_metadata` does not follow: a link is not a folder here.
+        let real_folder = fs::symlink_metadata(&current).is_ok_and(|metadata| metadata.is_dir());
+        ensure!(
+            real_folder,
+            "{} is not a folder of the vault",
+            current.display()
+        );
+    }
+    ensure_canonical(&directory)?;
+    Ok(directory)
+}
+
+/// Fails unless `directory` resolves to itself: no component became a link since it was built.
+fn ensure_canonical(directory: &Path) -> Result<()> {
+    let resolved = fs::canonicalize(directory)
+        .with_context(|| format!("Failed to resolve {}", directory.display()))?;
+    ensure!(
+        resolved == directory,
+        "{} leads out of the vault",
+        directory.display()
+    );
+    Ok(())
+}
+
+/// A fresh name in a private folder, by time: a rename keeps the original mtime.
+fn staging_name() -> String {
+    format!(
+        "{}-{:016x}",
+        unix_seconds(std::time::SystemTime::now()),
+        rand::random::<u64>()
+    )
 }
 
 /// Move `target` into the vault's `deleted` folder so the deletion can be undone.
 ///
 /// # Errors
-/// Returns an error if the target is read-only or cannot be moved to the deleted folder.
+/// Returns an error if the target is read-only, the `deleted` folder is not a real folder inside
+/// the vault, or the target cannot be moved there.
 pub fn delete(vault_root: &Path, target: &Path) -> Result<Deleted> {
     source::ensure_writable(target)?;
     if source::is_provider(vault_root) {
@@ -303,11 +376,7 @@ pub fn delete(vault_root: &Path, target: &Path) -> Result<Deleted> {
                 source::create_dir(&directory)?;
             }
         }
-        directory.push(format!(
-            "{}-{:016x}",
-            unix_seconds(std::time::SystemTime::now()),
-            rand::random::<u64>()
-        ));
+        directory.push(staging_name());
         source::create_dir(&directory)?;
         let staged = directory.join(target.file_name().context("Missing filename")?);
         source::rename(target, &staged)?;
@@ -316,16 +385,10 @@ pub fn delete(vault_root: &Path, target: &Path) -> Result<Deleted> {
             staged,
         });
     }
-    let directory = deleted_dir(vault_root)?;
+    let directory = private_dir(vault_root, "deleted")?;
     purge_deleted(&directory, DELETED_RETENTION);
-    fs::create_dir_all(&directory)
-        .with_context(|| format!("Failed to create {}", directory.display()))?;
-    // Name staged items by deletion time: a rename keeps the original mtime.
-    let staged = directory.join(format!(
-        "{}-{:016x}",
-        unix_seconds(std::time::SystemTime::now()),
-        rand::random::<u64>()
-    ));
+    let staged = directory.join(staging_name());
+    // The name is new in a folder only Datalith writes: nothing there to replace.
     fs::rename(target, &staged)
         .with_context(|| format!("Failed to delete {}", target.display()))?;
     Ok(Deleted {
@@ -338,7 +401,8 @@ pub fn delete(vault_root: &Path, target: &Path) -> Result<Deleted> {
 /// never replaces an item, even one created after the check (`source::rename`).
 ///
 /// # Errors
-/// Returns an error if the original path is occupied or moving the item back fails.
+/// Returns an error if the original path is occupied, the `deleted` folder now leads out of the
+/// vault, or moving the item back fails.
 pub fn restore(deleted: &Deleted) -> Result<()> {
     ensure!(
         !source::exists(&deleted.original),
@@ -348,6 +412,8 @@ pub fn restore(deleted: &Deleted) -> Result<()> {
     if source::is_provider(&deleted.original) {
         return Ok(source::rename(&deleted.staged, &deleted.original)?);
     }
+    // `delete` built the staged path from the canonical `deleted` folder.
+    ensure_canonical(deleted.staged.parent().context("Missing deleted folder")?)?;
     if let Some(parent) = deleted.original.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -360,7 +426,7 @@ fn unix_seconds(time: std::time::SystemTime) -> u64 {
         .map_or(0, |elapsed| elapsed.as_secs())
 }
 
-/// Permanently remove deleted items older than `retention`.
+/// Permanently remove items of a private folder older than `retention`.
 fn purge_deleted(directory: &Path, retention: std::time::Duration) {
     let Ok(entries) = fs::read_dir(directory) else {
         return;
@@ -375,24 +441,33 @@ fn purge_deleted(directory: &Path, retention: std::time::Duration) {
         let expired =
             deleted_at.is_none_or(|seconds| now.saturating_sub(seconds) >= retention.as_secs());
         if expired {
-            let path = entry.path();
-            let _ = if path.is_dir() {
-                fs::remove_dir_all(&path)
-            } else {
-                fs::remove_file(&path)
-            };
+            remove_item(&entry.path());
         }
     }
 }
 
+/// Removes a file, link or folder tree, never following a link (neither does `remove_dir_all`).
+fn remove_item(path: &Path) {
+    let _ = match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(path),
+        Ok(_) => fs::remove_file(path),
+        Err(_) => Ok(()),
+    };
+}
+
 /// Copies `target` beside it under the next free name ("Note 1.md", as [`unique_path`]).
 ///
-/// The copy never replaces an item and never writes through a link: a name anything holds, a
-/// dangling link included, or one taken after it was chosen, is skipped for the next one.
+/// The copy is made whole in the vault's private `copies` folder, keeping what the platform copy
+/// keeps (permissions; extended attributes on macOS through `clonefile`/`fcopyfile`; alternate
+/// streams on Windows), then moved to its name without replacing anything: a name anything
+/// holds, a dangling link included, or one taken after it was chosen, is skipped for the next
+/// one. A failed copy leaves nothing beside `target`. Links are copied as links, never followed:
+/// nothing outside the vault is read or written through them. Windows cannot always create
+/// links, so a link inside a copied folder is left out there and a link `target` fails.
 ///
 /// # Errors
 /// Returns an error if the destination is read-only or copying the item fails.
-pub fn duplicate(target: &Path) -> Result<PathBuf> {
+pub fn duplicate(vault_root: &Path, target: &Path) -> Result<PathBuf> {
     source::ensure_writable(target)?;
 
     let parent = target.parent().unwrap_or_else(|| Path::new("/"));
@@ -412,34 +487,87 @@ pub fn duplicate(target: &Path) -> Result<PathBuf> {
             name.get(dot..).unwrap_or(""),
         )
     });
-    let folder = source::is_dir(target);
-    for counter in 1usize.. {
-        let new_path = parent.join(format!("{stem} {counter}{extension}"));
-        if new_path.symlink_metadata().is_ok() {
-            continue;
+    let copies = private_dir(vault_root, "copies")?;
+    // Copies an interrupted duplicate left behind.
+    purge_deleted(&copies, DELETED_RETENTION);
+    match stage_and_publish(target, &copies, parent, stem, extension) {
+        // `target` is on another volume than `.datalith` (a mount inside the vault): stage
+        // beside it instead, in a hidden folder removed afterwards.
+        Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {
+            let staging = parent.join(format!(".{name}.{}.datalith-copy", staging_name()));
+            fs::create_dir(&staging).and_then(|()| {
+                let result = stage_and_publish(target, &staging, parent, stem, extension);
+                let _ = fs::remove_dir(&staging);
+                result
+            })
         }
-        let created = if folder {
-            fs::create_dir(&new_path).map(|()| None)
-        } else {
-            fs::File::create_new(&new_path).map(Some)
-        };
-        let copy = match created {
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => Err(error),
-            Ok(None) => copy_dir_into(target, &new_path),
-            Ok(Some(file)) => copy_file_into(target, file),
-        };
-        copy.with_context(|| format!("Failed to duplicate {}", target.display()))?;
-        return Ok(new_path);
+        other => other,
     }
-    bail!("No free name for a copy of {}", target.display())
+    .with_context(|| format!("Failed to duplicate {}", target.display()))
 }
 
-/// Copies the bytes and permissions of `from` into `to`, a file just created empty.
-fn copy_file_into(from: &Path, mut to: fs::File) -> std::io::Result<()> {
-    let mut from = fs::File::open(from)?;
-    std::io::copy(&mut from, &mut to)?;
-    to.set_permissions(from.metadata()?.permissions())
+/// Copies `target` into `staging` whole, then moves the copy to the first free
+/// "{stem} {n}{extension}" in `parent`, never replacing. On failure nothing stays behind.
+fn stage_and_publish(
+    target: &Path,
+    staging: &Path,
+    parent: &Path,
+    stem: &str,
+    extension: &str,
+) -> std::io::Result<PathBuf> {
+    let staged = staging.join(staging_name());
+    let result = copy_item(target, &staged, true).and_then(|()| {
+        for counter in 1usize.. {
+            let new_path = parent.join(format!("{stem} {counter}{extension}"));
+            if new_path.symlink_metadata().is_ok() {
+                continue;
+            }
+            match source::rename_no_replace(&staged, &new_path) {
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                other => return other.map(|()| new_path),
+            }
+        }
+        Err(std::io::Error::other("No free name for a copy"))
+    });
+    if result.is_err() {
+        remove_item(&staged);
+    }
+    result
+}
+
+/// Copies the item at `from` to `to`, a name nothing holds, without following links.
+fn copy_item(from: &Path, to: &Path, top: bool) -> std::io::Result<()> {
+    let metadata = fs::symlink_metadata(from)?;
+    if metadata.file_type().is_symlink() {
+        copy_link(from, to, top)
+    } else if metadata.is_dir() {
+        fs::create_dir(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            copy_item(&entry.path(), &to.join(entry.file_name()), false)?;
+        }
+        Ok(())
+    } else {
+        // `to` is new: `copy` replaces nothing. It clones on APFS and Btrfs.
+        fs::copy(from, to).map(drop)
+    }
+}
+
+#[cfg(unix)]
+fn copy_link(from: &Path, to: &Path, _top: bool) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(fs::read_link(from)?, to)
+}
+
+#[cfg(not(unix))]
+fn copy_link(from: &Path, _to: &Path, top: bool) -> std::io::Result<()> {
+    if top {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            format!("{} is a link", from.display()),
+        ))
+    } else {
+        Ok(())
+    }
 }
 
 fn copy_provider(from: &Path, to: &Path) -> Result<()> {
@@ -453,23 +581,6 @@ fn copy_provider(from: &Path, to: &Path) -> Result<()> {
         }
     } else {
         source::save_version(to, None, &source::read(from)?)?;
-    }
-    Ok(())
-}
-
-/// Copies what `src` holds into `dst`, a folder just created empty. Every item is created
-/// exclusively, so nothing that appears in `dst` meanwhile is replaced.
-fn copy_dir_into(src: &Path, dst: &Path) -> std::io::Result<()> {
-    for entry in fs::read_dir(src)? {
-        let entry = entry?;
-        let path = entry.path();
-        let destination = dst.join(entry.file_name());
-        if path.is_dir() {
-            fs::create_dir(&destination)?;
-            copy_dir_into(&path, &destination)?;
-        } else {
-            copy_file_into(&path, fs::File::create_new(&destination)?)?;
-        }
     }
     Ok(())
 }
@@ -534,11 +645,11 @@ mod tests {
         fs::create_dir(root.join("Folder")).unwrap();
         fs::write(root.join("Folder/Child.md"), "child").unwrap();
 
-        let copy = duplicate(&root.join("Note.md")).unwrap();
+        let copy = duplicate(&root, &root.join("Note.md")).unwrap();
         assert_eq!(copy, root.join("Note 2.md"));
         assert_eq!(fs::read_to_string(&copy).unwrap(), "note");
         assert!(!outside.join("Target.md").exists());
-        let folder = duplicate(&root.join("Folder")).unwrap();
+        let folder = duplicate(&root, &root.join("Folder")).unwrap();
         assert_eq!(folder, root.join("Folder 1"));
         assert_eq!(
             fs::read_to_string(folder.join("Child.md")).unwrap(),
@@ -548,11 +659,221 @@ mod tests {
         fs::remove_dir_all(outside).unwrap();
     }
 
+    fn md_types() -> RegisteredFileTypes {
+        RegisteredFileTypes::new([(
+            "md".into(),
+            FileTypeCapabilities {
+                text_search: true,
+                wiki_links: true,
+                yaml_frontmatter: true,
+            },
+        )])
+    }
+
+    /// The names a folder holds, sorted.
+    fn names(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(folder)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_never_purges_or_stages_through_a_linked_deleted_folder() {
+        let root = temp_vault("delete-linked-staging");
+        let outside = temp_vault("delete-linked-outside");
+        // An expired-looking item outside the vault, which a purge through the link would remove.
+        fs::write(outside.join("0-0000000000000000"), "keep").unwrap();
+        fs::create_dir(root.join(crate::DATALITH_DIR_NAME)).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join(".datalith/deleted")).unwrap();
+        fs::write(root.join("Note.md"), "note").unwrap();
+
+        assert!(delete(&root, &root.join("Note.md")).is_err());
+        assert_eq!(
+            fs::read_to_string(outside.join("0-0000000000000000")).unwrap(),
+            "keep"
+        );
+        assert_eq!(names(&outside), ["0-0000000000000000"]);
+        assert!(root.join("Note.md").is_file());
+
+        // `.datalith` itself as a link out of the vault.
+        fs::remove_file(root.join(".datalith/deleted")).unwrap();
+        fs::remove_dir(root.join(crate::DATALITH_DIR_NAME)).unwrap();
+        fs::create_dir(outside.join("deleted")).unwrap();
+        fs::write(outside.join("deleted/0-0000000000000000"), "keep").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join(crate::DATALITH_DIR_NAME)).unwrap();
+        assert!(delete(&root, &root.join("Note.md")).is_err());
+        assert!(outside.join("deleted/0-0000000000000000").is_file());
+        assert!(root.join("Note.md").is_file());
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restore_refuses_a_deleted_folder_that_became_a_link() {
+        let root = temp_vault("restore-linked-staging");
+        let outside = temp_vault("restore-linked-outside");
+        fs::write(root.join("Note.md"), "note").unwrap();
+        let deleted = delete(&root, &root.join("Note.md")).unwrap();
+        let staging = root.join(".datalith/deleted");
+        let staged_name = names(&staging).remove(0);
+        // The deleted folder is swapped for a link to a folder holding a planted item.
+        fs::rename(&staging, root.join(".datalith/moved")).unwrap();
+        fs::write(outside.join(&staged_name), "planted").unwrap();
+        std::os::unix::fs::symlink(&outside, &staging).unwrap();
+
+        assert!(restore(&deleted).is_err());
+        assert!(!root.join("Note.md").exists());
+        assert_eq!(
+            fs::read_to_string(outside.join(&staged_name)).unwrap(),
+            "planted"
+        );
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn duplicate_copies_links_as_links() {
+        let root = temp_vault("duplicate-links");
+        let outside = temp_vault("duplicate-links-outside");
+        fs::write(outside.join("Secret.md"), "secret").unwrap();
+        fs::create_dir(outside.join("Tree")).unwrap();
+        fs::write(outside.join("Tree/Deep.md"), "deep").unwrap();
+        fs::create_dir(root.join("Folder")).unwrap();
+        fs::write(root.join("Folder/Child.md"), "child").unwrap();
+        std::os::unix::fs::symlink(outside.join("Secret.md"), root.join("Folder/File link.md"))
+            .unwrap();
+        std::os::unix::fs::symlink(outside.join("Tree"), root.join("Folder/Folder link")).unwrap();
+
+        let copy = duplicate(&root, &root.join("Folder")).unwrap();
+
+        assert_eq!(copy, root.join("Folder 1"));
+        assert_eq!(fs::read_to_string(copy.join("Child.md")).unwrap(), "child");
+        for (link, target) in [
+            ("File link.md", outside.join("Secret.md")),
+            ("Folder link", outside.join("Tree")),
+        ] {
+            let metadata = fs::symlink_metadata(copy.join(link)).unwrap();
+            assert!(metadata.file_type().is_symlink(), "{link} was followed");
+            assert_eq!(fs::read_link(copy.join(link)).unwrap(), target);
+        }
+        assert_eq!(names(&outside), ["Secret.md", "Tree"]);
+        assert_eq!(names(&outside.join("Tree")), ["Deep.md"]);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_duplicate_leaves_nothing_visible() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = temp_vault("duplicate-unreadable");
+        let note = root.join("Note.md");
+        fs::write(&note, "note").unwrap();
+        fs::set_permissions(&note, fs::Permissions::from_mode(0o000)).unwrap();
+        // Skip where permissions do not bind (running as root).
+        if fs::File::open(&note).is_ok() {
+            fs::remove_dir_all(root).unwrap();
+            return;
+        }
+        fs::create_dir(root.join("Folder")).unwrap();
+        fs::write(root.join("Folder/A.md"), "a").unwrap();
+        fs::write(root.join("Folder/B.md"), "b").unwrap();
+        fs::set_permissions(root.join("Folder/B.md"), fs::Permissions::from_mode(0o000)).unwrap();
+
+        assert!(duplicate(&root, &note).is_err());
+        assert!(duplicate(&root, &root.join("Folder")).is_err());
+
+        assert_eq!(names(&root), [".datalith", "Folder", "Note.md"]);
+        assert_eq!(names(&root.join(".datalith/copies")), Vec::<String>::new());
+        fs::set_permissions(&note, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::set_permissions(root.join("Folder/B.md"), fs::Permissions::from_mode(0o644)).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn duplicate_keeps_extended_attributes() {
+        let root = temp_vault("duplicate-xattr");
+        let note = root.join("Note.md");
+        fs::write(&note, "note").unwrap();
+        let xattr = |arguments: &[&std::ffi::OsStr]| {
+            std::process::Command::new("/usr/bin/xattr")
+                .args(arguments)
+                .output()
+                .unwrap()
+        };
+        let set = xattr(&[
+            "-w".as_ref(),
+            "com.datalith.test".as_ref(),
+            "kept".as_ref(),
+            note.as_os_str(),
+        ]);
+        assert!(set.status.success());
+
+        let copy = duplicate(&root, &note).unwrap();
+
+        let read = xattr(&[
+            "-p".as_ref(),
+            "com.datalith.test".as_ref(),
+            copy.as_os_str(),
+        ]);
+        assert!(
+            read.status.success(),
+            "the copy lost its extended attribute"
+        );
+        assert_eq!(String::from_utf8_lossy(&read.stdout).trim(), "kept");
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "note");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rename_never_rewrites_a_source_through_a_link_out_of_the_vault() {
+        let root = temp_vault("rename-linked-source");
+        let outside = temp_vault("rename-linked-source-outside");
+        fs::write(root.join("Note.md"), "target").unwrap();
+        fs::write(outside.join("Source.md"), "[[Note]]").unwrap();
+        fs::create_dir(outside.join("Tree")).unwrap();
+        fs::write(outside.join("Tree/Deep.md"), "[[Note]]").unwrap();
+        std::os::unix::fs::symlink(outside.join("Source.md"), root.join("Source.md")).unwrap();
+        std::os::unix::fs::symlink(outside.join("Tree"), root.join("Linked")).unwrap();
+        fs::write(root.join("Inside.md"), "[[Note]]").unwrap();
+        let catalog = VaultCatalog::open(&root, md_types()).unwrap();
+        catalog.wait_until_ready(std::time::Duration::from_secs(5));
+
+        let result = rename(&catalog, &root.join("Note.md"), &root.join("Renamed.md")).unwrap();
+
+        // The index found all three sources; only the one inside the vault was rewritten.
+        assert_eq!(result.total_sources, 3);
+        assert_eq!(result.updated_sources, 1);
+        assert_eq!(
+            fs::read_to_string(root.join("Inside.md")).unwrap(),
+            "[[Renamed]]"
+        );
+        assert_eq!(
+            fs::read_to_string(outside.join("Source.md")).unwrap(),
+            "[[Note]]"
+        );
+        assert_eq!(
+            fs::read_to_string(outside.join("Tree/Deep.md")).unwrap(),
+            "[[Note]]"
+        );
+        drop(catalog);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(outside).unwrap();
+    }
+
     #[test]
     fn purge_removes_only_expired_deleted_items() {
         let root = temp_vault("delete-purge");
-        let directory = deleted_dir(&root).unwrap();
-        fs::create_dir_all(&directory).unwrap();
+        let directory = private_dir(&root, "deleted").unwrap();
         let expired = directory.join("0-0000000000000000");
         let unnamed = directory.join("unexpected");
         fs::write(&expired, "").unwrap();
@@ -583,7 +904,7 @@ mod tests {
         assert!(create_folder(&root).is_err());
         assert!(update(&note, "changed").is_err());
         assert!(delete(&root, &note).is_err());
-        assert!(duplicate(&note).is_err());
+        assert!(duplicate(&root, &note).is_err());
         assert!(rename(&catalog, &note, &root.join("Renamed.md")).is_err());
         let personal_note = personal.join("Personal.md");
         fs::write(&personal_note, "personal").unwrap();

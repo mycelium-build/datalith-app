@@ -251,7 +251,8 @@ impl Vault {
         })
     }
     pub fn duplicate(&self, path: &str) -> Result<String> {
-        let new = file_ops::duplicate(&self.path(path)?).map_err(FfiError::from_error)?;
+        let new = file_ops::duplicate(&self.catalog.root(), &self.path(path)?)
+            .map_err(FfiError::from_error)?;
         self.catalog.refresh_paths(vec![new.clone()]);
         Ok(self.relative(&new))
     }

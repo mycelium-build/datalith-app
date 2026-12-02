@@ -443,7 +443,7 @@ impl VaultSession {
             }
             FileOp::Duplicate { path } => {
                 let target = self.item(path)?;
-                let copy = file_ops::duplicate(&target).map_err(anyhow_error)?;
+                let copy = file_ops::duplicate(&self.root, &target).map_err(anyhow_error)?;
                 self.catalog.refresh_paths(vec![copy.clone()]);
                 Ok(FileDone::Duplicated {
                     path: self.relative(&copy),

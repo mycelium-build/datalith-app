@@ -325,8 +325,10 @@ pub fn handle_duplicate(_: &Duplicate, target: Option<PathBuf>, cx: &mut App) {
     with_writable_view!(cx, |view, cx| {
         view.commit_rename(cx);
         let target = target.or_else(|| view.resolve_target(cx));
-        if let Some(target) = target {
-            if let Ok(duplicated) = file_ops::duplicate(&target)
+        if let Some(target) = target
+            && let Some(root) = view.root_path.clone()
+        {
+            if let Ok(duplicated) = file_ops::duplicate(&root, &target)
                 && duplicated.is_file()
             {
                 view.pending_open = Some(PendingOpen::Created(duplicated));

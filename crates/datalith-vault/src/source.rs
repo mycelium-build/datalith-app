@@ -370,10 +370,12 @@ pub fn create_dir(path: &Path) -> io::Result<()> {
 ///
 /// Never replaces an item at `to`, even one that appears after a caller checked the name: that
 /// fails with [`io::ErrorKind::AlreadyExists`]. A rename that only changes the case of the same
-/// item's name, which a case-insensitive volume (APFS by default) sees as taken, renames it.
+/// item's name, which a case-insensitive volume (APFS and NTFS by default) sees as taken, renames
+/// it.
 ///
 /// # Errors
-/// Returns an error if `to` exists or the provider cannot move the item.
+/// Returns an error if `to` exists, the volume cannot move without risking a replacement
+/// ([`io::ErrorKind::Unsupported`]) or the provider cannot move the item.
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     ensure_writable(from)?;
     ensure_writable(to)?;
@@ -386,7 +388,7 @@ pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
         // Providers refuse an existing destination themselves.
         p.rename(f, t)
     } else {
-        match rename_exclusive(from, to) {
+        match rename_no_replace(from, to) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists && same_item(from, to) => {
                 std::fs::rename(from, to)
             }
@@ -395,20 +397,26 @@ pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-/// `rename(2)` that fails when `to` exists, atomically.
+/// Moves `from` to `to` on disk, failing with [`io::ErrorKind::AlreadyExists`] when anything,
+/// a dangling link included, holds `to`: atomically where the volume can.
+///
+/// # Errors
+/// Returns the filesystem error, or [`io::ErrorKind::Unsupported`] on a volume that can neither
+/// move exclusively nor hard-link a file.
 #[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
-fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
+    // `renameatx_np(RENAME_EXCL)` on Apple, `renameat2(RENAME_NOREPLACE)` on Linux and Android.
     match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
         Ok(()) => Ok(()),
         Err(error) => {
             let error = io::Error::from(error);
-            // A volume without the flag (some network and FUSE ones): link and unlink.
+            // A volume without the flag (some network and FUSE ones).
             if matches!(
                 error.kind(),
                 io::ErrorKind::InvalidInput | io::ErrorKind::Unsupported
             ) {
-                rename_by_link(from, to)
+                rename_without_flag(from, to)
             } else {
                 Err(error)
             }
@@ -416,23 +424,46 @@ fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-#[cfg(not(any(target_vendor = "apple", target_os = "linux", target_os = "android")))]
-fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
-    rename_by_link(from, to)
+#[cfg(windows)]
+pub(crate) use windows::rename_no_replace;
+
+#[cfg(not(any(
+    target_vendor = "apple",
+    target_os = "linux",
+    target_os = "android",
+    windows
+)))]
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    rename_without_flag(from, to)
 }
 
-/// The fallback: a file is hard-linked at `to`, which fails atomically when `to` exists, then
-/// unlinked at `from`. A folder cannot be hard-linked; it moves only to a name nothing holds, with
-/// a window between the check and the move that only the platforms above close.
-fn rename_by_link(from: &Path, to: &Path) -> io::Result<()> {
+/// The Unix fallback for a volume without an exclusive move.
+///
+/// A file is hard-linked at `to`, which fails atomically when `to` exists, then unlinked at
+/// `from`; where hard links are unsupported too, the move fails with
+/// [`io::ErrorKind::Unsupported`] rather than check the name and replace. A folder first claims
+/// `to` with an empty folder, which fails when the name is taken; `rename(2)` then moves the
+/// folder over that placeholder, the only item it can replace, and fails if anything was put in
+/// it meanwhile.
+#[cfg(not(windows))]
+fn rename_without_flag(from: &Path, to: &Path) -> io::Result<()> {
     if std::fs::symlink_metadata(from)?.is_dir() {
-        if std::fs::symlink_metadata(to).is_ok() {
-            return Err(io::Error::from(io::ErrorKind::AlreadyExists));
-        }
-        return std::fs::rename(from, to);
+        std::fs::create_dir(to)?;
+        return std::fs::rename(from, to).inspect_err(|_| {
+            let _ = std::fs::remove_dir(to);
+        });
     }
-    std::fs::hard_link(from, to)?;
-    std::fs::remove_file(from)
+    match std::fs::hard_link(from, to) {
+        Ok(()) => std::fs::remove_file(from),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(error),
+        Err(error) => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!(
+                "This volume cannot move {} without risking replacing another item ({error})",
+                from.display()
+            ),
+        )),
+    }
 }
 
 /// Whether `from` and `to` name one item whose name differs only in case: same folder, same
@@ -456,11 +487,21 @@ fn same_item(from: &Path, to: &Path) -> bool {
             _ => false,
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        matches!(
+            (windows::file_id(from), windows::file_id(to)),
+            (Ok(a), Ok(b)) if a == b
+        )
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         false
     }
 }
+
+#[cfg(windows)]
+mod windows;
 
 #[cfg(test)]
 mod tests {
@@ -531,6 +572,39 @@ mod tests {
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, ["note.md"]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The path for volumes without an exclusive move: never replaces, a dangling link included.
+    #[cfg(unix)]
+    #[test]
+    fn fallback_move_never_replaces_an_item() {
+        let root = temporary_dir("fallback");
+        std::fs::write(root.join("A.md"), "a").unwrap();
+        std::fs::write(root.join("B.md"), "b").unwrap();
+        std::os::unix::fs::symlink(root.join("Missing.md"), root.join("Dangling.md")).unwrap();
+        for taken in ["B.md", "Dangling.md"] {
+            let error = rename_without_flag(&root.join("A.md"), &root.join(taken)).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        }
+        assert_eq!(std::fs::read_to_string(root.join("B.md")).unwrap(), "b");
+        assert!(!root.join("Missing.md").exists());
+
+        std::fs::create_dir(root.join("Full")).unwrap();
+        std::fs::write(root.join("Full/Child.md"), "child").unwrap();
+        std::fs::create_dir(root.join("Empty")).unwrap();
+        let error = rename_without_flag(&root.join("Full"), &root.join("Empty")).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert!(root.join("Empty").is_dir());
+
+        rename_without_flag(&root.join("Full"), &root.join("Moved")).unwrap();
+        rename_without_flag(&root.join("A.md"), &root.join("C.md")).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join("Moved/Child.md")).unwrap(),
+            "child"
+        );
+        assert_eq!(std::fs::read_to_string(root.join("C.md")).unwrap(), "a");
+        assert!(!root.join("Full").exists() && !root.join("A.md").exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 

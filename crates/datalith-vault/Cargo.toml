@@ -28,9 +28,13 @@ rayon.workspace = true
 conv.workspace = true
 
 # `rename` never replaces an item: `renameatx_np(RENAME_EXCL)` on Apple, `renameat2(RENAME_NOREPLACE)`
-# on Linux and Android (source.rs).
+# on Linux and Android, `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING` on Windows (source.rs).
 [target.'cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))'.dependencies]
 rustix = { version = "1.1.6", default-features = false, features = ["fs", "std"] }
+
+# `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING` (no-replace rename) and file indexes (same item).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [features]
 # Installs `testing::environment()` automatically, for the tests of crates built on this one.
