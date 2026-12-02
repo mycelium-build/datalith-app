@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -45,6 +46,8 @@ fn staged_name(name: &str) -> String {
 pub fn write(out: &Path, outputs: &Outputs) -> Result<usize> {
     fs::create_dir_all(out).map_err(|e| format!("create {}: {e}", out.display()))?;
     let lock_path = out.join(LOCK);
+    // Opening follows a symlink, so a planted one would be created or opened outside `out`.
+    no_symlink_below(out, Path::new(LOCK))?;
     let lock = fs::File::options()
         .create(true)
         .truncate(false)
@@ -73,6 +76,20 @@ fn no_symlink_below(out: &Path, relative: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Creates `path` with `bytes`, failing if anything (a file or a symlink, which `fs::write` would
+/// follow) is already there. A partial file is removed.
+fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut file = fs::File::options()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| format!("create {}: {e}", path.display()))?;
+    file.write_all(bytes).map_err(|e| {
+        let _ = fs::remove_file(path);
+        format!("write {}: {e}", path.display())
+    })
 }
 
 fn write_locked(out: &Path, outputs: &Outputs) -> Result<usize> {
@@ -106,7 +123,8 @@ fn write_locked(out: &Path, outputs: &Outputs) -> Result<usize> {
             .ok_or_else(|| format!("{} has no file name", path.display()))?;
         // Written beside the target, then renamed over it: a reader never sees half a file.
         let staged = parent.join(staged_name(&name.to_string_lossy()));
-        fs::write(&staged, bytes).map_err(|e| format!("write {}: {e}", staged.display()))?;
+        // Created exclusively: a file or symlink already at this name is never written through.
+        write_new(&staged, bytes)?;
         if let Err(e) = fs::rename(&staged, &path) {
             let _ = fs::remove_file(&staged);
             return Err(format!("replace {}: {e}", path.display()));
@@ -155,7 +173,7 @@ mod tests {
     use std::fs;
     use std::time::{Duration, SystemTime};
 
-    use super::{Outputs, write};
+    use super::{LOCK, Outputs, write, write_new};
 
     #[test]
     fn writes_changes_only_and_removes_stale_files() {
@@ -218,6 +236,34 @@ mod tests {
             .map(|entry| entry.unwrap().file_name())
             .collect();
         assert_eq!(names.len(), 50, "{names:?}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn never_writes_through_a_symlinked_lock_or_staging_file() {
+        use std::os::unix::fs::symlink;
+
+        let dir = std::env::temp_dir().join(format!("mobile-assets-links-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let out = dir.join("out");
+        fs::create_dir_all(&out).unwrap();
+        let outside = dir.join("outside.txt");
+        fs::write(&outside, "outside").unwrap();
+
+        // A symlink at the lock path: the run refuses before opening it.
+        symlink(&outside, out.join(LOCK)).unwrap();
+        let mut outputs = Outputs::default();
+        outputs.add("single.txt", "single");
+        let error = write(&out, &outputs).unwrap_err();
+        assert!(error.contains("symlink"), "{error}");
+        assert!(!out.join("single.txt").exists());
+
+        // A symlink at a staging path: exclusive creation fails instead of following it.
+        let staged = out.join("staged");
+        symlink(&outside, &staged).unwrap();
+        assert!(write_new(&staged, b"staged").is_err());
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "outside");
         fs::remove_dir_all(&dir).unwrap();
     }
 }
