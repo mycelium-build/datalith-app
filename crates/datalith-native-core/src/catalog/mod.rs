@@ -613,6 +613,28 @@ pub fn build(locale: &str) -> Catalog {
 /// `tools/mobile-assets` generates the apps' resources from.
 #[must_use]
 pub fn manifest() -> Value {
+    canonical(manifest_unsorted())
+}
+
+/// `value` with every object's keys in sorted order, whether or not a crate of the build turns on
+/// `serde_json`'s `preserve_order`: the committed manifest is the same from every build.
+fn canonical(value: Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let sorted: std::collections::BTreeMap<String, Value> = map.into_iter().collect();
+            Value::Object(
+                sorted
+                    .into_iter()
+                    .map(|(key, value)| (key, canonical(value)))
+                    .collect(),
+            )
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(canonical).collect()),
+        other => other,
+    }
+}
+
+fn manifest_unsorted() -> Value {
     let commands: Vec<Value> = CommandId::ALL
         .iter()
         .map(|id| {
