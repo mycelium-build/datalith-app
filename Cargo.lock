@@ -1895,6 +1895,7 @@ dependencies = [
  "datalith-native-ios-ffi",
  "datalith-vault",
  "pollster 1.0.1",
+ "roxmltree 0.21.2",
  "serde",
  "serde_json",
  "tempfile",

@@ -7,12 +7,18 @@
 # added, and when a count falls without being lowered here. Lower it with
 #   PARITY_BASELINE=lower scripts/mobile/check-parity.sh
 # which only ever lowers. Each A and I milestone empties its files; the file is empty at X1.
+# `format` is what the counts count (BASELINE_FORMAT in parity_shells.rs): versions are
+# compared within one format only.
+
+format = 2
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ClipActivity.kt"]
-control = 11
-text = 14
+control = 12
+glyph = 1
+text = 15
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/MainActivity.kt"]
+control = 1
 text = 1
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/data/AppearanceStore.kt"]
@@ -20,7 +26,7 @@ text = 9
 storage = 2
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/data/Clip.kt"]
-text = 2
+text = 1
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/data/IntentRoutes.kt"]
 text = 1
@@ -41,40 +47,41 @@ text = 3
 control = 2
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Bars.kt"]
-control = 3
-glyph = 20
+control = 19
+glyph = 21
 text = 20
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Shell.kt"]
-control = 4
+control = 17
 glyph = 3
 text = 9
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Shortcuts.kt"]
+control = 2
 text = 13
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/TaskCheckbox.kt"]
-control = 1
-glyph = 1
+control = 2
+glyph = 2
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Toasts.kt"]
 control = 1
-glyph = 3
+glyph = 4
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/ImageViewer.kt"]
 control = 2
-glyph = 1
+glyph = 2
 text = 4
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/base/Base.kt"]
-control = 7
-glyph = 4
+control = 12
+glyph = 9
 text = 9
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/base/Cells.kt"]
-control = 5
+control = 9
 glyph = 1
-text = 5
+text = 6
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/base/Definition.kt"]
 control = 1
@@ -82,64 +89,70 @@ text = 1
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/base/Kanban.kt"]
 control = 5
+glyph = 1
 text = 6
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/files/Drawer.kt"]
-control = 5
-glyph = 40
+control = 12
+glyph = 49
 text = 23
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/graph/Controls.kt"]
-control = 3
-glyph = 2
+control = 4
+glyph = 4
 text = 5
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/graph/Graph.kt"]
+control = 3
 text = 1
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/graph/NodeAccessibility.kt"]
 text = 3
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/note/Note.kt"]
-control = 5
+control = 6
 glyph = 1
 text = 11
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/search/Search.kt"]
-control = 3
-glyph = 2
+control = 4
+glyph = 6
 text = 9
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/settings/Fonts.kt"]
+control = 5
 text = 2
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/settings/Gallery.kt"]
-control = 4
-glyph = 6
+control = 7
+glyph = 7
 text = 17
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/settings/Notices.kt"]
+control = 1
 text = 5
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/settings/Settings.kt"]
-control = 5
-glyph = 3
+control = 19
+glyph = 7
 text = 25
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/todo/Todo.kt"]
-control = 5
-glyph = 4
+control = 13
+glyph = 5
 text = 12
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/todo/TodoSheets.kt"]
-control = 10
-glyph = 3
+control = 17
+glyph = 4
 text = 19
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/workspace/Workspace.kt"]
+control = 3
 text = 28
 
 ["apps/native-ios/Datalith/AppModel.swift"]
+glyph = 1
 text = 7
 storage = 9
 
@@ -153,8 +166,8 @@ control = 2
 text = 1
 
 ["apps/native-ios/Datalith/BaseView.swift"]
-control = 9
-glyph = 1
+control = 11
+glyph = 5
 text = 13
 
 ["apps/native-ios/Datalith/BrowserActions.swift"]
@@ -162,27 +175,30 @@ control = 1
 text = 2
 
 ["apps/native-ios/Datalith/BrowserSheets.swift"]
-control = 13
+control = 14
+glyph = 5
 text = 18
 
 ["apps/native-ios/Datalith/DatalithApp.swift"]
-control = 4
+control = 5
+glyph = 1
 text = 15
 
 ["apps/native-ios/Datalith/FileShare.swift"]
-control = 1
+control = 2
 text = 2
 
 ["apps/native-ios/Datalith/FontSettings.swift"]
-control = 3
+control = 5
 text = 7
 
 ["apps/native-ios/Datalith/ImageViewer.swift"]
-control = 1
+control = 3
 text = 1
 
 ["apps/native-ios/Datalith/KanbanView.swift"]
 control = 10
+glyph = 1
 text = 6
 
 ["apps/native-ios/Datalith/LicenseNotice.swift"]
@@ -192,12 +208,15 @@ text = 6
 control = 1
 text = 2
 
+["apps/native-ios/Datalith/MarkdownTable.swift"]
+control = 1
+
 ["apps/native-ios/Datalith/NoteEditor.swift"]
 control = 3
 text = 32
 
 ["apps/native-ios/Datalith/NoteReader.swift"]
-control = 1
+control = 4
 text = 9
 
 ["apps/native-ios/Datalith/PaneSheet.swift"]
@@ -206,29 +225,33 @@ text = 1
 
 ["apps/native-ios/Datalith/PropertyCard.swift"]
 control = 2
+glyph = 1
 text = 2
 
 ["apps/native-ios/Datalith/SearchPanel.swift"]
 control = 4
+glyph = 2
 text = 13
 
 ["apps/native-ios/Datalith/SettingsView.swift"]
-control = 7
-glyph = 1
-text = 17
+control = 11
+glyph = 3
+text = 21
 storage = 3
 
 ["apps/native-ios/Datalith/Shell.swift"]
-control = 9
+control = 28
+glyph = 1
 text = 20
 
 ["apps/native-ios/Datalith/Sidebar.swift"]
 control = 12
+glyph = 2
 text = 10
 
 ["apps/native-ios/Datalith/Theme.swift"]
 control = 4
-glyph = 6
+glyph = 7
 
 ["apps/native-ios/Datalith/ThemeDocument.swift"]
 text = 3
@@ -238,13 +261,15 @@ text = 14
 
 ["apps/native-ios/Datalith/ThemeGallery.swift"]
 control = 5
+glyph = 2
 text = 16
 
 ["apps/native-ios/Datalith/ThemeLibrary.swift"]
 text = 5
 
 ["apps/native-ios/Datalith/TodoListView.swift"]
-control = 9
+control = 11
+glyph = 4
 text = 12
 
 ["apps/native-ios/Datalith/TodoPresentation.swift"]
@@ -252,11 +277,12 @@ text = 14
 storage = 2
 
 ["apps/native-ios/Datalith/TodoSheets.swift"]
-control = 12
+control = 15
+glyph = 1
 text = 22
 
 ["apps/native-ios/Datalith/VaultService.swift"]
-glyph = 4
+glyph = 5
 
 ["apps/native-ios/ShareExtension/ShareViewController.swift"]
 control = 5

@@ -151,34 +151,13 @@ impl Lexer<'_> {
         self.out.comments.push(Comment { line, text });
     }
 
-    /// Skips an interpolated expression up to its closing `close`, strings inside included.
-    fn interpolation(&mut self, open: char, close: char) {
-        let mut depth = 1_usize;
-        while let Some(c) = self.peek(0) {
-            if c == '"' {
-                let mut nested = Scanned::default();
-                let mut inner = Lexer {
-                    chars: self.chars.clone(),
-                    at: self.at,
-                    line: self.line,
-                    lang: self.lang,
-                    out: &mut nested,
-                };
-                inner.string(0);
-                self.at = inner.at;
-                self.line = inner.line;
-                continue;
-            }
-            self.bump();
-            if c == open {
-                depth = depth.saturating_add(1);
-            } else if c == close {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return;
-                }
-            }
-        }
+    /// Tokenizes an interpolated expression up to its closing `close`, with the same rules as
+    /// code (strings, chars and comments inside included), and returns its tokens: the caller
+    /// puts them after the literal, so code inside a template is scanned as code.
+    fn interpolation(&mut self, open: char, close: char) -> Vec<Token> {
+        let mark = self.out.tokens.len();
+        self.run_until(Some((open, close)));
+        self.out.tokens.split_off(mark)
     }
 
     /// A string literal starting at `"` (after `hashes` `#` for a Swift raw string, already
@@ -193,6 +172,7 @@ impl Lexer<'_> {
         let raw = hashes > 0 || (triple && self.lang == Lang::Kotlin);
         let mut text = String::new();
         let mut interpolated = false;
+        let mut inner = Vec::new();
         while let Some(c) = self.peek(0) {
             if self.starts_with(&closing) {
                 self.skip(closing.chars().count());
@@ -206,7 +186,7 @@ impl Lexer<'_> {
                 .collect();
             if self.lang == Lang::Swift && self.starts_with(&format!("{escape}(")) {
                 self.skip(escape.chars().count().saturating_add(1));
-                self.interpolation('(', ')');
+                inner.extend(self.interpolation('(', ')'));
                 text.push(HOLE);
                 interpolated = true;
             } else if c == '\\' && !raw {
@@ -214,7 +194,7 @@ impl Lexer<'_> {
                 text.push(' ');
             } else if self.lang == Lang::Kotlin && c == '$' && self.peek(1) == Some('{') {
                 self.skip(2);
-                self.interpolation('{', '}');
+                inner.extend(self.interpolation('{', '}'));
                 text.push(HOLE);
                 interpolated = true;
             } else if self.lang == Lang::Kotlin
@@ -224,12 +204,21 @@ impl Lexer<'_> {
                     .is_some_and(|next| next.is_alphabetic() || next == '_')
             {
                 self.bump();
-                while self
+                let name_line = self.line;
+                let mut name = String::new();
+                while let Some(next) = self
                     .peek(0)
-                    .is_some_and(|next| next.is_alphanumeric() || next == '_')
+                    .filter(|next| next.is_alphanumeric() || *next == '_')
                 {
+                    name.push(next);
                     self.bump();
                 }
+                inner.push(Token {
+                    kind: Kind::Ident,
+                    text: name,
+                    line: name_line,
+                    interpolated: false,
+                });
                 text.push(HOLE);
                 interpolated = true;
             } else {
@@ -238,6 +227,7 @@ impl Lexer<'_> {
             }
         }
         self.push(Kind::Str, text, line, interpolated);
+        self.out.tokens.extend(inner);
     }
 
     /// A Rust raw string `r#"…"#`, the `r` already consumed and `#`s counted.
@@ -323,7 +313,25 @@ impl Lexer<'_> {
     }
 
     fn run(&mut self) {
+        self.run_until(None);
+    }
+
+    /// Tokenizes up to the end, or, inside an interpolation, up to the `close` that balances its
+    /// `open` (consumed, not kept): a bracket inside a string, a char or a comment never counts.
+    fn run_until(&mut self, template: Option<(char, char)>) {
+        let mut depth = 0_usize;
         while let Some(c) = self.peek(0) {
+            if let Some((open, close)) = template {
+                if c == close && depth == 0 {
+                    self.bump();
+                    return;
+                }
+                if c == open {
+                    depth = depth.saturating_add(1);
+                } else if c == close {
+                    depth = depth.saturating_sub(1);
+                }
+            }
             if c.is_whitespace() {
                 self.bump();
             } else if self.starts_with("//") {
@@ -415,9 +423,21 @@ mod tests {
             "Text(\"a \\(b(\"c\")) d\") // Button(\n/* x /* y */ Button( */ #\"r\"q\"#\nz",
             Lang::Swift,
         );
+        // The interpolation's code follows the literal, as tokens.
         assert_eq!(
             texts(&scanned),
-            ["Text", "(", "a \u{1} d", ")", "r\"q", "z"]
+            [
+                "Text",
+                "(",
+                "a \u{1} d",
+                "b",
+                "(",
+                "c",
+                ")",
+                ")",
+                "r\"q",
+                "z"
+            ]
         );
         assert_eq!(scanned.comments.len(), 2);
         assert!(scanned.tokens.first().is_some_and(|t| t.line == 1));
@@ -439,12 +459,47 @@ mod tests {
                 "Text",
                 "(",
                 "\u{1} items \u{1}",
+                "n",
+                "f",
+                "(",
+                "}",
+                ")",
                 ")",
                 "x",
                 "\\n",
                 "when",
-                "\u{1}\\b"
+                "\u{1}\\b",
+                "a"
             ]
+        );
+    }
+
+    /// A bracket inside a char, a string or a comment of a template does not close it: the code
+    /// after the literal is still code.
+    #[test]
+    fn templates_resume_after_their_expression() {
+        let kotlin = scan(
+            "Text(\"${text.count { it == '{' }} and ${s.trim('}')}\")\nButton(onClick = {})",
+            Lang::Kotlin,
+        );
+        let button = kotlin.tokens.iter().find(|token| token.is_ident("Button"));
+        assert!(button.is_some_and(|token| token.line == 2), "{kotlin:?}");
+        assert!(kotlin.tokens.iter().any(|token| token.is_ident("count")));
+        assert!(kotlin.tokens.iter().any(|token| token.is(&Kind::Str, "{")));
+        let kotlin = scan("\"${a /* } */ + \"}\" // }\n}\"\nButton()", Lang::Kotlin);
+        assert!(kotlin.tokens.iter().any(|token| token.is_ident("Button")));
+        assert_eq!(kotlin.comments.len(), 2);
+        let swift = scan(
+            "Text(\"\\(a.filter { $0 == \")\" }.count) \\(f(\"(\"))\")\nButton {}",
+            Lang::Swift,
+        );
+        let button = swift.tokens.iter().find(|token| token.is_ident("Button"));
+        assert!(button.is_some_and(|token| token.line == 2), "{swift:?}");
+        assert!(swift.tokens.iter().any(|token| token.is_ident("filter")));
+        let raw = scan("#\"\\#(x(\")\")) \\(y)\"#\nButton {}", Lang::Swift);
+        assert_eq!(
+            texts(&raw),
+            ["\u{1} \\(y)", "x", "(", ")", ")", "Button", "{", "}"]
         );
     }
 

@@ -12,6 +12,16 @@
 //! how many findings of each rule each one had at F5, and that count can only go down. The
 //! exceptions are in `scripts/mobile/parity-allow.toml`, each bound to one rule and one line in
 //! each shell.
+//!
+//! Known limits, accepted: a static check cannot see everything, and the device walk (S1 on) is
+//! the second line. Not found here:
+//! - a control or glyph imported under another name (`import … as Plain`);
+//! - a `UIControl` subclass of the shell's own;
+//! - a preference store backed by a file of the shell's own;
+//! - a caption built with `Bundle.localizedString` or `String(format:)`;
+//! - a legacy file that swaps one control for another and keeps its count;
+//! - an iOS effect routed to the wrong handler: the iOS app has no unit-test target yet, so the
+//!   wrong-route coverage arrives with the slices.
 #![allow(clippy::panic, reason = "a test fails by panicking")]
 
 mod scan;
@@ -110,10 +120,25 @@ impl Shell {
         }
     }
 
-    /// Whether `path` (from the repository root) is in the registry folder: a path component
-    /// match, so `Datalith/ParityExtras.swift` is not.
+    /// The registry's files, by their path relative to the registry folder: one per closed kind
+    /// and generic renderer, right in the folder.
+    fn registry_files(self) -> BTreeSet<String> {
+        CLOSED_KINDS
+            .iter()
+            .map(|kind| kind.name)
+            .chain(GENERIC_RENDERERS.iter().copied())
+            .map(|name| format!("{name}.{}", self.extension()))
+            .collect()
+    }
+
+    /// Whether `path` (from the repository root) is a registry file, by its path relative to the
+    /// registry folder: `Datalith/ParityExtras.swift` is not, nor is `parity/feature/Item.kt`.
     fn in_registry(self, path: &str) -> bool {
-        Path::new(path).starts_with(self.registry())
+        Path::new(path)
+            .strip_prefix(self.registry())
+            .ok()
+            .and_then(Path::to_str)
+            .is_some_and(|inside| self.registry_files().contains(inside))
     }
 
     /// Catch-alls and stubs, refused in the registry, as token sequences.
@@ -176,17 +201,24 @@ fn screaming(name: &str) -> String {
 // ---------------------------------------------------------------------------------------------
 // Sources
 
-/// Directories never scanned: generated code, build outputs, the Rust FFI crates, tests.
+/// The folders of generated code, from the repository root: these exact paths, never any folder
+/// that happens to be named `Generated`.
+const GENERATED_ROOTS: &[&str] = &["apps/native-ios/Generated"];
+
+/// Directories never scanned: build outputs, the Rust FFI crates, tests.
 fn skipped_dir(name: &str) -> bool {
     matches!(
         name,
-        "Generated" | "build" | "DerivedData" | "ffi" | "scripts" | ".gradle" | ".build"
+        "build" | "DerivedData" | "ffi" | "scripts" | ".gradle" | ".build"
     ) || name.ends_with(".xcodeproj")
         || name.ends_with("Tests")
         || name.starts_with('.')
 }
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    if GENERATED_ROOTS.contains(&relative(dir).as_str()) {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -243,8 +275,6 @@ fn has_extension(path: &str, extensions: &[&str]) -> bool {
 /// A shell's code file, scanned.
 struct Source {
     path: String,
-    /// The raw lines, for exception snippets.
-    lines: Vec<String>,
     tokens: Vec<Token>,
     /// The `parity-allow:` markers of its comments: id and 1-based line.
     markers: Vec<(String, usize)>,
@@ -268,7 +298,6 @@ fn load(shell: Shell, path: &str) -> Source {
         .collect();
     Source {
         path: path.to_owned(),
-        lines: text.lines().map(str::to_owned).collect(),
         tokens: scan::without_imports(scanned.tokens),
         markers,
     }
@@ -329,6 +358,8 @@ struct Finding {
     line: usize,
     rule: Rule,
     what: String,
+    /// The token it was found at, in the file's tokens.
+    token: usize,
 }
 
 /// `SwiftUI` and `UIKit` controls and interactions, refused as constructed (`Name(` or `Name {`).
@@ -524,6 +555,10 @@ const SWIFT_SILENT_CALLS: &[&str] = &[
     "assertionFailure",
     "Logger",
     "available",
+    // Identifiers and format patterns, never shown.
+    "accessibilityIdentifier",
+    "dateFormat",
+    "setLocalizedDateFormatFromTemplate",
 ];
 
 const KOTLIN_SILENT_CALLS: &[&str] = &[
@@ -536,7 +571,22 @@ const KOTLIN_SILENT_CALLS: &[&str] = &[
     "checkNotNull",
     "assert",
     "TODO",
+    // Identifiers and format patterns, never shown.
+    "testTag",
+    "SimpleDateFormat",
+    "ofPattern",
+    "DecimalFormat",
+    "applyPattern",
+    "applyLocalizedPattern",
 ];
+
+/// Properties whose string is an identifier or a format pattern: `name = "…"` is never shown.
+const SILENT_PROPERTIES: &[&str] = &["testTag", "dateFormat", "positiveFormat", "negativeFormat"];
+
+/// Compose named arguments that attach an action to a call that is no control of its own:
+/// `Surface(onClick = …)`, `Card(onClick = …)`.
+const KOTLIN_ACTION_ARGUMENTS: &[&str] =
+    &["onClick", "onLongClick", "onDoubleClick", "onCheckedChange"];
 
 /// Logger methods (`logger.error(…)`, `Log.w(…)`).
 const LOG_METHODS: &[&str] = &[
@@ -552,6 +602,7 @@ const SWIFT_STORAGE: &[&str] = &[
 
 const KOTLIN_STORAGE: &[&str] = &[
     "SharedPreferences",
+    "getPreferences",
     "getSharedPreferences",
     "getDefaultSharedPreferences",
     "PreferenceManager",
@@ -694,8 +745,10 @@ fn ident_finding(shell: Shell, tokens: &[Token], at: usize) -> Option<(Rule, Str
             {
                 return found(Rule::Control, name);
             }
+            // Semantics actions: `onClick(label) { … }`, `onClick { … }`.
             if matches!(name, "onClick" | "onLongClick")
-                && next.is_some_and(|token| token.is_punct('('))
+                && opens_call(next)
+                && !before(tokens, at, 1).is_some_and(|token| token.is_ident("fun"))
             {
                 return found(Rule::Control, name);
             }
@@ -784,54 +837,292 @@ fn frame(shell: Shell, tokens: &[Token], open: usize) -> Frame {
     }
 }
 
-/// Every finding in a scanned file, in order.
-fn findings(shell: Shell, tokens: &[Token]) -> Vec<Finding> {
+/// The legacy helpers of a shell, by name, with the rule a call to one breaks: each type or
+/// function a legacy file ([`F5_LEGACY`]) declares at its top level (or in a top-level
+/// `extension`), not private, whose body constructs a control or draws a glyph, itself or through
+/// another helper: `IconAction`, `Pixel`, `Tool`, `Glyph`, the legacy screens. A call to one is
+/// that control or glyph: outside the registry a new file may not call it, and each call in a
+/// legacy file counts in the baseline. Methods of types are not helpers: their names are too
+/// common to tell apart, and they are reached through their type.
+type Helpers = BTreeMap<String, Rule>;
+
+/// Keywords that declare a type or a function.
+const DECLARES: &[&str] = &[
+    "extension",
+    "struct",
+    "class",
+    "enum",
+    "actor",
+    "protocol",
+    "interface",
+    "object",
+    "func",
+    "fun",
+];
+
+/// Declared names that are never helpers: a view's body, an initializer.
+const NOT_HELPERS: &[&str] = &["body", "init", "makeBody", "Companion"];
+
+/// A type or function declared in a file: its name and the tokens from its keyword to the end of
+/// its body.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Declaration {
+    name: String,
+    /// Its keyword: `struct`, `fun`, `extension`…
+    keyword: String,
+    private: bool,
+    /// At the file's top level, or right inside a top-level `extension`.
+    top: bool,
+    start: usize,
+    end: usize,
+}
+
+/// The name a declaration keyword at `at` declares: `struct Name`, `fun <T> Name`, the `name` of
+/// `fun Receiver.name`. None for `enum class` (the `class` declares), `object :` and the like.
+fn declared_name(tokens: &[Token], at: usize) -> Option<String> {
+    let mut index = at.saturating_add(1);
+    if tokens.get(index).is_some_and(|token| token.is_punct('<')) {
+        let mut depth = 0_usize;
+        while let Some(token) = tokens.get(index) {
+            if token.is_punct('<') {
+                depth = depth.saturating_add(1);
+            } else if token.is_punct('>') {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    break;
+                }
+            }
+            index = index.saturating_add(1);
+        }
+        index = index.saturating_add(1);
+    }
+    let first = tokens
+        .get(index)
+        .filter(|token| token.kind == Kind::Ident)?;
+    if DECLARES.contains(&first.text.as_str())
+        || matches!(first.text.as_str(), "var" | "let" | "val")
+    {
+        return None;
+    }
+    let mut name = first.text.clone();
+    while tokens
+        .get(index.saturating_add(1))
+        .is_some_and(|token| token.is_punct('.'))
+        && let Some(member) = tokens
+            .get(index.saturating_add(2))
+            .filter(|token| token.kind == Kind::Ident)
+    {
+        name.clone_from(&member.text);
+        index = index.saturating_add(2);
+    }
+    Some(name)
+}
+
+/// The types and functions a file declares, each with the tokens of its body: up to its closing
+/// brace, or, for an expression body (`fun F() = Icon(…)`), up to the next declaration.
+fn declarations(tokens: &[Token]) -> Vec<Declaration> {
+    let mut out: Vec<Declaration> = Vec::new();
+    // Declarations whose body brace is open: index in `out`, brace depth inside.
+    let mut open: Vec<(usize, usize)> = Vec::new();
+    // A declaration whose body has not started: index in `out`, brace and bracket depth.
+    let mut pending: Option<(usize, usize, usize)> = None;
+    let (mut depth, mut parens) = (0_usize, 0_usize);
+    for (at, token) in tokens.iter().enumerate() {
+        if token.kind == Kind::Ident
+            && DECLARES.contains(&token.text.as_str())
+            && !before(tokens, at, 1).is_some_and(|token| token.is_punct('.'))
+        {
+            if let Some((index, _, _)) = pending.take()
+                && let Some(declaration) = out.get_mut(index)
+            {
+                declaration.end = at.saturating_sub(1);
+            }
+            if let Some(name) = declared_name(tokens, at) {
+                let line = token.line;
+                let private = tokens
+                    .get(..at)
+                    .unwrap_or_default()
+                    .iter()
+                    .rev()
+                    .take_while(|token| token.line == line)
+                    .any(|token| token.is_ident("private") || token.is_ident("fileprivate"));
+                let in_extension = |index: &(usize, usize)| {
+                    out.get(index.0)
+                        .is_some_and(|outer| outer.keyword == "extension" && outer.top)
+                };
+                let top = depth == 0 || (depth == 1 && open.last().is_some_and(in_extension));
+                pending = Some((out.len(), depth, parens));
+                out.push(Declaration {
+                    name,
+                    keyword: token.text.clone(),
+                    private,
+                    top,
+                    start: at,
+                    end: tokens.len(),
+                });
+            }
+            continue;
+        }
+        if token.is_punct('(') || token.is_punct('[') {
+            parens = parens.saturating_add(1);
+        } else if token.is_punct(')') || token.is_punct(']') {
+            parens = parens.saturating_sub(1);
+        } else if token.is_punct('{') {
+            if let Some((index, at_depth, at_parens)) = pending
+                && at_depth == depth
+                && at_parens == parens
+            {
+                pending = None;
+                open.push((index, depth.saturating_add(1)));
+            }
+            depth = depth.saturating_add(1);
+        } else if token.is_punct('}') {
+            if let Some((index, at_depth, _)) = pending
+                && at_depth == depth
+            {
+                pending = None;
+                if let Some(declaration) = out.get_mut(index) {
+                    declaration.end = at;
+                }
+            }
+            while let Some((index, inside)) = open.last().copied()
+                && inside >= depth
+            {
+                open.pop();
+                if let Some(declaration) = out.get_mut(index) {
+                    declaration.end = at;
+                }
+            }
+            depth = depth.saturating_sub(1);
+        }
+    }
+    out
+}
+
+/// The helpers declared in `legacy` files, to a fixed point: a function that calls a helper is
+/// one too.
+fn helpers_of(shell: Shell, legacy: &[&Source]) -> Helpers {
+    let mut helpers = Helpers::new();
+    loop {
+        let mut next = Helpers::new();
+        for source in legacy {
+            let found = findings(shell, &source.tokens, &helpers);
+            for declaration in declarations(&source.tokens) {
+                if declaration.private
+                    || !declaration.top
+                    || declaration.keyword == "extension"
+                    || NOT_HELPERS.contains(&declaration.name.as_str())
+                {
+                    continue;
+                }
+                let inside = found.iter().filter(|finding| {
+                    (declaration.start..=declaration.end).contains(&finding.token)
+                        && matches!(finding.rule, Rule::Control | Rule::Glyph)
+                });
+                for finding in inside {
+                    // A helper with both is a control helper: `Control` sorts first.
+                    let rule = next.entry(declaration.name.clone()).or_insert(finding.rule);
+                    *rule = (*rule).min(finding.rule);
+                }
+            }
+        }
+        if next == helpers {
+            return helpers;
+        }
+        helpers = next;
+    }
+}
+
+/// Whether the name at `at` calls a helper: `Name(`, `Name {` or `.name(`, not its declaration.
+fn helper_call(tokens: &[Token], at: usize, helpers: &Helpers) -> Option<Rule> {
+    let rule = helpers.get(tokens.get(at)?.text.as_str())?;
+    let declared = before(tokens, at, 1).is_some_and(|token| {
+        token.kind == Kind::Ident && DECLARATIONS.contains(&token.text.as_str())
+    });
+    (opens_call(after(tokens, at, 1)) && !declared).then_some(*rule)
+}
+
+/// Every finding in a scanned file, in order. `helpers` are the shell's legacy helpers.
+fn findings(shell: Shell, tokens: &[Token], helpers: &Helpers) -> Vec<Finding> {
     let mut out = Vec::new();
-    let mut frames: Vec<Frame> = Vec::new();
+    // Per open parenthesis: what it belongs to, and the name it calls.
+    let mut frames: Vec<(Frame, Option<String>)> = Vec::new();
     let mut named_text: BTreeSet<usize> = BTreeSet::new();
+    let mut push = |token: &Token, at: usize, rule: Rule, what: String| {
+        out.push(Finding {
+            line: token.line,
+            rule,
+            what,
+            token: at,
+        });
+    };
     for (at, token) in tokens.iter().enumerate() {
         match token.kind {
-            Kind::Punct if token.is_punct('(') => frames.push(frame(shell, tokens, at)),
+            Kind::Punct if token.is_punct('(') => {
+                let callee = before(tokens, at, 1)
+                    .filter(|token| token.kind == Kind::Ident)
+                    .map(|token| token.text.clone());
+                frames.push((frame(shell, tokens, at), callee));
+            }
             Kind::Punct if token.is_punct(')') => {
                 frames.pop();
             }
             Kind::Ident => {
-                if let Some((rule, what)) = ident_finding(shell, tokens, at) {
-                    out.push(Finding {
-                        line: token.line,
-                        rule,
-                        what,
-                    });
+                if let Some(rule) = helper_call(tokens, at, helpers) {
+                    let what = format!("{}, a legacy {} helper", token.text, rule.id());
+                    push(token, at, rule, what);
+                } else if let Some((rule, what)) = ident_finding(shell, tokens, at) {
+                    push(token, at, rule, what);
+                }
+                let name = token.text.as_str();
+                let assigned = after(tokens, at, 1).is_some_and(|token| token.is_punct('='))
+                    && !after(tokens, at, 2).is_some_and(|token| token.is_punct('='));
+                let declared = before(tokens, at, 1).is_some_and(|token| {
+                    ["val", "var", "let"]
+                        .iter()
+                        .any(|kind| token.is_ident(kind))
+                });
+                // `Surface(onClick = …)`: an action given to a call that is no control itself.
+                let callee = frames.last().and_then(|(_, callee)| callee.as_deref());
+                let control_call = callee.is_some_and(|callee| {
+                    KOTLIN_CONTROLS.contains(&callee)
+                        || KOTLIN_ACTION_MODIFIERS.contains(&callee)
+                        || helpers.contains_key(callee)
+                });
+                if shell == Shell::Android
+                    && KOTLIN_ACTION_ARGUMENTS.contains(&name)
+                    && assigned
+                    && !declared
+                    && !control_call
+                {
+                    push(token, at, Rule::Control, format!("{name} = …"));
+                }
+                if assigned && SILENT_PROPERTIES.contains(&name) {
+                    named_text.insert(at.saturating_add(2));
                 }
                 let named = shell == Shell::Android
-                    && KOTLIN_TEXT_NAMES.contains(&token.text.as_str())
-                    && after(tokens, at, 1).is_some_and(|token| token.is_punct('='))
+                    && KOTLIN_TEXT_NAMES.contains(&name)
+                    && assigned
                     && after(tokens, at, 2).is_some_and(|token| token.kind == Kind::Str);
                 if named {
                     named_text.insert(at.saturating_add(2));
-                    out.push(Finding {
-                        line: token.line,
-                        rule: Rule::Text,
-                        what: format!("{} = \"…\"", token.text),
-                    });
+                    push(token, at, Rule::Text, format!("{name} = \"…\""));
                 }
             }
             Kind::Str => {
-                if named_text.contains(&at) || frames.contains(&Frame::Silent) {
+                if named_text.contains(&at)
+                    || frames.iter().any(|(frame, _)| *frame == Frame::Silent)
+                {
                     continue;
                 }
-                let what = if frames.last() == Some(&Frame::Text) {
+                let what = if frames.last().map(|(frame, _)| *frame) == Some(Frame::Text) {
                     "a literal in a text call"
                 } else if is_prose(&token.text) {
                     "a prose literal"
                 } else {
                     continue;
                 };
-                out.push(Finding {
-                    line: token.line,
-                    rule: Rule::Text,
-                    what: format!("{what}: {:?}", token.text),
-                });
+                push(token, at, Rule::Text, format!("{what}: {:?}", token.text));
             }
             Kind::Punct | Kind::Number => {}
         }
@@ -952,20 +1243,41 @@ fn apply_markers(
             ));
             continue;
         }
-        let text = source
-            .lines
-            .get(line.saturating_sub(1))
-            .map_or("", String::as_str);
-        if site.is_some_and(|site| !text.contains(&site.snippet)) {
+        // The snippet is matched against the code of the marker's line, token by token: text
+        // that only appears in the marker's comment, or in a string, names nothing.
+        let snippet: Vec<String> = site.map_or_else(Vec::new, |site| {
+            scan::scan(&site.snippet, shell.lang())
+                .tokens
+                .into_iter()
+                .map(|token| token.text)
+                .collect()
+        });
+        let spans: Vec<std::ops::Range<usize>> = (0..source.tokens.len())
+            .filter(|start| {
+                !snippet.is_empty()
+                    && snippet.iter().enumerate().all(|(offset, text)| {
+                        source
+                            .tokens
+                            .get(start.saturating_add(offset))
+                            .is_some_and(|token| token.line == *line && token.text == *text)
+                    })
+            })
+            .map(|start| start..start.saturating_add(snippet.len()))
+            .collect();
+        if spans.is_empty() {
             problems.push(format!(
-                "{place}: parity-allow: {id} is not on the line its snippet names"
+                "{place}: parity-allow: {id} is not on the code its snippet names"
             ));
             continue;
         }
         let hits: Vec<usize> = found
             .iter()
             .enumerate()
-            .filter(|(_, finding)| finding.line == *line && finding.rule == exception.rule)
+            .filter(|(_, finding)| {
+                finding.line == *line
+                    && finding.rule == exception.rule
+                    && spans.iter().any(|span| span.contains(&finding.token))
+            })
             .map(|(index, _)| index)
             .collect();
         match hits.as_slice() {
@@ -973,7 +1285,7 @@ fn apply_markers(
                 found.remove(*one);
             }
             [] => problems.push(format!(
-                "{place}: parity-allow: {id} is unused: no {} finding on its line",
+                "{place}: parity-allow: {id} is unused: no {} finding in its snippet",
                 exception.rule.id()
             )),
             _ => problems.push(format!(
@@ -1084,8 +1396,22 @@ const F5_LEGACY: &[&str] = &[
     "apps/native-ios/Shared/SharedVaults.swift",
 ];
 
-fn baseline_from(text: &str) -> Result<Baseline, String> {
-    let table: toml::Table = text.parse().map_err(|error| format!("{error}"))?;
+/// What the baseline's counts count. Each format counts more than the one before it, so versions
+/// are compared only within one format, and the file must be in this one. 1: F5. 2: also calls
+/// to legacy helpers, named actions and semantics actions, and the code inside string templates.
+/// Raising it is a reviewed change of this file, never of the baseline alone.
+const BASELINE_FORMAT: i64 = 2;
+
+/// A baseline and its format (1 when the file names none).
+fn baseline_from(text: &str) -> Result<(i64, Baseline), String> {
+    let mut table: toml::Table = text.parse().map_err(|error| format!("{error}"))?;
+    let format = match table.remove("format") {
+        None => 1,
+        Some(value) => value
+            .as_integer()
+            .filter(|format| (1..=BASELINE_FORMAT).contains(format))
+            .ok_or_else(|| format!("format is a whole number up to {BASELINE_FORMAT}"))?,
+    };
     let mut out = Baseline::new();
     for (path, counts) in table {
         let counts = counts
@@ -1102,7 +1428,7 @@ fn baseline_from(text: &str) -> Result<Baseline, String> {
         }
         out.insert(path, rules);
     }
-    Ok(out)
+    Ok((format, out))
 }
 
 fn baseline_text(baseline: &Baseline) -> String {
@@ -1115,8 +1441,11 @@ fn baseline_text(baseline: &Baseline) -> String {
          # can only leave: the check fails when a count rises, when a file not listed at F5 is\n\
          # added, and when a count falls without being lowered here. Lower it with\n\
          #   PARITY_BASELINE=lower scripts/mobile/check-parity.sh\n\
-         # which only ever lowers. Each A and I milestone empties its files; the file is empty at X1.\n",
+         # which only ever lowers. Each A and I milestone empties its files; the file is empty at X1.\n\
+         # `format` is what the counts count (BASELINE_FORMAT in parity_shells.rs): versions are\n\
+         # compared within one format only.\n",
     );
+    let _ = writeln!(text, "\nformat = {BASELINE_FORMAT}");
     for (path, rules) in baseline {
         let _ = write!(text, "\n[\"{path}\"]\n");
         for (rule, count) in rules {
@@ -1128,7 +1457,7 @@ fn baseline_text(baseline: &Baseline) -> String {
 
 /// Every committed version of the baseline reachable from HEAD, newest first. Empty when git or
 /// the history is not there (a shallow clone has one version).
-fn committed_baselines() -> Vec<(String, Baseline)> {
+fn committed_baselines() -> Vec<(String, i64, Baseline)> {
     let root = repo();
     let Ok(log) = Command::new("git")
         .arg("-C")
@@ -1148,8 +1477,8 @@ fn committed_baselines() -> Vec<(String, Baseline)> {
                 .output()
                 .ok()
                 .filter(|output| output.status.success())?;
-            let baseline = baseline_from(&String::from_utf8_lossy(&shown.stdout)).ok()?;
-            Some((commit.to_owned(), baseline))
+            let (format, baseline) = baseline_from(&String::from_utf8_lossy(&shown.stdout)).ok()?;
+            Some((commit.to_owned(), format, baseline))
         })
         .collect()
 }
@@ -1187,20 +1516,28 @@ fn check_shells(baseline: &Baseline, exceptions: &[Exception]) -> Report {
     let mut seen: BTreeMap<(String, Shell), usize> = BTreeMap::new();
     let mut scanned: BTreeSet<String> = BTreeSet::new();
     for shell in Shell::ALL {
-        for source in sources(shell) {
+        let sources = sources(shell);
+        let legacy: Vec<&Source> = sources
+            .iter()
+            .filter(|source| F5_LEGACY.contains(&source.path.as_str()))
+            .collect();
+        let helpers = helpers_of(shell, &legacy);
+        for source in &sources {
             scanned.insert(source.path.clone());
             let registry = shell.in_registry(&source.path);
-            let all = findings(shell, &source.tokens)
+            let all = findings(shell, &source.tokens, &helpers)
                 .into_iter()
                 .filter(|finding| !(registry && finding.rule.registry_may()))
                 .collect();
-            let (found, marker_problems) =
-                apply_markers(shell, &source, all, exceptions, &mut seen);
+            let (found, marker_problems) = apply_markers(shell, source, all, exceptions, &mut seen);
             problems.extend(marker_problems);
             let mut per_rule: BTreeMap<Rule, usize> = BTreeMap::new();
             for finding in &found {
                 let count = per_rule.entry(finding.rule).or_default();
                 *count = count.saturating_add(1);
+            }
+            if !per_rule.is_empty() {
+                counts.insert(source.path.clone(), per_rule.clone());
             }
             let Some(allowed) = baseline.get(&source.path) else {
                 problems.extend(found.iter().map(|finding| {
@@ -1242,10 +1579,6 @@ fn check_shells(baseline: &Baseline, exceptions: &[Exception]) -> Report {
                         rule.id()
                     ));
                 }
-            }
-            per_rule.retain(|_, count| *count > 0);
-            if !per_rule.is_empty() {
-                counts.insert(source.path.clone(), per_rule);
             }
         }
     }
@@ -1301,15 +1634,24 @@ fn stale_baseline(baseline: &Baseline, scanned: &BTreeSet<String>) -> Vec<String
 }
 
 fn baseline() -> Baseline {
-    baseline_from(&read(&repo().join(BASELINE)))
-        .unwrap_or_else(|error| panic!("{BASELINE}: {error}"))
+    let (format, baseline) = baseline_from(&read(&repo().join(BASELINE)))
+        .unwrap_or_else(|error| panic!("{BASELINE}: {error}"));
+    assert_eq!(
+        format, BASELINE_FORMAT,
+        "{BASELINE}: format must be {BASELINE_FORMAT}, what the check now counts"
+    );
+    baseline
 }
 
-/// The baseline problems that need git: a count raised against a committed version.
+/// The baseline problems that need git: a count raised against a committed version of the same
+/// format.
 fn baseline_history(current: &Baseline) -> Vec<String> {
     let versions = committed_baselines();
     let mut problems = Vec::new();
-    for (commit, committed) in &versions {
+    for (commit, format, committed) in &versions {
+        if *format != BASELINE_FORMAT {
+            continue;
+        }
         for raise in raised(committed, current) {
             problems.push(format!(
                 "{BASELINE}: {raise} since {commit}: the baseline only goes down"
@@ -1317,7 +1659,14 @@ fn baseline_history(current: &Baseline) -> Vec<String> {
         }
     }
     for pair in versions.windows(2) {
-        if let [(newer_commit, newer), (older_commit, older)] = pair {
+        if let [
+            (newer_commit, newer_format, newer),
+            (older_commit, older_format, older),
+        ] = pair
+        {
+            if newer_format != older_format {
+                continue;
+            }
             for raise in raised(older, newer) {
                 problems.push(format!(
                     "{BASELINE}: {raise} in {newer_commit} (after {older_commit}): the baseline \
@@ -1390,47 +1739,47 @@ fn platform_names() -> BTreeMap<String, String> {
         .platform_names
 }
 
-/// The `name="…"` and text of each `<string>`, `<plurals>` and `<string-array>` of an XML file.
-fn string_resources(xml: &str) -> Vec<(String, String, String)> {
-    let mut out = Vec::new();
-    for tag in ["string", "plurals", "string-array"] {
-        let open = format!("<{tag}");
-        for (at, _) in xml.match_indices(&open) {
-            let rest = xml.get(at..).unwrap_or_default();
-            let boundary = rest.chars().nth(open.chars().count());
-            if !boundary.is_some_and(|c| c.is_whitespace() || c == '>' || c == '/') {
-                continue;
-            }
-            let element = rest.split_once('>').map_or(rest, |(element, _)| element);
-            let name = attribute(element, "name").unwrap_or_default();
-            let text = rest
-                .split_once('>')
-                .and_then(|(_, body)| body.split_once('<'))
-                .map_or("", |(text, _)| text)
-                .trim()
-                .to_owned();
-            out.push((tag.to_owned(), name, text));
-        }
-    }
-    out
+const ANDROID_NS: &str = "http://schemas.android.com/apk/res/android";
+
+/// A string resource of a values file: its tag (`string`, `plurals`, `string-array`, or `item`
+/// typed `string`), its name and its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct StringResource {
+    tag: String,
+    name: String,
+    text: String,
 }
 
-fn attribute(element: &str, name: &str) -> Option<String> {
-    element.match_indices(name).find_map(|(at, _)| {
-        let spaced = element
-            .get(..at)
-            .and_then(|head| head.chars().last())
-            .is_some_and(char::is_whitespace);
-        let value = element
-            .get(at.saturating_add(name.len())..)?
-            .trim_start()
-            .strip_prefix('=')?
-            .trim_start()
-            .strip_prefix('"')?
-            .split_once('"')?
-            .0;
-        spaced.then(|| value.to_owned())
-    })
+/// Each string resource of an XML file, read with an XML parser: either quote style, any
+/// attribute order, `<item type="string">` as surely as `<string>`.
+fn string_resources(xml: &str) -> Result<Vec<StringResource>, String> {
+    let document = roxmltree::Document::parse(xml).map_err(|error| error.to_string())?;
+    Ok(document
+        .descendants()
+        .filter(roxmltree::Node::is_element)
+        .filter_map(|node| {
+            let tag = node.tag_name().name();
+            let tag = match tag {
+                "string" | "plurals" | "string-array" => tag.to_owned(),
+                "item" => {
+                    let kind = node.attribute("type")?;
+                    matches!(kind, "string" | "plurals" | "array")
+                        .then(|| format!("item type=\"{kind}\""))?
+                }
+                _ => return None,
+            };
+            let text: String = node
+                .descendants()
+                .filter(roxmltree::Node::is_text)
+                .filter_map(|text| text.text())
+                .collect();
+            Some(StringResource {
+                tag,
+                name: node.attribute("name").unwrap_or_default().to_owned(),
+                text: text.trim().to_owned(),
+            })
+        })
+        .collect())
 }
 
 /// UI text in the shells' resource files: string tables, layouts and menus.
@@ -1459,7 +1808,14 @@ fn resource_problems() -> Vec<String> {
             continue;
         }
         let xml = read(&repo().join(&path));
-        for (tag, name, text) in string_resources(&xml) {
+        let resources = match string_resources(&xml) {
+            Ok(resources) => resources,
+            Err(error) => {
+                problems.push(format!("{path}: not XML the check can read: {error}"));
+                continue;
+            }
+        };
+        for StringResource { tag, name, text } in resources {
             let platform = ANDROID_PLATFORM_STRINGS
                 .iter()
                 .find(|(resource, _)| *resource == name)
@@ -1476,15 +1832,18 @@ fn resource_problems() -> Vec<String> {
                 )),
             }
         }
-        for attribute_name in [
-            "android:text",
-            "android:title",
-            "android:contentDescription",
-        ] {
-            if attribute(&xml, attribute_name).is_some_and(|value| !value.starts_with('@')) {
-                problems.push(format!(
-                    "{path}: {attribute_name} holds text: app text comes from the core"
-                ));
+        let document = roxmltree::Document::parse(&xml).ok();
+        let nodes = document.iter().flat_map(roxmltree::Document::descendants);
+        for node in nodes.filter(roxmltree::Node::is_element) {
+            for name in ["text", "title", "contentDescription", "hint", "tooltipText"] {
+                if node
+                    .attribute((ANDROID_NS, name))
+                    .is_some_and(|value| !value.starts_with('@') && !value.starts_with('?'))
+                {
+                    problems.push(format!(
+                        "{path}: android:{name} holds text: app text comes from the core"
+                    ));
+                }
             }
         }
     }
@@ -1650,18 +2009,15 @@ fn registry_debt(shell: Shell) -> Vec<String> {
     let root = repo();
     let registry = root.join(shell.registry());
     let mut debt = Vec::new();
-    let expected: BTreeSet<String> = CLOSED_KINDS
-        .iter()
-        .map(|kind| kind.name)
-        .chain(GENERIC_RENDERERS.iter().copied())
-        .map(|name| format!("{name}.{}", shell.extension()))
-        .collect();
+    let expected = shell.registry_files();
     let mut present = Vec::new();
     walk(&registry, &mut present);
     for path in &present {
+        // By its path inside the registry: `feature/Item.kt` is not the registry's `Item.kt`.
         let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
+            .strip_prefix(&registry)
+            .ok()
+            .and_then(Path::to_str)
             .unwrap_or_default();
         if !expected.contains(name) {
             debt.push(format!(
@@ -1786,22 +2142,130 @@ fn parity_shells_handle_every_kind() {
 // ---------------------------------------------------------------------------------------------
 // Platform names
 
-/// The `<tag …>` element of `xml` that holds `needle`, from its `<` to its `>`.
-fn element_holding<'a>(xml: &'a str, needle: &str) -> Option<&'a str> {
-    let at = xml.find(needle)?;
-    let head = xml.get(..=at)?;
-    let start = head.rfind('<')?;
-    let tail = xml.get(start..)?;
-    let end = tail.find('>')?;
-    tail.get(..=end)
+/// What an intent filter offers: the launcher entry or the share target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Offer {
+    Launcher,
+    Share,
 }
 
-/// An `android:label`, with `@string/<name>` resolved through the allowed platform strings.
-fn manifest_label(element: &str, resources: &BTreeMap<String, String>) -> Option<String> {
-    let label = attribute(element, "android:label")?;
-    label
-        .strip_prefix("@string/")
-        .map_or_else(|| Some(label.clone()), |name| resources.get(name).cloned())
+fn offer(filter: roxmltree::Node<'_, '_>) -> Option<Offer> {
+    let named = |tag: &str, value: &str| {
+        filter.children().any(|child| {
+            child.has_tag_name(tag) && child.attribute((ANDROID_NS, "name")) == Some(value)
+        })
+    };
+    if named("action", "android.intent.action.SEND")
+        || named("action", "android.intent.action.SEND_MULTIPLE")
+    {
+        Some(Offer::Share)
+    } else if named("action", "android.intent.action.MAIN")
+        && named("category", "android.intent.category.LAUNCHER")
+    {
+        Some(Offer::Launcher)
+    } else {
+        None
+    }
+}
+
+/// An activity's name without its package, so a flavour's `.ClipActivity` meets the main one.
+fn short_name(name: &str) -> &str {
+    name.rsplit('.').next().unwrap_or(name)
+}
+
+/// The labels the system shows for the app and its share target, in every production manifest
+/// (each source set's, which the build merges): every `android:label` the application, an
+/// activity or an intent filter sets must be the app's name, or the share target's name on the
+/// share target. A share target with no label of its own shows the application's.
+fn manifest_problems(
+    manifests: &[(String, String)],
+    resources: &BTreeMap<String, String>,
+    app: &str,
+    share: &str,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut documents = Vec::new();
+    for (path, xml) in manifests {
+        match roxmltree::Document::parse(xml) {
+            Ok(document) => documents.push((path, document)),
+            Err(error) => problems.push(format!("{path}: not XML the check can read: {error}")),
+        }
+    }
+    let activities = |document: &roxmltree::Document<'_>| -> Vec<(String, bool)> {
+        document
+            .descendants()
+            .filter(|node| node.has_tag_name("activity") || node.has_tag_name("activity-alias"))
+            .map(|node| {
+                let name = short_name(node.attribute((ANDROID_NS, "name")).unwrap_or_default());
+                let labelled = node.attribute((ANDROID_NS, "label")).is_some();
+                (name.to_owned(), labelled)
+            })
+            .collect()
+    };
+    let shares: BTreeSet<String> = documents
+        .iter()
+        .flat_map(|(_, document)| document.descendants())
+        .filter(|node| node.has_tag_name("intent-filter") && offer(*node) == Some(Offer::Share))
+        .filter_map(|node| node.parent_element())
+        .filter_map(|node| node.attribute((ANDROID_NS, "name")))
+        .map(|name| short_name(name).to_owned())
+        .collect();
+    let mut launchers = 0_usize;
+    for (path, document) in &documents {
+        for node in document.descendants().filter(roxmltree::Node::is_element) {
+            let tag = node.tag_name().name();
+            if tag == "intent-filter" && offer(node) == Some(Offer::Launcher) {
+                launchers = launchers.saturating_add(1);
+            }
+            let Some(label) = node.attribute((ANDROID_NS, "label")) else {
+                continue;
+            };
+            let resolved = label
+                .strip_prefix("@string/")
+                .map_or(Some(label), |name| resources.get(name).map(String::as_str));
+            let on_share = match tag {
+                "intent-filter" => offer(node) == Some(Offer::Share),
+                "activity" | "activity-alias" => node
+                    .attribute((ANDROID_NS, "name"))
+                    .is_some_and(|name| shares.contains(short_name(name))),
+                _ => false,
+            };
+            let expected = if on_share { share } else { app };
+            if resolved != Some(expected) {
+                problems.push(format!(
+                    "{path}: <{tag}> android:label={label:?} shows {resolved:?}, not the [platform] \
+                     name {expected:?} of strings/en.toml"
+                ));
+            }
+        }
+    }
+    let application_labelled = documents.iter().any(|(_, document)| {
+        document.descendants().any(|node| {
+            node.has_tag_name("application") && node.attribute((ANDROID_NS, "label")).is_some()
+        })
+    });
+    if !application_labelled {
+        problems.push("no manifest gives <application> an android:label".to_owned());
+    }
+    if launchers == 0 {
+        problems.push("no manifest has a launcher activity".to_owned());
+    }
+    if shares.is_empty() {
+        problems.push("no manifest has a share target".to_owned());
+    }
+    for name in &shares {
+        let labelled = documents.iter().any(|(_, document)| {
+            activities(document)
+                .iter()
+                .any(|(activity, labelled)| activity == name && *labelled)
+        });
+        if !labelled && app != share {
+            problems.push(format!(
+                "{name} shows the application's label {app:?}, not the share name {share:?}"
+            ));
+        }
+    }
+    problems
 }
 
 /// The app name and the share target's name in the platform files are `[platform]`'s.
@@ -1837,28 +2301,28 @@ fn parity_platform_names_match() {
         "iOS share target name"
     );
 
-    let resources: BTreeMap<String, String> = shell_files(Shell::Android)
+    let files = shell_files(Shell::Android);
+    let resources: BTreeMap<String, String> = files
         .iter()
         .filter(|path| path.contains("/res/values") && has_extension(path, &["xml"]))
-        .flat_map(|path| string_resources(&read(&repo().join(path))))
-        .map(|(_, name, text)| (name, text))
+        .flat_map(|path| {
+            string_resources(&read(&repo().join(path)))
+                .unwrap_or_else(|error| panic!("{path}: {error}"))
+        })
+        .filter(|resource| resource.tag == "string" || resource.tag == "item type=\"string\"")
+        .map(|resource| (resource.name, resource.text))
         .collect();
-    let manifest = read(&repo().join("apps/native-android/app/src/main/AndroidManifest.xml"));
-    let application = element_holding(&manifest, "<application")
-        .unwrap_or_else(|| panic!("AndroidManifest.xml has no <application>"));
-    assert_eq!(
-        manifest_label(application, &resources).as_deref(),
-        Some(app.as_str()),
-        "Android app name"
+    let manifests: Vec<(String, String)> = files
+        .iter()
+        .filter(|path| path.ends_with("/AndroidManifest.xml"))
+        .map(|path| (path.clone(), read(&repo().join(path))))
+        .collect();
+    let problems = manifest_problems(&manifests, &resources, &app, &share);
+    assert!(
+        problems.is_empty(),
+        "Android app and share names:\n{}",
+        problems.join("\n")
     );
-    // The clip activity inherits the application's label unless it sets one.
-    let clip = element_holding(
-        &manifest,
-        "android:name=\"build.mycelium.datalith.native.ClipActivity\"",
-    )
-    .unwrap_or_else(|| panic!("AndroidManifest.xml has no ClipActivity"));
-    let clip = manifest_label(clip, &resources).unwrap_or_else(|| app.clone());
-    assert_eq!(clip, share, "Android share target name");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1910,7 +2374,7 @@ fn parity_debt() {
 
 fn rules_of(shell: Shell, code: &str) -> Vec<(usize, &'static str)> {
     let tokens = scan::without_imports(scan::scan(code, shell.lang()).tokens);
-    findings(shell, &tokens)
+    findings(shell, &tokens, &Helpers::new())
         .into_iter()
         .map(|finding| (finding.line, finding.rule.id()))
         .collect()
@@ -1985,6 +2449,40 @@ fn private_ui_is_found_by_syntax() {
             (8, "text"),
         ]
     );
+    // Compose actions given as named arguments or semantics actions, and the activity's
+    // preferences.
+    let kotlin = "Surface(onClick = { open() }) { }\n\
+                  Card(modifier = m, onClick = go) { }\n\
+                  Box(Modifier.semantics { onClick { true } })\n\
+                  Box(Modifier.semantics { onLongClick(label = l) { true } })\n\
+                  val p = activity.getPreferences(0)\n\
+                  IconButton(onClick = {}) { }\n\
+                  fun Row(onClick: () -> Unit = {}) { val onClick = 1 }";
+    assert_eq!(
+        rules_of(Shell::Android, kotlin),
+        [
+            (1, "control"),
+            (2, "control"),
+            (3, "control"),
+            (4, "control"),
+            (5, "storage"),
+            (6, "control"),
+        ]
+    );
+    // Identifiers and format patterns are not prose.
+    let swift = "Text(item.label).accessibilityIdentifier(\"settings open\")\n\
+                 formatter.dateFormat = \"yyyy MM dd\"\n\
+                 let t = DateFormatter.dateFormat(fromTemplate: \"yyyy MM dd\", options: 0, locale: nil)\n\
+                 f.setLocalizedDateFormatFromTemplate(\"yyyy MM dd\")";
+    assert_eq!(rules_of(Shell::Ios, swift), []);
+    let kotlin = "Box(Modifier.testTag(\"settings open\"))\n\
+                  Box(Modifier.semantics { testTag = \"settings open\" })\n\
+                  val f = SimpleDateFormat(\"yyyy MM dd\", Locale.US)\n\
+                  val g = DateTimeFormatter.ofPattern(\"yyyy MM dd\")";
+    assert_eq!(rules_of(Shell::Android, kotlin), []);
+    // A template's code is code: what follows a `{` in a char inside it is still scanned.
+    let kotlin = "val n = \"${text.count { it == '{' }}\"\nButton(onClick = {}) { }";
+    assert_eq!(rules_of(Shell::Android, kotlin), [(2, "control")]);
     // Layout stays free: stacks, padding, frames, colours and the core's own strings.
     let layout = "VStack(spacing: 4) { Text(item.label).padding(8).frame(maxWidth: .infinity) }\n\
                   .accessibilityIdentifier(item.key)";
@@ -1997,6 +2495,13 @@ fn private_ui_is_found_by_syntax() {
 fn registry_membership_is_by_path_component() {
     assert!(Shell::Ios.in_registry("apps/native-ios/Datalith/Parity/Item.swift"));
     assert!(!Shell::Ios.in_registry("apps/native-ios/Datalith/ParityExtras.swift"));
+    assert!(!Shell::Ios.in_registry("apps/native-ios/Datalith/Parity/Extras.swift"));
+    let android = Shell::Android.registry();
+    assert!(Shell::Android.in_registry(&format!("{android}/Item.kt")));
+    assert!(!Shell::Android.in_registry(&format!("{android}/feature/Item.kt")));
+    // Only the generated roots are skipped, not any folder named `Generated`.
+    assert!(!skipped_dir("Generated"));
+    assert_eq!(GENERATED_ROOTS, ["apps/native-ios/Generated"]);
     assert!(android_production(
         "apps/native-android/app/src/main/kotlin/a/B.kt"
     ));
@@ -2009,6 +2514,84 @@ fn registry_membership_is_by_path_component() {
     assert!(!android_production(
         "apps/native-android/app/src/androidTest/java/a/B.kt"
     ));
+}
+
+/// The reviewer's bypass: a new view that calls a legacy helper, even wrapped in `AnyView` or a
+/// `ViewModifier`, ships a control of its own.
+#[test]
+fn legacy_helper_calls_are_found() {
+    let legacy = |path: &str, text: &str, lang: Lang| Source {
+        path: path.to_owned(),
+        tokens: scan::without_imports(scan::scan(text, lang).tokens),
+        markers: Vec::new(),
+    };
+    let theme = legacy(
+        "Theme.swift",
+        "struct Pixel: View { var body: some View { Image(name) } }\n\
+         struct IconAction: View {\n  var body: some View { Button(action: action) { Pixel(icon) } }\n}\n\
+         private struct Hidden: View { var body: some View { Button(\"\") {} } }\n\
+         enum Theme { static let ink = 1 }\n\
+         struct Screen { func open() { Toggle(isOn: x) {} } }\n\
+         extension View { func barItem() -> some View { Toggle(isOn: x) {} } }",
+        Lang::Swift,
+    );
+    let helpers = helpers_of(Shell::Ios, &[&theme]);
+    let names: Vec<(&str, Rule)> = helpers
+        .iter()
+        .map(|(name, rule)| (name.as_str(), *rule))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("IconAction", Rule::Control),
+            ("Pixel", Rule::Glyph),
+            ("Screen", Rule::Control),
+            ("barItem", Rule::Control),
+        ]
+    );
+    let caller = "struct NewView: View {\n\
+                  var body: some View { AnyView(IconAction(icon: \"gear\", label: l, id: k) {}) }\n\
+                  }\n\
+                  struct Wrap: ViewModifier {\n\
+                  func body(content: Content) -> some View { content.overlay(IconAction(icon: i, label: l, id: k) {}) }\n\
+                  }\n\
+                  let p = Pixel(icon)\n\
+                  let v = Text(x).barItem()\n\
+                  let s = Screen().open()";
+    let tokens = scan::scan(caller, Lang::Swift).tokens;
+    let found: Vec<(usize, Rule)> = findings(Shell::Ios, &tokens, &helpers)
+        .into_iter()
+        .map(|finding| (finding.line, finding.rule))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (2, Rule::Control),
+            (5, Rule::Control),
+            (7, Rule::Glyph),
+            (8, Rule::Control),
+            (9, Rule::Control),
+        ]
+    );
+    let bars = legacy(
+        "Bars.kt",
+        "@Composable\nfun Glyph(id: Int, label: String? = null) = Icon(painterResource(id), label)\n\
+         @Composable\nfun Tool(id: Int, click: () -> Unit) {\n  Box(Modifier.combinedClickable(onClick = click)) { Glyph(id) }\n}\n\
+         internal fun BarSurface(content: @Composable () -> Unit) { Column { content() } }",
+        Lang::Kotlin,
+    );
+    let helpers = helpers_of(Shell::Android, &[&bars]);
+    assert_eq!(
+        helpers.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["Glyph", "Tool"]
+    );
+    let caller = "@Composable fun NewBar() {\n  BarSurface {\n    Tool(R.x, click = {})\n    Glyph(1)\n  }\n}";
+    let tokens = scan::scan(caller, Lang::Kotlin).tokens;
+    let found: Vec<(usize, Rule)> = findings(Shell::Android, &tokens, &helpers)
+        .into_iter()
+        .map(|finding| (finding.line, finding.rule))
+        .collect();
+    assert_eq!(found, [(3, Rule::Control), (4, Rule::Glyph)]);
 }
 
 #[test]
@@ -2055,7 +2638,6 @@ fn markers_bind_to_one_finding_at_their_site() {
         let scanned = scan::scan(text, Lang::Swift);
         Source {
             path: path.to_owned(),
-            lines: text.lines().map(str::to_owned).collect(),
             tokens: scanned.tokens,
             markers: scanned
                 .comments
@@ -2068,7 +2650,7 @@ fn markers_bind_to_one_finding_at_their_site() {
         }
     };
     let run = |source: &Source| {
-        let found = findings(Shell::Ios, &source.tokens);
+        let found = findings(Shell::Ios, &source.tokens, &Helpers::new());
         let mut seen = BTreeMap::new();
         apply_markers(Shell::Ios, source, found, &exceptions, &mut seen)
     };
@@ -2090,6 +2672,19 @@ fn markers_bind_to_one_finding_at_their_site() {
     // Not unused.
     let (_, problems) = run(&source("a.swift", "let x = 1 // parity-allow: clear"));
     assert_eq!(problems.len(), 1);
+    // The snippet names the code, not the marker's comment: a toggle does not use the button's
+    // exception by quoting it.
+    let (left, problems) = run(&source(
+        "a.swift",
+        "Toggle(isOn: x) {} // parity-allow: clear Button {",
+    ));
+    assert_eq!((left.len(), problems.len()), (1, 1), "{problems:?}");
+    let (left, problems) = run(&source(
+        "a.swift",
+        "Toggle(isOn: x) { Text(\"Button\") } // parity-allow: clear",
+    ));
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(left.iter().any(|finding| finding.rule == Rule::Control));
     // An exception names a site in both shells.
     assert!(
         exceptions_from(
@@ -2102,35 +2697,80 @@ fn markers_bind_to_one_finding_at_their_site() {
 
 #[test]
 fn the_baseline_only_goes_down() {
-    let older = baseline_from("[\"a.kt\"]\ntext = 2\n").unwrap_or_else(|error| panic!("{error}"));
-    let newer = baseline_from("[\"a.kt\"]\ntext = 3\n[\"b.kt\"]\ncontrol = 1\n")
-        .unwrap_or_else(|error| panic!("{error}"));
+    let parse = |text: &str| baseline_from(text).unwrap_or_else(|error| panic!("{error}"));
+    let (format, older) = parse("[\"a.kt\"]\ntext = 2\n");
+    assert_eq!(format, 1);
+    let (_, newer) = parse("format = 2\n[\"a.kt\"]\ntext = 3\n[\"b.kt\"]\ncontrol = 1\n");
     assert_eq!(raised(&older, &newer).len(), 2);
     assert_eq!(raised(&newer, &older), Vec::<String>::new());
-    assert_eq!(
-        baseline_from(&baseline_text(&newer)).unwrap_or_else(|error| panic!("{error}")),
-        newer
-    );
+    assert_eq!(parse(&baseline_text(&newer)), (BASELINE_FORMAT, newer));
+    // A format the check does not know is refused, so the file cannot jump ahead of the code.
+    assert!(baseline_from(&format!("format = {}\n", BASELINE_FORMAT.saturating_add(1))).is_err());
 }
 
 #[test]
 fn string_resources_and_labels_are_read_whole() {
-    let xml = "<resources>\n<string name=\"app_name\">Datalith</string>\n\
-               <string-array name=\"a\"><item>x</item></string-array>\n</resources>";
-    let found = string_resources(xml);
-    assert_eq!(found.len(), 2);
+    let xml = "<resources>\n<string name='app_name'>Datalith</string>\n\
+               <string-array name=\"a\"><item>x</item></string-array>\n\
+               <item type=\"string\" name=\"b\">Hello there</item>\n\
+               <item type=\"id\" name=\"c\"/>\n</resources>";
+    let found = string_resources(xml).unwrap_or_else(|error| panic!("{error}"));
+    let tags: Vec<(&str, &str)> = found
+        .iter()
+        .map(|resource| (resource.tag.as_str(), resource.name.as_str()))
+        .collect();
+    assert_eq!(
+        tags,
+        [
+            ("string", "app_name"),
+            ("string-array", "a"),
+            ("item type=\"string\"", "b")
+        ]
+    );
     assert!(
         found
+            .first()
+            .is_some_and(|resource| resource.text == "Datalith")
+    );
+    let ns = "xmlns:android=\"http://schemas.android.com/apk/res/android\"";
+    let main = format!(
+        "<manifest {ns}><application android:label='App'>\n\
+         <activity android:name='a.MainActivity'><intent-filter>\n\
+         <action android:name='android.intent.action.MAIN'/>\n\
+         <category android:name='android.intent.category.LAUNCHER'/></intent-filter></activity>\n\
+         <activity android:label=\"Clip\" android:name=\"a.ClipActivity\"><intent-filter>\n\
+         <action android:name=\"android.intent.action.SEND\"/></intent-filter></activity>\n\
+         </application></manifest>"
+    );
+    let resources = BTreeMap::from([("share".to_owned(), "Clip".to_owned())]);
+    let run = |manifests: &[(&str, &str)]| {
+        let manifests: Vec<(String, String)> = manifests
             .iter()
-            .any(|(tag, name, text)| tag == "string" && name == "app_name" && text == "Datalith")
+            .map(|(path, xml)| ((*path).to_owned(), (*xml).to_owned()))
+            .collect();
+        manifest_problems(&manifests, &resources, "App", "Clip")
+    };
+    assert_eq!(run(&[("main", &main)]), Vec::<String>::new());
+    // A launcher activity that sets a label of its own.
+    let launcher = main.replace(
+        "<activity android:name='a.MainActivity'>",
+        "<activity android:name='a.MainActivity' android:label='Other'>",
     );
-    // The label is read from the element `android:name` is in, wherever the attributes sit.
-    let manifest = "<activity android:label=\"Clip\"\n  android:name=\"a.ClipActivity\" />\n\
-                    <activity android:name=\"a.Other\" android:label=\"Other\" />";
-    let element = element_holding(manifest, "android:name=\"a.ClipActivity\"")
-        .unwrap_or_else(|| panic!("no element"));
-    assert_eq!(
-        manifest_label(element, &BTreeMap::new()).as_deref(),
-        Some("Clip")
+    assert_eq!(run(&[("main", &launcher)]).len(), 1);
+    // A release manifest that relabels the application or the share target.
+    let release = format!(
+        "<manifest {ns}><application android:label=\"Release\">\n\
+         <activity android:name=\".ClipActivity\" android:label=\"@string/missing\"/>\n\
+         </application></manifest>"
     );
+    assert_eq!(run(&[("main", &main), ("release", &release)]).len(), 2);
+    // A share target with no label of its own shows the application's.
+    let inherits = main.replace(" android:label=\"Clip\"", "");
+    assert_eq!(run(&[("main", &inherits)]).len(), 1);
+    // A label on the share filter itself is what the chooser shows.
+    let filter = main.replace(
+        "<intent-filter>\n<action android:name=\"android.intent.action.SEND\"",
+        "<intent-filter android:label=\"@string/share\">\n<action android:name=\"android.intent.action.SEND\"",
+    );
+    assert_eq!(run(&[("main", &filter)]), Vec::<String>::new());
 }
