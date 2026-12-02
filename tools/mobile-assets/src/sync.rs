@@ -24,6 +24,8 @@ pub struct Outputs {
     pub owned_dirs: Vec<PathBuf>,
     /// Every generated file, relative to the output directory.
     pub files: BTreeMap<PathBuf, Vec<u8>>,
+    /// Exact files an older version generated outside the owned directories: removed if present.
+    pub retired: Vec<PathBuf>,
 }
 
 impl Outputs {
@@ -57,8 +59,39 @@ pub fn write(out: &Path, outputs: &Outputs) -> Result<usize> {
     changed
 }
 
+/// Refuses a path under `out` that goes through a symlink: the tool never writes or removes
+/// files outside the directory it was given.
+fn no_symlink_below(out: &Path, relative: &Path) -> Result<()> {
+    let mut path = out.to_path_buf();
+    for part in relative.components() {
+        path.push(part);
+        if path.is_symlink() {
+            return Err(format!(
+                "{} is a symlink; refusing to write through it",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn write_locked(out: &Path, outputs: &Outputs) -> Result<usize> {
     let mut changed = 0_usize;
+    for relative in outputs
+        .files
+        .keys()
+        .chain(&outputs.owned_dirs)
+        .chain(&outputs.retired)
+    {
+        no_symlink_below(out, relative)?;
+    }
+    for relative in &outputs.retired {
+        let path = out.join(relative);
+        if path.is_file() {
+            fs::remove_file(&path).map_err(|e| format!("remove {}: {e}", path.display()))?;
+            changed = changed.saturating_add(1);
+        }
+    }
     for (relative, bytes) in &outputs.files {
         let path = out.join(relative);
         if fs::read(&path).is_ok_and(|current| current == *bytes) {
