@@ -1,0 +1,66 @@
+package build.mycelium.datalith.native.parity
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+import build.mycelium.datalith.core.Action
+import build.mycelium.datalith.core.Item
+import build.mycelium.datalith.core.SurfaceKind
+import build.mycelium.datalith.core.drawable
+import build.mycelium.datalith.native.shell.Glyph
+import build.mycelium.datalith.native.theme.colors
+
+// The generic renderer of a catalog Item (architecture §12.3): the only way the app draws a button.
+// The core gives the key, label, icon, enabled and marked state; this file decides only how they
+// look on a surface of the given kind.
+
+@Composable
+fun ItemView(item: Item, kind: SurfaceKind, dispatch: (Action) -> Unit) {
+    Row(
+        Modifier.defaultMinSize(48.dp, 48.dp)
+            .testTag(item.key)
+            .semantics(mergeDescendants = true) {
+                contentDescription = item.label
+                if (item.marked) selected = true
+            }
+            .clickable(
+                enabled = item.enabled,
+                role = Role.Button,
+                onClick = { dispatch(Action.Command(item.command)) },
+            )
+            .padding(horizontal = if (kind.showsLabel) 16.dp else 0.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box {
+            Glyph(
+                item.icon.drawable,
+                tint = if (item.enabled) colors.fg else colors.faint,
+                followsText = kind.glyphFollowsText,
+            )
+            if (item.marked) {
+                Box(
+                    Modifier.align(Alignment.TopEnd)
+                        .offset(3.dp, (-3).dp)
+                        .size(6.dp)
+                        .background(colors.accent, CircleShape)
+                )
+            }
+        }
+        if (kind.showsLabel) {
+            Text(
+                item.label,
+                Modifier.weight(1f),
+                color = if (item.enabled) colors.fg else colors.muted,
+            )
+        }
+    }
+}
