@@ -553,6 +553,8 @@ mod tests {
         gated.lane.push(1, Some(0));
         gated.wait_picked(1)?;
         gated.lane.push(2, None);
+        // Closure is signalled while job 1 is still gated, so the worker cannot pick job 2.
+        gated.lane.signal(false);
         let _ = gated.go.send(());
         gated.lane.close(false);
         assert_eq!(gated.results.try_iter().collect::<Vec<_>>(), [1]);
