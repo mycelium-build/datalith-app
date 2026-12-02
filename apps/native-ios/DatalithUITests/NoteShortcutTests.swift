@@ -157,8 +157,13 @@ final class NoteShortcutTests: XCTestCase {
     app.typeKey("k", modifierFlags: .command)
     XCTAssertTrue(field.waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["recent.Shortcut.md"].exists)
+    // Check delivery to the newly focused field before sending the unscoped HID Escape.
+    field.typeKey("1", modifierFlags: [])
+    XCTAssertEqual(field.value as? String, "1")
     try pressHardwareKey(.keyboardEscape)
     XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 5))
+    XCTAssertFalse(field.exists)
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
 
     app.typeKey("f", modifierFlags: [.command, .shift])
     XCTAssertTrue(field.waitForExistence(timeout: 5))
