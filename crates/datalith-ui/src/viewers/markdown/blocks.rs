@@ -216,6 +216,20 @@ impl MarkdownViewer {
                 .text_color(ctx.appearance.muted_foreground)
                 .child(language.clone())
         });
+        let content = gpui_kit::SharedString::from(content.to_owned());
+        let text = gpui_kit::StyledText::new(content.clone());
+        let code = div()
+            .relative()
+            .when(TOUCH && ctx.handler.is_some(), |code| {
+                let id = *ctx.element_id;
+                *ctx.element_id = id.saturating_add(1);
+                code.child(super::selection::underlay(
+                    id,
+                    content,
+                    text.layout().clone(),
+                ))
+            })
+            .child(text);
         div()
             .bg(ctx.appearance.muted)
             .font_family(ctx.code_font.clone())
@@ -225,7 +239,7 @@ impl MarkdownViewer {
             .mt(px(margin_top))
             .overflow_x_scrollbar()
             .children(label)
-            .child(content.to_owned())
+            .child(code)
             .into_any_element()
     }
 }

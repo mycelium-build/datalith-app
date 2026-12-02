@@ -3,6 +3,7 @@ mod blocks;
 use blocks::{adjacent_image_run_end, inline_highlight};
 mod constants;
 mod frontmatter;
+mod selection;
 mod tap;
 
 use tap::{TapRun, Tapper, Target};
@@ -555,15 +556,19 @@ impl MarkdownViewer {
             taps.borrow_mut().push(TapRun {
                 block: ctx.block,
                 layout: text.layout().clone(),
-                text: content,
+                text: content.clone(),
                 links: run.links.clone(),
             });
         }
         let container = div().min_w_0().max_w(relative(1.)).whitespace_normal();
+        let id = *ctx.element_id;
+        *ctx.element_id = id.saturating_add(1);
+        let container = container.when(TOUCH && ctx.handler.is_some(), |el| {
+            el.relative()
+                .child(selection::underlay(id, content, text.layout().clone()))
+        });
         let element = match (&ctx.handler, run.links.is_empty()) {
             (Some(handler), false) => {
-                let id = *ctx.element_id;
-                *ctx.element_id = id.saturating_add(1);
                 let handler = handler.clone();
                 let (ranges, urls): (Vec<_>, Vec<_>) = run.links.into_iter().unzip();
                 container.child(
