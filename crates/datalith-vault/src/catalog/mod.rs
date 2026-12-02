@@ -280,12 +280,15 @@ impl VaultCatalog {
         .unwrap_or_default()
     }
 
-    pub(crate) fn backlinks_under(&self, target: &Path) -> Result<Vec<Backlink>> {
+    pub(crate) fn fresh_backlinks_under(&self, target: &Path) -> Result<Vec<Backlink>> {
         let root = self.root();
-        let database = self.inner.database.clone();
+        let inner = self.inner.clone();
         let target = target.to_path_buf();
         run_blocking("backlinks", move || {
-            pollster::block_on(database.backlinks_under(&target)).map(|links| {
+            // A file can arrive before its watch event, and document providers
+            // may never send one. Resolve links against the vault before it moves.
+            reconcile_paths(&inner, vec![root.clone()])?;
+            pollster::block_on(inner.database.backlinks_under(&target)).map(|links| {
                 links
                     .into_iter()
                     .map(|mut link| {
@@ -352,8 +355,10 @@ fn spawn_reconciler(
                         event_paths.extend(changed_paths(next));
                     }
                 }
-                if !event_paths.is_empty() {
-                    reconcile_paths(&inner, event_paths);
+                if !event_paths.is_empty()
+                    && let Err(error) = reconcile_paths(&inner, event_paths)
+                {
+                    eprintln!("Failed to reconcile Vault Catalog: {error:#}");
                 }
             }
         })
@@ -372,22 +377,26 @@ fn changed_paths(event: notify::Event) -> Vec<PathBuf> {
     }
 }
 
-fn reconcile_paths(inner: &CatalogInner, event_paths: Vec<PathBuf>) {
+fn reconcile_paths(inner: &CatalogInner, event_paths: Vec<PathBuf>) -> Result<()> {
     let mut changed = BTreeSet::new();
     let mut removed = BTreeSet::new();
     let root = inner.source.root();
-    let Ok(known) = pollster::block_on(inner.database.stored_paths()) else {
-        return;
-    };
+    let known = pollster::block_on(inner.database.stored_paths())?;
     let known = known.into_iter().collect::<BTreeSet<_>>();
+    let mut enumeration = Ok(());
 
     for path in event_paths {
         if !path.starts_with(&root) || path.starts_with(root.join(DATALITH_DIR_NAME)) {
             continue;
         }
         if crate::source::is_dir(&path) {
-            let Ok(current) = walk_tracked_files(&path, &inner.file_types) else {
-                continue;
+            let current = match walk_tracked_files(&path, &inner.file_types) {
+                Ok(current) => current,
+                Err(error) => {
+                    // Still process other paths in this batch of watch events.
+                    enumeration = Err(error);
+                    continue;
+                }
             };
             changed.extend(current.iter().cloned());
             removed.extend(
@@ -411,18 +420,16 @@ fn reconcile_paths(inner: &CatalogInner, event_paths: Vec<PathBuf>) {
     }
     changed.retain(|path| !removed.contains(path));
     if changed.is_empty() && removed.is_empty() {
-        return;
+        return enumeration;
     }
 
     let changed = changed.into_iter().collect::<Vec<_>>();
     let removed = removed.into_iter().collect::<Vec<_>>();
-    let Ok(sync_result) = pollster::block_on(inner.database.synchronize(
+    let sync_result = pollster::block_on(inner.database.synchronize(
         &removed,
         &changed,
         &inner.file_types,
-    )) else {
-        return;
-    };
+    ))?;
     // `sync_result.changed` contains only files whose content changed;
     // unchanged files are not rewritten, reindexed, or re-published.
     // A reported path that is absent from `sync_result.all` was not synchronized at all
@@ -450,6 +457,7 @@ fn reconcile_paths(inner: &CatalogInner, event_paths: Vec<PathBuf>) {
     let mut paths = removed_from_derived;
     paths.extend(sync_result.changed);
     publish_event(inner, paths, structure_changed);
+    enumeration
 }
 
 fn publish_event(inner: &CatalogInner, mut paths: Vec<PathBuf>, structure_changed: bool) {
@@ -481,6 +489,41 @@ fn walk_tracked_files(root: &Path, file_types: &RegisteredFileTypes) -> Result<B
 mod tests {
     use super::*;
     use datalith_core::file_types::FileTypeCapabilities;
+
+    #[test]
+    fn rename_rewrites_links_that_the_watcher_has_not_seen() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let target = root.join("Basics.md");
+        let existing = root.join("Welcome.md");
+        std::fs::write(&target, "[[Basics#Contents]]").unwrap();
+        std::fs::write(&existing, "[[Basics]]").unwrap();
+        let catalog =
+            VaultCatalog::open(root, datalith_core::file_types::registered_file_types()).unwrap();
+        catalog.wait_until_ready(std::time::Duration::from_secs(5));
+        // Hold the catalog at its initial snapshot regardless of OS notification timing.
+        drop(catalog.inner.watcher.lock().unwrap().take());
+        std::fs::write(&existing, "[[Other]] then [[Basics]]").unwrap();
+        let incoming = root.join("Incoming.md");
+        std::fs::write(&incoming, "[[Basics#Start|Read this]]").unwrap();
+
+        let renamed = root.join("Guide.md");
+        let result = crate::file_ops::rename(&catalog, &target, &renamed).unwrap();
+
+        assert_eq!((result.updated_sources, result.total_sources), (3, 3));
+        assert_eq!(
+            std::fs::read_to_string(renamed).unwrap(),
+            "[[Guide#Contents]]"
+        );
+        assert_eq!(
+            std::fs::read_to_string(existing).unwrap(),
+            "[[Other]] then [[Guide]]"
+        );
+        assert_eq!(
+            std::fs::read_to_string(incoming).unwrap(),
+            "[[Guide#Start|Read this]]"
+        );
+    }
 
     #[test]
     fn reading_a_file_is_not_a_change_but_writing_one_is() {
@@ -522,7 +565,7 @@ mod tests {
         let path = root.join("Observed.md");
 
         std::fs::write(&path, "distinctive watcher content").unwrap();
-        reconcile_paths(&catalog.inner, vec![path.clone()]);
+        reconcile_paths(&catalog.inner, vec![path.clone()]).unwrap();
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let event = loop {
@@ -579,7 +622,7 @@ mod tests {
 
         let added = folder.join("New.md");
         std::fs::write(&added, "new tracked content").unwrap();
-        reconcile_paths(&catalog.inner, vec![folder]);
+        reconcile_paths(&catalog.inner, vec![folder]).unwrap();
 
         let event = events
             .recv_timeout(std::time::Duration::from_secs(1))

@@ -224,13 +224,18 @@ pub fn rename(catalog: &VaultCatalog, old_path: &Path, new_path: &Path) -> Resul
     source::ensure_writable(new_path)?;
 
     let root = catalog.root();
+    let relocated = |path: &Path| {
+        if path == old_path {
+            // Joining an empty suffix would turn a file path into "name.md/".
+            new_path.to_owned()
+        } else {
+            path.strip_prefix(old_path)
+                .map_or_else(|_| path.to_owned(), |suffix| new_path.join(suffix))
+        }
+    };
     let mut by_source: BTreeMap<PathBuf, Vec<(usize, String)>> = BTreeMap::new();
-    for backlink in catalog.backlinks_under(old_path)? {
-        let suffix = backlink
-            .target_path
-            .strip_prefix(old_path)
-            .unwrap_or_else(|_| Path::new(""));
-        let renamed_target = new_path.join(suffix);
+    for backlink in catalog.fresh_backlinks_under(old_path)? {
+        let renamed_target = relocated(&backlink.target_path);
         let replacement =
             links::replacement_target(&backlink.authored_target, &renamed_target, &root);
         by_source
@@ -252,9 +257,7 @@ pub fn rename(catalog: &VaultCatalog, old_path: &Path, new_path: &Path) -> Resul
     let updated_sources = by_source
         .into_iter()
         .filter_map(|(source_path, replacements)| {
-            let source_path = source_path
-                .strip_prefix(old_path)
-                .map_or_else(|_| source_path.clone(), |suffix| new_path.join(suffix));
+            let source_path = relocated(&source_path);
             let Ok(content) = source::read_to_string(&source_path) else {
                 return None;
             };
