@@ -216,6 +216,14 @@ fn list_row_height(view: &BaseView) -> f32 {
     LIST_ROW_HEIGHT * f32::from(lines)
 }
 
+pub(super) fn list_marker(markers: ListMarkers, ordinal: usize) -> String {
+    match markers {
+        ListMarkers::Bullets => "• ".to_string(),
+        ListMarkers::Numbers => format!("{}. ", ordinal.saturating_add(1)),
+        ListMarkers::None => String::new(),
+    }
+}
+
 fn render_group_header(
     id: String,
     label: &str,
@@ -223,11 +231,7 @@ fn render_group_header(
     markers: ListMarkers,
     _cx: &App,
 ) -> AnyElement {
-    let marker = match markers {
-        ListMarkers::Bullets => "• ".to_string(),
-        ListMarkers::Numbers => format!("{}. ", ordinal.saturating_add(1)),
-        ListMarkers::None => String::new(),
-    };
+    let marker = list_marker(markers, ordinal);
     v_flex()
         .id(ElementId::Name(id.into()))
         .h(px(GROUP_HEADER_HEIGHT))
@@ -303,11 +307,7 @@ fn render_list_row(
     cx: &App,
 ) -> AnyElement {
     let list = view.as_list().cloned().unwrap_or_default();
-    let marker = match list.markers {
-        ListMarkers::Bullets => "• ".to_string(),
-        ListMarkers::Numbers => format!("{}. ", ordinal.saturating_add(1)),
-        ListMarkers::None => String::new(),
-    };
+    let marker = list_marker(list.markers, ordinal);
     let mut lines = Vec::new();
     if list.indent_properties {
         if let Some(property) = view.order.first() {

@@ -292,6 +292,7 @@ impl BaseViewState {
     fn touch_header(
         snapshot: &BaseSnapshot,
         label: &str,
+        marker: &str,
         count: usize,
         cx: &Context<Self>,
     ) -> AnyElement {
@@ -317,7 +318,7 @@ impl BaseViewState {
                             .min_w_0()
                             .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(label.to_owned()),
+                            .child(format!("{marker}{label}")),
                     )
                     .child(
                         div()
@@ -348,11 +349,18 @@ impl BaseViewState {
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         let rows = self.touch_rows.get(&view.name)?;
+        let marker = |ordinal| {
+            view.as_list().map_or_else(String::new, |list| {
+                super::list::list_marker(list.markers, ordinal)
+            })
+        };
         Some(match snapshot.items.get(ix)? {
-            BaseItem::Header { label, count, .. } => {
-                Self::touch_header(snapshot, label, *count, cx)
-            }
-            BaseItem::Row { index, .. } => {
+            BaseItem::Header {
+                label,
+                count,
+                ordinal,
+            } => Self::touch_header(snapshot, label, &marker(*ordinal), *count, cx),
+            BaseItem::Row { index, ordinal } => {
                 let row = snapshot.rows.get(*index)?;
                 let path = row.path.clone();
                 let name = super::file_name(&path).unwrap_or_default().to_string();
@@ -367,7 +375,12 @@ impl BaseViewState {
                 let body = v_flex()
                     .w_full()
                     .min_w_0()
-                    .child(div().min_w_0().truncate().child(name))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .child(format!("{}{name}", marker(*ordinal))),
+                    )
                     .when(!value.is_empty(), |el| {
                         el.child(
                             div()
