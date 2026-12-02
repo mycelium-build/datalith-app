@@ -260,7 +260,7 @@ fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier, docked: Boolean
         val path = s.document?.path.orEmpty()
         ActionBar {
             Tool(
-                R.drawable.note,
+                R.drawable.note_plus,
                 "New note",
                 !s.readOnly,
                 "More file types",
@@ -268,8 +268,8 @@ fun Drawer(s: WorkspaceState, vm: Workspace, modifier: Modifier, docked: Boolean
             ) {
                 vm.name(FileAction.Note, path)
             }
-            Tool(R.drawable.folder, "New folder", !s.readOnly) { vm.name(FileAction.Folder, path) }
-            Tool(R.drawable.file, "Rename", !s.readOnly && path.isNotEmpty()) {
+            Tool(R.drawable.folder_plus, "New folder", !s.readOnly) { vm.name(FileAction.Folder, path) }
+            Tool(R.drawable.pen, "Rename", !s.readOnly && path.isNotEmpty()) {
                 vm.name(FileAction.Rename, path)
             }
             Tool(R.drawable.gear, "Settings") { vm.settings() }
@@ -387,7 +387,7 @@ fun VaultSheet(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
                             Action("Move to ›", R.drawable.arrow_right) {
                                 vm.sheet(Sheet.KanbanMove)
                             }
-                        Action("Rename", R.drawable.note) { vm.name(FileAction.Rename, s.target) }
+                        Action("Rename", R.drawable.pen) { vm.name(FileAction.Rename, s.target) }
                         if (!baseRow)
                             Action("Move to…", R.drawable.folder_open) { vm.destinations() }
                         if (!folder) Action("Duplicate", R.drawable.file) { vm.duplicate() }
@@ -448,10 +448,10 @@ fun VaultSheet(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
 
 private val creationActions =
     listOf(
-        FileAction.Note to R.drawable.note,
+        FileAction.Note to R.drawable.note_plus,
         FileAction.Todo to R.drawable.todo,
         FileAction.Base to R.drawable.base,
-        FileAction.Folder to R.drawable.folder,
+        FileAction.Folder to R.drawable.folder_plus,
     )
 
 @Composable

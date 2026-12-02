@@ -137,7 +137,7 @@ fun BottomBar(
         Tool(R.drawable.arrow_right, "Forward", doc != null && s.history.forward.isNotEmpty()) {
             vm.history(true)
         }
-        if (wide) Tool(R.drawable.menu, "Toggle sidebar", click = toggleDock)
+        if (wide) Tool(R.drawable.sidebar, "Toggle sidebar", click = toggleDock)
         val graphReady = !s.search && doc?.base?.graph?.model?.nodes?.isNotEmpty() == true
         for (action in doc.contentActions(s.readOnly)) {
             when (action) {
@@ -164,7 +164,7 @@ fun BottomBar(
                     Tool(R.drawable.pen, "Edit definition") { vm.startEdit(0) }
                 ContentAction.NewCard ->
                     Tool(
-                        R.drawable.note,
+                        R.drawable.note_plus,
                         "New card",
                         canAddCard && doc?.base?.page?.groupProperty != null,
                         click = addCard,
