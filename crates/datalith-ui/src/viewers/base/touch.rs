@@ -239,9 +239,8 @@ impl BaseViewState {
         })
     }
 
-    /// The summaries of a list, side by side in one line that scrolls
-    /// sideways: each says what it is in small muted text over its value, so
-    /// however many there are they take one line.
+    /// Each summary keeps its label above its value. At large text sizes a
+    /// summary gets the strip's full width, and its value can wrap.
     fn summary_strip(
         summaries: &[SummaryDisplay],
         name: &str,
@@ -251,8 +250,6 @@ impl BaseViewState {
             return None;
         }
         let theme = cx.theme();
-        // At accessibility text sizes two lines are a large part of the
-        // screen: what a summary is goes beside its value.
         let large = crate::touch::accessibility_text(cx);
         Some(
             h_flex()
@@ -269,19 +266,22 @@ impl BaseViewState {
                 .border_color(theme.border)
                 .bg(theme.table_foot)
                 .children(summaries.iter().map(|s| {
-                    div()
-                        .flex()
-                        .when(large, |el| el.flex_row().items_baseline().gap_2())
-                        .when(!large, gpui_kit::Styled::flex_col)
+                    v_flex()
+                        .when(large, |el| el.w_full().min_w_0())
                         .flex_none()
                         .child(
                             div()
-                                .whitespace_nowrap()
+                                .when(!large, gpui_kit::Styled::whitespace_nowrap)
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
                                 .child(format!("{} · {}", s.label, s.title)),
                         )
-                        .child(div().whitespace_nowrap().text_sm().child(s.text.clone()))
+                        .child(
+                            div()
+                                .when(!large, gpui_kit::Styled::whitespace_nowrap)
+                                .text_sm()
+                                .child(s.text.clone()),
+                        )
                 }))
                 .into_any_element(),
         )
