@@ -6,6 +6,12 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import build.mycelium.datalith.core.Action
+import build.mycelium.datalith.core.CommandId
+import build.mycelium.datalith.core.ShellView
+import build.mycelium.datalith.core.ToastKind
+import build.mycelium.datalith.core.catalog
+import build.mycelium.datalith.native.app.DatalithApp
 import build.mycelium.datalith.native.data.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -13,40 +19,28 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import uniffi.datalith_android_ffi.*
 
+/** The sheets of the screens not moved to the core yet; the core draws its own (S1A). */
 enum class Sheet {
-    Vaults,
-    Remove,
-    Actions,
     BaseRow,
     BaseViews,
     KanbanMove,
-    NewFile,
-    Name,
-    Move,
     Link,
     TodoFilter,
     TodoSortOrder,
     TodoTask,
 }
 
-enum class FileAction(val label: String, val defaultName: String, val extension: String) {
-    Note("New note", "Untitled", ".md"),
-    Todo("New todo", "Untitled", ".todotxt"),
-    Base("New base", "Untitled", ".base"),
-    Folder("New folder", "New folder", ""),
-    Rename("Rename", "", ""),
-}
-
 data class TaskEditor(val id: Int, val field: TextFieldValue, val focusOnOpen: Boolean = false)
 
 data class TaskUndo(val path: String, val deletion: TodoDeletion, val collapsed: List<Int>)
 
+/**
+ * The state of the screens not moved to the core yet. The vault, the drawer and search come from
+ * the core (`ShellView`): [vault] is the session the core opened, by its key in the old
+ * preferences; [drawer] and [search] mirror the core's.
+ */
 data class WorkspaceState(
-    val loading: Boolean = true,
     val vault: Recent? = null,
-    val recents: List<Recent> = emptyList(),
-    val rows: List<TreeRow> = emptyList(),
-    val expanded: Set<String> = emptySet(),
     val document: Document? = null,
     val editor: TextFieldValue? = null,
     val focusEditorOnOpen: Boolean = false,
@@ -54,7 +48,6 @@ data class WorkspaceState(
     val drawer: Boolean = false,
     val search: Boolean = false,
     val sheet: Sheet? = null,
-    val removeUri: String? = null,
     val settings: Boolean = false,
     val history: LinkHistory = LinkHistory(),
     val viewport: DocumentViewport = DocumentViewport(),
@@ -63,11 +56,8 @@ data class WorkspaceState(
     val searching: Boolean = false,
     val indexing: Boolean = false,
     val indexFailed: Boolean = false,
-    val failedVault: Recent? = null,
     val target: String = "",
     val cardGroup: String? = null,
-    val fileAction: FileAction = FileAction.Note,
-    val folders: List<String> = emptyList(),
     val todoQuery: TodoQuery = defaultTodoQuery(),
     val taskEditor: TaskEditor? = null,
     val link: String = "",
@@ -78,10 +68,20 @@ data class WorkspaceState(
 )
 
 class Workspace(app: Application) : AndroidViewModel(app) {
-    val toasts = ToastQueue()
+    private val core = app as DatalithApp
 
-    fun notify(message: String, kind: ToastKind = ToastKind.Error) =
-        toasts.add(Notice(message, kind))
+    /** A toast on the core's stack (the legacy bridge, until the screen moves to the core). */
+    fun notify(message: String, kind: ToastKind = ToastKind.ERROR) =
+        core.legacyToast(kind, message)
+
+    /**
+     * Sends [action] to the core. Settings are not the core's yet (S8C): its command also opens
+     * the screen these legacy views draw.
+     */
+    fun dispatch(action: Action) {
+        if (action is Action.Command && action.id == CommandId.SETTINGS_OPEN) settings()
+        core.dispatch(action)
+    }
 
     private val settingsStore = AppearanceStore(app)
     val appearance = settingsStore.appearance.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -99,7 +99,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                     )
                 settingsStore.import(stream.bufferedReader().use { it.readText() })
             }
-            notify("Theme imported", ToastKind.Success)
+            notify("Theme imported", ToastKind.SUCCESS)
         }
 
     private val prefs = Prefs(app)
@@ -117,13 +117,47 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     private var autosave: Job? = null
     private var searches: Job? = null
     private var suggestions: Job? = null
-    private var providerRefresh: Job? = null
     private var baseQuery: Job? = null
 
+    /** The core's vault session this state shows, and the current file it last reported. */
+    private var session: ULong? = null
+    private var observed: String? = null
+    private var searchOpen = false
+
+    /** A deep link's file, opened once the core has opened its vault. */
+    private var pending: Pair<String, String>? = null
+
     init {
-        action {
-            val grant = prefs.current()
-            if (grant != null) switch(grant) else update { it.copy(loading = false) }
+        viewModelScope.launch { core.store.shell.collect(::follow) }
+        viewModelScope.launch {
+            core.store.sidebar.collect { sidebar ->
+                update {
+                    it.copy(
+                        readOnly = sidebar.readOnly != null,
+                        vault = it.vault?.copy(name = sidebar.vaultName),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Follows the core: its vault session, its current file, its drawer and search. */
+    private fun follow(shell: ShellView) {
+        update { it.copy(drawer = shell.drawerOpen, search = shell.searchOpen) }
+        if (shell.searchOpen != searchOpen) {
+            searchOpen = shell.searchOpen
+            searchChanged(shell.searchOpen)
+        }
+        if (shell.vaultSession != session) {
+            session = shell.vaultSession
+            observed = shell.currentFile
+            val generation = shell.vaultSession
+            val current = shell.currentFile
+            action { bind(generation, current) }
+        } else if (shell.currentFile != observed) {
+            observed = shell.currentFile
+            val current = shell.currentFile
+            action { followCurrent(current) }
         }
     }
 
@@ -143,20 +177,38 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     fun showError(e: Exception, message: String = "Couldn’t complete that action") {
         android.util.Log.w("Datalith", message, e)
-        update { it.copy(loading = false) }
         notify(message)
     }
 
-    fun openPickedVault(uri: Uri) = action {
-        VaultRepository.persistGrant(getApplication(), uri)
-        switch(uri.toString())
-    }
+    /** The vaults a link may name: the folders this app holds a grant to, and the documentation. */
+    private suspend fun knownVaults(): List<Recent> =
+        withContext(Dispatchers.IO) {
+            val resolver = getApplication<Application>().contentResolver
+            val folders =
+                resolver.persistedUriPermissions
+                    .filter { it.isReadPermission }
+                    .sortedByDescending { it.persistedTime }
+                    .mapNotNull { grant ->
+                        runCatching {
+                                Recent(
+                                    grant.uri.toString(),
+                                    SafProvider(resolver, grant.uri).vaultName(),
+                                )
+                            }
+                            .getOrNull()
+                    }
+            val documentation =
+                catalog(java.util.Locale.getDefault().toLanguageTag())
+                    .commands
+                    .first { it.id == CommandId.VAULT_OPEN_DOCUMENTATION }
+                    .label
+            listOfNotNull(repo?.let { Recent(it.key, it.name) }) +
+                folders +
+                Recent(DOCUMENTATION_KEY, documentation)
+        }
 
-    fun viewUri(uri: Uri, picker: () -> Unit) = action {
-        val known =
-            (listOfNotNull(s.vault) + prefs.recents() + VaultRepository.documentation).distinctBy {
-                it.uri
-            }
+    fun viewUri(uri: Uri) = action {
+        val known = knownVaults().distinctBy { it.uri }
         val destination =
             if (uri.scheme == "datalith") {
                 val route = withContext(Dispatchers.IO) { parseOpenTarget(uri.toString()) }
@@ -166,14 +218,13 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 }
                 val vault = known.firstOrNull { it.name == route.vault }
                 if (vault == null) {
-                    toasts.add(
-                        Notice(
-                            "Vault ${route.vault} isn't open on this device",
-                            ToastKind.Error,
-                            "Open folder…",
-                            picker,
-                        )
-                    )
+                    core.legacyToast(
+                        ToastKind.ERROR,
+                        "Vault ${route.vault} isn't open on this device",
+                        "Open folder…",
+                    ) {
+                        dispatch(Action.Command(CommandId.VAULT_OPEN_FOLDER))
+                    }
                     return@action
                 }
                 vault to route.path
@@ -197,8 +248,17 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 found
             }
         val (vault, path) = destination
-        if (repo?.recent != vault) switch(vault.uri)
-        val current = repo?.takeIf { it.recent == vault } ?: return@action
+        val current = repo?.takeIf { it.key == vault.uri }
+        if (current == null) {
+            // The core opens it; the file follows once its session is here.
+            pending = vault.uri to path
+            dispatch(
+                if (vault.uri == DOCUMENTATION_KEY)
+                    Action.Command(CommandId.VAULT_OPEN_DOCUMENTATION)
+                else Action.VaultPicked(vault.uri, vault.name)
+            )
+            return@action
+        }
         if (current.missingFiles(listOf(path)).isNotEmpty())
             notify("$path not found in ${vault.name}")
         else {
@@ -207,68 +267,31 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun openVault(grant: String) {
-        action { switch(grant) }
-    }
-
-    private suspend fun switch(grant: String, destination: String? = null) {
-        if (repo?.recent?.uri == grant) {
-            update { it.copy(sheet = null, settings = false) }
-            if (destination != null) navigate(destination, Navigation.Browse)
-            return
-        }
+    /**
+     * Binds these screens to the core's session [generation] (none: no vault is open), with the
+     * old namespace's `Vault` over the core's catalog. Never opens a vault itself.
+     */
+    private suspend fun bind(generation: ULong?, current: String?) {
         saveBeforeLeavingVault()
         baseQuery?.cancel()
-        val recent = prefs.recents()
-        val next =
-            try {
-                VaultRepository.open(getApplication(), grant)
-            } catch (e: Exception) {
-                android.util.Log.w("Datalith", "Couldn’t open folder", e)
-                repo?.close()
-                repo = null
-                val failed =
-                    recent.find { it.uri == grant }
-                        ?: Recent(
-                            grant,
-                            android.net.Uri.parse(grant)
-                                .lastPathSegment
-                                .orEmpty()
-                                .substringAfterLast('/'),
-                        )
-                update {
-                    WorkspaceState(
-                        loading = false,
-                        failedVault = failed,
-                        recents = recent,
-                        drawer = true,
-                    )
-                }
-                return
-            }
-        val expanded = prefs.expanded(grant)
-        val tree =
-            try {
-                next.tree(expanded)
-            } catch (e: Exception) {
-                next.close()
-                throw e
-            }
         searches?.cancel()
         suggestions?.cancel()
-        toasts.clear()
-        val old = repo
-        repo = next
+        repo?.close()
+        repo = null
+        baseViews.clear()
+        basePositions.evictAll()
+        val next = generation?.let { attach(it) }
         update {
             WorkspaceState(
-                loading = false,
-                vault = next.recent,
-                indexing = true,
-                readOnly = next.readOnly,
-                expanded = expanded,
-                rows = tree,
+                vault = next?.let { vault -> Recent(vault.key, vault.name) },
+                indexing = next != null,
+                readOnly = next?.readOnly ?: false,
+                drawer = it.drawer,
+                search = it.search,
             )
         }
+        if (next == null) return
+        repo = next
         viewModelScope.launch {
             val failed =
                 try {
@@ -285,28 +308,12 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 if (s.search) query(s.query)
             }
         }
-        baseViews.clear()
-        basePositions.evictAll()
-        old?.close()
-        prefs.select(next.recent)
-        val recents = prefs.recents()
-        val savedPath = prefs.last(grant)
-        val missing = refreshRecentFiles(restoring = true)
-        val last =
-            destination
-                ?: prefs.last(grant)
-                ?: "Welcome.md".takeIf { next.recent == VaultRepository.documentation }
-        val lost = savedPath?.takeIf { destination == null && it in missing }
-        val hint = last == null && (lost != null || prefs.showHint())
-        update { it.copy(recents = recents, hint = hint) }
-
-        lost?.let { notify("${it.substringAfterLast('/')} no longer exists") }
+        refreshRecentFiles(restoring = true)
         next.events(
             object : ChangeListener {
                 override fun changed(paths: List<String>, structureChanged: Boolean) {
                     action {
                         if (repo !== next) return@action
-                        if (structureChanged) refreshTree()
                         val doc = s.document
                         if (
                             doc != null &&
@@ -314,12 +321,19 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                                 (structureChanged || doc.path in paths || doc.base != null)
                         ) {
                             val refreshed =
-                                next.document(
-                                    doc.path,
-                                    s.todoQuery,
-                                    baseViews[doc.path],
-                                    metadataOnly = doc.base != null,
-                                )
+                                try {
+                                    next.document(
+                                        doc.path,
+                                        s.todoQuery,
+                                        baseViews[doc.path],
+                                        metadataOnly = doc.base != null,
+                                    )
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    // Gone: the core drops it as the current file.
+                                    return@action
+                                }
                             if (s.editor == null && s.taskEditor == null && s.document === doc) {
                                 if (
                                     refreshed.base != null &&
@@ -343,34 +357,65 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 }
             }
         )
-        next.onProviderChange {
-            viewModelScope.launch {
-                providerRefresh?.cancel()
-                providerRefresh =
-                    viewModelScope.launch {
-                        delay(200)
-                        action {
-                            if (repo === next) {
-                                next.refresh()
-                                refreshTree()
-                            }
-                        }
-                    }
+        val link = pending?.takeIf { it.first == next.key }?.second
+        pending = null
+        when {
+            link != null -> navigate(link, Navigation.Browse)
+            current != null ->
+                navigate(
+                    current,
+                    Navigation.Browse,
+                    prefs.lastEntry(next.key)?.takeIf { it.path == current },
+                    fromCore = true,
+                )
+            else -> {
+                val hint = prefs.showHint()
+                update { it.copy(hint = hint) }
             }
         }
-        // Query once after registering so cursor notification URIs are observed.
-        refreshTree()
-        if (last != null) {
-            val entry = prefs.lastEntry(grant)?.takeIf { it.path == last }
-            navigate(last, Navigation.Browse, entry)
+    }
+
+    /** The legacy wrapper of session [generation], when it is still the one the core holds. */
+    private suspend fun attach(generation: ULong): VaultRepository? =
+        withContext(Dispatchers.IO) {
+            val vault = core.core.legacyAndroidVault(generation) ?: return@withContext null
+            val live = core.platform.live
+            // Still the same session: the provider read in between is its own.
+            val check = core.core.legacyAndroidVault(generation)
+            if (check == null) {
+                vault.close()
+                return@withContext null
+            }
+            check.close()
+            val sidebar = core.store.sidebar.value
+            VaultRepository(
+                live?.grant ?: DOCUMENTATION_KEY,
+                sidebar.vaultName,
+                sidebar.readOnly != null,
+                live?.provider,
+                vault,
+                CoverCache(java.io.File(getApplication<Application>().cacheDir, "cover-thumbnails")),
+            )
         }
+
+    /** The core's current file changed: a row tapped, a file created, renamed or deleted. */
+    private suspend fun followCurrent(path: String?) {
+        if (repo == null) return
+        if (path == null) {
+            if (s.document == null) return
+            save()
+            baseQuery?.cancel()
+            update { it.copy(document = null, editor = null, taskEditor = null, suggestions = emptyList()) }
+            return
+        }
+        if (path != s.document?.path) navigate(path, Navigation.Browse, fromCore = true)
     }
 
     private suspend fun refreshRecentFiles(restoring: Boolean = false): Set<String> {
         val vault = repo ?: return emptySet()
         val files =
             prefs.checkedFiles(
-                vault.recent.uri,
+                vault.key,
                 if (restoring) null else s.history,
                 vault::missingFiles,
             )
@@ -378,183 +423,10 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         return files.missing
     }
 
-    private suspend fun refreshTree() {
-        val rows = repo?.tree(s.expanded).orEmpty()
-        update { it.copy(rows = rows) }
-    }
+    /** Asks the core to open or close the drawer; its answer comes back in `ShellView`. */
+    fun drawer(open: Boolean) = dispatch(Action.DrawerSettled(open))
 
-    fun expand(path: String) {
-        action {
-            val expanded = if (path in s.expanded) s.expanded - path else s.expanded + path
-            val rows = repo?.tree(expanded).orEmpty()
-            update { it.copy(expanded = expanded, rows = rows) }
-            s.vault?.let { prefs.expand(it.uri, expanded) }
-        }
-    }
-
-    fun drawer(open: Boolean) {
-        update { it.copy(drawer = open) }
-        val path = s.document?.path ?: return
-        if (!open || s.rows.any { it.entry.path == path }) return
-        action {
-            val ancestors = path.indices.filter { path[it] == '/' }.map { path.substring(0, it) }
-            val expanded = s.expanded + ancestors
-            val rows = repo?.tree(expanded).orEmpty()
-            update { it.copy(expanded = expanded, rows = rows) }
-            s.vault?.let { prefs.expand(it.uri, expanded) }
-        }
-    }
-
-    fun sheet(sheet: Sheet?, uri: String? = null) = update {
-        it.copy(sheet = sheet, removeUri = uri)
-    }
-
-    fun remove() {
-        action {
-            s.removeUri?.let { prefs.remove(it) }
-            val recent = prefs.recents()
-            update {
-                if (it.failedVault?.uri == it.removeUri && it.failedVault != null)
-                    WorkspaceState(loading = false, recents = recent, sheet = Sheet.Vaults)
-                else it.copy(recents = recent, sheet = Sheet.Vaults)
-            }
-        }
-    }
-
-    fun rowActions(path: String) = update { it.copy(sheet = Sheet.Actions, target = path) }
-
-    fun name(action: FileAction, target: String) = update {
-        it.copy(sheet = Sheet.Name, target = target, fileAction = action)
-    }
-
-    private fun parentOfTarget() =
-        if (s.rows.any { it.entry.path == s.target && it.entry.kind == EntryKind.FOLDER }) s.target
-        else s.target.substringBeforeLast('/', "")
-
-    private fun child(parent: String, name: String) =
-        if (parent.isEmpty()) name else "$parent/$name"
-
-    fun submit(input: String) = action {
-        val vault = repo ?: return@action
-        if (s.readOnly || s.sheet != Sheet.Name) return@action
-        val name = input.trim()
-        if (name.isEmpty() || name.startsWith('.') || '/' in name || '\\' in name) {
-            notify("Enter a file or folder name")
-            return@action
-        }
-        try {
-            val action = s.fileAction
-            if (action == FileAction.Rename) {
-                val to = child(s.target.substringBeforeLast('/', ""), name)
-                if (to != s.target) rename(s.target, to)
-            } else {
-                val path =
-                    child(
-                        parentOfTarget(),
-                        if (name.endsWith(action.extension, true)) name else name + action.extension,
-                    )
-                vault.create(path, action == FileAction.Folder)
-                if (action == FileAction.Folder) {
-                    val expanded = s.expanded + path + parentOfTarget()
-                    prefs.expand(vault.recent.uri, expanded)
-                    update { it.copy(expanded = expanded, drawer = true) }
-                } else {
-                    navigate(path, Navigation.Browse)
-                    if (action == FileAction.Note) startEdit(0)
-                }
-            }
-            refreshTree()
-            sheet(null)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            showError(e, "Couldn’t use that name")
-        }
-    }
-
-    private suspend fun rewritePaths(from: String, to: String?) {
-        val vault = repo ?: return
-        fun map(path: String) =
-            if (path == from || path.startsWith("$from/")) to?.plus(path.removePrefix(from))
-            else path
-        prefs.rewrite(vault.recent.uri, ::map)
-        val current =
-            s.document?.path?.let(::map)?.let {
-                vault.document(it, s.todoQuery, baseViews[it], previous = s.document?.base)
-            }
-        val recent = prefs.recentFiles(vault.recent.uri)
-        val expanded = prefs.expanded(vault.recent.uri)
-        update {
-            it.copy(
-                document = current,
-                recentFiles = recent,
-                expanded = expanded,
-                history = it.history.mapPaths(::map),
-            )
-        }
-    }
-
-    private suspend fun rename(from: String, to: String) {
-        val vault = repo ?: return
-        val parent = to.substringBeforeLast('/', "")
-        require(vault.tree(emptySet(), parent).none { it.entry.path == to }) {
-            "An item with that name already exists"
-        }
-        val rewritten = vault.rename(from, to)
-        rewritePaths(from, to)
-        if (!rewritten.complete) notify("Some links could not be updated", ToastKind.Warning)
-        else if (rewritten.links > 0uL)
-            notify("Renamed · ${rewritten.links} links updated", ToastKind.Success)
-    }
-
-    fun destinations() = action {
-        val folders =
-            repo?.folders().orEmpty().filterNot { it == s.target || it.startsWith(s.target + "/") }
-        update { it.copy(folders = folders, sheet = Sheet.Move) }
-    }
-
-    fun move(from: String, parent: String) = action {
-        if (s.readOnly) return@action
-        val to = child(parent, from.substringAfterLast('/'))
-        if (to != from) rename(from, to)
-        refreshTree()
-        sheet(null)
-    }
-
-    fun duplicate() = action {
-        val vault = repo ?: return@action
-        if (s.readOnly) return@action
-        vault.duplicate(s.target)
-        refreshTree()
-        sheet(null)
-    }
-
-    fun delete() = action {
-        val vault = repo ?: return@action
-        if (s.readOnly || s.sheet !in listOf(Sheet.Actions, Sheet.BaseRow)) return@action
-        val path = s.target
-        val item = vault.delete(path)
-        var restoring = false
-        toasts.add(
-            Notice(
-                "Deleted ${path.substringAfterLast('/')}",
-                label = "Undo",
-                activate = {
-                    restoring = true
-                    action {
-                            vault.restore(item)
-                            refreshTree()
-                        }
-                        .invokeOnCompletion {
-                            CoroutineScope(Dispatchers.IO).launch { item.close() }
-                        }
-                },
-                release = { if (!restoring) CoroutineScope(Dispatchers.IO).launch { item.close() } },
-            )
-        )
-        update { it.copy(sheet = null) }
-        rewritePaths(path, null)
-        refreshTree()
-    }
+    fun sheet(sheet: Sheet?) = update { it.copy(sheet = sheet) }
 
     fun link(target: String, wiki: Boolean) = update {
         it.copy(sheet = Sheet.Link, link = target, wiki = wiki)
@@ -582,9 +454,11 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun documentation() = action { switch(VaultRepository.documentation.uri, "Welcome.md") }
-
-    fun settings() = update { it.copy(settings = true, drawer = false, search = false) }
+    fun settings() {
+        if (s.drawer) drawer(false)
+        if (s.search) search(false)
+        update { it.copy(settings = true) }
+    }
 
     fun open(path: String) {
         action { navigate(path, Navigation.Browse) }
@@ -616,12 +490,19 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun navigate(path: String, kind: Navigation, entry: HistoryEntry? = null) {
+    /**
+     * Shows [path]. Unless the core asked for it ([fromCore]), the core is told, so its sidebar
+     * selection and remembered file follow; a file it does not open gets its action sheet there.
+     */
+    private suspend fun navigate(
+        path: String,
+        kind: Navigation,
+        entry: HistoryEntry? = null,
+        fromCore: Boolean = false,
+    ) {
         val vault = repo ?: return
-        if (!isReadablePath(path)) {
-            rowActions(path)
-            return
-        }
+        if (!fromCore) dispatch(Action.FileOpened(path))
+        if (!isReadablePath(path)) return
         val current = currentEntry()
         save()
         val doc = vault.document(path, view = entry?.view ?: baseViews[path], metadataOnly = true)
@@ -639,7 +520,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 ?: view?.let { basePositions.get(path to it) }
         val visit = HistoryEntry(path, view, position ?: ViewPosition())
         val viewport = DocumentViewport(visit.position)
-        prefs.opened(vault.recent.uri, visit, history)
+        prefs.opened(vault.key, visit, history)
         update {
             it.copy(
                 document = doc,
@@ -647,15 +528,15 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 taskEditor = null,
                 editor = editor,
                 focusEditorOnOpen = false,
-                drawer = false,
-                search = false,
                 suggestions = emptyList(),
                 history = history,
                 viewport = viewport,
             )
         }
+        // The core closes its drawer when a file opens; search closes on a file opened here.
+        if (!fromCore && s.search) search(false)
         if (doc.base?.loading == true) queryBase(vault, doc)
-        val recent = prefs.recentFiles(vault.recent.uri)
+        val recent = prefs.recentFiles(vault.key)
         update { it.copy(recentFiles = recent) }
     }
 
@@ -770,8 +651,13 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             created()
         }
 
-    fun baseRowActions(path: String, group: String? = null) = update {
-        it.copy(sheet = Sheet.BaseRow, target = path, cardGroup = group)
+    /**
+     * A long press on a Base row: its file actions are the core's sheet; a kanban card also gets
+     * its own sheet (Open, Move to ›) until the Bases move to the core (S6).
+     */
+    fun baseRowActions(path: String, group: String? = null) {
+        if (group == null) dispatch(Action.RowLongPressed(path))
+        else update { it.copy(sheet = Sheet.BaseRow, target = path, cardGroup = group) }
     }
 
     fun startEdit(offset: Int, showKeyboard: Boolean = true) {
@@ -1060,9 +946,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 next.todo?.tasks?.getOrNull(id)?.let { onToggled(it.done) }
             change.deletion?.let { deletion ->
                 val undo = TaskUndo(doc.path, deletion, previous.collapsed)
-                toasts.add(
-                    Notice("Task deleted", label = "Undo", activate = { finishTaskUndo(undo) })
-                )
+                core.legacyToast(ToastKind.INFO, "Task deleted", "Undo") { finishTaskUndo(undo) }
             }
             if (s.todoQuery != query) todoQuery(s.todoQuery)
         }
@@ -1081,7 +965,11 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun search(open: Boolean) {
+    /** Asks the core to open or close search; the panel follows its answer. */
+    fun search(open: Boolean) = dispatch(Action.SearchSettled(open))
+
+    /** The core opened or closed search: the panel starts empty. */
+    private fun searchChanged(open: Boolean) {
         searches?.cancel()
         update {
             it.copy(
@@ -1119,22 +1007,28 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        toasts.clear()
-        val vault = repo
-        CoroutineScope(Dispatchers.IO).launch { vault?.close() }
+        repo?.close()
+        repo = null
         super.onCleared()
     }
 
-    fun back(background: () -> Unit) {
+    /**
+     * System Back for what the core does not own yet, in the handbook's order around the core's
+     * part: [core] closes the core's sheet, search or drawer and, when nothing is left, leaves the
+     * app (`Effect.LeaveApp`).
+     */
+    fun back(coreHasSomething: Boolean, core: () -> Unit) {
         when {
             s.sheet == Sheet.TodoTask -> closeTask()
             s.sheet != null -> sheet(null)
             s.settings -> update { it.copy(settings = false) }
-            s.search -> search(false)
-            s.drawer -> drawer(false)
+            coreHasSomething -> core()
             s.editor != null -> done()
             s.history.back.isNotEmpty() -> history(false)
-            else -> background()
+            else -> core()
         }
     }
+
+    /** Closes Settings. */
+    fun closeSettings() = update { it.copy(settings = false) }
 }

@@ -46,7 +46,7 @@ fun Settings(vm: Workspace) {
     fun back() {
         pages.removeState(page.name)
         when (page) {
-            Page.Root -> vm.back {}
+            Page.Root -> vm.closeSettings()
             Page.Notice -> page = Page.Licenses
             else -> page = Page.Root
         }
@@ -108,7 +108,6 @@ private fun Root(vm: Workspace, page: (Page) -> Unit) {
         Group("General") {
             SettingRow("Open notes in", if (a.editing) "Editing" else "Reading") { picker = true }
         }
-        Group("Help") { SettingRow("Documentation", chevron = true) { vm.documentation() } }
         Group("About") {
             SettingRow(
                 "Version",

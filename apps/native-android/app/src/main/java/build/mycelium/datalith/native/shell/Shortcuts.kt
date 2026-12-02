@@ -1,7 +1,9 @@
 package build.mycelium.datalith.native.shell
 
 import android.view.KeyEvent.*
-import build.mycelium.datalith.native.workspace.FileAction
+import build.mycelium.datalith.core.Action
+import build.mycelium.datalith.core.CommandId
+import build.mycelium.datalith.core.ShellView
 import build.mycelium.datalith.native.workspace.Workspace
 
 // Fixed Android counterparts of the desktop secondary/alt bindings.
@@ -20,14 +22,19 @@ internal enum class Shortcut(val label: String, val key: Int, val modifiers: Int
     Forward("Forward", KEYCODE_DPAD_RIGHT, META_ALT_ON),
     Settings("Settings", KEYCODE_COMMA, META_CTRL_ON);
 
-    fun invoke(vm: Workspace): Boolean {
+    /** Runs the shortcut; file actions are the core's commands, which decide when they apply. */
+    fun invoke(vm: Workspace, shell: ShellView): Boolean {
         val s = vm.state.value
-        if (s.settings || s.sheet != null || s.vault == null) return false
+        if (s.settings || s.sheet != null || shell.sheet != null || s.vault == null) return false
         when (this) {
             Note,
             Folder -> {
                 if (s.readOnly) return false
-                vm.name(if (this == Note) FileAction.Note else FileAction.Folder, "")
+                vm.dispatch(
+                    Action.Command(
+                        if (this == Note) CommandId.FILE_NEW_NOTE else CommandId.FILE_NEW_FOLDER
+                    )
+                )
             }
             Search,
             VaultSearch,
@@ -52,8 +59,7 @@ internal enum class Shortcut(val label: String, val key: Int, val modifiers: Int
                     return false
                 if (s.editor != null) vm.done() else vm.startEdit(0)
             }
-            Dismiss ->
-                if (s.search) vm.search(false) else if (s.drawer) vm.drawer(false) else return false
+            Dismiss -> if (s.search || s.drawer) vm.dispatch(Action.Dismiss) else return false
             Back,
             Forward -> vm.history(this == Forward)
             Settings -> vm.settings()

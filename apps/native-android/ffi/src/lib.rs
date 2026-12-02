@@ -12,18 +12,21 @@ mod markdown;
 mod provider;
 pub mod todo;
 
+#[cfg(test)]
 use datalith_core::file_types::{FileKind, RegisteredFileTypes, registered_file_types};
 use datalith_vault::{
-    VaultCatalog, environment, file_ops, path,
+    VaultCatalog, path,
     source::{self, provider::Mount},
 };
 pub use edit::{Edit, continue_list};
 pub use markdown::{Block, BlockKind, SourceRange, Span};
-use provider::{Adapter, name};
+use provider::name;
 pub use provider::{DocumentProvider, Metadata};
+#[cfg(test)]
+use std::sync::LazyLock;
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock, OnceLock},
+    sync::Arc,
 };
 
 uniffi::setup_scaffolding!();
@@ -52,26 +55,6 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for FfiError {
     }
 }
 type Result<T> = std::result::Result<T, FfiError>;
-#[derive(Clone, Copy, PartialEq, uniffi::Enum)]
-pub enum EntryKind {
-    Folder,
-    Note,
-    Todo,
-    Base,
-    Other,
-}
-#[derive(uniffi::Record)]
-pub struct RenameSummary {
-    pub links: u64,
-    pub complete: bool,
-}
-#[derive(uniffi::Record)]
-pub struct Entry {
-    pub name: String,
-    pub path: String,
-    pub kind: EntryKind,
-    pub child_count: i32,
-}
 #[derive(uniffi::Record)]
 pub struct Hit {
     pub path: String,
@@ -88,26 +71,14 @@ pub trait ChangeListener: Send + Sync {
 #[derive(uniffi::Object)]
 pub struct Vault {
     catalog: VaultCatalog,
+    /// A provider mount the tests open themselves; the app's vaults are the core's (S1A).
     _mount: Option<Mount>,
 }
+/// The file types the tests' own catalogs use; the app's catalogs are the core's.
+#[cfg(test)]
 static ANDROID_FILE_TYPES: LazyLock<RegisteredFileTypes> =
     LazyLock::new(|| registered_file_types().with_filenames(&[("todo.txt", FileKind::TodoTxt)]));
 
-static CACHE: OnceLock<PathBuf> = OnceLock::new();
-include!(concat!(env!("OUT_DIR"), "/docs_vault.rs"));
-const DOCS: source::EmbeddedVault =
-    source::EmbeddedVault::new("documentation", "Datalith Documentation", DOCS_FILES);
-fn init(cache_dir: String) {
-    CACHE.get_or_init(|| PathBuf::from(cache_dir));
-    environment::init(environment::VaultEnvironment {
-        embedded_vaults: &[DOCS],
-        channel_directory: None,
-        app_data_dir: || CACHE.get().cloned().unwrap_or_default(),
-    });
-}
-
-#[derive(uniffi::Object)]
-pub struct DeletedItem(file_ops::Deleted);
 impl Vault {
     /// Wraps a catalog the native core opened, so this namespace and the core share it during the
     /// migration (architecture §9.1). Rust only: never exported to Kotlin. The caller keeps a
@@ -126,6 +97,8 @@ impl Vault {
         &self.catalog
     }
 
+    /// A catalog of the tests' own, over a folder or a provider mount.
+    #[cfg(test)]
     fn open_root(root: PathBuf, mount: Option<Mount>) -> Result<Arc<Self>> {
         std::thread::Builder::new()
             .name("android-vault-open".into())
@@ -154,62 +127,6 @@ impl Vault {
 }
 #[uniffi::export]
 impl Vault {
-    #[uniffi::constructor]
-    pub fn open(
-        grant_id: String,
-        provider: Box<dyn DocumentProvider>,
-        cache_dir: String,
-    ) -> Result<Arc<Self>> {
-        init(cache_dir);
-        let key = datalith_vault::draft::storage_key(grant_id.as_bytes());
-        let mount = Mount::new(&key, Arc::new(Adapter(provider))).map_err(FfiError::from_error)?;
-        Self::open_root(mount.root().to_owned(), Some(mount))
-    }
-
-    #[uniffi::constructor]
-    pub fn documentation(cache_dir: String) -> Result<Arc<Self>> {
-        init(cache_dir);
-        Self::open_root(DOCS.root(), None)
-    }
-    pub fn tree(&self, folder: &str) -> Result<Vec<Entry>> {
-        fn visible(path: &Path) -> bool {
-            !path::display_name(path).starts_with('.')
-        }
-        let mut entries = Vec::new();
-        for path in source::read_dir(&self.path(folder)?)
-            .map_err(FfiError::from_error)?
-            .into_iter()
-            .filter(|p| visible(p))
-        {
-            let kind = if source::is_dir(&path) {
-                EntryKind::Folder
-            } else {
-                match ANDROID_FILE_TYPES.kind(&path) {
-                    Some(FileKind::Markdown) => EntryKind::Note,
-                    Some(FileKind::TodoTxt) => EntryKind::Todo,
-                    Some(FileKind::Base) => EntryKind::Base,
-                    _ => EntryKind::Other,
-                }
-            };
-            let child_count = if kind == EntryKind::Folder {
-                source::read_dir(&path)
-                    .map_err(FfiError::from_error)?
-                    .iter()
-                    .filter(|p| visible(p))
-                    .count() as i32
-            } else {
-                0
-            };
-            entries.push(Entry {
-                name: path::display_name(&path).to_owned(),
-                path: self.relative(&path),
-                kind,
-                child_count,
-            });
-        }
-        entries.sort_by_cached_key(|e| (e.kind != EntryKind::Folder, e.name.to_lowercase()));
-        Ok(entries)
-    }
     pub fn read(&self, path: &str) -> Result<String> {
         source::read_to_string(&self.path(path)?).map_err(FfiError::from_error)
     }
@@ -218,59 +135,6 @@ impl Vault {
         source::save_version(&path, Some(expected.as_bytes()), text.as_bytes())
             .map_err(FfiError::from_error)?;
         self.catalog.refresh_paths(vec![path]);
-        Ok(())
-    }
-    pub fn create_note(&self, path: &str) -> Result<()> {
-        let path = self.path(path)?;
-        let content = if FileKind::for_path(&path) == Some(FileKind::Base) {
-            file_ops::NEW_BASE_CONTENT
-        } else {
-            ""
-        };
-        source::save_version(&path, None, content.as_bytes()).map_err(FfiError::from_error)?;
-        self.catalog.refresh_paths(vec![path]);
-        Ok(())
-    }
-    pub fn create_folder(&self, path: &str) -> Result<()> {
-        let path = self.path(path)?;
-        source::create_dir(&path).map_err(FfiError::from_error)?;
-        self.catalog.refresh_paths(vec![path]);
-        Ok(())
-    }
-    pub fn rename(&self, from: &str, to: &str) -> Result<RenameSummary> {
-        let old = self.path(from)?;
-        let new = self.path(to)?;
-        if from.is_empty() || to.is_empty() || new.starts_with(&old) || source::exists(&new) {
-            return Err(FfiError::from_error("Choose a different destination"));
-        }
-        let result = file_ops::rename(&self.catalog, &old, &new).map_err(FfiError::from_error)?;
-        self.catalog.refresh_paths(vec![self.catalog.root()]);
-        Ok(RenameSummary {
-            links: result.updated_links as u64,
-            complete: result.total_sources == result.updated_sources,
-        })
-    }
-    pub fn duplicate(&self, path: &str) -> Result<String> {
-        let new = file_ops::duplicate(&self.catalog.root(), &self.path(path)?)
-            .map_err(FfiError::from_error)?;
-        self.catalog.refresh_paths(vec![new.clone()]);
-        Ok(self.relative(&new))
-    }
-    pub fn delete(&self, path: &str) -> Result<Arc<DeletedItem>> {
-        if path.is_empty() {
-            return Err(FfiError::from_error("Select a file or folder"));
-        }
-        let target = self.path(path)?;
-        let item = file_ops::delete(&self.catalog.root(), &target).map_err(FfiError::from_error)?;
-        self.catalog.refresh_paths(vec![target]);
-        Ok(Arc::new(DeletedItem(item)))
-    }
-    pub fn restore(&self, item: Arc<DeletedItem>) -> Result<()> {
-        if !item.0.original.starts_with(self.catalog.root()) {
-            return Err(FfiError::from_error("Vault changed"));
-        }
-        file_ops::restore(&item.0).map_err(FfiError::from_error)?;
-        self.catalog.refresh_paths(vec![item.0.original.clone()]);
         Ok(())
     }
     pub fn read_bytes(&self, path: &str) -> Result<Vec<u8>> {
@@ -363,11 +227,6 @@ impl Vault {
         }
         blocks
     }
-    /// SAF providers notify the host when their documents change outside Datalith.
-    pub fn refresh(&self) {
-        self.catalog.refresh_paths(vec![self.catalog.root()]);
-    }
-
     pub fn events(&self, listener: Box<dyn ChangeListener>) -> Result<()> {
         let events = self.catalog.events();
         let root = self.catalog.root();

@@ -15,26 +15,59 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import build.mycelium.datalith.native.app.DatalithApp
 import build.mycelium.datalith.native.data.*
-import build.mycelium.datalith.native.shell.ToastHost
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.ui.files.FolderChoices
-import build.mycelium.datalith.native.workspace.*
 import java.time.LocalDateTime
 import kotlinx.coroutines.*
+import uniffi.datalith_android_ffi.FfiException
+import uniffi.datalith_android_ffi.Metadata
 import uniffi.datalith_android_ffi.clipDocument
 import uniffi.datalith_android_ffi.saveClip
+
+/** The clip writer of the old namespace over the app's SAF provider, until clips move (S9). */
+private class ClipProvider(private val saf: SafProvider) :
+    uniffi.datalith_android_ffi.DocumentProvider {
+    private fun <T> call(run: () -> T): T =
+        try {
+            run()
+        } catch (e: Exception) {
+            throw FfiException.Failure(e.toString())
+        }
+
+    override fun list(directory: String) = call { saf.list(directory) }
+
+    override fun isDirectory(path: String) = call { saf.isDirectory(path) }
+
+    override fun read(path: String) = call { saf.read(path) }
+
+    override fun attributes(path: String) =
+        call { saf.attributes(path).let { Metadata(it.size, it.modifiedNs) } }
+
+    override fun save(path: String, expected: ByteArray?, content: ByteArray) = call {
+        saf.save(path, expected, content)
+    }
+
+    override fun mkdir(path: String) = call { saf.mkdir(path) }
+
+    override fun rename(from: String, to: String) = call { saf.rename(from, to) }
+}
 
 class ClipModel(app: Application) : AndroidViewModel(app) {
     val appearance = AppearanceStore(app).appearance
     private val prefs = Prefs(app)
-    val toasts = ToastQueue()
+    /** The last failure, shown in the sheet. */
+    var failure by mutableStateOf<String?>(null)
+        private set
+
     var vaults by mutableStateOf<List<Recent>?>(null)
         private set
 
@@ -51,16 +84,24 @@ class ClipModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             try {
+                // The writable folders this app holds a grant to, most recent first.
                 val choices =
                     withContext(Dispatchers.IO) {
-                        val grants =
-                            app.contentResolver.persistedUriPermissions.filter {
-                                it.isReadPermission && it.isWritePermission
+                        app.contentResolver.persistedUriPermissions
+                            .filter { it.isReadPermission && it.isWritePermission }
+                            .sortedByDescending { it.persistedTime }
+                            .mapNotNull { grant ->
+                                runCatching {
+                                        Recent(
+                                            grant.uri.toString(),
+                                            SafProvider(app.contentResolver, grant.uri).vaultName(),
+                                        )
+                                    }
+                                    .getOrNull()
                             }
-                        prefs.recents().filter { r -> grants.any { it.uri.toString() == r.uri } }
                     }
                 val last = prefs.clipDestination()
-                val current = prefs.current()
+                val current = (app as DatalithApp).platform.live?.grant
                 vault =
                     choices.find { it.uri == last?.first }
                         ?: choices.find { it.uri == current }
@@ -99,7 +140,7 @@ class ClipModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun error(e: Exception) {
-        toasts.add(Notice(e.localizedMessage ?: "Couldn't save the clip", ToastKind.Error))
+        failure = e.localizedMessage ?: "Couldn't save the clip"
     }
 
     fun save(title: String, clip: Clip) {
@@ -112,7 +153,7 @@ class ClipModel(app: Application) : AndroidViewModel(app) {
                 val result =
                     withContext(Dispatchers.IO) {
                         saveClip(
-                            provider(destination),
+                            ClipProvider(provider(destination)),
                             path,
                             title,
                             clipDocument(clip.source, clip.created, clip.body),
@@ -165,43 +206,48 @@ class ClipActivity : ComponentActivity() {
                                 android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                             )
                         }
-                        val queue = remember { ToastQueue() }
+                        val (vault, path) = saved
+                        // A confirmation like a toast: 8 s with its action, then the clip closes.
                         LaunchedEffect(saved) {
-                            val (vault, path) = saved
-                            queue.add(
-                                Notice(
-                                    "Saved to ${vault.name}",
-                                    ToastKind.Success,
-                                    "Open",
-                                    activate = {
-                                        val uri =
-                                            Uri.Builder()
-                                                .scheme("datalith")
-                                                .authority("open")
-                                                .appendQueryParameter("vault", vault.name)
-                                                .appendQueryParameter("path", path)
-                                                .build()
-                                        startActivity(
-                                            Intent(
-                                                    Intent.ACTION_VIEW,
-                                                    uri,
-                                                    this@ClipActivity,
-                                                    MainActivity::class.java,
-                                                )
-                                                .addFlags(
-                                                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                                                        Intent.FLAG_ACTIVITY_CLEAR_TOP
-                                                )
-                                        )
-                                    },
-                                    release = { finish() },
-                                )
-                            )
+                            delay(8000)
+                            finish()
                         }
-                        Box(
-                            Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .background(colors.bg)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            ToastHost(queue, Modifier.align(Alignment.BottomCenter))
+                            Text("Saved to ${vault.name}", Modifier.weight(1f), color = colors.fg)
+                            TextButton(
+                                onClick = {
+                                    val uri =
+                                        Uri.Builder()
+                                            .scheme("datalith")
+                                            .authority("open")
+                                            .appendQueryParameter("vault", vault.name)
+                                            .appendQueryParameter("path", path)
+                                            .build()
+                                    startActivity(
+                                        Intent(
+                                                Intent.ACTION_VIEW,
+                                                uri,
+                                                this@ClipActivity,
+                                                MainActivity::class.java,
+                                            )
+                                            .addFlags(
+                                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                            )
+                                    )
+                                    finish()
+                                }
+                            ) {
+                                Text("Open")
+                            }
                         }
                     } else {
                         var picking by rememberSaveable { mutableStateOf(false) }
@@ -279,13 +325,8 @@ class ClipActivity : ComponentActivity() {
                                                     "Save to ${vm.vault?.name} › ${vm.folder.ifEmpty { "Root" }}"
                                                 )
                                             }
+                                            // Back, a swipe or the scrim cancel: one button.
                                             Row(Modifier.align(Alignment.End)) {
-                                                TextButton(
-                                                    onClick = { finish() },
-                                                    enabled = !vm.saving,
-                                                ) {
-                                                    Text("Cancel")
-                                                }
                                                 TextButton(
                                                     onClick = { vm.save(title.text, clip) },
                                                     enabled = !vm.saving && title.text.isNotBlank(),
@@ -296,7 +337,13 @@ class ClipActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-                                ToastHost(vm.toasts)
+                                vm.failure?.let {
+                                    Text(
+                                        it,
+                                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                        color = colors.danger,
+                                    )
+                                }
                             }
                         }
                     }

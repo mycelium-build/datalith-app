@@ -9,7 +9,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.datalith_android_ffi.*
 
-data class TreeRow(val entry: Entry, val depth: Int)
 
 data class Document(
     val path: String,
@@ -48,9 +47,16 @@ fun isTodoPath(path: String) =
 fun defaultTodoQuery() =
     TodoQuery("", TodoStatus.ALL, null, emptyList(), TodoSort.DATE, false, emptyList())
 
+/**
+ * The screens not moved to the core yet, over the old namespace's `Vault` that wraps the core's
+ * own catalog (the legacy bridge, architecture §9.1). The core opened the vault and owns it; this
+ * only reads and writes documents. [key] names the vault in the old preferences: its grant, or
+ * [DOCUMENTATION_KEY].
+ */
 class VaultRepository
-private constructor(
-    val recent: Recent,
+internal constructor(
+    val key: String,
+    val name: String,
     val readOnly: Boolean,
     private val provider: SafProvider?,
     private val handle: Vault,
@@ -58,9 +64,8 @@ private constructor(
 ) {
     private val vault: Vault
         get() {
-            check(!BuildConfig.DEBUG || Looper.myLooper() != Looper.getMainLooper()) {
-                "Vault FFI called on the main thread"
-            }
+            if (BuildConfig.DEBUG && Looper.myLooper() == Looper.getMainLooper())
+                throw IllegalStateException("Vault FFI called on the main thread")
             return handle
         }
 
@@ -78,63 +83,15 @@ private constructor(
                 }
             }
 
-        val documentation = Recent("datalith:documentation", "Datalith Documentation")
-
-        suspend fun open(context: Context, grant: String) =
-            withContext(Dispatchers.IO) {
-                val covers = CoverCache(java.io.File(context.cacheDir, "cover-thumbnails"))
-                if (grant == documentation.uri)
-                    return@withContext VaultRepository(
-                        documentation,
-                        true,
-                        null,
-                        Vault.documentation(context.cacheDir.path),
-                        covers,
-                    )
-                val uri = Uri.parse(grant)
-                val permission =
-                    context.contentResolver.persistedUriPermissions.firstOrNull {
-                        it.uri == uri && it.isReadPermission
-                    } ?: throw SecurityException("Folder access was revoked")
-                val provider = SafProvider(context.contentResolver, uri)
-                VaultRepository(
-                    Recent(grant, provider.vaultName()),
-                    !permission.isWritePermission,
-                    provider,
-                    Vault.open(grant, provider, context.cacheDir.path),
-                    covers,
-                )
-            }
     }
 
-    suspend fun tree(expanded: Set<String>, root: String = "") =
-        withContext(Dispatchers.IO) {
-            buildList {
-                fun children(folder: String, depth: Int) {
-                    for (entry in vault.tree(folder)) {
-                        add(TreeRow(entry, depth))
-                        if (entry.kind == EntryKind.FOLDER && entry.path in expanded)
-                            children(entry.path, depth + 1)
-                    }
-                }
-                children(root, 0)
-            }
-        }
-
-    /** Check every ancestor against a fresh listing, including when a whole folder disappeared. */
+    /** The paths that are no longer files of the vault. */
     suspend fun missingFiles(paths: List<String>): Set<String> =
         withContext(Dispatchers.IO) {
-            val listings = mutableMapOf<String, Map<String, Entry>>()
             paths.filterTo(mutableSetOf()) { path ->
-                var parent = ""
-                val parts = path.split('/')
-                parts.withIndex().any { (index, name) ->
-                    val entries =
-                        listings.getOrPut(parent) { vault.tree(parent).associateBy { it.name } }
-                    val entry = entries[name]
-                    parent = entry?.path.orEmpty()
-                    entry == null || (entry.kind == EntryKind.FOLDER) != (index < parts.lastIndex)
-                }
+                val saf = provider
+                if (saf != null) runCatching { saf.isDirectory(path) }.getOrDefault(true)
+                else runCatching { vault.readBytes(path) }.isFailure
             }
         }
 
@@ -212,9 +169,9 @@ private constructor(
                         }
                         for (summary in page.footer) {
                             val index = page.columns.indexOfFirst { it.key == summary.key }
-                            val label = "${summary.label} · ${summary.operation}"
-                            if (index >= 0 && label.length > longest[index].length)
-                                longest[index] = label
+                            val sample = "${summary.label} · ${summary.operation}"
+                            if (index >= 0 && sample.length > longest[index].length)
+                                longest[index] = sample
                         }
                         longest.map { it.take(80) }
                     } else emptyList()
@@ -254,34 +211,6 @@ private constructor(
         withContext(Dispatchers.IO) {
             check(!readOnly)
             vault.createCard(path, view, property, value, title)
-        }
-
-    suspend fun create(path: String, folder: Boolean) =
-        withContext(Dispatchers.IO) {
-            if (folder) vault.createFolder(path) else vault.createNote(path)
-        }
-
-    suspend fun rename(from: String, to: String) =
-        withContext(Dispatchers.IO) { vault.rename(from, to) }
-
-    suspend fun duplicate(path: String) = withContext(Dispatchers.IO) { vault.duplicate(path) }
-
-    suspend fun delete(path: String) = withContext(Dispatchers.IO) { vault.delete(path) }
-
-    suspend fun restore(item: DeletedItem) = withContext(Dispatchers.IO) { vault.restore(item) }
-
-    suspend fun folders() =
-        withContext(Dispatchers.IO) {
-            buildList {
-                fun children(parent: String) {
-                    for (e in vault.tree(parent)) if (e.kind == EntryKind.FOLDER) {
-                        add(e.path)
-                        children(e.path)
-                    }
-                }
-                add("")
-                children("")
-            }
         }
 
     suspend fun media(path: String) =
@@ -332,7 +261,7 @@ private constructor(
                 else
                     provider?.attributes(path)?.let { "${it.size}/${it.modifiedNs}" }
                         ?: BuildConfig.VERSION_NAME
-            covers.load(path, "${recent.uri}\u0000$path\u0000$version", width) {
+            covers.load(path, "$key\u0000$path\u0000$version", width) {
                 if (remote) {
                     val request = java.net.URL(path).openConnection() as java.net.HttpURLConnection
                     try {
@@ -379,16 +308,8 @@ private constructor(
     suspend fun events(listener: ChangeListener) =
         withContext(Dispatchers.IO) { vault.events(listener) }
 
-    suspend fun onProviderChange(listener: () -> Unit) =
-        withContext(Dispatchers.IO) { provider?.listen(listener) }
-
-    suspend fun refresh() = withContext(Dispatchers.IO) { vault.refresh() }
-
-    suspend fun close() =
-        withContext(Dispatchers.IO) {
-            provider?.close()
-            vault.close()
-        }
+    /** Lets go of this handle; the core's session keeps the vault. */
+    fun close() = handle.close()
 }
 
 // Keep absent destinations next to their former neighbours while respecting the engine's sort

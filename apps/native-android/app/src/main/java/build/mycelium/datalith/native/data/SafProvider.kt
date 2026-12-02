@@ -5,20 +5,24 @@ import android.database.ContentObserver
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import build.mycelium.datalith.core.DocumentAttributes
+import build.mycelium.datalith.core.DocumentProvider
+import build.mycelium.datalith.core.PlatformException
 import java.io.FileNotFoundException
 import java.io.IOException
-import uniffi.datalith_android_ffi.DocumentProvider
-import uniffi.datalith_android_ffi.Metadata
+import java.util.UUID
 
 /**
  * Resolve portable vault paths using provider-assigned IDs, including providers with opaque IDs.
+ * The core's document provider (architecture §2.2): an existing destination is reported as
+ * [PlatformException.Exists], compared without case as most Android storage is.
  */
 class SafProvider(private val resolver: ContentResolver, private val tree: Uri) : DocumentProvider {
     private data class Item(
         val id: String,
         val name: String,
         val folder: Boolean,
-        val metadata: Metadata,
+        val metadata: DocumentAttributes,
     )
 
     private val cache = mutableMapOf<String, Item>()
@@ -70,7 +74,10 @@ class SafProvider(private val resolver: ContentResolver, private val tree: Uri) 
                             cursor.getString(0),
                             cursor.getString(1),
                             cursor.getString(2) == Document.MIME_TYPE_DIR,
-                            Metadata(cursor.getLong(3), cursor.getLong(4) * 1_000_000L),
+                            DocumentAttributes(
+                                cursor.getLong(3),
+                                cursor.getLong(4) * 1_000_000L,
+                            ),
                         )
                     )
                 }
@@ -141,10 +148,14 @@ class SafProvider(private val resolver: ContentResolver, private val tree: Uri) 
 
     @Synchronized override fun read(path: String) = bytes(uri(id(path)))
 
+    /** Whether [directory] holds [name], or the same name in another case. */
+    private fun taken(directory: String, name: String) =
+        list(directory).any { it.equals(name, ignoreCase = true) }
+
     private fun create(path: String, mime: String): Uri {
         val directory = parent(path)
         val name = path.substringAfterLast('/')
-        if (name in list(directory)) throw IOException("$name already exists")
+        if (taken(directory, name)) throw PlatformException.Exists()
         val created =
             DocumentsContract.createDocument(resolver, uri(id(directory)), mime, name)
                 ?: throw IOException("Cannot create $name")
@@ -201,13 +212,35 @@ class SafProvider(private val resolver: ContentResolver, private val tree: Uri) 
     override fun rename(from: String, to: String) {
         val destination = parent(to)
         val name = to.substringAfterLast('/')
-        if (name in list(destination)) throw IOException("$name already exists")
+        val current = from.substringAfterLast('/')
+        // Only the case changes: the item finds its own name taken on case-insensitive storage.
+        val caseOnly =
+            destination == parent(from) && current != name && current.equals(name, true)
+        if (if (caseOnly) name in list(destination) else taken(destination, name))
+            throw PlatformException.Exists()
         val source = uri(id(from))
-        if (destination == parent(from)) {
+        if (caseOnly) {
+            // Providers refuse a name they see as taken: go through a free one.
+            val step = ".datalith-" + UUID.randomUUID()
+            val moved =
+                DocumentsContract.renameDocument(resolver, source, step)
+                    ?: throw IOException("Cannot rename $from")
+            try {
+                DocumentsContract.renameDocument(resolver, moved, name)
+                    ?: throw IOException("Cannot rename $from")
+            } catch (e: Exception) {
+                runCatching { DocumentsContract.renameDocument(resolver, moved, current) }
+                    .exceptionOrNull()
+                    ?.let(e::addSuppressed)
+                cache.clear()
+                throw e
+            }
+        } else if (destination == parent(from)) {
             DocumentsContract.renameDocument(resolver, source, name)
                 ?: throw IOException("Cannot rename $from")
         } else {
-            require(from.substringAfterLast('/') == name) { "Move and rename separately" }
+            if (from.substringAfterLast('/') != name)
+                throw IllegalArgumentException("Move and rename separately")
             DocumentsContract.moveDocument(
                 resolver,
                 source,

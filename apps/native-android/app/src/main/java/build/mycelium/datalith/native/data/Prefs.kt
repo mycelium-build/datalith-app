@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
+import build.mycelium.datalith.core.LegacyPrefs
+import build.mycelium.datalith.core.LegacyRecent
+import build.mycelium.datalith.core.LegacyVaultMemory
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
@@ -11,6 +14,9 @@ import org.json.JSONObject
 private val Context.store by preferencesDataStore("workspace")
 
 data class Recent(val uri: String, val name: String)
+
+/** The documentation's key in this store's per-vault entries. */
+const val DOCUMENTATION_KEY = "datalith:documentation"
 
 data class CheckedFiles(
     val recents: List<String>,
@@ -31,34 +37,29 @@ class Prefs(private val store: DataStore<Preferences>) {
             .map { Recent(it.getString(0), it.getString(1)) }
     }
 
-    suspend fun recents() = decode(store.data.first()[recentKey])
-
-    suspend fun current() = store.data.first()[currentKey]
-
-    suspend fun select(recent: Recent) {
-        store.edit {
-            it[currentKey] = recent.uri
-            if (recent == VaultRepository.documentation) return@edit
-            it[recentKey] =
-                encode(listOf(recent) + decode(it[recentKey]).filter { r -> r.uri != recent.uri })
-        }
-    }
-
-    suspend fun remove(uri: String) {
-        store.edit {
-            if (it[currentKey] == uri) it.remove(currentKey)
-            it[recentKey] = encode(decode(it[recentKey]).filter { r -> r.uri != uri })
-        }
-    }
-
-    private fun encode(items: List<Recent>) =
-        JSONArray().apply { items.forEach { put(JSONArray().put(it.uri).put(it.name)) } }.toString()
-
-    suspend fun expanded(uri: String) =
-        store.data.first()[stringSetPreferencesKey("expanded/$uri")].orEmpty()
-
-    suspend fun expand(uri: String, paths: Set<String>) {
-        store.edit { it[stringSetPreferencesKey("expanded/$uri")] = paths }
+    /**
+     * What this store kept that the core's prefs.json now owns: recent vaults, the open vault, and
+     * each vault's expanded folders and current file. Read once, by the migration; the store
+     * itself is left as it is, so an earlier build still runs (architecture §9.3).
+     */
+    suspend fun legacyPrefs(): LegacyPrefs {
+        val data = store.data.first()
+        val recents = decode(data[recentKey])
+        val current = data[currentKey]
+        val vaults =
+            (recents.map { it.uri } + listOfNotNull(current) + DOCUMENTATION_KEY).distinct().map {
+                LegacyVaultMemory(
+                    it.takeUnless { uri -> uri == DOCUMENTATION_KEY },
+                    data[stringSetPreferencesKey("expanded/$it")].orEmpty().sorted(),
+                    data[stringPreferencesKey("last/$it")],
+                )
+            }
+        return LegacyPrefs(
+            recents.map { LegacyRecent(it.uri, it.name) },
+            current?.takeUnless { it == DOCUMENTATION_KEY },
+            current == DOCUMENTATION_KEY,
+            vaults,
+        )
     }
 
     suspend fun last(uri: String) = store.data.first()[stringPreferencesKey("last/$uri")]
@@ -113,11 +114,9 @@ class Prefs(private val store: DataStore<Preferences>) {
             }
             val files = stringPreferencesKey("files/$uri")
             val last = stringPreferencesKey("last/$uri")
-            val expanded = stringSetPreferencesKey("expanded/$uri")
             val history = historyKey(uri)
             it[history]?.let { raw -> it[history] = LinkHistory.decode(raw).mapPaths(map).encode() }
             it[files] = JSONArray(paths(it[files]).mapNotNull(map).distinct()).toString()
-            it[expanded] = it[expanded].orEmpty().mapNotNull(map).toSet()
             it[last]?.let { path -> map(path)?.let { next -> it[last] = next } ?: it.remove(last) }
         }
     }

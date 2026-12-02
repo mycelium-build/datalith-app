@@ -1,5 +1,7 @@
 package build.mycelium.datalith.native
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.StrictMode
 import android.view.*
@@ -7,23 +9,42 @@ import androidx.activity.*
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.luminance
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import build.mycelium.datalith.android.BuildConfig
+import build.mycelium.datalith.core.Action
+import build.mycelium.datalith.native.app.DatalithApp
+import build.mycelium.datalith.native.data.SafProvider
+import build.mycelium.datalith.native.data.VaultRepository
+import build.mycelium.datalith.native.parity.EffectPresenter
+import build.mycelium.datalith.native.parity.perform
 import build.mycelium.datalith.native.shell.Shell
 import build.mycelium.datalith.native.shell.Shortcut
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.workspace.Workspace
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), EffectPresenter {
     private val vm: Workspace by viewModels()
+    private val app
+        get() = application as DatalithApp
+
     private val picker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-            if (uri != null) vm.openPickedVault(uri)
+            if (uri != null) lifecycleScope.launch { picked(uri) }
+        }
+    private val themePicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) vm.importTheme(uri)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,28 +56,36 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced = false
         if (savedInstanceState == null) receive(intent)
-        setContent {
-            val state by vm.state.collectAsStateWithLifecycle()
-            BackHandler(enabled = !state.settings) { vm.back { moveTaskToBack(true) } }
-            val editorOpen = state.editor != null
-            if (
-                (state.search || editorOpen) &&
-                    !state.settings &&
-                    state.sheet == null &&
-                    android.os.Build.VERSION.SDK_INT >= 33
-            ) {
-                DisposableEffect(editorOpen) {
-                    val callback =
-                        android.window.OnBackInvokedCallback {
-                            if (editorOpen) vm.done() else vm.search(false)
-                        }
-                    onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                        android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY,
-                        callback,
-                    )
-                    onDispose { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback) }
+        val night =
+            resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        app.dispatch(Action.SystemAppearanceChanged(night))
+        // System Back goes to the core (capability SystemBack); the core answers LeaveApp when
+        // there is nothing left to close (handbook "Android system Back order").
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    val shell = app.store.shell.value
+                    vm.back(shell.sheet != null || shell.searchOpen || shell.drawerOpen) {
+                        app.dispatch(Action.SystemBack)
+                    }
+                }
+            },
+        )
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                app.store.effects.collect { effects ->
+                    for (effect in effects) perform(effect, this@MainActivity)
                 }
             }
+        }
+        setContent {
+            val state by vm.state.collectAsStateWithLifecycle()
+            // The core sets its flows on its own thread: collect them on Main, whatever clock
+            // drives the composition (a test's runs continuations where they resume).
+            val shell by app.store.shell.collectAsStateWithLifecycle(context = Dispatchers.Main)
+            val sidebar by app.store.sidebar.collectAsStateWithLifecycle(context = Dispatchers.Main)
             val appearance by vm.appearance.collectAsStateWithLifecycle()
             appearance?.let { settings ->
                 build.mycelium.datalith.native.shell.AdaptiveWindow(this@MainActivity) {
@@ -68,11 +97,56 @@ class MainActivity : ComponentActivity() {
                                 isAppearanceLightNavigationBars = lightBackground
                             }
                         }
-                        Shell(state, vm) { picker.launch(null) }
+                        Shell(state, vm, shell, sidebar, vm::dispatch)
                     }
                 }
             }
         }
+    }
+
+    /** The folder picker's grant: kept across launches, then handed to the core. */
+    private suspend fun picked(uri: Uri) {
+        VaultRepository.persistGrant(this, uri)
+        val name =
+            withContext(Dispatchers.IO) {
+                runCatching { SafProvider(contentResolver, uri).vaultName() }.getOrNull()
+            } ?: uri.lastPathSegment.orEmpty().substringAfterLast(':').substringAfterLast('/')
+        app.dispatch(Action.VaultPicked(uri.toString(), name))
+    }
+
+    override fun pickFolder() = picker.launch(null)
+
+    override fun pickThemeFile() = themePicker.launch(arrayOf("application/json", "text/*"))
+
+    override fun share(title: String, text: String, file: String?) {
+        if (file != null) {
+            vm.share(::startActivity)
+            return
+        }
+        val send =
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+        startActivity(Intent.createChooser(send, null))
+    }
+
+    override fun focusEditor(keyboard: Boolean) {
+        if (keyboard)
+            WindowCompat.getInsetsController(window, window.decorView)
+                .show(WindowInsetsCompat.Type.ime())
+    }
+
+    override fun openInApp(url: String) {
+        // A Custom Tab when the browser offers one, without a library: the session extra asks for it.
+        val view =
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                putExtras(
+                    Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) }
+                )
+            }
+        startActivity(view)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -84,7 +158,7 @@ class MainActivity : ComponentActivity() {
             shortcut != null &&
                 event.action == KeyEvent.ACTION_DOWN &&
                 event.repeatCount == 0 &&
-                shortcut.invoke(vm)
+                shortcut.invoke(vm, app.store.shell.value)
         )
             return true
         return super.dispatchKeyEvent(event)
@@ -104,19 +178,24 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    override fun onNewIntent(intent: android.content.Intent) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         receive(intent)
     }
 
-    private fun receive(intent: android.content.Intent) {
-        if (intent.action == android.content.Intent.ACTION_VIEW)
-            intent.data?.let { uri -> vm.viewUri(uri) { picker.launch(null) } }
+    private fun receive(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) intent.data?.let { uri -> vm.viewUri(uri) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        app.dispatch(Action.AppResumed)
     }
 
     override fun onPause() {
         vm.pause()
+        app.dispatch(Action.AppPaused)
         super.onPause()
     }
 }

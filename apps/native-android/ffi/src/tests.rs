@@ -1,6 +1,53 @@
 use super::*;
-use std::sync::mpsc;
+use datalith_vault::environment;
+use provider::Adapter;
+use std::sync::{OnceLock, mpsc};
 use std::time::Duration;
+
+static CACHE: OnceLock<PathBuf> = OnceLock::new();
+
+/// The vault environment the app gets from the core (`datalith_native_core::vault`), for the
+/// tests' own catalogs.
+fn init(cache_dir: String) {
+    CACHE.get_or_init(|| PathBuf::from(cache_dir));
+    environment::init(environment::VaultEnvironment {
+        embedded_vaults: &[],
+        channel_directory: None,
+        app_data_dir: || CACHE.get().cloned().unwrap_or_default(),
+    });
+}
+
+/// Fixture set-up the app now does through the core (S1A deleted these exports): a provider vault
+/// opened as the core opens a grant, and files created through it.
+impl Vault {
+    fn open(
+        grant_id: String,
+        provider: Box<dyn DocumentProvider>,
+        cache_dir: String,
+    ) -> Result<Arc<Self>> {
+        init(cache_dir);
+        let key = datalith_vault::draft::storage_key(grant_id.as_bytes());
+        let mount = Mount::new(&key, Arc::new(Adapter(provider))).map_err(FfiError::from_error)?;
+        Self::open_root(mount.root().to_owned(), Some(mount))
+    }
+    fn create_note(&self, path: &str) -> Result<()> {
+        let path = self.path(path)?;
+        let content = if FileKind::for_path(&path) == Some(FileKind::Base) {
+            datalith_vault::file_ops::NEW_BASE_CONTENT
+        } else {
+            ""
+        };
+        source::save_version(&path, None, content.as_bytes()).map_err(FfiError::from_error)?;
+        self.catalog.refresh_paths(vec![path]);
+        Ok(())
+    }
+    fn create_folder(&self, path: &str) -> Result<()> {
+        let path = self.path(path)?;
+        source::create_dir(&path).map_err(FfiError::from_error)?;
+        self.catalog.refresh_paths(vec![path]);
+        Ok(())
+    }
+}
 
 /// The cache directory every test gives the FFI. `init` keeps the first one it receives for the
 /// whole process (`CACHE`), with every provider index and database under it, so a per-test
@@ -138,13 +185,7 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
             .unwrap(),
         None
     );
-    assert!(
-        vault
-            .tree("Notes")
-            .unwrap()
-            .iter()
-            .any(|entry| entry.path == "Notes/New.md")
-    );
+    assert!(source::is_file(&vault.path("Notes/New.md").unwrap()));
     assert!(
         vault
             .search("observatory")
@@ -178,9 +219,6 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
             .iter()
             .any(|h| h.path == "Tour.todotxt")
     );
-    let docs = Vault::documentation(cache_dir()).unwrap();
-    assert!(docs.write("Tour.todotxt", &tour, &added.text).is_err());
-    assert_eq!(docs.read("Tour.todotxt").unwrap(), tour);
 }
 
 #[test]

@@ -1,0 +1,118 @@
+package build.mycelium.datalith.native.app
+
+import android.app.Application
+import android.content.res.Configuration
+import android.util.Log
+import build.mycelium.datalith.core.Action
+import build.mycelium.datalith.core.App
+import build.mycelium.datalith.core.AppConfig
+import build.mycelium.datalith.core.CoreException
+import build.mycelium.datalith.core.LayoutClass
+import build.mycelium.datalith.core.PlatformKind
+import build.mycelium.datalith.core.ToastKind
+import build.mycelium.datalith.core.migratePrefs
+import build.mycelium.datalith.native.data.Prefs
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * The process's one core (architecture §5): the `App` lives here, not in a ViewModel, so an
+ * Activity that is recreated reads the same [CoreStore] and carries on.
+ */
+class DatalithApp : Application() {
+    lateinit var core: App
+        private set
+
+    lateinit var store: CoreStore
+        private set
+
+    lateinit var platform: AndroidPlatform
+        private set
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** The actions of legacy screens' toasts, by toast id, run when the toast's action is used. */
+    private val legacyActions = ConcurrentHashMap<ULong, () -> Unit>()
+    private val seenToasts = ConcurrentHashMap.newKeySet<ULong>()
+
+    override fun onCreate() {
+        super.onCreate()
+        val dataDir = File(filesDir, "core")
+        platform = AndroidPlatform(this) { dispatch(Action.ProviderChanged) }
+        val night =
+            resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                Configuration.UI_MODE_NIGHT_YES
+        val config =
+            AppConfig(
+                dataDir.path,
+                cacheDir.path,
+                PlatformKind.ANDROID,
+                LayoutClass.COMPACT,
+                night,
+                resources.configuration.locales[0].toLanguageTag(),
+            )
+        val sink = Sink()
+        core = App(config, platform, sink)
+        store = CoreStore(core.snapshot())
+        sink.store = store
+        store.onShell = { shell ->
+            // A legacy toast's action is dropped once its toast has shown and gone.
+            val live = shell.toasts.mapTo(HashSet()) { it.id }
+            seenToasts.addAll(live)
+            for (id in seenToasts.toList()) if (id !in live) {
+                seenToasts.remove(id)
+                legacyActions.remove(id)
+            }
+        }
+        scope.launch {
+            // Once: the core's prefs.json takes over from the DataStore of earlier builds, which
+            // stays as it was (architecture §9.3).
+            try {
+                migratePrefs(dataDir.path, Prefs(this@DatalithApp).legacyPrefs())
+            } catch (e: Exception) {
+                Log.w("Datalith", "prefs migration", e)
+            }
+            dispatch(Action.AppStarted)
+        }
+    }
+
+    /** Sends [action] to the core, and runs a legacy toast's own action when it is used. */
+    fun dispatch(action: Action) {
+        if (action is Action.ToastAction) legacyActions.remove(action.id)?.invoke()
+        try {
+            core.dispatch(action)
+        } catch (e: CoreException) {
+            Log.e("Datalith", "core stopped", e)
+        }
+    }
+
+    /**
+     * A toast of a screen not moved to the core yet (the legacy bridge, until X1): it joins the
+     * core's stack, which times and announces it. [run] is its action's code, labelled [label].
+     */
+    fun legacyToast(kind: ToastKind, text: String, label: String? = null, run: () -> Unit = {}) {
+        try {
+            val id = core.legacyToast(kind, text, label)
+            if (label != null) legacyActions[id] = run
+        } catch (e: CoreException) {
+            Log.e("Datalith", "core stopped", e)
+        }
+    }
+
+    /** Forwards to the store once it exists: nothing comes before `AppStarted`. */
+    private class Sink : build.mycelium.datalith.core.ShellSink {
+        @Volatile var store: CoreStore? = null
+
+        override fun update(update: build.mycelium.datalith.core.Update) {
+            store?.update(update)
+        }
+
+        override fun effects(effects: List<build.mycelium.datalith.core.Effect>) {
+            store?.effects(effects)
+        }
+    }
+}

@@ -23,10 +23,10 @@ import build.mycelium.datalith.android.R
 import build.mycelium.datalith.native.data.isTodoPath
 import build.mycelium.datalith.native.shell.*
 import build.mycelium.datalith.native.theme.*
-import build.mycelium.datalith.native.ui.files.entryIcon
+import build.mycelium.datalith.core.IconId
+import build.mycelium.datalith.core.drawable
 import build.mycelium.datalith.native.workspace.*
 import java.util.Locale
-import uniffi.datalith_android_ffi.EntryKind
 
 @Composable
 fun SearchField(s: WorkspaceState, vm: Workspace, active: Boolean) {
@@ -75,15 +75,14 @@ fun Results(s: WorkspaceState, vm: Workspace, list: LazyListState) {
     val scheme = colors
     val best = s.hits.maxOfOrNull { it.score } ?: 0f
     fun icon(path: String) =
-        entryIcon(
-            when (path.substringAfterLast('.').lowercase()) {
-                "md" -> EntryKind.NOTE
+        when (path.substringAfterLast('.').lowercase()) {
+                "md" -> IconId.NOTE
                 "todotxt",
-                "txt" -> if (isTodoPath(path)) EntryKind.TODO else EntryKind.OTHER
-                "base" -> EntryKind.BASE
-                else -> EntryKind.OTHER
+                "txt" -> if (isTodoPath(path)) IconId.TODO else IconId.FILE
+                "base" -> IconId.BASE
+                else -> IconId.FILE
             }
-        )
+            .drawable
     if (s.indexing || s.indexFailed) {
         Row(
             Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },

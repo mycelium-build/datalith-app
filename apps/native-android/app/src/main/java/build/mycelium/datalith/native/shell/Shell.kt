@@ -20,10 +20,18 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.*
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
-import build.mycelium.datalith.android.R
+import build.mycelium.datalith.core.Action
+import build.mycelium.datalith.core.LayoutClass
+import build.mycelium.datalith.core.ScreenId
+import build.mycelium.datalith.core.ShellView
+import build.mycelium.datalith.core.SidebarView
+import build.mycelium.datalith.native.parity.RouteHost
+import build.mycelium.datalith.native.parity.ScreenContent
+import build.mycelium.datalith.native.parity.ScreenHost
+import build.mycelium.datalith.native.parity.SheetHost
+import build.mycelium.datalith.native.parity.ToastHost
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.ui.base.*
 import build.mycelium.datalith.native.ui.files.*
@@ -34,8 +42,18 @@ import build.mycelium.datalith.native.ui.todo.Todo
 import build.mycelium.datalith.native.workspace.*
 import kotlin.math.roundToInt
 
+/**
+ * The window: the core's route (first run or vault), its sheet and toasts, and the screens not
+ * moved to the core yet around its sidebar ([s], [vm]).
+ */
 @Composable
-fun Shell(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
+fun Shell(
+    s: WorkspaceState,
+    vm: Workspace,
+    shell: ShellView,
+    sidebar: SidebarView,
+    dispatch: (Action) -> Unit,
+) {
     val workspacePages = rememberSaveableStateHolder()
     val windowLayout = LocalWindowLayout.current
     val hinge = windowLayout.hinge?.bounds
@@ -49,6 +67,10 @@ fun Shell(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
                 Modifier.height(with(density) { (hinge.top - shellTop).coerceAtLeast(0f).toDp() })
             else -> Modifier
         }
+    val toasts: @Composable () -> Unit = { ToastHost(shell.toasts, dispatch) }
+    // The layout class last reported, across vaults: a vault's screens restarting must not
+    // report it again over one the core set itself (a parity-walk state).
+    val reported = remember { mutableStateOf<LayoutClass?>(null) }
     Box(
         Modifier.fillMaxSize()
             .background(colors.bg)
@@ -57,67 +79,44 @@ fun Shell(s: WorkspaceState, vm: Workspace, picker: () -> Unit) {
             .imePadding()
             .onGloballyPositioned { shellTop = it.positionInWindow().y }
     ) {
-        val hasContent = s.vault != null && !s.settings && s.failedVault == null
-        Box((if (hasContent) Modifier else pane).fillMaxSize()) {
-            when {
-                s.settings -> build.mycelium.datalith.native.ui.settings.Settings(vm)
-                s.failedVault != null ->
-                    Column(Modifier.fillMaxSize().background(colors.drawer).padding(16.dp)) {
-                        Text(
-                            "Can't open ${s.failedVault.name}",
-                            fontFamily = pixel,
-                            color = colors.fg,
-                            fontSize = 18.sp,
-                        )
-                        TextButton(onClick = picker) { Text("Choose again") }
-                        TextButton(
-                            onClick = {
-                                vm.sheet(Sheet.Remove, s.failedVault.uri)
-                                vm.remove()
-                            }
-                        ) {
-                            Text("Remove")
-                        }
+        val vault = shell.route == build.mycelium.datalith.core.ShellRoute.Vault
+        Box((if (vault && !s.settings) Modifier else pane).fillMaxSize()) {
+            // Until the preferences are read the route is unknown: no first-run flash.
+            if (!shell.loading) RouteHost(shell.route, dispatch, Modifier.background(colors.drawer)) {
+                if (s.settings) build.mycelium.datalith.native.ui.settings.Settings(vm)
+                else
+                    workspacePages.SaveableStateProvider(s.vault?.uri.orEmpty()) {
+                        Content(s, vm, shell, sidebar, reported, dispatch)
                     }
-                s.vault == null ->
-                    if (!s.loading)
-                        Column(
-                            Modifier.align(Alignment.Center),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            Image(
-                                painterResource(R.drawable.datalith),
-                                null,
-                                Modifier.size(64.dp),
-                                contentScale = ContentScale.Fit,
-                            )
-                            Text(
-                                "Datalith",
-                                fontSize = 20.sp,
-                                fontFamily = pixel,
-                                color = colors.fg,
-                            )
-                            Button(onClick = picker) { Text("Open folder", fontSize = 16.sp) }
-                        }
-                else -> workspacePages.SaveableStateProvider(s.vault.uri) { Content(s, vm) }
             }
         }
-        if (s.sheet != null) VaultSheet(s, vm, picker)
-        if (s.sheet == null)
-            Box(pane.fillMaxSize()) {
-                ToastHost(
-                    vm.toasts,
-                    Modifier.align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = if (s.vault == null || s.settings) 8.dp else 56.dp),
-                )
-            }
+        val sheet = shell.sheet
+        when {
+            sheet != null -> SheetHost(sheet, dispatch, toasts)
+            s.sheet != null -> build.mycelium.datalith.native.ui.files.LegacySheet(s, vm, toasts)
+            else ->
+                Box(pane.fillMaxSize()) {
+                    Box(
+                        Modifier.align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = if (!vault || s.settings) 8.dp else 56.dp)
+                    ) {
+                        toasts()
+                    }
+                }
+        }
     }
 }
 
 @Composable
-private fun Content(s: WorkspaceState, vm: Workspace) {
+private fun Content(
+    s: WorkspaceState,
+    vm: Workspace,
+    shell: ShellView,
+    sidebar: SidebarView,
+    reported: MutableState<LayoutClass?>,
+    dispatch: (Action) -> Unit,
+) {
     val density = LocalDensity.current
     val image = build.mycelium.datalith.native.data.isImagePath(s.document?.path.orEmpty())
     val pan = remember(s.vault, s.document?.path) { build.mycelium.datalith.native.ui.ImagePan() }
@@ -175,7 +174,16 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
             density.fontScale >= 1.5f &&
             maxWidth - dockWidth < 360.dp
     var dock by rememberSaveable(autoCollapse) { mutableStateOf(!autoCollapse) }
-    val docked = wide && dock
+    // The core's layout class is whether the sidebar is docked: it then has no drawer to open.
+    // What shows follows the core, which a parity-walk step may set.
+    LaunchedEffect(wide && dock) {
+        val layout = if (wide && dock) LayoutClass.WIDE else LayoutClass.COMPACT
+        if (reported.value != layout) {
+            reported.value = layout
+            dispatch(Action.LayoutChanged(layout))
+        }
+    }
+    val docked = shell.layout == LayoutClass.WIDE
     val overlay = !docked
     val sidebarWidth by animateDpAsState(if (docked) dockWidth else 0.dp, label = "Sidebar width")
     val barPadding = if (layout.tabletop) 0.dp else with(density) { barHeight.toDp() }
@@ -203,6 +211,7 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                         s.editor == null &&
                             cellEditor == null &&
                             s.sheet == null &&
+                            shell.sheet == null &&
                             (s.search || !todoEditing || !ime),
                         with(density) { width.toPx() },
                         docked,
@@ -241,7 +250,12 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                 .clipToBounds()
                         ) {
                             if (sidebarWidth > 0.dp)
-                                Drawer(s, vm, Modifier.requiredWidth(dockWidth), docked = true)
+                                ScreenHost(
+                                    ScreenId.SIDEBAR,
+                                    ScreenContent.Sidebar(sidebar, false),
+                                    dispatch,
+                                    Modifier.requiredWidth(dockWidth),
+                                )
                         }
                     }
                     Box(
@@ -359,9 +373,10 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                             }
                             .semantics { contentDescription = "Close sidebar" }
                     )
-                    Drawer(
-                        s,
-                        vm,
+                    ScreenHost(
+                        ScreenId.SIDEBAR,
+                        ScreenContent.Sidebar(sidebar, s.drawer),
+                        dispatch,
                         Modifier.offset {
                                 IntOffset(
                                     ((drawerProgress.value - 1f) * width.toPx()).roundToInt(),
