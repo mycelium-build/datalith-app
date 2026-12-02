@@ -12,7 +12,7 @@ use super::{BaseRow, BaseSnapshot, BaseStatus, BaseViewState};
 const LIST_ROW_HEIGHT: f32 = 28.0;
 const GROUP_HEADER_HEIGHT: f32 = 28.0;
 
-use datalith_vault::base::ListItem;
+use datalith_vault::base::{ListItem, list_marker};
 
 pub(super) struct ListState {
     pub(super) scroll_handle: VirtualListScrollHandle,
@@ -181,11 +181,7 @@ fn render_group_header(
     markers: ListMarkers,
     _cx: &App,
 ) -> AnyElement {
-    let marker = match markers {
-        ListMarkers::Bullets => "• ".to_string(),
-        ListMarkers::Numbers => format!("{}. ", ordinal.saturating_add(1)),
-        ListMarkers::None => String::new(),
-    };
+    let marker = list_marker(markers, ordinal);
     v_flex()
         .id(ElementId::Name(id.into()))
         .h(px(GROUP_HEADER_HEIGHT))
@@ -261,11 +257,7 @@ fn render_list_row(
     cx: &App,
 ) -> AnyElement {
     let list = view.as_list().cloned().unwrap_or_default();
-    let marker = match list.markers {
-        ListMarkers::Bullets => "• ".to_string(),
-        ListMarkers::Numbers => format!("{}. ", ordinal.saturating_add(1)),
-        ListMarkers::None => String::new(),
-    };
+    let marker = list_marker(list.markers, ordinal);
     let mut lines = Vec::new();
     if list.indent_properties {
         if let Some(property) = view.order.first() {

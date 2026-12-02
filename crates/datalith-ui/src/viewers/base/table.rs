@@ -11,6 +11,7 @@ use gpui_kit::{
 
 use datalith_core::base::{BaseView, TableRowHeight};
 
+use super::snapshot::summary_columns;
 use super::{BaseItem, BaseRow, BaseSnapshot, BaseStatus, BaseViewState};
 
 const TABLE_HEADER_HEIGHT: f32 = 32.0;
@@ -122,12 +123,12 @@ fn build_table_footer(
             .border_t_1()
             .border_color(theme.border)
             .children(
-                view.order
-                    .iter()
+                summary_columns(&snapshot.summaries, &view.order)
+                    .into_iter()
                     .zip(column_widths.iter())
-                    .map(|(property, width)| {
+                    .map(|(display, width)| {
                         render_summary_column(
-                            snapshot.summary_for(&property.source),
+                            display,
                             *width,
                             theme.table_foot_foreground,
                             theme.table_foot_foreground,
@@ -361,26 +362,25 @@ fn render_group_header(
                 .child(format!("{label} ({count})")),
         );
     if !summaries.is_empty() {
-        header =
-            header.child(
-                h_flex()
-                    .h(px(TABLE_FOOTER_HEIGHT))
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .children(view.order.iter().zip(column_widths.iter()).map(
-                        |(property, width)| {
-                            let display = summaries
-                                .iter()
-                                .find(|display| display.source == property.source);
+        header = header.child(
+            h_flex()
+                .h(px(TABLE_FOOTER_HEIGHT))
+                .border_t_1()
+                .border_color(theme.border)
+                .children(
+                    summary_columns(summaries, &view.order)
+                        .into_iter()
+                        .zip(column_widths.iter())
+                        .map(|(display, width)| {
                             render_summary_column(
                                 display,
                                 *width,
                                 theme.muted_foreground,
                                 theme.foreground,
                             )
-                        },
-                    )),
-            );
+                        }),
+                ),
+        );
     }
     header.into_any_element()
 }

@@ -7,8 +7,13 @@ use crate::{BaseDocument, BaseQuery, SummaryRef, VaultCatalog};
 use datalith_core::base::{BaseDefinition, DisplayProperty, HARD_RESULT_LIMIT, Summary, ViewType};
 use datalith_core::filter::PropertyPath;
 
+mod cells;
 mod cover;
 pub mod graph;
+pub use cells::{
+    CellContent, CellLink, cell_content, cell_display_text, cell_editable, editable_source,
+    list_marker, summary_columns, wikilink_parts,
+};
 pub use cover::CardImage;
 mod list;
 pub use list::ListItem;

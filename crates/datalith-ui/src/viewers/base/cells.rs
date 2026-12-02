@@ -11,7 +11,9 @@ use gpui_kit::{
 use crate::handler::{FileHandler, FileHandlerEvent};
 use datalith_core::base::DisplayProperty;
 
-use super::snapshot::{BaseRow, BaseSnapshot, file_name, path_text};
+use super::snapshot::{
+    BaseRow, BaseSnapshot, CellContent, cell_content, cell_display_text, cell_editable, file_name,
+};
 
 use crate::contexts::CELL_EDITOR_CONTEXT;
 
@@ -25,13 +27,6 @@ pub(super) struct CellEdit {
     pub(super) error: Option<String>,
 }
 
-pub(super) fn editable_source(source: &str, has_frontmatter: bool) -> bool {
-    if source.starts_with("file.") || source.starts_with("formula.") {
-        return false;
-    }
-    has_frontmatter
-}
-
 pub(super) fn render_property_cell(
     snapshot: &BaseSnapshot,
     row: &BaseRow,
@@ -41,56 +36,47 @@ pub(super) fn render_property_cell(
     truncate: bool,
     theme: &Theme,
 ) -> AnyElement {
-    if property.source == "file.name" {
-        return render_link(
+    match cell_content(snapshot, row, property) {
+        CellContent::Link(link) => render_link(
             id,
-            file_name(&row.path).unwrap_or_default(),
-            path_text(&row.path),
+            &link.label,
+            link.target,
             truncate,
             handler.clone(),
             theme,
-        );
-    }
-    let value = snapshot.projection_value(row, &property.source);
-    let Some(value) = value else {
-        return div()
+        ),
+        CellContent::Links(links) => {
+            let links = links.into_iter().enumerate().map(|(index, link)| {
+                render_link(
+                    ElementId::NamedInteger(
+                        "base-link".into(),
+                        u64::try_from(index).unwrap_or_default(),
+                    ),
+                    &link.label,
+                    link.target,
+                    false,
+                    handler.clone(),
+                    theme,
+                )
+            });
+            h_flex()
+                .gap_1()
+                .flex_wrap()
+                .children(links)
+                .into_any_element()
+        }
+        CellContent::Empty => div()
             .id(id)
             .when(truncate, Styled::text_ellipsis)
             .whitespace_normal()
-            .into_any_element();
-    };
-    if property.source == "file.links" {
-        let targets = value
-            .as_str()
-            .map_or_default(|text| text.split(", ").map(str::to_string).collect::<Vec<_>>());
-        let links = targets.iter().enumerate().map(|(index, target)| {
-            render_link(
-                ElementId::NamedInteger(
-                    "base-link".into(),
-                    u64::try_from(index).unwrap_or_default(),
-                ),
-                file_name(std::path::Path::new(target)).unwrap_or(target),
-                target.clone(),
-                false,
-                handler.clone(),
-                theme,
-            )
-        });
-        return h_flex()
-            .gap_1()
-            .flex_wrap()
-            .children(links)
-            .into_any_element();
+            .into_any_element(),
+        CellContent::Text(text) => div()
+            .id(id)
+            .when(truncate, Styled::text_ellipsis)
+            .whitespace_normal()
+            .child(text)
+            .into_any_element(),
     }
-    if let Some((label, target)) = wikilink_parts(value) {
-        return render_link(id, &label, target, truncate, handler.clone(), theme);
-    }
-    div()
-        .id(id)
-        .when(truncate, Styled::text_ellipsis)
-        .whitespace_normal()
-        .child(format_scalar_text(value))
-        .into_any_element()
 }
 
 /// Editable cell: single click swaps the static text for an inline input.
@@ -149,13 +135,7 @@ pub(super) fn render_editable_cell(
             })
             .into_any_element();
     }
-    let editable = !read_only
-        && editable_source(&property.source, has_frontmatter)
-        && !matches!(
-            snapshot.projection_value(row, &property.source),
-            Some(serde_json::Value::Array(_) | serde_json::Value::Object(_))
-        );
-    if !editable {
+    if !cell_editable(snapshot, row, property, read_only, has_frontmatter) {
         return render_property_cell(snapshot, row, property, handler, id, truncate, theme);
     }
     let initial = cell_display_text(snapshot, row, property);
@@ -200,23 +180,6 @@ fn render_property_cell_text(
     }
     let text = cell_display_text(snapshot, row, property);
     div().child(text).into_any_element()
-}
-
-fn cell_display_text(snapshot: &BaseSnapshot, row: &BaseRow, property: &DisplayProperty) -> String {
-    if property.source == "file.name" {
-        return file_name(&row.path).unwrap_or_default().to_string();
-    }
-    snapshot
-        .projection_value(row, &property.source)
-        .map_or_default(format_scalar_text)
-}
-
-/// Splits `[[target|label]]`-shaped string values into interactive parts.
-fn wikilink_parts(value: &serde_json::Value) -> Option<(String, String)> {
-    let raw = value.as_str()?;
-    let inner = raw.strip_prefix("[[")?.strip_suffix("]]")?;
-    let (target, label) = inner.split_once('|').unwrap_or((inner, inner));
-    Some((label.to_string(), target.to_string()))
 }
 
 /// Renders a scalar the way the compatibility matrix documents: lists as
