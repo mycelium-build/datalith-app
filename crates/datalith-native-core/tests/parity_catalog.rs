@@ -59,9 +59,12 @@ fn without_test_code(tokens: Vec<scan::Token>) -> Vec<scan::Token> {
                 depth = depth.saturating_sub(1);
                 if depth == 0 {
                     let inner = tokens.get(index.saturating_add(2)..end)?;
+                    // `cfg(not(test))` and the like are production code: only a condition that
+                    // names `test` and negates nothing counts as test-only.
                     let test = matches!(inner, [only] if only.is_ident("test"))
                         || (inner.first().is_some_and(|token| token.is_ident("cfg"))
-                            && inner.iter().any(|token| token.is_ident("test")));
+                            && inner.iter().any(|token| token.is_ident("test"))
+                            && !inner.iter().any(|token| token.is_ident("not")));
                     return Some((end, test));
                 }
             }

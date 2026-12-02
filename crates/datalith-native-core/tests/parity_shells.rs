@@ -2255,13 +2255,21 @@ fn manifest_problems(
             }
         }
     }
-    let application_labelled = documents.iter().any(|(_, document)| {
-        document.descendants().any(|node| {
-            node.has_tag_name("application") && node.attribute((ANDROID_NS, "label")).is_some()
-        })
-    });
+    // Variant overlays (debug, release, flavours) are merged into main only for their own
+    // variant: the labels every shipping variant shows must come from the main source set.
+    let is_main = |path: &str| path == "main" || path.contains("/src/main/");
+    let application_labelled =
+        documents
+            .iter()
+            .filter(|(path, _)| is_main(path))
+            .any(|(_, document)| {
+                document.descendants().any(|node| {
+                    node.has_tag_name("application")
+                        && node.attribute((ANDROID_NS, "label")).is_some()
+                })
+            });
     if !application_labelled {
-        problems.push("no manifest gives <application> an android:label".to_owned());
+        problems.push("the main manifest gives <application> no android:label".to_owned());
     }
     if launchers == 0 {
         problems.push("no manifest has a launcher activity".to_owned());
@@ -2270,11 +2278,14 @@ fn manifest_problems(
         problems.push("no manifest has a share target".to_owned());
     }
     for name in &shares {
-        let labelled = documents.iter().any(|(_, document)| {
-            activities(document)
-                .iter()
-                .any(|(activity, labelled)| activity == name && *labelled)
-        });
+        let labelled = documents
+            .iter()
+            .filter(|(path, _)| is_main(path))
+            .any(|(_, document)| {
+                activities(document)
+                    .iter()
+                    .any(|(activity, labelled)| activity == name && *labelled)
+            });
         if !labelled && app != share {
             problems.push(format!(
                 "{name} shows the application's label {app:?}, not the share name {share:?}"
@@ -2780,6 +2791,10 @@ fn string_resources_and_labels_are_read_whole() {
          </application></manifest>"
     );
     assert_eq!(run(&[("main", &main), ("release", &release)]).len(), 2);
+    // A label only a debug overlay sets leaves the release build without one.
+    let unlabelled = main.replace("<application android:label='App'>", "<application>");
+    let debug = format!("<manifest {ns}><application android:label='App'/></manifest>");
+    assert_eq!(run(&[("main", &unlabelled), ("debug", &debug)]).len(), 1);
     // A share target with no label of its own shows the application's.
     let inherits = main.replace(" android:label=\"Clip\"", "");
     assert_eq!(run(&[("main", &inherits)]).len(), 1);
