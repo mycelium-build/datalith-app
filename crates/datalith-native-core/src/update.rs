@@ -52,6 +52,10 @@ pub struct State {
     /// A walk state waiting for its vault to open.
     #[cfg(feature = "parity-walk")]
     pub walk_pending: Option<&'static crate::catalog::WalkSpec>,
+    /// The walk copy's row leads the switcher's recent vaults: its steps act on a recent row,
+    /// which a fresh install has none of (§12.7). Never in the preferences.
+    #[cfg(feature = "parity-walk")]
+    pub walk_row: bool,
     pub layout: LayoutClass,
     /// True until the preferences are read.
     pub loading: bool,
@@ -87,6 +91,8 @@ impl State {
             walk_step: None,
             #[cfg(feature = "parity-walk")]
             walk_pending: None,
+            #[cfg(feature = "parity-walk")]
+            walk_row: false,
             layout: config.layout,
             loading: true,
             vault: None,
@@ -480,6 +486,10 @@ pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec) {
         .map(str::to_owned);
     let target = spec.target.unwrap_or_default().to_owned();
     let folder = vault.current.as_deref().map_or_default(files::parent);
+    // The switcher's steps show a recent row and its actions: the walk copy's.
+    if spec.sheet == Some(SurfaceId::VaultSwitcher) {
+        state.walk_row = true;
+    }
     state.sheet = spec.sheet.map(|surface| match surface {
         SurfaceId::FileActions => Sheet::FileActions { path: target },
         SurfaceId::FolderActions => Sheet::FolderActions { path: target },

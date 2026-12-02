@@ -39,6 +39,11 @@ pub fn init_environment(cache_dir: &Path) {
     });
 }
 
+/// The row of the walk copy among the recent vaults: the switcher's walk steps act on a recent
+/// row, which a fresh install has none of (§12.7).
+#[cfg(feature = "parity-walk")]
+pub const WALK_GRANT: &str = "parity-walk";
+
 /// Which vault: what `prefs.json` remembers and what a job opens.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -72,6 +77,18 @@ impl VaultRef {
             Self::Documentation | Self::Folder { .. } => true,
             #[cfg(feature = "parity-walk")]
             Self::WalkCopy => false,
+        }
+    }
+
+    /// The grant of its row among the switcher's recent vaults: a folder's own; the walk copy's
+    /// [`WALK_GRANT`]; none for the documentation, which has no row.
+    #[must_use]
+    pub fn row_grant(&self) -> Option<&str> {
+        match self {
+            Self::Folder { grant } => Some(grant),
+            Self::Documentation => None,
+            #[cfg(feature = "parity-walk")]
+            Self::WalkCopy => Some(WALK_GRANT),
         }
     }
 
@@ -567,7 +584,8 @@ pub fn valid_name(name: &str) -> bool {
         || name.chars().any(char::is_control))
 }
 
-/// Opens a vault on io-serial.
+/// Opens a vault on io-serial. `settle` runs with the resolved root before the catalog opens:
+/// it waits for catalogs of the same storage still syncing.
 ///
 /// # Errors
 /// The grant cannot be resolved, or the folder or its catalog cannot be opened.
@@ -576,6 +594,7 @@ pub fn open(
     target: &VaultRef,
     platform: Option<&Arc<dyn Platform>>,
     cache_dir: &Path,
+    settle: &dyn Fn(&Path),
 ) -> Result<VaultSession, String> {
     // `grant` is released when this returns an error, or with the session.
     let mut grant = None;
@@ -617,6 +636,7 @@ pub fn open(
     if !source::is_dir(&root) {
         return Err(format!("{} is not a folder", root.display()));
     }
+    settle(&root);
     let catalog =
         VaultCatalog::open(&root, registered_file_types()).map_err(|error| format!("{error:#}"))?;
     let local = !source::is_read_only(&root) && !source::is_provider(&root);

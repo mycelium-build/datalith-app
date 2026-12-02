@@ -1004,6 +1004,7 @@ fn parity_views_come_from_the_catalog() -> TestResult {
                     }
                 }
             }
+            let mut vault_rows = Vec::new();
             match shell_view.sheet {
                 Some(SheetView::Actions { actions, .. }) => {
                     shown.push((actions.surface, actions.items));
@@ -1011,10 +1012,11 @@ fn parity_views_come_from_the_catalog() -> TestResult {
                 Some(SheetView::Vaults {
                     actions,
                     row_actions,
-                    ..
+                    rows,
                 }) => {
                     shown.push((actions.surface, actions.items));
                     shown.push((row_actions.surface, row_actions.items));
+                    vault_rows = rows;
                 }
                 Some(other) => return Err(format!("{}: unexpected sheet {other:?}", step.key)),
                 None => {}
@@ -1036,7 +1038,59 @@ fn parity_views_come_from_the_catalog() -> TestResult {
             );
             assert_eq!(shell_view.layout, step.layout, "{}", step.key);
             assert_eq!(current(&shell).as_deref(), step.current, "{}", step.key);
+            if step.sheet == Some(SurfaceId::VaultSwitcher) {
+                walk_row_acts(&mut shell, step, &vault_rows)?;
+            }
         }
     }
+    Ok(())
+}
+
+/// A switcher step of the walk shows a recent row, even on a fresh install, and the row's actions
+/// act on it: the walk copy's row, current while the copy is open.
+#[cfg(feature = "parity-walk")]
+fn walk_row_acts(
+    shell: &mut TestShell,
+    step: &datalith_native_core::catalog::WalkSpec,
+    rows: &[datalith_native_core::VaultRow],
+) -> TestResult {
+    use datalith_native_core::catalog::WalkVault;
+    let row = rows
+        .first()
+        .ok_or_else(|| format!("{}: no recent row to act on", step.key))?;
+    assert_eq!(
+        row.grant,
+        datalith_native_core::vault::WALK_GRANT,
+        "{}",
+        step.key
+    );
+    assert_eq!(row.current, step.vault == WalkVault::Copy, "{}", step.key);
+    let open = shell
+        .state()
+        .vault
+        .as_ref()
+        .map(|vault| vault.target.clone());
+    shell.dispatch(Action::VaultRowCommand {
+        grant: row.grant.clone(),
+        id: CommandId::VaultRemove,
+    });
+    let Some(SheetView::Vaults { rows, .. }) = view(shell).shell.and_then(|view| view.sheet) else {
+        return Err(format!("{}: Remove closed the switcher", step.key));
+    };
+    assert!(
+        rows.iter().all(|recent| recent.grant != row.grant),
+        "{}: Remove left the row",
+        step.key
+    );
+    assert_eq!(
+        shell
+            .state()
+            .vault
+            .as_ref()
+            .map(|vault| vault.target.clone()),
+        open,
+        "{}",
+        step.key
+    );
     Ok(())
 }

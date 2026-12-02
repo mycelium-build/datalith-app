@@ -70,7 +70,8 @@ pub struct OpenVault {
     pub current: Option<String>,
     /// A tree read is queued.
     pub tree_queued: bool,
-    /// The tree changed while a read was queued or running: one more read follows it.
+    /// The tree changed while a read was queued or running, or while the vault opened: one more
+    /// read follows.
     pub tree_dirty: bool,
 }
 
@@ -571,6 +572,8 @@ pub fn vault_opened(
         return;
     };
     vault.ready = true;
+    // A change reported while it opened: the listing may predate it.
+    let changed = std::mem::take(&mut vault.tree_dirty);
     vault.writable = opened.writable;
     vault.entries = opened.entries;
     vault.prune();
@@ -587,6 +590,9 @@ pub fn vault_opened(
         add_recent(state, RecentVault { grant, name }, out);
     }
     remember(state, out);
+    if changed {
+        read_tree(state, out);
+    }
     #[cfg(feature = "parity-walk")]
     if let Some(spec) = state.walk_pending.take() {
         crate::update::apply_walk(state, spec);
@@ -684,6 +690,11 @@ pub fn vault_selected(state: &mut State, grant: String, out: &mut Outbox) {
 /// "Remove" on a recent vault row. Removing the open vault opens the next recent one, else the
 /// documentation.
 pub fn vault_removed(state: &mut State, grant: &str, out: &mut Outbox) {
+    #[cfg(feature = "parity-walk")]
+    if state.walk_row && grant == crate::vault::WALK_GRANT {
+        state.walk_row = false;
+        return;
+    }
     let Some(prefs) = state.prefs.as_mut() else {
         return;
     };
@@ -849,14 +860,20 @@ pub fn sheet_submitted(state: &mut State, text: &str, out: &mut Outbox) {
     }
 }
 
-/// A catalog event: the tree changed on disk.
+/// A catalog event: the tree changed on disk. While the vault opens, its first listing may have
+/// missed the change: the tree is read again once it is open.
 pub fn vault_changed(state: &mut State, session: u64, out: &mut Outbox) {
-    if state
+    let Some(vault) = state
         .vault
-        .as_ref()
-        .is_some_and(|vault| vault.session == session && vault.ready)
-    {
+        .as_mut()
+        .filter(|vault| vault.session == session)
+    else {
+        return;
+    };
+    if vault.ready {
         read_tree(state, out);
+    } else {
+        vault.tree_dirty = true;
     }
 }
 
@@ -1121,6 +1138,31 @@ const fn row_icon(kind: FileRowKind, expanded: bool) -> IconId {
     }
 }
 
+/// The switcher's recent vault rows, `current` checked.
+fn recent_rows(state: &State, current: Option<&str>) -> Vec<VaultRow> {
+    #[cfg(feature = "parity-walk")]
+    let walk = state.walk_row.then(|| RecentVault {
+        grant: crate::vault::WALK_GRANT.to_owned(),
+        name: strings::text(TextId::CommandVaultDocumentation, &state.config.locale).to_owned(),
+    });
+    #[cfg(not(feature = "parity-walk"))]
+    let walk: Option<RecentVault> = None;
+    walk.iter()
+        .chain(
+            state
+                .prefs
+                .as_ref()
+                .map_or_default(|prefs| prefs.recent_vaults.as_slice()),
+        )
+        .map(|recent| VaultRow {
+            grant: recent.grant.clone(),
+            name: recent.name.clone(),
+            current: current == Some(recent.grant.as_str()),
+            stale: state.stale.contains(&recent.grant),
+        })
+        .collect()
+}
+
 /// The rows a shell shows: every entry whose folders above are all expanded.
 #[must_use]
 pub fn visible_rows(vault: &OpenVault) -> Vec<FileRow> {
@@ -1202,19 +1244,7 @@ pub fn sheet_view(state: &State) -> Option<SheetView> {
             actions: surface(state, ScreenId::Sidebar, sheet.surface()?),
         },
         Sheet::Vaults => {
-            let current = vault.and_then(|vault| vault.target.grant());
-            let rows = state
-                .prefs
-                .as_ref()
-                .map_or_default(|prefs| prefs.recent_vaults.as_slice())
-                .iter()
-                .map(|recent| VaultRow {
-                    grant: recent.grant.clone(),
-                    name: recent.name.clone(),
-                    current: current == Some(recent.grant.as_str()),
-                    stale: state.stale.contains(&recent.grant),
-                })
-                .collect();
+            let rows = recent_rows(state, vault.and_then(|vault| vault.target.row_grant()));
             SheetView::Vaults {
                 rows,
                 row_actions: surface(state, ScreenId::Sidebar, SurfaceId::VaultRow),

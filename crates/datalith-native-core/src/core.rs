@@ -1,7 +1,7 @@
 //! The state, the pure `update` and the slices last delivered: what the runtime and the
 //! `TestShell` share, so both deliver exactly the same updates.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use datalith_vault::{CatalogState, VaultCatalog};
@@ -84,10 +84,12 @@ impl Core {
 /// Sends an event into the core thread's mailbox, from any thread (catalog watchers).
 pub type Notify = Arc<dyn Fn(Event) + Send + Sync>;
 
-/// Catalogs of replaced sessions whose first sync may still be writing their vault's index, by
-/// the vault they index. A catalog opened later on the same vault waits for them (§6: one catalog
-/// per vault).
-pub type Retiring = Arc<Mutex<Vec<(VaultRef, VaultCatalog)>>>;
+/// Catalogs of replaced sessions whose first sync may still be writing their vault's index.
+///
+/// Keyed by the root the vault resolved to: its canonical folder, or a provider's mount. A catalog
+/// opened later on the same storage waits for them (§6: one catalog per vault), whichever grant
+/// led there.
+pub type Retiring = Arc<Mutex<Vec<(PathBuf, VaultCatalog)>>>;
 
 /// What a job needs to run: owned by the lanes, never by `update`.
 #[derive(Clone)]
@@ -182,26 +184,33 @@ impl JobContext {
             &mut *self.session.lock().unwrap_or_else(PoisonError::into_inner),
             next,
         );
-        let mut retiring = self.retiring.lock().unwrap_or_else(PoisonError::into_inner);
-        retiring.retain(|(_, catalog)| catalog.state() == CatalogState::Syncing);
-        if let Some(old) = old.as_ref()
-            && old.catalog().state() == CatalogState::Syncing
-        {
-            retiring.push((old.target.clone(), old.catalog().clone()));
+        if let Some(old) = old.as_ref() {
+            self.retire(old.root(), old.catalog());
         }
-        drop(retiring);
         drop(old);
     }
 
-    /// Waits for every retiring catalog of `target`: A → B → A must not overlap two first syncs
-    /// of A, nor a switch away from the documentation and back (its cache outlives sessions).
-    fn settle(&self, target: &VaultRef) {
+    /// Keeps `catalog`, of the vault stored at `root`, while its first sync runs: a later catalog
+    /// of the same storage waits for it ([`Self::settle`]).
+    fn retire(&self, root: &Path, catalog: &VaultCatalog) {
+        let mut retiring = self.retiring.lock().unwrap_or_else(PoisonError::into_inner);
+        retiring.retain(|(_, catalog)| catalog.state() == CatalogState::Syncing);
+        if catalog.state() == CatalogState::Syncing {
+            retiring.push((root.to_owned(), catalog.clone()));
+        }
+    }
+
+    /// Waits for every retiring catalog of the storage at `root`: A → B → A must not overlap two
+    /// first syncs of A, nor a switch away from the documentation and back (its cache outlives
+    /// sessions). Keyed by where the vault resolved, not by its grant: two grants of one folder
+    /// share its index.
+    fn settle(&self, root: &Path) {
         let mut waiting: Vec<VaultCatalog> = Vec::new();
         self.retiring
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .retain(|(vault, catalog)| {
-                let same = vault == target;
+                let same = vault == root;
                 if same {
                     waiting.push(catalog.clone());
                 }
@@ -215,42 +224,62 @@ impl JobContext {
     fn open(&self, session: u64, target: &VaultRef) -> Result<Opened, String> {
         // The old session goes first: one catalog per vault, and its grant is released.
         self.replace(None);
-        self.settle(target);
-        let opened = vault::open(session, target, self.host.as_ref(), &self.cache_dir)?;
-        let entries = opened.entries()?;
+        let opened = vault::open(
+            session,
+            target,
+            self.host.as_ref(),
+            &self.cache_dir,
+            &|root| self.settle(root),
+        )?;
+        // Subscribed before the first listing: a change while it runs is reported, and `update`
+        // reads the tree again once the vault is open.
+        self.subscribe(session, &opened);
+        let entries = match opened.entries() {
+            Ok(entries) => entries,
+            Err(error) => {
+                // The catalog started: it retires like a replaced session's.
+                self.retire(opened.root(), opened.catalog());
+                return Err(error);
+            }
+        };
         let name = target
             .grant()
             .map(|_| datalith_vault::path::display_name(opened.root()).to_owned());
         let writable = opened.writable();
-        if let Some(notify) = &self.notify {
-            // Both end when the catalog, and with it the senders, is dropped.
-            let events = opened.catalog().events();
-            let tree = opened.catalog().tree_events();
-            let indexed = Arc::clone(notify);
-            let _ = std::thread::Builder::new()
-                .name("datalith-vault-events".into())
-                .spawn(move || {
-                    for event in events {
-                        if event.structure_changed {
-                            indexed(Event::VaultChanged { session });
-                        }
-                    }
-                });
-            // Empty folders and plain files: entries of the tree the index never reports.
-            let notify = Arc::clone(notify);
-            let _ = std::thread::Builder::new()
-                .name("datalith-vault-tree".into())
-                .spawn(move || {
-                    for () in tree {
-                        notify(Event::VaultChanged { session });
-                    }
-                });
-        }
         self.replace(Some(Arc::new(opened)));
         Ok(Opened {
             name,
             writable,
             entries,
         })
+    }
+
+    /// Forwards the catalog's changes as `VaultChanged`, when the runtime listens.
+    fn subscribe(&self, session: u64, opened: &vault::VaultSession) {
+        let Some(notify) = &self.notify else {
+            return;
+        };
+        // Both end when the catalog, and with it the senders, is dropped.
+        let events = opened.catalog().events();
+        let tree = opened.catalog().tree_events();
+        let indexed = Arc::clone(notify);
+        let _ = std::thread::Builder::new()
+            .name("datalith-vault-events".into())
+            .spawn(move || {
+                for event in events {
+                    if event.structure_changed {
+                        indexed(Event::VaultChanged { session });
+                    }
+                }
+            });
+        // Empty folders and plain files: entries of the tree the index never reports.
+        let notify = Arc::clone(notify);
+        let _ = std::thread::Builder::new()
+            .name("datalith-vault-tree".into())
+            .spawn(move || {
+                for () in tree {
+                    notify(Event::VaultChanged { session });
+                }
+            });
     }
 }

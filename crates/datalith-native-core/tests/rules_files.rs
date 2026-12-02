@@ -620,6 +620,135 @@ fn reopening_a_vault_waits_for_its_retiring_catalog() -> TestResult {
     Ok(())
 }
 
+/// Two grants of one folder share its index: opening it through the second waits for a catalog
+/// of that folder still syncing, though it was opened through the first. Retiring catalogs are
+/// keyed by the root the vault resolved to, not by the grant.
+#[test]
+fn another_grant_of_a_folder_waits_for_its_retiring_catalog() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let folder = vault(&dir.path().join("folder"))?;
+    // A catalog held in its first sync, standing for one of `folder` opened through its own
+    // grant: a folder's sync cannot be held, a provider's can.
+    let gated = DirProvider::new(&vault(&dir.path().join("gated"))?);
+    gated.set_gate(false);
+    let platform = std::sync::Arc::new(ProviderPlatform::default());
+    platform.add("saf:gated", &gated, true);
+    let host: std::sync::Arc<dyn Platform> = platform;
+    let mut shell = TestShell::with_host(config(dir.path()), host);
+    shell.dispatch(Action::AppStarted);
+    shell.dispatch(Action::VaultPicked {
+        grant: "saf:gated".to_owned(),
+        name: "Gated".to_owned(),
+    });
+    let open = shell.context().session.lock().map_err(error)?.clone();
+    let syncing = open
+        .ok_or("the gated vault did not open")?
+        .catalog()
+        .clone();
+    shell
+        .context()
+        .retiring
+        .lock()
+        .map_err(error)?
+        .push((folder.clone(), syncing.clone()));
+    let opener = std::sync::Arc::clone(&gated);
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        opener.set_gate(true);
+    });
+    // Another grant of the same folder: a different token, the same canonical root.
+    let other = format!("{}/.", folder.display());
+    assert_ne!(other, folder.display().to_string());
+    shell.dispatch(Action::VaultPicked {
+        grant: other,
+        name: "Folder".to_owned(),
+    });
+    assert_ne!(
+        syncing.state(),
+        CatalogState::Syncing,
+        "the folder opened while a catalog of it still synced"
+    );
+    release.join().map_err(|_| "the gate thread panicked")?;
+    Ok(())
+}
+
+/// A vault whose catalog started but whose tree could not be listed fails to open; its catalog
+/// still syncs and retires like a replaced session's, so reopening the vault waits for it.
+#[test]
+fn a_failed_open_retires_the_catalog_it_started() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let gated = DirProvider::new(&vault(&dir.path().join("a"))?);
+    gated.set_gate(false);
+    gated.fail_list.store(true, Ordering::SeqCst);
+    let platform = std::sync::Arc::new(ProviderPlatform::default());
+    platform.add("saf:unlisted", &gated, true);
+    let host: std::sync::Arc<dyn Platform> = platform;
+    let mut shell = TestShell::with_host(config(dir.path()), host).deferring_jobs();
+    shell.dispatch(Action::AppStarted);
+    shell.complete_jobs();
+    shell.dispatch(Action::VaultPicked {
+        grant: "saf:unlisted".to_owned(),
+        name: "A".to_owned(),
+    });
+    // Up to the failure, which opens the documentation instead: that open is left pending.
+    while shell
+        .state()
+        .vault
+        .as_ref()
+        .is_some_and(|vault| vault.target != VaultRef::Documentation)
+    {
+        assert!(shell.complete_job(), "the open never reported back");
+    }
+    assert!(shell.context().session.lock().map_err(error)?.is_none());
+    // Registered only while it syncs; the failing provider may end that sync since.
+    let retiring = shell.context().retiring.lock().map_err(error)?.len();
+    gated.set_gate(true);
+    assert_eq!(retiring, 1, "the started catalog did not retire");
+    Ok(())
+}
+
+/// A change reported while the vault opens may postdate its first listing: the tree is read
+/// again once it is open.
+#[test]
+fn a_change_while_the_vault_opens_reads_the_tree_again() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let vault = vault(dir.path())?;
+    let mut shell = TestShell::new(config(dir.path())).deferring_jobs();
+    shell.dispatch(Action::AppStarted);
+    shell.complete_jobs();
+    shell.dispatch(Action::VaultPicked {
+        grant: vault.display().to_string(),
+        name: "Fixture".to_owned(),
+    });
+    let session = session(&shell)?;
+    let reads = |shell: &TestShell| {
+        shell
+            .pending_jobs()
+            .iter()
+            .filter(|job| matches!(job, Job::ReadTree { .. }))
+            .count()
+    };
+    assert!(
+        shell
+            .pending_jobs()
+            .iter()
+            .any(|job| matches!(job, Job::OpenVault { .. }))
+    );
+    shell.send(Event::VaultChanged { session });
+    assert_eq!(reads(&shell), 0);
+    while shell
+        .pending_jobs()
+        .iter()
+        .any(|job| matches!(job, Job::OpenVault { .. }))
+    {
+        assert!(shell.complete_job());
+    }
+    assert_eq!(reads(&shell), 1, "{:?}", shell.pending_jobs());
+    shell.complete_jobs();
+    assert_eq!(reads(&shell), 0);
+    Ok(())
+}
+
 /// The view carries the current file and the session apart from the visible rows: a note under a
 /// collapsed folder is still reported after a relaunch, and the legacy bridge's lookup by that
 /// session finds nothing once another vault replaced it.
