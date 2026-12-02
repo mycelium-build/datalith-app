@@ -214,6 +214,23 @@ extern void datalith_touch(uint64_t finger, int32_t phase, float x, float y, dou
 @interface DatalithNavigation : UINavigationController
 @end
 
+static void updateNavigationBarVisibility(UINavigationController *navigation) {
+    if (!controls) return;
+    UIViewController *controller = navigation.topViewController;
+    UIWindow *window = controller.view.window;
+    UIWindowScene *scene = window.windowScene;
+    BOOL windowedPad = scene && scene.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPad
+        && !CGSizeEqualToSize(scene.coordinateSpace.bounds.size, scene.screen.bounds.size);
+    BOOL browsing = [controls[@"browsing"] boolValue];
+    BOOL drawer = browsing && ![controls[@"arrows"] boolValue];
+    BOOL empty = !controller.navigationItem.rightBarButtonItems.count && !controller.navigationItem.title;
+    // UIKit lays out the window buttons in its own bar. Keep that row above
+    // the drawer header when an iPad window floats over the desktop.
+    BOOL hide = (drawer || (browsing && ![controls[@"regular"] boolValue] && empty))
+        && !(drawer && windowedPad);
+    if (navigation.navigationBarHidden != hide) [navigation setNavigationBarHidden:hide animated:NO];
+}
+
 @implementation DatalithNavigation {
     CGRect previousBounds;
     UIEdgeInsets previousInsets;
@@ -233,7 +250,10 @@ extern void datalith_touch(uint64_t finger, int32_t phase, float x, float y, dou
         !UIEdgeInsetsEqualToEdgeInsets(previousInsets, view.safeAreaInsets)) {
         previousBounds = view.bounds;
         previousInsets = view.safeAreaInsets;
-        dispatch_async(dispatch_get_main_queue(), ^{ send(@"layout"); });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            updateNavigationBarVisibility(self);
+            send(@"layout");
+        });
     }
 }
 @end
@@ -259,8 +279,9 @@ static void applyControls(void) {
         [navigation setNeedsStatusBarAppearanceUpdate];
     }
     NSDictionary *model = controls;
+    BOOL drawer = [model[@"browsing"] boolValue] && ![model[@"arrows"] boolValue];
     id title = model[@"title"];
-    controller.navigationItem.title = [title isKindOfClass:NSString.class] ? title : nil;
+    controller.navigationItem.title = !drawer && [title isKindOfClass:NSString.class] ? title : nil;
     // Every title is set in the headings font, as a folder's is in GPUI. The
     // bundled pixel font is registered through UIAppFonts; a family UIKit
     // does not know leaves the system font.
@@ -274,10 +295,9 @@ static void applyControls(void) {
     }
     navigation.navigationBar.titleTextAttributes = font ? @{NSFontAttributeName:
         [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline] scaledFontForFont:font]} : nil;
-    BOOL regular = [model[@"regular"] boolValue];
     id primary = model[@"primary"];
     controller.navigationItem.rightBarButtonItems =
-        [primary isKindOfClass:NSDictionary.class] ? @[item(primary)] : @[];
+        !drawer && [primary isKindOfClass:NSDictionary.class] ? @[item(primary)] : @[];
     applySidebar(model[@"file_actions"]);
     NSMutableArray *commands = [NSMutableArray array];
     BOOL arrows = [model[@"arrows"] boolValue];
@@ -311,9 +331,7 @@ static void applyControls(void) {
     controller.navigationItem.leftBarButtonItems = browsing ? @[] : commands;
     if (browsing) [commands insertObject:[UIBarButtonItem flexibleSpaceItem] atIndex:leading];
     contentBar.items = browsing ? commands : @[];
-    BOOL drawer = browsing && !arrows;
-    [navigation setNavigationBarHidden:drawer || (browsing && !regular
-        && !controller.navigationItem.rightBarButtonItems.count && !controller.navigationItem.title) animated:NO];
+    updateNavigationBarVisibility(navigation);
 }
 
 // The keyboard bar is the app's: the system's shortcut bar (undo, redo and
@@ -342,6 +360,11 @@ void datalith_install_controls(void *pointer, uint32_t background, const char *i
         UIWindow *window = view.window;
         UIViewController *content = window.rootViewController;
         if (!content || surface) return;
+        // GPUI creates its window with the display bounds. A scene can
+        // already be narrower when the app launches in a floating window.
+        UIWindowScene *scene = window.windowScene;
+        if (scene && scene.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPad)
+            window.frame = scene.coordinateSpace.bounds;
         window.rootViewController = nil;
         content.edgesForExtendedLayout = UIRectEdgeNone;
         UINavigationController *navigation = [[DatalithNavigation alloc] initWithRootViewController:content];
