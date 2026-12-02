@@ -96,6 +96,12 @@ enum Theme {
       iconPixels(points: Double(points), scale: Double(scale), textScale: Double(textScale))) / scale
   }
 
+  /// `value` on the pixel grid of a `scale`× screen.
+  static func snapped(_ value: CGFloat, scale: CGFloat) -> CGFloat {
+    let scale = scale > 0 ? scale : 1
+    return (value * scale).rounded() / scale
+  }
+
   // UIKit bar buttons keep their size at every text size, as the system's own do.
   @MainActor static func barGlyph(_ icon: String, flipped: Bool = false) -> UIImage {
     let format = UIGraphicsImageRendererFormat.preferred()
@@ -132,8 +138,14 @@ enum Theme {
     bar.tintColor = UIColor(ink)
   }
 
+  /// A task's box, `size` points on each side (already at the text size). The check mark is a
+  /// pixel icon: snapped to whole pixels per cell and centred on the pixel grid.
   static func checkbox(_ checked: Bool, size: CGFloat, traits: UITraitCollection) -> UIImage {
-    UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { _ in
+    let format = UIGraphicsImageRendererFormat.preferred()
+    let scale = format.scale
+    let size = max(snapped(size, scale: scale), 4)
+    return UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format).image {
+      context in
       let rect = CGRect(x: 1, y: 1, width: size - 2, height: size - 2)
       let box = UIBezierPath(roundedRect: rect, cornerRadius: 3)
       if checked {
@@ -142,7 +154,10 @@ enum Theme {
         let mark = UIImage(named: "check")?.withTintColor(
           ui("primary.foreground", fallback: .white).resolvedColor(with: traits),
           renderingMode: .alwaysOriginal)
-        mark?.draw(in: rect.insetBy(dx: 2, dy: 2))
+        let side = iconSide(size - 6, scale: scale)
+        let origin = snapped((size - side) / 2, scale: scale)
+        context.cgContext.interpolationQuality = .none
+        mark?.draw(in: CGRect(x: origin, y: origin, width: side, height: side))
       } else {
         ui("input.border", fallback: ui("border", fallback: .separator)).resolvedColor(with: traits)
           .setStroke()

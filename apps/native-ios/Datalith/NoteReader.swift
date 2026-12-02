@@ -282,8 +282,10 @@ private struct ReadingText: UIViewRepresentable {
       if block.kind == .listItem {
         if let checked = block.task {
           let box = NSTextAttachment()
-          box.image = Theme.checkbox(checked, size: font.pointSize, traits: traits)
-          box.bounds = CGRect(x: 0, y: -2, width: font.pointSize, height: font.pointSize)
+          let image = Theme.checkbox(checked, size: font.pointSize, traits: traits)
+          box.image = image
+          // The image's own size, snapped to pixels: never resampled.
+          box.bounds = CGRect(origin: CGPoint(x: 0, y: -2), size: image.size)
           var attributes = base
           attributes[readerAccessibilityLabel] = checked ? "Checked" : "Unchecked"
           result.append(NSAttributedString(attachment: box, attributes: attributes))
