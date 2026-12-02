@@ -39,6 +39,7 @@ fun Tool(
     Box(
         Modifier.size(48.dp)
             .clip(CircleShape)
+            .semantics { contentDescription = label }
             .combinedClickable(
                 onLongClickLabel = holdLabel,
                 onLongClick = hold,
@@ -49,7 +50,7 @@ fun Tool(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Glyph(id, label, if (enabled) colors.muted else colors.faint)
+        Glyph(id, tint = if (enabled) colors.muted else colors.faint)
     }
 }
 
@@ -90,6 +91,7 @@ internal fun ActionBar(maxWidth: Dp = Dp.Infinity, content: @Composable RowScope
 }
 
 internal enum class ContentAction {
+    ToggleEditing,
     Share,
     Filter,
     Sort,
@@ -103,6 +105,8 @@ internal fun Document?.contentActions(readOnly: Boolean): List<ContentAction> =
     when {
         this == null -> emptyList()
         todo != null -> listOf(ContentAction.Filter, ContentAction.Sort)
+        base == null && !readOnly && path.endsWith(".md", true) ->
+            listOf(ContentAction.ToggleEditing, ContentAction.Share)
         base == null -> listOf(ContentAction.Share)
         base.selected?.layout == BaseLayout.GRAPH -> listOf(ContentAction.Fit, ContentAction.Find)
         readOnly -> emptyList()
@@ -137,6 +141,10 @@ fun BottomBar(
         val graphReady = !s.search && doc?.base?.graph?.model?.nodes?.isNotEmpty() == true
         for (action in doc.contentActions(s.readOnly)) {
             when (action) {
+                ContentAction.ToggleEditing ->
+                    if (s.editor == null)
+                        Tool(R.drawable.pen, "Edit") { vm.startEdit(0, showKeyboard = false) }
+                    else Tool(R.drawable.eye, "Read", click = vm::done)
                 ContentAction.Share ->
                     Tool(R.drawable.share, "Share") { vm.share(context::startActivity) }
                 ContentAction.Filter ->

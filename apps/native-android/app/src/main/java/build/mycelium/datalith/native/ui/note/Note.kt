@@ -13,6 +13,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -36,8 +37,91 @@ import build.mycelium.datalith.native.workspace.*
 import kotlinx.coroutines.launch
 import uniffi.datalith_android_ffi.*
 
+// TextLayoutResult uses UTF-16 offsets, as do the source ranges from the Markdown renderer.
 @Composable
-private fun PropertyRows(spans: List<Span>) {
+private fun ReadingText(
+    text: AnnotatedString,
+    modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    color: Color = colors.fg,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
+    edit: ((Int, Float) -> Unit)?,
+    sourceOffset: (Int) -> Int,
+    linkAt: (Int, Boolean) -> Unit = { _, _ -> },
+    linkActions: List<CustomAccessibilityAction> = emptyList(),
+) {
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var y by remember { mutableFloatStateOf(0f) }
+    val editAt by rememberUpdatedState(edit)
+    val offsetAt by rememberUpdatedState(sourceOffset)
+    val link by rememberUpdatedState(linkAt)
+    Text(
+        text,
+        modifier
+            .onGloballyPositioned { y = it.positionInWindow().y }
+            .semantics {
+                customActions =
+                    if (edit == null) linkActions
+                    else
+                        linkActions +
+                            CustomAccessibilityAction("Edit here") {
+                                edit(sourceOffset(0), y)
+                                true
+                            }
+            }
+            .pointerInput(text, edit != null) {
+                fun TextLayoutResult.glyphAt(point: Offset): Int? {
+                    // A caret boundary can belong to the next span even when the previous glyph was
+                    // hit.
+                    val offset = getOffsetForPosition(point)
+                    return listOf(offset, offset - 1).firstOrNull {
+                        it in text.indices && getBoundingBox(it).contains(point)
+                    }
+                }
+                fun follow(point: Offset, held: Boolean) {
+                    layout?.glyphAt(point)?.let { link(it, held) }
+                }
+                detectTapGestures(
+                    onTap = { follow(it, false) },
+                    onLongPress = { follow(it, true) },
+                    onDoubleTap =
+                        if (edit == null) null
+                        else
+                            { point ->
+                                layout?.let { result ->
+                                    val char =
+                                        result.glyphAt(point) ?: result.getOffsetForPosition(point)
+                                    editAt?.invoke(offsetAt(char), y + point.y)
+                                }
+                            },
+                )
+            },
+        style = style,
+        color = color,
+        maxLines = maxLines,
+        overflow = overflow,
+        onTextLayout = { layout = it },
+    )
+}
+
+@Composable
+private fun PropertyRows(spans: List<Span>, raw: String, edit: ((Int, Float) -> Unit)?) {
+    // Rendered YAML values can omit quotes, wiki syntax and list markers. Locate each
+    // displayed line in source order so tapping a later list item keeps its own offset.
+    val positions =
+        remember(spans, raw) {
+            var next = 0
+            spans.map { span ->
+                val starts = mutableListOf<Int>()
+                for (line in span.text.split('\n')) {
+                    val start = raw.indexOf(line, next).takeIf { it >= 0 } ?: next
+                    starts += start
+                    next = (start + line.length).coerceAtMost(raw.length)
+                }
+                starts
+            }
+        }
     val pairs = remember(spans) { spans.chunked(2) }
     val style =
         LocalTextStyle.current.copy(
@@ -65,27 +149,37 @@ private fun PropertyRows(spans: List<Span>) {
         val stacked = keyWidth < minimum
         val keyLines = if (minimum > maxWidth) 1 else Int.MAX_VALUE
         Column(verticalArrangement = Arrangement.spacedBy(if (stacked) 6.dp else 0.dp)) {
-            for (pair in pairs) {
-                val key = pair.first().text
-                val value = pair.last().text
-                if (stacked) {
+            for ((row, pair) in pairs.withIndex()) {
+                @Composable
+                fun cell(column: Int, modifier: Modifier = Modifier) {
+                    val text = pair[column].text
+                    ReadingText(
+                        AnnotatedString(text),
+                        modifier,
+                        if (column == 0) keyStyle else style,
+                        if (column == 0) colors.fg else colors.muted,
+                        if (column == 0 && stacked) keyLines else Int.MAX_VALUE,
+                        if (column == 0 && stacked) TextOverflow.Ellipsis else TextOverflow.Clip,
+                        edit = edit,
+                        sourceOffset = { offset ->
+                            val prefix = text.take(offset)
+                            positions[row * 2 + column][prefix.count { it == '\n' }] + offset -
+                                (prefix.lastIndexOf('\n') + 1)
+                        },
+                    )
+                }
+                if (stacked)
                     Column {
-                        Text(
-                            key,
-                            color = colors.fg,
-                            style = keyStyle,
-                            maxLines = keyLines,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(value, color = colors.muted, style = style)
+                        cell(0)
+                        cell(1)
                     }
-                } else
+                else
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(key, Modifier.width(keyWidth), color = colors.fg, style = keyStyle)
-                        Text(value, color = colors.muted, style = style)
+                        cell(0, Modifier.width(keyWidth))
+                        cell(1)
                     }
             }
         }
@@ -131,16 +225,15 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
     val editing = s.editor
     val scheme = colors
     val scope = rememberCoroutineScope()
-    var readingOffset by remember(doc.path) { mutableIntStateOf(0) }
-    var tapWindowY by remember(doc.path) { mutableFloatStateOf(0f) }
+    var tapWindowY by remember { mutableStateOf<Float?>(null) }
     var editorWindowY by remember { mutableFloatStateOf(0f) }
     var caretAligned by remember(editing != null) { mutableStateOf(false) }
     fun edit(offset: Int, y: Float) {
         if (s.readOnly) return
-        readingOffset = scroll.value
         tapWindowY = y
         vm.startEdit(offset)
     }
+    val editText = if (s.readOnly) null else ::edit
     Column(
         Modifier.fillMaxSize().verticalScroll(scroll),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -177,6 +270,7 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (editing != null) {
+                    val readingOffset = remember { scroll.value }
                     val focus = remember { FocusRequester() }
                     val ime = LocalSoftwareKeyboardController.current
                     val tint =
@@ -302,13 +396,14 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                         visualTransformation = tint,
                         onTextLayout = { layout ->
                             editorLayout = layout
-                            if (!caretAligned) {
+                            val targetY = tapWindowY
+                            if (!caretAligned && targetY != null) {
                                 caretAligned = true
                                 val caret = layout.getCursorRect(editing.selection.end)
                                 scope.launch {
                                     withFrameNanos {}
                                     scroll.scrollTo(
-                                        (scroll.value + editorWindowY + caret.top - tapWindowY)
+                                        (scroll.value + editorWindowY + caret.top - targetY)
                                             .toInt()
                                             .coerceAtLeast(0)
                                     )
@@ -316,24 +411,36 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                             }
                         },
                     )
-                    LaunchedEffect(Unit) {
-                        focus.requestFocus()
-                        ime?.show()
+                    LaunchedEffect(s.focusEditorOnOpen) {
+                        if (s.focusEditorOnOpen) {
+                            focus.requestFocus()
+                            ime?.show()
+                            vm.editorFocused()
+                        }
                     }
                     DisposableEffect(Unit) {
-                        onDispose { scope.launch { scroll.scrollTo(readingOffset) } }
+                        onDispose {
+                            tapWindowY = null
+                            scope.launch { scroll.scrollTo(readingOffset) }
+                        }
                     }
                 } else if (doc.blocks.isEmpty()) {
-                    Text(
-                        doc.source.ifBlank { if (s.readOnly) "" else "Tap to write" },
-                        Modifier.fillMaxWidth()
-                            .clickable(enabled = !s.readOnly) { edit(0, 0f) }
-                            .padding(vertical = 24.dp),
-                        fontSize = 16.sp,
-                        lineHeight = 24.sp,
-                        fontFamily = fonts.reading,
-                        textAlign = if (doc.source.isBlank()) TextAlign.Center else TextAlign.Start,
+                    ReadingText(
+                        AnnotatedString(
+                            doc.source.ifBlank { if (s.readOnly) "" else "Double tap to write" }
+                        ),
+                        Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        style =
+                            LocalTextStyle.current.copy(
+                                fontSize = 16.sp,
+                                lineHeight = 24.sp,
+                                fontFamily = fonts.reading,
+                                textAlign =
+                                    if (doc.source.isBlank()) TextAlign.Center else TextAlign.Start,
+                            ),
                         color = if (doc.source.isBlank()) scheme.muted else scheme.fg,
+                        edit = editText,
+                        sourceOffset = { it.coerceAtMost(doc.source.length) },
                     )
                 } else {
                     val uri = LocalUriHandler.current
@@ -355,9 +462,6 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                                             scheme.fg.copy(alpha = .05f),
                                             RoundedCornerShape(8.dp),
                                         )
-                                        .clickable(enabled = !s.readOnly) {
-                                            edit(block.range.start, 0f)
-                                        }
                                         .padding(10.dp)
                                 ) {
                                     if (block.kind == BlockKind.INVALID_PROPERTIES) {
@@ -366,13 +470,22 @@ fun Note(s: WorkspaceState, vm: Workspace, scroll: ScrollState, tableBounds: (In
                                             fontSize = 13.sp,
                                             color = scheme.muted,
                                         )
-                                        Text(
-                                            block.spans.first().text,
-                                            fontFamily = fonts.code,
-                                            color = scheme.fg,
-                                            fontSize = 14.sp,
+                                        ReadingText(
+                                            AnnotatedString(block.spans.first().text),
+                                            style =
+                                                LocalTextStyle.current.copy(
+                                                    fontFamily = fonts.code,
+                                                    fontSize = 14.sp,
+                                                ),
+                                            edit = editText,
+                                            sourceOffset = { block.range.start + it },
                                         )
-                                    } else PropertyRows(block.spans)
+                                    } else
+                                        PropertyRows(
+                                            block.spans,
+                                            doc.source.substring(0, block.range.end),
+                                            editText,
+                                        )
                                 }
                             BlockKind.TABLE -> {
                                 DisposableEffect(block) {
@@ -581,8 +694,6 @@ private fun BlockView(
                 )
         }
         if (block.kind == BlockKind.QUOTE) Text("│ ", color = scheme.muted, fontSize = 16.sp)
-        var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-        var y by remember { mutableFloatStateOf(0f) }
         val size =
             when (block.kind) {
                 BlockKind.HEADING ->
@@ -594,67 +705,59 @@ private fun BlockView(
                 BlockKind.CODE -> 14
                 else -> 16
             }
-        Text(
+        fun spanAt(offset: Int): Pair<Span, Int>? {
+            var column = offset
+            for ((index, span) in block.spans.withIndex()) {
+                if (column < span.text.length || index == block.spans.lastIndex)
+                    return span to column
+                column -= span.text.length
+            }
+            return null
+        }
+        ReadingText(
             annotated,
             Modifier.then(if (block.checked != null) taskLabelAlignment() else Modifier)
-                .fillMaxWidth()
-                .onGloballyPositioned { y = it.positionInWindow().y }
-                .semantics {
-                    if (!readOnly)
-                        onClick(label = "Edit") {
-                            edit(block.range.start, y)
+                .fillMaxWidth(),
+            edit = if (readOnly) null else edit,
+            sourceOffset = { offset ->
+                spanAt(offset)?.let { (span, column) ->
+                    (span.range.start + column).coerceAtMost(span.range.end)
+                } ?: block.range.start
+            },
+            linkAt = { offset, held ->
+                spanAt(offset)?.first?.let { span ->
+                    val target = span.wikiTarget ?: span.url
+                    if (target != null) {
+                        if (held) linkSheet(target, span.wikiTarget != null)
+                        else if (span.wikiTarget == null || span.resolved)
+                            open(target, span.wikiTarget != null)
+                    }
+                }
+            },
+            linkActions =
+                block.spans.mapNotNull { span ->
+                    val target = span.wikiTarget?.takeIf { span.resolved } ?: span.url
+                    target?.let {
+                        CustomAccessibilityAction("Open " + span.text) {
+                            open(it, span.wikiTarget != null)
                             true
                         }
-                    customActions =
-                        block.spans.mapNotNull { span ->
-                            span.wikiTarget
-                                ?.takeIf { span.resolved }
-                                ?.let {
-                                    CustomAccessibilityAction("Open " + span.text) {
-                                        open(it, true)
-                                        true
-                                    }
-                                }
-                        }
-                }
-                .pointerInput(block, readOnly) {
-                    fun tap(point: androidx.compose.ui.geometry.Offset, held: Boolean) {
-                        var column = layout?.getOffsetForPosition(point) ?: 0
-                        for ((index, span) in block.spans.withIndex()) {
-                            if (column < span.text.length || index == block.spans.lastIndex) {
-                                val target = span.wikiTarget
-                                val url = target ?: span.url
-                                if (url != null && held) linkSheet(url, target != null)
-                                else if (url != null && (target == null || span.resolved))
-                                    open(url, target != null)
-                                else if (!held && !readOnly)
-                                    edit(
-                                        (span.range.start + column).coerceIn(
-                                            span.range.start,
-                                            span.range.end,
-                                        ),
-                                        y + point.y,
-                                    )
-                                return
-                            }
-                            column -= span.text.length
-                        }
-                        if (!held && !readOnly) edit(block.range.start, y)
                     }
-                    detectTapGestures(onLongPress = { tap(it, true) }, onTap = { tap(it, false) })
                 },
-            fontFamily =
-                when (block.kind) {
-                    BlockKind.HEADING -> fonts.headings
-                    BlockKind.CODE -> fonts.code
-                    else -> fonts.reading
-                },
-            fontSize = size.sp,
-            lineHeight = (size * 1.5).sp,
-            color = scheme.fg,
-            fontWeight =
-                if (block.kind == BlockKind.HEADING) FontWeight.SemiBold else FontWeight.Normal,
-            onTextLayout = { layout = it },
+            style =
+                LocalTextStyle.current.copy(
+                    fontFamily =
+                        when (block.kind) {
+                            BlockKind.HEADING -> fonts.headings
+                            BlockKind.CODE -> fonts.code
+                            else -> fonts.reading
+                        },
+                    fontSize = size.sp,
+                    lineHeight = (size * 1.5).sp,
+                    fontWeight =
+                        if (block.kind == BlockKind.HEADING) FontWeight.SemiBold
+                        else FontWeight.Normal,
+                ),
         )
     }
 }

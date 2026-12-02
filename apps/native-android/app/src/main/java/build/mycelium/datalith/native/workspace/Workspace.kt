@@ -49,6 +49,7 @@ data class WorkspaceState(
     val expanded: Set<String> = emptySet(),
     val document: Document? = null,
     val editor: TextFieldValue? = null,
+    val focusEditorOnOpen: Boolean = false,
     val suggestions: List<String> = emptyList(),
     val drawer: Boolean = false,
     val search: Boolean = false,
@@ -574,6 +575,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     fun openImage(path: String) = action { navigate(path, Navigation.Link) }
 
     fun share(launch: (android.content.Intent) -> Unit) = action {
+        save()
         val doc = s.document ?: return@action
         repo?.share(getApplication(), doc)?.let {
             launch(android.content.Intent.createChooser(it, null))
@@ -644,6 +646,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 todoQuery = defaultTodoQuery(),
                 taskEditor = null,
                 editor = editor,
+                focusEditorOnOpen = false,
                 drawer = false,
                 search = false,
                 suggestions = emptyList(),
@@ -771,16 +774,20 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         it.copy(sheet = Sheet.BaseRow, target = path, cardGroup = group)
     }
 
-    fun startEdit(offset: Int) {
+    fun startEdit(offset: Int, showKeyboard: Boolean = true) {
         if (s.readOnly) return
         val doc = s.document ?: return
         update {
             it.copy(
+                search = false,
+                focusEditorOnOpen = showKeyboard,
                 editor =
-                    TextFieldValue(doc.source, TextRange(offset.coerceIn(0, doc.source.length)))
+                    TextFieldValue(doc.source, TextRange(offset.coerceIn(0, doc.source.length))),
             )
         }
     }
+
+    fun editorFocused() = update { it.copy(focusEditorOnOpen = false) }
 
     fun change(value: TextFieldValue) {
         val old = s.editor ?: return

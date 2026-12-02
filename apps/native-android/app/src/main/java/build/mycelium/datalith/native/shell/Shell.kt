@@ -319,8 +319,10 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                                     }
                                 }
                             else if (s.document != null)
-                                Note(s, vm, scroll) { id, rect ->
-                                    if (rect == null) tables.remove(id) else tables[id] = rect
+                                key(s.viewport) {
+                                    Note(s, vm, scroll) { id, rect ->
+                                        if (rect == null) tables.remove(id) else tables[id] = rect
+                                    }
                                 }
                             else if (s.hint)
                                 Text(
@@ -376,7 +378,7 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
                         .padding(start = if (layout.book) hingeEnd else sidebarWidth)
                         .onGloballyPositioned { barHeight = it.size.height }
                 ) {
-                    if (s.editor != null) KeyboardBar(s, vm)
+                    if (s.editor != null && (ime || s.document?.base != null)) KeyboardBar(s, vm)
                     else if (!s.search || !ime)
                         BottomBar(
                             s,
@@ -401,7 +403,7 @@ private fun Content(s: WorkspaceState, vm: Workspace) {
         if (ime) sawIme = true
         else if (sawIme) {
             sawIme = false
-            if (s.editor != null) vm.done()
+            if (s.editor != null && s.document?.base != null) vm.done()
         }
     }
 }
