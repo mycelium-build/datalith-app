@@ -411,6 +411,8 @@ void datalith_set_controls_json(const char *json, uint32_t background) {
 
 UIViewController *datalith_presenter(void) { return surface; }
 
+UIToolbar *datalith_visible_content_bar(void) { return contentBar.hidden ? nil : contentBar; }
+
 int32_t datalith_hinge_status(void) { return (int32_t)hingeStatus; }
 
 // Where the fold lies in the GPUI view. UIKit gives the hinge's status and

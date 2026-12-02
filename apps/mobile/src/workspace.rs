@@ -503,8 +503,11 @@ impl Workspace {
                         if view.in_vault(&path) {
                             view.follow_link(path, window, cx);
                         } else {
-                            view.message = Some(format!("Cannot open {}", relative.display()));
-                            cx.notify();
+                            view.show_toast(
+                                format!("Cannot open {}", relative.display()),
+                                None,
+                                cx,
+                            );
                         }
                     }
                     return;
@@ -565,8 +568,7 @@ impl Workspace {
             if let Some(path) = resolved {
                 view.follow_link(path, window, cx);
             } else if !target.is_empty() {
-                view.message = Some(format!("Cannot open {target}"));
-                cx.notify();
+                view.show_toast(format!("Cannot open {target}"), None, cx);
             }
         })
     }

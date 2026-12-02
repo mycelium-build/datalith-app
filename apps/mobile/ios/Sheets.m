@@ -6,6 +6,7 @@
 // a name submitted, or the sheet dismissed. The sheet itself is UIKit's:
 // detents, grabber, drag to dismiss, the scrim and its fade.
 extern UIViewController *datalith_presenter(void);
+extern UIToolbar *datalith_visible_content_bar(void);
 extern void datalith_sheet_event(uint64_t identifier, const char *kind, int32_t index, const char *text);
 extern void datalith_toast_action(uint64_t identifier);
 
@@ -521,23 +522,17 @@ void datalith_toast(const char *json) {
         DatalithToast *toast = [[DatalithToast alloc] initWithMessage:string(model[@"message"]) ?: @""
             action:string(model[@"action"]) identifier:[model[@"id"] unsignedLongLongValue]];
         [host addSubview:toast];
-        // Above the toolbar. It floats over the bottom of the GPUI surface,
-        // which UIKit tells through the surface's safe area; the toolbar
-        // view itself is not in the window's hierarchy on iOS 26 and later.
-        CGFloat lift = host.safeAreaInsets.bottom;
-        if (presenter.view.window) {
-            CGRect surface = [host convertRect:presenter.view.bounds fromView:presenter.view];
-            CGFloat clear = CGRectGetMaxY(surface) - presenter.view.safeAreaInsets.bottom;
-            lift = MAX(lift, host.bounds.size.height - clear);
-        }
-        NSLayoutYAxisAnchor *above = host.bottomAnchor;
+        // The reading bar belongs to the document pane, which on a Duo may end
+        // at the hinge. Let Dynamic Type grow the message upward in that pane.
+        UIToolbar *bar = datalith_visible_content_bar();
+        UILayoutGuide *safe = presenter.view.safeAreaLayoutGuide;
         NSLayoutConstraint *wide = [toast.widthAnchor constraintEqualToConstant:520];
         wide.priority = UILayoutPriorityDefaultHigh;
         [NSLayoutConstraint activateConstraints:@[
-            [toast.bottomAnchor constraintEqualToAnchor:above constant:-(lift + 10)],
-            [toast.centerXAnchor constraintEqualToAnchor:host.centerXAnchor],
-            [toast.leadingAnchor constraintGreaterThanOrEqualToAnchor:host.safeAreaLayoutGuide.leadingAnchor constant:16],
-            [toast.trailingAnchor constraintLessThanOrEqualToAnchor:host.safeAreaLayoutGuide.trailingAnchor constant:-16],
+            [toast.bottomAnchor constraintEqualToAnchor:bar.topAnchor ?: safe.bottomAnchor constant:-10],
+            [toast.centerXAnchor constraintEqualToAnchor:bar.centerXAnchor ?: safe.centerXAnchor],
+            [toast.leadingAnchor constraintGreaterThanOrEqualToAnchor:bar.leadingAnchor ?: safe.leadingAnchor constant:16],
+            [toast.trailingAnchor constraintLessThanOrEqualToAnchor:bar.trailingAnchor ?: safe.trailingAnchor constant:-16],
             wide,
         ]];
         [host layoutIfNeeded];
