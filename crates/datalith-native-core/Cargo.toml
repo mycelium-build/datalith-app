@@ -19,3 +19,12 @@ uniffi.workspace = true
 
 [lints]
 workspace = true
+
+# The parity tests (tests/parity_*.rs) check the old Android FFI crate against the desktop
+# goldens until the slices move each screen into this crate (architecture §7.2, §9.2 F2).
+[dev-dependencies]
+datalith-android-ffi = { path = "../../apps/native-android/ffi" }
+datalith-vault = { workspace = true, features = ["test-support"] }
+pollster.workspace = true
+serde_json.workspace = true
+tempfile = "3"

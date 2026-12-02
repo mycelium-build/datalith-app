@@ -1882,6 +1882,11 @@ dependencies = [
 name = "datalith-native-core"
 version = "1.1.2"
 dependencies = [
+ "datalith-android-ffi",
+ "datalith-vault",
+ "pollster 1.0.1",
+ "serde_json",
+ "tempfile",
  "uniffi",
 ]
 
