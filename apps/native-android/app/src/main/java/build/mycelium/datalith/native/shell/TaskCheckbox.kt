@@ -26,6 +26,11 @@ fun RowScope.taskLabelAlignment(): Modifier {
     return Modifier.alignBy { it[FirstBaseline] - baselineToCenter }
 }
 
+/**
+ * A task checkbox. Its box wraps the check glyph, a content icon that follows the system text size
+ * (core `icon_pixels`, as iOS's `Theme.checkbox`), with a fixed inset; the touch target is at least
+ * 48 dp and never limits the box.
+ */
 @Composable
 fun RowScope.TaskCheckbox(checked: Boolean, enabled: Boolean, label: String, toggle: () -> Unit) {
     val shape = RoundedCornerShape(4.dp)
@@ -36,13 +41,13 @@ fun RowScope.TaskCheckbox(checked: Boolean, enabled: Boolean, label: String, tog
     }
     Box(
         Modifier.alignBy { it.measuredHeight / 2 }
-            .size(48.dp)
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .semantics { contentDescription = label }
             .toggleable(value = checked, enabled = enabled, role = Role.Checkbox) { toggle() },
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(20.dp)
+            Modifier.size(pixelIconSide() + 4.dp)
                 .border(1.dp, color, shape)
                 .background(if (checked) color else Color.Transparent, shape),
             contentAlignment = Alignment.Center,
