@@ -35,6 +35,12 @@
 # Profiles: debug is the `mobile-dev` cargo profile, release is `mobile-release`.
 # CARGO_TARGET_DIR defaults to <repo root>/target and may never point inside apps/ (see
 # scripts/mobile/target-dir.sh).
+#
+# Consistency: the generated files of one build (bindings, headers, module map, xcframework,
+# Kotlin, stripped .so) are published together by one symlink switch, so an interrupted build
+# leaves the previous complete set. On iOS the app links cargo's archive in place (no 450 MB
+# copy per generation), so an interrupted build can leave a newer .a beside the previous
+# bindings until the next successful build; Xcode reruns this script before linking.
 set -euo pipefail
 
 usage() {
@@ -137,7 +143,7 @@ else
 fi
 ${locked:-true} || { echo "build-core: another build holds $lock" >&2; exit 1; }
 # What earlier versions of this script left: their lock and the stages of interrupted runs.
-rm -rf "$out/.build-core.lock" "$out"/.build-core.??????
+rm -rf "$out/.build-core.lock" "$out"/.build-core.?????? "$out"/.core.*.link
 gen=
 # A cancelled build (Xcode, Gradle) sends INT or TERM: exit, so the EXIT trap still runs.
 trap 'rm -rf ${gen:+"$gen"} ${gen:+"$gen.link"}' EXIT
@@ -160,9 +166,12 @@ publish_generation() {
         rm -rf "$gen"
     else
         if [[ -e "$link" && ! -L "$link" ]]; then rm -rf "$link"; fi
-        ln -s "${gen##*/}" "$gen.link"
-        swap_link "$gen.link" "$link"
         current=${gen##*/}
+        ln -s "$current" "$gen.link"
+        # From here the EXIT trap must not remove $gen: once the rename is done it is live. A run
+        # cancelled before the rename leaves an orphan the next run prunes.
+        gen=
+        swap_link "$out/$current.link" "$link"
     fi
     gen=
     for old in "$out"/.core.*; do
