@@ -99,14 +99,19 @@ private fun Root(vm: Workspace, page: (Page) -> Unit) {
     val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
     fun copyVersion() =
         clipboard.setPrimaryClip(ClipData.newPlainText("Version", BuildConfig.VERSION_NAME))
+    // "Open notes in" with the core's words, first under General as on iOS (§11 decision 16);
+    // Settings itself moves into the core in S8.
+    val openMode = openModeSetting
+    fun optionLabel(editing: Boolean) =
+        openMode.options.first { it.key == if (editing) "editing" else "reading" }.label
     SettingsScroll {
+        Group(openMode.group) {
+            SettingRow(openMode.label, optionLabel(a.editing)) { picker = true }
+        }
         Group("Appearance") {
             SettingRow("Theme", "${family.name} · ${a.mode}", chevron = true) { page(Page.Theme) }
             DividerLine()
             SettingRow("Fonts", chevron = true) { page(Page.Fonts) }
-        }
-        Group("General") {
-            SettingRow("Open notes in", if (a.editing) "Editing" else "Reading") { picker = true }
         }
         Group("About") {
             SettingRow(
@@ -130,15 +135,23 @@ private fun Root(vm: Workspace, page: (Page) -> Unit) {
         }
     }
     if (picker)
-        PickerSheet("Open notes in", { picker = false }) {
-            for (edit in listOf(false, true)) Choice(
-                if (edit) "Editing" else "Reading",
-                a.editing == edit,
+        PickerSheet(openMode.label, { picker = false }) {
+            for (option in openMode.options) Choice(
+                option.label,
+                a.editing == (option.key == "editing"),
             ) {
+                val edit = option.key == "editing"
                 vm.changeSettings { editing(edit) }
                 picker = false
             }
         }
+}
+
+/** "Open notes in" as the core's catalog names it. */
+private val openModeSetting by lazy {
+    build.mycelium.datalith.core.catalog(java.util.Locale.getDefault().toLanguageTag()).settings.first {
+        it.id == build.mycelium.datalith.core.SettingId.GENERAL_OPEN_MODE
+    }
 }
 
 @Composable

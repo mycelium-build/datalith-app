@@ -16,6 +16,21 @@ enum DocumentOpenMode: String, CaseIterable {
 
   static let key = "defaultOpenMode"
   static var current: Self { Self(rawValue: AppSettings.defaults.string(forKey: key) ?? "") ?? .reading }
+
+  /// "Open notes in" as the core's catalog names it: its group, its label and its options' labels
+  /// (§11 decision 16). Settings itself moves into the core in S8.
+  static let setting: SettingEntry = {
+    let locale = Locale.current.identifier(.bcp47)
+    guard let entry = catalog(locale: locale).settings.first(where: { $0.id == .generalOpenMode }) else {
+      fatalError("The core's catalog has no \"Open notes in\"")
+    }
+    return entry
+  }()
+
+  /// This mode's name, in the core's words.
+  var label: String {
+    Self.setting.options.first { $0.key == rawValue }?.label ?? rawValue.capitalized
+  }
 }
 
 struct SettingsView: View {
@@ -31,15 +46,15 @@ struct SettingsView: View {
 
   var body: some View {
     List {
-      themedSection("General") {
+      themedSection(DocumentOpenMode.setting.group ?? "") {
         NavigationLink {
           List {
             ForEach(DocumentOpenMode.allCases, id: \.self) { mode in
-              SettingsChoice(title: mode.rawValue.capitalized, selected: openMode == mode) { openMode = mode }
+              SettingsChoice(title: mode.label, selected: openMode == mode) { openMode = mode }
             }.listRowBackground(Theme.panel)
-          }.settingsPage("Open documents in")
+          }.settingsPage(DocumentOpenMode.setting.label)
         } label: {
-          LabeledContent("Open documents in", value: openMode.rawValue.capitalized)
+          LabeledContent(DocumentOpenMode.setting.label, value: openMode.label)
         }.accessibilityIdentifier("settings.openMode")
           .onChange(of: openMode) { _, mode in Core.shared.dispatch(.settingSet(id: .generalOpenMode, value: mode.rawValue)) }
       }.listRowBackground(Theme.panel)

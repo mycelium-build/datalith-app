@@ -41,7 +41,14 @@ final class SettingsTests: XCTestCase {
 
   func testOpenModeControlsNextNoteAndPersists() throws {
     try launch()
-    app.buttons["settings.openMode"].tap()
+    // S2 review: "Open notes in" in the core's words, first, under General as on Android.
+    let row = app.buttons["settings.openMode"]
+    XCTAssertTrue(row.label.contains("Open notes in"), row.label)
+    let general = app.staticTexts["General"].frame.minY
+    let appearance = app.staticTexts["Appearance"].frame.minY
+    XCTAssertLessThan(general, row.frame.minY)
+    XCTAssertLessThan(row.frame.minY, appearance)
+    row.tap()
     XCTAssertTrue(app.buttons["Reading"].isSelected)
     app.buttons["Editing"].tap()
     app.terminate()

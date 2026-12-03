@@ -123,7 +123,7 @@ text = 5
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/settings/Settings.kt"]
 control = 18
 glyph = 7
-text = 23
+text = 16
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/todo/Todo.kt"]
 control = 13
@@ -201,7 +201,7 @@ text = 13
 ["apps/native-ios/Datalith/SettingsView.swift"]
 control = 11
 glyph = 3
-text = 21
+text = 18
 storage = 3
 
 ["apps/native-ios/Datalith/Shell.swift"]

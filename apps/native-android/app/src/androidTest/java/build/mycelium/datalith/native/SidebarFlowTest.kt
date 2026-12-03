@@ -67,6 +67,12 @@ class SidebarFlowTest {
             tag(key).assertIsDisplayed().assertIsNotEnabled()
         tag("settings.open").assertIsEnabled().performClick()
         await { it.settings }
+        // S2 review: "Open notes in" in the core's words, first, under General as on iOS.
+        fun top(text: String) =
+            ui.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+        ui.onNodeWithText("Open notes in", useUnmergedTree = true).assertIsDisplayed()
+        assertTrue(top("General") < top("Open notes in"))
+        assertTrue(top("Open notes in") < top("Appearance"))
         back()
         await { !it.settings }
         icon("Back").assertIsEnabled()
