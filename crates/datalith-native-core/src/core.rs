@@ -64,6 +64,12 @@ impl Core {
         if current.sidebar != self.delivered.sidebar {
             changed.sidebar.clone_from(&current.sidebar);
         }
+        if current.document != self.delivered.document {
+            changed.document.clone_from(&current.document);
+        }
+        if current.bars != self.delivered.bars {
+            changed.bars.clone_from(&current.bars);
+        }
         if current.theme != self.delivered.theme {
             changed.theme.clone_from(&current.theme);
         }
@@ -173,6 +179,43 @@ impl JobContext {
                     tree,
                 }
             }
+            Job::ReadNote {
+                session,
+                visit,
+                path,
+            } => JobResult::NoteRead {
+                session,
+                visit,
+                result: vault::current(&self.session, session)
+                    .ok_or_else(|| "the vault was closed".to_owned())
+                    .and_then(|current| current.read_note(&path)),
+            },
+            Job::ToggleTask {
+                session,
+                visit,
+                path,
+                index,
+                checked,
+                expected,
+            } => JobResult::TaskToggled {
+                session,
+                visit,
+                result: vault::current(&self.session, session)
+                    .ok_or_else(|| "the vault was closed".to_owned())
+                    .and_then(|current| current.toggle_task(&path, index, checked, &expected)),
+            },
+            Job::FollowLink {
+                session,
+                visit,
+                from,
+                url,
+            } => JobResult::LinkFollowed {
+                session,
+                visit,
+                outcome: vault::current(&self.session, session)
+                    .and_then(|current| current.follow(&from, &url)),
+                url,
+            },
             Job::ForgetUndo { token } => {
                 self.undo
                     .lock()

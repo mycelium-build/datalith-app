@@ -13,8 +13,8 @@ use datalith_native_core::testing::TestShell;
 use datalith_native_core::update::{Event, Job};
 use datalith_native_core::vault::VaultRef;
 use datalith_native_core::{
-    Action, AppConfig, CommandId, Effect, LayoutClass, LinkVault, PlatformKind, SheetView,
-    ToastKind,
+    Action, AppConfig, CommandId, DocumentBody, Effect, LayoutClass, LinkVault, PlatformKind,
+    SheetView, ToastKind,
 };
 
 type TestResult = Result<(), String>;
@@ -285,24 +285,30 @@ fn links_open_from_anywhere_and_recover() -> TestResult {
     Ok(())
 }
 
-/// Bug 4 (spec §5.12): a new note opens in editing, once; a new todo list, base or folder does not.
+/// Bug 4 (spec §5.12): a new note opens in editing, keyboard up; a new todo list, base or folder
+/// does not.
 #[test]
 fn a_new_note_asks_for_the_editor_once() -> TestResult {
     let dir = tempfile::tempdir().map_err(error)?;
     let fixture = vault(dir.path(), "Fixture")?;
     let mut shell = started(dir.path());
     pick(&mut shell, &fixture, "Fixture");
-    let requests = |shell: &TestShell| shell.snapshot().shell.map(|view| view.edit_requests);
-    let before = requests(&shell);
     shell.dispatch(Action::Command {
         id: CommandId::FileNewNote,
     });
     shell.dispatch(Action::SheetSubmit {
         text: "Fresh".to_owned(),
     });
-    let view = shell.snapshot().shell.ok_or("no shell")?;
-    assert_eq!(view.current_file.as_deref(), Some("Fresh.md"));
-    assert_eq!(Some(view.edit_requests), before.map(|n| n + 1));
+    let document = shell.snapshot().document.ok_or("no document")?;
+    assert_eq!(document.path.as_deref(), Some("Fresh.md"));
+    assert!(
+        matches!(
+            document.body,
+            DocumentBody::NoteEditing { ref editor } if editor.focus && editor.text.is_empty()
+        ),
+        "{:?}",
+        document.body
+    );
     shell.dispatch(Action::CommandLongPressed {
         id: CommandId::FileNewNote,
     });
@@ -313,7 +319,8 @@ fn a_new_note_asks_for_the_editor_once() -> TestResult {
         text: "Chores".to_owned(),
     });
     assert_eq!(current(&shell).as_deref(), Some("Chores.todotxt"));
-    assert_eq!(requests(&shell), Some(view.edit_requests));
+    let document = shell.snapshot().document.ok_or("no document")?;
+    assert_eq!(document.body, DocumentBody::Todo);
     Ok(())
 }
 
@@ -536,8 +543,8 @@ fn one_folder_is_one_recent_vault() -> TestResult {
     Ok(())
 }
 
-fn open_requests(shell: &TestShell) -> u64 {
-    shell.snapshot().shell.map_or(0, |view| view.open_requests)
+fn visit(shell: &TestShell) -> u64 {
+    shell.snapshot().document.map_or(0, |view| view.visit)
 }
 
 fn toasts_say(shell: &TestShell, text: &str) -> bool {
@@ -614,23 +621,28 @@ fn leaving_the_vault_waits_for_unsaved_text() -> TestResult {
     shell.dispatch(Action::VaultSelected { grant: grant(&a) });
     assert!(!shell.effects.contains(&Effect::FlushDocument));
     assert_eq!(target(&shell), Some(VaultRef::Folder { grant: grant(&a) }));
-    // Unsaved text does not hold what stays in the vault.
+    // Unsaved text does not hold what keeps the document; another file waits for the save too.
+    shell.dispatch(Action::FileOpened {
+        path: "Search.md".to_owned(),
+    });
     shell.dispatch(Action::DocumentUnsaved { unsaved: true });
     shell.effects.clear();
-    shell.dispatch(Action::FileOpened {
-        path: "Basics.md".to_owned(),
-    });
     shell.dispatch(Action::FolderToggled {
         path: "formats".to_owned(),
     });
     assert!(shell.effects.is_empty(), "{:?}", shell.effects);
+    shell.dispatch(Action::FileOpened {
+        path: "Basics.md".to_owned(),
+    });
+    assert_eq!(shell.effects, [Effect::FlushDocument]);
+    assert_eq!(current(&shell).as_deref(), Some("Search.md"));
+    shell.dispatch(Action::DocumentFlushed { saved: true });
     assert_eq!(current(&shell).as_deref(), Some("Basics.md"));
     Ok(())
 }
 
-/// Second review, bug 2: a tapped row asks the shell to show it even when it is the current file
-/// already (the shell may show another: a followed link to a plain file, a navigation that
-/// failed). What the shell showed by itself becomes current without asking it again.
+/// Second review, bug 2: a tapped row is shown again, in a new visit, even when it is the current
+/// file already; an incoming link's file is a new visit too. A plain file is never shown.
 #[test]
 fn a_tapped_row_is_shown_again_even_when_current() -> TestResult {
     let dir = tempfile::tempdir().map_err(error)?;
@@ -638,33 +650,24 @@ fn a_tapped_row_is_shown_again_even_when_current() -> TestResult {
     std::fs::write(fixture.join("notes.txt"), "plain").map_err(error)?;
     let mut shell = started(dir.path());
     pick(&mut shell, &fixture, "Fixture");
-    let start = open_requests(&shell);
     shell.dispatch(Action::FileOpened {
         path: "Basics.md".to_owned(),
     });
-    assert_eq!(open_requests(&shell), start + 1);
-    // The shell followed a link elsewhere, but the core was not told (a plain file): the same row
-    // again is a new request.
+    let first = visit(&shell);
+    assert_ne!(first, 0);
     shell.dispatch(Action::FileOpened {
         path: "Basics.md".to_owned(),
     });
-    assert_eq!(open_requests(&shell), start + 2);
+    assert!(visit(&shell) > first);
     assert_eq!(current(&shell).as_deref(), Some("Basics.md"));
-    // A file the shell showed itself: current, no request.
-    shell.dispatch(Action::FileShown {
-        path: "Search.md".to_owned(),
+    // A plain file gives its sheet and is not shown.
+    let before = visit(&shell);
+    shell.dispatch(Action::FileOpened {
+        path: "notes.txt".to_owned(),
     });
-    assert_eq!(current(&shell).as_deref(), Some("Search.md"));
-    assert_eq!(open_requests(&shell), start + 2);
-    // A plain file or a folder it showed changes nothing.
-    for path in ["notes.txt", "formats"] {
-        shell.dispatch(Action::FileShown {
-            path: path.to_owned(),
-        });
-        assert_eq!(current(&shell).as_deref(), Some("Search.md"), "{path}");
-        assert_eq!(sheet(&shell), None, "{path}");
-    }
-    // A link's file is a request too.
+    assert_eq!(visit(&shell), before);
+    assert_eq!(current(&shell).as_deref(), Some("Basics.md"));
+    // A link's file is a new visit.
     shell.dispatch(Action::OpenLink {
         vault: LinkVault::Folder {
             grant: grant(&fixture),
@@ -672,7 +675,8 @@ fn a_tapped_row_is_shown_again_even_when_current() -> TestResult {
         },
         path: "Search.md".to_owned(),
     });
-    assert_eq!(open_requests(&shell), start + 3);
+    assert!(visit(&shell) > before);
+    assert_eq!(current(&shell).as_deref(), Some("Search.md"));
     Ok(())
 }
 

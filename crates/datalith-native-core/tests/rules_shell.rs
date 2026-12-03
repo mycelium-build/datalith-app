@@ -1100,8 +1100,17 @@ fn parity_views_come_from_the_catalog() -> TestResult {
                     let sidebar = update.sidebar.ok_or("no sidebar slice")?;
                     assert!(!sidebar.loading, "{}: the vault is still opening", step.key);
                     assert_eq!(sidebar.read_only.is_none(), step.writable, "{}", step.key);
-                    for surface in [sidebar.header, sidebar.toolbar] {
-                        shown.push((surface.surface, surface.items));
+                    if step.screen == ScreenId::Sidebar {
+                        for surface in [sidebar.header, sidebar.toolbar] {
+                            shown.push((surface.surface, surface.items));
+                        }
+                    } else {
+                        // A content screen: the document it names, and its bar.
+                        let document = update.document.ok_or("no document slice")?;
+                        assert_eq!(document.path.as_deref(), step.current, "{}", step.key);
+                        let bars = update.bars.ok_or("no bars slice")?;
+                        assert!(bars.visible, "{}: the content bar is hidden", step.key);
+                        shown.push((bars.bar.surface, bars.bar.items));
                     }
                 }
             }

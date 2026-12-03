@@ -43,6 +43,18 @@
 "long_press.row_actions" = "Actions"
 "clip.cancel" = "Cancel"
 
+"command.nav.back" = "Back"
+"command.nav.forward" = "Forward"
+"command.sidebar.toggle" = "Sidebar"
+"command.note.edit" = "Edit"
+"command.note.read" = "Read"
+"command.content.share" = "Share"
+"hint.empty" = "Open a file from the sidebar"
+"note.empty" = "Double-tap to write"
+"document.unreadable" = "Can't read this file: {reason}"
+"toast.link.not_found" = "Link target not found: {target}"
+"toast.document_kept" = "Your changes couldn't be saved, so the note stays in editing"
+
 "settings.root.title" = "Settings"
 "setting.group.general" = "General"
 "setting.general.open_mode" = "Open notes in"

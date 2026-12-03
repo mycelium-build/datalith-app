@@ -12,11 +12,13 @@ pub mod macros;
 
 pub mod catalog;
 pub mod core;
+pub mod document;
 pub mod files;
 mod icons;
 pub mod legacy;
 pub mod platform;
 pub mod prefs;
+pub mod reader;
 pub mod runtime;
 pub mod strings;
 #[cfg(any(test, feature = "test-support"))]
@@ -43,10 +45,14 @@ pub use icons::{ICON_CELLS, IconId, icon_pixels};
 pub use platform::{
     DocumentAttributes, DocumentProvider, Platform, PlatformError, ShellSink, VaultAccess,
 };
+pub use reader::{
+    ReaderBlock, ReaderBlockKind, ReaderProperty, ReaderSpan, ReaderValue, ReaderView, SpanRole,
+};
 pub use view::{
-    Action, AppConfig, Effect, FileRow, FileRowKind, FolderChoice, LayoutClass, LifecycleView,
-    LinkVault, PlatformKind, PrefsStatus, SheetView, ShellRoute, ShellView, SidebarView, ThemeView,
-    Toast, ToastKind, Update, VaultRow,
+    Action, AppConfig, BarsView, DocumentBody, DocumentView, EditorStart, Effect, FileRow,
+    FileRowKind, FolderChoice, LayoutClass, LifecycleView, LinkVault, PlatformKind, PrefsStatus,
+    SheetView, ShellRoute, ShellView, SidebarView, ThemeView, Toast, ToastKind, Update, VaultRow,
+    ViewPosition,
 };
 
 uniffi::setup_scaffolding!();
@@ -171,6 +177,18 @@ impl App {
     #[must_use]
     pub fn snapshot(&self) -> Update {
         self.runtime.snapshot()
+    }
+
+    /// Where the shell left visit `visit` of `DocumentView` (scroll, anchors, a camera): kept
+    /// with the visit and in ← →, handed back in `DocumentView::restore` (§11, decision 3). Cheap:
+    /// call it when the view settles. A visit no longer shown is ignored.
+    ///
+    /// # Errors
+    /// The core thread ended, because a `ShellSink` call failed: the app must be restarted.
+    pub fn set_viewport(&self, visit: u64, position: ViewPosition) -> Result<(), CoreError> {
+        self.runtime
+            .send(update::Event::Viewport { visit, position })
+            .map_err(|reason| CoreError::Stopped { reason })
     }
 
     /// The Datalith version this core was built from.

@@ -818,7 +818,8 @@ fn the_view_reports_the_current_file_and_its_session() -> TestResult {
             .iter()
             .all(|row| row.path != "formats/Markdown.md")
     );
-    assert_eq!(view.current_file.as_deref(), Some("formats/Markdown.md"));
+    let document = update.document.ok_or("no document")?;
+    assert_eq!(document.path.as_deref(), Some("formats/Markdown.md"));
     let generation = view.vault_session.ok_or("no session")?;
     assert_eq!(Some(generation), session(&again).ok());
     let slot = &again.context().session;

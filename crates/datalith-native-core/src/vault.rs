@@ -12,6 +12,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use datalith_core::file_types::{FileKind, registered_file_types};
+use datalith_vault::links::{self, LinkTarget};
 use datalith_vault::source::provider::{Attributes, DocumentProvider as Backend, Mount};
 use datalith_vault::source::{self, EmbeddedVault};
 use datalith_vault::{CatalogState, VaultCatalog, environment, file_ops, path as vault_path};
@@ -402,6 +403,86 @@ impl VaultSession {
         Ok(())
     }
 
+    /// Reads the note at `key` and renders it, its links resolved. Waits for the catalog's first
+    /// sync, which resolves them.
+    ///
+    /// # Errors
+    /// The file cannot be read, or is not text.
+    pub fn read_note(&self, key: &str) -> Result<NoteContent, String> {
+        let path = self
+            .resolve(key)
+            .map_err(|_| format!("{key} is not in the vault"))?;
+        let bytes = source::read(&path).map_err(|error| error.to_string())?;
+        let text = String::from_utf8(bytes.into_owned())
+            .map_err(|_| "the file is not UTF-8 text".to_owned())?;
+        Ok(self.render(&path, text))
+    }
+
+    /// Checks task `index` of the note at `key` off, or back on when it is `checked`, if the
+    /// file still holds `expected`: the text it was rendered from. Returns the note as written.
+    ///
+    /// # Errors
+    /// The vault is read-only, the file changed since, or it cannot be written.
+    pub fn toggle_task(
+        &self,
+        key: &str,
+        index: usize,
+        checked: bool,
+        expected: &str,
+    ) -> Result<NoteContent, String> {
+        if !self.writable {
+            return Err("This vault is read-only".to_owned());
+        }
+        let path = self
+            .resolve(key)
+            .map_err(|_| format!("{key} is not in the vault"))?;
+        let current = source::read(&path).map_err(|error| error.to_string())?;
+        if current.as_ref() != expected.as_bytes() {
+            return Err("the note changed on disk".to_owned());
+        }
+        let (range, mark) = datalith_core::markdown::source::toggle_task(expected, index, checked)
+            .ok_or_else(|| "the task is no longer there".to_owned())?;
+        let mut text = expected.to_owned();
+        text.replace_range(range, mark);
+        source::save_version(&path, Some(expected.as_bytes()), text.as_bytes())
+            .map_err(|error| error.to_string())?;
+        self.catalog.refresh_paths(vec![path.clone()]);
+        Ok(self.render(&path, text))
+    }
+
+    /// Where `url`, followed in the note at `from`, leads (`datalith_vault::links`, the desktop's
+    /// rule). `None` for a link to a fragment of the same note.
+    #[must_use]
+    pub fn follow(&self, from: &str, url: &str) -> Option<LinkOutcome> {
+        let source = self.resolve(from).ok()?;
+        let _ = self.catalog.await_initial_sync();
+        let target = links::resolve(url, &source, Some(&self.root), Some(&self.catalog), opens)?;
+        Some(match target {
+            LinkTarget::File(path) => LinkOutcome::File(self.relative(&path)),
+            LinkTarget::External => LinkOutcome::External,
+            LinkTarget::NotFound => LinkOutcome::NotFound,
+        })
+    }
+
+    fn render(&self, path: &Path, text: String) -> NoteContent {
+        let _ = self.catalog.await_initial_sync();
+        let mut resolve = |url: &str| match links::resolve(
+            url,
+            path,
+            Some(&self.root),
+            Some(&self.catalog),
+            opens,
+        ) {
+            Some(LinkTarget::File(file)) => Some(self.relative(&file)),
+            _ => None,
+        };
+        let rendered = crate::reader::render(&text, &mut resolve);
+        NoteContent {
+            source: text,
+            rendered,
+        }
+    }
+
     fn apply(&self, op: &FileOp, undo: &UndoStore) -> Result<FileDone, FileError> {
         if !self.writable {
             return Err(FileError::Failed {
@@ -504,6 +585,26 @@ impl VaultSession {
             }
         }
     }
+}
+
+/// Whether the app opens the file at `path`: it exists and its kind is one the app shows.
+fn opens(path: &Path) -> bool {
+    source::is_file(path) && kind_of(path) != FileRowKind::Other
+}
+
+/// Where a followed link leads, vault-relative.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum LinkOutcome {
+    File(String),
+    External,
+    NotFound,
+}
+
+/// A note's text and its rendering.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NoteContent {
+    pub source: String,
+    pub rendered: crate::reader::Rendered,
 }
 
 /// Whether `to` only changes the case of `from`'s name, in the same folder.

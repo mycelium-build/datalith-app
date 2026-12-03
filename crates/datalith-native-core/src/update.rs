@@ -8,13 +8,16 @@ use std::time::Duration;
 use std::collections::BTreeSet;
 
 use crate::catalog::{Capabilities, Capability};
+use crate::document;
 use crate::files::{self, OpenVault, Sheet};
 use crate::prefs::Prefs;
 use crate::toasts::{self, ToastEntry};
-use crate::vault::{FileDone, FileError, FileOp, Opened, TreeEntry, VaultRef};
+use crate::vault::{
+    FileDone, FileError, FileOp, LinkOutcome, NoteContent, Opened, TreeEntry, VaultRef,
+};
 use crate::view::{
     Action, AppConfig, Effect, LayoutClass, LifecycleView, LinkVault, PrefsStatus, ShellView,
-    ThemeView, ToastKind, Update,
+    ThemeView, ToastKind, Update, ViewPosition,
 };
 
 /// How long preference changes wait before they are written, so a burst is one write.
@@ -75,15 +78,20 @@ pub struct State {
     pub next_token: u64,
     /// The last write id handed out (`Job::File`).
     pub next_op: u64,
-    /// How many times the current file was asked to open in editing (`ShellView::edit_requests`).
-    pub edit_requests: u64,
-    /// How many times the shell was asked to show the current file (`ShellView::open_requests`).
-    pub open_requests: u64,
+    /// The last visit number handed out (`DocumentView::visit`).
+    pub next_visit: u64,
+    /// The last editing session handed out (`EditorStart::generation`).
+    pub next_generation: u64,
+    /// The keyboard is up while a note is in editing: the content bar is hidden.
+    pub keyboard_up: bool,
+    /// Wide layouts: the docked sidebar is hidden.
+    pub sidebar_hidden: bool,
     /// The shell holds document text it has not saved (`Action::DocumentUnsaved`), in the open
-    /// vault: leaving it waits for the shell to save.
+    /// vault: leaving the document waits for the shell to save.
     pub document_unsaved: bool,
-    /// An action that would leave the open vault, held until the shell answers
-    /// `Effect::FlushDocument`: it goes on once the text is saved and is dropped otherwise.
+    /// An action that would leave the shown document (another file, reading, another vault),
+    /// held until the shell answers `Effect::FlushDocument`: it goes on once the text is saved
+    /// and is dropped otherwise.
     pub held: Option<Action>,
     /// A link that came before the preferences were read: handled once they are.
     pub pending_link: Option<(LinkVault, String)>,
@@ -117,8 +125,10 @@ impl State {
             next_toast: 0,
             next_token: 0,
             next_op: 0,
-            edit_requests: 0,
-            open_requests: 0,
+            next_visit: 0,
+            next_generation: 0,
+            keyboard_up: false,
+            sidebar_hidden: false,
             document_unsaved: false,
             held: None,
             pending_link: None,
@@ -142,6 +152,8 @@ impl State {
         Update {
             shell: Some(self.shell_view()),
             sidebar: Some(files::sidebar_view(self)),
+            document: Some(document::document_view(self)),
+            bars: Some(document::bars_view(self)),
             theme: Some(self.theme.clone()),
             lifecycle: Some(self.lifecycle.clone()),
         }
@@ -165,14 +177,12 @@ impl State {
             drawer_swipe: self.drawer_swipe(),
             search_pull: self.search_pull(),
             vault_session: files::ready(self).map(|vault| vault.session),
-            current_file: self.vault.as_ref().and_then(|vault| vault.current.clone()),
-            edit_requests: self.edit_requests,
-            open_requests: self.open_requests,
+            sidebar_hidden: self.layout == LayoutClass::Wide && self.sidebar_hidden,
         }
     }
 
-    /// A one-finger swipe right may open the drawer: on content, compact, with nothing over it.
-    /// Never while editing (S3C adds the editor to this rule).
+    /// A one-finger swipe right may open the drawer: on content, compact, with nothing over it,
+    /// never while editing.
     #[must_use]
     pub fn drawer_swipe(&self) -> bool {
         self.vault.is_some()
@@ -180,13 +190,18 @@ impl State {
             && self.sheet.is_none()
             && !self.search_open
             && !self.drawer_open
+            && !document::editing(self)
     }
 
     /// A pull down may reveal search: on content, never from the drawer or under a sheet, and
-    /// never while editing (S3C).
+    /// never while editing.
     #[must_use]
-    pub const fn search_pull(&self) -> bool {
-        self.vault.is_some() && self.sheet.is_none() && !self.drawer_open && !self.search_open
+    pub fn search_pull(&self) -> bool {
+        self.vault.is_some()
+            && self.sheet.is_none()
+            && !self.drawer_open
+            && !self.search_open
+            && !document::editing(self)
     }
 
     /// Whether `AppStarted` was handled.
@@ -220,6 +235,11 @@ pub enum Event {
     /// The open vault's catalog saw its tree change on disk.
     VaultChanged {
         session: u64,
+    },
+    /// Where the shell left visit `visit` (`App::set_viewport`).
+    Viewport {
+        visit: u64,
+        position: ViewPosition,
     },
     /// The app object is going away: write what is pending, and what the jobs still running make
     /// pending.
@@ -282,6 +302,28 @@ pub enum Job {
     ForgetUndo {
         token: u64,
     },
+    /// Reads and renders the note `path` for visit `visit`.
+    ReadNote {
+        session: u64,
+        visit: u64,
+        path: String,
+    },
+    /// Toggles task `index` of `path`, if the file still holds `expected`.
+    ToggleTask {
+        session: u64,
+        visit: u64,
+        path: String,
+        index: usize,
+        checked: bool,
+        expected: String,
+    },
+    /// Resolves `url`, followed in `from`.
+    FollowLink {
+        session: u64,
+        visit: u64,
+        from: String,
+        url: String,
+    },
 }
 
 impl Job {
@@ -295,7 +337,10 @@ impl Job {
             | Self::ReadTree { .. }
             | Self::RefreshTree { .. }
             | Self::File { .. }
-            | Self::ForgetUndo { .. } => Lane::Serial,
+            | Self::ForgetUndo { .. }
+            | Self::ReadNote { .. }
+            | Self::ToggleTask { .. }
+            | Self::FollowLink { .. } => Lane::Serial,
         }
     }
 }
@@ -328,6 +373,22 @@ pub enum JobResult {
         tree: Option<Result<Vec<TreeEntry>, String>>,
     },
     UndoForgotten,
+    NoteRead {
+        session: u64,
+        visit: u64,
+        result: Result<NoteContent, String>,
+    },
+    TaskToggled {
+        session: u64,
+        visit: u64,
+        result: Result<NoteContent, String>,
+    },
+    LinkFollowed {
+        session: u64,
+        visit: u64,
+        url: String,
+        outcome: Option<LinkOutcome>,
+    },
 }
 
 /// The core's timers: one of each at most, re-arming replaces the deadline.
@@ -372,6 +433,7 @@ pub fn update(state: &mut State, event: Event, out: &mut Outbox) {
         Event::Timer(TimerId::PrefsFlush) => flush_prefs(state, out),
         Event::Timer(TimerId::Toast(id)) => toasts::end(state, id, out),
         Event::VaultChanged { session } => files::vault_changed(state, session, out),
+        Event::Viewport { visit, position } => document::set_viewport(state, visit, position),
         Event::Stopping => {
             state.stopping = true;
             flush_now(state, out);
@@ -404,7 +466,7 @@ fn action_event(state: &mut State, action: &Action, out: &mut Outbox) {
         }
         _ => {}
     }
-    if state.document_unsaved && leaves_vault(state, action) {
+    if state.document_unsaved && leaves_document(state, action) {
         if state.held.replace(action.clone()).is_none() {
             out.effects.push(Effect::FlushDocument);
         }
@@ -413,12 +475,21 @@ fn action_event(state: &mut State, action: &Action, out: &mut Outbox) {
     apply_action(state, action, out);
 }
 
-/// Whether `action` would close or replace the open vault: it is tried on a copy of the state.
-fn leaves_vault(state: &State, action: &Action) -> bool {
+/// What the shell's unsaved text belongs to: the vault, the visit, and editing.
+fn document_key(state: &State) -> (Option<u64>, Option<u64>, bool) {
+    (
+        state.vault.as_ref().map(|vault| vault.session),
+        document::visit(state).map(|visit| visit.id),
+        document::editing(state),
+    )
+}
+
+/// Whether `action` would leave the shown document (another vault, another visit, reading): it
+/// is tried on a copy of the state.
+fn leaves_document(state: &State, action: &Action) -> bool {
     let mut trial = state.clone();
     apply_action(&mut trial, action, &mut Outbox::default());
-    let session = |state: &State| state.vault.as_ref().map(|vault| vault.session);
-    session(&trial) != session(state)
+    document_key(&trial) != document_key(state)
 }
 
 /// The shell answered `Effect::FlushDocument`.
@@ -432,16 +503,28 @@ fn document_flushed(state: &mut State, saved: bool, out: &mut Outbox) {
         return;
     }
     // The sheet that asked (the switcher) goes, so the text and the save error show.
+    let mut trial = state.clone();
+    apply_action(&mut trial, &held, &mut Outbox::default());
+    let session = |state: &State| state.vault.as_ref().map(|vault| vault.session);
+    let left_vault = session(&trial) != session(state);
     state.sheet = None;
     let name = state
         .vault
         .as_ref()
         .map_or_default(|vault| vault.name.clone());
-    let text = crate::strings::format(
-        crate::strings::TextId::ToastVaultKept,
-        &state.config.locale,
-        &[("name", &name)],
-    );
+    let text = if left_vault {
+        crate::strings::format(
+            crate::strings::TextId::ToastVaultKept,
+            &state.config.locale,
+            &[("name", &name)],
+        )
+    } else {
+        crate::strings::text(
+            crate::strings::TextId::ToastDocumentKept,
+            &state.config.locale,
+        )
+        .to_owned()
+    };
     toasts::push(
         state,
         ToastKind::Warning,
@@ -464,6 +547,8 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         }
         Action::AppPaused => {
             state.pauses = state.pauses.saturating_add(1);
+            // Where the shown file was left is kept for the next launch.
+            files::remember(state, out);
             // While loading, the load's result flushes at once (`job_result`).
             flush_now(state, out);
         }
@@ -477,15 +562,22 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         }
         Action::SystemAppearanceChanged { dark } => state.theme.dark = dark,
         Action::SystemBack => {
-            if state.capabilities.has(Capability::SystemBack) && !dismiss(state) {
+            if state.capabilities.has(Capability::SystemBack)
+                && !dismiss(state, out)
+                && !document::go(state, false, out)
+            {
                 out.effects.push(Effect::LeaveApp);
             }
         }
         Action::Dismiss => {
-            dismiss(state);
+            dismiss(state, out);
         }
         Action::ProviderChanged => files::provider_changed(state, out),
-        Action::Command { id } => files::command(state, id, out),
+        Action::Command { id } => {
+            if !document::command(state, id, out) {
+                files::command(state, id, out);
+            }
+        }
         Action::CommandLongPressed { id } => files::command_long_pressed(state, id),
         Action::DrawerSettled { open } => {
             if !open {
@@ -519,7 +611,12 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         }
         Action::FolderToggled { ref path } => files::folder_toggled(state, path, out),
         Action::FileOpened { ref path } => files::file_opened(state, path, out),
-        Action::FileShown { ref path } => files::file_shown(state, path, out),
+        Action::ReaderTapped { .. }
+        | Action::ReaderCheckboxTapped { .. }
+        | Action::PropertyTapped { .. }
+        | Action::EditorKeyboardDone
+        | Action::EditorKeyboardChanged { .. }
+        | Action::SettingSet { .. } => content_action(state, action, out),
         Action::RowLongPressed { ref path } => files::row_long_pressed(state, path),
         Action::EmptyTreeLongPressed => files::empty_tree_long_pressed(state),
         Action::RowDropped {
@@ -536,10 +633,34 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
     }
 }
 
+/// The content's actions (S2C): reader taps, the editor's keyboard, the open-mode setting.
+fn content_action(state: &mut State, action: &Action, out: &mut Outbox) {
+    match *action {
+        Action::ReaderTapped {
+            block,
+            span,
+            source_offset,
+            count,
+        } => document::reader_tapped(state, block, span, source_offset, count, out),
+        Action::ReaderCheckboxTapped { block } => document::checkbox_tapped(state, block, out),
+        Action::PropertyTapped {
+            property,
+            value,
+            count,
+        } => document::property_tapped(state, property, value, count, out),
+        Action::EditorKeyboardDone => {
+            document::leave_editing(state, out);
+        }
+        Action::EditorKeyboardChanged { visible } => document::keyboard_changed(state, visible),
+        Action::SettingSet { id, ref value } => document::setting_set(state, id, value, out),
+        _ => {}
+    }
+}
+
 /// The first steps of the system Back order (handbook "Android system Back order"), shared with
-/// Escape: close the sheet, else search, else the drawer. S3C adds leaving editing and S2C going
-/// back in history. False when there was nothing to close: Back then leaves the app.
-fn dismiss(state: &mut State) -> bool {
+/// Escape: close the sheet, else search, else the drawer, else leave editing. False when there
+/// was nothing to close: Back then goes back in history, else leaves the app.
+fn dismiss(state: &mut State, out: &mut Outbox) -> bool {
     if state.sheet.take().is_some() {
         return true;
     }
@@ -551,7 +672,7 @@ fn dismiss(state: &mut State) -> bool {
         state.drawer_open = false;
         return true;
     }
-    false
+    document::leave_editing(state, out)
 }
 
 /// Puts the core in a state of the parity walk. An unknown step changes nothing. The vault is a
@@ -585,7 +706,7 @@ fn show_walk_step(state: &mut State, step: &str, out: &mut Outbox) {
         .as_ref()
         .is_some_and(|vault| vault.ready && vault.target == target)
     {
-        apply_walk(state, spec);
+        apply_walk(state, spec, out);
     } else {
         state.walk_pending = Some(spec);
         files::open_vault(state, target, out);
@@ -594,15 +715,37 @@ fn show_walk_step(state: &mut State, step: &str, out: &mut Outbox) {
 
 /// Sets a walk state's current file and sheet on its open vault.
 #[cfg(feature = "parity-walk")]
-pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec) {
-    use crate::catalog::SurfaceId;
+pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec, out: &mut Outbox) {
+    use crate::catalog::{ScreenId, SurfaceId};
     let Some(vault) = state.vault.as_mut() else {
         return;
     };
-    vault.current = spec
-        .current
-        .filter(|path| vault.entry(path).is_some())
-        .map(str::to_owned);
+    // A fresh visit on a fresh trail: ← → greyed.
+    vault.current = None;
+    vault.visit = None;
+    vault.history = document::History::default();
+    if let Some(path) = spec.current {
+        document::show(state, path, document::How::Restore(None), out);
+    }
+    let Some(vault) = state.vault.as_mut() else {
+        return;
+    };
+    // The step's screen sets the mode, whatever "Open notes in" says.
+    if let Some(visit) = vault.visit.as_mut() {
+        visit.mode = if spec.screen == ScreenId::NoteEditing {
+            state.next_generation = state.next_generation.saturating_add(1);
+            document::Mode::Editing {
+                generation: state.next_generation,
+                caret: None,
+                focus: false,
+            }
+        } else {
+            document::Mode::Reading
+        };
+    }
+    state.keyboard_up = spec.keyboard_up;
+    // Showing the file closed the drawer a compact sidebar step shows.
+    state.drawer_open = spec.screen == ScreenId::Sidebar && spec.layout == LayoutClass::Compact;
     let target = spec.target.unwrap_or_default().to_owned();
     let folder = vault.current.as_deref().map_or_default(files::parent);
     // The switcher's steps show a recent row and its actions: the walk copy's.
@@ -618,7 +761,8 @@ pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec) {
         | SurfaceId::VaultRow
         | SurfaceId::SidebarToolbar
         | SurfaceId::SidebarHeader
-        | SurfaceId::NoVault => Sheet::Vaults,
+        | SurfaceId::NoVault
+        | SurfaceId::ContentBar => Sheet::Vaults,
     });
 }
 
@@ -677,6 +821,22 @@ fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
             result,
             tree,
         } => files::file_done(state, session, id, &op, result, tree, out),
+        JobResult::NoteRead {
+            session,
+            visit,
+            result,
+        } => document::note_read(state, session, visit, result),
+        JobResult::TaskToggled {
+            session,
+            visit,
+            result,
+        } => document::task_toggled(state, session, visit, result, out),
+        JobResult::LinkFollowed {
+            session,
+            visit,
+            url,
+            outcome,
+        } => document::link_followed(state, session, visit, &url, outcome, out),
         JobResult::VaultClosed | JobResult::UndoForgotten => {}
     }
 }

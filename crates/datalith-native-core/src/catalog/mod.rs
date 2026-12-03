@@ -25,8 +25,9 @@ pub use walk::{WalkItem, WalkSpec, WalkStep, WalkSurface, WalkVault};
 
 use crate::IconId;
 use crate::macros::Variants;
+use crate::reader::{ReaderBlockKind, ReaderValue, SpanRole};
 use crate::strings::{self, TextId};
-use crate::view::{Effect, LayoutClass, SheetView, ShellRoute, ToastKind};
+use crate::view::{DocumentBody, Effect, LayoutClass, SheetView, ShellRoute, ToastKind};
 
 flat_enum! {
     /// A function the user can trigger, from any surface: a bar, a toolbar, a sheet row, a
@@ -50,6 +51,18 @@ flat_enum! {
         VaultOpenDocumentation,
         /// Removes a recent vault from the switcher (its row's action).
         VaultRemove,
+        /// ← : back in the link history of the open vault.
+        NavBack,
+        /// → : forward again, after ←.
+        NavForward,
+        /// Wide layouts: hides or shows the docked sidebar.
+        SidebarToggle,
+        /// The pen: a note in reading goes to editing.
+        NoteEdit,
+        /// The eye: a note in editing goes back to reading, saved.
+        NoteRead,
+        /// The system share sheet with the file the content shows.
+        Share,
     }
 }
 
@@ -76,6 +89,8 @@ flat_enum! {
         VaultRow,
         /// The first-run screen's actions.
         NoVault,
+        /// The content's bottom bar: ← → first, then actions on what the content shows.
+        ContentBar,
     }
 }
 
@@ -103,12 +118,17 @@ flat_enum! {
         Sidebar,
         /// No vault open yet: the first run.
         NoVault,
+        /// A vault is open and no file is.
+        Empty,
+        NoteReading,
+        NoteEditing,
+        Image,
     }
 }
 
 flat_enum! {
     /// A setting of the schema (§12.4).
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, uniffi::Enum)]
     pub enum SettingId {
         GeneralOpenMode,
     }
@@ -136,8 +156,8 @@ flat_enum! {
 /// The kinds each shell handles in one exhaustive `switch` or `when`.
 ///
 /// Each lives in its registry folder (`apps/native-ios/Datalith/Parity/<Kind>.swift`,
-/// `…/parity/<Kind>.kt`), which names every variant. Slices add `SheetView`, `DocumentBody`, `BaseBody`,
-/// `SettingControl`, `SpanRole` and `ToastKind` as they define them.
+/// `…/parity/<Kind>.kt`), which names every variant. Slices add `BaseBody` and `SettingControl` as
+/// they define them.
 pub const CLOSED_KINDS: &[ClosedKind] = &[
     ClosedKind::of::<Effect>(),
     ClosedKind::of::<ShellRoute>(),
@@ -146,6 +166,10 @@ pub const CLOSED_KINDS: &[ClosedKind] = &[
     ClosedKind::of::<SurfaceId>(),
     ClosedKind::of::<SurfaceKind>(),
     ClosedKind::of::<ScreenId>(),
+    ClosedKind::of::<DocumentBody>(),
+    ClosedKind::of::<ReaderBlockKind>(),
+    ClosedKind::of::<SpanRole>(),
+    ClosedKind::of::<ReaderValue>(),
 ];
 
 /// The generic renderers each registry folder also holds, besides one file per closed kind.
@@ -340,6 +364,20 @@ impl CommandId {
                 destructive: true,
                 ..CommandSpec::new("vault.remove", TextId::CommandVaultRemove, IconId::Trash)
             },
+            Self::NavBack => {
+                CommandSpec::new("nav.back", TextId::CommandNavBack, IconId::ArrowLeft)
+            }
+            Self::NavForward => {
+                CommandSpec::new("nav.forward", TextId::CommandNavForward, IconId::ArrowRight)
+            }
+            Self::SidebarToggle => CommandSpec::new(
+                "sidebar.toggle",
+                TextId::CommandSidebarToggle,
+                IconId::Sidebar,
+            ),
+            Self::NoteEdit => CommandSpec::new("note.edit", TextId::CommandNoteEdit, IconId::Pen),
+            Self::NoteRead => CommandSpec::new("note.read", TextId::CommandNoteRead, IconId::Eye),
+            Self::Share => CommandSpec::new("content.share", TextId::CommandShare, IconId::Share),
         }
     }
 }
@@ -357,6 +395,7 @@ impl SurfaceId {
             Self::VaultSwitcher => "sheet.vaults",
             Self::VaultRow => "sheet.vaults.row",
             Self::NoVault => "no_vault.actions",
+            Self::ContentBar => "content.bar",
         }
     }
 
@@ -372,14 +411,15 @@ impl SurfaceId {
             | Self::TreeActions
             | Self::NewItem
             | Self::VaultRow
-            | Self::NoVault => &[],
+            | Self::NoVault
+            | Self::ContentBar => &[],
         }
     }
 
     #[must_use]
     pub const fn kind(self) -> SurfaceKind {
         match self {
-            Self::SidebarToolbar | Self::SidebarHeader => SurfaceKind::Bar,
+            Self::SidebarToolbar | Self::SidebarHeader | Self::ContentBar => SurfaceKind::Bar,
             Self::FileActions
             | Self::FolderActions
             | Self::TreeActions
@@ -418,14 +458,19 @@ impl ScreenId {
         match self {
             Self::Sidebar => "sidebar",
             Self::NoVault => "no_vault",
+            Self::Empty => "empty",
+            Self::NoteReading => "note.reading",
+            Self::NoteEditing => "note.editing",
+            Self::Image => "image",
         }
     }
 
     #[must_use]
     pub const fn title(self) -> TitleRule {
         match self {
-            Self::Sidebar => TitleRule::VaultName,
+            Self::Sidebar | Self::Empty => TitleRule::VaultName,
             Self::NoVault => TitleRule::Text(TextId::ScreenNoVaultTitle),
+            Self::NoteReading | Self::NoteEditing | Self::Image => TitleRule::DocumentTitle,
         }
     }
 
@@ -435,6 +480,9 @@ impl ScreenId {
         match self {
             Self::Sidebar => &[SurfaceId::SidebarHeader, SurfaceId::SidebarToolbar],
             Self::NoVault => &[SurfaceId::NoVault],
+            Self::Empty | Self::NoteReading | Self::NoteEditing | Self::Image => {
+                &[SurfaceId::ContentBar]
+            }
         }
     }
 
@@ -451,7 +499,9 @@ impl ScreenId {
                 SurfaceId::VaultSwitcher,
                 SurfaceId::VaultRow,
             ],
-            Self::NoVault => &[],
+            Self::NoVault | Self::Empty | Self::NoteReading | Self::NoteEditing | Self::Image => {
+                &[]
+            }
         }
     }
 }

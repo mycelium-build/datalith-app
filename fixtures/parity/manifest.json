@@ -25,6 +25,16 @@
     ]
   },
   "closed_kinds": {
+    "DocumentBody": [
+      "Empty",
+      "Loading",
+      "NoteReading",
+      "NoteEditing",
+      "Todo",
+      "Base",
+      "Image",
+      "Unavailable"
+    ],
     "Effect": [
       "PickFolder",
       "PickThemeFile",
@@ -38,9 +48,27 @@
       "LeaveApp",
       "FlushDocument"
     ],
+    "ReaderBlockKind": [
+      "Heading",
+      "Paragraph",
+      "ListItem",
+      "Code",
+      "Rule",
+      "Table",
+      "Image"
+    ],
+    "ReaderValue": [
+      "Text",
+      "Boolean",
+      "Link"
+    ],
     "ScreenId": [
       "Sidebar",
-      "NoVault"
+      "NoVault",
+      "Empty",
+      "NoteReading",
+      "NoteEditing",
+      "Image"
     ],
     "SheetView": [
       "Actions",
@@ -52,6 +80,13 @@
       "NoVault",
       "Vault"
     ],
+    "SpanRole": [
+      "Text",
+      "Link",
+      "Wikilink",
+      "UnresolvedWikilink",
+      "Image"
+    ],
     "SurfaceId": [
       "SidebarToolbar",
       "SidebarHeader",
@@ -61,7 +96,8 @@
       "NewItem",
       "VaultSwitcher",
       "VaultRow",
-      "NoVault"
+      "NoVault",
+      "ContentBar"
     ],
     "SurfaceKind": [
       "Bar",
@@ -210,6 +246,60 @@
       "id": "VaultRemove",
       "key": "vault.remove",
       "label": "Remove",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "ArrowLeft",
+      "id": "NavBack",
+      "key": "nav.back",
+      "label": "Back",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "ArrowRight",
+      "id": "NavForward",
+      "key": "nav.forward",
+      "label": "Forward",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Sidebar",
+      "id": "SidebarToggle",
+      "key": "sidebar.toggle",
+      "label": "Sidebar",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Pen",
+      "id": "NoteEdit",
+      "key": "note.edit",
+      "label": "Edit",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Eye",
+      "id": "NoteRead",
+      "key": "note.read",
+      "label": "Read",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Share",
+      "id": "Share",
+      "key": "content.share",
+      "label": "Share",
       "shortcut": null
     }
   ],
@@ -451,6 +541,42 @@
       "title": {
         "Text": "screen.no_vault.title"
       }
+    },
+    {
+      "id": "Empty",
+      "key": "empty",
+      "sheets": [],
+      "surfaces": [
+        "ContentBar"
+      ],
+      "title": "VaultName"
+    },
+    {
+      "id": "NoteReading",
+      "key": "note.reading",
+      "sheets": [],
+      "surfaces": [
+        "ContentBar"
+      ],
+      "title": "DocumentTitle"
+    },
+    {
+      "id": "NoteEditing",
+      "key": "note.editing",
+      "sheets": [],
+      "surfaces": [
+        "ContentBar"
+      ],
+      "title": "DocumentTitle"
+    },
+    {
+      "id": "Image",
+      "key": "image",
+      "sheets": [],
+      "surfaces": [
+        "ContentBar"
+      ],
+      "title": "DocumentTitle"
     }
   ],
   "settings": [
@@ -485,6 +611,7 @@
   ],
   "strings": {
     "clip.cancel": "Cancel",
+    "command.content.share": "Share",
     "command.file.copy_path": "Copy vault-relative path",
     "command.file.delete": "Delete",
     "command.file.duplicate": "Duplicate",
@@ -495,18 +622,26 @@
     "command.file.new_todo": "New todo list",
     "command.file.rename": "Rename",
     "command.file.share": "Share…",
+    "command.nav.back": "Back",
+    "command.nav.forward": "Forward",
+    "command.note.edit": "Edit",
+    "command.note.read": "Read",
     "command.settings.open": "Settings",
+    "command.sidebar.toggle": "Sidebar",
     "command.vault.documentation": "Datalith Documentation",
     "command.vault.open_folder": "Open folder…",
     "command.vault.remove": "Remove",
     "command.vault.switch": "Switch vault",
+    "document.unreadable": "Can't read this file: {reason}",
     "error.name_empty": "Enter a name",
     "error.name_invalid": "Enter a valid name",
     "error.name_taken": "That name is already in use",
+    "hint.empty": "Open a file from the sidebar",
     "long_press.new_items": "Other new items",
     "long_press.row_actions": "Actions",
     "name.new_folder": "New folder",
     "name.untitled": "Untitled",
+    "note.empty": "Double-tap to write",
     "screen.no_vault.title": "Datalith",
     "setting.general.open_mode": "Open notes in",
     "setting.general.open_mode.editing": "Editing",
@@ -516,9 +651,11 @@
     "sidebar.empty": "No files yet",
     "sidebar.read_only": "Read only",
     "toast.deleted": "Deleted {name}",
+    "toast.document_kept": "Your changes couldn't be saved, so the note stays in editing",
     "toast.failed": "Something went wrong: {reason}",
     "toast.file_gone": "{name} no longer exists",
     "toast.link.file_missing": "{path} not found in {vault}",
+    "toast.link.not_found": "Link target not found: {target}",
     "toast.link.outside_vaults": "Open its folder as a vault first",
     "toast.link.vault_missing": "Vault {name} isn't open on this device",
     "toast.links_incomplete": "Some links could not be updated",
@@ -769,6 +906,72 @@
           "command": "VaultOpenFolder",
           "group": 0,
           "order": 0
+        }
+      ]
+    },
+    {
+      "id": "ContentBar",
+      "key": "content.bar",
+      "kind": "Bar",
+      "placements": [
+        {
+          "availability": "Always",
+          "command": "NavBack",
+          "group": 0,
+          "order": 0
+        },
+        {
+          "availability": "Always",
+          "command": "NavForward",
+          "group": 0,
+          "order": 1
+        },
+        {
+          "availability": {
+            "Layout": "Wide"
+          },
+          "command": "SidebarToggle",
+          "group": 1,
+          "order": 0
+        },
+        {
+          "availability": {
+            "All": [
+              {
+                "On": "NoteReading"
+              },
+              "Writable"
+            ]
+          },
+          "command": "NoteEdit",
+          "group": 2,
+          "order": 0
+        },
+        {
+          "availability": {
+            "On": "NoteEditing"
+          },
+          "command": "NoteRead",
+          "group": 2,
+          "order": 1
+        },
+        {
+          "availability": {
+            "Any": [
+              {
+                "On": "NoteReading"
+              },
+              {
+                "On": "NoteEditing"
+              },
+              {
+                "On": "Image"
+              }
+            ]
+          },
+          "command": "Share",
+          "group": 2,
+          "order": 2
         }
       ]
     }
@@ -1854,6 +2057,303 @@
       "target": null,
       "vault": "Documentation",
       "writable": false
+    },
+    {
+      "current": null,
+      "key": "content.empty",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Empty",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            }
+          ],
+          "surface": "content.bar"
+        }
+      ],
+      "target": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Welcome.md",
+      "key": "note.reading",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "NoteReading",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Pen",
+              "key": "note.edit",
+              "label": "command.note.edit",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Share",
+              "key": "content.share",
+              "label": "command.content.share",
+              "marked": false,
+              "order": 2
+            }
+          ],
+          "surface": "content.bar"
+        }
+      ],
+      "target": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Welcome.md",
+      "key": "note.reading.read_only",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "NoteReading",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Share",
+              "key": "content.share",
+              "label": "command.content.share",
+              "marked": false,
+              "order": 2
+            }
+          ],
+          "surface": "content.bar"
+        }
+      ],
+      "target": null,
+      "vault": "Documentation",
+      "writable": false
+    },
+    {
+      "current": "Welcome.md",
+      "key": "note.reading.wide",
+      "keyboard_up": false,
+      "layout": "Wide",
+      "screen": "NoteReading",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Sidebar",
+              "key": "sidebar.toggle",
+              "label": "command.sidebar.toggle",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Pen",
+              "key": "note.edit",
+              "label": "command.note.edit",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Share",
+              "key": "content.share",
+              "label": "command.content.share",
+              "marked": false,
+              "order": 2
+            }
+          ],
+          "surface": "content.bar"
+        }
+      ],
+      "target": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Welcome.md",
+      "key": "note.editing",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "NoteEditing",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Eye",
+              "key": "note.read",
+              "label": "command.note.read",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Share",
+              "key": "content.share",
+              "label": "command.content.share",
+              "marked": false,
+              "order": 2
+            }
+          ],
+          "surface": "content.bar"
+        }
+      ],
+      "target": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "examples/bases/notes/covers/deep-work.png",
+      "key": "image",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Image",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Share",
+              "key": "content.share",
+              "label": "command.content.share",
+              "marked": false,
+              "order": 2
+            }
+          ],
+          "surface": "content.bar"
+        }
+      ],
+      "target": null,
+      "vault": "Copy",
+      "writable": true
     }
   ]
 }

@@ -27,8 +27,10 @@ pub struct Prefs {
     pub recent_vaults: Vec<RecentVault>,
     /// The vault reopened at launch.
     pub open_vault: Option<VaultRef>,
-    /// Expanded folders and the current file, per vault (`VaultRef::key`).
+    /// Expanded folders, the current file and the trail of ← →, per vault (`VaultRef::key`).
     pub vaults: BTreeMap<String, VaultMemory>,
+    /// The settings of the schema (§12.4) that differ from their default, by their key.
+    pub settings: BTreeMap<String, String>,
     /// Keys this build does not know, kept as they are so nothing is lost on a rewrite.
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
@@ -107,6 +109,7 @@ impl LegacyPrefs {
                 VaultMemory {
                     expanded: memory.expanded.into_iter().collect(),
                     current: memory.current,
+                    ..VaultMemory::default()
                 },
             );
         }

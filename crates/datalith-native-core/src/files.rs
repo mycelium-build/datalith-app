@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::IconId;
 use crate::catalog::{self, CommandId, Context, ScreenId, SurfaceId, SurfaceView};
+use crate::document::{self, History, How, Visit};
 use crate::strings::{self, TextId};
 use crate::toasts::{self, UndoRef};
 use crate::update::{Job, Outbox, State, mark_prefs_dirty};
@@ -29,7 +30,7 @@ use crate::vault::{
 };
 use crate::view::{
     Effect, FileRow, FileRowKind, FolderChoice, LayoutClass, LinkVault, SheetView, ShellRoute,
-    SidebarView, ToastKind, VaultRow,
+    SidebarView, ToastKind, VaultRow, ViewPosition,
 };
 
 /// How many recent vaults the switcher keeps.
@@ -49,12 +50,17 @@ pub struct RecentVault {
 /// The documentation's page a first visit opens.
 pub const DOCUMENTATION_HOME: &str = "Welcome.md";
 
-/// What `prefs.json` remembers per vault: expanded folders and the current file.
+/// What `prefs.json` remembers per vault: expanded folders, the current file and where it was
+/// left, and the trail of ← → (§11, decisions 2 and 3).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VaultMemory {
     pub expanded: BTreeSet<String>,
     pub current: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<ViewPosition>,
+    #[serde(skip_serializing_if = "History::is_empty")]
+    pub history: History,
 }
 
 /// The open vault as `update` knows it.
@@ -75,6 +81,12 @@ pub struct OpenVault {
     pub expanded: BTreeSet<String>,
     /// The current file: the highlighted row, the file the content shows.
     pub current: Option<String>,
+    /// The current file as shown: `Some` exactly when `current` is, once the vault is ready.
+    pub visit: Option<Visit>,
+    /// The trail of ← →.
+    pub history: History,
+    /// Where the current file was left at the last launch, handed back once the vault is open.
+    pub restore: Option<ViewPosition>,
     /// A tree read is queued.
     pub tree_queued: bool,
     /// The tree changed while a read was queued or running, or while the vault opened: one more
@@ -98,7 +110,8 @@ impl OpenVault {
         path.is_empty() || self.entry(path).is_some_and(TreeEntry::is_folder)
     }
 
-    /// Drops what no longer exists: a current file gone or no longer openable, a folder gone.
+    /// Drops what no longer exists: a current file gone or no longer openable, a folder gone, a
+    /// step of the trail gone.
     fn prune(&mut self) {
         let folders: BTreeSet<&str> = self
             .entries
@@ -113,7 +126,16 @@ impl OpenVault {
             .is_some_and(|path| self.entry(path).is_none_or(|entry| !openable(entry.kind)))
         {
             self.current = None;
+            self.visit = None;
         }
+        let files: BTreeSet<String> = self
+            .entries
+            .iter()
+            .filter(|entry| openable(entry.kind))
+            .map(|entry| entry.path.clone())
+            .collect();
+        self.history
+            .map(|path| files.contains(path).then(|| path.to_owned()));
     }
 
     /// Follows a rename or a move: `from` and what is under it now live at `to`.
@@ -129,16 +151,17 @@ impl OpenVault {
         };
         self.expanded = self.expanded.iter().map(|path| map(path)).collect();
         self.current = self.current.as_deref().map(map);
+        self.history.map(|path| Some(map(path)));
     }
 
-    /// Makes `path` the current file, its folders expanded.
-    fn show(&mut self, path: &str) {
-        self.reveal(path);
-        self.current = Some(path.to_owned());
+    /// Drops the current file, as shown: it was deleted, or no longer opens.
+    fn drop_current(&mut self) -> Option<String> {
+        self.visit = None;
+        self.current.take()
     }
 
     /// Expands every folder above `path`.
-    fn reveal(&mut self, path: &str) {
+    pub fn reveal(&mut self, path: &str) {
         let mut folder = parent(path);
         while !folder.is_empty() {
             self.expanded.insert(folder.clone());
@@ -274,7 +297,13 @@ fn toolbar_enabled(state: &State, command: CommandId) -> bool {
         | CommandId::VaultSwitch
         | CommandId::VaultOpenFolder
         | CommandId::VaultOpenDocumentation
-        | CommandId::VaultRemove => true,
+        | CommandId::VaultRemove
+        | CommandId::NavBack
+        | CommandId::NavForward
+        | CommandId::SidebarToggle
+        | CommandId::NoteEdit
+        | CommandId::NoteRead
+        | CommandId::Share => true,
     }
 }
 
@@ -372,7 +401,15 @@ pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) {
     };
     match id {
         // S8C opens Settings. Remove is a row's action: `Action::VaultRowCommand` carries the row.
-        CommandId::SettingsOpen | CommandId::VaultRemove => {}
+        // The content bar's are `document::command`'s.
+        CommandId::SettingsOpen
+        | CommandId::VaultRemove
+        | CommandId::NavBack
+        | CommandId::NavForward
+        | CommandId::SidebarToggle
+        | CommandId::NoteEdit
+        | CommandId::NoteRead
+        | CommandId::Share => {}
         CommandId::VaultSwitch => state.sheet = Some(Sheet::Vaults),
         CommandId::VaultOpenFolder => {
             state.sheet = None;
@@ -528,9 +565,11 @@ pub fn open_vault(state: &mut State, target: VaultRef, out: &mut Outbox) {
         None => strings::text(TextId::CommandVaultDocumentation, &state.config.locale).to_owned(),
     };
     // The documentation opens on its welcome page when it remembers no other.
+    let restore = memory.position.filter(|_| memory.current.is_some());
     let current = memory
         .current
         .or_else(|| (target == VaultRef::Documentation).then(|| DOCUMENTATION_HOME.to_owned()));
+    state.keyboard_up = false;
     state.vault = Some(OpenVault {
         session: state.sessions,
         target: target.clone(),
@@ -540,6 +579,9 @@ pub fn open_vault(state: &mut State, target: VaultRef, out: &mut Outbox) {
         entries: Vec::new(),
         expanded: memory.expanded,
         current,
+        visit: None,
+        history: memory.history,
+        restore,
         tree_queued: false,
         tree_dirty: false,
         refresh_queued: false,
@@ -563,6 +605,7 @@ pub fn open_vault(state: &mut State, target: VaultRef, out: &mut Outbox) {
 pub fn close_vault(state: &mut State, out: &mut Outbox) {
     toasts::end_undoable(state, out);
     state.document_unsaved = false;
+    state.keyboard_up = false;
     if let Some(vault) = state.vault.take() {
         out.jobs.push(Job::CloseVault {
             session: vault.session,
@@ -585,6 +628,12 @@ pub fn remember(state: &mut State, out: &mut Outbox) {
     let memory = VaultMemory {
         expanded: vault.expanded.clone(),
         current: vault.current.clone(),
+        // Where the shell last reported the view, else where this visit was put back.
+        position: vault.visit.as_ref().map_or_else(
+            || vault.restore.clone(),
+            |visit| visit.position.clone().or_else(|| visit.restore.clone()),
+        ),
+        history: vault.history.clone(),
     };
     let key = vault.target.key();
     if let Some(prefs) = state.prefs.as_mut()
@@ -658,13 +707,25 @@ pub fn vault_opened(
     if let Some(path) = link {
         open_link_path(state, &path, out);
     }
+    // The file the vault remembers shows again, where it was left, with its trail.
+    let restore = state.vault.as_mut().and_then(|vault| {
+        let restore = vault.restore.take();
+        vault
+            .current
+            .clone()
+            .filter(|_| vault.visit.is_none())
+            .map(|path| (path, restore))
+    });
+    if let Some((path, restore)) = restore {
+        document::show(state, &path, How::Restore(restore), out);
+    }
     remember(state, out);
     if changed {
         read_tree(state, out);
     }
     #[cfg(feature = "parity-walk")]
     if let Some(spec) = state.walk_pending.take() {
-        crate::update::apply_walk(state, spec);
+        crate::update::apply_walk(state, spec, out);
     }
 }
 
@@ -840,10 +901,8 @@ pub fn folder_toggled(state: &mut State, path: &str, out: &mut Outbox) {
     remember(state, out);
 }
 
-/// A tree row tapped, or a link's file: the shell is asked to show it (`open_requests`).
-///
-/// It is asked even when the file is current already: the shell may show another (a followed link
-/// to a plain file, a navigation that failed).
+/// A tree row tapped, a search hit, or an incoming link's file: shown in a new visit, on a new
+/// trail (§11, decision 1), even when it is current already.
 pub fn file_opened(state: &mut State, path: &str, out: &mut Outbox) {
     let Some(entry) = ready(state).and_then(|vault| vault.entry(path)).cloned() else {
         return;
@@ -856,33 +915,9 @@ pub fn file_opened(state: &mut State, path: &str, out: &mut Outbox) {
             });
         }
         FileRowKind::Note | FileRowKind::Todo | FileRowKind::Base | FileRowKind::Image => {
-            make_current(state, path, out);
-            state.open_requests = state.open_requests.saturating_add(1);
+            document::show(state, path, How::Browse, out);
         }
     }
-}
-
-/// The shell showed `path` itself: it becomes the current file, and the shell is not asked again.
-pub fn file_shown(state: &mut State, path: &str, out: &mut Outbox) {
-    if ready(state)
-        .and_then(|vault| vault.entry(path))
-        .is_some_and(|entry| openable(entry.kind))
-    {
-        make_current(state, path, out);
-    }
-}
-
-/// `path` becomes the current file, its row shown in the tree; the drawer and the sheet go.
-fn make_current(state: &mut State, path: &str, out: &mut Outbox) {
-    // A file opened from elsewhere (a link, a search hit) shows its row in the tree.
-    if let Some(vault) = state.vault.as_mut() {
-        vault.show(path);
-    }
-    state.sheet = None;
-    if state.layout == LayoutClass::Compact {
-        state.drawer_open = false;
-    }
-    remember(state, out);
 }
 
 pub fn row_long_pressed(state: &mut State, path: &str) {
@@ -1280,10 +1315,18 @@ pub fn file_done(
     let ours = sheet_waits_for(state, id);
     match result {
         Ok(done) => {
-            file_succeeded(state, session, op, done, ours, out);
+            let shown = file_succeeded(state, session, op, done, ours, out);
             match tree {
                 Some(Ok(entries)) => set_entries(state, entries),
                 Some(Err(_)) | None => read_tree(state, out),
+            }
+            // Shown once the tree lists it.
+            if let Some((path, how)) = shown {
+                document::show(state, &path, how, out);
+            }
+            // A rename rewrites links, maybe in the note shown.
+            if matches!(op, FileOp::Rename { .. }) {
+                document::reload(state, out);
             }
             remember(state, out);
         }
@@ -1292,10 +1335,12 @@ pub fn file_done(
 }
 
 /// Whether a file of this kind opens: a folder or a plain file never is current (§11, 14).
-const fn openable(kind: FileRowKind) -> bool {
+#[must_use]
+pub const fn openable(kind: FileRowKind) -> bool {
     !matches!(kind, FileRowKind::Folder | FileRowKind::Other)
 }
 
+/// What a write that was done means. Returns the file to show once the tree lists it.
 fn file_succeeded(
     state: &mut State,
     session: u64,
@@ -1303,7 +1348,7 @@ fn file_succeeded(
     done: FileDone,
     ours: bool,
     out: &mut Outbox,
-) {
+) -> Option<(String, How)> {
     let locale = state.config.locale.clone();
     if ours {
         state.sheet = None;
@@ -1312,16 +1357,10 @@ fn file_succeeded(
         (FileOp::Create { kind, .. }, FileDone::Created { path }) => {
             if let Some(vault) = state.vault.as_mut() {
                 vault.reveal(&path);
-                if *kind != NewKind::Folder {
-                    vault.current = Some(path);
-                }
             }
-            // A new note opens in editing, keyboard up (spec §5.12).
-            if *kind == NewKind::Note {
-                state.edit_requests = state.edit_requests.saturating_add(1);
-            }
-            if *kind != NewKind::Folder && state.layout == LayoutClass::Compact {
-                state.drawer_open = false;
+            // A new file opens, a new note in editing, keyboard up (spec §5.12).
+            if *kind != NewKind::Folder {
+                return Some((path, How::Created));
             }
         }
         (FileOp::Rename { path, to }, FileDone::Renamed { links, complete }) => {
@@ -1338,7 +1377,7 @@ fn file_succeeded(
                     .as_deref()
                     .is_some_and(|current| !openable(kind_of(Path::new(current))))
                 {
-                    vault.current = None;
+                    vault.drop_current();
                 }
             }
             if !complete {
@@ -1370,10 +1409,15 @@ fn file_succeeded(
                         .as_deref()
                         .is_some_and(|current| under(current, path)) =>
                 {
-                    vault.current.take()
+                    vault.drop_current()
                 }
                 _ => None,
             };
+            if let Some(vault) = state.vault.as_mut() {
+                vault
+                    .history
+                    .map(|step| (!under(step, path)).then(|| step.to_owned()));
+            }
             let text = strings::format(TextId::ToastDeleted, &locale, &[("name", file_name(path))]);
             let undo = UndoRef {
                 session,
@@ -1386,14 +1430,14 @@ fn file_succeeded(
         (FileOp::Restore { path, current, .. }, FileDone::Restored) => {
             if let Some(vault) = state.vault.as_mut() {
                 vault.reveal(path);
-                if let Some(current) = current {
-                    vault.reveal(current);
-                    vault.current = Some(current.clone());
-                }
+            }
+            if let Some(current) = current {
+                return Some((current.clone(), How::Restore(None)));
             }
         }
         _ => {}
     }
+    None
 }
 
 fn file_failed(state: &mut State, op: &FileOp, error: FileError, ours: bool, out: &mut Outbox) {

@@ -4,13 +4,12 @@
 //! datalith-native-core --test parity_catalog` then writes them into the manifest.
 
 use super::{
-    Availability, ChoiceSpec, CommandId, Placement, SettingId, SettingKind, SettingSpec,
+    Availability, ChoiceSpec, CommandId, Placement, ScreenId, SettingId, SettingKind, SettingSpec,
     SettingValue, SettingsPageId, SurfaceId,
 };
 #[cfg(any(feature = "parity-walk", feature = "test-support"))]
-use super::{ScreenId, WalkSpec, WalkVault};
+use super::{WalkSpec, WalkVault};
 use crate::strings::TextId;
-#[cfg(any(feature = "parity-walk", feature = "test-support"))]
 use crate::view::LayoutClass;
 
 /// Every command's place. A command with none (and no shortcut) fails `parity_catalog_is_closed`.
@@ -223,6 +222,59 @@ pub const COMMAND_PLACEMENTS: &[Placement] = &[
         order: 0,
         command: CommandId::VaultRemove,
         availability: Availability::Always,
+    },
+    // The content bar (spec §5.12, §5.13; iOS §4.11, §4.12; handbook "Bars"): ← → first, always,
+    // greyed when unusable; the sidebar toggle on wide layouts; then what acts on the content. A
+    // note shows Edit in reading and Read in editing; a read-only vault has no Edit. No file or
+    // vault action ever sits here.
+    Placement {
+        surface: SurfaceId::ContentBar,
+        group: 0,
+        order: 0,
+        command: CommandId::NavBack,
+        availability: Availability::Always,
+    },
+    Placement {
+        surface: SurfaceId::ContentBar,
+        group: 0,
+        order: 1,
+        command: CommandId::NavForward,
+        availability: Availability::Always,
+    },
+    Placement {
+        surface: SurfaceId::ContentBar,
+        group: 1,
+        order: 0,
+        command: CommandId::SidebarToggle,
+        availability: Availability::Layout(LayoutClass::Wide),
+    },
+    Placement {
+        surface: SurfaceId::ContentBar,
+        group: 2,
+        order: 0,
+        command: CommandId::NoteEdit,
+        availability: Availability::All(&[
+            Availability::On(ScreenId::NoteReading),
+            Availability::Writable,
+        ]),
+    },
+    Placement {
+        surface: SurfaceId::ContentBar,
+        group: 2,
+        order: 1,
+        command: CommandId::NoteRead,
+        availability: Availability::On(ScreenId::NoteEditing),
+    },
+    Placement {
+        surface: SurfaceId::ContentBar,
+        group: 2,
+        order: 2,
+        command: CommandId::Share,
+        availability: Availability::Any(&[
+            Availability::On(ScreenId::NoteReading),
+            Availability::On(ScreenId::NoteEditing),
+            Availability::On(ScreenId::Image),
+        ]),
     },
     // The first run offers one button, Open folder (spec §3.12, iOS §2.1); the documentation is
     // in the vault switcher.
@@ -442,5 +494,84 @@ pub const WALK: &[WalkSpec] = &[
             CommandId::FileRename,
         ],
         marked: &[CommandId::VaultOpenDocumentation],
+    },
+    // The content bar (S2): ← → are greyed on a fresh trail.
+    WalkSpec {
+        key: "content.empty",
+        screen: ScreenId::Empty,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: None,
+        sheet: None,
+        target: None,
+        disabled: &[CommandId::NavBack, CommandId::NavForward],
+        marked: &[],
+    },
+    WalkSpec {
+        key: "note.reading",
+        screen: ScreenId::NoteReading,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: Some("Welcome.md"),
+        sheet: None,
+        target: None,
+        disabled: &[CommandId::NavBack, CommandId::NavForward],
+        marked: &[],
+    },
+    WalkSpec {
+        key: "note.reading.read_only",
+        screen: ScreenId::NoteReading,
+        vault: WalkVault::Documentation,
+        writable: false,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: Some("Welcome.md"),
+        sheet: None,
+        target: None,
+        disabled: &[CommandId::NavBack, CommandId::NavForward],
+        marked: &[],
+    },
+    WalkSpec {
+        key: "note.reading.wide",
+        screen: ScreenId::NoteReading,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Wide,
+        keyboard_up: false,
+        current: Some("Welcome.md"),
+        sheet: None,
+        target: None,
+        disabled: &[CommandId::NavBack, CommandId::NavForward],
+        marked: &[],
+    },
+    WalkSpec {
+        key: "note.editing",
+        screen: ScreenId::NoteEditing,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: Some("Welcome.md"),
+        sheet: None,
+        target: None,
+        disabled: &[CommandId::NavBack, CommandId::NavForward],
+        marked: &[],
+    },
+    WalkSpec {
+        key: "image",
+        screen: ScreenId::Image,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: Some("examples/bases/notes/covers/deep-work.png"),
+        sheet: None,
+        target: None,
+        disabled: &[CommandId::NavBack, CommandId::NavForward],
+        marked: &[],
     },
 ];

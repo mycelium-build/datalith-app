@@ -83,6 +83,17 @@ texts! {
     ClipCancel => "clip.cancel",
     LongPressNewItems => "long_press.new_items",
     LongPressRowActions => "long_press.row_actions",
+    CommandNavBack => "command.nav.back",
+    CommandNavForward => "command.nav.forward",
+    CommandSidebarToggle => "command.sidebar.toggle",
+    CommandNoteEdit => "command.note.edit",
+    CommandNoteRead => "command.note.read",
+    CommandShare => "command.content.share",
+    HintEmpty => "hint.empty",
+    NoteEmpty => "note.empty",
+    DocumentUnreadable => "document.unreadable",
+    ToastLinkNotFound => "toast.link.not_found",
+    ToastDocumentKept => "toast.document_kept",
 }
 
 /// The language every other one falls back to, key by key.

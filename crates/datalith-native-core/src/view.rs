@@ -4,8 +4,11 @@
 //! that are `Equatable` and `Hashable` and as Kotlin data classes (§4.1). Each slice grows with
 //! its milestone: F4 only carries what the runtime itself decides.
 
+use serde::{Deserialize, Serialize};
+
 use crate::IconId;
-use crate::catalog::{CommandId, SurfaceView};
+use crate::catalog::{CommandId, SettingId, SurfaceView};
+use crate::reader::ReaderView;
 
 /// The host the core runs in. Read in one place only, to derive capabilities (§12.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
@@ -110,15 +113,9 @@ pub enum Action {
     FolderToggled {
         path: String,
     },
-    /// A tap on a tree row: opens the file, with no history (§11, decision 1). The shell shows it
-    /// when `ShellView::open_requests` rises, even if it was the current file already.
+    /// A tap on a tree row, or a search hit until S4C: opens the file in a new visit and clears
+    /// ← → (§11, decision 1). A folder toggles; a plain file gives its action sheet.
     FileOpened {
-        path: String,
-    },
-    /// The shell showed `path` on its own (a followed link, ← →, a search hit): the core makes it
-    /// the current file without asking the shell to open it again. A file the core does not open
-    /// (a folder, a plain file) changes nothing.
-    FileShown {
         path: String,
     },
     /// Whether the shell holds document text it has not saved yet (an edit before its autosave,
@@ -156,6 +153,39 @@ pub enum Action {
         vault: LinkVault,
         path: String,
     },
+    /// A tap on the note in reading (spec §5.13), where the shell's text layout put it: `block` and
+    /// `span` are the row ids of `ReaderView`, `source_offset` the UTF-16 offset in the note's
+    /// source under the finger, `count` 1 or 2. One tap follows a link and does nothing else; two
+    /// taps edit with the caret at `source_offset`, in a writable vault.
+    ReaderTapped {
+        block: u32,
+        span: Option<u32>,
+        source_offset: u32,
+        count: u32,
+    },
+    /// A tap on a task's checkbox in reading: toggles it in the file, in a writable vault.
+    ReaderCheckboxTapped {
+        block: u32,
+    },
+    /// A tap on the properties card: `value` is the value under the finger, if any. One tap
+    /// follows a link value; two taps edit at the property's line, in a writable vault.
+    PropertyTapped {
+        property: u32,
+        value: Option<u32>,
+        count: u32,
+    },
+    /// ✓ in the keyboard bar: the same toggle as Read, back to reading (spec §5.13).
+    EditorKeyboardDone,
+    /// The keyboard rose or fell while editing: the content bar shows only while it is down.
+    EditorKeyboardChanged {
+        visible: bool,
+    },
+    /// Any setting of the schema (§12.4): `value` is a choice's key. A value the schema does not
+    /// offer changes nothing.
+    SettingSet {
+        id: SettingId,
+        value: String,
+    },
     /// Puts the core in a state of the parity walk (§12.7), by its key in `parity_walk()`. Debug
     /// builds only: the walk tests dispatch it, never the app.
     #[cfg(feature = "parity-walk")]
@@ -188,7 +218,7 @@ pub enum ShellRoute {
         title: String,
         actions: SurfaceView,
     },
-    /// A vault is open (or opening): the sidebar and the content. S2C adds the document.
+    /// A vault is open (or opening): the sidebar, and the content `DocumentView` describes.
     #[default]
     Vault,
 }
@@ -222,18 +252,8 @@ pub struct ShellView {
     /// `App::legacy_android_vault` take, so an old screen only ever gets the vault this view shows.
     /// A new number each time a vault opens, the same vault again included.
     pub vault_session: Option<u64>,
-    /// The current file, vault-relative: what the content shows, whether or not its row is
-    /// visible in the tree (a folder above it may be collapsed).
-    pub current_file: Option<String>,
-    /// Rises each time the current file must open in editing with the keyboard up (a note just
-    /// created, spec §5.12): a shell that sees it rise starts editing `current_file` once it shows
-    /// it, once. Its value at launch or after an Activity is recreated asks for nothing.
-    pub edit_requests: u64,
-    /// Rises each time the core asks the shell to show `current_file` (a tree row tapped, a link's
-    /// file), whether or not it changed: a shell that sees it rise shows `current_file` again, as
-    /// a sidebar open does (no history). Its value at launch or after an Activity is recreated
-    /// asks for nothing.
-    pub open_requests: u64,
+    /// Wide layouts: the docked sidebar is hidden (the content bar's sidebar toggle).
+    pub sidebar_hidden: bool,
 }
 
 listed_enum! {
@@ -408,6 +428,8 @@ pub struct LifecycleView {
 pub struct Update {
     pub shell: Option<ShellView>,
     pub sidebar: Option<SidebarView>,
+    pub document: Option<DocumentView>,
+    pub bars: Option<BarsView>,
     pub theme: Option<ThemeView>,
     pub lifecycle: Option<LifecycleView>,
 }
@@ -418,6 +440,8 @@ impl Update {
     pub const fn is_empty(&self) -> bool {
         self.shell.is_none()
             && self.sidebar.is_none()
+            && self.document.is_none()
+            && self.bars.is_none()
             && self.theme.is_none()
             && self.lifecycle.is_none()
     }
@@ -427,6 +451,8 @@ impl Update {
         let Self {
             shell,
             sidebar,
+            document,
+            bars,
             theme,
             lifecycle,
         } = newer;
@@ -435,6 +461,12 @@ impl Update {
         }
         if sidebar.is_some() {
             self.sidebar = sidebar;
+        }
+        if document.is_some() {
+            self.document = document;
+        }
+        if bars.is_some() {
+            self.bars = bars;
         }
         if theme.is_some() {
             self.theme = theme;
@@ -477,8 +509,9 @@ pub enum Effect {
         text: String,
     },
     /// An item was renamed or moved from `from` to `to`, or deleted (`to` is `None`); what was
-    /// under a folder went with it. The screens not moved to the core yet (link history, recent
-    /// files) follow it. Sent before the update that shows it. Gone when S2C owns the history.
+    /// under a folder went with it. The recent files of the search panels, not moved to the core
+    /// yet, follow it; the core rewrites ← → itself. Sent before the update that shows it. Gone
+    /// when S4C owns the recent files.
     PathChanged {
         from: String,
         to: Option<String>,
@@ -489,4 +522,78 @@ pub enum Effect {
     /// vault while the shell reported unsaved text (`Action::DocumentUnsaved`).
     FlushDocument,
 }
+}
+
+/// Where the shell left a visit: scroll offsets, list anchors, a page, a camera.
+///
+/// In the shell's own encoding: the core keeps it with the visit and in ← →, and hands it back in
+/// `DocumentView::restore`, never reading it (§11, decision 3). Set with `App::set_viewport`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Record)]
+pub struct ViewPosition {
+    pub encoded: String,
+}
+
+/// The editor's start, once per `generation` (architecture §2.7, rule 2): the shell loads `text`
+/// into its editor when `generation` is new, and never again for the same one.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct EditorStart {
+    pub generation: u64,
+    pub text: String,
+    /// The caret, as a UTF-16 offset into `text`: where a double tap landed. `None`: wherever
+    /// the shell's editor puts it.
+    pub caret: Option<u32>,
+    /// Focus the editor and raise the keyboard (a double tap, Edit, a new note); otherwise the
+    /// keyboard stays down (a note opened in editing by the open-mode setting).
+    pub focus: bool,
+}
+
+listed_enum! {
+/// What the content shows (a closed kind): each shell's document host draws every variant.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum DocumentBody {
+    /// No file is open. `hint` points to the sidebar, for the first three launches.
+    Empty { hint: Option<String> },
+    /// The file is being read.
+    Loading,
+    NoteReading { reader: ReaderView },
+    NoteEditing { editor: EditorStart },
+    /// A todo.txt file: the shell's own screen draws it until S5C.
+    Todo,
+    /// A Base: the shell's own screens draw it until S6C.
+    Base,
+    /// An image: `DocumentView::path`'s bytes.
+    Image,
+    /// The file could not be read: `text` says why.
+    Unavailable { text: String },
+}
+}
+
+/// The content (§2.3). Not sent on keystrokes.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct DocumentView {
+    /// A new number each time a file is shown (opened, a link followed, ← →, a vault reopened),
+    /// 0 when none is: a shell shows `body` afresh when it changes, at `restore`, and reports
+    /// its position for this visit with `App::set_viewport`.
+    pub visit: u64,
+    /// The file, vault-relative.
+    pub path: Option<String>,
+    /// The screen's title: the file's name without its extension, or the vault's name.
+    pub title: String,
+    /// The folder the file is in, when it is not the root.
+    pub caption: Option<String>,
+    /// The chip of a read-only vault.
+    pub read_only: Option<String>,
+    pub body: DocumentBody,
+    /// Where to put the view when this visit is first shown: where it was left (← →, a vault
+    /// reopened); `None`, the top.
+    pub restore: Option<ViewPosition>,
+}
+
+/// The content's bottom bar (§2.3; spec §5.12, §5.13; iOS §4.11, §4.12).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct BarsView {
+    /// ← → first, then the content's actions.
+    pub bar: SurfaceView,
+    /// False with no vault, and while editing with the keyboard up: the keyboard bar replaces it.
+    pub visible: bool,
 }
