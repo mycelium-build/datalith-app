@@ -17,6 +17,7 @@ use datalith_vault::base::{
     graph::{self, GraphSnapshot, Simulation, ViewEdgeStyle},
     list_marker, load_snapshot, summary_columns,
 };
+use datalith_vault::search::presentation::{self, Hint, ScoreTier};
 use datalith_vault::source::provider::{Attributes, DocumentProvider, Mount};
 use serde_json::{Value, json};
 
@@ -35,21 +36,14 @@ pub const SEARCH_QUERIES: [&str; 7] = [
     " ab ",
 ];
 
-/// `MIN_SEARCH_QUERY_LENGTH` in `apps/desktop/src/ui/palette.rs`.
-const MIN_SEARCH_QUERY_LENGTH: usize = 3;
-
 /// The ranked hits the desktop palette lists for `query`.
 ///
 /// As `Palette::search` in `apps/desktop/src/ui/palette.rs`: the trimmed query, nothing under 3
 /// bytes, otherwise `VaultCatalog::search` in the order it returns. Highlights are UTF-8 byte ranges of the excerpt.
 #[must_use]
 pub fn search(vault: &FixtureVault, query: &str) -> Value {
-    let query = query.trim();
-    let mut hits = if query.len() < MIN_SEARCH_QUERY_LENGTH {
-        Vec::new()
-    } else {
-        vault.catalog.search(query)
-    };
+    let mut hits =
+        presentation::searchable(query).map_or_default(|query| vault.catalog.search(query));
     sort_ties_by_path(&mut hits, |hit| hit.score, |hit| hit.path.clone());
     Value::Array(
         hits.iter()
@@ -104,6 +98,45 @@ pub fn search_ranking(vault: &FixtureVault) -> Value {
         SEARCH_QUERIES
             .iter()
             .map(|query| json!({ "query": query, "hits": search(vault, query) }))
+            .collect(),
+    )
+}
+
+/// The queries of `search_presentation_matches_desktop`: every hint, and results whose scores
+/// fall in each tier.
+pub const PRESENTATION_QUERIES: [&str; 7] =
+    ["", "   ", "ab", " é ", "zzzqqxv", "search", "Same Name"];
+
+/// What the desktop palette shows for `query` (`apps/desktop/src/ui/palette.rs`, through
+/// `datalith_vault::search::presentation`): the hint, or per hit its badge label and tier.
+#[must_use]
+pub fn search_presentation(vault: &FixtureVault) -> Value {
+    Value::Array(
+        PRESENTATION_QUERIES
+            .iter()
+            .map(|query| {
+                let mut hits = presentation::searchable(query)
+                    .map_or_default(|query| vault.catalog.search(query));
+                sort_ties_by_path(&mut hits, |hit| hit.score, |hit| hit.path.clone());
+                let best = presentation::best_score(hits.iter().map(|hit| hit.score));
+                let hint = presentation::hint(query, !hits.is_empty()).map(Hint::text);
+                let hits: Vec<Value> = hits
+                    .iter()
+                    .map(|hit| {
+                        let tier = match presentation::score_tier(hit.score, best) {
+                            ScoreTier::High => "high",
+                            ScoreTier::Medium => "medium",
+                            ScoreTier::Low => "low",
+                        };
+                        json!({
+                            "path": vault.relative(&hit.path),
+                            "label": presentation::score_label(hit.score),
+                            "tier": tier,
+                        })
+                    })
+                    .collect();
+                json!({ "query": query, "hint": hint, "hits": hits })
+            })
             .collect(),
     )
 }

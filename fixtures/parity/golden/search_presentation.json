@@ -1,0 +1,209 @@
+[
+  {
+    "hint": "Start typing to search your vault",
+    "hits": [],
+    "query": ""
+  },
+  {
+    "hint": "Start typing to search your vault",
+    "hits": [],
+    "query": "   "
+  },
+  {
+    "hint": "Keep typing to search",
+    "hits": [],
+    "query": "ab"
+  },
+  {
+    "hint": "Keep typing to search",
+    "hits": [],
+    "query": " é "
+  },
+  {
+    "hint": "No files match your query",
+    "hits": [],
+    "query": "zzzqqxv"
+  },
+  {
+    "hint": null,
+    "hits": [
+      {
+        "label": "48.95",
+        "path": "Search.md",
+        "tier": "high"
+      },
+      {
+        "label": "15.88",
+        "path": "FileTypes.md",
+        "tier": "low"
+      },
+      {
+        "label": "7.95",
+        "path": "formats/TodoTxt.md",
+        "tier": "low"
+      },
+      {
+        "label": "7.71",
+        "path": "Tour.todotxt",
+        "tier": "low"
+      },
+      {
+        "label": "6.67",
+        "path": "Welcome.md",
+        "tier": "low"
+      },
+      {
+        "label": "6.35",
+        "path": "Basics.md",
+        "tier": "low"
+      },
+      {
+        "label": "5.97",
+        "path": "Shortcuts.md",
+        "tier": "low"
+      },
+      {
+        "label": "4.33",
+        "path": "formats/bases/Overview.md",
+        "tier": "low"
+      },
+      {
+        "label": "1.84",
+        "path": "Local Server.md",
+        "tier": "low"
+      },
+      {
+        "label": "1.54",
+        "path": "parity/archive/Same Name.md",
+        "tier": "low"
+      },
+      {
+        "label": "1.21",
+        "path": "formats/bases/List.md",
+        "tier": "low"
+      },
+      {
+        "label": "1.11",
+        "path": "formats/bases/Graph.md",
+        "tier": "low"
+      },
+      {
+        "label": "0.82",
+        "path": "formats/Themes.md",
+        "tier": "low"
+      },
+      {
+        "label": "0.82",
+        "path": "formats/bases/Cards.md",
+        "tier": "low"
+      },
+      {
+        "label": "0.57",
+        "path": "Clipper.md",
+        "tier": "low"
+      }
+    ],
+    "query": "search"
+  },
+  {
+    "hint": null,
+    "hits": [
+      {
+        "label": "60.59",
+        "path": "parity/archive/Same Name.md",
+        "tier": "high"
+      },
+      {
+        "label": "60.59",
+        "path": "parity/notes/Same Name.md",
+        "tier": "high"
+      },
+      {
+        "label": "30.98",
+        "path": "Local Server.md",
+        "tier": "medium"
+      },
+      {
+        "label": "21.84",
+        "path": "formats/bases/Overview.md",
+        "tier": "medium"
+      },
+      {
+        "label": "18.51",
+        "path": "Clipper.md",
+        "tier": "low"
+      },
+      {
+        "label": "18.46",
+        "path": "Settings.md",
+        "tier": "low"
+      },
+      {
+        "label": "16.70",
+        "path": "formats/bases/Graph.md",
+        "tier": "low"
+      },
+      {
+        "label": "16.10",
+        "path": "formats/Markdown.md",
+        "tier": "low"
+      },
+      {
+        "label": "15.21",
+        "path": "formats/Themes.md",
+        "tier": "low"
+      },
+      {
+        "label": "12.79",
+        "path": "Search.md",
+        "tier": "low"
+      },
+      {
+        "label": "12.46",
+        "path": "formats/bases/Cards.md",
+        "tier": "low"
+      },
+      {
+        "label": "11.78",
+        "path": "Basics.md",
+        "tier": "low"
+      },
+      {
+        "label": "11.71",
+        "path": "Shortcuts.md",
+        "tier": "low"
+      },
+      {
+        "label": "10.47",
+        "path": "formats/bases/Table.md",
+        "tier": "low"
+      },
+      {
+        "label": "9.75",
+        "path": "formats/bases/List.md",
+        "tier": "low"
+      },
+      {
+        "label": "8.35",
+        "path": "formats/TodoTxt.md",
+        "tier": "low"
+      },
+      {
+        "label": "7.06",
+        "path": "examples/bases/notes/projects/Atomic Habits.md",
+        "tier": "low"
+      },
+      {
+        "label": "5.93",
+        "path": "FileTypes.md",
+        "tier": "low"
+      },
+      {
+        "label": "0.10",
+        "path": "parity/Large.md",
+        "tier": "low"
+      }
+    ],
+    "query": "Same Name"
+  }
+]

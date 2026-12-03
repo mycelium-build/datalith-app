@@ -13,3 +13,13 @@ fn search_ranking_matches_desktop() -> Result<()> {
         golden::Tolerance::TIGHT,
     )
 }
+
+#[test]
+fn search_presentation_matches_desktop() -> Result<()> {
+    let vault = FixtureVault::open(copy_parity_vault)?;
+    golden::check(
+        "search_presentation",
+        &desktop::search_presentation(&vault),
+        golden::Tolerance::TIGHT,
+    )
+}
