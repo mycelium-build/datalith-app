@@ -33,6 +33,9 @@ class NoteModeTest {
 
     private fun icon(label: String) = ui.onNodeWithContentDescription(label)
 
+    /** The note editor's text field. */
+    private fun editorField() = ui.onNode(hasSetTextAction())
+
     private fun await(condition: (WorkspaceState) -> Boolean) {
         ui.waitUntil(15000) { condition(vm.state.value) }
         ui.waitForIdle()
@@ -89,7 +92,7 @@ class NoteModeTest {
         icon("Edit").assertDoesNotExist()
         icon("Share").assertIsDisplayed()
         tap(paragraph, 2, twice = true)
-        ui.runOnIdle { assertNull(vm.state.value.editor) }
+        ui.runOnIdle { assertFalse(Core.editing) }
         val actions =
             ui.onNodeWithText(paragraph).fetchSemanticsNode().config.getOrElse(
                 SemanticsActions.CustomActions
@@ -129,11 +132,11 @@ class NoteModeTest {
             // Wait past the double-tap timeout before checking a deferred single tap.
             ui.mainClock.advanceTimeBy(600)
             icon("Edit").assertIsDisplayed()
-            icon("Markdown editor").assertDoesNotExist()
+            editorField().assertDoesNotExist()
 
             icon("Verify").assertIsOff().performTouchInput { click() }
             ui.waitUntil(10000) { provider.read(path).decodeToString().contains("- [x] Verify") }
-            ui.runOnIdle { assertNull(vm.state.value.editor) }
+            ui.runOnIdle { assertFalse(Core.editing) }
             val links = "Visit and Website"
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             val filter =
@@ -155,17 +158,17 @@ class NoteModeTest {
             await { Core.document.path == path }
 
             tap(body, char, twice = true)
-            await { it.editor != null }
-            val caret = vm.state.value.editor!!.selection
+            await { Core.editor() != null }
+            val caret = Core.editor()!!.selection()
             val expected = source.indexOf("rate")
             assertTrue(
                 "Expected caret $expected, got $caret",
-                caret.collapsed && kotlin.math.abs(caret.start - expected) <= 1,
+                caret.start == caret.end && kotlin.math.abs(caret.start.toInt() - expected) <= 1,
             )
             waitForTool("Done")
-            icon("Markdown editor").performTextInput("X")
+            editorField().performTextInput("X")
             icon("Done").performClick()
-            await { it.editor == null }
+            await { !Core.editing }
             waitForTool("Edit")
             assertTrue(provider.read(path).decodeToString().contains("X"))
             val pen = accessibilityNode { it.contentDescription == "Edit" && it.isClickable }
@@ -181,28 +184,28 @@ class NoteModeTest {
             ui.runOnIdle {
                 assertFalse(vm.state.value.drawer)
                 assertFalse(vm.state.value.search)
-                assertNotNull(vm.state.value.editor)
+                assertTrue(Core.editing)
             }
-            icon("Markdown editor").performTouchInput { click(Offset(10f, 10f)) }
+            editorField().performTouchInput { click(Offset(10f, 10f)) }
             waitForTool("Done")
-            icon("Markdown editor").performTextInput("Y")
+            editorField().performTextInput("Y")
             ui.runOnIdle { context.window.insetsController!!.hide(WindowInsets.Type.ime()) }
             waitForTool("Read")
             icon("Read").performClick()
-            await { it.editor == null }
+            await { !Core.editing }
             assertTrue(provider.read(path).decodeToString().contains("Y"))
 
             val block = accessibilityNode { it.text?.toString() == links }
             val action = block.actionList.single { it.label == "Edit here" }
             assertTrue(block.performAction(action.id))
-            await { it.editor != null }
+            await { Core.editor() != null }
             waitForTool("Done")
             val doc = Core.document.path
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            await { it.editor == null && Core.document.path == doc }
+            await { !Core.editing && Core.document.path == doc }
             runBlocking { settings.editing(true) }
             ui.runOnIdle { vm.open("$folder/$target.md") }
-            await { Core.document.path == "$folder/$target.md" && it.editor != null }
+            await { Core.document.path == "$folder/$target.md" && Core.editor() != null }
             waitForTool("Read")
             icon("Done").assertDoesNotExist()
         } finally {

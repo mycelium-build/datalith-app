@@ -185,9 +185,9 @@ class JourneyTest {
             assertTrue(file.setWritable(false) && root.setWritable(false))
             Core.awaitDocument { Core.offers(CommandId.NOTE_EDIT) }
             Core.dispatch(Action.Command(CommandId.NOTE_EDIT))
-            await { it.editor != null }
-            val typed = "Typed " + vm.state.value.editor!!.text
-            ui.runOnIdle { vm.change(androidx.compose.ui.text.input.TextFieldValue(typed)) }
+            await { Core.editor() != null }
+            val typed = "Typed " + Core.editor()!!.text()
+            ui.onNode(hasSetTextAction()).performTextReplacement(typed)
             // The autosave fails.
             Thread.sleep(1500)
             ui.waitForIdle()
@@ -200,14 +200,14 @@ class JourneyTest {
             assertEquals(session, shell().vaultSession)
             assertNull(Core.app.store.sidebar.value.readOnly)
             assertEquals(null, shell().sheet)
-            await { it.editor?.text == typed && Core.document.path == "Welcome.md" }
+            await { Core.editor()?.text() == typed && Core.document.path == "Welcome.md" }
         } finally {
             root.setWritable(true)
             file.setWritable(true)
         }
         // Saved, the switch goes on.
         ui.runOnIdle { vm.done() }
-        await { it.editor == null }
+        await { !Core.editing }
         Core.dispatch(Action.Command(CommandId.VAULT_SWITCH))
         Core.dispatch(Action.Command(CommandId.VAULT_OPEN_DOCUMENTATION))
         Core.await { _, sidebar -> sidebar.readOnly != null && !sidebar.loading }

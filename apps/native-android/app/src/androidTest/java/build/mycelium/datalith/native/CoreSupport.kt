@@ -6,6 +6,7 @@ import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.core.CommandId
 import build.mycelium.datalith.core.DocumentBody
 import build.mycelium.datalith.core.DocumentView
+import build.mycelium.datalith.core.EditorSession
 import build.mycelium.datalith.core.ReaderView
 import build.mycelium.datalith.core.ShellView
 import build.mycelium.datalith.core.SidebarView
@@ -49,6 +50,19 @@ object Core {
     fun awaitShown(path: String, timeout: Long = 15000) = awaitDocument(timeout) {
         it.path == path && it.body != DocumentBody.Loading
     }
+
+    /**
+     * The editing session of the note the core shows in editing, the one its widget reports to;
+     * null when no note is in editing.
+     */
+    fun editor(): EditorSession? {
+        val start = (document.body as? DocumentBody.NoteEditing)?.editor ?: return null
+        return app.core.editor()?.takeIf { it.generation() == start.generation }
+    }
+
+    /** Whether a note is in editing. */
+    val editing: Boolean
+        get() = document.body is DocumentBody.NoteEditing
 
     /** The note in reading the core shows. */
     fun reader(): ReaderView {

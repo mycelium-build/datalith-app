@@ -13,7 +13,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import build.mycelium.datalith.core.Action
@@ -100,7 +99,7 @@ class NoteReaderTest {
         Core.awaitDocument { doc ->
             (doc.body as? DocumentBody.NoteReading)?.reader?.blocks?.any { it.task == true } == true
         }
-        assertNull(vm.state.value.editor)
+        assertFalse(Core.editing)
 
         // One tap on a wiki link follows it; ← comes back.
         val (link, basics) = at("Basics", 2)
@@ -117,16 +116,16 @@ class NoteReaderTest {
         val char = body.indexOf("rate")
         val (text, point) = at(body, char)
         text.performTouchInput { doubleClick(point) }
-        ui.waitUntil(10000) { vm.state.value.editor != null }
-        val caret = vm.state.value.editor!!.selection
+        ui.waitUntil(10000) { Core.editor() != null }
+        val caret = Core.editor()!!.selection()
         val expected = source.indexOf("rate")
         assertTrue(
             "Expected caret $expected, got $caret",
-            caret.collapsed && kotlin.math.abs(caret.start - expected) <= 1,
+            caret.start == caret.end && kotlin.math.abs(caret.start.toInt() - expected) <= 1,
         )
         ui.runOnIdle { vm.done() }
         Core.awaitDocument { it.body is DocumentBody.NoteReading }
-        ui.waitUntil(5000) { vm.state.value.editor == null }
+        ui.waitUntil(5000) { !Core.editing }
     }
 
     @Test
@@ -146,7 +145,7 @@ class NoteReaderTest {
         settle()
         assertEquals(visit, Core.document.visit)
         assertTrue(Core.document.body is DocumentBody.NoteReading)
-        assertNull(vm.state.value.editor)
+        assertFalse(Core.editing)
     }
 
     /** The link sheet's row [key], once the sheet shows. */
@@ -177,7 +176,7 @@ class NoteReaderTest {
         assertNull("The long press on a link left a text selection", copyButton(1500))
         assertNull("The long press on a link left selection handles", selectionHandle())
         assertEquals(visit, Core.document.visit)
-        assertNull(vm.state.value.editor)
+        assertFalse(Core.editing)
         // Open follows it; ← comes back.
         val (again, there) = at("Basics", 2)
         again.performTouchInput { longClick(there) }
@@ -219,7 +218,7 @@ class NoteReaderTest {
         val actions = node.fetchSemanticsNode().config[SemanticsActions.CustomActions]
         val edit = actions.single { it.label == "Edit here" }
         ui.runOnIdle { edit.action() }
-        ui.waitUntil(10000) { vm.state.value.editor != null }
+        ui.waitUntil(10000) { Core.editor() != null }
         ui.runOnIdle { vm.done() }
         Core.awaitDocument { it.body is DocumentBody.NoteReading }
     }
@@ -341,17 +340,14 @@ class NoteReaderTest {
         val file = open("Meet.md", "Meet at 3")
         Core.awaitDocument { Core.offers(CommandId.NOTE_EDIT) }
         Core.dispatch(Action.Command(CommandId.NOTE_EDIT))
-        ui.waitUntil(10000) { vm.state.value.editor != null }
-        ui.runOnIdle {
-            vm.change(TextFieldValue("Meet at 4"))
-            // The save starts at once on the main thread, its text taken, and writes on IO...
-            vm.pause()
-            // ...while the edit is undone.
-            vm.change(TextFieldValue("Meet at 3"))
-        }
-        ui.waitUntil(10000) {
-            file.readText() == "Meet at 3" && ui.runOnIdle { vm.state.value.note?.saved } == "Meet at 3"
-        }
+        ui.waitUntil(10000) { Core.editor() != null }
+        val field = ui.onNode(hasSetTextAction())
+        field.performTextReplacement("Meet at 4")
+        // The pause saves at once, its text taken, and writes on io-serial...
+        ui.runOnIdle { Core.dispatch(Action.AppPaused) }
+        // ...while the edit is undone.
+        field.performTextReplacement("Meet at 3")
+        ui.waitUntil(10000) { file.readText() == "Meet at 3" && Core.editor()?.text() == "Meet at 3" }
         Thread.sleep(1500)
         assertEquals("Meet at 3", file.readText())
         ui.runOnIdle { vm.done() }

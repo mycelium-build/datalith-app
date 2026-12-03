@@ -7,6 +7,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import build.mycelium.datalith.core.Action
+import build.mycelium.datalith.core.ScreenId
 import build.mycelium.datalith.core.SurfaceId
 import build.mycelium.datalith.core.parityWalk
 import build.mycelium.datalith.native.app.DatalithApp
@@ -69,6 +70,24 @@ class ParityWalkTest {
             ui.waitForIdle()
             val actual = shown()
             if (actual != expected) mismatches += "${step.key}: expected $expected, shown $actual"
+            // The keyboard bar replaces the content bar while a note is edited with the keyboard up
+            // (S3): the one the step does not list is not on screen either.
+            if (step.screen == ScreenId.NOTE_EDITING)
+                for (bar in listOf(SurfaceId.KEYBOARD_BAR, SurfaceId.CONTENT_BAR))
+                    if (bar !in expected && ui.onAllNodesWithTag(bar.key, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+                        mismatches += "${step.key}: ${bar.key} shown, not in the step"
+            // A wiki link being typed: the core's suggestions are drawn in the keyboard bar, in
+            // place of the keys (note.editing.suggestions).
+            if (SurfaceId.KEYBOARD_BAR in expected) {
+                val suggestions = app.store.keyboard.value.suggestions
+                for (suggestion in suggestions) {
+                    val chip = hasText(suggestion.label) and hasAnyAncestor(hasTestTag(SurfaceId.KEYBOARD_BAR.key))
+                    if (ui.onAllNodes(chip, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+                        mismatches += "${step.key}: suggestion ${suggestion.label} not in the keyboard bar"
+                }
+                if (step.key == "note.editing.suggestions" && suggestions.isEmpty())
+                    mismatches += "${step.key}: no suggestions"
+            }
             report.put(JSONObject().put("key", step.key).put("screen", step.screen.name).put("surfaces", JSONArray(step.surfaces.map { surface ->
                 JSONObject().put("surface", surface.key).put("items", JSONArray(actual.getValue(surface.surface).map { (key, label, enabled) ->
                     JSONObject().put("key", key).put("label", label).put("enabled", enabled)
