@@ -62,7 +62,8 @@ fun SurfaceHost(
         SurfaceId.NEW_ITEM,
         SurfaceId.VAULT_SWITCHER,
         SurfaceId.VAULT_ROW,
-        SurfaceId.NO_VAULT ->
+        SurfaceId.NO_VAULT,
+        SurfaceId.LINK_ACTIONS ->
             // Rows of a sheet or a menu, a hairline between groups.
             Column(tag.fillMaxWidth()) {
                 surface.items.forEachIndexed { index, item ->

@@ -31,14 +31,13 @@ class TapAnchor {
 }
 
 /**
- * What the content area needs from the shell around it: the visit's scroll, the bar's Edit label
- * for TalkBack, the old image loader (until S9C), where wide tables are (the drawer gesture leaves
+ * What the content area needs from the shell around it: the visit's scroll, the old image loader
+ * (until S9C), where wide tables are (the drawer gesture leaves
  * them alone), and the screens not moved to the core yet (the editor until S3, todo lists until
  * S5, Bases until S6, the image viewer until S9).
  */
 class DocumentFrame(
     val scroll: ScrollState,
-    val editLabel: String?,
     val loadImage: suspend (String) -> Bitmap?,
     val tableBounds: (Int, Rect?) -> Unit,
     val anchor: TapAnchor,

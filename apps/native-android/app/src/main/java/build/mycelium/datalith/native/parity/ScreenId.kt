@@ -436,7 +436,6 @@ private fun Reader(
         ReaderContext(
             reader,
             dispatch,
-            frame.editLabel,
             frame.loadImage,
             frame.tableBounds,
             frame.anchor,

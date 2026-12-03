@@ -24,7 +24,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.core.BarsView
-import build.mycelium.datalith.core.CommandId
 import build.mycelium.datalith.core.DocumentBody
 import build.mycelium.datalith.core.DocumentView
 import build.mycelium.datalith.core.LayoutClass
@@ -205,12 +204,9 @@ private fun Content(
     val sidebarWidth by animateDpAsState(if (docked) dockWidth else 0.dp, label = "Sidebar width")
     val barPadding = if (layout.tabletop) 0.dp else with(density) { barHeight.toDp() }
     val anchor = remember(document.visit) { TapAnchor() }
-    // TalkBack's name for editing at a block: the bar's Edit, while the core offers it.
-    val editLabel = bars.bar.items.firstOrNull { it.command == CommandId.NOTE_EDIT && it.enabled }?.label
     fun frame(view: DocumentView) =
         DocumentFrame(
             scroll = scroll,
-            editLabel = editLabel,
             loadImage = vm::image,
             tableBounds = { id, rect -> if (rect == null) tables.remove(id) else tables[id] = rect },
             anchor = anchor,

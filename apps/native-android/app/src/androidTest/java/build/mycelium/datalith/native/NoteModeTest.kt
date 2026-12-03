@@ -96,7 +96,7 @@ class NoteModeTest {
             ) {
                 emptyList()
             }
-        assertFalse(actions.any { it.label == "Edit" })
+        assertFalse(actions.any { it.label == "Edit here" })
     }
 
     @Test
@@ -193,7 +193,7 @@ class NoteModeTest {
             assertTrue(provider.read(path).decodeToString().contains("Y"))
 
             val block = accessibilityNode { it.text?.toString() == links }
-            val action = block.actionList.single { it.label == "Edit" }
+            val action = block.actionList.single { it.label == "Edit here" }
             assertTrue(block.performAction(action.id))
             await { it.editor != null }
             waitForTool("Done")

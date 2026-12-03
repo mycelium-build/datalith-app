@@ -56,16 +56,15 @@ import kotlinx.coroutines.launch
 // The registry of ReaderBlockKind (architecture §12.7): how each kind of block of a note in
 // reading is drawn, and what a tap on it reports. A new kind fails this build until it is drawn.
 //
-// Taps (spec §5.13): one tap reports where it landed and the core follows a link or does nothing;
-// two taps report it with a count of 2 and the core edits there. A long press is the selection
-// container's: it selects the text and offers Copy.
+// Taps (spec §5.13): one tap reports where it landed and the core follows a link, shows an image
+// or does nothing; two taps report it with a count of 2 and the core edits there. A long press on a
+// link is reported (ReaderLongPressed: the core opens the link sheet); anywhere else it is the
+// selection container's: it selects the text and offers Copy.
 
 /** What a block needs from the reader around it. */
 internal class ReaderContext(
     val reader: ReaderView,
     val dispatch: (Action) -> Unit,
-    /** TalkBack's name for editing at a block (the bar's Edit), when the note can be edited. */
-    val editLabel: String?,
     val loadImage: suspend (String) -> Bitmap?,
     val tableBounds: (Int, Rect?) -> Unit,
     val anchor: TapAnchor,
@@ -73,15 +72,25 @@ internal class ReaderContext(
     /** Two taps mean something: the vault is writable. */
     val editable
         get() = reader.tasksEnabled
+
+    /** TalkBack's name for editing at a block ("Edit here"), when the note can be edited. */
+    val editLabel: String?
+        get() = reader.editAction
 }
 
 /**
  * One and two taps where they land, in this node's coordinates. One tap is reported at once when
- * two taps mean nothing ([double] false), else once the double-tap time has passed. A long press
- * or a drag (the selection's, the scroll's) is never a tap, and nothing is consumed.
+ * two taps mean nothing ([double] false), else once the double-tap time has passed. A drag (the
+ * selection's, the scroll's) is never a tap. A press where [held] answers true (a link) is this
+ * modifier's: its events are consumed, so the selection does not start, and a long press there is
+ * reported to [held] with `fire`. Any other long press is the selection's, and nothing is consumed.
  */
-internal fun Modifier.readerTaps(double: Boolean, tapped: (Offset, Int) -> Unit): Modifier =
-    pointerInput(double) {
+internal fun Modifier.readerTaps(
+    double: Boolean,
+    held: ((Offset, fire: Boolean) -> Boolean)? = null,
+    tapped: (Offset, Int) -> Unit,
+): Modifier =
+    pointerInput(double, held) {
         coroutineScope {
             var pending: Job? = null
             var lastUp = 0L
@@ -90,18 +99,36 @@ internal fun Modifier.readerTaps(double: Boolean, tapped: (Offset, Int) -> Unit)
                 // Seen in the Initial pass: the selection container under this modifier takes the
                 // Main pass's events of a tap for itself.
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val mine = held?.invoke(down.position, false) == true
+                if (mine) down.consume()
+                var moved = false
                 val up =
                     withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                         var lifted: PointerInputChange? = null
                         while (lifted == null) {
                             val changes = awaitPointerEvent(PointerEventPass.Initial).changes
                             val change = changes.singleOrNull { it.id == down.id } ?: break
+                            if (mine) change.consume()
                             val travel = (change.position - down.position).getDistance()
-                            if (travel > viewConfiguration.touchSlop) break
+                            if (travel > viewConfiguration.touchSlop) {
+                                moved = true
+                                break
+                            }
                             if (!change.pressed) lifted = change
                         }
                         lifted
-                    } ?: return@awaitEachGesture
+                    }
+                if (up == null) {
+                    if (mine && !moved) {
+                        // A long press on a link: the core's sheet. The rest of the press is ours.
+                        held?.invoke(down.position, true)
+                        do {
+                            val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+                            changes.forEach { it.consume() }
+                        } while (changes.any { it.pressed })
+                    }
+                    return@awaitEachGesture
+                }
                 val at = up.position
                 val second =
                     pending?.isActive == true &&
@@ -150,9 +177,9 @@ private fun ReaderText(
         remember(spans) { spans.runningFold(0) { at, (_, span) -> at + span.text.length } }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var top by remember { mutableFloatStateOf(0f) }
-    fun report(point: Offset, count: Int) {
-        val result = layout ?: return
-        if (count == 2) context.anchor.windowY = top + point.y
+    /** The span under [point] (only on a glyph, unless [near]) and the source offset there. */
+    fun hit(point: Offset, near: Boolean): Pair<IndexedValue<ReaderSpan>?, UInt>? {
+        val result = layout ?: return null
         val offset = result.getOffsetForPosition(point)
         // The glyph under the finger: a caret boundary can belong to the next span.
         val glyph =
@@ -168,8 +195,20 @@ private fun ReaderText(
             else
                 (hit.value.sourceStart + (at - starts[position]).toUInt())
                     .coerceAtMost(hit.value.sourceEnd)
-        val span = if (glyph != null || count == 2) hit?.index?.toUInt() else null
-        context.dispatch(Action.ReaderTapped(block.id, span, source, count.toUInt()))
+        return (if (glyph != null || near) hit else null) to source
+    }
+    fun report(point: Offset, count: Int) {
+        val (hit, source) = hit(point, count == 2) ?: return
+        if (count == 2) context.anchor.windowY = top + point.y
+        context.dispatch(Action.ReaderTapped(block.id, hit?.index?.toUInt(), source, count.toUInt()))
+    }
+    // A press on a link is the core's: a long press opens its sheet. Elsewhere the text selects.
+    val held: (Offset, Boolean) -> Boolean = { point, fire ->
+        val (span, source) = hit(point, false) ?: (null to 0u)
+        val link = span != null && followable(span.value.role)
+        if (link && fire)
+            context.dispatch(Action.ReaderLongPressed(block.id, span!!.index.toUInt(), source))
+        link
     }
     val actions =
         remember(spans, context.editLabel) {
@@ -199,7 +238,7 @@ private fun ReaderText(
         modifier
             .onGloballyPositioned { top = it.positionInWindow().y }
             .semantics { customActions = actions }
-            .readerTaps(context.editable, ::report),
+            .readerTaps(context.editable, held, ::report),
         style = style,
         onTextLayout = { layout = it },
     )
@@ -283,7 +322,7 @@ private fun BlockBody(block: ReaderBlock, context: ReaderContext) {
         ReaderBlockKind.IMAGE ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (span in spans) {
-                    if (span.isImage()) ReaderImage(block, span.value, context)
+                    if (span.isImage()) ReaderImage(block, span.index, span.value, context)
                     else ReaderText(block, listOf(span), context, blockStyle(block))
                 }
             }
@@ -392,7 +431,7 @@ private sealed interface Picture {
  * it is no file of the vault or cannot be read. Its bytes come from the old loader until S9C.
  */
 @Composable
-private fun ReaderImage(block: ReaderBlock, span: ReaderSpan, context: ReaderContext) {
+private fun ReaderImage(block: ReaderBlock, index: Int, span: ReaderSpan, context: ReaderContext) {
     val file = span.file
     val picture by
         produceState<Picture>(Picture.Loading, file) {
@@ -406,8 +445,11 @@ private fun ReaderImage(block: ReaderBlock, span: ReaderSpan, context: ReaderCon
                 }
         }
     val taps =
+        // One tap shows the image (the core opens its file), two edit at it.
         Modifier.readerTaps(context.editable) { _, count ->
-            context.dispatch(Action.ReaderTapped(block.id, null, span.sourceStart, count.toUInt()))
+            context.dispatch(
+                Action.ReaderTapped(block.id, index.toUInt(), span.sourceStart, count.toUInt())
+            )
         }
     when (val shown = picture) {
         Picture.Loading -> Spacer(Modifier.height(24.dp))

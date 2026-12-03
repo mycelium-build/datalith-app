@@ -21,8 +21,9 @@ import org.junit.Test
 
 /**
  * A note in reading drawn from the core's blocks (S2A; spec §5.13, review grid criterion 4): one
- * tap follows a link or toggles a checkbox and does nothing else, two taps edit at the character,
- * a long press selects the text and offers Copy. On the walk's writable copy of the docs vault.
+ * tap follows a link, shows an image or toggles a checkbox and does nothing else, two taps edit at
+ * the character, a long press on a link offers Open and Copy link, elsewhere it selects the text
+ * and offers Copy; TalkBack offers "Edit here". On the walk's writable copy of the docs vault.
  */
 @OptIn(ExperimentalTestApi::class)
 class NoteReaderTest {
@@ -32,8 +33,10 @@ class NoteReaderTest {
     }
 
     private val body = "An 🦀 accurate offset"
+    private val image = "examples/bases/notes/covers/deep-work.png"
     private val source =
-        "# Reader\n\nPlain words then [[Basics]] here.\n\n- [ ] Verify\n\n$body\n"
+        "# Reader\n\nPlain words then [[Basics]] here.\n\n- [ ] Verify\n\n$body\n\n" +
+            "![Deep work]($image)\n"
 
     /** The walk's writable copy, open on a note of this test's own. */
     private fun open(): File {
@@ -120,21 +123,80 @@ class NoteReaderTest {
     }
 
     @Test
-    fun aLongPressSelectsAndCopiesWithoutFollowingOrEditing() {
+    fun aLongPressElsewhereSelectsAndCopiesWithoutFollowingOrEditing() {
         open()
         val visit = Core.document.visit
         val clipboard = ui.activity.getSystemService(ClipboardManager::class.java)
         ui.runOnIdle { clipboard.clearPrimaryClip() }
-        // On a link: it selects, it does not follow.
-        val (text, point) = at("Basics", 2)
+        val (text, point) = at("Plain words", 2)
         text.performTouchInput { longClick(point) }
         ui.waitForIdle()
+        assertEquals(0, ui.onAllNodesWithTag("sheet.link_actions").fetchSemanticsNodes().size)
         copy()
-        ui.waitUntil(5000) { ui.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() } == "Basics" }
+        ui.waitUntil(5000) {
+            ui.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() } == "Plain"
+        }
         settle()
         assertEquals(visit, Core.document.visit)
         assertTrue(Core.document.body is DocumentBody.NoteReading)
         assertNull(vm.state.value.editor)
+    }
+
+    /** The link sheet's row [key], once the sheet shows. */
+    private fun linkRow(key: String): SemanticsNodeInteraction {
+        ui.waitUntilAtLeastOneExists(hasTestTag("sheet.link_actions"), 5000)
+        return ui.onNode(hasTestTag(key) and hasAnyAncestor(hasTestTag("sheet.link_actions")))
+    }
+
+    @Test
+    fun aLongPressOnALinkOffersOpenAndCopyLink() {
+        open()
+        val visit = Core.document.visit
+        val clipboard = ui.activity.getSystemService(ClipboardManager::class.java)
+        ui.runOnIdle { clipboard.clearPrimaryClip() }
+        // Copy link: the link as written, and nothing followed, edited or selected.
+        val (text, point) = at("Basics", 2)
+        text.performTouchInput { longClick(point) }
+        ui.onNodeWithText("Open").assertExists()
+        linkRow("link.copy").assertTextEquals("Copy link").performClick()
+        ui.waitUntil(5000) {
+            ui.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() } == "Basics"
+        }
+        ui.waitUntil(5000) { Core.app.store.shell.value.sheet == null }
+        settle()
+        assertEquals(visit, Core.document.visit)
+        assertNull(vm.state.value.editor)
+        // Open follows it; ← comes back.
+        val (again, there) = at("Basics", 2)
+        again.performTouchInput { longClick(there) }
+        linkRow("link.open").performClick()
+        Core.awaitShown("Basics.md")
+        ui.onNodeWithContentDescription("Back").performClick()
+        Core.awaitShown("Reader.md")
+    }
+
+    @Test
+    fun aTappedImageShowsItAndBackReturns() {
+        open()
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Deep work"), 10000)
+        ui.onNodeWithContentDescription("Deep work").performScrollTo().performTouchInput { click() }
+        settle()
+        Core.awaitShown(image)
+        assertTrue(Core.document.body is DocumentBody.Image)
+        ui.onNodeWithContentDescription("Back").performClick()
+        Core.awaitShown("Reader.md")
+    }
+
+    @Test
+    fun talkBackOffersEditHere() {
+        open()
+        val (node, _) = at("Plain words", 0)
+        val actions = node.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        val edit = actions.single { it.label == "Edit here" }
+        ui.runOnIdle { edit.action() }
+        ui.waitUntil(10000) { vm.state.value.editor != null }
+        ui.runOnIdle { vm.done() }
+        Core.awaitDocument { it.body is DocumentBody.NoteReading }
     }
 
     /** Copy in the system's text toolbar (a window of its own), found through accessibility. */
