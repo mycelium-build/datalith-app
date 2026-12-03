@@ -118,13 +118,116 @@ final class JourneyTests: XCTestCase {
     XCTAssertTrue(card.waitForExistence(timeout: 12))
     card.press(forDuration: 0.8)
     XCTAssertTrue(app.buttons["kanban.move.reading"].waitForExistence(timeout: 3))
-    for key in ["file.rename", "file.move", "file.duplicate", "file.copy_path", "file.delete"] {
+    for key in [
+      "file.rename", "file.move", "file.duplicate", "file.share", "file.copy_path", "file.delete",
+    ] {
       XCTAssertTrue(app.buttons[key].exists, key)
     }
     app.buttons["file.rename"].tap()
     let name = app.textFields["sheet.name.field"]
     XCTAssertTrue(name.waitForExistence(timeout: 5))
     XCTAssertEqual(name.value as? String, "Atlas.md")
+  }
+
+  /// Second review, bug 1 (blocker): switching vault after a failed save keeps the vault and the
+  /// unsaved text, and says why; the core asks the shell to save before it leaves.
+  func testAFailedSaveKeepsTheVaultAndTheText() throws {
+    let folder = try vault(["Locked.md": "Locked"])
+    let file = folder.appendingPathComponent("Locked.md")
+    // Restored before the folder is removed (teardown blocks run last first).
+    addTeardownBlock {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+      try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+    }
+    launch(folder, "Locked.md")
+    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    // The vault opened writable; its file and folder now refuse writes.
+    try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: file.path)
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+    app.buttons["document.toggleEdit"].tap()
+    let editor = app.textViews["noteEditor"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 5))
+    editor.typeText("Typed ")
+    let typed = try XCTUnwrap(editor.value as? String)
+    XCTAssertTrue(typed.contains("Typed "))
+    // The autosave fails.
+    sleep(2)
+    reveal()
+    app.buttons["vault.switch"].tap()
+    let documentation = app.buttons["vault.documentation"]
+    XCTAssertTrue(app.buttons["sheet.vaults.recent"].firstMatch.waitForExistence(timeout: 4))
+    for _ in 0..<4 where !documentation.isHittable { app.collectionViews.firstMatch.swipeUp() }
+    documentation.tap()
+    let kept = "Your changes couldn't be saved, so \(folder.lastPathComponent) stays open"
+    XCTAssertTrue(app.staticTexts[kept].waitForExistence(timeout: 5))
+    if app.buttons["closeSidebar"].exists { app.buttons["closeSidebar"].tap() }
+    XCTAssertEqual(title.label, "Locked")
+    XCTAssertEqual(app.textViews["noteEditor"].value as? String, typed)
+  }
+
+  /// Second review, bug 2: tapping the selected row shows its file again while the shell shows
+  /// another file the core did not open (a plain file opened from outside, here a relaunch on it
+  /// while the core still remembers A.md as the vault's current file).
+  func testTheSelectedRowShowsItsFileAgain() throws {
+    let folder = try vault(["A.md": "Alpha", "notes.txt": "plain words"])
+    launch(folder, "A.md")
+    XCTAssertTrue(title.wait(for: \.label, toEqual: "A", timeout: 10))
+    app.terminate()
+    launch(folder, "notes.txt")
+    XCTAssertTrue(title.wait(for: \.label, toEqual: "notes", timeout: 10))
+    reveal()
+    let row = app.buttons["A.md"]
+    XCTAssertTrue(row.waitForExistence(timeout: 4))
+    XCTAssertTrue(row.isSelected, "the core's current file is A.md")
+    row.tap()
+    XCTAssertTrue(title.wait(for: \.label, toEqual: "A", timeout: 5))
+  }
+
+  /// Second review, bug 3: Share… in a file row's sheet, above Copy vault-relative path, opens the
+  /// system share sheet.
+  func testFileActionsShareTheFile() throws {
+    let folder = try vault(["A.md": "Alpha", "B.md": "Bee"])
+    launch(folder, "A.md")
+    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    reveal()
+    app.buttons["B.md"].press(forDuration: 0.8)
+    let actions = app.descendants(matching: .any)["sheet.file_actions"]
+    XCTAssertTrue(actions.waitForExistence(timeout: 5))
+    let share = actions.buttons["file.share"]
+    XCTAssertTrue(share.exists)
+    XCTAssertLessThan(share.frame.minY, actions.buttons["file.copy_path"].frame.minY)
+    share.tap()
+    let sheet = app.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier IN %@", ["ActivityListView", "UIActivityContentView"])
+    ).firstMatch
+    XCTAssertTrue(sheet.waitForExistence(timeout: 8), "no share sheet")
+  }
+
+  /// Second review, bug 4: the recent files the builds before the core kept under the vault's old
+  /// id come back whole, in order, after the upgrade.
+  func testRecentFilesSurviveTheUpgrade() throws {
+    let folder = try vault(["A.md": "Alpha", "B.md": "Bee", "C.md": "Sea"])
+    struct Saved: Encodable {
+      let id: String
+      let name: String
+      let bookmark: Data
+    }
+    let saved = [Saved(id: "legacy-id", name: "Old", bookmark: try folder.bookmarkData())]
+    let hex = try JSONEncoder().encode(saved).map { String(format: "%02x", $0) }.joined()
+    continueAfterFailure = false
+    app.launchArguments = [
+      "-DatalithVault", folder.path, "-DatalithDocument", "A.md", "-defaultOpenMode", "reading",
+      "-recentVaults", "<\(hex)>", "-recentFiles:legacy-id", "(\"C.md\", \"B.md\")",
+    ]
+    app.launch()
+    addTeardownBlock { @MainActor in self.app.terminate() }
+    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    app.typeKey("k", modifierFlags: .command)
+    XCTAssertTrue(app.textFields["searchField"].waitForExistence(timeout: 5))
+    let rows = ["A.md", "C.md", "B.md"].map { app.buttons["recent." + $0] }
+    for row in rows { XCTAssertTrue(row.waitForExistence(timeout: 3), row.identifier) }
+    XCTAssertLessThan(rows[0].frame.minY, rows[1].frame.minY)
+    XCTAssertLessThan(rows[1].frame.minY, rows[2].frame.minY)
   }
 
   /// Difference 12: the vault's name opens the switcher, as its chevron does.

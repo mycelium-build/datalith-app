@@ -98,6 +98,7 @@ targets:
       - Shared/SharedVaults.swift
       - Shared/ShareBarTheme.swift
       - Generated/core/DatalithBindings.swift
+      - Generated/core/DatalithCore.swift
     dependencies:
       - target: DatalithBridge
     info:

@@ -91,6 +91,8 @@ private extension NSItemProvider {
 
 private struct ClipSheet: View {
   let context: NSExtensionContext
+  /// The core's words for this surface: it runs outside the app, with no core of its own.
+  private let words = clipView(locale: Locale.current.identifier(.bcp47))
   @AppStorage(ShareBarTheme.key, store: ShareBarTheme.store) private var themeData = Data()
   @Environment(\.colorScheme) private var scheme
   @State private var content: SharedContent?
@@ -117,7 +119,7 @@ private struct ClipSheet: View {
       .navigationTitle("Save to Datalith Native").navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Cancel") { context.cancelRequest(withError: CocoaError(.userCancelled)) }
+          Button(words.cancel) { context.cancelRequest(withError: CocoaError(.userCancelled)) } // parity-allow: clipper-cancel
             .disabled(saving)
         }.withoutSystemBarMaterial()
         ToolbarItem(placement: .confirmationAction) {

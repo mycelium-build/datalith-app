@@ -145,6 +145,10 @@ struct Shell: View {
             model.pickAfterSheet = false
             model.picker = true
           }
+          if let shared = model.shareAfterSheet {
+            model.shareAfterSheet = nil
+            model.paneSharedFile = shared
+          }
           if model.editing && model.focusEditorOnOpen { editorControls.editor?.becomeFirstResponder() }
         }
       ) {

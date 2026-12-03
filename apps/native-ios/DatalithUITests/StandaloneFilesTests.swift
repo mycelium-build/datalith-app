@@ -117,8 +117,7 @@ final class StandaloneFilesTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Vault Lost isn't open on this device"].waitForExistence(timeout: 5))
   }
 
-  /// A row's long press gives the core's file actions (Share is the bar's until the core's
-  /// catalog places it in the sheet, S9).
+  /// A row's long press gives the core's file actions, Share… among them.
   func testLongPressShowsTheFileActions() {
     launch("Alpha.md")
     XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
@@ -128,5 +127,6 @@ final class StandaloneFilesTests: XCTestCase {
     let actions = app.descendants(matching: .any)["sheet.file_actions"]
     XCTAssertTrue(actions.waitForExistence(timeout: 5))
     XCTAssertTrue(actions.buttons["file.copy_path"].exists)
+    XCTAssertTrue(actions.buttons["file.share"].exists)
   }
 }

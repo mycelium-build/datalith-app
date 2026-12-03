@@ -15,6 +15,8 @@ final class AppModel: EffectPresenter {
   /// The folder picker (Effect.pickFolder); it waits for the core's sheet to go first.
   var picker = false
   @ObservationIgnored var pickAfterSheet = false
+  /// A file to share (Effect.share) once the core's sheet it was pressed in has gone.
+  @ObservationIgnored var shareAfterSheet: SharedFile?
   @ObservationIgnored private var session: UInt64?
   @ObservationIgnored private var observed: String?
   /// The session `service` wraps: a write of these screens checks it where it writes.
@@ -23,6 +25,9 @@ final class AppModel: EffectPresenter {
   /// shown once, in editing with the keyboard up.
   @ObservationIgnored private var edits: UInt64?
   @ObservationIgnored private var editFile: String?
+  /// The core's `openRequests` last seen: a rise asks to show its current file again (a row
+  /// tapped), even when the core's current file did not change.
+  @ObservationIgnored private var opens: UInt64?
   /// A file to open once the core has opened the vault at this folder (a debug launch argument).
   @ObservationIgnored private var pending: (folder: URL?, path: String)?
   var nodes: [TreeNode] = [] {
@@ -81,7 +86,10 @@ final class AppModel: EffectPresenter {
   private var handlingLinks = false
   private var restored = false
   var catalogRevision = 0
-  private var dirty = false
+  /// Text not saved yet: the core knows, so leaving the vault waits for a save (Effect.flushDocument).
+  private var dirty = false {
+    didSet { if dirty != oldValue { core.dispatch(.documentUnsaved(unsaved: dirty)) } }
+  }
   private var autosave: Task<Void, Never>?
   private var activeSave: Task<Bool, Never>?
   private var didRestore = false
@@ -190,6 +198,42 @@ final class AppModel: EffectPresenter {
         + zip(saved, recents).map { memory($0.id, grant: $1.grant) })
   }
 
+  /// The open vault's recent files (Search's recents), most recent first, under its key (its
+  /// folder). The builds before the core kept them under the vault's old id
+  /// (`recentFiles:<UUID>`): the first time a vault opens here, its whole list is copied to its
+  /// key, in order. The old key stays, for a rollback.
+  private func loadRecentFiles(of vault: VaultService) -> [String] {
+    let defaults = UserDefaults.standard
+    if let saved = defaults.stringArray(forKey: recentFilesKey) { return saved }
+    guard vault.url != VaultService.documentation,
+      let id = Self.legacyVaultID(
+        of: vault.url, recentVaults: defaults.data(forKey: "recentVaults"),
+        live: { core.platform.url(of: $0) != nil }),
+      let legacy = defaults.stringArray(forKey: "recentFiles:" + id)
+    else { return [] }
+    defaults.set(legacy, forKey: recentFilesKey)
+    return legacy
+  }
+
+  /// The id the builds before the core gave the vault at `url`: the recent vault whose bookmark is
+  /// the grant the core holds open (`live`), else whose bookmark resolves to the same folder.
+  /// `recentVaults` is the old `recentVaults` key's value.
+  static func legacyVaultID(of url: URL, recentVaults: Data?, live: (String) -> Bool) -> String? {
+    struct Saved: Decodable {
+      let id: String
+      let bookmark: Data
+    }
+    guard let data = recentVaults,
+      let saved = try? JSONDecoder().decode([Saved].self, from: data)
+    else { return nil }
+    if let open = saved.first(where: { live($0.bookmark.base64EncodedString()) }) { return open.id }
+    let folder = url.standardizedFileURL.resolvingSymlinksInPath()
+    return saved.first {
+      IosPlatform.folder(of: $0.bookmark.base64EncodedString())?.standardizedFileURL
+        .resolvingSymlinksInPath() == folder
+    }?.id
+  }
+
   /// A folder the user picked (or a debug launch named): the core opens it. A folder already
   /// among the recent vaults keeps its grant.
   func picked(_ url: URL) {
@@ -211,16 +255,18 @@ final class AppModel: EffectPresenter {
   func follow(_ shell: ShellView) {
     if let edits, shell.editRequests != edits { editFile = shell.currentFile }
     edits = shell.editRequests
+    let requested = opens.map { shell.openRequests != $0 } ?? false
+    opens = shell.openRequests
     if shell.vaultSession != session {
       session = shell.vaultSession
       observed = shell.currentFile
       let generation = shell.vaultSession
       let current = shell.currentFile
       Task { await bind(generation, current: current) }
-    } else if shell.currentFile != observed {
+    } else if requested || shell.currentFile != observed {
       observed = shell.currentFile
       let current = shell.currentFile
-      Task { await followCurrent(current) }
+      Task { await followCurrent(current, requested: requested) }
     }
   }
 
@@ -258,7 +304,7 @@ final class AppModel: EffectPresenter {
       guard service === next else { return }
       nodes = tree
     } catch { showToast(fileMessage(error)) }
-    recentFiles = UserDefaults.standard.stringArray(forKey: recentFilesKey) ?? []
+    recentFiles = loadRecentFiles(of: next)
     let link = pending.flatMap { pending in
       pending.folder.map { $0.standardizedFileURL.resolvingSymlinksInPath() }
         == next.url.standardizedFileURL.resolvingSymlinksInPath()
@@ -270,8 +316,9 @@ final class AppModel: EffectPresenter {
     }
   }
 
-  /// The core's current file changed: a row tapped, a file created, renamed, moved or deleted.
-  private func followCurrent(_ file: String?) async {
+  /// The core's current file changed (a row tapped, a file created, renamed, moved or deleted), or
+  /// the core asked to show it again (`requested`: a row tapped while another file shows).
+  private func followCurrent(_ file: String?, requested: Bool = false) async {
     guard service != nil else { return }
     guard let file else {
       guard path != nil else { return }
@@ -284,7 +331,7 @@ final class AppModel: EffectPresenter {
       blocks = []
       return
     }
-    if file != path { await navigate(file, via: .replace, fromCore: true) }
+    if requested || file != path { await navigate(file, via: .replace, fromCore: true) }
   }
 
   func receive(_ url: URL) {
@@ -377,7 +424,7 @@ final class AppModel: EffectPresenter {
       // tap gives the file's actions, so only a link or a search hit shows one here.
       if !fromCore, kind != .other {
         observed = file
-        core.dispatch(.fileOpened(path: file))
+        core.dispatch(.fileShown(path: file))
       }
       let (text, rendered): (String?, [Block]) =
         kind == .image
@@ -559,11 +606,22 @@ final class AppModel: EffectPresenter {
   /// The theme file picker of Settings (S8) is still its own.
   func pickThemeFile() {}
 
+  /// The system share sheet with `file` of the open vault, once its text is saved; after the core's
+  /// sheet it was pressed in has gone.
   func share(title: String, text: String, file: String?) {
     Task {
-      guard let service, let file else { return }
-      do { paneSharedFile = try await service.shareFile(file) } catch { showToast(fileMessage(error)) }
+      guard let service, let file, await flush() else { return }
+      do {
+        let shared = try await service.shareFile(file)
+        guard self.service === service else { return }
+        if coreSheet || sheetShown { shareAfterSheet = shared } else { paneSharedFile = shared }
+      } catch { showToast(fileMessage(error)) }
     }
+  }
+
+  /// The user leaves the vault: save, and tell the core whether the text is safe.
+  func flushDocument() {
+    Task { core.dispatch(.documentFlushed(saved: await flush())) }
   }
 
   func focusEditor(keyboard: Bool) {}
