@@ -253,6 +253,7 @@ fn sibling_content_offset(above: &str, line: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::markdown::edit::marks::{marked, unmarked};
 
     /// The text and cursor after Return at `cursor`, when a list handles it.
     fn enter(text: &str, cursor: usize) -> Option<(String, usize)> {
@@ -317,6 +318,110 @@ mod tests {
         assert_eq!(enter("- item", 0), None);
         // A selection is replaced by the widget's own line break.
         assert_eq!(plan_return("- item", 2..4), None);
+    }
+
+    /// Return in a list (architecture §11, decision 6): text with `|` as the caret, and the
+    /// result with the caret, or `None` when the widget inserts its plain line break.
+    #[test]
+    fn list_continuation_table() {
+        let table: &[(&str, Option<&str>)] = &[
+            ("- milk|", Some("- milk\n- |")),
+            ("* milk|", Some("* milk\n* |")),
+            ("+ milk|", Some("+ milk\n+ |")),
+            ("- [ ] milk|", Some("- [ ] milk\n- [ ] |")),
+            ("- [X] milk|", Some("- [X] milk\n- [ ] |")),
+            ("1. one|", Some("1. one\n2. |")),
+            ("1) one|", Some("1) one\n2) |")),
+            ("99. n|", Some("99. n\n100. |")),
+            ("  - nested|", Some("  - nested\n  - |")),
+            ("\t- tab|", Some("\t- tab\n\t- |")),
+            ("- 🦀|", Some("- 🦀\n- |")),
+            ("- sp|lit", Some("- sp\n- |lit")),
+            // An empty item at the top level ends the list.
+            ("- a\n- |", Some("- a\n|")),
+            ("- a\n- [ ] |", Some("- a\n|")),
+            ("1. a\n2. |", Some("1. a\n|")),
+            // An empty nested item steps out one level.
+            ("- a\n  - |", Some("- a\n- |")),
+            ("1. a\n   - [ ] |", Some("1. a\n2. |")),
+            ("- a\n  - b\n    - |", Some("- a\n  - b\n  - |")),
+            // Elsewhere the widget breaks the line.
+            ("plain|", None),
+            ("-not|", None),
+            ("2024| was", None),
+            ("|- item", None),
+            ("-| item", None),
+            ("# Heading|", None),
+        ];
+        for (before, after) in table {
+            let caret = before.find('|').unwrap();
+            let text = before.replace('|', "");
+            let result = plan_return(&text, caret..caret).map(|plan| {
+                let mut out = plan.apply(&text).unwrap();
+                out.insert(plan.selection.start, '|');
+                out
+            });
+            assert_eq!(result.as_deref(), *after, "{before:?}");
+        }
+    }
+
+    /// Task, Heading, Indent and Outdent: text with `[` `]` around the selection (or `|` as the
+    /// caret), and the result, or `None` when the command changes nothing.
+    #[test]
+    fn line_prefix_and_indent_table() {
+        type Command = fn(&str, Range<usize>) -> Option<EditPlan>;
+        let task: Command = |text, selection| toggle_line_prefix(text, selection, TASK_PREFIX);
+        let table: &[(&str, Command, &str, Option<&str>)] = &[
+            ("task", task, "it|em", Some("- [ ] it|em")),
+            ("task", task, "- [ ] it|em", Some("it|em")),
+            ("task", task, "- [ |] item", Some("|item")),
+            ("task", task, "a\nb|", Some("a\n- [ ] b|")),
+            ("task", task, "[it]em", Some("- [ ] [it]em")),
+            ("heading", cycle_heading, "Ti|tle", Some("# Ti|tle")),
+            ("heading", cycle_heading, "# Ti|tle", Some("## Ti|tle")),
+            ("heading", cycle_heading, "## Ti|tle", Some("### Ti|tle")),
+            ("heading", cycle_heading, "### Ti|tle", Some("Ti|tle")),
+            ("heading", cycle_heading, "#### Ti|tle", Some("Ti|tle")),
+            ("heading", cycle_heading, "#|tag", Some("# #|tag")),
+            ("heading", cycle_heading, "#| Title", Some("## |Title")),
+            ("heading", cycle_heading, "|", Some("# |")),
+            ("heading", cycle_heading, "one\n[two]", Some("one\n# [two]")),
+            ("indent", indent, "pl|ain", Some("  pl|ain")),
+            ("indent", indent, "- a|", Some("  - a|")),
+            ("indent", indent, "- a\n- b|", Some("- a\n  - b|")),
+            ("indent", indent, "1. a\n2. b|", Some("1. a\n   2. b|")),
+            ("indent", indent, "10. a\n11. b|", Some("10. a\n    11. b|")),
+            (
+                "indent",
+                indent,
+                "- a\n  - b\n  - c|",
+                Some("- a\n  - b\n    - c|"),
+            ),
+            ("indent", indent, "[a\nb]\nc", Some("  [a\n  b]\nc")),
+            ("indent", indent, "[a\n]b", Some("  [a\n]b")),
+            ("outdent", outdent, "- a\n  - b|", Some("- a\n- b|")),
+            ("outdent", outdent, "1. a\n   - b|", Some("1. a\n- b|")),
+            (
+                "outdent",
+                outdent,
+                "- a\n  - b\n    - c|",
+                Some("- a\n  - b\n  - c|"),
+            ),
+            ("outdent", outdent, "    te|xt", Some("  te|xt")),
+            ("outdent", outdent, " |x", Some("|x")),
+            ("outdent", outdent, "\tx|", Some("x|")),
+            ("outdent", outdent, "  [a\n  b]", Some("[a\nb]")),
+            ("outdent", outdent, "pl|ain", None),
+            ("outdent", outdent, "[a\nb]", None),
+        ];
+        for (name, command, before, after) in table {
+            let (text, selection) = marked(before);
+            let result = command(&text, selection).map(|plan| {
+                let out = plan.apply(&text).unwrap();
+                unmarked(&out, &plan.selection)
+            });
+            assert_eq!(result.as_deref(), *after, "{name} {before:?}");
+        }
     }
 
     #[test]

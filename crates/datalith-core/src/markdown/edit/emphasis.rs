@@ -186,6 +186,7 @@ fn runs(text: &str, region: Range<usize>) -> Vec<Run> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::markdown::edit::marks::{marked, unmarked};
 
     #[test]
     fn toggle_wrap_wraps_then_unwraps() {
@@ -199,6 +200,40 @@ mod tests {
         );
         assert_eq!(toggle_wrap("", "[[", "]]"), ("[[]]".to_owned(), 2..2));
         assert_eq!(toggle_wrap("*", "*", "*"), ("***".to_owned(), 1..2));
+    }
+
+    /// The mobile rule (architecture §11, decision 5): `|` is the caret, `[` `]` the selection.
+    #[test]
+    fn toggle_emphasis_table() {
+        use Emphasis::{Bold, Italic};
+        let table = [
+            (Bold, "**bo|ld**", "bo|ld"),
+            (Italic, "*it|al*", "it|al"),
+            (Bold, "*it|al*", "***it|al***"),
+            (Italic, "**bo|ld**", "***bo|ld***"),
+            (Bold, "***x|y***", "*x|y*"),
+            (Italic, "***x|y***", "**x|y**"),
+            (Bold, "**|a**", "|a"),
+            (Bold, "**a|**", "a|"),
+            (Bold, "[bold]", "**[bold]**"),
+            (Bold, "**[bold]**", "[bold]"),
+            (Bold, "[**bold**]", "[bold]"),
+            (Italic, "[*it*]", "[it]"),
+            (Bold, "pl|ain", "pl**|**ain"),
+            (Italic, "pl|ain", "pl*|*ain"),
+            (Bold, "a **b** c|", "a **b** c**|**"),
+            (Bold, "**a**|", "**a****|**"),
+            (Bold, "x\n**b|**", "x\nb|"),
+            (Bold, "🦀 **é|t**", "🦀 é|t"),
+        ];
+        for (emphasis, before, after) in table {
+            let (text, selection) = marked(before);
+            let plan = toggle_emphasis(&text, selection, emphasis).unwrap();
+            let out = unmarked(&plan.apply(&text).unwrap(), &plan.selection);
+            assert_eq!(out, after, "{emphasis:?} {before:?}");
+        }
+        // The desktop rule wraps a caret inside a run instead of removing it.
+        assert_eq!(toggle_wrap("", "**", "**"), ("****".to_owned(), 2..2));
     }
 
     #[test]

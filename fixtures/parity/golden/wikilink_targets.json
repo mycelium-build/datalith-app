@@ -1,0 +1,382 @@
+[
+  {
+    "caret": 13,
+    "caret_utf16": 13,
+    "context": {
+      "query": "Same Na",
+      "range": [
+        4,
+        13
+      ],
+      "range_utf16": [
+        4,
+        13
+      ]
+    },
+    "note": "parity/Lists.md",
+    "suggestions": [
+      {
+        "caret": 32,
+        "caret_utf16": 32,
+        "detail": "parity/archive",
+        "label": "Same Name",
+        "path": "parity/archive/Same Name.md",
+        "target": "parity/archive/Same Name",
+        "text": "See [[parity/archive/Same Name]]"
+      },
+      {
+        "caret": 30,
+        "caret_utf16": 30,
+        "detail": "parity/notes",
+        "label": "Same Name",
+        "path": "parity/notes/Same Name.md",
+        "target": "parity/notes/Same Name",
+        "text": "See [[parity/notes/Same Name]]"
+      }
+    ],
+    "text": "See [[Same Na"
+  },
+  {
+    "caret": 16,
+    "caret_utf16": 16,
+    "context": {
+      "query": "notes/Same",
+      "range": [
+        4,
+        16
+      ],
+      "range_utf16": [
+        4,
+        16
+      ]
+    },
+    "note": "parity/Lists.md",
+    "suggestions": [
+      {
+        "caret": 30,
+        "caret_utf16": 30,
+        "detail": "parity/notes",
+        "label": "Same Name",
+        "path": "parity/notes/Same Name.md",
+        "target": "parity/notes/Same Name",
+        "text": "See [[parity/notes/Same Name]]"
+      }
+    ],
+    "text": "See [[notes/Same"
+  },
+  {
+    "caret": 9,
+    "caret_utf16": 9,
+    "context": {
+      "query": "Sur",
+      "range": [
+        4,
+        11
+      ],
+      "range_utf16": [
+        4,
+        11
+      ]
+    },
+    "note": "parity/Lists.md",
+    "suggestions": [
+      {
+        "caret": 18,
+        "caret_utf16": 18,
+        "detail": "parity",
+        "label": "Surrogates",
+        "path": "parity/Surrogates.md",
+        "target": "Surrogates",
+        "text": "See [[Surrogates]] later"
+      }
+    ],
+    "text": "See [[Sur]] later"
+  },
+  {
+    "caret": 12,
+    "caret_utf16": 10,
+    "context": {
+      "query": "Surro",
+      "range": [
+        5,
+        12
+      ],
+      "range_utf16": [
+        3,
+        10
+      ]
+    },
+    "note": "parity/Lists.md",
+    "suggestions": [
+      {
+        "caret": 19,
+        "caret_utf16": 17,
+        "detail": "parity",
+        "label": "Surrogates",
+        "path": "parity/Surrogates.md",
+        "target": "Surrogates",
+        "text": "🦀 [[Surrogates]]"
+      }
+    ],
+    "text": "🦀 [[Surro"
+  },
+  {
+    "caret": 8,
+    "caret_utf16": 8,
+    "context": null,
+    "note": "parity/Lists.md",
+    "suggestions": [],
+    "text": "See [[Su"
+  },
+  {
+    "caret": 21,
+    "caret_utf16": 21,
+    "context": null,
+    "note": "parity/Lists.md",
+    "suggestions": [],
+    "text": "See [[Same Name|label"
+  },
+  {
+    "caret": 18,
+    "caret_utf16": 18,
+    "context": null,
+    "note": "parity/Lists.md",
+    "suggestions": [],
+    "text": "See [[Same Name]] "
+  },
+  {
+    "caret": 12,
+    "caret_utf16": 12,
+    "context": {
+      "query": "Node 0",
+      "range": [
+        4,
+        12
+      ],
+      "range_utf16": [
+        4,
+        12
+      ]
+    },
+    "note": "parity/Lists.md",
+    "suggestions": [
+      {
+        "caret": 16,
+        "caret_utf16": 16,
+        "detail": "parity/graph/nodes",
+        "label": "Node 001",
+        "path": "parity/graph/nodes/Node 001.md",
+        "target": "Node 001",
+        "text": "See [[Node 001]]"
+      },
+      {
+        "caret": 16,
+        "caret_utf16": 16,
+        "detail": "parity/graph/nodes",
+        "label": "Node 002",
+        "path": "parity/graph/nodes/Node 002.md",
+        "target": "Node 002",
+        "text": "See [[Node 002]]"
+      },
+      {
+        "caret": 16,
+        "caret_utf16": 16,
+        "detail": "parity/graph/nodes",
+        "label": "Node 003",
+        "path": "parity/graph/nodes/Node 003.md",
+        "target": "Node 003",
+        "text": "See [[Node 003]]"
+      },
+      {
+        "caret": 16,
+        "caret_utf16": 16,
+        "detail": "parity/graph/nodes",
+        "label": "Node 004",
+        "path": "parity/graph/nodes/Node 004.md",
+        "target": "Node 004",
+        "text": "See [[Node 004]]"
+      },
+      {
+        "caret": 16,
+        "caret_utf16": 16,
+        "detail": "parity/graph/nodes",
+        "label": "Node 005",
+        "path": "parity/graph/nodes/Node 005.md",
+        "target": "Node 005",
+        "text": "See [[Node 005]]"
+      },
+      {
+        "caret": 16,
+        "caret_utf16": 16,
+        "detail": "parity/graph/nodes",
+        "label": "Node 006",
+        "path": "parity/graph/nodes/Node 006.md",
+        "target": "Node 006",
+        "text": "See [[Node 006]]"
+      },
+      {
+        "caret": 16,
+        "caret_utf16": 16,
+        "detail": "parity/graph/nodes",
+        "label": "Node 007",
+        "path": "parity/graph/nodes/Node 007.md",
+        "target": "Node 007",
+        "text": "See [[Node 007]]"
+      },
+      {
+        "caret": 16,
+        "caret_utf16": 16,
+        "detail": "parity/graph/nodes",
+        "label": "Node 008",
+        "path": "parity/graph/nodes/Node 008.md",
+        "target": "Node 008",
+        "text": "See [[Node 008]]"
+      },
+      {
+        "caret": 16,
+        "caret_utf16": 16,
+        "detail": "parity/graph/nodes",
+        "label": "Node 009",
+        "path": "parity/graph/nodes/Node 009.md",
+        "target": "Node 009",
+        "text": "See [[Node 009]]"
+      },
+      {
+        "caret": 16,
+        "caret_utf16": 16,
+        "detail": "parity/graph/nodes",
+        "label": "Node 010",
+        "path": "parity/graph/nodes/Node 010.md",
+        "target": "Node 010",
+        "text": "See [[Node 010]]"
+      },
+      {
+        "caret": 16,
+        "caret_utf16": 16,
+        "detail": "parity/graph/nodes",
+        "label": "Node 011",
+        "path": "parity/graph/nodes/Node 011.md",
+        "target": "Node 011",
+        "text": "See [[Node 011]]"
+      },
+      {
+        "caret": 16,
+        "caret_utf16": 16,
+        "detail": "parity/graph/nodes",
+        "label": "Node 012",
+        "path": "parity/graph/nodes/Node 012.md",
+        "target": "Node 012",
+        "text": "See [[Node 012]]"
+      },
+      {
+        "caret": 16,
+        "caret_utf16": 16,
+        "detail": "parity/graph/nodes",
+        "label": "Node 013",
+        "path": "parity/graph/nodes/Node 013.md",
+        "target": "Node 013",
+        "text": "See [[Node 013]]"
+      },
+      {
+        "caret": 16,
+        "caret_utf16": 16,
+        "detail": "parity/graph/nodes",
+        "label": "Node 014",
+        "path": "parity/graph/nodes/Node 014.md",
+        "target": "Node 014",
+        "text": "See [[Node 014]]"
+      },
+      {
+        "caret": 16,
+        "caret_utf16": 16,
+        "detail": "parity/graph/nodes",
+        "label": "Node 015",
+        "path": "parity/graph/nodes/Node 015.md",
+        "target": "Node 015",
+        "text": "See [[Node 015]]"
+      },
+      {
+        "caret": 16,
+        "caret_utf16": 16,
+        "detail": "parity/graph/nodes",
+        "label": "Node 016",
+        "path": "parity/graph/nodes/Node 016.md",
+        "target": "Node 016",
+        "text": "See [[Node 016]]"
+      }
+    ],
+    "text": "See [[Node 0"
+  },
+  {
+    "caret": 18,
+    "caret_utf16": 8,
+    "context": {
+      "query": "日本語",
+      "range": [
+        7,
+        18
+      ],
+      "range_utf16": [
+        3,
+        8
+      ]
+    },
+    "note": "parity/Lists.md",
+    "suggestions": [],
+    "text": "日本 [[日本語"
+  },
+  {
+    "caret": 12,
+    "caret_utf16": 12,
+    "context": {
+      "query": "Surrogates",
+      "range": [
+        0,
+        12
+      ],
+      "range_utf16": [
+        0,
+        12
+      ]
+    },
+    "note": "parity/Surrogates.md",
+    "suggestions": [],
+    "text": "[[Surrogates"
+  },
+  {
+    "caret": 17,
+    "caret_utf16": 17,
+    "context": {
+      "query": "Welc",
+      "range": [
+        11,
+        17
+      ],
+      "range_utf16": [
+        11,
+        17
+      ]
+    },
+    "note": "parity/Lists.md",
+    "suggestions": [
+      {
+        "caret": 22,
+        "caret_utf16": 22,
+        "detail": null,
+        "label": "Welcome",
+        "path": "Welcome.md",
+        "target": "Welcome",
+        "text": "first line\n[[Welcome]]\nlast"
+      }
+    ],
+    "text": "first line\n[[Welc\nlast"
+  },
+  {
+    "caret": 16,
+    "caret_utf16": 16,
+    "context": null,
+    "note": "parity/Lists.md",
+    "suggestions": [],
+    "text": "[[Shortcuts#Keys"
+  }
+]

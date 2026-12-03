@@ -193,15 +193,22 @@ pub fn plan_return_utf16(text: &str, selection: &Range<u32>) -> Option<Utf16Plan
 
 /// The byte offset where the line holding `offset` starts.
 fn line_start(text: &str, offset: usize) -> usize {
-    text.get(..offset)
-        .and_then(|before| before.rfind('\n'))
+    // Bytes, not `str::get`: `offset` may sit inside a character (the last byte of a selection).
+    let before = text
+        .as_bytes()
+        .get(..offset.min(text.len()))
+        .unwrap_or_default();
+    before
+        .iter()
+        .rposition(|&byte| byte == b'\n')
         .map_or(0, |newline| newline.saturating_add(1))
 }
 
 /// The byte offset where the line holding `offset` ends, before its line break.
 fn line_end(text: &str, offset: usize) -> usize {
-    text.get(offset..)
-        .and_then(|after| after.find('\n'))
+    text.as_bytes()
+        .get(offset..)
+        .and_then(|after| after.iter().position(|&byte| byte == b'\n'))
         .map_or(text.len(), |newline| offset.saturating_add(newline))
 }
 
@@ -228,7 +235,8 @@ fn touched_lines(text: &str, selection: &Range<usize>) -> Vec<usize> {
 }
 
 /// Where `offset` lands after `edits` (ascending, non-overlapping, in the original text). An
-/// offset inside a replaced range lands at the start of its replacement.
+/// offset inside a replaced range lands after its replacement, as iOS places the caret after
+/// a heading prefix it rewrites.
 fn map_offset(edits: &[TextEdit], offset: usize) -> usize {
     let mut added = 0usize;
     let mut removed = 0usize;
@@ -240,6 +248,7 @@ fn map_offset(edits: &[TextEdit], offset: usize) -> usize {
             return edit
                 .range
                 .start
+                .saturating_add(edit.replacement.len())
                 .saturating_add(added)
                 .saturating_sub(removed);
         }
@@ -255,6 +264,34 @@ fn plan_keeping_selection(mut edits: Vec<TextEdit>, selection: &Range<usize>) ->
     let selection = map_offset(&edits, selection.start)..map_offset(&edits, selection.end);
     edits.reverse();
     Some(EditPlan { edits, selection })
+}
+
+/// Test texts with `|` at the caret, or `[` and `]` around the selection.
+#[cfg(test)]
+mod marks {
+    use std::ops::Range;
+
+    /// `text` without its markers, and the selection they mark.
+    pub fn marked(text: &str) -> (String, Range<usize>) {
+        if let Some(caret) = text.find('|') {
+            return (text.replace('|', ""), caret..caret);
+        }
+        let start = text.find('[').unwrap();
+        let end = text.find(']').unwrap().saturating_sub(1);
+        (text.replacen('[', "", 1).replacen(']', "", 1), start..end)
+    }
+
+    /// `text` with markers at `selection`.
+    pub fn unmarked(text: &str, selection: &Range<usize>) -> String {
+        let mut out = text.to_owned();
+        if selection.is_empty() {
+            out.insert(selection.start, '|');
+        } else {
+            out.insert(selection.end, ']');
+            out.insert(selection.start, '[');
+        }
+        out
+    }
 }
 
 #[cfg(test)]
@@ -275,6 +312,64 @@ mod tests {
         assert_eq!(utf16_to_byte(text, 3), Some(5));
         assert_eq!(utf16_to_byte(text, 6), Some(text.len()));
         assert_eq!(utf16_to_byte(text, 7), None);
+    }
+
+    /// Mobile widgets count UTF-16 code units: plans take and give them, edits in descending
+    /// order, the selection in the text after the plan.
+    #[test]
+    fn edit_plans_count_utf16() {
+        let edit = |start, end, replacement: &str| Utf16Edit {
+            start,
+            end,
+            replacement: replacement.to_owned(),
+        };
+
+        // 🦀 is two units: Bold inside `**bold**` removes the run, the caret stays in `bold`.
+        let text = "🦀 **bold** é";
+        let plan = command_utf16(text, &(7..7), Command::Bold).unwrap();
+        assert_eq!(plan.edits, [edit(3, 11, "bold")]);
+        assert_eq!(plan.selection, 5..5);
+
+        // The wikilink key wraps a CJK selection and selects it again.
+        let plan = command_utf16("日本 x", &(0..2), Command::Wikilink).unwrap();
+        assert_eq!(plan.edits, [edit(0, 2, "[[日本]]")]);
+        assert_eq!(plan.selection, 2..4);
+
+        // Heading after an emoji line.
+        let plan = command_utf16("🦀\n🦀", &(5..5), Command::Heading).unwrap();
+        assert_eq!(plan.edits, [edit(3, 3, "# ")]);
+        assert_eq!(plan.selection, 7..7);
+
+        // Indent over two lines: two edits, descending, the selection keeps its characters.
+        let plan = command_utf16("🦀\n🦀\nx", &(0..5), Command::Indent).unwrap();
+        assert_eq!(plan.edits, [edit(3, 3, "  "), edit(0, 0, "  ")]);
+        assert_eq!(plan.selection, 2..9);
+
+        // Return after an emoji item.
+        let plan = plan_return_utf16("- 🦀", &(4..4)).unwrap();
+        assert_eq!(plan.edits, [edit(4, 4, "\n- ")]);
+        assert_eq!(plan.selection, 7..7);
+
+        // An empty item after an emoji item ends the list.
+        let plan = plan_return_utf16("- 🦀\n- ", &(7..7)).unwrap();
+        assert_eq!(plan.edits, [edit(5, 7, "")]);
+        assert_eq!(plan.selection, 5..5);
+
+        // A caret inside a surrogate pair or past the end is refused, never clamped.
+        assert_eq!(command_utf16("🦀", &(1..1), Command::Bold), None);
+        assert_eq!(plan_return_utf16("- a", &(4..4)), None);
+        // A reversed selection is read start first.
+        let (start, end) = (2, 0);
+        let plan = command_utf16("ab", &(start..end), Command::Italic).unwrap();
+        assert_eq!(plan.edits, [edit(0, 2, "*ab*")]);
+
+        // A byte plan converts the same way, and applying it gives the text the units describe.
+        let byte_plan = command("é **x**", 5..5, Command::Bold).unwrap();
+        assert_eq!(byte_plan.apply("é **x**").unwrap(), "é x");
+        assert_eq!(
+            byte_plan.to_utf16("é **x**").unwrap().edits,
+            [edit(2, 7, "x")]
+        );
     }
 
     #[test]

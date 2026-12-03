@@ -582,3 +582,92 @@ pub fn graph_layout(vault: &FixtureVault, base: &str, view: &str) -> Result<Valu
             .collect::<Vec<_>>(),
     }))
 }
+
+/// The cases of `wikilink_context_and_targets_match_desktop`.
+///
+/// Each is the note being edited and its text with the last `|` at the caret: duplicated
+/// names, a folder query, a query under the 3-character minimum, a labelled and a closed link,
+/// an anchor, a CJK query, a surrogate pair before the link, a caret before `]]`, a link on a
+/// middle line, the edited note itself, and more matches than `MAX_SUGGESTIONS`.
+pub const WIKILINK_CASES: [(&str, &str); 12] = [
+    ("parity/Lists.md", "See [[Same Na|"),
+    ("parity/Lists.md", "See [[notes/Same|"),
+    ("parity/Lists.md", "See [[Sur|]] later"),
+    ("parity/Lists.md", "🦀 [[Surro|"),
+    ("parity/Lists.md", "See [[Su|"),
+    ("parity/Lists.md", "See [[Same Name|label|"),
+    ("parity/Lists.md", "See [[Same Name]] |"),
+    ("parity/Lists.md", "See [[Node 0|"),
+    ("parity/Lists.md", "日本 [[日本語|"),
+    ("parity/Surrogates.md", "[[Surrogates|"),
+    ("parity/Lists.md", "first line\n[[Welc|\nlast"),
+    ("parity/Lists.md", "[[Shortcuts#Keys|"),
+];
+
+/// The wiki link the desktop popup finds at the caret, its suggestions and what they insert.
+///
+/// It follows `refresh` and `accept` in `crates/datalith-ui/src/editors/markdown/wikilink.rs`,
+/// with every range in bytes and in UTF-16 units for the mobile widgets.
+///
+/// # Errors
+/// Returns an error when an offset of a case is not a character boundary.
+pub fn wikilink_targets(vault: &FixtureVault) -> Result<Value> {
+    use datalith_core::markdown::edit::{byte_to_utf16, wikilink};
+
+    let utf16 = |text: &str, offset: usize| {
+        byte_to_utf16(text, offset).context("offset inside a character")
+    };
+    let mut cases = Vec::new();
+    for (note, marked) in WIKILINK_CASES {
+        let caret = marked.rfind('|').context("a caret")?;
+        let mut text = marked.to_owned();
+        text.replace_range(caret..=caret, "");
+        let source = vault.root.join(note);
+        let link = wikilink::suggestion_context(&text, &(caret..caret));
+        let mut suggestions = Vec::new();
+        if let Some(link) = &link {
+            for item in vault.catalog.suggest_wiki_links(
+                &link.query,
+                Some(&source),
+                wikilink::MAX_SUGGESTIONS,
+            ) {
+                let target = vault.catalog.wiki_link_target(&item.path, &item.label);
+                let plan = wikilink::accept(link, &target);
+                let after = plan.apply(&text).context("accept fits the text")?;
+                // The desktop's own insertion: `[[target]]` over the link's range.
+                let mut desktop = text.clone();
+                desktop.replace_range(link.range.clone(), &format!("[[{target}]]"));
+                anyhow::ensure!(
+                    after == desktop,
+                    "accept differs from the desktop's insertion"
+                );
+                suggestions.push(json!({
+                    "label": item.label,
+                    "detail": item.detail,
+                    "path": item.path,
+                    "target": target,
+                    "text": after,
+                    "caret": plan.selection.start,
+                    "caret_utf16": utf16(&after, plan.selection.start)?,
+                }));
+            }
+        }
+        let context = match &link {
+            Some(link) => json!({
+                "query": link.query,
+                "range": [link.range.start, link.range.end],
+                "range_utf16": [utf16(&text, link.range.start)?, utf16(&text, link.range.end)?],
+            }),
+            None => Value::Null,
+        };
+        cases.push(json!({
+            "note": note,
+            "text": text,
+            "caret": caret,
+            "caret_utf16": utf16(&text, caret)?,
+            "context": context,
+            "suggestions": suggestions,
+        }));
+    }
+    Ok(Value::Array(cases))
+}
