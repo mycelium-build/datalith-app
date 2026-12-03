@@ -3,22 +3,232 @@ import SwiftUI
 // The registry of ScreenId (architecture §12.7): how each screen arranges its content and the
 // surfaces the core lists for it. A new screen fails this build until it is arranged here.
 
-struct ScreenHost<Content: View>: View {
+/// What a screen shows: the core's view of it.
+enum ScreenContent {
+  /// The sidebar; `opening` while the drawer shows it, `allowsTap` false while a pan moves it.
+  case sidebar(SidebarView, opening: Bool, allowsTap: () -> Bool)
+  case noVault(ShellRoute)
+}
+
+struct ScreenHost: View {
   let screen: ScreenId
-  let surfaces: [SurfaceView]
+  let content: ScreenContent
   let dispatch: (Action) -> Void
-  @ViewBuilder let content: Content
 
   var body: some View {
     switch screen {
     case .sidebar:
-      // The tree fills the drawer; its toolbar sits at the bottom, within thumb reach.
-      VStack(spacing: 0) {
-        content.frame(maxHeight: .infinity)
-        ForEach(surfaces, id: \.surface) { surface in
-          SurfaceHost(surface: surface, dispatch: dispatch)
+      if case .sidebar(let view, let opening, let allowsTap) = content {
+        SidebarScreen(view: view, opening: opening, allowsTap: allowsTap, dispatch: dispatch)
+      }
+    case .noVault:
+      if case .noVault(.noVault(let title, let actions)) = content {
+        NoVaultScreen(title: title, actions: actions, dispatch: dispatch)
+      }
+    }
+  }
+}
+
+/// The first run: the logo, the title and the one action, Open folder.
+private struct NoVaultScreen: View {
+  let title: String
+  let actions: SurfaceView
+  let dispatch: (Action) -> Void
+
+  var body: some View {
+    VStack(spacing: 16) {
+      Image(Logo.assetName).resizable().interpolation(.none).frame(width: 64, height: 64)
+        .accessibilityHidden(true)
+      Text(title).themeFont(.headings, .title2, size: 22).multilineTextAlignment(.center)
+        .foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
+      SurfaceHost(surface: actions, dispatch: dispatch)
+        .padding(.vertical, 4)
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
+    }
+    .padding(16).frame(maxWidth: 360)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(Theme.canvas.ignoresSafeArea())
+  }
+}
+
+/// The sidebar: the vault's name and switcher, the tree, the toolbar. A tap opens a file or folds a
+/// folder; a long press gives the row's actions, or the root's on empty space.
+private struct SidebarScreen: View {
+  let view: SidebarView
+  let opening: Bool
+  let allowsTap: () -> Bool
+  let dispatch: (Action) -> Void
+  @State private var headerInsets = UIEdgeInsets.zero
+  @State private var cornerInsets = UIEdgeInsets.zero
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 8) {
+        Text(view.vaultName).themeFont(.headings, .headline, size: 20)
+          .foregroundStyle(Theme.sidebarInk).lineLimit(nil)
+          .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+          .accessibilityAddTraits(.isHeader)
+        if let readOnly = view.readOnly {
+          Text(readOnly).font(.caption).foregroundStyle(Theme.muted)
+            .padding(.horizontal, 8).padding(.vertical, 2)
+            .background(Theme.border, in: Capsule())
+        }
+        SurfaceHost(surface: view.header, dispatch: dispatch)
+        Spacer(minLength: 0)
+      }
+      .padding(.leading, max(12, headerInsets.left)).padding(.trailing, max(4, headerInsets.right))
+      .padding(.vertical, 2).frame(minHeight: 48)
+      .background { SidebarSafeArea(insets: $headerInsets, useMargins: true) }
+      Divider().overlay(Theme.border)
+      if let hint = view.emptyHint {
+        Text(hint).foregroundStyle(Theme.muted).padding()
+      }
+      TreeView(rows: view.rows, opening: opening, allowsTap: allowsTap, dispatch: dispatch)
+      Divider().overlay(Theme.border)
+      SurfaceHost(surface: view.toolbar, dispatch: dispatch)
+        .padding(.leading, cornerInsets.left).padding(.trailing, cornerInsets.right)
+        .frame(height: 48)
+        .background(Theme.sidebar.ignoresSafeArea(.container, edges: .bottom))
+        .background { SidebarSafeArea(insets: $cornerInsets) }
+    }
+    .background(Theme.sidebar.ignoresSafeArea())
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("sidebar")
+  }
+}
+
+private struct TreeView: View {
+  let rows: [FileRow]
+  let opening: Bool
+  let allowsTap: () -> Bool
+  let dispatch: (Action) -> Void
+
+  var body: some View {
+    GeometryReader { geo in
+      ScrollViewReader { proxy in
+        ScrollView {
+          VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+              ForEach(rows, id: \.path) { row in
+                TreeRow(row: row, allowsTap: allowsTap, dispatch: dispatch).id(row.path)
+              }
+            }
+            // The tree's empty space: a long press offers the new items at the root.
+            Color.clear.frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+              .onLongPressGesture {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                dispatch(.emptyTreeLongPressed)
+              }
+              .accessibilityHidden(true)
+          }.frame(minHeight: geo.size.height, alignment: .top)
+        }
+        .accessibilityIdentifier("sidebar.tree")
+        // An opening drawer, and a new current file, show the current row.
+        .task(id: Reveal(selected: rows.first(where: \.selected)?.path, opening: opening)) {
+          guard opening, let selected = rows.first(where: \.selected)?.path else { return }
+          await Task.yield()
+          if !Task.isCancelled { proxy.scrollTo(selected, anchor: .center) }
         }
       }
     }
+  }
+
+  private struct Reveal: Equatable {
+    let selected: String?
+    let opening: Bool
+  }
+}
+
+private struct TreeRow: View {
+  let row: FileRow
+  let allowsTap: () -> Bool
+  let dispatch: (Action) -> Void
+
+  private func open() {
+    guard allowsTap() else { return }
+    dispatch(row.kind == .folder ? .folderToggled(path: row.path) : .fileOpened(path: row.path))
+  }
+
+  private func hold() {
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    dispatch(.rowLongPressed(path: row.path))
+  }
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+      Pixel(row.icon.assetName).foregroundStyle(Theme.sidebarInk)
+      Text(row.name).foregroundStyle(Theme.sidebarInk).multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 0)
+    }
+    .padding(.leading, CGFloat(row.depth) * 16 + 12)
+    .padding(.trailing, 10).padding(.vertical, 7)
+    .frame(minHeight: 44).contentShape(Rectangle())
+    .background(row.selected ? Theme.selected : .clear)
+    .pointerHighlight()
+    .gesture(
+      LongPressGesture().exclusively(before: TapGesture()).onEnded { gesture in
+        switch gesture {
+        case .first: hold()
+        case .second: open()
+        }
+      }
+    )
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(row.name)
+    .accessibilityAddTraits(.isButton)
+    .accessibilityAddTraits(row.selected ? .isSelected : [])
+    .accessibilityIdentifier(row.path)
+    .accessibilityAction { open() }
+  }
+}
+
+/// UIKit resolves the local safe area against the owning window's corners (the Duo's rounded
+/// corners and hinge). Measuring the unpadded bar keeps changes to its children out of it.
+private struct SidebarSafeArea: UIViewRepresentable {
+  @Binding var insets: UIEdgeInsets
+  var useMargins = false
+
+  final class Marker: UIView {
+    var changed: ((UIEdgeInsets) -> Void)?
+    var useMargins = false
+    private var last = UIEdgeInsets.zero
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      measure()
+    }
+
+    override func safeAreaInsetsDidChange() {
+      super.safeAreaInsetsDidChange()
+      measure()
+    }
+
+    func measure() {
+      guard window != nil else { return }
+      let insets: UIEdgeInsets
+      if #available(iOS 26, *) {
+        insets = edgeInsets(
+          for: useMargins
+            ? .margins(cornerAdaptation: .horizontal) : .safeArea(cornerAdaptation: .horizontal))
+      } else {
+        insets = safeAreaInsets
+      }
+      guard last != insets else { return }
+      last = insets
+      DispatchQueue.main.async { [weak self] in self?.changed?(insets) }
+    }
+  }
+
+  func makeUIView(context: Context) -> Marker {
+    let marker = Marker()
+    marker.isUserInteractionEnabled = false
+    return marker
+  }
+
+  func updateUIView(_ marker: Marker, context: Context) {
+    marker.changed = { insets = $0 }
+    marker.useMargins = useMargins
+    marker.measure()
   }
 }

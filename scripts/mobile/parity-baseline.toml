@@ -142,7 +142,7 @@ text = 10
 ["apps/native-ios/Datalith/AppModel.swift"]
 glyph = 1
 text = 7
-storage = 9
+storage = 3
 
 ["apps/native-ios/Datalith/BaseCellField.swift"]
 control = 5
@@ -159,22 +159,16 @@ glyph = 5
 text = 13
 
 ["apps/native-ios/Datalith/BrowserActions.swift"]
-control = 1
-text = 2
-
-["apps/native-ios/Datalith/BrowserSheets.swift"]
-control = 14
-glyph = 5
-text = 18
+text = 1
 
 ["apps/native-ios/Datalith/DatalithApp.swift"]
-control = 5
+control = 4
 glyph = 1
-text = 15
+text = 12
 
 ["apps/native-ios/Datalith/FileShare.swift"]
-control = 2
-text = 2
+control = 1
+text = 1
 
 ["apps/native-ios/Datalith/FontSettings.swift"]
 control = 5
@@ -228,14 +222,9 @@ text = 21
 storage = 3
 
 ["apps/native-ios/Datalith/Shell.swift"]
-control = 28
+control = 26
 glyph = 1
 text = 20
-
-["apps/native-ios/Datalith/Sidebar.swift"]
-control = 12
-glyph = 2
-text = 10
 
 ["apps/native-ios/Datalith/Theme.swift"]
 control = 4
@@ -279,6 +268,3 @@ storage = 1
 
 ["apps/native-ios/Shared/ShareBarTheme.swift"]
 storage = 1
-
-["apps/native-ios/Shared/SharedVaults.swift"]
-storage = 2

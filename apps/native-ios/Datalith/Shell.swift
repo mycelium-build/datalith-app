@@ -11,12 +11,16 @@ struct Shell: View {
   @State private var fold: FoldState = .unavailable
   @State private var pull: CGFloat = 0
   @State private var editorControls = EditorControls()
+  @Environment(\.colorScheme) private var scheme
+  private let core = Core.shared
 
   var body: some View {
     GeometryReader { geo in
       let layout = PaneLayout(size: geo.size, regular: horizontalSize == .regular,
                               accessible: size.isAccessibilitySize, docked: model.docked,
-                              editing: model.editing, fold: fold, division: division(in: geo))
+                              editing: model.editing, fold: fold, division: division(in: geo),
+                              // The parity walk sets the layout class, whatever the window.
+                              columns: AppModel.walking && core.store.shell.layout == .wide)
       let wide = layout.wide
       let width = layout.sidebar.width
       let reveal = model.settings ? 0 : min(width, max(0, (model.drawer ? width : 0) + translation))
@@ -56,21 +60,15 @@ struct Shell: View {
               .accessibilityAction(.escape) { settle { model.drawer = false } }
           }
         }
-        Color.clear.allowsHitTesting(false)
-          .vaultToast(bottom: model.settings ? 8 : 58,
-                     visible: model.browserSheet == nil && model.todo.sheet == nil && !model.base.hasSheet
-                       && !(model.settings && UIDevice.current.userInterfaceIdiom == .pad))
-          .frame(width: layout.content.width, height: layout.content.height)
-          .offset(x: layout.content.minX, y: layout.content.minY)
       }
       .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
       .disabled(layout.presentationPane != nil && (
-        model.browserSheet != nil || model.paneSharedFile != nil || model.safariURL != nil
+        model.coreSheet || model.paneSharedFile != nil || model.safariURL != nil
           || model.todo.sheet != nil || model.base.hasSheet))
       .paneSheetHost(frame: layout.presentationPane)
       .background {
         ShellPan(
-          blocked: model.settings || model.browserSheet != nil || model.paneSharedFile != nil || model.picker || model.todo.sheet != nil
+          blocked: model.settings || model.coreSheet || model.paneSharedFile != nil || model.picker || model.todo.sheet != nil
             || model.base.hasSheet,
           wide: wide, drawer: model.drawer,
           sidebarFrame: layout.sidebar, foldChanged: { fold = $0 },
@@ -92,7 +90,6 @@ struct Shell: View {
                 case .drawer:
                   let initial = model.drawer ? width : 0
                   model.drawer = initial + delta + speed * 0.16 > width / 2
-                  if model.drawer { model.searching = false }
                 case .search: if delta >= 64 { model.showSearch() }
                 case .dismissSearch: if delta < -58 { model.searching = false }
                 }
@@ -103,10 +100,15 @@ struct Shell: View {
           })
       }
       .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: layout.posture)
-      .onChange(of: wide) { _, _ in
+      .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.drawer)
+      .onChange(of: wide, initial: true) { _, wide in
         translation = 0
         pull = 0
-        model.drawer = false
+        // Wide layouts dock the sidebar; the core closes the drawer.
+        if !AppModel.walking { core.dispatch(.layoutChanged(class: wide ? .wide : .compact)) }
+      }
+      .onChange(of: scheme, initial: true) { _, scheme in
+        core.dispatch(.systemAppearanceChanged(dark: scheme == .dark))
       }
     }.appAppearance().environment(model)
   }
@@ -131,15 +133,26 @@ struct Shell: View {
               Button("Done") { model.settings = false }
             }.withoutSystemBarMaterial()
           }
-        }.appAppearance().vaultToast().presentationSizing(.form)
+        }.appAppearance().presentationSizing(.form)
       }
       .paneSheet(
         isPresented: Binding(
-          get: { model.browserSheet != nil }, set: { if !$0 { model.browserSheet = nil } }),
+          get: { core.store.shell.sheet != nil },
+          set: { if !$0, core.store.shell.sheet != nil { core.dispatch(.sheetDismissed) } }),
         onDismiss: {
+          model.sheetShown = false
+          if model.pickAfterSheet {
+            model.pickAfterSheet = false
+            model.picker = true
+          }
           if model.editing && model.focusEditorOnOpen { editorControls.editor?.becomeFirstResponder() }
         }
-      ) { BrowserSheets(model: model) }
+      ) {
+        if let sheet = core.store.shell.sheet {
+          SheetHost(sheet: sheet, toasts: core.store.shell.toasts, dispatch: model.dispatch)
+            .onAppear { model.sheetShown = true }
+        }
+      }
       .paneSheet(
         isPresented: Binding(
           get: { model.safariURL != nil }, set: { if !$0 { model.safariURL = nil } })
@@ -157,11 +170,13 @@ struct Shell: View {
   private func settle(_ change: () -> Void) { withAnimation(.easeOut(duration: 0.2), change) }
 
   private func sidebar(docked: Bool, viewportWidth: CGFloat) -> some View {
-    Sidebar(
-      model: model, viewportWidth: viewportWidth,
-      allowsTap: { !model.rowTouchMoved && (docked || (model.drawer && translation == 0)) }
+    ScreenHost(
+      screen: .sidebar,
+      content: .sidebar(
+        core.store.sidebar, opening: docked || model.drawer,
+        allowsTap: { !model.rowTouchMoved && (docked || (model.drawer && translation == 0)) }),
+      dispatch: model.dispatch
     )
-    .background(Theme.sidebar.ignoresSafeArea())
   }
 
   private var documentTitle: some View {
@@ -240,11 +255,11 @@ struct Shell: View {
               }
             }
             IconAction(icon: "arrow-left", label: "Back", id: "back") {
-              if let file = model.back.last { Task { await model.navigate(file, via: .back) } }
+              if let file = model.back.last { Task { await model.navigate(file, via: .back, fromCore: false) } }
             }.disabled(model.back.isEmpty)
             IconAction(icon: "arrow-right", label: "Forward", id: "forward") {
               if let file = model.forward.last {
-                Task { await model.navigate(file, via: .forward) }
+                Task { await model.navigate(file, via: .forward, fromCore: false) }
               }
             }.disabled(model.forward.isEmpty)
             Spacer()
@@ -254,7 +269,7 @@ struct Shell: View {
               }.keyboardShortcut("e", modifiers: .command)
             }
             if let path = model.path, model.documentKind == .image || model.documentKind == .note || (model.documentKind == .other && model.hasText) {
-              ShareFileAction(model: model, path: path, toolbar: true)
+              ShareFileAction(model: model, path: path)
             }
             if model.path != nil, model.documentKind == .todo {
               IconAction(icon: "funnel", label: "Filter & sort", id: "todoFilter") {

@@ -19,8 +19,9 @@ struct PaneLayout {
     }
   }
 
+  /// `columns`: the core's layout class is wide whatever the width (the parity walk's wide step).
   init(size: CGSize, regular: Bool, accessible: Bool, docked: Bool, editing: Bool,
-       fold: FoldState, division: CGRect?) {
+       fold: FoldState, division: CGRect?, columns: Bool = false) {
     let bounds = CGRect(origin: .zero, size: size)
     let regularWidth = accessible ? min(400, size.width * 0.46) : min(320, size.width * 0.85)
     var content = bounds
@@ -40,7 +41,7 @@ struct PaneLayout {
         }
       }
       if !docked { sidebar = .zero }
-    } else if fold != .closed && regular && size.width >= 700 {
+    } else if fold != .closed && (columns || regular && size.width >= 700) {
       posture = .columns
       if docked {
         sidebar = CGRect(x: 0, y: 0, width: regularWidth, height: size.height)

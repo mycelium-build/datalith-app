@@ -9,43 +9,30 @@ final class CatalogEvents: CatalogListener {
   func changed(paths: [String], structureChanged: Bool) { receive(paths, structureChanged) }
 }
 
-/// The security scope and catalog have the same lifetime, including outstanding saves.
+/// The old namespace's vault over the session the core opened (the legacy bridge, until X1). The
+/// core holds the folder's security scope and the catalog; this wraps them for the screens not
+/// moved yet.
 actor VaultService {
+  /// The embedded documentation's stand-in: it has no folder on disk.
   static let documentation = URL(fileURLWithPath: "/datalith-embedded:/documentation")
   let url: URL
-  private let scoped: Bool
   private var plainEncoding: (path: String, encoding: String.Encoding, prefix: Data)?
   private var vault: Vault?
   private var listener: CatalogEvents?
   private var observation: DocumentObservation?
 
-  init(url: URL) {
-    self.url = url
-    scoped = url != Self.documentation && url.startAccessingSecurityScopedResource()
+  init(vault: Vault) {
+    let root = vault.root()
+    url = FileManager.default.fileExists(atPath: root)
+      ? URL(fileURLWithPath: root) : Self.documentation
+    self.vault = vault
   }
 
-  deinit { if scoped { url.stopAccessingSecurityScopedResource() } }
-
-  func open(events: CatalogEvents) throws -> (String, Bool, [TreeNode]) {
-    let data = try FileManager.default.url(
-      for: .applicationSupportDirectory, in: .userDomainMask,
-      appropriateFor: nil, create: true)
-    let session = try Vault.open(
-      root: url == Self.documentation ? "datalith-embedded:/documentation" : url.path,
-      appDataDir: data.path)
-    try session.subscribe(listener: events)
-    let tree = try session.tree()
-    vault = session
+  /// Listens to the catalog's changes; returns the tree.
+  func subscribe(events: CatalogEvents) throws -> [TreeNode] {
+    try vault?.subscribe(listener: events)
     listener = events
-    return (session.name(), session.writable(), tree)
-  }
-
-  func bookmark(id: String) throws -> SavedVault {
-    try SavedVault(
-      id: id, name: url.lastPathComponent,
-      bookmark: url.bookmarkData(
-        options: [], includingResourceValuesForKeys: nil,
-        relativeTo: nil))
+    return try tree()
   }
 
   func tree() throws -> [TreeNode] { try vault?.tree() ?? [] }
@@ -116,15 +103,6 @@ actor VaultService {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
     try bytes.write(to: export, options: .atomic)
     return file
-  }
-
-  func refreshNewNotes(known: Set<String>) throws -> [TreeNode] {
-    let tree = try self.tree()
-    // Clips arrive at the root. The watcher may already have indexed them while active.
-    for node in tree where node.kind == .note && !known.contains(node.path) {
-      try vault?.refresh(path: node.path)
-    }
-    return tree
   }
 
   func cover(_ path: String) -> UIImage? {
@@ -244,23 +222,6 @@ actor VaultService {
     return CGImageSourceCreateWithURL(file as CFURL, nil)
   }
 
-  func perform(_ action: FileAction) throws -> FileResult {
-    guard let vault else { throw CocoaError(.fileNoSuchFile) }
-    switch action {
-    case .create(let parent, let name, let kind):
-      return .created(try vault.create(parent: parent, name: name, kind: kind), kind)
-    case .relocate(let path, let parent, let filename):
-      return .relocated(path, try vault.relocate(key: path, parent: parent, filename: filename))
-    case .duplicate(let path):
-      _ = try vault.duplicate(key: path)
-      return .duplicated
-    case .delete(let path):
-      return .deleted(path, try vault.delete(key: path))
-    case .restore(let item, let reopen):
-      try vault.restore(item: item)
-      return .restored(reopen)
-    }
-  }
   func render(_ text: String) -> [Block] { renderMarkdown(text: text) }
   func write(_ text: String, to path: String) throws {
     guard let vault else { throw CocoaError(.fileNoSuchFile) }

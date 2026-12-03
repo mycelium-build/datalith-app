@@ -7,18 +7,52 @@ import SwiftUI
 struct SurfaceHost: View {
   let surface: SurfaceView
   let dispatch: (Action) -> Void
+  /// What a tap on an item sends: its command, unless the surface carries a row (a vault's).
+  var action: (Item) -> Action = { .command(id: $0.command) }
 
   var body: some View {
-    switch surface.surface {
-    case .sidebarToolbar:
-      // A row of bar glyphs under the tree, groups kept together in catalog order.
-      HStack(spacing: 4) {
-        ForEach(surface.items, id: \.key) { item in
-          ItemView(item: item, kind: surface.kind, dispatch: dispatch)
+    Group {
+      switch surface.surface {
+      case .sidebarToolbar:
+        // Bar glyphs under the tree, within thumb reach, evenly spaced in catalog order.
+        HStack(spacing: 0) {
+          ForEach(Array(surface.items.enumerated()), id: \.element.key) { index, item in
+            if index > 0 { Spacer(minLength: 4) }
+            ItemView(item: item, kind: surface.kind, dispatch: dispatch, action: action)
+          }
         }
-        Spacer(minLength: 0)
+        .padding(.horizontal, 12)
+      case .sidebarHeader:
+        // Beside the vault name.
+        HStack(spacing: 0) {
+          ForEach(surface.items, id: \.key) { item in
+            ItemView(item: item, kind: surface.kind, dispatch: dispatch, action: action)
+          }
+        }
+      case .fileActions, .folderActions, .treeActions, .newItem, .vaultSwitcher, .vaultRow,
+        .noVault:
+        // Rows of a sheet, a hairline between groups.
+        VStack(alignment: .leading, spacing: 0) {
+          ForEach(Array(surface.items.enumerated()), id: \.element.key) { index, item in
+            if index > 0, surface.items[index - 1].group != item.group {
+              Divider().overlay(Theme.border)
+            }
+            ItemView(item: item, kind: surface.kind, dispatch: dispatch, action: action)
+              .padding(.horizontal, 20).padding(.vertical, 2)
+          }
+        }
       }
-      .padding(.horizontal, 8)
     }
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier(surface.surface.key)
   }
+}
+
+extension SurfaceId {
+  /// The surface's stable key from the catalog: its accessibility identifier, as an item's key is
+  /// its own.
+  var key: String { Self.keys[self] ?? "" }
+
+  private static let keys: [SurfaceId: String] = Dictionary(
+    uniqueKeysWithValues: catalog(locale: "en").surfaces.map { ($0.id, $0.key) })
 }

@@ -8,15 +8,25 @@ struct ItemView: View {
   let item: Item
   let kind: SurfaceKind
   let dispatch: (Action) -> Void
+  /// What a tap sends: the item's command, unless its surface carries a row (a vault's).
+  var action: (Item) -> Action = { .command(id: $0.command) }
+  /// A long press, only on the items the core gives one (`Item.longPress`), sends
+  /// `CommandLongPressed`; the tap that ends it is not a tap.
+  @State private var held = false
 
   var body: some View {
     Button {
-      dispatch(.command(id: item.command))
+      if held {
+        held = false
+        return
+      }
+      dispatch(action(item))
     } label: {
       HStack(spacing: 12) {
         ItemGlyph(item: item, kind: kind)
         if kind.showsLabel {
-          Text(item.label).foregroundStyle(item.enabled ? Theme.ink : Theme.muted)
+          Text(item.label).foregroundStyle(tint).multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
           Spacer(minLength: 0)
         }
       }
@@ -25,10 +35,25 @@ struct ItemView: View {
     }
     .buttonStyle(.plain)
     .disabled(!item.enabled)
+    .simultaneousGesture(
+      LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+        held = true
+        // A release that never reaches the button (the finger slid off) must not eat a later tap.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { held = false }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        dispatch(.commandLongPressed(id: item.command))
+      },
+      including: item.longPress && item.enabled ? .all : .subviews
+    )
     .pointerHighlight()
     .accessibilityLabel(item.label)
     .accessibilityIdentifier(item.key)
     .accessibilityAddTraits(item.marked ? .isSelected : [])
+  }
+
+  private var tint: Color {
+    if !item.enabled { return Theme.muted }
+    return item.destructive ? Theme.danger : Theme.ink
   }
 }
 
@@ -39,7 +64,9 @@ private struct ItemGlyph: View {
 
   var body: some View {
     Pixel(item.icon.assetName, followsText: kind.glyphFollowsText)
-      .foregroundStyle(item.enabled ? Theme.ink : Color(uiColor: .tertiaryLabel))
+      .foregroundStyle(
+        !item.enabled ? Color(uiColor: .tertiaryLabel) : item.destructive ? Theme.danger : Theme.ink
+      )
       .overlay(alignment: .topTrailing) {
         if item.marked {
           Circle().fill(Theme.accent).frame(width: 6, height: 6).offset(x: 3, y: -3)

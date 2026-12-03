@@ -198,23 +198,19 @@ fn sample_vault_spans_point_into_their_own_blocks() -> Result<()> {
 }
 
 #[test]
-fn file_actions_update_links_and_restore_exact_bytes() -> Result<()> {
+fn relocate_updates_links_and_keeps_bytes() -> Result<()> {
     let dir = tempfile::tempdir()?;
     std::fs::write(dir.path().join("Source.md"), "[[Note#Heading|label]]")?;
     std::fs::write(dir.path().join("Note.md"), "é\r\n")?;
+    std::fs::create_dir(dir.path().join("Folder"))?;
     let root = dir.path().to_str().context("temp")?;
     let vault = Vault::open(root, root)?;
     ensure!(vault.relocate("Note.md", "", "Target.md")? == "Target.md");
     ensure!(vault.read("Source.md")? == "[[Target#Heading|label]]");
-    ensure!(vault.duplicate("Target.md")? == "Target 1.md");
-    ensure!(vault.duplicate("Target.md")? == "Target 2.md");
-    let folder = vault.create("", "Folder", NodeKind::Folder)?;
-    let moved = vault.relocate("Target.md", &folder, "Target.md")?;
-    let deleted = vault.delete(&folder)?;
-    ensure!(!dir.path().join(&moved).exists());
-    vault.restore(&deleted)?;
+    let moved = vault.relocate("Target.md", "Folder", "Target.md")?;
+    ensure!(moved == "Folder/Target.md");
     ensure!(vault.read_bytes(&moved)? == "é\r\n".as_bytes());
-    ensure!(vault.create("", "Source", NodeKind::Note).is_err());
+    ensure!(vault.relocate("Folder/Target.md", "", "Source.md").is_err());
     Ok(())
 }
 
@@ -229,8 +225,7 @@ fn documentation_uses_virtual_resources_and_rejects_mutations() -> Result<()> {
     ensure!(vault.tree()?.iter().any(|node| node.path == "Welcome.md"));
     ensure!(!vault.read("Welcome.md")?.is_empty());
     ensure!(vault.write("Welcome.md", "replacement").is_err());
-    ensure!(vault.create("", "Other", NodeKind::Note).is_err());
-    ensure!(vault.delete("Welcome.md").is_err());
+    ensure!(vault.relocate("Welcome.md", "", "Other.md").is_err());
     base_views::check_read_only_base(&vault)?;
     Ok(())
 }

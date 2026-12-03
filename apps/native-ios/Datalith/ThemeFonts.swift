@@ -79,7 +79,7 @@ extension View {
   }
 
   func themedSheet() -> some View {
-    scrollContentBackground(.hidden).presentationBackground(Theme.canvas).appAppearance().vaultToast()
+    scrollContentBackground(.hidden).presentationBackground(Theme.canvas).appAppearance()
   }
 
   func themedBars() -> some View {

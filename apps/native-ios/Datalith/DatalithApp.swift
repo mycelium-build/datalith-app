@@ -6,28 +6,27 @@ struct DatalithApp: SwiftUI.App {
   @UIApplicationDelegateAdaptor(MenuDelegate.self) private var menus
   @State private var model = AppModel()
   @Environment(\.scenePhase) private var phase
+  private let core = Core.shared
+  /// `AppPaused` dispatched so far: the background task ends once the core has settled them.
+  @State private var pauses: UInt64 = 0
+  @State private var background = UIBackgroundTaskIdentifier.invalid
 
   var body: some Scene {
     WindowGroup {
-      Group {
-        if model.service != nil {
-          ShellHost(model: model).ignoresSafeArea()
-        } else {
-          VStack(spacing: 24) {
-            Text("DATALITH").themeFont(.headings, .title1, size: 30).bold()
-              .accessibilityAddTraits(.isHeader)
-            Button("Open a folder") { model.picker = true }
-              .buttonStyle(.borderedProminent).controlSize(.large)
-              .accessibilityIdentifier("openFolder")
-          }.frame(maxWidth: .infinity, maxHeight: .infinity).vaultToast()
+      RouteHost(route: core.store.shell.route, dispatch: model.dispatch) {
+        ShellHost(model: model).ignoresSafeArea()
+      }
+      .overlay(alignment: .bottom) {
+        // The core's toasts; a sheet shows them itself, as it covers the screen.
+        if core.store.shell.sheet == nil {
+          ToastHost(toasts: core.store.shell.toasts, dispatch: model.dispatch)
+            .padding(.bottom, model.service == nil || model.settings ? 8 : 58)
         }
       }
       .appAppearance()
       .fileImporter(isPresented: $model.picker, allowedContentTypes: [.folder]) { result in
-        let replacing = model.replacingRecentID
-        model.replacingRecentID = nil
         switch result {
-        case .success(let url): Task { await model.open(url, savedID: replacing) }
+        case .success(let url): model.picked(url)
         case .failure(let error):
           if (error as NSError).code != NSUserCancelledError {
             model.showToast(error.localizedDescription)
@@ -36,14 +35,31 @@ struct DatalithApp: SwiftUI.App {
       }
       .environment(model)
       .onOpenURL { model.receive($0) }
-      .task { await model.restore() }
+      .task {
+        core.presenter = model
+        await model.restore()
+      }
+      .onChange(of: core.store.shell, initial: true) { _, shell in model.follow(shell) }
+      .onChange(of: core.store.lifecycle.pausesSettled) { _, settled in
+        if settled >= pauses, background != .invalid {
+          UIApplication.shared.endBackgroundTask(background)
+          background = .invalid
+        }
+      }
       .onChange(of: phase) { _, value in
-        if value == .active { Task { await model.refreshOnForeground() } }
+        if value == .active { core.dispatch(.appResumed) }
         if value == .background {
-          let token = UIApplication.shared.beginBackgroundTask(withName: "Save Datalith note")
+          // The core writes what is pending; the task lasts until it reports the pause settled.
+          if background == .invalid {
+            background = UIApplication.shared.beginBackgroundTask(withName: "core.pause") {
+              UIApplication.shared.endBackgroundTask(background)
+              background = .invalid
+            }
+          }
           Task {
             await model.flush()
-            if token != .invalid { UIApplication.shared.endBackgroundTask(token) }
+            pauses += 1
+            core.dispatch(.appPaused)
           }
         }
       }
@@ -132,7 +148,7 @@ private struct ShellHost: UIViewControllerRepresentable {
 private final class DocumentController: UIHostingController<Shell>, DocumentShortcutSource {
   override var keyCommands: [UIKeyCommand]? {
     let model = rootView.model
-    guard !model.settings, model.browserSheet == nil, !model.picker, model.safariURL == nil,
+    guard !model.settings, !model.coreSheet, !model.picker, model.safariURL == nil,
       presentedViewController == nil
     else { return nil }
     if model.editing {

@@ -17,19 +17,12 @@ final class SharedFile: Identifiable {
 struct ShareFileAction: View {
   let model: AppModel
   let path: String
-  var toolbar = false
   @Environment(\.presentsInPane) private var inPane
   @State private var file: SharedFile?
 
   var body: some View {
-    Group {
-      if toolbar {
-        IconAction(icon: "share", label: "Share", id: "document.share", action: share)
-      } else {
-        Button("Share…", action: share)
-      }
-    }
-    .sheet(item: $file) { ActivitySheet(file: $0) }
+    IconAction(icon: "share", label: "Share", id: "document.share", action: share)
+      .sheet(item: $file) { ActivitySheet(file: $0) }
   }
 
   private func share() {
@@ -38,7 +31,6 @@ struct ShareFileAction: View {
       do {
         let shared = try await session.shareFile(path)
         if inPane {
-          model.browserSheet = nil
           model.paneSharedFile = shared
         } else {
           file = shared

@@ -2,18 +2,24 @@ import SwiftUI
 
 enum Route { case replace, deepLink, follow, back, forward }
 
+/// The state of the screens not moved to the core yet. The vault, the tree, the drawer, search
+/// and the file sheets are the core's (`ShellView`, `SidebarView`): `service` wraps the session
+/// the core opened, by its `vault_session`, and the document follows the core's current file.
 @Observable @MainActor
-final class AppModel {
+final class AppModel: EffectPresenter {
   var service: VaultService?
-  var vaultName = ""
-  var currentVaultID: String?
-  var recent: [SavedVault] = []
+  /// The open vault's key for the per-vault memory of these screens: its grant, or the
+  /// documentation's.
+  private(set) var currentVaultID: String?
   var paneSharedFile: SharedFile?
-  var browserSheet: BrowserSheet?
-  var browserPicker = false
-  var replacingRecentID: String?
-  var toast: VaultToast?
+  /// The folder picker (Effect.pickFolder); it waits for the core's sheet to go first.
   var picker = false
+  @ObservationIgnored var pickAfterSheet = false
+  @ObservationIgnored private var session: UInt64?
+  @ObservationIgnored private var observed: String?
+  /// A file to open once the core has opened the vault at this folder (a deep link, a debug
+  /// launch argument).
+  @ObservationIgnored private var pending: (folder: URL?, path: String)?
   var nodes: [TreeNode] = [] {
     didSet {
       var files: [String: TreeNode] = [:]
@@ -42,7 +48,6 @@ final class AppModel {
     recentFiles = Array(paths.prefix(20))
     UserDefaults.standard.set(recentFiles, forKey: recentFilesKey)
   }
-  var expanded: Set<String> = []
   var path: String?
   var documentKind: NodeKind = .note
   var base = BasePresentation()
@@ -56,12 +61,9 @@ final class AppModel {
   var blocks: [Block] = []
   var back: [String] = []
   var forward: [String] = []
-  var writable = false
   @ObservationIgnored var rowTouchMoved = false
-  var drawer = false
   var docked = true
   var settings = false
-  var searching = false
   var editing = false
   var focusEditorOnOpen = true
   var caret = 0
@@ -78,13 +80,42 @@ final class AppModel {
   private var autosave: Task<Void, Never>?
   private var activeSave: Task<Bool, Never>?
   private var didRestore = false
-  private var treeKey: String { "expanded:" + (currentVaultID ?? "") }
+
+  private var core: Core { Core.shared }
+  var vaultName: String { core.store.sidebar.vaultName }
+  var writable: Bool { service != nil && core.store.sidebar.readOnly == nil }
+  /// The core's drawer: opening asks the core, which refuses when its gate is shut.
+  var drawer: Bool {
+    get { core.store.shell.drawerOpen }
+    set { core.dispatch(.drawerSettled(open: newValue)) }
+  }
+  /// The core's search panel.
+  var searching: Bool {
+    get { core.store.shell.searchOpen }
+    set { core.dispatch(.searchSettled(open: newValue)) }
+  }
+  /// The core's sheet is up.
+  var coreSheet: Bool { core.store.shell.sheet != nil }
 
   var title: String {
     if documentKind == .image { return path?.filename ?? "" }
     return path.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? ""
   }
 
+  /// The debug launch argument naming a folder to open (reviewers, UI tests).
+  private static let vaultArgument = "-DatalithVault"
+
+  /// The parity walk's test drives this run (debug builds): the core's state, layout included, is
+  /// the walk step's.
+  static let walking: Bool = {
+    #if DEBUG
+      ProcessInfo.processInfo.arguments.contains("-parityWalkStep")
+    #else
+      false
+    #endif
+  }()
+
+  /// Starts the core once, then applies the debug launch arguments.
   func restore() async {
     guard !didRestore else { return }
     didRestore = true
@@ -92,27 +123,160 @@ final class AppModel {
       restored = true
       dispatchPendingLinks()
     }
-    if let data = UserDefaults.standard.data(forKey: "recentVaults") {
-      recent = (try? JSONDecoder().decode([SavedVault].self, from: data)) ?? []
+    #if DEBUG
+      // A debug launch names its vault: the core must not first reopen the last one (which a
+      // previous test run may have deleted), as the app before the core did not.
+      if ProcessInfo.processInfo.arguments.contains(Self.vaultArgument) {
+        let file = SharedVaults.dataDirectory.appendingPathComponent("prefs.json")
+        if let data = try? Data(contentsOf: file),
+          var prefs = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        {
+          prefs["open_vault"] = nil
+          try? JSONSerialization.data(withJSONObject: prefs).write(to: file, options: .atomic)
+        }
+      }
+    #endif
+    core.start(legacy: Self.legacyPrefs())
+    // The core takes a vault (a link's, a debug launch's) once it has read its preferences.
+    for _ in 0..<100 where core.store.shell.loading {
+      try? await Task.sleep(for: .milliseconds(50))
     }
     #if DEBUG
       let args = ProcessInfo.processInfo.arguments
-      if let i = args.firstIndex(of: "-DatalithVault"), args.indices.contains(i + 1) {
+      if let i = args.firstIndex(of: Self.vaultArgument), args.indices.contains(i + 1) {
         let url = URL(fileURLWithPath: args[i + 1])
         if let j = args.firstIndex(of: "-DatalithDocument"), args.indices.contains(j + 1) {
-          await open(url, remember: false)
-          if service != nil { await navigate(args[j + 1], via: .replace) }
-        } else {
-          await open(url)
+          pending = (url, args[j + 1])
         }
-        return
+        picked(url)
+      }
+      if let i = args.firstIndex(of: "-parityWalkStep"), args.indices.contains(i + 1) {
+        core.dispatch(.parityShow(step: args[i + 1]))
       }
     #endif
-    if UserDefaults.standard.bool(forKey: "documentationSelected") || recent.isEmpty {
-      await open(VaultService.documentation)
-    } else if let first = recent.first {
-      await reopen(first)
+  }
+
+  /// The preferences of the builds before the core, handed over once (architecture §9.3): the
+  /// recent vaults with their bookmarks, the open vault, and per vault its expanded folders and
+  /// last file. The old keys are left as they are.
+  static func legacyPrefs() -> LegacyPrefs {
+    struct Saved: Decodable {
+      let id: String
+      let name: String
+      let bookmark: Data
     }
+    let defaults = UserDefaults.standard
+    let saved = defaults.data(forKey: "recentVaults")
+      .flatMap { try? JSONDecoder().decode([Saved].self, from: $0) } ?? []
+    let documentation = defaults.bool(forKey: "documentationSelected")
+    let recents = saved.map { LegacyRecent(grant: $0.bookmark.base64EncodedString(), name: $0.name) }
+    func memory(_ id: String, grant: String?) -> LegacyVaultMemory {
+      LegacyVaultMemory(
+        grant: grant, expanded: defaults.stringArray(forKey: "expanded:" + id) ?? [],
+        current: defaults.stringArray(forKey: "recentFiles:" + id)?.first)
+    }
+    // The old app opened the documentation when it had no recent vault.
+    let used = defaults.object(forKey: "recentVaults") != nil
+    return LegacyPrefs(
+      recentVaults: recents,
+      openGrant: documentation ? nil : recents.first?.grant,
+      openDocumentation: documentation || (used && recents.isEmpty),
+      vaults: [memory("documentation", grant: nil)]
+        + zip(saved, recents).map { memory($0.id, grant: $1.grant) })
+  }
+
+  /// A folder the user picked (or a debug launch named): the core opens it. A folder already
+  /// among the recent vaults keeps its grant.
+  func picked(_ url: URL) {
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    let target = url.standardizedFileURL.resolvingSymlinksInPath()
+    let known = SharedVaults.load().recent.first {
+      (try? $0.resolve().standardizedFileURL.resolvingSymlinksInPath()) == target
+    }
+    do {
+      let grant = try known?.id ?? IosPlatform.grant(for: url)
+      core.dispatch(.vaultPicked(grant: grant, name: known?.name ?? url.lastPathComponent))
+    } catch {
+      showToast(fileMessage(error))
+    }
+  }
+
+  /// Follows the core: its vault session and its current file.
+  func follow(_ shell: ShellView) {
+    if shell.vaultSession != session {
+      session = shell.vaultSession
+      observed = shell.currentFile
+      let generation = shell.vaultSession
+      let current = shell.currentFile
+      Task { await bind(generation, current: current) }
+    } else if shell.currentFile != observed {
+      observed = shell.currentFile
+      let current = shell.currentFile
+      Task { await followCurrent(current) }
+    }
+  }
+
+  /// Binds these screens to the core's session `generation` (none: no vault is open), with the
+  /// old namespace's `Vault` over the core's catalog. Never opens a vault itself.
+  private func bind(_ generation: UInt64?, current: String?) async {
+    await flush()
+    guard generation == session else { return }
+    let next = generation.flatMap { core.legacyVault($0) }.map { VaultService(vault: $0) }
+    baseViews.removeAll()
+    service = next
+    nodes = []
+    path = nil
+    source = ""
+    hasText = false
+    dirty = false
+    blocks = []
+    back = []
+    forward = []
+    editing = false
+    guard let next else {
+      currentVaultID = nil
+      return
+    }
+    currentVaultID = next.url == VaultService.documentation ? "documentation" : next.url.path
+    do {
+      let events = CatalogEvents { [weak self, weak next] paths, structure in
+        Task { @MainActor in
+          guard let self, let next, self.service === next else { return }
+          await self.changed(paths, structure: structure, session: next)
+        }
+      }
+      let tree = try await next.subscribe(events: events)
+      guard service === next else { return }
+      nodes = tree
+    } catch { showToast(fileMessage(error)) }
+    recentFiles = UserDefaults.standard.stringArray(forKey: recentFilesKey) ?? []
+    let link = pending.flatMap { pending in
+      pending.folder.map { $0.standardizedFileURL.resolvingSymlinksInPath() }
+        == next.url.standardizedFileURL.resolvingSymlinksInPath()
+        || pending.folder == nil ? pending.path : nil
+    }
+    if link != nil { pending = nil }
+    if let file = link ?? current {
+      await navigate(file, via: link != nil ? .deepLink : .replace, fromCore: link == nil)
+    }
+  }
+
+  /// The core's current file changed: a row tapped, a file created, renamed, moved or deleted.
+  private func followCurrent(_ file: String?) async {
+    guard service != nil else { return }
+    guard let file else {
+      guard path != nil else { return }
+      await flush()
+      await service?.observe(nil)
+      path = nil
+      editing = false
+      source = ""
+      hasText = false
+      blocks = []
+      return
+    }
+    if file != path { await navigate(file, via: .replace, fromCore: true) }
   }
 
   func receive(_ url: URL) {
@@ -137,7 +301,8 @@ final class AppModel {
   private func openLink(vault: String, path: String) async {
     // Desktop settings::known_vault_paths considers the active disk vault first,
     // followed by reachable recents. Embedded documentation is excluded.
-    var known = recent.compactMap(\.availableURL)
+    let saved = SharedVaults.load().recent
+    var known = saved.compactMap(\.availableURL)
     if let current = service?.url, current != VaultService.documentation,
       (try? current.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
       known.insert(current, at: 0)
@@ -147,114 +312,16 @@ final class AppModel {
     else { showToast("Vault not found: " + vault); return }
     guard let key = relativeLinkPath(path: path) else { showToast("File not found: " + path); return }
     settings = false
-    browserSheet = nil
     picker = false
     safariURL = nil
-    if service?.url != url { await open(url) }
-    guard service?.url == url else { return }
-    await navigate(key, via: .deepLink)
-  }
-
-  func refreshOnForeground() async {
-    guard let session = service, session.url != VaultService.documentation else { return }
-    do {
-      let tree = try await session.refreshNewNotes(known: Set(nodes.map(\.path)))
-      if service === session { nodes = tree }
-    } catch { if service === session { showToast(fileMessage(error)) } }
-  }
-
-  func reopen(_ saved: SavedVault) async {
-    do {
-      let url = try saved.resolve()
-      guard saved.available else { throw CocoaError(.fileNoSuchFile) }
-      await open(url, savedID: saved.id)
-    } catch {
-      if service == nil { await open(VaultService.documentation) }
-      chooseFolder(replacing: saved.id)
+    guard service?.url != url else {
+      await navigate(key, via: .deepLink)
+      return
     }
-  }
-
-  func open(_ url: URL, savedID: String? = nil, remember: Bool = true) async {
-    guard !loading, service?.url.standardizedFileURL != url.standardizedFileURL else { return }
-    loading = true
-    defer { loading = false }
-    guard await flush() else { return }
-    let next = VaultService(url: url)
-    do {
-      let events = CatalogEvents { [weak self, weak next] paths, structure in
-        Task { @MainActor in
-          guard let self, let next, self.service === next else { return }
-          await self.changed(paths, structure: structure, session: next)
-        }
-      }
-      let (name, writable, nodes) = try await next.open(events: events)
-      // Bookmarks follow a moved folder, including its new container after an app update.
-      let matching = recent.filter {
-        (try? $0.resolve().standardizedFileURL) == url.standardizedFileURL
-      }
-      if url == VaultService.documentation {
-        currentVaultID = "documentation"
-      } else if !remember {
-        currentVaultID = "debug:" + url.standardizedFileURL.path
-      } else {
-        let saved = try await next.bookmark(id: savedID ?? matching.first?.id ?? UUID().uuidString)
-        let previousIDs = Set(matching.map(\.id))
-        recent = [saved] + recent.filter { $0.id != saved.id && !previousIDs.contains($0.id) }
-        currentVaultID = saved.id
-      }
-      baseViews.removeAll()
-      service = next
-      toast = nil
-      if remember {
-        saveRecents()
-        UserDefaults.standard.set(
-          url == VaultService.documentation, forKey: "documentationSelected")
-      }
-      vaultName = name
-      self.writable = writable
-      self.nodes = nodes
-      recentFiles = UserDefaults.standard.stringArray(forKey: recentFilesKey) ?? []
-      expanded = Set(UserDefaults.standard.stringArray(forKey: treeKey) ?? [])
-      path = nil
-      source = ""
-      hasText = false
-      dirty = false
-      blocks = []
-      back = []
-      forward = []
-      editing = false
-      searching = false
-      drawer = true
-      docked = true
-    } catch { showToast(fileMessage(error)) }
-  }
-
-  func chooseFolder(replacing id: String? = nil) {
-    replacingRecentID = id
-    if browserSheet == nil {
-      picker = true
-    } else {
-      browserPicker = true
-    }
-  }
-
-  private func saveRecents() {
-    UserDefaults.standard.set(try? JSONEncoder().encode(recent), forKey: "recentVaults")
-    SharedVaults(recent: recent, current: currentVaultID).publish()
-  }
-
-  func removeRecent(_ saved: SavedVault) async {
-    if currentVaultID == saved.id {
-      if let next = recent.first(where: { $0.id != saved.id && $0.available }) {
-        await reopen(next)
-      } else {
-        await open(VaultService.documentation)
-      }
-      guard currentVaultID != saved.id else { return }
-    }
-    UserDefaults.standard.removeObject(forKey: "recentFiles:" + saved.id)
-    recent.removeAll { $0.id == saved.id }
-    saveRecents()
+    // The core opens it; the file follows once its session is here.
+    guard let grant = saved.first(where: { $0.availableURL == url })?.id else { return }
+    pending = (url, key)
+    core.dispatch(.vaultSelected(grant: grant))
   }
 
   func changed(_ paths: [String], structure: Bool, session: VaultService) async {
@@ -274,19 +341,15 @@ final class AppModel {
         source = text
         blocks = rendered
       }
-    } catch { if service === session { showToast(fileMessage(error)) } }
+    } catch {
+      // A document that went away (deleted, moved): the core drops it as the current file and
+      // reports what happened; these screens just follow.
+    }
   }
 
-  func toggleFolder(_ path: String) {
-    if expanded.contains(path) { expanded.remove(path) } else { expanded.insert(path) }
-    rememberExpansion()
-  }
-
-  private func rememberExpansion() {
-    UserDefaults.standard.set(Array(expanded), forKey: treeKey)
-  }
-
-  func navigate(_ file: String, via route: Route) async {
+  /// Shows `file`. Unless the core asked for it (`fromCore`), the core is told, so its sidebar
+  /// marks it and closes the drawer.
+  func navigate(_ file: String, via route: Route, fromCore: Bool = false) async {
     guard !loading, let service else { return }
     loading = true
     defer { loading = false }
@@ -294,8 +357,7 @@ final class AppModel {
     if route == .replace, file == path {
       back = []
       forward = []
-      searching = false
-      drawer = false
+      if searching { searching = false }
       return
     }
     do {
@@ -304,6 +366,12 @@ final class AppModel {
       else {
         do { kind = try await service.fileKind(file) }
         catch { showToast("File not found: " + file); return }
+      }
+      // The core marks it and closes the drawer; it never opens an "other" file (a .txt): its
+      // tap gives the file's actions, so only a link or a search hit shows one here.
+      if !fromCore, kind != .other {
+        observed = file
+        core.dispatch(.fileOpened(path: file))
       }
       let (text, rendered): (String?, [Block]) =
         kind == .image
@@ -343,21 +411,10 @@ final class AppModel {
       editing =
         hasText && writable && kind != .todo && kind != .base
         && DocumentOpenMode.current == .editing
-      focusEditorOnOpen = !searching
+      focusEditorOnOpen = !searching || fromCore
       editorAnchorY = nil
-      searching = false
-      drawer = false
-      revealParent(of: file)
+      if searching { searching = false }
     } catch { showToast(fileMessage(error)) }
-  }
-
-  func revealParent(of file: String) {
-    var parts = file.split(separator: "/").dropLast()
-    while !parts.isEmpty {
-      expanded.insert(parts.joined(separator: "/"))
-      parts = parts.dropLast()
-    }
-    rememberExpansion()
   }
 
   func follow(_ authored: String) async {
@@ -438,77 +495,54 @@ final class AppModel {
     saveRecentFiles(recentFiles.map(remap))
     back = back.map(remap)
     forward = forward.map(remap)
-    expanded = Set(expanded.map(remap))
     path = path.map(remap)
+    observed = observed.map(remap)
   }
 
-  func perform(_ action: FileAction) async throws {
-    guard writable, !loading, let service else { throw CocoaError(.userCancelled) }
-    loading = true
-    defer { loading = false }
-    guard await flush() else { throw CocoaError(.fileWriteUnknown) }
-    let result = try await service.perform(action)
-    nodes = try await service.tree()
-    switch result {
-    case .created(let file, let kind):
-      revealParent(of: file)
-      if kind != .folder {
-        loading = false
-        await navigate(file, via: .replace)
-        if path == file && kind == .note { beginEditing(at: 0) }
-      }
-    case .relocated(let old, let new):
-      remapPaths(from: old, to: new)
-      revealParent(of: new)
-      if let updated = path, hasText {
-        await service.observe(updated)
-        let document = try await service.read(updated, markdown: documentKind == .note)
-        source = document.0 ?? ""
-        hasText = document.0 != nil
-        blocks = document.1
-      }
-    case .duplicated: break
-    case .deleted(let key, let item):
-      func removed(_ file: String) -> Bool { file == key || file.hasPrefix(key + "/") }
-      let reopen = path.flatMap { removed($0) ? $0 : nil }
-      saveRecentFiles(recentFiles.filter { !removed($0) })
-      back.removeAll(where: removed)
-      forward.removeAll(where: removed)
-      if reopen != nil {
-        await service.observe(nil)
-        path = nil
-        editing = false
-        source = ""
-        blocks = []
-      }
-      showToast("“" + key.filename + "” deleted") { [weak self] in
-        Task {
-          do { try await self?.perform(.restore(item, reopen)) }
-          catch { self?.showToast(fileMessage(error)) }
-        }
-      }
-    case .restored(let file):
-      if let file {
-        loading = false
-        await navigate(file, via: .replace)
-      }
-    }
-  }
-
+  /// A toast of these screens, on the core's stack (the legacy bridge, until they move).
   func showToast(_ message: String, undo: (() -> Void)? = nil) {
-    let next = VaultToast(message: message, undo: undo)
-    toast = next
-    UIAccessibility.post(
-      notification: .announcement, argument: message + (undo == nil ? "" : ". Undo"))
-    Task {
-      try? await Task.sleep(for: .seconds(undo == nil ? 2 : 5))
-      if toast?.id == next.id { toast = nil }
+    if let undo {
+      core.legacyToast(.info, message, label: Self.undoLabel, run: undo)
+    } else {
+      core.legacyToast(.error, message)
     }
+  }
+
+  /// The label of an undoable toast's action: the core's toasts use the same word.
+  private static let undoLabel = "Undo"
+
+  /// Sends `action` to the core. Settings are not the core's yet (S8C): its command also opens
+  /// the screen these legacy views draw.
+  func dispatch(_ action: Action) {
+    if case .command(.settingsOpen) = action { settings = true }
+    core.dispatch(action)
   }
 
   func showSearch() {
     guard service != nil, !editing else { return }
-    drawer = false
     searching = true
   }
+
+  // MARK: EffectPresenter
+
+  func pickFolder() {
+    if coreSheet || sheetShown { pickAfterSheet = true } else { picker = true }
+  }
+
+  /// The core's sheet is on screen (until its dismissal ends).
+  @ObservationIgnored var sheetShown = false
+
+  /// The theme file picker of Settings (S8) is still its own.
+  func pickThemeFile() {}
+
+  func share(title: String, text: String, file: String?) {
+    Task {
+      guard let service, let file else { return }
+      do { paneSharedFile = try await service.shareFile(file) } catch { showToast(fileMessage(error)) }
+    }
+  }
+
+  func focusEditor(keyboard: Bool) {}
+
+  func openInApp(_ url: URL) { safariURL = url }
 }

@@ -1354,7 +1354,6 @@ const F5_LEGACY: &[&str] = &[
     "apps/native-ios/Datalith/BasePresentation.swift",
     "apps/native-ios/Datalith/BaseView.swift",
     "apps/native-ios/Datalith/BrowserActions.swift",
-    "apps/native-ios/Datalith/BrowserSheets.swift",
     "apps/native-ios/Datalith/DatalithApp.swift",
     "apps/native-ios/Datalith/DocumentObservation.swift",
     "apps/native-ios/Datalith/EmphasisEdit.swift",
@@ -1377,7 +1376,6 @@ const F5_LEGACY: &[&str] = &[
     "apps/native-ios/Datalith/SettingsView.swift",
     "apps/native-ios/Datalith/Shell.swift",
     "apps/native-ios/Datalith/ShellPan.swift",
-    "apps/native-ios/Datalith/Sidebar.swift",
     "apps/native-ios/Datalith/Theme.swift",
     "apps/native-ios/Datalith/ThemeDocument.swift",
     "apps/native-ios/Datalith/ThemeFonts.swift",
@@ -1389,7 +1387,6 @@ const F5_LEGACY: &[&str] = &[
     "apps/native-ios/Datalith/VaultService.swift",
     "apps/native-ios/ShareExtension/ShareViewController.swift",
     "apps/native-ios/Shared/ShareBarTheme.swift",
-    "apps/native-ios/Shared/SharedVaults.swift",
 ];
 
 /// What the baseline's counts count. Each format counts more than the one before it, so versions

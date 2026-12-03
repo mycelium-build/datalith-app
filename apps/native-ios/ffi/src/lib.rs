@@ -16,13 +16,20 @@ pub use todo::*;
 use std::io::Write as _;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
+#[cfg(test)]
+use std::sync::OnceLock;
 
+#[cfg(test)]
 use datalith_core::file_types::registered_file_types;
-use datalith_vault::{VaultCatalog, environment, path, source};
-pub use file_actions::DeletedItem;
+#[cfg(test)]
+use datalith_vault::environment;
+use datalith_vault::{VaultCatalog, path, source};
 pub use markdown::*;
+// The tests open the documentation themselves; the app gets every vault from the core.
+#[cfg(test)]
 include!(concat!(env!("OUT_DIR"), "/docs_vault.rs"));
+#[cfg(test)]
 const DOCUMENTATION: source::EmbeddedVault =
     source::EmbeddedVault::new("documentation", "Datalith Documentation", DOCS_FILES);
 pub use tree::{NodeKind, TreeNode};
@@ -92,6 +99,7 @@ pub struct Vault {
     base_edits: std::sync::Mutex<()>,
 }
 
+#[cfg(test)]
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 fn relative(root: &Path, path: &Path) -> Option<String> {
@@ -136,11 +144,11 @@ impl Vault {
     }
 }
 
-#[uniffi::export]
+#[cfg(test)]
 impl Vault {
+    /// Opens a vault as the app did before the core (the tests' fixtures).
     /// # Errors
     /// The folder must be accessible and support the catalog's on-disk indexes.
-    #[uniffi::constructor]
     pub fn open(root: &str, app_data_dir: &str) -> Result<Arc<Self>, VaultError> {
         DATA_DIR.get_or_init(|| PathBuf::from(app_data_dir));
         environment::init(environment::VaultEnvironment {
@@ -175,7 +183,9 @@ impl Vault {
             |vault| vault.name().to_owned(),
         )
     }
+}
 
+impl Vault {
     #[must_use]
     pub fn writable(&self) -> bool {
         !source::is_read_only(&self.root)
@@ -183,6 +193,15 @@ impl Vault {
                 .root
                 .metadata()
                 .is_ok_and(|meta| !meta.permissions().readonly())
+    }
+}
+
+#[uniffi::export]
+impl Vault {
+    /// The vault's folder; the documentation's embedded root names no folder on disk.
+    #[must_use]
+    pub fn root(&self) -> String {
+        self.root.to_string_lossy().into_owned()
     }
 
     /// # Errors
