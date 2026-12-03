@@ -382,3 +382,254 @@ mod tests {
         assert_eq!(touched_lines("a\n", &(2..2)), [2]);
     }
 }
+
+/// Regressions found by review, and invariants over a small corpus.
+#[cfg(test)]
+mod regressions {
+    use super::marks::{marked, unmarked};
+    use super::*;
+    use crate::markdown::{MarkdownBlock, MarkdownInline, parse_markdown};
+
+    fn run(before: &str, kind: Command) -> Option<String> {
+        let (text, selection) = marked(before);
+        let plan = command(&text, selection, kind)?;
+        Some(unmarked(&plan.apply(&text)?, &plan.selection))
+    }
+
+    /// The items of every list in `text`, as Datalith's parser reads them: their text and depth.
+    fn list_depths(text: &str) -> Vec<(String, usize)> {
+        fn inline_text(inlines: &[MarkdownInline], out: &mut String) {
+            for inline in inlines {
+                match inline {
+                    MarkdownInline::Text(text) | MarkdownInline::Code(text) => out.push_str(text),
+                    MarkdownInline::Strong(inner)
+                    | MarkdownInline::Emphasis(inner)
+                    | MarkdownInline::Link { content: inner, .. } => inline_text(inner, out),
+                    MarkdownInline::Image { .. } | MarkdownInline::Break => {}
+                }
+            }
+        }
+        fn walk(blocks: &[MarkdownBlock], depth: usize, out: &mut Vec<(String, usize)>) {
+            for block in blocks {
+                if let MarkdownBlock::List { items, .. } = block {
+                    for item in items {
+                        let mut label = String::new();
+                        let paragraphs = item.blocks.iter().filter_map(|block| match block {
+                            MarkdownBlock::Paragraph(inlines) => Some(inlines),
+                            _ => None,
+                        });
+                        paragraphs.for_each(|inlines| inline_text(inlines, &mut label));
+                        out.push((label, depth));
+                        walk(&item.blocks, depth.saturating_add(1), out);
+                    }
+                } else if let MarkdownBlock::BlockQuote(inner) = block {
+                    walk(inner, depth, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&parse_markdown(text).blocks, 0, &mut out);
+        out
+    }
+
+    fn depths(text: &str) -> Vec<usize> {
+        list_depths(text)
+            .into_iter()
+            .map(|(_, depth)| depth)
+            .collect()
+    }
+
+    /// Bold on a word inside a bold phrase removes the phrase's markers (§11 decision 5) and keeps
+    /// the word selected, in UTF-16 units after an emoji.
+    #[test]
+    fn bold_on_a_word_inside_a_bold_phrase_removes_the_phrase() {
+        let text = "📌 **buy milk today**";
+        let plan = command_utf16(text, &(9..13), Command::Bold).unwrap();
+        assert_eq!(
+            plan.edits,
+            [Utf16Edit {
+                start: 3,
+                end: 21,
+                replacement: "buy milk today".to_owned()
+            }]
+        );
+        assert_eq!(plan.selection, 7..11);
+        assert_eq!(
+            run("**buy [milk] today**", Command::Bold).as_deref(),
+            Some("buy [milk] today")
+        );
+        assert_eq!(
+            run("***buy [milk] today***", Command::Italic).as_deref(),
+            Some("**buy [milk] today**")
+        );
+        // Italic on a word of a bold phrase italicises the word alone.
+        assert_eq!(
+            run("**buy [milk] today**", Command::Italic).as_deref(),
+            Some("**buy *[milk]* today**")
+        );
+    }
+
+    /// The `*` of a bullet is a list marker, never an emphasis delimiter.
+    #[test]
+    fn italic_in_an_asterisk_bullet_ignores_the_list_marker() {
+        assert_eq!(
+            command_utf16("* Buy *milk*", &(9..9), Command::Italic).map(|plan| {
+                let text = plan
+                    .edits
+                    .iter()
+                    .fold("* Buy *milk*".to_owned(), |text, edit| {
+                        let mut text = text;
+                        let at = |unit: u32| usize::try_from(unit).unwrap();
+                        text.replace_range(at(edit.start)..at(edit.end), &edit.replacement);
+                        text
+                    });
+                (text, plan.selection)
+            }),
+            Some(("* Buy milk".to_owned(), 8..8))
+        );
+        let table = [
+            ("* Buy *mi|lk*", Command::Italic, "* Buy mi|lk"),
+            ("  * Buy *mi|lk*", Command::Italic, "  * Buy mi|lk"),
+            ("* [ ] Buy *mi|lk*", Command::Italic, "* [ ] Buy mi|lk"),
+            ("- Buy **mi|lk**", Command::Bold, "- Buy mi|lk"),
+            ("+ Buy *mi|lk*", Command::Italic, "+ Buy mi|lk"),
+            ("* Buy mi|lk", Command::Italic, "* Buy mi*|*lk"),
+            ("*a|b*", Command::Italic, "a|b"),
+            ("x\n* Buy *mi|lk*", Command::Italic, "x\n* Buy mi|lk"),
+        ];
+        for (before, kind, after) in table {
+            assert_eq!(run(before, kind).as_deref(), Some(after), "{before:?}");
+        }
+    }
+
+    /// Indent moves a numbered item under its sibling with its children, which keep their level.
+    #[test]
+    fn indent_moves_a_numbered_item_with_its_children() {
+        let text = "1. Home\n1. Errands\n   - Milk";
+        let selection = 8..text.len();
+        let plan = command(text, selection, Command::Indent).unwrap();
+        let out = plan.apply(text).unwrap();
+        assert_eq!(out, "1. Home\n   1. Errands\n      - Milk");
+        assert_eq!(&out[plan.selection.clone()], "1. Errands\n      - Milk");
+        assert_eq!(
+            list_depths(&out),
+            [
+                ("Home".to_owned(), 0),
+                ("Errands".to_owned(), 1),
+                ("Milk".to_owned(), 2)
+            ]
+        );
+        // Outdent takes the item and its children back.
+        let back = command(&out, plan.selection, Command::Outdent).unwrap();
+        assert_eq!(back.apply(&out).unwrap(), text);
+
+        // Outdent shifts the children by the item's own move, not by their parent's width.
+        let nested = "- a\n  1. b\n     - c";
+        let plan = command(nested, 4..nested.len(), Command::Outdent).unwrap();
+        let out = plan.apply(nested).unwrap();
+        assert_eq!(out, "- a\n1. b\n   - c");
+        assert_eq!(depths(&out), [0, 0, 1]);
+
+        // Every child of the subtree moves, not only the first.
+        let text = "1. Home\n1. Errands\n   - Milk\n   - Eggs\n2. Bank";
+        let errands = text.find("1. Errands").unwrap();
+        let eggs_end = text.find("\n2.").unwrap();
+        let out = command(text, errands..eggs_end, Command::Indent)
+            .unwrap()
+            .apply(text)
+            .unwrap();
+        assert_eq!(
+            out,
+            "1. Home\n   1. Errands\n      - Milk\n      - Eggs\n2. Bank"
+        );
+        assert_eq!(depths(&out), [0, 1, 2, 2, 0]);
+    }
+
+    /// Bold and Italic are toggles: twice gives the text back; indent then outdent keeps every
+    /// list item's depth as Datalith's parser reads it.
+    #[test]
+    fn commands_keep_their_invariants_over_a_corpus() {
+        // A text and the word selected in it. A selection (not a caret: a caret in plain text
+        // inserts empty markers) that is a run's text or a plain word toggles.
+        let emphasis = [
+            ("plain", "ai"),
+            ("word", "word"),
+            ("a **b** c", "b"),
+            ("a *b* c", "b"),
+            ("a ***b*** c", "b"),
+            ("**x**", "**x**"),
+            ("* Buy *milk*", "milk"),
+            ("* Buy milk", "milk"),
+            ("- [ ] **task**", "task"),
+            ("* [ ] plain", "plain"),
+            ("1. *numbered*", "numbered"),
+            ("1) two words", "two words"),
+            ("🦀 **ét**", "ét"),
+            ("x\n**b**", "b"),
+            ("**buy milk today**", "buy milk today"),
+        ];
+        for (text, word) in emphasis {
+            let start = text.rfind(word).unwrap();
+            let selection = start..start.saturating_add(word.len());
+            for kind in [Command::Bold, Command::Italic] {
+                let once = command(text, selection.clone(), kind).unwrap();
+                let middle = once.apply(text).unwrap();
+                assert_ne!(middle, text, "{kind:?} on {text:?}");
+                let twice = command(&middle, once.selection, kind).unwrap();
+                assert_eq!(
+                    twice.apply(&middle).unwrap(),
+                    text,
+                    "{kind:?} twice on {text:?}"
+                );
+            }
+        }
+
+        let lists = [
+            "- a\n- b",
+            "- a\n- b\n  - c",
+            "1. Home\n1. Errands\n   - Milk",
+            "1. Home\n1. Errands\n   - Milk\n   - Eggs\n1. Bank",
+            "1) a\n1) b\n   - c",
+            "- a\n  1. b\n  1. c\n     - d",
+            "* a\n* [ ] b\n  * c",
+            "- a\n- b\n- c\n  - d\n    - e",
+        ];
+        for text in lists {
+            let before = depths(text);
+            let starts: Vec<usize> = std::iter::once(0)
+                .chain(text.match_indices('\n').map(|(at, _)| at.saturating_add(1)))
+                .collect();
+            // Every selection from a line start to the end of the text (every line is an item, so
+            // the line's index is its item's), whose first line follows a sibling (an item with none cannot nest: Indent only adds spaces).
+            let mut nested = 0usize;
+            for (first, &start) in starts.iter().enumerate().skip(1) {
+                let indent = command(text, start..text.len(), Command::Indent).unwrap();
+                let indented = indent.apply(text).unwrap();
+                let after = depths(&indented);
+                assert_eq!(
+                    after.len(),
+                    before.len(),
+                    "{text:?} from {start}: {indented:?}"
+                );
+                if after[first] == before[first] {
+                    continue;
+                }
+                nested = nested.saturating_add(1);
+                // The moved items go one level deeper, and keep their levels among themselves.
+                for (at, (&old, &new)) in before.iter().zip(&after).enumerate().skip(first) {
+                    assert_eq!(
+                        new,
+                        old.saturating_add(1),
+                        "{text:?} from {start}: item {at} of {indented:?}"
+                    );
+                }
+                let outdent = command(&indented, indent.selection, Command::Outdent)
+                    .unwrap_or_else(|| panic!("outdent after indent of {text:?} at {start}"));
+                let back = outdent.apply(&indented).unwrap();
+                assert_eq!(depths(&back), before, "{text:?} from {start}: {indented:?}");
+                assert_eq!(back, text, "{text:?} from {start}");
+            }
+            assert!(nested > 0, "{text:?}: no selection nests");
+        }
+    }
+}

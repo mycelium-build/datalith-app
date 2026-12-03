@@ -207,22 +207,26 @@ pub fn cycle_heading(text: &str, selection: Range<usize>) -> Option<EditPlan> {
 
 /// Indent every line the selection touches.
 ///
-/// A list item that follows a sibling item at its
-/// level moves under that sibling (by the sibling's marker width, so `1. ` gives three
-/// spaces); any other line gets [`INDENT`].
+/// A list item that follows a sibling item at its level moves under that sibling (by the
+/// sibling's marker width, so `1. ` gives three spaces); any other line gets [`INDENT`]. The
+/// selected lines below a selected list item and indented more (its children) move with it, by
+/// the same width, so they keep their level under it.
 #[must_use]
 pub fn indent(text: &str, selection: Range<usize>) -> Option<EditPlan> {
     text.get(selection.clone())?;
+    let mut subtrees = Subtrees::default();
     let edits = super::touched_lines(text, &selection)
         .into_iter()
         .map(|start| {
             let line = text
                 .get(start..super::line_end(text, start))
                 .unwrap_or_default();
-            let width = text
-                .get(..start)
-                .and_then(|above| sibling_content_offset(above, line))
-                .unwrap_or(INDENT.len());
+            let width = subtrees.shift_of(line).unwrap_or_else(|| {
+                text.get(..start)
+                    .and_then(|above| sibling_content_offset(above, line))
+                    .unwrap_or(INDENT.len())
+            });
+            subtrees.enter(line, width);
             TextEdit {
                 range: start..start,
                 replacement: " ".repeat(width),
@@ -232,33 +236,42 @@ pub fn indent(text: &str, selection: Range<usize>) -> Option<EditPlan> {
     super::plan_keeping_selection(edits, &selection)
 }
 
-/// Outdent every line the selection touches. A nested list item moves to its parent's level;
-/// any other line loses one tab or up to [`INDENT`]'s spaces. `None` when no line is indented.
+/// Outdent every line the selection touches.
+///
+/// A nested list item moves to its parent's level; any other line loses one tab or up to
+/// [`INDENT`]'s spaces. The selected lines below a selected list item and indented more (its
+/// children) move back as far as it does. `None` when no line is indented.
 #[must_use]
 pub fn outdent(text: &str, selection: Range<usize>) -> Option<EditPlan> {
     text.get(selection.clone())?;
+    let mut subtrees = Subtrees::default();
     let edits = super::touched_lines(text, &selection)
         .into_iter()
         .filter_map(|start| {
             let line = text.get(start..super::line_end(text, start))?;
             let indent = indent_of(line);
-            if indent == 0 {
-                return None;
-            }
-            let parent = list_prefix(line).and_then(|_| parent_indent(text.get(..start)?, indent));
-            let remove = parent.map_or_else(
+            let remove = subtrees.shift_of(line).map_or_else(
                 || {
-                    if line.starts_with('\t') {
-                        1
-                    } else {
-                        line.bytes()
-                            .take(INDENT.len())
-                            .take_while(|&byte| byte == b' ')
-                            .count()
-                    }
+                    let parent =
+                        list_prefix(line).and_then(|_| parent_indent(text.get(..start)?, indent));
+                    parent.map_or_else(
+                        || {
+                            if line.starts_with('\t') {
+                                1
+                            } else {
+                                line.bytes()
+                                    .take(INDENT.len())
+                                    .take_while(|&byte| byte == b' ')
+                                    .count()
+                            }
+                        },
+                        |parent| indent.saturating_sub(parent),
+                    )
                 },
-                |parent| indent.saturating_sub(parent),
+                // A child never loses more than its indent.
+                |shift| shift.min(indent),
             );
+            subtrees.enter(line, remove);
             (remove > 0).then(|| TextEdit {
                 range: start..start.saturating_add(remove),
                 replacement: String::new(),
@@ -266,6 +279,34 @@ pub fn outdent(text: &str, selection: Range<usize>) -> Option<EditPlan> {
         })
         .collect();
     super::plan_keeping_selection(edits, &selection)
+}
+
+/// The selected list items whose children are still being read, outermost first: each item's
+/// indent and how far it moves. The lines below an item indented more than it are its children
+/// and move as far; a blank line neither moves the list on nor ends it.
+#[derive(Default)]
+struct Subtrees(Vec<(usize, usize)>);
+
+impl Subtrees {
+    /// How far `line` moves as a child of an item above, or `None` when it starts a subtree of
+    /// its own. Items it is not a child of are dropped.
+    fn shift_of(&mut self, line: &str) -> Option<usize> {
+        if line.trim().is_empty() {
+            return self.0.last().map(|&(_, shift)| shift);
+        }
+        let indent = indent_of(line);
+        while self.0.last().is_some_and(|&(parent, _)| parent >= indent) {
+            self.0.pop();
+        }
+        self.0.last().map(|&(_, shift)| shift)
+    }
+
+    /// Records `line`, moved by `shift`: a list item that moves starts a subtree.
+    fn enter(&mut self, line: &str, shift: usize) {
+        if shift > 0 && list_prefix(line).is_some() {
+            self.0.push((indent_of(line), shift));
+        }
+    }
 }
 
 /// The indent of the nearest list item above indented less than `indent` bytes.
