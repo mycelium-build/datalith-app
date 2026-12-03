@@ -1104,6 +1104,11 @@ fn parity_views_come_from_the_catalog() -> TestResult {
                         for surface in [sidebar.header, sidebar.toolbar] {
                             shown.push((surface.surface, surface.items));
                         }
+                    } else if step.screen == ScreenId::Search {
+                        // The search panel, over the content: its bar beside the field.
+                        assert!(shell_view.search_open, "{}: search is not open", step.key);
+                        let search = update.search.clone().ok_or("no search slice")?;
+                        shown.push((search.bar.surface, search.bar.items));
                     } else {
                         // A content screen: the document it names, and the bar that shows: the
                         // keyboard bar while a note is edited with the keyboard up, else the

@@ -48,6 +48,7 @@ fn opened(dir: &Path, shell: TestShell) -> Result<TestShell, String> {
         name: "vault".to_owned(),
     });
     shell.complete_jobs();
+    shell.await_index();
     Ok(shell)
 }
 
@@ -219,17 +220,25 @@ fn nothing_is_searched_while_the_index_builds() -> TestResult {
         grant: vault.display().to_string(),
         name: "vault".to_owned(),
     });
-    // Everything but the wait for the index.
-    let mut index = None;
+    // Everything but the check of the index: it is still being built.
+    let mut session = None;
     while let Some(job) = shell.take_job() {
-        if matches!(job, Job::AwaitIndex { .. }) {
-            index = Some(job);
+        if let Job::CheckIndex { session: open } = job {
+            session = Some(open);
         } else {
             let result = shell.context().run(job);
             shell.send(Event::Job(result));
         }
     }
-    let index = index.ok_or("no wait for the index")?;
+    let session = session.ok_or("no check of the index")?;
+    shell.send(Event::Job(JobResult::Indexed {
+        session,
+        state: None,
+    }));
+    assert!(
+        shell.timers().contains_key(&TimerId::Index),
+        "not checked again"
+    );
     open_search(&mut shell);
     assert!(matches!(body(&shell)?, SearchBody::Indexing { .. }));
     type_query(&mut shell, "search");
@@ -238,17 +247,15 @@ fn nothing_is_searched_while_the_index_builds() -> TestResult {
     assert!(matches!(body(&shell)?, SearchBody::Indexing { .. }));
     assert_eq!(searches(&shell), 0);
     // Once built, the query typed meanwhile is searched.
-    let result = shell.context().run(index);
-    shell.send(Event::Job(result));
+    shell.await_index();
     shell.advance(DEBOUNCE);
     shell.complete_jobs();
     let paths = hit_paths(&shell)?;
     assert_eq!(paths.first().map(String::as_str), Some("Search.md"));
     // An index that failed says so.
-    let session = shell.state().vault.as_ref().map(|vault| vault.session);
     shell.send(Event::Job(JobResult::Indexed {
-        session: session.ok_or("no vault")?,
-        ok: false,
+        session,
+        state: Some(false),
     }));
     assert_eq!(hint(&shell)?, "Couldn’t index your vault");
     Ok(())

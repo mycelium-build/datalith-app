@@ -386,8 +386,8 @@ pub enum Job {
         generation: u64,
         path: String,
     },
-    /// Waits for the first build of the session's index.
-    AwaitIndex {
+    /// Where the first build of the session's index stands; never waits for it.
+    CheckIndex {
         session: u64,
     },
     /// Searches `query` (trimmed, long enough), for the search panel's query `seq`.
@@ -427,7 +427,7 @@ impl Job {
             | Self::CheckNote { .. } => Lane::Serial,
             Self::Suggest { .. } => Lane::Query(QueryKind::Wikilink),
             Self::Search { .. } => Lane::Query(QueryKind::Search),
-            Self::AwaitIndex { .. } => Lane::Query(QueryKind::Index),
+            Self::CheckIndex { .. } => Lane::Query(QueryKind::Index),
         }
     }
 }
@@ -507,10 +507,11 @@ pub enum JobResult {
         query: String,
         suggestions: Vec<Suggestion>,
     },
-    /// The index of `session` is built (`ok`), or could not be.
+    /// The index of `session` is built (`Some(true)`), could not be (`Some(false)`), or is still
+    /// being built (`None`: checked again after [`crate::search::INDEX_POLL`]).
     Indexed {
         session: u64,
-        ok: bool,
+        state: Option<bool>,
     },
     Searched {
         session: u64,
@@ -538,6 +539,8 @@ pub enum TimerId {
     SaveMax,
     /// The search query is searched (its debounce, [`crate::search::DEBOUNCE`]).
     Search,
+    /// The open vault's index is checked again ([`crate::search::INDEX_POLL`]).
+    Index,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -578,6 +581,7 @@ pub fn update(state: &mut State, event: Event, out: &mut Outbox) {
         Event::Timer(TimerId::Draft) => editor::draft_due(state, out),
         Event::Timer(TimerId::SaveMax) => editor::save_max_due(state, out),
         Event::Timer(TimerId::Search) => crate::search::due(state, out),
+        Event::Timer(TimerId::Index) => crate::search::check_index(state, out),
         Event::VaultChanged { session } => {
             files::vault_changed(state, session, out);
             if state
@@ -1077,7 +1081,10 @@ fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
         | JobResult::DraftStaged { .. }
         | JobResult::NoteFound { .. }
         | JobResult::Suggested { .. }) => editor_result(state, result, out),
-        JobResult::Indexed { session, ok } => crate::search::indexed(state, session, ok, out),
+        JobResult::Indexed {
+            session,
+            state: index,
+        } => crate::search::indexed(state, session, index, out),
         JobResult::Searched {
             session,
             seq,

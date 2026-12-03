@@ -714,7 +714,7 @@ pub fn vault_opened(
         return;
     };
     vault.ready = true;
-    out.jobs.push(Job::AwaitIndex { session });
+    out.jobs.push(Job::CheckIndex { session });
     // A change reported while it opened: the listing may predate it.
     let changed = std::mem::take(&mut vault.tree_dirty);
     vault.writable = opened.writable;

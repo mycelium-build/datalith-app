@@ -42,6 +42,7 @@ fn searching(dir: &Path, copy: fn(&Path) -> std::io::Result<()>) -> TestShell {
         grant: vault.display().to_string(),
         name: "vault".to_owned(),
     });
+    shell.await_index();
     shell.dispatch(Action::SearchSettled { open: true });
     assert!(shell.state().search_open, "search did not open");
     shell

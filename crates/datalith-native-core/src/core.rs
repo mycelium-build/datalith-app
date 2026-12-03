@@ -291,10 +291,15 @@ impl JobContext {
                     .map_or_default(|current| current.suggest(&query, &path)),
                 query,
             },
-            Job::AwaitIndex { session } => JobResult::Indexed {
+            Job::CheckIndex { session } => JobResult::Indexed {
                 session,
-                ok: vault::current(&self.session, session)
-                    .is_some_and(|current| current.catalog().await_initial_sync().is_ok()),
+                state: vault::current(&self.session, session).map_or(Some(false), |current| {
+                    match current.catalog().state() {
+                        CatalogState::Syncing => None,
+                        CatalogState::Ready => Some(true),
+                        CatalogState::Failed => Some(false),
+                    }
+                }),
             },
             Job::Search {
                 session,

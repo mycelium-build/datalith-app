@@ -233,6 +233,29 @@ impl TestShell {
         self.pending.pop_front()
     }
 
+    /// Waits, in real time, until the open vault's index is built (or failed), moving the virtual
+    /// clock by the core's checks of it.
+    ///
+    /// # Panics
+    /// The index is not built within 60 s.
+    pub fn await_index(&mut self) {
+        let start = std::time::Instant::now();
+        while self
+            .state()
+            .vault
+            .as_ref()
+            .is_some_and(|vault| vault.index == crate::search::Index::Building)
+        {
+            assert!(
+                start.elapsed() < Duration::from_secs(60),
+                "the index was never built"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+            self.advance(crate::search::INDEX_POLL);
+            self.complete_jobs();
+        }
+    }
+
     /// Moves the virtual clock forward and fires the timers that fall due, in deadline order.
     pub fn advance(&mut self, by: Duration) {
         let until = self.now.saturating_add(by);

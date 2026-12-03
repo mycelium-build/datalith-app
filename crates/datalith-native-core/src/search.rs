@@ -17,6 +17,8 @@ use crate::update::{Job, Outbox, State, TimerId, TimerOp};
 
 /// How long the query waits after the last keystroke before it is searched.
 pub const DEBOUNCE: Duration = Duration::from_millis(120);
+/// How often a vault's index is checked while it is built.
+pub const INDEX_POLL: Duration = Duration::from_millis(250);
 /// The recent files a vault keeps for the empty search (§11).
 pub const MAX_RECENT_FILES: usize = 20;
 
@@ -304,8 +306,9 @@ pub fn searched(state: &mut State, seq: u64, query: String, hits: Vec<Found>) {
     }
 }
 
-/// The vault's index is built, or failed: a query typed meanwhile is searched now.
-pub fn indexed(state: &mut State, session: u64, ok: bool, out: &mut Outbox) {
+/// Where the vault's index stands: still built, it is checked again later; built or failed, a
+/// query typed meanwhile is searched now.
+pub fn indexed(state: &mut State, session: u64, index: Option<bool>, out: &mut Outbox) {
     let Some(vault) = state
         .vault
         .as_mut()
@@ -313,9 +316,25 @@ pub fn indexed(state: &mut State, session: u64, ok: bool, out: &mut Outbox) {
     else {
         return;
     };
+    let Some(ok) = index else {
+        out.timers.push(TimerOp::Arm {
+            id: TimerId::Index,
+            after: INDEX_POLL,
+        });
+        return;
+    };
     vault.index = if ok { Index::Ready } else { Index::Failed };
     if state.search_open {
         schedule(state, out);
+    }
+}
+
+/// Checks the open vault's index again, while it is built.
+pub fn check_index(state: &mut State, out: &mut Outbox) {
+    if let Some(vault) = files::ready(state).filter(|vault| vault.index == Index::Building) {
+        out.jobs.push(Job::CheckIndex {
+            session: vault.session,
+        });
     }
 }
 

@@ -25,20 +25,10 @@ fn both_namespaces_share_one_catalog() -> Result<(), String> {
     assert!(android.catalog().shares_with(&catalog));
 
     // A document the core's catalog indexed is visible through both old namespaces.
-    let names = |hits: Vec<String>| hits.iter().any(|path| path.ends_with("Shared.md"));
-    assert!(names(
-        ios.search("Shared")
-            .into_iter()
-            .map(|hit| hit.path)
-            .collect()
-    ));
-    assert!(names(
-        android
-            .search("Shared")
-            .map_err(|error| error.to_string())?
-            .into_iter()
-            .map(|hit| hit.path)
-            .collect()
-    ));
+    let found = |hits: Vec<datalith_vault::search::SearchHit>| {
+        hits.iter().any(|hit| hit.path.ends_with("Shared.md"))
+    };
+    assert!(found(ios.catalog().search("Shared")));
+    assert!(found(android.catalog().search("Shared")));
     Ok(())
 }
