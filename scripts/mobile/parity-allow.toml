@@ -19,4 +19,14 @@
 # marker with no exception.
 #
 # Legacy files (not yet moved onto the core) are not listed here: they are the ratchet of
-# scripts/mobile/parity-baseline.toml. There is no exception yet.
+# scripts/mobile/parity-baseline.toml; an exception may sit in one, and its finding then leaves the
+# file's count.
+
+[[exception]]
+id = "clipper-cancel"
+rule = "control"
+reason = """The share-in surfaces (the iOS share extension, Android ClipActivity) run outside the \
+app's core and are not walkable, so their Cancel cannot be a catalog item; its label is the core's \
+(`clip_view`, TextId::ClipCancel). Android spec §5.10 and the iOS share sheet both show it."""
+ios = { file = "apps/native-ios/ShareExtension/ShareViewController.swift", snippet = "Button(" }
+android = { file = "apps/native-android/app/src/main/java/build/mycelium/datalith/native/ClipActivity.kt", snippet = "TextButton(" }

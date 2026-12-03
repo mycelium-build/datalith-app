@@ -262,8 +262,8 @@ text = 22
 glyph = 5
 
 ["apps/native-ios/ShareExtension/ShareViewController.swift"]
-control = 5
-text = 6
+control = 4
+text = 5
 storage = 1
 
 ["apps/native-ios/Shared/ShareBarTheme.swift"]
