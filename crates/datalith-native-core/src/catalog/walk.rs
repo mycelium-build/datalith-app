@@ -39,7 +39,8 @@ pub struct WalkSpec {
     pub current: Option<&'static str>,
     /// The sheet open over the screen, one of its `sheets()`.
     pub sheet: Option<SurfaceId>,
-    /// The row the sheet acts on (a file or folder action sheet), vault-relative.
+    /// What the sheet acts on: a file or folder action sheet's row, vault-relative; a link
+    /// sheet's link, as written.
     pub target: Option<&'static str>,
     /// The commands the step shows greyed; every other entry is enabled.
     pub disabled: &'static [CommandId],

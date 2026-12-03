@@ -169,6 +169,15 @@ pub enum Action {
         source_offset: u32,
         count: u32,
     },
+    /// A long press on the note in reading, reported like `ReaderTapped`: `span` the span under
+    /// the finger, if the shell knows it, `source_offset` the UTF-16 offset there. On a link the
+    /// core opens its sheet (Open, Copy link). A shell reports the long presses on spans whose
+    /// role is a link and leaves the others to its text selection; the core ignores any other.
+    ReaderLongPressed {
+        block: u32,
+        span: Option<u32>,
+        source_offset: u32,
+    },
     /// A tap on a task's checkbox in reading: toggles it in the file, in a writable vault.
     ReaderCheckboxTapped {
         block: u32,

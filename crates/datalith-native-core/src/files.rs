@@ -196,6 +196,10 @@ pub enum Sheet {
         path: String,
     },
     Vaults,
+    /// A long-pressed link of the note in reading: `url` as written.
+    LinkActions {
+        url: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -213,6 +217,7 @@ impl Sheet {
             Self::FolderActions { .. } => Some(SurfaceId::FolderActions),
             Self::TreeActions => Some(SurfaceId::TreeActions),
             Self::NewItem { .. } => Some(SurfaceId::NewItem),
+            Self::LinkActions { .. } => Some(SurfaceId::LinkActions),
             Self::Vaults => Some(SurfaceId::VaultSwitcher),
             Self::Name { .. } | Self::MoveTo { .. } => None,
         }
@@ -303,7 +308,9 @@ fn toolbar_enabled(state: &State, command: CommandId) -> bool {
         | CommandId::SidebarToggle
         | CommandId::NoteEdit
         | CommandId::NoteRead
-        | CommandId::Share => true,
+        | CommandId::Share
+        | CommandId::LinkOpen
+        | CommandId::LinkCopy => true,
     }
 }
 
@@ -409,7 +416,9 @@ pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) {
         | CommandId::SidebarToggle
         | CommandId::NoteEdit
         | CommandId::NoteRead
-        | CommandId::Share => {}
+        | CommandId::Share
+        | CommandId::LinkOpen
+        | CommandId::LinkCopy => {}
         CommandId::VaultSwitch => state.sheet = Some(Sheet::Vaults),
         CommandId::VaultOpenFolder => {
             state.sheet = None;
@@ -1278,7 +1287,8 @@ fn sheet_target_gone(state: &mut State) {
                 pending: Some(_), ..
             }
             | Sheet::TreeActions
-            | Sheet::Vaults,
+            | Sheet::Vaults
+            | Sheet::LinkActions { .. },
         )
         | None => None,
     };
@@ -1596,6 +1606,11 @@ pub fn sheet_view(state: &State) -> Option<SheetView> {
                 actions: surface(state, ScreenId::Sidebar, sheet.surface()?),
             }
         }
+        Sheet::LinkActions { url } => SheetView::Actions {
+            title: Some(url.clone()),
+            icon: Some(IconId::Link),
+            actions: surface(state, ScreenId::NoteReading, SurfaceId::LinkActions),
+        },
         Sheet::TreeActions | Sheet::NewItem { .. } => SheetView::Actions {
             title: None,
             icon: None,

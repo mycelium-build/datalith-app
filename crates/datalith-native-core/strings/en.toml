@@ -54,6 +54,9 @@
 "document.unreadable" = "Can't read this file: {reason}"
 "toast.link.not_found" = "Link target not found: {target}"
 "toast.document_kept" = "Your changes couldn't be saved, so the note stays in editing"
+"command.link.open" = "Open"
+"command.link.copy" = "Copy link"
+"reader.edit_here" = "Edit here"
 
 "settings.root.title" = "Settings"
 "setting.group.general" = "General"

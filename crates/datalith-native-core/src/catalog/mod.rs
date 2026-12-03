@@ -63,6 +63,10 @@ flat_enum! {
         NoteRead,
         /// The system share sheet with the file the content shows.
         Share,
+        /// The long-pressed link's sheet: follows the link, as a tap does.
+        LinkOpen,
+        /// The long-pressed link's sheet: copies the link as written.
+        LinkCopy,
     }
 }
 
@@ -91,6 +95,8 @@ flat_enum! {
         NoVault,
         /// The content's bottom bar: ← → first, then actions on what the content shows.
         ContentBar,
+        /// The sheet of a long press on a link in reading.
+        LinkActions,
     }
 }
 
@@ -378,6 +384,10 @@ impl CommandId {
             Self::NoteEdit => CommandSpec::new("note.edit", TextId::CommandNoteEdit, IconId::Pen),
             Self::NoteRead => CommandSpec::new("note.read", TextId::CommandNoteRead, IconId::Eye),
             Self::Share => CommandSpec::new("content.share", TextId::CommandShare, IconId::Share),
+            Self::LinkOpen => {
+                CommandSpec::new("link.open", TextId::CommandLinkOpen, IconId::ArrowRight)
+            }
+            Self::LinkCopy => CommandSpec::new("link.copy", TextId::CommandLinkCopy, IconId::Copy),
         }
     }
 }
@@ -396,6 +406,7 @@ impl SurfaceId {
             Self::VaultRow => "sheet.vaults.row",
             Self::NoVault => "no_vault.actions",
             Self::ContentBar => "content.bar",
+            Self::LinkActions => "sheet.link_actions",
         }
     }
 
@@ -412,7 +423,8 @@ impl SurfaceId {
             | Self::NewItem
             | Self::VaultRow
             | Self::NoVault
-            | Self::ContentBar => &[],
+            | Self::ContentBar
+            | Self::LinkActions => &[],
         }
     }
 
@@ -426,7 +438,8 @@ impl SurfaceId {
             | Self::NewItem
             | Self::VaultSwitcher
             | Self::VaultRow
-            | Self::NoVault => SurfaceKind::ActionList,
+            | Self::NoVault
+            | Self::LinkActions => SurfaceKind::ActionList,
         }
     }
 }
@@ -499,9 +512,8 @@ impl ScreenId {
                 SurfaceId::VaultSwitcher,
                 SurfaceId::VaultRow,
             ],
-            Self::NoVault | Self::Empty | Self::NoteReading | Self::NoteEditing | Self::Image => {
-                &[]
-            }
+            Self::NoteReading => &[SurfaceId::LinkActions],
+            Self::NoVault | Self::Empty | Self::NoteEditing | Self::Image => &[],
         }
     }
 }

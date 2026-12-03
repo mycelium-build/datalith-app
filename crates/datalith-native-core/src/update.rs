@@ -653,6 +653,7 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         Action::FileOpened { ref path } => files::file_opened(state, path, out),
         Action::BaseRowOpened { ref path } => document::base_row_opened(state, path, out),
         Action::ReaderTapped { .. }
+        | Action::ReaderLongPressed { .. }
         | Action::ReaderCheckboxTapped { .. }
         | Action::PropertyTapped { .. }
         | Action::EditorKeyboardDone
@@ -683,6 +684,11 @@ fn content_action(state: &mut State, action: &Action, out: &mut Outbox) {
             source_offset,
             count,
         } => document::reader_tapped(state, block, span, source_offset, count, out),
+        Action::ReaderLongPressed {
+            block,
+            span,
+            source_offset,
+        } => document::reader_long_pressed(state, block, span, source_offset),
         Action::ReaderCheckboxTapped { block } => document::checkbox_tapped(state, block, out),
         Action::PropertyTapped {
             property,
@@ -798,6 +804,7 @@ pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec, out: &mut 
         SurfaceId::FolderActions => Sheet::FolderActions { path: target },
         SurfaceId::TreeActions => Sheet::TreeActions,
         SurfaceId::NewItem => Sheet::NewItem { folder },
+        SurfaceId::LinkActions => Sheet::LinkActions { url: target },
         SurfaceId::VaultSwitcher
         | SurfaceId::VaultRow
         | SurfaceId::SidebarToolbar

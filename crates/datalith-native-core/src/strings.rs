@@ -94,6 +94,9 @@ texts! {
     DocumentUnreadable => "document.unreadable",
     ToastLinkNotFound => "toast.link.not_found",
     ToastDocumentKept => "toast.document_kept",
+    CommandLinkOpen => "command.link.open",
+    CommandLinkCopy => "command.link.copy",
+    ReaderEditHere => "reader.edit_here",
 }
 
 /// The language every other one falls back to, key by key.

@@ -19,12 +19,21 @@ use datalith_native_core::{
 
 type TestResult = Result<(), String>;
 
-static DOCUMENTATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static DOCUMENTATION: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
-/// The documentation's index is shared by every test of the binary: one opens it at a time.
-fn documentation_lock() -> std::sync::MutexGuard<'static, ()> {
+/// The documentation's cache lives in `datalith-vault`'s test environment, keyed by thread name,
+/// which the catalogs' background threads of parallel tests share: a test that opens the
+/// documentation runs alone, the others share this lock with each other.
+fn documentation_lock() -> std::sync::RwLockWriteGuard<'static, ()> {
     DOCUMENTATION
-        .lock()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// What every test that does not open the documentation holds for its whole run.
+fn vaults_lock() -> std::sync::RwLockReadGuard<'static, ()> {
+    DOCUMENTATION
+        .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
@@ -191,6 +200,7 @@ fn keys(list: &[&str], enabled: &[bool]) -> Option<Vec<(String, bool)>> {
 /// read-only vault; no bar without a vault.
 #[test]
 fn bars_match_the_spec_table() -> TestResult {
+    let _documentation = documentation_lock();
     let dir = tempfile::tempdir().map_err(error)?;
     let fixture = vault(dir.path())?;
     let mut fresh = TestShell::new(config(dir.path(), LayoutClass::Compact));
@@ -254,7 +264,6 @@ fn bars_match_the_spec_table() -> TestResult {
     );
     drop(shell);
 
-    let _documentation = documentation_lock();
     let mut docs = opened(dir.path(), &fixture, LayoutClass::Compact);
     documentation(&mut docs);
     let read_only = keys(
@@ -317,6 +326,7 @@ fn bar_invariants(update: &Update, context: &str) {
 
 #[test]
 fn bar_invariants_hold_for_every_state() -> TestResult {
+    let _vaults = vaults_lock();
     let dir = tempfile::tempdir().map_err(error)?;
     let fixture = vault(dir.path())?;
     for layout in [LayoutClass::Compact, LayoutClass::Wide] {
@@ -371,6 +381,7 @@ fn bar_invariants_hold_for_every_state() -> TestResult {
 /// mode setting; Back and Escape leave editing first; the drawer and search wait while editing.
 #[test]
 fn note_mode_rules() -> TestResult {
+    let _vaults = vaults_lock();
     let dir = tempfile::tempdir().map_err(error)?;
     let fixture = vault(dir.path())?;
     let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
@@ -486,9 +497,8 @@ fn note_mode_rules() -> TestResult {
     read_only_notes_never_edit(dir.path(), &fixture)
 }
 
-/// A read-only vault (a provider grant without write access): no pen, no double-tap editing,
-/// inert checkboxes, even when the setting says Editing; links still follow.
-fn read_only_notes_never_edit(dir: &Path, fixture: &Path) -> TestResult {
+/// `fixture` picked through a provider grant without write access: a read-only vault.
+fn read_only(dir: &Path, fixture: &Path) -> TestShell {
     let platform = ProviderPlatform::default();
     platform.add("content://read-only", &DirProvider::new(fixture), false);
     let host: Arc<dyn Platform> = Arc::new(platform);
@@ -498,6 +508,13 @@ fn read_only_notes_never_edit(dir: &Path, fixture: &Path) -> TestResult {
         grant: "content://read-only".to_owned(),
         name: "Read only".to_owned(),
     });
+    docs
+}
+
+/// A read-only vault (a provider grant without write access): no pen, no double-tap editing,
+/// inert checkboxes, even when the setting says Editing; links still follow.
+fn read_only_notes_never_edit(dir: &Path, fixture: &Path) -> TestResult {
+    let mut docs = read_only(dir, fixture);
     docs.dispatch(Action::SettingSet {
         id: SettingId::GeneralOpenMode,
         value: "editing".to_owned(),
@@ -513,6 +530,11 @@ fn read_only_notes_never_edit(dir: &Path, fixture: &Path) -> TestResult {
     tap(&mut docs, "Plain words, ", 2)?;
     assert!(editing(&docs)?.is_none());
     assert!(!reader(&docs)?.tasks_enabled);
+    // No "Edit here" for VoiceOver and TalkBack (B7); a link's sheet still opens (B5).
+    assert_eq!(reader(&docs)?.edit_action, None);
+    long_press(&mut docs, "Nowhere", true)?;
+    assert!(link_sheet(&docs).is_some());
+    docs.dispatch(Action::SheetDismissed);
     let task = reader(&docs)?
         .blocks
         .iter()
@@ -538,6 +560,7 @@ fn read_only_notes_never_edit(dir: &Path, fixture: &Path) -> TestResult {
 /// follows.
 #[test]
 fn links_follow_like_the_desktop() -> TestResult {
+    let _vaults = vaults_lock();
     let dir = tempfile::tempdir().map_err(error)?;
     let fixture = vault(dir.path())?;
     std::fs::write(
@@ -590,6 +613,7 @@ fn viewport(shell: &mut TestShell, encoded: &str) -> Result<(), String> {
 /// follows renames and deletes, and comes back after a relaunch.
 #[test]
 fn history_rules() -> TestResult {
+    let _vaults = vaults_lock();
     let dir = tempfile::tempdir().map_err(error)?;
     let fixture = vault(dir.path())?;
     let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
@@ -700,6 +724,7 @@ fn history_rules() -> TestResult {
 /// screens report it): ← comes back to the Base. From anything but a Base it does nothing.
 #[test]
 fn base_rows_open_as_links() -> TestResult {
+    let _vaults = vaults_lock();
     let dir = tempfile::tempdir().map_err(error)?;
     let fixture = vault(dir.path())?;
     let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
@@ -730,6 +755,7 @@ fn base_rows_open_as_links() -> TestResult {
 /// unsaved text waits for the save before it replaces the editor; a failed save keeps the editor.
 #[test]
 fn creating_a_note_waits_for_unsaved_text() -> TestResult {
+    let _vaults = vaults_lock();
     let dir = tempfile::tempdir().map_err(error)?;
     let fixture = vault(dir.path())?;
     let mut shell = opened(dir.path(), &fixture, LayoutClass::Wide);
@@ -779,6 +805,7 @@ fn creating_a_note_waits_for_unsaved_text() -> TestResult {
 /// holds markers the reader shows no checkbox for (a loose list's items).
 #[test]
 fn a_checkbox_toggles_its_own_task() -> TestResult {
+    let _vaults = vaults_lock();
     let dir = tempfile::tempdir().map_err(error)?;
     let fixture = vault(dir.path())?;
     let text =
@@ -807,6 +834,7 @@ fn a_checkbox_toggles_its_own_task() -> TestResult {
 /// so a second ← restores it again.
 #[test]
 fn a_restored_position_survives_a_second_back() -> TestResult {
+    let _vaults = vaults_lock();
     let dir = tempfile::tempdir().map_err(error)?;
     let fixture = vault(dir.path())?;
     let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
@@ -839,6 +867,7 @@ fn offset_of(text: &str, needle: &str, from: usize) -> Result<u32, String> {
 /// the code's last line.
 #[test]
 fn a_double_tap_after_indented_code_edits_where_it_lands() -> TestResult {
+    let _vaults = vaults_lock();
     let dir = tempfile::tempdir().map_err(error)?;
     let fixture = vault(dir.path())?;
     let text = "Intro line.\n\n    let a = 1;\n    let b = 2;\n\nAfter the code.\n";
@@ -848,5 +877,153 @@ fn a_double_tap_after_indented_code_edits_where_it_lands() -> TestResult {
     tap(&mut shell, "After the code.", 2)?;
     let caret = editing(&shell)?.and_then(|start| start.caret);
     assert_eq!(caret, Some(offset_of(text, "After the code.", 0)?));
+    Ok(())
+}
+
+fn long_press(shell: &mut TestShell, text: &str, with_span: bool) -> TestResult {
+    let (block, span, offset) = span_of(shell, text)?;
+    shell.dispatch(Action::ReaderLongPressed {
+        block,
+        span: with_span.then_some(span),
+        source_offset: offset.saturating_add(1),
+    });
+    Ok(())
+}
+
+/// The link sheet's title and its rows' keys, if it is shown.
+fn link_sheet(shell: &TestShell) -> Option<(Option<String>, Vec<String>)> {
+    match shell.snapshot().shell?.sheet? {
+        datalith_native_core::SheetView::Actions { title, actions, .. }
+            if actions.surface == SurfaceId::LinkActions =>
+        {
+            Some((
+                title,
+                actions.items.into_iter().map(|item| item.key).collect(),
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// S2A review, B5: a long press on a link in reading opens its sheet (Open, Copy link), in a
+/// read-only vault too; anywhere else it opens nothing (the shell's text selection).
+#[test]
+fn a_long_press_on_a_link_offers_open_and_copy() -> TestResult {
+    let _vaults = vaults_lock();
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
+    let rows = vec!["link.open".to_owned(), "link.copy".to_owned()];
+    open(&mut shell, "Taps.md");
+    long_press(&mut shell, "Plain words, ", true)?;
+    assert_eq!(link_sheet(&shell), None, "plain text selects");
+    // Copy link copies the link as written, and closes the sheet.
+    long_press(&mut shell, "site", true)?;
+    assert_eq!(
+        link_sheet(&shell),
+        Some((Some("https://example.com/a".to_owned()), rows.clone()))
+    );
+    shell.effects.clear();
+    command(&mut shell, CommandId::LinkCopy);
+    assert_eq!(
+        shell.effects,
+        [Effect::CopyText {
+            text: "https://example.com/a".to_owned()
+        }]
+    );
+    assert_eq!(link_sheet(&shell), None);
+    // Found by its offset alone; Open follows it as a tap does.
+    long_press(&mut shell, "Basics", false)?;
+    assert_eq!(link_sheet(&shell), Some((Some("Basics".to_owned()), rows)));
+    command(&mut shell, CommandId::LinkOpen);
+    assert_eq!(path(&shell).as_deref(), Some("Basics.md"));
+    assert_eq!(history(&shell), (vec!["Taps.md".to_owned()], vec![]));
+    assert_eq!(link_sheet(&shell), None);
+    // Back dismisses the sheet.
+    command(&mut shell, CommandId::NavBack);
+    long_press(&mut shell, "Nowhere", true)?;
+    assert!(link_sheet(&shell).is_some());
+    shell.dispatch(Action::SystemBack);
+    assert_eq!(link_sheet(&shell), None);
+    assert_eq!(path(&shell).as_deref(), Some("Taps.md"));
+    // Not in editing, and its rows do nothing without the sheet.
+    command(&mut shell, CommandId::NoteEdit);
+    shell.dispatch(Action::ReaderLongPressed {
+        block: 1,
+        span: Some(1),
+        source_offset: 0,
+    });
+    assert_eq!(link_sheet(&shell), None);
+    command(&mut shell, CommandId::LinkOpen);
+    assert_eq!(path(&shell).as_deref(), Some("Taps.md"));
+    // A read-only vault offers it too: `read_only_notes_never_edit`.
+    Ok(())
+}
+
+/// S2A review, B6: a tap on an image of the vault in reading shows the image, as a followed link:
+/// ← comes back to the note.
+#[test]
+fn a_tapped_image_shows_and_back_returns() -> TestResult {
+    let _vaults = vaults_lock();
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let image = "examples/bases/notes/covers/deep-work.png";
+    std::fs::write(
+        fixture.join("Pictures.md"),
+        format!("![Deep work]({image})\n\n![Missing](nowhere.png)\n"),
+    )
+    .map_err(error)?;
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
+    open(&mut shell, "Pictures.md");
+    let reader = reader(&shell)?;
+    let spans: Vec<(u32, Option<String>)> = reader
+        .blocks
+        .iter()
+        .flat_map(|block| {
+            block
+                .spans
+                .iter()
+                .filter(|span| span.role == SpanRole::Image)
+                .map(|span| (block.id, span.file.clone()))
+        })
+        .collect();
+    assert_eq!(
+        spans,
+        [(0, Some(image.to_owned())), (1, None)],
+        "{reader:?}"
+    );
+    // An image that is no file of the vault does nothing.
+    shell.dispatch(Action::ReaderTapped {
+        block: 1,
+        span: Some(0),
+        source_offset: 0,
+        count: 1,
+    });
+    assert_eq!(path(&shell).as_deref(), Some("Pictures.md"));
+    shell.dispatch(Action::ReaderTapped {
+        block: 0,
+        span: Some(0),
+        source_offset: 0,
+        count: 1,
+    });
+    assert_eq!(path(&shell).as_deref(), Some(image));
+    assert_eq!(document(&shell)?.body, DocumentBody::Image);
+    assert_eq!(history(&shell), (vec!["Pictures.md".to_owned()], vec![]));
+    command(&mut shell, CommandId::NavBack);
+    assert_eq!(path(&shell).as_deref(), Some("Pictures.md"));
+    Ok(())
+}
+
+/// S2A review, B7: the reader names its two-tap action "Edit here" for `VoiceOver` and
+/// `TalkBack`, in a writable vault only.
+#[test]
+fn the_reader_names_edit_here() -> TestResult {
+    let _vaults = vaults_lock();
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
+    open(&mut shell, "Taps.md");
+    assert_eq!(reader(&shell)?.edit_action.as_deref(), Some("Edit here"));
+    // None in a read-only vault: `read_only_notes_never_edit`.
     Ok(())
 }

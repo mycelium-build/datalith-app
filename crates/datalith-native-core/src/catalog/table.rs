@@ -276,6 +276,21 @@ pub const COMMAND_PLACEMENTS: &[Placement] = &[
             Availability::On(ScreenId::Image),
         ]),
     },
+    // A long press on a link in reading (spec §5.13): open it, or copy it as written.
+    Placement {
+        surface: SurfaceId::LinkActions,
+        group: 0,
+        order: 0,
+        command: CommandId::LinkOpen,
+        availability: Availability::Always,
+    },
+    Placement {
+        surface: SurfaceId::LinkActions,
+        group: 0,
+        order: 1,
+        command: CommandId::LinkCopy,
+        availability: Availability::Always,
+    },
     // The first run offers one button, Open folder (spec §3.12, iOS §2.1); the documentation is
     // in the vault switcher.
     Placement {
@@ -532,6 +547,19 @@ pub const WALK: &[WalkSpec] = &[
         current: Some("Welcome.md"),
         sheet: None,
         target: None,
+        disabled: &[CommandId::NavBack, CommandId::NavForward],
+        marked: &[],
+    },
+    WalkSpec {
+        key: "sheet.link_actions",
+        screen: ScreenId::NoteReading,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: Some("Welcome.md"),
+        sheet: Some(SurfaceId::LinkActions),
+        target: Some("Basics"),
         disabled: &[CommandId::NavBack, CommandId::NavForward],
         marked: &[],
     },

@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use crate::IconId;
 use crate::catalog::{self, CommandId, Context, ScreenId, SettingKind, SettingValue, SurfaceId};
-use crate::files::{self, parent, ready, writable};
+use crate::files::{self, Sheet, parent, ready, writable};
 use crate::strings::{self, TextId};
 use crate::toasts;
 use crate::update::{Job, Outbox, State, mark_prefs_dirty};
@@ -506,11 +506,46 @@ pub fn reader_tapped(
         edit(state, Some(source_offset), true);
         return;
     }
-    if count == 1
-        && let Some(url) = span.and_then(|span| note.rendered.link(block, span))
-    {
+    if count != 1 {
+        return;
+    }
+    if let Some(url) = span.and_then(|span| note.rendered.link(block, span)) {
         let url = url.to_owned();
         follow(state, &url, out);
+    } else if let Some(file) = span.and_then(|span| note.rendered.image(block, span)) {
+        // An image of the vault shows on its own, as a followed link: ← comes back to the note.
+        let file = file.to_owned();
+        show(state, &file, How::Link, out);
+    }
+}
+
+/// A long press in reading: on a link, its sheet (Open, Copy link). Elsewhere it is the shell's
+/// text selection, and nothing here.
+pub fn reader_long_pressed(state: &mut State, block: u32, span: Option<u32>, source_offset: u32) {
+    let Some(note) = reading(state) else {
+        return;
+    };
+    let rendered = &note.rendered;
+    let Some(url) = rendered
+        .span_at(block, span, source_offset)
+        .and_then(|span| rendered.link(block, span))
+    else {
+        return;
+    };
+    state.sheet = Some(Sheet::LinkActions {
+        url: url.to_owned(),
+    });
+}
+
+/// A row of the link sheet: Open follows the link as a tap does, Copy link copies it as written.
+fn link_command(state: &mut State, id: CommandId, out: &mut Outbox) {
+    let Some(Sheet::LinkActions { url }) = state.sheet.take() else {
+        return;
+    };
+    match id {
+        CommandId::LinkOpen => follow(state, &url, out),
+        CommandId::LinkCopy => out.effects.push(Effect::CopyText { text: url }),
+        _ => {}
     }
 }
 
@@ -685,8 +720,13 @@ pub fn bars_view(state: &State) -> BarsView {
     }
 }
 
-/// A command of the content bar. False when `id` is not one, so the sidebar's handle it.
+/// A command of the content bar or of the link sheet. False when `id` is not one, so the
+/// sidebar's handle it.
 pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) -> bool {
+    if matches!(id, CommandId::LinkOpen | CommandId::LinkCopy) {
+        link_command(state, id, out);
+        return true;
+    }
     if !matches!(
         id,
         CommandId::NavBack
@@ -790,6 +830,9 @@ pub fn document_view(state: &State) -> DocumentView {
         (Content::Note(note), _, Mode::Reading) => {
             let mut reader = note.rendered.view.clone();
             reader.tasks_enabled = vault.writable;
+            reader.edit_action = vault
+                .writable
+                .then(|| strings::text(TextId::ReaderEditHere, locale).to_owned());
             reader.placeholder =
                 (reader.blocks.is_empty() && reader.properties.is_empty() && vault.writable)
                     .then(|| strings::text(TextId::NoteEmpty, locale).to_owned());

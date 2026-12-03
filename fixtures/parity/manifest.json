@@ -97,7 +97,8 @@
       "VaultSwitcher",
       "VaultRow",
       "NoVault",
-      "ContentBar"
+      "ContentBar",
+      "LinkActions"
     ],
     "SurfaceKind": [
       "Bar",
@@ -300,6 +301,24 @@
       "id": "Share",
       "key": "content.share",
       "label": "Share",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "ArrowRight",
+      "id": "LinkOpen",
+      "key": "link.open",
+      "label": "Open",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Copy",
+      "id": "LinkCopy",
+      "key": "link.copy",
+      "label": "Copy link",
       "shortcut": null
     }
   ],
@@ -554,7 +573,9 @@
     {
       "id": "NoteReading",
       "key": "note.reading",
-      "sheets": [],
+      "sheets": [
+        "LinkActions"
+      ],
       "surfaces": [
         "ContentBar"
       ],
@@ -622,6 +643,8 @@
     "command.file.new_todo": "New todo list",
     "command.file.rename": "Rename",
     "command.file.share": "Share…",
+    "command.link.copy": "Copy link",
+    "command.link.open": "Open",
     "command.nav.back": "Back",
     "command.nav.forward": "Forward",
     "command.note.edit": "Edit",
@@ -642,6 +665,7 @@
     "name.new_folder": "New folder",
     "name.untitled": "Untitled",
     "note.empty": "Double-tap to write",
+    "reader.edit_here": "Edit here",
     "screen.no_vault.title": "Datalith",
     "setting.general.open_mode": "Open notes in",
     "setting.general.open_mode.editing": "Editing",
@@ -972,6 +996,25 @@
           "command": "Share",
           "group": 2,
           "order": 2
+        }
+      ]
+    },
+    {
+      "id": "LinkActions",
+      "key": "sheet.link_actions",
+      "kind": "ActionList",
+      "placements": [
+        {
+          "availability": "Always",
+          "command": "LinkOpen",
+          "group": 0,
+          "order": 0
+        },
+        {
+          "availability": "Always",
+          "command": "LinkCopy",
+          "group": 0,
+          "order": 1
         }
       ]
     }
@@ -2192,6 +2235,83 @@
       "target": null,
       "vault": "Documentation",
       "writable": false
+    },
+    {
+      "current": "Welcome.md",
+      "key": "sheet.link_actions",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "NoteReading",
+      "sheet": "LinkActions",
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Pen",
+              "key": "note.edit",
+              "label": "command.note.edit",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Share",
+              "key": "content.share",
+              "label": "command.content.share",
+              "marked": false,
+              "order": 2
+            }
+          ],
+          "surface": "content.bar"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "link.open",
+              "label": "command.link.open",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Copy",
+              "key": "link.copy",
+              "label": "command.link.copy",
+              "marked": false,
+              "order": 1
+            }
+          ],
+          "surface": "sheet.link_actions"
+        }
+      ],
+      "target": "Basics",
+      "vault": "Copy",
+      "writable": true
     },
     {
       "current": "Welcome.md",
