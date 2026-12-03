@@ -2,20 +2,18 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::component::{WindowExt, input::InputEvent};
 use gpui_kit::{AppContext, Context, Window};
-use percent_encoding::percent_decode_str;
 
 use super::{DocumentTab, Tab};
 use crate::app::system;
 use crate::app::workspace::{TabId, WorkspaceTab};
 use crate::ui::DatalithView;
 use crate::ui::notifications;
-use datalith_core::markdown::is_external_url;
 use datalith_ui::handler::{FileHandler, FileHandlerEvent, ViewMode};
 use datalith_ui::registry::ViewerDependencies;
 use datalith_vault::CatalogState;
 use datalith_vault::VaultCatalog;
 use datalith_vault::file_ops;
-use datalith_vault::path::{path_to_vault_relative, resolve_relative_link};
+use datalith_vault::links::{self, LinkTarget};
 
 enum OpenMode {
     Replace,
@@ -53,58 +51,29 @@ impl DatalithView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let target = link_target(url);
-        let target = target.as_str();
-        // A fragment-only link points inside the current document.
-        if target.is_empty() {
-            return;
-        }
-        let explicitly_relative = target.starts_with("./") || target.starts_with("../");
         let root = self.root_path.as_deref();
-        let relative = root.and_then(|root| resolve_relative_link(source, target, root));
-        // ./ / ../ that exists on disk -> open.
-        if explicitly_relative
-            && let Some(resolved) = relative.as_ref().filter(|path| self.is_openable(path))
-        {
-            self.open_file(resolved.clone(), new_tab, window, cx);
-            return;
-        }
-        // ./ / ../ extensionless -> catalog, scoped by the relative folder.
-        if explicitly_relative
-            && let Some(relative_target) = root
-                .zip(relative.as_deref())
-                .and_then(|(root, path)| path_to_vault_relative(path, root).ok().flatten())
-            && let Some(ref catalog) = self.vault_catalog
-            && let Some(resolved) = catalog.resolve(&relative_target)
-        {
-            self.open_file(resolved, new_tab, window, cx);
-            return;
-        }
-        // Vault-wide catalog resolution.
-        if let Some(ref catalog) = self.vault_catalog
-            && let Some(resolved) = catalog.resolve(target)
-        {
-            self.open_file(resolved, new_tab, window, cx);
-            return;
-        }
-        // Plain relative existing file (catalog miss).
-        if let Some(resolved) = relative.filter(|path| self.is_openable(path)) {
-            self.open_file(resolved, new_tab, window, cx);
-            return;
-        }
-        // External URL -> system opener, notify on command failure.
-        if is_external_url(target) {
-            if let Err(error) = system::open_url(url) {
-                window.push_notification(notifications::open_url_failed(url, &error), cx);
+        let resolved = links::resolve(url, source, root, self.vault_catalog.as_ref(), |path| {
+            self.is_openable(path)
+        });
+        match resolved {
+            // A fragment-only link points inside the current document.
+            None => {}
+            Some(LinkTarget::File(path)) => self.open_file(path, new_tab, window, cx),
+            // External URL -> system opener, notify on command failure.
+            Some(LinkTarget::External) => {
+                if let Err(error) = system::open_url(url) {
+                    window.push_notification(notifications::open_url_failed(url, &error), cx);
+                }
             }
-        } else {
-            let notification = match self.vault_catalog.as_ref().map(VaultCatalog::state) {
-                Some(CatalogState::Ready) => notifications::link_target_not_found(url),
-                Some(CatalogState::Failed) => notifications::link_target_catalog_failed(),
-                Some(CatalogState::Syncing) => notifications::link_target_while_loading(),
-                None => notifications::link_target_no_vault(),
-            };
-            window.push_notification(notification, cx);
+            Some(LinkTarget::NotFound) => {
+                let notification = match self.vault_catalog.as_ref().map(VaultCatalog::state) {
+                    Some(CatalogState::Ready) => notifications::link_target_not_found(url),
+                    Some(CatalogState::Failed) => notifications::link_target_catalog_failed(),
+                    Some(CatalogState::Syncing) => notifications::link_target_while_loading(),
+                    None => notifications::link_target_no_vault(),
+                };
+                window.push_notification(notification, cx);
+            }
         }
     }
 
@@ -384,19 +353,6 @@ impl DatalithView {
             .active_document()
             .is_some_and(|tab| tab.history_position.saturating_add(1) < tab.history.len())
     }
-}
-
-/// Strips the fragment/query from `url` and percent-decodes the remaining path.
-///
-/// The delimiters are structural in the raw URL,
-/// so they are split off before decoding;
-/// a percent-encoded `#` or `?` is part of the file name.
-fn link_target(url: &str) -> String {
-    let raw_target = url.split_once(['#', '?']).map_or(url, |(target, _)| target);
-    percent_decode_str(raw_target)
-        .decode_utf8_lossy()
-        .trim()
-        .to_owned()
 }
 
 fn next_history(history: &[PathBuf], position: usize, path: &Path) -> (Vec<PathBuf>, usize) {
