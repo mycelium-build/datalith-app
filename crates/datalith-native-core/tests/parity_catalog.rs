@@ -615,3 +615,24 @@ fn parity_platform_is_only_a_capability() {
         );
     }
 }
+
+/// Both apps name "Open notes in" with the core's words and put it first, under General
+/// (§11 decision 16): the catalog hands them the schema's group, label and options in order.
+#[test]
+fn parity_settings_reach_the_shells_with_their_words() {
+    let settings = catalog("en").settings;
+    let first = settings
+        .first()
+        .unwrap_or_else(|| panic!("no settings in the catalog"));
+    assert_eq!(first.id, SettingId::GeneralOpenMode);
+    assert_eq!(first.group.as_deref(), Some("General"));
+    assert_eq!(first.label, "Open notes in");
+    let options: Vec<(&str, &str)> = first
+        .options
+        .iter()
+        .map(|option| (option.key.as_str(), option.label.as_str()))
+        .collect();
+    assert_eq!(options, [("reading", "Reading"), ("editing", "Editing")]);
+    assert_eq!(first.default.as_deref(), Some("reading"));
+    assert_eq!(settings.len(), SETTINGS.len());
+}

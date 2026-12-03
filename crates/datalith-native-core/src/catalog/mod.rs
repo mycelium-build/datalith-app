@@ -817,12 +817,40 @@ pub struct ScreenEntry {
     pub sheets: Vec<SurfaceId>,
 }
 
+/// One option of a choice setting, as the shells see the catalog.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct SettingOption {
+    /// Stored in `prefs.json` and sent back with `Action::SettingSet`.
+    pub key: String,
+    pub label: String,
+}
+
+/// A setting as the shells see the catalog (§12.4).
+///
+/// Its group's name, its own and its options', in the order Settings shows them. Until S8 moves
+/// Settings into the core, each shell draws these rows itself, with these words and in this order,
+/// so both apps put a setting in the same place.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct SettingEntry {
+    pub id: SettingId,
+    pub key: String,
+    /// The group it sits under on its page ("General"), first on the root page.
+    pub group: Option<String>,
+    pub label: String,
+    /// A choice's options, in order; empty for the other kinds.
+    pub options: Vec<SettingOption>,
+    /// The option chosen when the user has chosen none.
+    pub default: Option<String>,
+}
+
 /// The catalog as the shells get it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
 pub struct Catalog {
     pub commands: Vec<CommandEntry>,
     pub surfaces: Vec<SurfaceEntry>,
     pub screens: Vec<ScreenEntry>,
+    /// The settings of the schema, in page and group order.
+    pub settings: Vec<SettingEntry>,
 }
 
 /// The catalog, with labels in the language of `locale` (English when it has no table).
@@ -863,7 +891,39 @@ pub fn build(locale: &str) -> Catalog {
                 sheets: id.sheets().to_vec(),
             })
             .collect(),
+        settings: setting_entries(locale),
     }
+}
+
+/// [`table::SETTINGS`] for the shells, by page and order, labels in `locale`.
+fn setting_entries(locale: &str) -> Vec<SettingEntry> {
+    let mut specs: Vec<&SettingSpec> = table::SETTINGS.iter().collect();
+    specs.sort_by_key(|spec| (spec.page, spec.order));
+    specs
+        .into_iter()
+        .map(|spec| SettingEntry {
+            id: spec.id,
+            key: spec.key.to_owned(),
+            group: spec
+                .group
+                .map(|group| strings::text(group, locale).to_owned()),
+            label: strings::text(spec.label, locale).to_owned(),
+            options: match spec.kind {
+                SettingKind::Choice { options } => options
+                    .iter()
+                    .map(|option| SettingOption {
+                        key: option.key.to_owned(),
+                        label: strings::text(option.label, locale).to_owned(),
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            },
+            default: match spec.default {
+                SettingValue::Choice(key) => Some(key.to_owned()),
+                SettingValue::None => None,
+            },
+        })
+        .collect()
 }
 
 /// `fixtures/parity/manifest.json`: the whole catalog, English labels resolved, and the icon list
