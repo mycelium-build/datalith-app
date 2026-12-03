@@ -105,6 +105,98 @@ final class JourneyTests: XCTestCase {
     XCTAssertTrue(title.wait(for: \.label, toEqual: "Markdown", timeout: 10))
   }
 
+  /// Third review, item 2: Open folder… pressed while a file sheet shows closes the sheet and
+  /// shows the picker (it used to wait for a dismissal nobody asked for).
+  func testOpenFolderFromAToastOverAFileSheetShowsThePicker() throws {
+    let folder = try vault(["A.md": "Alpha"])
+    launch(folder, "A.md")
+    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    reveal()
+    let row = app.buttons["A.md"]
+    XCTAssertTrue(row.waitForExistence(timeout: 4))
+    row.press(forDuration: 0.8)
+    let actions = app.descendants(matching: .any)["sheet.file_actions"]
+    XCTAssertTrue(actions.waitForExistence(timeout: 5))
+    // The link comes while the sheet shows: its toast shows in the sheet.
+    try open(link: "Lost", "Note.md")
+    let recover = app.buttons["Open folder…"]
+    XCTAssertTrue(recover.waitForExistence(timeout: 3))
+    XCTAssertTrue(recover.isHittable)
+    recover.tap()
+    XCTAssertTrue(actions.waitForNonExistence(timeout: 5), "the file sheet stayed")
+    let picker = app.navigationBars.buttons["Cancel"]
+    XCTAssertTrue(picker.waitForExistence(timeout: 10), "the folder picker never showed")
+    picker.tap()
+  }
+
+  /// Third review, item 3: a finger held on Undo's toast stops its clock (8 s); letting go
+  /// restarts it.
+  func testHoldingAToastKeepsItsUndo() throws {
+    let folder = try vault(["A.md": "Alpha", "B.md": "Bee"])
+    launch(folder, "A.md")
+    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    reveal()
+    let row = app.buttons["B.md"]
+    XCTAssertTrue(row.waitForExistence(timeout: 4))
+    row.press(forDuration: 0.8)
+    let actions = app.descendants(matching: .any)["sheet.file_actions"]
+    XCTAssertTrue(actions.waitForExistence(timeout: 5))
+    actions.buttons["file.delete"].tap()
+    let text = app.staticTexts["Deleted B.md"]
+    XCTAssertTrue(text.waitForExistence(timeout: 5))
+    text.press(forDuration: 10)
+    XCTAssertTrue(app.buttons["Undo"].exists, "the toast expired under the finger")
+    XCTAssertTrue(app.buttons["Undo"].waitForNonExistence(timeout: 12), "it never resumed")
+  }
+
+  /// Third review, item 4: two delete toasts never cover the next file sheet's actions.
+  func testToastsLeaveTheSheetActionsReachable() throws {
+    // XCUITest needs about the toasts' 8 s to delete two files and open a third sheet: a run
+    // where the first toast ended before the check starts again on new files.
+    var files = ["A.md": "Alpha"]
+    for attempt in 0..<3 { for name in ["B", "C", "D"] { files["\(name)\(attempt).md"] = name } }
+    let folder = try vault(files)
+    launch(folder, "A.md")
+    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    reveal()
+    let actions = app.descendants(matching: .any)["sheet.file_actions"]
+    func flat(_ node: XCUIElementSnapshot) -> [XCUIElementSnapshot] { [node] + node.children.flatMap(flat) }
+    for attempt in 0..<3 {
+      let (b, c, d) = ("B\(attempt).md", "C\(attempt).md", "D\(attempt).md")
+      for file in [b, c, d] {
+        let row = app.buttons[file]
+        XCTAssertTrue(row.waitForExistence(timeout: 4))
+        row.press(forDuration: 0.6)
+        XCTAssertTrue(actions.waitForExistence(timeout: 5))
+        if file == d { break }
+        actions.buttons["file.delete"].tap()
+      }
+      // One snapshot, read at once.
+      let nodes = flat(try app.snapshot())
+      let texts = nodes.filter { $0.elementType == .staticText && $0.label.hasPrefix("Deleted ") }
+      guard texts.map(\.label) == ["Deleted " + b, "Deleted " + c] else {
+        XCTAssertLessThan(attempt, 2, "two toasts never showed with the sheet")
+        actions.swipeDown()
+        XCTAssertTrue(app.staticTexts["Deleted " + c].waitForNonExistence(timeout: 10))
+        continue
+      }
+      let toasts = nodes.filter { $0.identifier == "toast" || $0.identifier == "toast.action" }.map(\.frame)
+      let deleteFrame = try XCTUnwrap(nodes.first { $0.identifier == "file.delete" }).frame
+      let capture = XCTAttachment(screenshot: app.screenshot())
+      capture.name = "sheet-under-two-toasts"
+      capture.lifetime = .keepAlways
+      add(capture)
+      for frame in toasts + texts.map(\.frame) {
+        XCTAssertFalse(frame.intersects(deleteFrame), "a toast covers Delete")
+      }
+      let delete = actions.buttons["file.delete"]
+      XCTAssertTrue(delete.isHittable)
+      delete.tap()
+      XCTAssertTrue(app.staticTexts["Deleted " + d].waitForExistence(timeout: 5))
+      return
+    }
+  }
+
   /// Bug 5: a kanban card's long press offers the board's actions and the card file's own.
   func testKanbanCardOffersItsFileActions() throws {
     let board = "filters: 'file.ext == \"md\"'\nviews:\n  - type: kanban\n    name: Board\n"

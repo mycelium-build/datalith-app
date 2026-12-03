@@ -155,13 +155,30 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: DatalithUITests/KeyboardTestInput.h
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
+  # Hosted in the app: what XCUITest cannot reach (VoiceOver's custom actions).
+  DatalithTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - DatalithTests
+    dependencies:
+      - target: Datalith
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.native.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Datalith.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Datalith"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ARCHS: arm64
+        SWIFT_VERSION: "5.0"
 schemes:
   Datalith:
     build:
       targets:
         Datalith: all
     test:
-      targets: [DatalithUITests]
+      targets: [DatalithUITests, DatalithTests]
 aggregateTargets:
   DatalithBridge:
     settings:

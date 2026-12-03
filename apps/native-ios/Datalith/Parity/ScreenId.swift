@@ -64,27 +64,24 @@ private struct SidebarScreen: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
-        Text(view.vaultName).themeFont(.headings, .headline, size: 20)
-          .foregroundStyle(Theme.sidebarInk).lineLimit(nil)
-          .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-          .accessibilityAddTraits(.isHeader)
-          // The name does what the header's item beside it does (the vault switcher).
-          .contentShape(Rectangle())
-          .onTapGesture {
-            if let item = view.header.items.first, item.enabled {
-              dispatch(.command(id: item.command))
-            }
+        // The name and its badge on one line when they fit; else the badge goes under a name of
+        // at most two lines, which shrinks rather than run out of the header (largest text).
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 8) {
+            name.fixedSize()
+            badge
           }
-        if let readOnly = view.readOnly {
-          Text(readOnly).font(.caption).foregroundStyle(Theme.muted)
-            .padding(.horizontal, 8).padding(.vertical, 2)
-            .background(Theme.border, in: Capsule())
+          VStack(alignment: .leading, spacing: 4) {
+            name.lineLimit(2).minimumScaleFactor(0.5)
+              .fixedSize(horizontal: false, vertical: true)
+            badge
+          }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         SurfaceHost(surface: view.header, dispatch: dispatch)
-        Spacer(minLength: 0)
       }
       .padding(.leading, max(12, headerInsets.left)).padding(.trailing, max(4, headerInsets.right))
-      .padding(.vertical, 2).frame(minHeight: 48)
+      .padding(.vertical, 6).frame(minHeight: 48)
       .background { SidebarSafeArea(insets: $headerInsets, useMargins: true) }
       Divider().overlay(Theme.border)
       if let hint = view.emptyHint {
@@ -103,6 +100,28 @@ private struct SidebarScreen: View {
     .background(Theme.sidebar.ignoresSafeArea())
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("sidebar")
+  }
+
+  private var name: some View {
+    Text(view.vaultName).themeFont(.headings, .headline, size: 20)
+      .foregroundStyle(Theme.sidebarInk).multilineTextAlignment(.leading)
+      .accessibilityAddTraits(.isHeader)
+      // The name does what the header's item beside it does (the vault switcher).
+      .contentShape(Rectangle())
+      .onTapGesture {
+        if let item = view.header.items.first, item.enabled {
+          dispatch(.command(id: item.command))
+        }
+      }
+  }
+
+  @ViewBuilder private var badge: some View {
+    if let readOnly = view.readOnly {
+      Text(readOnly).font(.caption).foregroundStyle(Theme.muted)
+        .padding(.horizontal, 8).padding(.vertical, 2)
+        .background(Theme.border, in: Capsule())
+        .fixedSize()
+    }
   }
 }
 

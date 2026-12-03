@@ -2,7 +2,7 @@ import SwiftUI
 
 // The registry of ToastKind (architecture §12.7): the tint of each tone, and the toast stack. The
 // core times, stacks and announces every toast; this file draws them and reports a swipe, the
-// action and VoiceOver's focus (which holds a toast's clock).
+// action, and a finger or VoiceOver's focus on it (which holds a toast's clock).
 
 extension ToastKind {
   var tint: Color {
@@ -39,6 +39,8 @@ private struct ToastCard: View {
   let dispatch: (Action) -> Void
   private enum Part { case text, action }
   @AccessibilityFocusState private var focus: Part?
+  /// A finger is on the toast (reading it, about to press Undo): its clock waits too.
+  @GestureState private var touching = false
 
   var body: some View {
     HStack(spacing: 8) {
@@ -70,7 +72,12 @@ private struct ToastCard: View {
     )
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("toast")
-    // The core holds the clock while VoiceOver is on the toast.
-    .onChange(of: focus != nil) { _, held in dispatch(.toastHeld(id: toast.id, held: held)) }
+    // Seen from touch down, alongside the swipe and the action button, and reset when the touch
+    // ends or is cancelled.
+    .simultaneousGesture(
+      DragGesture(minimumDistance: 0).updating($touching) { _, touching, _ in touching = true }
+    )
+    // The core holds the clock while a finger or VoiceOver is on the toast.
+    .onChange(of: focus != nil || touching) { _, held in dispatch(.toastHeld(id: toast.id, held: held)) }
   }
 }

@@ -4,21 +4,29 @@ import SwiftUI
 // iOS, as a sheet with detents. Text typed in a sheet stays in the native field and goes back in
 // SheetSubmit; a new kind fails this build until it is drawn here.
 
-/// The core's sheet, with the core's toasts over it, as the sheet covers the screen.
+/// The core's sheet, with the core's toasts under its content, as the sheet covers the screen:
+/// a toast never covers a row of the sheet. A sheet of actions grows to hold its rows and the
+/// toasts, as on Android.
 struct SheetHost: View {
   let sheet: SheetView
   let toasts: [Toast]
   let dispatch: (Action) -> Void
+  /// The natural height of an actions sheet's rows, of the toasts, and the bottom safe area.
+  @State private var rows: CGFloat = 0
+  @State private var toastHeight: CGFloat = 0
+  @State private var bottom: CGFloat = 0
+  @State private var detent = PresentationDetent.medium
 
   var body: some View {
-    content
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-      .overlay(alignment: .bottom) {
-        ToastHost(toasts: toasts, dispatch: dispatch).padding(.bottom, 8)
-      }
-      .presentationDetents(detents)
-      .presentationDragIndicator(.visible)
-      .themedSheet()
+    VStack(spacing: 0) {
+      content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+      ToastHost(toasts: toasts, dispatch: dispatch).padding(.bottom, toasts.isEmpty ? 0 : 8)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { toastHeight = $0 }
+    }
+    .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottom = $0 }
+    .presentationDetents(detents, selection: selection)
+    .presentationDragIndicator(.visible)
+    .themedSheet()
   }
 
   @ViewBuilder private var content: some View {
@@ -38,7 +46,8 @@ struct SheetHost: View {
           }
           SurfaceHost(surface: actions, dispatch: dispatch)
         }
-        .padding(.top, 28).padding(.bottom, 64)
+        .padding(.top, 28).padding(.bottom, 12)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rows = $0 }
       }
     case .name(let title, let text, let start, let end, let error):
       VStack(alignment: .leading, spacing: 12) {
@@ -99,9 +108,27 @@ struct SheetHost: View {
     }
   }
 
+  /// An actions sheet's height: its rows and the toasts under them (the system caps it).
+  private var fitted: PresentationDetent? {
+    guard case .actions = sheet, rows > 0 else { return nil }
+    return .height((rows + toastHeight + bottom).rounded(.up))
+  }
+
+  /// The detent the user dragged to while this sheet offers it, else the fitted height (or the
+  /// first): a new toast or row count resizes the sheet unless it was pulled up.
+  private var selection: Binding<PresentationDetent> {
+    Binding(
+      get: {
+        let offered = detents
+        if offered.contains(detent) && (detent == .large || fitted == nil) { return detent }
+        return fitted ?? (offered.contains(.medium) ? .medium : .large)
+      },
+      set: { detent = $0 })
+  }
+
   private var detents: Set<PresentationDetent> {
     switch sheet {
-    case .actions: [.medium, .large]
+    case .actions: fitted.map { [$0, .large] } ?? [.medium, .large]
     case .name: [.medium]
     case .moveTo: [.large]
     case .vaults: [.medium, .large]

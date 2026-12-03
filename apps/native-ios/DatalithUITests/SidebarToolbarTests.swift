@@ -69,6 +69,32 @@ final class SidebarToolbarTests: XCTestCase {
     XCTAssertTrue(app.buttons["New base"].isHittable)
   }
 
+  /// Third review, item 5: at the largest accessibility size the header stays in its area, above
+  /// the tree and below the status bar, and the documentation's name stays readable beside its
+  /// Read only badge.
+  func testLargestTypeHeaderStaysInItsArea() throws {
+    app.launchArguments += ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue]
+    launch()
+    var link = try XCTUnwrap(URLComponents(string: "datalith://open"))
+    link.queryItems = [URLQueryItem(name: "vault", value: "Datalith Documentation"), URLQueryItem(name: "path", value: "Welcome.md")]
+    XCUIDevice.shared.system.open(try XCTUnwrap(link.url))
+    XCTAssertTrue(app.staticTexts["documentTitle"].wait(for: \.label, toEqual: "Welcome", timeout: 10))
+    reveal()
+    let name = app.staticTexts["Datalith Documentation"]
+    XCTAssertTrue(name.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Read only"].exists)
+    capture("sidebar-header-largest-type")
+    let tree = app.scrollViews["sidebar.tree"]
+    let sidebar = app.otherElements["sidebar"]
+    // Below the status bar (the window's top safe area), above the tree.
+    let top = app.windows.firstMatch.frame.minY + 44
+    XCTAssertGreaterThanOrEqual(name.frame.minY, top, "the name runs into the status bar")
+    XCTAssertLessThanOrEqual(name.frame.maxY, tree.frame.minY + 1, "the name covers the tree")
+    // Readable: whole words on at most a few lines, not one letter column.
+    XCTAssertGreaterThanOrEqual(name.frame.width, sidebar.frame.width * 0.5, "the name is squeezed")
+    XCTAssertLessThanOrEqual(name.frame.height, tree.frame.height / 2)
+  }
+
   func testLastTreeRowScrollsAboveNativeToolbar() throws {
     for number in 1...40 {
       try "Row".write(to: vault.appendingPathComponent(String(format: "Row%02d.md", number)), atomically: true, encoding: .utf8)
