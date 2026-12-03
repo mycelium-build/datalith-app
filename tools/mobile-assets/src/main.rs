@@ -6,7 +6,9 @@
 //!
 //! iOS, under `<out-dir>`:
 //! - `Icons.xcassets/<stem>.imageset/`: the SVG unchanged, template rendering, vector preserved;
-//! - `IconAssets.swift`: `IconId.assetName`, the image set of every icon.
+//! - `Icons.xcassets/datalith-logo.imageset/`: the logo of `assets/logo/stable/datalith.svg` in
+//!   the app, in its own colours;
+//! - `IconAssets.swift`: `IconId.assetName`, the image set of every icon, and `Logo.assetName`.
 //!
 //! Android, under `<out-dir>`:
 //! - `res/drawable/<stem_with_underscores>.xml`: a 7×7 `VectorDrawable`, one path per opacity;
@@ -86,7 +88,7 @@ fn run(args: &[String]) -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let icons = read_icons(&root)?;
     let outputs = match platform.as_str() {
-        "ios" => ios(&icons)?,
+        "ios" => ios(&root, &icons)?,
         "android" => android(&root, &icons)?,
         _ => return Err(USAGE.to_owned()),
     };
@@ -181,7 +183,7 @@ fn json_file(value: &Value) -> Result<Vec<u8>> {
     Ok(text.into_bytes())
 }
 
-fn ios(icons: &[Icon]) -> Result<Outputs> {
+fn ios(root: &Path, icons: &[Icon]) -> Result<Outputs> {
     let catalog = PathBuf::from("Icons.xcassets");
     let mut outputs = Outputs {
         owned_dirs: vec![catalog.clone()],
@@ -224,6 +226,24 @@ fn ios(icons: &[Icon]) -> Result<Outputs> {
         .map_err(|e| e.to_string())?;
     }
     swift.push_str("        }\n    }\n}\n");
+    // The logo, in its own colours (the first-run screen), as Android's `R.drawable.datalith`.
+    let logo = catalog.join("datalith-logo.imageset");
+    outputs.add(logo.join("datalith.svg"), read(&root.join(LOGO))?);
+    outputs.add(
+        logo.join("Contents.json"),
+        json_file(&json!({
+            "images": [{ "filename": "datalith.svg", "idiom": "universal" }],
+            "info": info,
+            "properties": {
+                "preserves-vector-representation": true,
+                "template-rendering-intent": "original",
+            },
+        }))?,
+    );
+    swift.push_str(
+        "\n/// The Datalith logo of `assets/logo/stable/datalith.svg`: `Image(Logo.assetName)`.\n\
+         enum Logo {\n    static let assetName = \"datalith-logo\"\n}\n",
+    );
     outputs.add("IconAssets.swift", swift);
     Ok(outputs)
 }

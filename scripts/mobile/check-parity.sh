@@ -9,10 +9,16 @@
 #                           the registry, a UI string, a setting kept by the shell), a string
 #                           resource or table of a shell's own, a legacy count that rose or fell
 #                           (scripts/mobile/parity-baseline.toml), an exception not bound to one
-#                           line in each shell (parity-allow.toml), a walk step one platform shows
-#                           differently, an asset committed under apps/, a missing or stale icon
+#                           line in each shell (parity-allow.toml), a walk step the core's views
+#                           show differently, an asset committed under apps/, a missing or stale
+#                           icon
 #   check-parity.sh --debt  prints what each shell still owes: registry variants, legacy files and
 #                           their counts, private UI. It never fails; the A and I briefs start here.
+#   check-parity.sh --walk  compares the device walk reports (apps/native-ios/build/parity/ios.json
+#                           from ParityWalkTests, apps/native-android/build/parity/android.json from
+#                           ParityWalkTest) with each other and with the manifest: per step and per
+#                           surface, the same complete ordered entries (key, label, enabled). A
+#                           missing or stale report fails. Run after the walk on each device.
 #
 # When a legacy file loses findings, lower its counts with
 #   PARITY_BASELINE=lower scripts/mobile/check-parity.sh
@@ -20,7 +26,7 @@
 set -euo pipefail
 
 usage() {
-    echo "usage: $0 [--debt]" >&2
+    echo "usage: $0 [--debt|--walk]" >&2
     exit 2
 }
 [[ $# -le 1 ]] || usage
@@ -55,6 +61,10 @@ case "${1:-}" in
         ;;
     --debt)
         "${cargo_test[@]}" --quiet --test parity_shells parity_debt -- --ignored --exact --nocapture
+        ;;
+    --walk)
+        "${cargo_test[@]}" --test parity_walk parity_walk_reports_match -- --ignored --exact
+        echo "check-parity --walk: OK"
         ;;
     *) usage ;;
 esac
