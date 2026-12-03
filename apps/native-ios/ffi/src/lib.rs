@@ -52,8 +52,9 @@ impl From<std::io::Error> for VaultError {
     }
 }
 
+/// A highlighted range of a search snippet, in UTF-16 (until S4I moves search to the core).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Record)]
-pub struct TextRange {
+pub struct SnippetRange {
     pub location: u64,
     pub length: u64,
 }
@@ -62,8 +63,8 @@ fn units(text: &str) -> u64 {
     u64::try_from(text.encode_utf16().count()).unwrap_or(u64::MAX)
 }
 
-fn utf16_range(text: &str, bytes: Range<usize>) -> Option<TextRange> {
-    Some(TextRange {
+fn utf16_range(text: &str, bytes: Range<usize>) -> Option<SnippetRange> {
+    Some(SnippetRange {
         location: units(text.get(..bytes.start)?),
         length: units(text.get(bytes)?),
     })
@@ -76,13 +77,7 @@ pub struct SearchHit {
     pub folder: String,
     pub score: f32,
     pub snippet: String,
-    pub highlights: Vec<TextRange>,
-}
-
-#[derive(uniffi::Record)]
-pub struct Suggestion {
-    pub path: String,
-    pub label: String,
+    pub highlights: Vec<SnippetRange>,
 }
 
 #[uniffi::export(callback_interface)]
@@ -319,31 +314,6 @@ impl Vault {
                 })
             })
             .collect()
-    }
-
-    #[must_use]
-    pub fn resolve(&self, target: &str) -> Option<String> {
-        relative(&self.root, &self.catalog.resolve(target)?)
-    }
-
-    #[must_use]
-    pub fn suggest(&self, prefix: &str, current: &str) -> Vec<Suggestion> {
-        if prefix.trim().chars().count() < 3 {
-            return Vec::new();
-        }
-        self.catalog
-            .suggest_wiki_links(prefix.trim(), Some(&self.root.join(current)), 16)
-            .into_iter()
-            .map(|hit| Suggestion {
-                path: hit.path,
-                label: hit.label,
-            })
-            .collect()
-    }
-
-    #[must_use]
-    pub fn wiki_link_target(&self, path: &str, label: &str) -> String {
-        self.catalog.wiki_link_target(path, label)
     }
 }
 

@@ -138,7 +138,6 @@ targets:
         buildPhase: resources
       - path: ../../fixtures/parity/manifest.json
         buildPhase: resources
-      - Datalith/EmphasisEdit.swift
       - Datalith/GraphTransform.swift
       - Datalith/PaneLayout.swift
       - Datalith/ThemeDocument.swift

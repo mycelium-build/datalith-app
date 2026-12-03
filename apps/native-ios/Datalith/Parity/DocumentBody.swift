@@ -4,8 +4,8 @@ import SwiftUI
 // core describes. A new body fails this build until it is shown here.
 
 /// What the content area needs from the shell around it: the old image loader (until S9C), where
-/// each visit was left, and the screens not moved to the core yet (the editor until S3, todo lists
-/// until S5, Bases until S6, the image viewer until S9).
+/// each visit was left, and the screens not moved to the core yet (todo lists until S5, Bases until
+/// S6, the image viewer until S9).
 struct DocumentFrame {
   let loadImage: (String) async -> UIImage?
   /// Where `visit` was last left on screen, or where the core restores it.
@@ -14,7 +14,8 @@ struct DocumentFrame {
   let report: (UInt64, ViewPosition) -> Void
   /// Where on screen two taps in reading landed, so the editor they open keeps that line there.
   let anchor: (CGFloat) -> Void
-  let editor: () -> AnyView
+  /// Where the last two taps in reading landed, for the editor they opened.
+  let anchorY: CGFloat?
   let todo: () -> AnyView
   let base: () -> AnyView
   let image: () -> AnyView

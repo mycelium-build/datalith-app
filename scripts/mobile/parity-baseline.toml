@@ -185,8 +185,8 @@ control = 1
 text = 2
 
 ["apps/native-ios/Datalith/NoteEditor.swift"]
-control = 3
-text = 32
+control = 1
+text = 9
 
 ["apps/native-ios/Datalith/PaneSheet.swift"]
 control = 2

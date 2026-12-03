@@ -39,9 +39,9 @@ struct ScreenHost: View {
         ReaderScreen(view: view, reader: reader, frame: frame, dispatch: dispatch)
       }
     case .noteEditing:
-      // The editor is the old screen's until S3.
-      if case .document(_, let frame) = content {
-        frame.editor()
+      // The text view of this editing session; a new generation is a new text view.
+      if case .document(let view, let frame) = content, case .noteEditing(let start) = view.body {
+        NoteSourceEditor(start: start, anchorY: frame.anchorY).id(start.generation)
           .accessibilityElement(children: .contain).accessibilityIdentifier(screen.key)
       }
     case .image:

@@ -14,8 +14,6 @@ import UIKit
   func openInApp(_ url: URL)
   /// The screens not moved to the core yet follow a rename, a move or a delete (`to` nil).
   func pathChanged(from: String, to: String?)
-  /// Saves the document's text and answers `Action.documentFlushed`.
-  func flushDocument()
 }
 
 @MainActor enum EffectRouter {
@@ -45,8 +43,6 @@ import UIKit
       UIAccessibility.post(notification: .announcement, argument: text)
     case let .pathChanged(from, to):
       presenter.pathChanged(from: from, to: to)
-    case .flushDocument:
-      presenter.flushDocument()
     case .leaveApp:
       // iOS has no system Back (capability SystemBack, §12.6), so the core never asks to leave.
       return

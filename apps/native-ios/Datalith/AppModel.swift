@@ -3,8 +3,8 @@ import SwiftUI
 /// The state of the screens not moved to the core yet. The vault, the tree, the drawer, search,
 /// the file sheets and what the content shows are the core's (`ShellView`, `SidebarView`,
 /// `DocumentView`): `service` wraps the session the core opened, by its `vault_session`, and these
-/// screens follow the core's visit: the editor until S3, todo lists until S5, Bases until S6, the
-/// image viewer until S9.
+/// screens follow the core's visit: todo lists until S5, Bases (and their definition's editor) until
+/// S6, the image viewer until S9.
 @Observable @MainActor
 final class AppModel: EffectPresenter {
   var service: VaultService?
@@ -22,9 +22,8 @@ final class AppModel: EffectPresenter {
   @ObservationIgnored private(set) var bound: UInt64?
   /// A file to open once the core has opened the vault at this folder (a debug launch argument).
   @ObservationIgnored private var pending: (folder: URL, path: String)?
-  /// The core's visit and editor generation these screens are set up for, and the core's view
-  /// still to set them up for.
-  @ObservationIgnored private var shown: (visit: UInt64, generation: UInt64?)?
+  /// The core's visit these screens are set up for, and the core's view still to set them up for.
+  @ObservationIgnored private var shown: UInt64?
   @ObservationIgnored private var latest: DocumentView?
   @ObservationIgnored private var syncing = false
   /// Where the visit shown was last left on screen (this shell's encoding): a reader shown again
@@ -67,22 +66,23 @@ final class AppModel: EffectPresenter {
   private var baseViews: [String: String] = [:]
   var todo = TodoPresentation()
   var todoWritable = false
-  /// `source` holds the file's text: a note in editing, a todo list, a Base's definition.
+  /// `source` holds the file's text: a todo list, a Base's definition.
   var hasText = false
   var safariURL: URL?
   var source = ""
   @ObservationIgnored var rowTouchMoved = false
   var settings = false
-  /// The note's editing the core started (`EditorStart.generation`): the old editor shows it and
-  /// saves it until S3.
-  private(set) var generation: UInt64?
   /// A Base's definition in the old editor, until S6.
   var editingDefinition = false
-  var editing: Bool { generation != nil || editingDefinition }
+  /// A note in editing (the core's) or a Base's definition (these screens').
+  var editing: Bool {
+    if case .noteEditing = core.store.document.body { return true }
+    return editingDefinition
+  }
   var focusEditorOnOpen = true
-  var caret = 0
+  /// Where on screen the double tap that opened the note editor landed.
   var editorAnchorY: CGFloat?
-  /// The old editor's keyboard bar and keyboard, until S3.
+  /// The definition editor's keyboard bar and keyboard, until S6.
   let editorControls = EditorControls()
   var loading = false {
     didSet { if !loading { dispatchPendingLinks() } }
@@ -91,12 +91,10 @@ final class AppModel: EffectPresenter {
   private var handlingLinks = false
   private var restored = false
   var catalogRevision = 0
-  /// Text not saved yet: the core knows, so leaving the document or the vault waits for a save
-  /// (Effect.flushDocument).
-  private var dirty = false {
-    didSet { if dirty != oldValue { core.dispatch(.documentUnsaved(unsaved: dirty)) } }
-  }
-  /// The text last written of the note in editing.
+  /// A Base's definition not saved yet: these screens save it before they show another visit, a
+  /// share or a pause.
+  private var dirty = false
+  /// The text last written of the definition in editing.
   @ObservationIgnored private var saved = ""
   private var autosave: Task<Void, Never>?
   private var activeSave: Task<Bool, Never>?
@@ -130,18 +128,6 @@ final class AppModel: EffectPresenter {
     #else
       false
     #endif
-  }()
-
-  /// How long each write of a document waits once its text is taken, in milliseconds (debug
-  /// builds, `-slowWrites`): a UI test edits while a write is under way.
-  static let slowWrites: Int? = {
-    #if DEBUG
-      let args = ProcessInfo.processInfo.arguments
-      if let i = args.firstIndex(of: "-slowWrites"), args.indices.contains(i + 1) {
-        return Int(args[i + 1])
-      }
-    #endif
-    return nil
   }()
 
   /// Starts the core once, then applies the debug launch arguments.
@@ -297,15 +283,15 @@ final class AppModel: EffectPresenter {
     defer { syncing = false }
     while let view = latest, bound == session {
       latest = nil
-      let start: EditorStart? = if case .noteEditing(let start) = view.body { start } else { nil }
-      if shown?.visit != view.visit {
+      if shown != view.visit {
         await show(view)
       } else if let file = view.path, file != path {
         // Renamed or moved while shown: the same visit.
         path = file
       }
-      edit(start, path: view.path)
-      shown = (view.visit, start?.generation)
+      // The editor keeps the tapped line where it was only when a tap placed its caret.
+      if case .noteEditing(let start) = view.body, start.caret == nil { editorAnchorY = nil }
+      shown = view.visit
     }
   }
 
@@ -358,7 +344,6 @@ final class AppModel: EffectPresenter {
     saved = ""
     hasText = false
     dirty = false
-    generation = nil
     editingDefinition = false
   }
 
@@ -397,32 +382,6 @@ final class AppModel: EffectPresenter {
       hasText = text != nil
       await service.observe(text == nil ? nil : file)
     } catch { showToast(fileMessage(error)) }
-  }
-
-  /// The core's editing of the note shown: a new generation loads its text once, with the caret
-  /// where it says and the keyboard up when it asks; leaving editing drops the editor.
-  private func edit(_ start: EditorStart?, path file: String?) {
-    guard let start, let file else {
-      if generation != nil {
-        generation = nil
-        source = ""
-        saved = ""
-        hasText = false
-        dirty = false
-      }
-      return
-    }
-    guard generation != start.generation else { return }
-    path = file
-    documentKind = .note
-    source = start.text
-    saved = start.text
-    hasText = true
-    dirty = false
-    caret = min(Int(start.caret ?? 0), start.text.utf16.count)
-    focusEditorOnOpen = start.focus
-    if start.caret == nil { editorAnchorY = nil }
-    generation = start.generation
   }
 
   /// The Base view a position names (`view <name>`), this shell's encoding.
@@ -515,7 +474,7 @@ final class AppModel: EffectPresenter {
       }
       // A todo list or a Base's definition changed on disk: read again, when nothing is unsaved.
       // A note is the core's.
-      guard service === session, !loading, !dirty, hasText, generation == nil,
+      guard service === session, !loading, !dirty, hasText, !editingDefinition,
         documentKind == .todo || documentKind == .base,
         let file = path, paths.contains(file)
       else { return }
@@ -535,14 +494,12 @@ final class AppModel: EffectPresenter {
       return
     }
     focusEditorOnOpen = true
-    editorAnchorY = nil
-    caret = 0
     editingDefinition = true
   }
 
   func edited(_ text: String) {
     source = text
-    dirty = generation != nil ? text != saved : true
+    dirty = true
     autosave?.cancel()
     autosave = Task {
       try? await Task.sleep(for: .milliseconds(500))
@@ -571,10 +528,6 @@ final class AppModel: EffectPresenter {
     do {
       while dirty, self.service === service, path == file {
         let snapshot = source
-        #if DEBUG
-          // A UI test widens the moment between taking the text and writing it.
-          if let delay = Self.slowWrites { try? await Task.sleep(for: .milliseconds(delay)) }
-        #endif
         try await service.write(snapshot, to: file)
         if self.service === service, path == file {
           // What the file holds now is what was written. An edit made while it was written
@@ -590,10 +543,10 @@ final class AppModel: EffectPresenter {
     }
   }
 
-  /// ✓ and Read: a note goes back to reading through the core (which asks for a save first when
-  /// text is unsaved); a Base's definition is saved and read again here.
+  /// ✓ and Read: a note goes back to reading through the core, which saves it; a Base's
+  /// definition is saved and read again here.
   func done() async {
-    if generation != nil {
+    if case .noteEditing = core.store.document.body {
       core.dispatch(.editorKeyboardDone)
       return
     }
@@ -669,16 +622,11 @@ final class AppModel: EffectPresenter {
     }
   }
 
-  /// The user leaves the document or the vault: save, and tell the core whether the text is safe.
-  func flushDocument() {
-    Task { core.dispatch(.documentFlushed(saved: await flush())) }
-  }
-
-  /// The core wants the editor focused (the keyboard up when `keyboard`).
+  /// The core wants the note editor focused (the keyboard up when `keyboard`).
   func focusEditor(keyboard: Bool) {
     guard keyboard else { return }
     focusEditorOnOpen = true
-    editorControls.editor?.becomeFirstResponder()
+    core.editor?.view?.becomeFirstResponder()
   }
 
   func openInApp(_ url: URL) { safariURL = url }

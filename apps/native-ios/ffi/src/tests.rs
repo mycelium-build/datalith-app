@@ -132,46 +132,6 @@ fn documentation_uses_virtual_resources_and_rejects_mutations() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn wiki_suggestions_exclude_source_and_insert_the_desktop_target() -> Result<()> {
-    let temp = tempfile::tempdir()?;
-    let root = temp.path().join("vault");
-    for name in [
-        "Source.md",
-        "folder/Unique.md",
-        "first/Same.md",
-        "second/Same.md",
-    ] {
-        let path = root.join(name);
-        std::fs::create_dir_all(path.parent().context("parent")?)?;
-        std::fs::write(path, "")?;
-    }
-    let vault = Vault::open(
-        root.to_str().context("root")?,
-        temp.path().to_str().context("temp")?,
-    )?;
-    let start = Instant::now();
-    while vault.catalog.state() == datalith_vault::CatalogState::Syncing {
-        ensure!(
-            start.elapsed() < Duration::from_secs(60),
-            "catalog timed out"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    ensure!(vault.suggest("Un", "Source.md").is_empty());
-    ensure!(vault.suggest("Sou", "Source.md").is_empty());
-    let unique = vault.suggest("uni", "Source.md");
-    ensure!(unique.len() == 1);
-    let first = unique.first().context("missing unique")?;
-    ensure!(vault.wiki_link_target(&first.path, &first.label) == "Unique");
-    let matches = vault.suggest("SAM", "Source.md");
-    ensure!(matches.len() == 2);
-    for (item, expected) in matches.iter().zip(["first/Same", "second/Same"]) {
-        ensure!(vault.wiki_link_target(&item.path, &item.label) == expected);
-    }
-    Ok(())
-}
-
 const TOUR: &str = include_str!("../../../../docs/vault/Tour.todotxt");
 
 #[test]

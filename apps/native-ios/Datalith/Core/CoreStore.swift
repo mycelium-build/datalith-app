@@ -11,6 +11,8 @@ import Observation
   var sidebar: SidebarView
   var document: DocumentView
   var bars: BarsView
+  /// The keyboard bar: the only slice that changes while a note is typed.
+  var keyboard: KeyboardBarView
   var theme: ThemeView
   var lifecycle: LifecycleView
 
@@ -20,6 +22,7 @@ import Observation
     sidebar = initial.sidebar!
     document = initial.document!
     bars = initial.bars!
+    keyboard = initial.keyboard!
     theme = initial.theme!
     lifecycle = initial.lifecycle!
   }
@@ -29,6 +32,7 @@ import Observation
     if let sidebar = update.sidebar { self.sidebar = sidebar }
     if let document = update.document { self.document = document }
     if let bars = update.bars { self.bars = bars }
+    if let keyboard = update.keyboard { self.keyboard = keyboard }
     if let theme = update.theme { self.theme = theme }
     if let lifecycle = update.lifecycle { self.lifecycle = lifecycle }
   }

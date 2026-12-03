@@ -148,7 +148,12 @@ struct Shell: View {
             model.shareAfterSheet = nil
             model.paneSharedFile = shared
           }
-          if model.editing && model.focusEditorOnOpen { model.editorControls.editor?.becomeFirstResponder() }
+          // The editor the sheet covered takes the keyboard back.
+          if case .noteEditing(let start) = core.store.document.body, start.focus {
+            core.editor?.view?.becomeFirstResponder()
+          } else if model.editingDefinition && model.focusEditorOnOpen {
+            model.editorControls.editor?.becomeFirstResponder()
+          }
         }
       ) {
         if let sheet = core.store.shell.sheet {
@@ -200,13 +205,7 @@ struct Shell: View {
       position: { model.position(of: $0) },
       report: { model.report($0, $1) },
       anchor: { model.editorAnchorY = $0 },
-      editor: {
-        AnyView(Group {
-          if model.visit == visit, let generation = model.generation {
-            NoteEditor(model: model, controls: model.editorControls).id(generation)
-          }
-        })
-      },
+      anchorY: model.editorAnchorY,
       todo: {
         AnyView(Group {
           if model.visit == visit, model.documentKind == .todo, model.hasText, model.path != nil {
@@ -218,7 +217,7 @@ struct Shell: View {
         AnyView(Group {
           if model.visit == visit, model.documentKind == .base, let path = model.path {
             if model.editingDefinition {
-              NoteEditor(model: model, controls: model.editorControls).id(path)
+              DefinitionEditor(model: model, controls: model.editorControls).id(path)
             } else {
               BaseView(model: model, state: model.base, path: path).id(path)
             }
@@ -336,10 +335,6 @@ struct Shell: View {
       }
     }
     .accessibilityAction(named: "Search vault") { model.showSearch() }
-    .onChange(of: model.editorControls.keyboardVisible) { _, visible in
-      // The content bar shows only while the keyboard is down (the core decides).
-      if model.generation != nil { core.dispatch(.editorKeyboardChanged(visible: visible)) }
-    }
     .onChange(of: core.store.document, initial: true) { _, view in model.follow(view) }
   }
 }

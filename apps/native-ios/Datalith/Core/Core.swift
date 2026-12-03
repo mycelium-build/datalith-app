@@ -67,8 +67,18 @@ import UIKit
     dispatch(.appStarted)
   }
 
+  /// The note editor's widget while it is on screen: what it shows reaches its session before any
+  /// action, see `dispatch`.
+  weak var editor: EditorLink?
+
   /// Sends `action` to the core, and runs a legacy toast's own action when it is used.
+  ///
+  /// The editor's widget reports what it shows first. It reports every change as it happens, but
+  /// an action that saves, leaves or replaces the session (Read, ✓, Back, another note or link, a
+  /// vault switch, Share, a pause) must never act on less than the text on screen: this is the
+  /// one place every such action goes through.
   func dispatch(_ action: Action) {
+    editor?.report()
     if case .toastAction(let id) = action { legacyActions.removeValue(forKey: id)?() }
     do {
       try app.dispatch(action: action)

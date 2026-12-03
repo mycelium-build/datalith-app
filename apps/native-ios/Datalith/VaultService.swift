@@ -100,13 +100,6 @@ actor VaultService {
     return UIImage(cgImage: image)
   }
 
-  func suggestions(_ query: String, from file: String) -> [Suggestion] {
-    vault?.suggest(prefix: query, current: file) ?? []
-  }
-
-  func insertionTarget(for item: Suggestion) -> String? {
-    vault?.wikiLinkTarget(path: item.path, label: item.label)
-  }
   func observe(_ path: String?) {
     guard url != Self.documentation, let path, let listener else {
       observation = nil
