@@ -278,7 +278,7 @@ fn surface(state: &State, screen: ScreenId, surface: SurfaceId) -> SurfaceView {
             model.marked = surface == SurfaceId::VaultSwitcher
                 && model.command == CommandId::VaultOpenDocumentation
                 && documentation;
-            model.resolve(&state.config.locale)
+            model.resolve_on(surface, &state.config.locale)
         })
         .collect();
     SurfaceView {

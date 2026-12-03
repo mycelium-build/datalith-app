@@ -409,6 +409,48 @@ fn file_action_rules() -> TestResult {
     Ok(())
 }
 
+/// `Item::long_press` (catalog `LONG_PRESSES`): shells attach a long press to New note on the
+/// sidebar toolbar only, the one item whose long press the core acts on.
+#[test]
+fn long_press_only_where_the_core_acts() -> TestResult {
+    let _documentation = documentation_lock();
+    let Fixture {
+        _dir: _guard,
+        mut shell,
+        ..
+    } = fixture(PlatformKind::Ios)?;
+    // Only New note takes a long press: the others mean nothing held, so shells attach none.
+    assert_eq!(
+        toolbar(&shell)?
+            .iter()
+            .map(|item| (item.key.as_str(), item.long_press))
+            .collect::<Vec<_>>(),
+        [
+            ("file.new_note", true),
+            ("file.new_folder", false),
+            ("file.rename", false),
+            ("settings.open", false)
+        ]
+    );
+    for id in [
+        CommandId::FileNewFolder,
+        CommandId::FileRename,
+        CommandId::SettingsOpen,
+    ] {
+        shell.dispatch(Action::CommandLongPressed { id });
+        assert_eq!(sheet(&shell), None, "{id:?} held");
+    }
+    shell.dispatch(Action::CommandLongPressed {
+        id: CommandId::FileNewNote,
+    });
+    // In a sheet, New note's row is a plain row: no long press.
+    let Some(SheetView::Actions { actions, .. }) = sheet(&shell) else {
+        return Err("no new item sheet".to_owned());
+    };
+    assert!(actions.items.iter().all(|item| !item.long_press));
+    Ok(())
+}
+
 /// spec §5.12; iOS §4.11: New note, New folder, Rename, Settings; Rename targets the current file
 /// and is greyed without one; the write items are greyed (never hidden) when read-only; a long
 /// press on New note offers New todo and New base.
@@ -1082,7 +1124,10 @@ fn parity_views_come_from_the_catalog() -> TestResult {
                 .map(|(surface, models)| {
                     (
                         surface,
-                        models.into_iter().map(|m| m.resolve("en")).collect(),
+                        models
+                            .into_iter()
+                            .map(|m| m.resolve_on(surface, "en"))
+                            .collect(),
                     )
                 })
                 .collect();

@@ -227,6 +227,11 @@ pub const COMMAND_PLACEMENTS: &[Placement] = &[
     },
 ];
 
+/// The items a long press acts on, by surface: New note's on the sidebar toolbar offers the other
+/// new items (iOS §4.11). Each shell attaches a long press to these and to no other item.
+pub const LONG_PRESSES: &[(SurfaceId, CommandId)] =
+    &[(SurfaceId::SidebarToolbar, CommandId::FileNewNote)];
+
 /// The settings schema (§12.4). S8C completes it from the table there.
 pub const SETTINGS: &[SettingSpec] = &[SettingSpec {
     id: SettingId::GeneralOpenMode,
