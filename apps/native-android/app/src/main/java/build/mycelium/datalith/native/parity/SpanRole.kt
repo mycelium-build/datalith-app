@@ -23,19 +23,25 @@ private fun roleStyle(role: SpanRole, palette: Palette): Pair<Color, TextDecorat
         SpanRole.UNRESOLVED_WIKILINK -> palette.muted to TextDecoration.Underline
         // An image's alternative text, shown when the image cannot be.
         SpanRole.IMAGE -> palette.muted to null
+        // A #tag: the accent, as the old reader drew it.
+        SpanRole.TAG -> palette.accent to null
     }
 
 /** Whether a tap on a span of [role] does something: TalkBack then offers it as an action. */
 internal fun followable(role: SpanRole): Boolean =
     when (role) {
         SpanRole.TEXT,
-        SpanRole.IMAGE -> false
+        SpanRole.IMAGE,
+        SpanRole.TAG -> false
         SpanRole.LINK,
         SpanRole.WIKILINK,
         SpanRole.UNRESOLVED_WIKILINK -> true
     }
 
-/** The style of [span]: its role's look with its emphasis; code in the code font, tinted. */
+/**
+ * The style of [span]: its role's look with its emphasis, struck through when it is; code in the
+ * code font, tinted.
+ */
 internal fun spanStyle(span: ReaderSpan, palette: Palette, code: FontFamily): SpanStyle {
     val (color, decoration) = roleStyle(span.role, palette)
     return SpanStyle(
@@ -44,6 +50,9 @@ internal fun spanStyle(span: ReaderSpan, palette: Palette, code: FontFamily): Sp
         fontStyle = if (span.italic) FontStyle.Italic else null,
         fontFamily = if (span.code) code else null,
         background = if (span.code) palette.fg.copy(alpha = .06f) else Color.Unspecified,
-        textDecoration = decoration,
+        textDecoration =
+            if (span.strikethrough)
+                TextDecoration.combine(listOfNotNull(decoration, TextDecoration.LineThrough))
+            else decoration,
     )
 }

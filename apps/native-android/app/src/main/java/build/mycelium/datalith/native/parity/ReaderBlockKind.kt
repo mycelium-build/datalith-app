@@ -247,6 +247,48 @@ private fun ReaderText(
 
 private fun IndexedValue<ReaderSpan>.isImage() = value.role == SpanRole.IMAGE
 
+/**
+ * Text with the images it holds: each run of text one [ReaderText], each image on its own line
+ * where it sits, reporting its span's index. An image inside a paragraph of text is drawn, not
+ * dropped.
+ */
+@Composable
+private fun ReaderRuns(
+    block: ReaderBlock,
+    spans: List<IndexedValue<ReaderSpan>>,
+    context: ReaderContext,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    if (spans.none { it.isImage() }) {
+        ReaderText(block, spans, context, style, modifier)
+        return
+    }
+    val runs =
+        remember(spans) {
+            buildList<List<IndexedValue<ReaderSpan>>> {
+                var text = mutableListOf<IndexedValue<ReaderSpan>>()
+                for (span in spans) {
+                    if (!span.isImage()) {
+                        text += span
+                        continue
+                    }
+                    if (text.any { it.value.text.isNotBlank() }) add(text)
+                    text = mutableListOf()
+                    add(listOf(span))
+                }
+                if (text.any { it.value.text.isNotBlank() }) add(text)
+            }
+        }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (run in runs) {
+            val first = run.first()
+            if (first.isImage()) ReaderImage(block, first.index, first.value, context)
+            else ReaderText(block, run, context, style, Modifier.fillMaxWidth())
+        }
+    }
+}
+
 /** The reading style of a block: headings in the headings font, as on the desktop. */
 @Composable
 private fun blockStyle(block: ReaderBlock): TextStyle {
@@ -307,7 +349,7 @@ private fun BlockBody(block: ReaderBlock, context: ReaderContext) {
     when (block.kind) {
         ReaderBlockKind.HEADING,
         ReaderBlockKind.PARAGRAPH ->
-            ReaderText(block, spans, context, blockStyle(block), Modifier.fillMaxWidth())
+            ReaderRuns(block, spans, context, blockStyle(block), Modifier.fillMaxWidth())
         ReaderBlockKind.LIST_ITEM -> ListItem(block, spans, context)
         ReaderBlockKind.CODE ->
             Box(
@@ -320,13 +362,7 @@ private fun BlockBody(block: ReaderBlock, context: ReaderContext) {
             }
         ReaderBlockKind.RULE -> HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.hairline)
         ReaderBlockKind.TABLE -> Table(block, spans, context)
-        ReaderBlockKind.IMAGE ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (span in spans) {
-                    if (span.isImage()) ReaderImage(block, span.index, span.value, context)
-                    else ReaderText(block, listOf(span), context, blockStyle(block))
-                }
-            }
+        ReaderBlockKind.IMAGE -> ReaderRuns(block, spans, context, blockStyle(block))
     }
 }
 
@@ -345,7 +381,7 @@ private fun ListItem(block: ReaderBlock, spans: List<IndexedValue<ReaderSpan>>, 
             TaskCheckbox(task, context.reader.tasksEnabled, label) {
                 context.dispatch(Action.ReaderCheckboxTapped(block.id))
             }
-            ReaderText(block, spans, context, style, taskLabelAlignment().fillMaxWidth())
+            ReaderRuns(block, spans, context, style, taskLabelAlignment().fillMaxWidth())
             return@Row
         }
         val lineHeight = with(LocalDensity.current) { style.lineHeight.toDp() }
@@ -357,7 +393,7 @@ private fun ListItem(block: ReaderBlock, spans: List<IndexedValue<ReaderSpan>>, 
                 style = style.copy(color = colors.muted),
             )
         } else Bullet(lineHeight)
-        ReaderText(block, spans, context, style, Modifier.weight(1f))
+        ReaderRuns(block, spans, context, style, Modifier.weight(1f))
     }
 }
 

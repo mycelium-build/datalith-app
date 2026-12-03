@@ -5,6 +5,9 @@ import android.content.ClipboardManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
@@ -38,8 +41,8 @@ class NoteReaderTest {
         "# Reader\n\nPlain words then [[Basics]] here.\n\n- [ ] Verify\n\n$body\n\n" +
             "![Deep work]($image)\n"
 
-    /** The walk's writable copy, open on a note of this test's own. */
-    private fun open(): File {
+    /** The walk's writable copy, open on a note of this test's own: [name] holding [text]. */
+    private fun open(name: String = "Reader.md", text: String = source): File {
         // A fresh copy: other tests change the one they leave open.
         Core.openDocumentation()
         val documentation = Core.app.store.shell.value.vaultSession
@@ -50,11 +53,11 @@ class NoteReaderTest {
         Core.awaitShown("Welcome.md")
         val session = requireNotNull(Core.app.store.shell.value.vaultSession)
         val root = File(ui.activity.cacheDir, "parity-walk/$session/Datalith Documentation")
-        val file = File(root, "Reader.md")
-        file.writeText(source)
-        Core.await { _, sidebar -> sidebar.rows.any { it.path == "Reader.md" } }
-        Core.dispatch(Action.FileOpened("Reader.md"))
-        Core.awaitDocument { it.path == "Reader.md" && it.body is DocumentBody.NoteReading }
+        val file = File(root, name)
+        file.writeText(text)
+        Core.await { _, sidebar -> sidebar.rows.any { it.path == name } }
+        Core.dispatch(Action.FileOpened(name))
+        Core.awaitDocument { it.path == name && it.body is DocumentBody.NoteReading }
         ui.waitUntil(5000) { vm.state.value.visit == Core.document.visit }
         ui.waitForIdle()
         return file
@@ -210,6 +213,56 @@ class NoteReaderTest {
         ui.waitUntil(10000) { vm.state.value.editor != null }
         ui.runOnIdle { vm.done() }
         Core.awaitDocument { it.body is DocumentBody.NoteReading }
+    }
+
+    /** The node an image of the vault is drawn in: TalkBack names its tap "Open image". */
+    private val openImage =
+        SemanticsMatcher("Open image") {
+            it.config.getOrNull(SemanticsActions.OnClick)?.label == "Open image"
+        }
+
+    /** S2 review, bug 3: an image inside a paragraph of text is drawn, and one tap shows it. */
+    @Test
+    fun anImageInsideTextIsDrawnAndATapShowsIt() {
+        open("Inline.md", "Cover: ![]($image) and more words.\n")
+        ui.onNode(hasText("Cover:", substring = true), useUnmergedTree = true).assertExists()
+        val drawn = runCatching {
+            ui.waitUntil(10000) {
+                ui.onAllNodes(openImage, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        if (drawn.isFailure) ui.onRoot(useUnmergedTree = true).printToLog("S2-inline")
+        drawn.getOrThrow()
+        ui.onNode(openImage, useUnmergedTree = true).performScrollTo().performTouchInput { click() }
+        settle()
+        Core.awaitShown(image)
+        assertTrue(Core.document.body is DocumentBody.Image)
+        ui.onNodeWithContentDescription("Back").performClick()
+        Core.awaitShown("Inline.md")
+    }
+
+    /** S2 review, bug 6: struck text is drawn struck through, a #tag in the accent. */
+    @Test
+    fun struckTextAndTagsKeepTheirLook() {
+        open("Plan.md", "~~Friday~~ Monday #planning\n")
+        val node = ui.onNode(hasText("Monday", substring = true), useUnmergedTree = true)
+        val text = node.fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        fun style(word: String) =
+            text.spanStyles.single { it.start <= text.indexOf(word) && text.indexOf(word) < it.end }.item
+        assertTrue(style("Friday").textDecoration!!.contains(TextDecoration.LineThrough))
+        assertNull(style("Monday").textDecoration)
+        assertNotEquals(style("Monday").color, style("#planning").color)
+        assertNull(style("#planning").textDecoration)
+    }
+
+    /** S2 review, bug 8: front matter that cannot be read is shown as written, as code. */
+    @Test
+    fun unreadableFrontMatterIsShownAsWritten() {
+        open("Broken.md", "---\nd:\n 1. a\n 1. b\nloose text\n---\nBody\n")
+        ui.onNodeWithTag("reader.properties.source", useUnmergedTree = true).assertExists()
+        ui.onNode(hasText("loose text", substring = true), useUnmergedTree = true).assertExists()
+        ui.onNode(hasText("Invalid YAML frontmatter", substring = true), useUnmergedTree = true)
+            .assertExists()
     }
 
     /** Copy in the system's text toolbar (a window of its own), found through accessibility. */
