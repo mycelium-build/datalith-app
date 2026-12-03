@@ -34,6 +34,7 @@
       "FocusEditor",
       "DismissKeyboard",
       "Announce",
+      "PathChanged",
       "LeaveApp"
     ],
     "ScreenId": [
@@ -490,6 +491,8 @@
     "error.name_empty": "Enter a name",
     "error.name_invalid": "Enter a valid name",
     "error.name_taken": "That name is already in use",
+    "long_press.new_items": "Other new items",
+    "long_press.row_actions": "Actions",
     "name.new_folder": "New folder",
     "name.untitled": "Untitled",
     "screen.no_vault.title": "Datalith",
@@ -502,6 +505,10 @@
     "sidebar.read_only": "Read only",
     "toast.deleted": "Deleted {name}",
     "toast.failed": "Something went wrong: {reason}",
+    "toast.file_gone": "{name} no longer exists",
+    "toast.link.file_missing": "{path} not found in {vault}",
+    "toast.link.outside_vaults": "Open its folder as a vault first",
+    "toast.link.vault_missing": "Vault {name} isn't open on this device",
     "toast.links_incomplete": "Some links could not be updated",
     "toast.path_copied": "Path copied",
     "toast.renamed": "Renamed · {count} links updated",

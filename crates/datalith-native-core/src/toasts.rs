@@ -41,14 +41,38 @@ pub struct ToastEntry {
     /// The label of a legacy screen's action (the strangler bridge, `App::legacy_toast`): the shell
     /// runs it on `ToastAction`, the core only ends the toast. Gone in X1.
     pub action: Option<String>,
+    /// The vault session a legacy screen's toast acts on: it ends when that vault goes, as a
+    /// delete's Undo does, and never shows over another vault.
+    pub session: Option<u64>,
+    /// An action that asks the shell for something (Open folder… on a link's toast), and its
+    /// label.
+    pub effect: Option<(TextId, Effect)>,
     /// Accessibility focus is on it: its timer waits.
     pub held: bool,
 }
 
 impl ToastEntry {
+    const fn new(id: u64, kind: ToastKind, icon: IconId, text: String) -> Self {
+        Self {
+            id,
+            kind,
+            icon,
+            text,
+            undo: None,
+            action: None,
+            session: None,
+            effect: None,
+            held: false,
+        }
+    }
+
     #[must_use]
     pub const fn duration(&self) -> Duration {
-        if self.undo.is_some() || self.action.is_some() || matches!(self.kind, ToastKind::Error) {
+        if self.undo.is_some()
+            || self.action.is_some()
+            || self.effect.is_some()
+            || matches!(self.kind, ToastKind::Error)
+        {
             TOAST_ACTION
         } else {
             TOAST_TIMED
@@ -62,12 +86,19 @@ impl ToastEntry {
             kind: self.kind,
             icon: self.icon,
             text: self.text.clone(),
-            action: self.undo.as_ref().map_or_else(
-                || self.action.clone(),
-                |_| Some(strings::text(TextId::ToastUndo, locale).to_owned()),
-            ),
+            action: match (&self.undo, &self.effect) {
+                (Some(_), _) => Some(strings::text(TextId::ToastUndo, locale).to_owned()),
+                (None, Some((label, _))) => Some(strings::text(*label, locale).to_owned()),
+                (None, None) => self.action.clone(),
+            },
         }
     }
+}
+
+/// The next id of the core's own toasts.
+const fn next_id(state: &mut State) -> u64 {
+    state.next_toast = state.next_toast.saturating_add(1);
+    state.next_toast
 }
 
 /// Shows a toast, ending the oldest when 3 already show, and announces it.
@@ -79,44 +110,60 @@ pub fn push(
     undo: Option<UndoRef>,
     out: &mut Outbox,
 ) {
-    state.next_toast = state.next_toast.saturating_add(1);
     let toast = ToastEntry {
-        id: state.next_toast,
-        kind,
-        icon,
-        text,
         undo,
-        action: None,
-        held: false,
+        ..ToastEntry::new(next_id(state), kind, icon, text)
+    };
+    show(state, toast, out);
+}
+
+/// Shows a toast whose action, labelled `label`, asks the shell for `effect`.
+pub fn push_effect(
+    state: &mut State,
+    text: String,
+    label: TextId,
+    effect: Effect,
+    out: &mut Outbox,
+) {
+    let toast = ToastEntry {
+        effect: Some((label, effect)),
+        ..ToastEntry::new(
+            next_id(state),
+            ToastKind::Error,
+            IconId::TriangleAlert,
+            text,
+        )
     };
     show(state, toast, out);
 }
 
 /// A legacy screen's toast (the strangler bridge, until X1).
 ///
-/// The same stack, clock and announcement as the core's own. `id` was handed out by `App::legacy_toast`, from a range the
-/// core's own ids never reach; its icon follows its kind.
+/// The same stack, clock and announcement as the core's own. `id` was handed out by
+/// `App::legacy_toast`, from a range the core's own ids never reach; its icon follows its kind.
+/// A toast bound to a vault `session` that is not the open one any more is dropped: its action
+/// would act on another vault.
 pub fn push_legacy(
     state: &mut State,
     id: u64,
     kind: ToastKind,
     text: String,
     action: Option<String>,
+    session: Option<u64>,
     out: &mut Outbox,
 ) {
+    if session.is_some() && crate::files::ready(state).map(|vault| vault.session) != session {
+        return;
+    }
     let icon = match kind {
         ToastKind::Info => IconId::Note,
         ToastKind::Success => IconId::Check,
         ToastKind::Warning | ToastKind::Error => IconId::TriangleAlert,
     };
     let toast = ToastEntry {
-        id,
-        kind,
-        icon,
-        text,
-        undo: None,
         action,
-        held: false,
+        session,
+        ..ToastEntry::new(id, kind, icon, text)
     };
     show(state, toast, out);
 }
@@ -148,12 +195,13 @@ pub fn end(state: &mut State, id: u64, out: &mut Outbox) {
     }
 }
 
-/// Ends every toast that holds an undo token: the vault it applies to is going away.
+/// Ends every toast whose action acts on the open vault (a delete's Undo, a legacy screen's action
+/// bound to its session): that vault is going away.
 pub fn end_undoable(state: &mut State, out: &mut Outbox) {
     let ids: Vec<u64> = state
         .toasts
         .iter()
-        .filter(|toast| toast.undo.is_some())
+        .filter(|toast| toast.undo.is_some() || toast.session.is_some())
         .map(|toast| toast.id)
         .collect();
     for id in ids {
@@ -161,25 +209,23 @@ pub fn end_undoable(state: &mut State, out: &mut Outbox) {
     }
 }
 
-/// The toast's action: Undo restores the deleted item. A legacy screen's action is the shell's to
-/// run; the core ends its toast.
+/// The toast's action: Undo restores the deleted item, an effect goes to the shell. A legacy
+/// screen's action is the shell's to run; the core ends its toast.
 pub fn act(state: &mut State, id: u64, out: &mut Outbox) {
-    if state
-        .toasts
-        .iter()
-        .any(|toast| toast.id == id && toast.undo.is_none() && toast.action.is_some())
-    {
-        take(state, id, out);
+    let Some(toast) = state.toasts.iter().find(|toast| toast.id == id) else {
+        return;
+    };
+    if toast.undo.is_none() && toast.effect.is_none() && toast.action.is_none() {
         return;
     }
-    let has_undo = state
-        .toasts
-        .iter()
-        .any(|toast| toast.id == id && toast.undo.is_some());
-    if !has_undo {
+    let Some(toast) = take(state, id, out) else {
+        return;
+    };
+    if let Some((_, effect)) = toast.effect {
+        out.effects.push(effect);
         return;
     }
-    let Some(undo) = take(state, id, out).and_then(|toast| toast.undo) else {
+    let Some(undo) = toast.undo else {
         return;
     };
     let session = state.vault.as_ref().map(|vault| vault.session);

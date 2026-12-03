@@ -594,10 +594,6 @@ pub fn placements(surface: SurfaceId) -> Vec<Placement> {
 /// Anything the user can trigger from a list: a bar, a toolbar, the keyboard bar, a sheet row
 /// (§2.3). The shell draws it with its generic `Item` renderer and sends `Action::Command`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent flags the shells read"
-)]
 pub struct Item {
     /// The command's stable key: the accessibility identifier or test tag.
     pub key: String,
@@ -615,10 +611,11 @@ pub struct Item {
     pub group: u8,
     /// Its order in the group. Items come sorted by group, then order: the shell keeps that order.
     pub order: u16,
-    /// A long press on it means something here: the shell sends `CommandLongPressed` (New note's,
-    /// on the sidebar toolbar, offers the other new items). A shell attaches no long press to any
-    /// other item ([`LONG_PRESSES`]).
-    pub long_press: bool,
+    /// A long press on it means something here, named so: the shell sends `CommandLongPressed`
+    /// (New note's, on the sidebar toolbar, offers the other new items), and offers the same as a
+    /// `VoiceOver` or `TalkBack` action of this name. A shell attaches no long press to any other
+    /// item ([`LONG_PRESSES`]).
+    pub long_press: Option<String>,
 }
 
 /// An [`Item`] before its label is resolved: what the parity walk compares, label by [`TextId`].
@@ -647,7 +644,7 @@ impl ItemModel {
             destructive: self.command.spec().destructive,
             group: self.group,
             order: self.order,
-            long_press: false,
+            long_press: None,
         }
     }
 
@@ -655,16 +652,21 @@ impl ItemModel {
     #[must_use]
     pub fn resolve_on(self, surface: SurfaceId, locale: &str) -> Item {
         Item {
-            long_press: long_press(surface, self.command),
+            long_press: long_press(surface, self.command)
+                .map(|name| strings::text(name, locale).to_owned()),
             ..self.resolve(locale)
         }
     }
 }
 
-/// Whether a long press on `command` means something on `surface` ([`LONG_PRESSES`]).
+/// The name of a long press on `command` on `surface`, when it means something there
+/// ([`LONG_PRESSES`]).
 #[must_use]
-pub fn long_press(surface: SurfaceId, command: CommandId) -> bool {
-    LONG_PRESSES.contains(&(surface, command))
+pub fn long_press(surface: SurfaceId, command: CommandId) -> Option<TextId> {
+    LONG_PRESSES
+        .iter()
+        .find(|(on, id, _)| *on == surface && *id == command)
+        .map(|(_, _, name)| *name)
 }
 
 /// The item models of `surface` in `context`: its placements whose availability holds, in

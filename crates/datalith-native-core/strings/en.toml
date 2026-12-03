@@ -33,6 +33,12 @@
 "toast.links_incomplete" = "Some links could not be updated"
 "toast.vault_unavailable" = "Can't open {name}"
 "toast.failed" = "Something went wrong: {reason}"
+"toast.file_gone" = "{name} no longer exists"
+"toast.link.file_missing" = "{path} not found in {vault}"
+"toast.link.vault_missing" = "Vault {name} isn't open on this device"
+"toast.link.outside_vaults" = "Open its folder as a vault first"
+"long_press.new_items" = "Other new items"
+"long_press.row_actions" = "Actions"
 
 "settings.root.title" = "Settings"
 "setting.group.general" = "General"

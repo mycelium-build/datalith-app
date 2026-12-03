@@ -126,12 +126,40 @@ pub enum Action {
         path: String,
         folder: String,
     },
+    /// An item of `SidebarView::file_actions` on a file shown outside the tree (a kanban card's
+    /// long press): acts on `path` as the file's own action sheet would.
+    RowCommand {
+        path: String,
+        id: CommandId,
+    },
+    /// An incoming link (a `datalith://open` URL, a file another app shows with Datalith): opens
+    /// `path` in `vault`, opening the vault first. Waits for the preferences at launch. A vault or
+    /// file it cannot find gives a toast, whose action asks for the folder.
+    OpenLink {
+        vault: LinkVault,
+        path: String,
+    },
     /// Puts the core in a state of the parity walk (§12.7), by its key in `parity_walk()`. Debug
     /// builds only: the walk tests dispatch it, never the app.
     #[cfg(feature = "parity-walk")]
     ParityShow {
         step: String,
     },
+}
+
+/// The vault an incoming link names, as far as the shell could resolve it: only the shell holds
+/// grants, so it matches the folders it can open; the core settles the rest.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum LinkVault {
+    /// A folder the shell holds a grant to.
+    Folder { grant: String, name: String },
+    /// The bundled documentation.
+    Documentation,
+    /// The vault the link names, matching no folder the shell holds: the documentation's name, a
+    /// recent vault's, or a vault that is not on this device.
+    Named { name: String },
+    /// A file that lies in no vault the app knows.
+    Unresolved,
 }
 
 listed_enum! {
@@ -180,6 +208,10 @@ pub struct ShellView {
     /// The current file, vault-relative: what the content shows, whether or not its row is
     /// visible in the tree (a folder above it may be collapsed).
     pub current_file: Option<String>,
+    /// Rises each time the current file must open in editing with the keyboard up (a note just
+    /// created, spec §5.12): a shell that sees it rise starts editing `current_file` once it shows
+    /// it, once. Its value at launch or after an Activity is recreated asks for nothing.
+    pub edit_requests: u64,
 }
 
 listed_enum! {
@@ -306,9 +338,16 @@ pub struct SidebarView {
     /// Beside the name: the vault switcher.
     pub header: SurfaceView,
     pub rows: Vec<FileRow>,
+    /// The name of a row's long press (its action sheet), for the `VoiceOver` and `TalkBack`
+    /// action that does the same.
+    pub row_long_press: String,
     /// Shown instead of rows in an empty vault.
     pub empty_hint: Option<String>,
     pub toolbar: SurfaceView,
+    /// A file's actions where the file shows outside the tree (a kanban card's long press, beside
+    /// the board's own actions), filtered as the file's action sheet is. An item is sent as
+    /// `RowCommand` with the file's path.
+    pub file_actions: SurfaceView,
 }
 
 /// Resolved appearance (§2.3). S8C adds the colour tokens, fonts and tints.
@@ -413,6 +452,13 @@ pub enum Effect {
     /// A `VoiceOver` or `TalkBack` announcement.
     Announce {
         text: String,
+    },
+    /// An item was renamed or moved from `from` to `to`, or deleted (`to` is `None`); what was
+    /// under a folder went with it. The screens not moved to the core yet (link history, recent
+    /// files) follow it. Sent before the update that shows it. Gone when S2C owns the history.
+    PathChanged {
+        from: String,
+        to: Option<String>,
     },
     /// Android `moveTaskToBack(true)`; unused on iOS.
     LeaveApp,

@@ -257,11 +257,13 @@ impl JobContext {
             .grant()
             .map(|_| datalith_vault::path::display_name(opened.root()).to_owned());
         let writable = opened.writable();
+        let root = opened.root().to_string_lossy().into_owned();
         self.replace(Some(Arc::new(opened)));
         Ok(Opened {
             name,
             writable,
             entries,
+            root,
         })
     }
 

@@ -45,8 +45,8 @@ pub use platform::{
 };
 pub use view::{
     Action, AppConfig, Effect, FileRow, FileRowKind, FolderChoice, LayoutClass, LifecycleView,
-    PlatformKind, PrefsStatus, SheetView, ShellRoute, ShellView, SidebarView, ThemeView, Toast,
-    ToastKind, Update, VaultRow,
+    LinkVault, PlatformKind, PrefsStatus, SheetView, ShellRoute, ShellView, SidebarView, ThemeView,
+    Toast, ToastKind, Update, VaultRow,
 };
 
 uniffi::setup_scaffolding!();

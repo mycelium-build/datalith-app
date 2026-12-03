@@ -89,6 +89,7 @@ impl LegacyPrefs {
                 prefs.recent_vaults.push(RecentVault {
                     grant: recent.grant,
                     name: recent.name,
+                    root: None,
                 });
             }
         }

@@ -74,6 +74,12 @@ texts! {
     ToastLinksIncomplete => "toast.links_incomplete",
     ToastVaultUnavailable => "toast.vault_unavailable",
     ToastFailed => "toast.failed",
+    ToastFileGone => "toast.file_gone",
+    ToastLinkFileMissing => "toast.link.file_missing",
+    ToastLinkVaultMissing => "toast.link.vault_missing",
+    ToastLinkOutsideVaults => "toast.link.outside_vaults",
+    LongPressNewItems => "long_press.new_items",
+    LongPressRowActions => "long_press.row_actions",
 }
 
 /// The language every other one falls back to, key by key.

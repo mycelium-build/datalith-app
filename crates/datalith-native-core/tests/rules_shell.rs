@@ -423,13 +423,13 @@ fn long_press_only_where_the_core_acts() -> TestResult {
     assert_eq!(
         toolbar(&shell)?
             .iter()
-            .map(|item| (item.key.as_str(), item.long_press))
+            .map(|item| (item.key.as_str(), item.long_press.as_deref()))
             .collect::<Vec<_>>(),
         [
-            ("file.new_note", true),
-            ("file.new_folder", false),
-            ("file.rename", false),
-            ("settings.open", false)
+            ("file.new_note", Some("Other new items")),
+            ("file.new_folder", None),
+            ("file.rename", None),
+            ("settings.open", None)
         ]
     );
     for id in [
@@ -447,7 +447,7 @@ fn long_press_only_where_the_core_acts() -> TestResult {
     let Some(SheetView::Actions { actions, .. }) = sheet(&shell) else {
         return Err("no new item sheet".to_owned());
     };
-    assert!(actions.items.iter().all(|item| !item.long_press));
+    assert!(actions.items.iter().all(|item| item.long_press.is_none()));
     Ok(())
 }
 
@@ -663,6 +663,7 @@ fn legacy_toasts_share_the_core_stack() -> TestResult {
         kind: ToastKind::Error,
         text: "Couldn't add the task".to_owned(),
         action: None,
+        session: None,
     });
     let toast = shell.state().toasts.last().cloned().ok_or("no toast")?;
     assert_eq!((toast.id, toast.icon), (legacy, IconId::TriangleAlert));
@@ -675,6 +676,7 @@ fn legacy_toasts_share_the_core_stack() -> TestResult {
         kind: ToastKind::Info,
         text: "Task deleted".to_owned(),
         action: Some("Undo".to_owned()),
+        session: None,
     });
     let view = shell
         .snapshot()
@@ -697,6 +699,7 @@ fn legacy_toasts_share_the_core_stack() -> TestResult {
             kind: ToastKind::Success,
             text: text.to_owned(),
             action: None,
+            session: None,
         });
     }
     assert_eq!(toast_texts(&shell), ["a", "b", "c"]);

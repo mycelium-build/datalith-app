@@ -13,8 +13,8 @@ use crate::prefs::Prefs;
 use crate::toasts::{self, ToastEntry};
 use crate::vault::{FileDone, FileError, FileOp, Opened, TreeEntry, VaultRef};
 use crate::view::{
-    Action, AppConfig, Effect, LayoutClass, LifecycleView, PrefsStatus, ShellView, ThemeView,
-    ToastKind, Update,
+    Action, AppConfig, Effect, LayoutClass, LifecycleView, LinkVault, PrefsStatus, ShellView,
+    ThemeView, ToastKind, Update,
 };
 
 /// How long preference changes wait before they are written, so a burst is one write.
@@ -75,6 +75,10 @@ pub struct State {
     pub next_token: u64,
     /// The last write id handed out (`Job::File`).
     pub next_op: u64,
+    /// How many times the current file was asked to open in editing (`ShellView::edit_requests`).
+    pub edit_requests: u64,
+    /// A link that came before the preferences were read: handled once they are.
+    pub pending_link: Option<(LinkVault, String)>,
     pub theme: ThemeView,
     pub lifecycle: LifecycleView,
 }
@@ -105,6 +109,8 @@ impl State {
             next_toast: 0,
             next_token: 0,
             next_op: 0,
+            edit_requests: 0,
+            pending_link: None,
             config,
             prefs: None,
             prefs_dirty: false,
@@ -149,6 +155,7 @@ impl State {
             search_pull: self.search_pull(),
             vault_session: files::ready(self).map(|vault| vault.session),
             current_file: self.vault.as_ref().and_then(|vault| vault.current.clone()),
+            edit_requests: self.edit_requests,
         }
     }
 
@@ -212,6 +219,8 @@ pub enum Event {
         kind: ToastKind,
         text: String,
         action: Option<String>,
+        /// The vault session its action acts on, if it acts on one.
+        session: Option<u64>,
     },
 }
 
@@ -360,7 +369,8 @@ pub fn update(state: &mut State, event: Event, out: &mut Outbox) {
             kind,
             text,
             action,
-        } => toasts::push_legacy(state, id, kind, text, action, out),
+            session,
+        } => toasts::push_legacy(state, id, kind, text, action, session, out),
     }
     settle_pause(state);
     state.lifecycle.prefs = prefs_status(state);
@@ -437,6 +447,11 @@ fn action_event(state: &mut State, action: &Action, out: &mut Outbox) {
             ref path,
             ref folder,
         } => files::row_dropped(state, path, folder, out),
+        Action::RowCommand { ref path, id } => files::row_command(state, path, id, out),
+        Action::OpenLink {
+            ref vault,
+            ref path,
+        } => files::open_link(state, vault.clone(), path.clone(), out),
         #[cfg(feature = "parity-walk")]
         Action::ParityShow { ref step } => show_walk_step(state, step, out),
     }
@@ -546,7 +561,11 @@ fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
             state.prefs = Some(prefs);
             state.loading = false;
             mark_prefs_dirty(state, out);
-            // The vault open at the last launch, unless a walk state opened one already.
+            // A link that came while the preferences were read opens its vault instead.
+            if let Some((vault, path)) = state.pending_link.take() {
+                files::open_link(state, vault, path, out);
+            }
+            // The vault open at the last launch, unless a walk state or a link opened one already.
             if let (Some(target), None) = (reopen, &state.vault) {
                 files::open_vault(state, target, out);
             }

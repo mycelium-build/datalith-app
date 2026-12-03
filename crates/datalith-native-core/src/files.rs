@@ -28,8 +28,8 @@ use crate::vault::{
     FileDone, FileError, FileOp, NewKind, Opened, TreeEntry, VaultRef, kind_of, valid_name,
 };
 use crate::view::{
-    Effect, FileRow, FileRowKind, FolderChoice, LayoutClass, SheetView, ShellRoute, SidebarView,
-    ToastKind, VaultRow,
+    Effect, FileRow, FileRowKind, FolderChoice, LayoutClass, LinkVault, SheetView, ShellRoute,
+    SidebarView, ToastKind, VaultRow,
 };
 
 /// How many recent vaults the switcher keeps.
@@ -40,7 +40,14 @@ pub const MAX_RECENT_VAULTS: usize = 10;
 pub struct RecentVault {
     pub grant: String,
     pub name: String,
+    /// Where the vault resolved when it last opened (`Opened::root`): two grants of one folder are
+    /// one recent vault.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
 }
+
+/// The documentation's page a first visit opens.
+pub const DOCUMENTATION_HOME: &str = "Welcome.md";
 
 /// What `prefs.json` remembers per vault: expanded folders and the current file.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +84,8 @@ pub struct OpenVault {
     pub refresh_queued: bool,
     /// The provider reported another change meanwhile: one more refresh follows.
     pub refresh_dirty: bool,
+    /// The file an incoming link asked for, opened once the vault is.
+    pub link: Option<String>,
 }
 
 impl OpenVault {
@@ -120,6 +129,12 @@ impl OpenVault {
         };
         self.expanded = self.expanded.iter().map(|path| map(path)).collect();
         self.current = self.current.as_deref().map(map);
+    }
+
+    /// Makes `path` the current file, its folders expanded.
+    fn show(&mut self, path: &str) {
+        self.reveal(path);
+        self.current = Some(path.to_owned());
     }
 
     /// Expands every folder above `path`.
@@ -497,6 +512,10 @@ pub fn open_vault(state: &mut State, target: VaultRef, out: &mut Outbox) {
             .map_or_else(|| grant.to_owned(), |recent| recent.name.clone()),
         None => strings::text(TextId::CommandVaultDocumentation, &state.config.locale).to_owned(),
     };
+    // The documentation opens on its welcome page when it remembers no other.
+    let current = memory
+        .current
+        .or_else(|| (target == VaultRef::Documentation).then(|| DOCUMENTATION_HOME.to_owned()));
     state.vault = Some(OpenVault {
         session: state.sessions,
         target: target.clone(),
@@ -505,11 +524,12 @@ pub fn open_vault(state: &mut State, target: VaultRef, out: &mut Outbox) {
         writable: false,
         entries: Vec::new(),
         expanded: memory.expanded,
-        current: memory.current,
+        current,
         tree_queued: false,
         tree_dirty: false,
         refresh_queued: false,
         refresh_dirty: false,
+        link: None,
     });
     if target.remembered()
         && let Some(prefs) = state.prefs.as_mut()
@@ -582,7 +602,11 @@ pub fn vault_opened(
     let changed = std::mem::take(&mut vault.tree_dirty);
     vault.writable = opened.writable;
     vault.entries = opened.entries;
+    let remembered = vault.current.clone();
     vault.prune();
+    // The file the vault remembered is gone (deleted or moved outside the app): say which.
+    let lost = remembered.filter(|_| vault.current.is_none());
+    let link = vault.link.take();
     if let VaultRef::Folder { grant } = vault.target.clone() {
         let name = state
             .prefs
@@ -593,7 +617,30 @@ pub fn vault_opened(
             .unwrap_or_else(|| grant.clone());
         vault.name.clone_from(&name);
         state.stale.remove(&grant);
-        add_recent(state, RecentVault { grant, name }, out);
+        let recent = RecentVault {
+            grant,
+            name,
+            root: Some(opened.root),
+        };
+        add_recent(state, recent, out);
+    }
+    if let Some(lost) = lost.filter(|_| link.is_none()) {
+        let text = strings::format(
+            TextId::ToastFileGone,
+            &state.config.locale,
+            &[("name", file_name(&lost))],
+        );
+        toasts::push(
+            state,
+            ToastKind::Warning,
+            IconId::TriangleAlert,
+            text,
+            None,
+            out,
+        );
+    }
+    if let Some(path) = link {
+        open_link_path(state, &path, out);
     }
     remember(state, out);
     if changed {
@@ -639,14 +686,45 @@ fn add_recent(state: &mut State, recent: RecentVault, out: &mut Outbox) {
     let Some(prefs) = state.prefs.as_mut() else {
         return;
     };
+    // A pick knows no root yet: the one the grant had stays until the vault opens.
+    let known_root = prefs
+        .recent_vaults
+        .iter()
+        .find(|known| known.grant == recent.grant)
+        .and_then(|known| known.root.clone());
+    let recent = RecentVault {
+        root: recent.root.or(known_root),
+        ..recent
+    };
     if prefs.recent_vaults.first() == Some(&recent) {
         return;
     }
+    // One row per folder: another grant that resolved to the same root (the folder was deleted
+    // and made again, then picked) is the same vault, and goes with what it remembered.
+    let replaced: Vec<String> = prefs
+        .recent_vaults
+        .iter()
+        .filter(|known| {
+            known.grant != recent.grant && recent.root.is_some() && known.root == recent.root
+        })
+        .map(|known| known.grant.clone())
+        .collect();
     prefs
         .recent_vaults
-        .retain(|known| known.grant != recent.grant);
+        .retain(|known| known.grant != recent.grant && !replaced.contains(&known.grant));
+    for grant in &replaced {
+        prefs.vaults.remove(
+            &VaultRef::Folder {
+                grant: grant.clone(),
+            }
+            .key(),
+        );
+    }
     prefs.recent_vaults.insert(0, recent);
     prefs.recent_vaults.truncate(MAX_RECENT_VAULTS);
+    for grant in &replaced {
+        state.stale.remove(grant);
+    }
     mark_prefs_dirty(state, out);
 }
 
@@ -662,6 +740,7 @@ pub fn vault_picked(state: &mut State, grant: String, name: String, out: &mut Ou
         RecentVault {
             grant: grant.clone(),
             name,
+            root: None,
         },
         out,
     );
@@ -757,8 +836,9 @@ pub fn file_opened(state: &mut State, path: &str, out: &mut Outbox) {
             });
         }
         FileRowKind::Note | FileRowKind::Todo | FileRowKind::Base | FileRowKind::Image => {
+            // A file opened from elsewhere (a link, a search hit) shows its row in the tree.
             if let Some(vault) = state.vault.as_mut() {
-                vault.current = Some(path.to_owned());
+                vault.show(path);
             }
             state.sheet = None;
             if state.layout == LayoutClass::Compact {
@@ -779,6 +859,132 @@ pub fn row_long_pressed(state: &mut State, path: &str) {
     } else {
         Sheet::FileActions { path }
     });
+}
+
+/// An item of `SidebarView::file_actions` on `path`, a file shown outside the tree: the same as
+/// that item on the file's action sheet, which it replaces for the command.
+pub fn row_command(state: &mut State, path: &str, id: CommandId, out: &mut Outbox) {
+    let Some(entry) = ready(state).and_then(|vault| vault.entry(path)) else {
+        return;
+    };
+    let sheet = if entry.is_folder() {
+        Sheet::FolderActions {
+            path: path.to_owned(),
+        }
+    } else {
+        Sheet::FileActions {
+            path: path.to_owned(),
+        }
+    };
+    let before = state.sheet.replace(sheet.clone());
+    command(state, id, out);
+    // A command its sheet does not show changed nothing.
+    if state.sheet.as_ref() == Some(&sheet) {
+        state.sheet = before;
+    }
+}
+
+/// An incoming link: opens `path` in the vault it names, opening that vault first.
+pub fn open_link(state: &mut State, vault: LinkVault, path: String, out: &mut Outbox) {
+    if state.prefs.is_none() {
+        state.pending_link = Some((vault, path));
+        return;
+    }
+    let locale = state.config.locale.clone();
+    let target = match vault {
+        LinkVault::Folder { grant, name } => {
+            state.stale.remove(&grant);
+            let recent = RecentVault {
+                grant: grant.clone(),
+                name,
+                root: None,
+            };
+            add_recent(state, recent, out);
+            VaultRef::Folder { grant }
+        }
+        LinkVault::Documentation => VaultRef::Documentation,
+        LinkVault::Named { name } => {
+            let documentation = [locale.as_str(), strings::FALLBACK].iter().any(|locale| {
+                strings::text(TextId::CommandVaultDocumentation, locale).to_lowercase()
+                    == name.to_lowercase()
+            });
+            let recent = state.prefs.as_ref().and_then(|prefs| {
+                prefs
+                    .recent_vaults
+                    .iter()
+                    .find(|recent| recent.name == name)
+                    .map(|recent| recent.grant.clone())
+            });
+            match (documentation, recent) {
+                (true, _) => VaultRef::Documentation,
+                (false, Some(grant)) if !state.stale.contains(&grant) => VaultRef::Folder { grant },
+                _ => {
+                    let text =
+                        strings::format(TextId::ToastLinkVaultMissing, &locale, &[("name", &name)]);
+                    let label = TextId::CommandVaultOpenFolder;
+                    toasts::push_effect(state, text, label, Effect::PickFolder, out);
+                    return;
+                }
+            }
+        }
+        LinkVault::Unresolved => {
+            let text = strings::text(TextId::ToastLinkOutsideVaults, &locale).to_owned();
+            let label = TextId::CommandVaultOpenFolder;
+            toasts::push_effect(state, text, label, Effect::PickFolder, out);
+            return;
+        }
+    };
+    // The link's file shows over whatever was open.
+    state.sheet = None;
+    state.search_open = false;
+    if state.vault.as_ref().map(|vault| &vault.target) == Some(&target) {
+        match state.vault.as_mut() {
+            Some(vault) if !vault.ready => vault.link = Some(path),
+            _ => open_link_path(state, &path, out),
+        }
+    } else {
+        open_vault(state, target, out);
+        if let Some(vault) = state.vault.as_mut() {
+            vault.link = Some(path);
+        }
+    }
+}
+
+/// Opens a link's file in the open vault, or says it is not there.
+fn open_link_path(state: &mut State, path: &str, out: &mut Outbox) {
+    let Some(vault) = ready(state) else {
+        return;
+    };
+    match vault.entry(path).map(TreeEntry::is_folder) {
+        // A folder's link shows the folder, open, in the drawer.
+        Some(true) => {
+            if let Some(vault) = state.vault.as_mut() {
+                vault.reveal(path);
+                vault.expanded.insert(path.to_owned());
+            }
+            state.drawer_open = state.layout == LayoutClass::Compact;
+            remember(state, out);
+            return;
+        }
+        Some(false) => {
+            file_opened(state, path, out);
+            return;
+        }
+        None => {}
+    }
+    let text = strings::format(
+        TextId::ToastLinkFileMissing,
+        &state.config.locale,
+        &[("path", path), ("vault", &vault.name)],
+    );
+    toasts::push(
+        state,
+        ToastKind::Error,
+        IconId::TriangleAlert,
+        text,
+        None,
+        out,
+    );
 }
 
 pub fn empty_tree_long_pressed(state: &mut State) {
@@ -1074,11 +1280,19 @@ fn file_succeeded(
                     vault.current = Some(path);
                 }
             }
+            // A new note opens in editing, keyboard up (spec §5.12).
+            if *kind == NewKind::Note {
+                state.edit_requests = state.edit_requests.saturating_add(1);
+            }
             if *kind != NewKind::Folder && state.layout == LayoutClass::Compact {
                 state.drawer_open = false;
             }
         }
         (FileOp::Rename { path, to }, FileDone::Renamed { links, complete }) => {
+            out.effects.push(Effect::PathChanged {
+                from: path.clone(),
+                to: Some(to.clone()),
+            });
             if let Some(vault) = state.vault.as_mut() {
                 vault.rewrite(path, to);
                 vault.reveal(to);
@@ -1108,6 +1322,10 @@ fn file_succeeded(
             }
         }
         (FileOp::Delete { path, token }, FileDone::Deleted) => {
+            out.effects.push(Effect::PathChanged {
+                from: path.clone(),
+                to: None,
+            });
             // The current file, the item or one inside it, is current again after Undo.
             let current = match state.vault.as_mut() {
                 Some(vault)
@@ -1201,6 +1419,7 @@ fn recent_rows(state: &State, current: Option<&str>) -> Vec<VaultRow> {
     let walk = state.walk_row.then(|| RecentVault {
         grant: crate::vault::WALK_GRANT.to_owned(),
         name: strings::text(TextId::CommandVaultDocumentation, &state.config.locale).to_owned(),
+        root: None,
     });
     #[cfg(not(feature = "parity-walk"))]
     let walk: Option<RecentVault> = None;
@@ -1265,7 +1484,9 @@ pub fn sidebar_view(state: &State) -> SidebarView {
         empty_hint: (ready && rows.is_empty())
             .then(|| strings::text(TextId::SidebarEmpty, locale).to_owned()),
         rows,
+        row_long_press: strings::text(TextId::LongPressRowActions, locale).to_owned(),
         toolbar: surface(state, ScreenId::Sidebar, SurfaceId::SidebarToolbar),
+        file_actions: surface(state, ScreenId::Sidebar, SurfaceId::FileActions),
     }
 }
 

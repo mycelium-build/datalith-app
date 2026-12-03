@@ -128,6 +128,9 @@ pub struct Opened {
     pub name: Option<String>,
     pub writable: bool,
     pub entries: Vec<TreeEntry>,
+    /// Where the vault resolved: its canonical folder, or its provider's mount. Two grants of one
+    /// folder (a folder deleted and made again, then picked) resolve to the same root.
+    pub root: String,
 }
 
 /// What a new item is.

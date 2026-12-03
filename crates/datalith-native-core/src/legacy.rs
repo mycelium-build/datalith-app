@@ -31,6 +31,10 @@ impl App {
     /// when it dispatches `ToastAction` with it; the core only ends the toast then. Text comes
     /// from the legacy screen, never from a moved one.
     ///
+    /// `session` binds an action that acts on a vault (a task's Undo) to the `ShellView::vault_session`
+    /// it acts on: the toast ends when that vault goes, and never shows over another one. The
+    /// shell checks the session again where its action writes.
+    ///
     /// # Errors
     /// The core thread ended.
     pub fn legacy_toast(
@@ -38,6 +42,7 @@ impl App {
         kind: ToastKind,
         text: String,
         action: Option<String>,
+        session: Option<u64>,
     ) -> Result<u64, crate::CoreError> {
         let id = LEGACY_TOASTS.fetch_add(1, Ordering::Relaxed);
         self.runtime
@@ -46,6 +51,7 @@ impl App {
                 kind,
                 text,
                 action,
+                session,
             })
             .map_err(|reason| crate::CoreError::Stopped { reason })?;
         Ok(id)
