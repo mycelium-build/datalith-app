@@ -18,6 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -69,6 +74,8 @@ internal class ReaderContext(
     val loadImage: suspend (String) -> Bitmap?,
     val tableBounds: (Int, Rect?) -> Unit,
     val anchor: TapAnchor,
+    /** Drops the text selection: a long press on a link may have started one under its sheet. */
+    val clearSelection: () -> Unit = {},
 ) {
     /** Two taps mean something: the vault is writable. */
     val editable
@@ -85,10 +92,13 @@ internal class ReaderContext(
  * selection's, the scroll's) is never a tap. A press where [held] answers true (a link) is this
  * modifier's: its events are consumed, so the selection does not start, and a long press there is
  * reported to [held] with `fire`. Any other long press is the selection's, and nothing is consumed.
+ * The selection's own long press still fires on a still finger (no event is left to consume), so
+ * [linkReleased] runs once a link's long press ends, for the reader to drop that selection.
  */
 internal fun Modifier.readerTaps(
     double: Boolean,
     held: ((Offset, fire: Boolean) -> Boolean)? = null,
+    linkReleased: () -> Unit = {},
     tapped: (Offset, Int) -> Unit,
 ): Modifier =
     pointerInput(double, held) {
@@ -127,6 +137,7 @@ internal fun Modifier.readerTaps(
                             val changes = awaitPointerEvent(PointerEventPass.Initial).changes
                             changes.forEach { it.consume() }
                         } while (changes.any { it.pressed })
+                        linkReleased()
                     }
                     return@awaitEachGesture
                 }
@@ -162,20 +173,25 @@ private fun ReaderText(
     context: ReaderContext,
     style: TextStyle,
     modifier: Modifier = Modifier,
+    images: Map<Int, InlineImage> = emptyMap(),
 ) {
     val palette = colors
     val code = fonts.code
+    /** What [span] puts in the text: an inline image its alternative text, or a mark. */
+    fun shown(span: IndexedValue<ReaderSpan>) =
+        if (span.index in images) span.value.text.ifEmpty { "\uFFFD" } else span.value.text
     val text: AnnotatedString =
-        remember(spans, palette, code) {
+        remember(spans, palette, code, images.keys) {
             buildAnnotatedString {
-                for ((_, span) in spans) withStyle(spanStyle(span, palette, code)) {
-                    append(span.text)
+                for (span in spans) {
+                    if (span.index in images) appendInlineContent(inlineKey(span.index), shown(span))
+                    else withStyle(spanStyle(span.value, palette, code)) { append(span.value.text) }
                 }
             }
         }
     // Where each span starts in the text.
     val starts =
-        remember(spans) { spans.runningFold(0) { at, (_, span) -> at + span.text.length } }
+        remember(spans, images.keys) { spans.runningFold(0) { at, span -> at + shown(span).length } }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var top by remember { mutableFloatStateOf(0f) }
     /** The span under [point] (only on a glyph, unless [near]) and the source offset there. */
@@ -199,6 +215,8 @@ private fun ReaderText(
         return (if (glyph != null || near) hit else null) to source
     }
     fun report(point: Offset, count: Int) {
+        // An inline image takes its own taps.
+        if (layout?.placeholderRects?.any { it?.contains(point) == true } == true) return
         val (hit, source) = hit(point, count == 2) ?: return
         if (count == 2) context.anchor.windowY = top + point.y
         context.dispatch(Action.ReaderTapped(block.id, hit?.index?.toUInt(), source, count.toUInt()))
@@ -206,7 +224,7 @@ private fun ReaderText(
     // A press on a link is the core's: a long press opens its sheet. Elsewhere the text selects.
     val held: (Offset, Boolean) -> Boolean = { point, fire ->
         val (span, source) = hit(point, false) ?: (null to 0u)
-        val link = span != null && followable(span.value.role)
+        val link = span != null && span.index !in images && followable(span.value.role)
         if (link && fire)
             context.dispatch(Action.ReaderLongPressed(block.id, span!!.index.toUInt(), source))
         link
@@ -234,23 +252,50 @@ private fun ReaderText(
                     }
                 )
         }
+    val density = LocalDensity.current
+    val inline =
+        images.mapKeys { (index, _) -> inlineKey(index) }
+            .mapValues { (key, image) ->
+                val index = key.removePrefix(INLINE).toInt()
+                val span = spans.first { it.index == index }
+                InlineTextContent(
+                    with(density) {
+                        Placeholder(
+                            image.size.width.toSp(),
+                            image.size.height.toSp(),
+                            PlaceholderVerticalAlign.TextBottom,
+                        )
+                    }
+                ) {
+                    ReaderImage(block, index, span.value, context, image.picture, Modifier.fillMaxSize())
+                }
+            }
     Text(
         text,
         modifier
             .onGloballyPositioned { top = it.positionInWindow().y }
             .semantics { customActions = actions }
-            .readerTaps(context.editable, held, ::report),
+            .readerTaps(context.editable, held, context.clearSelection, ::report),
         style = style,
+        inlineContent = inline,
         onTextLayout = { layout = it },
     )
 }
 
+private const val INLINE = "image:"
+
+private fun inlineKey(index: Int) = INLINE + index
+
+/** An image drawn in its line of text: what it shows and the room it takes there. */
+private class InlineImage(val picture: Picture, val size: Size)
+
 private fun IndexedValue<ReaderSpan>.isImage() = value.role == SpanRole.IMAGE
 
 /**
- * Text with the images it holds: each run of text one [ReaderText], each image on its own line
- * where it sits, reporting its span's index. An image inside a paragraph of text is drawn, not
- * dropped.
+ * Text with the images it holds. An image among words is drawn in their line, as on iOS and the
+ * desktop: at its size up to the text's width, its bottom on the line's, the text flowing around
+ * it (S2 review). Images alone in their block each take a line of their own. Each reports its
+ * span's index.
  */
 @Composable
 private fun ReaderRuns(
@@ -262,6 +307,10 @@ private fun ReaderRuns(
 ) {
     if (spans.none { it.isImage() }) {
         ReaderText(block, spans, context, style, modifier)
+        return
+    }
+    if (spans.any { !it.isImage() && it.value.text.isNotBlank() }) {
+        InlineRuns(block, spans, context, style, modifier)
         return
     }
     val runs =
@@ -283,9 +332,50 @@ private fun ReaderRuns(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         for (run in runs) {
             val first = run.first()
-            if (first.isImage()) ReaderImage(block, first.index, first.value, context)
-            else ReaderText(block, run, context, style, Modifier.fillMaxWidth())
+            if (first.isImage()) {
+                val picture = rememberPicture(first.value.file, context)
+                ReaderImage(block, first.index, first.value, context, picture)
+            } else ReaderText(block, run, context, style, Modifier.fillMaxWidth())
         }
+    }
+}
+
+/**
+ * Words and images in one text. An image takes its own size, scaled down to the text's width; its
+ * room is a line's height while it loads. One that cannot be shown keeps its alternative text in
+ * the line, as a chip.
+ */
+@Composable
+private fun InlineRuns(
+    block: ReaderBlock,
+    spans: List<IndexedValue<ReaderSpan>>,
+    context: ReaderContext,
+    style: TextStyle,
+    modifier: Modifier,
+) {
+    val density = LocalDensity.current
+    val line = with(density) { style.lineHeight.toPx() }
+    BoxWithConstraints(modifier) {
+        val width = constraints.maxWidth.toFloat()
+        val images = mutableMapOf<Int, InlineImage>()
+        for (span in spans) {
+            if (!span.isImage()) continue
+            val picture = rememberPicture(span.value.file, context)
+            val size =
+                when (picture) {
+                    Picture.Loading -> Size(line, line)
+                    // Its alternative text, a word of the line like the others.
+                    Picture.Missing -> null
+                    is Picture.Ready -> {
+                        val natural =
+                            Size(picture.bitmap.width.toFloat(), picture.bitmap.height.toFloat())
+                        if (natural.width <= width) natural
+                        else Size(width, natural.height * width / natural.width)
+                    }
+                }
+            if (size != null) images[span.index] = InlineImage(picture, size)
+        }
+        ReaderText(block, spans, context, style, Modifier.fillMaxWidth(), images)
     }
 }
 
@@ -468,8 +558,7 @@ private sealed interface Picture {
  * it is no file of the vault or cannot be read. Its bytes come from the old loader until S9C.
  */
 @Composable
-private fun ReaderImage(block: ReaderBlock, index: Int, span: ReaderSpan, context: ReaderContext) {
-    val file = span.file
+private fun rememberPicture(file: String?, context: ReaderContext): Picture {
     val picture by
         produceState<Picture>(Picture.Loading, file) {
             value =
@@ -481,6 +570,19 @@ private fun ReaderImage(block: ReaderBlock, index: Int, span: ReaderSpan, contex
                     Picture.Missing
                 }
         }
+    return picture
+}
+
+@Composable
+private fun ReaderImage(
+    block: ReaderBlock,
+    index: Int,
+    span: ReaderSpan,
+    context: ReaderContext,
+    picture: Picture,
+    modifier: Modifier = Modifier,
+) {
+    val file = span.file
     val open = { context.dispatch(Action.ReaderTapped(block.id, index.toUInt(), span.sourceStart, 1u)) }
     val taps =
         // One tap shows the image (the core opens its file), two edit at it. TalkBack names the
@@ -501,11 +603,11 @@ private fun ReaderImage(block: ReaderBlock, index: Int, span: ReaderSpan, contex
                     }
             )
     when (val shown = picture) {
-        Picture.Loading -> Spacer(Modifier.height(24.dp))
+        Picture.Loading -> Spacer(modifier.height(24.dp))
         Picture.Missing ->
             Text(
                 span.text.ifEmpty { file.orEmpty() },
-                taps.background(colors.hairline, RoundedCornerShape(8.dp))
+                modifier.then(taps).background(colors.hairline, RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 color = colors.muted,
                 fontSize = 14.sp,
@@ -514,7 +616,7 @@ private fun ReaderImage(block: ReaderBlock, index: Int, span: ReaderSpan, contex
             Image(
                 shown.bitmap.asImageBitmap(),
                 span.text.ifEmpty { null },
-                taps.widthIn(max = 680.dp),
+                modifier.then(taps).widthIn(max = 680.dp),
             )
     }
 }

@@ -38,6 +38,7 @@ class TapAnchor {
  */
 class DocumentFrame(
     val scroll: ScrollState,
+    val hold: build.mycelium.datalith.native.workspace.ScrollHold,
     val loadImage: suspend (String) -> Bitmap?,
     val tableBounds: (Int, Rect?) -> Unit,
     val anchor: TapAnchor,

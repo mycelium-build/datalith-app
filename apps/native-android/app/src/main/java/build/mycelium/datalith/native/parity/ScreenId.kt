@@ -51,7 +51,10 @@ import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.theme.colors
 import build.mycelium.datalith.native.theme.fonts
 import build.mycelium.datalith.native.theme.pixel
+import androidx.compose.ui.platform.LocalFocusManager
+import build.mycelium.datalith.native.workspace.ScrollHold
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // The registry of ScreenId (architecture §12.7): how each screen arranges its content and the
 // surfaces the core lists for it. A new screen fails this build until it is arranged here.
@@ -420,9 +423,11 @@ private fun EmptyContent(hint: String?, modifier: Modifier) {
 }
 
 /**
- * A note in reading (spec §3.8, §5.2, §5.13): the caption, the title (the note's H1, or the file's
- * name in the headings font), the properties card and the blocks, at most 680 dp wide (720 on an
- * expanded window). The text is selectable: a long press selects and offers Copy.
+ * A note in reading (spec §3.8, §5.2, §5.13): the caption, the properties card and the blocks in
+ * the core's order, as on the desktop and iOS (a note without an H1 is titled with its name), at
+ * most 680 dp wide (720 on an expanded window). The text is selectable: a long press selects and
+ * offers Copy. A long press on a link is the link sheet's alone: the selection it may have started
+ * is cleared.
  */
 @Composable
 private fun Reader(
@@ -432,6 +437,8 @@ private fun Reader(
     dispatch: (Action) -> Unit,
     modifier: Modifier,
 ) {
+    val focus = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
     val context =
         ReaderContext(
             reader,
@@ -439,12 +446,30 @@ private fun Reader(
             frame.loadImage,
             frame.tableBounds,
             frame.anchor,
+            // The selection drops when its container loses focus; after this frame, so that a
+            // selection started by the same press is dropped too.
+            clearSelection = {
+                scope.launch {
+                    withFrameNanos {}
+                    focus.clearFocus(force = true)
+                }
+            },
         )
     val expanded =
         build.mycelium.datalith.native.shell.LocalWindowLayout.current.width ==
             androidx.compose.material3.windowsizeclass.WindowWidthSizeClass.Expanded
+    val hold = frame.hold
+    HeldScroll(frame.scroll, hold)
     Column(
-        modifier.fillMaxSize().verticalScroll(frame.scroll),
+        modifier
+            .fillMaxSize()
+            .pointerInput(hold) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    hold.target = null
+                }
+            }
+            .verticalScroll(frame.scroll),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.widthIn(max = if (expanded) 720.dp else 680.dp).fillMaxWidth()) {
@@ -454,12 +479,9 @@ private fun Reader(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    val title =
-                        reader.blocks.firstOrNull {
-                            it.kind == ReaderBlockKind.HEADING && it.level == 1u
-                        }
-                    if (title != null) ReaderBlockView(title, context)
-                    else
+                    val titled =
+                        reader.blocks.any { it.kind == ReaderBlockKind.HEADING && it.level == 1u }
+                    if (!titled)
                         Text(
                             view.title,
                             Modifier.padding(vertical = 8.dp).semantics { heading() },
@@ -470,7 +492,7 @@ private fun Reader(
                         )
                     if (reader.properties.isNotEmpty() || reader.propertiesError != null)
                         PropertiesCard(context)
-                    for (block in reader.blocks) if (block !== title) ReaderBlockView(block, context)
+                    for (block in reader.blocks) ReaderBlockView(block, context)
                     reader.placeholder?.let { placeholder ->
                         Text(
                             placeholder,
@@ -489,6 +511,22 @@ private fun Reader(
                 }
             }
         }
+    }
+}
+
+/**
+ * The place ← → or a relaunch restores, kept as the images load, until the reader is touched. Its
+ * own scope: the touch that ends it recomposes nothing else, so that touch's tap still lands.
+ */
+@Composable
+private fun HeldScroll(scroll: androidx.compose.foundation.ScrollState, hold: ScrollHold) {
+    val target = hold.target ?: return
+    LaunchedEffect(scroll, target) {
+        snapshotFlow { scroll.maxValue }
+            .collect { max ->
+                val at = minOf(target, max)
+                if (scroll.value != at) scroll.scrollTo(at)
+            }
     }
 }
 

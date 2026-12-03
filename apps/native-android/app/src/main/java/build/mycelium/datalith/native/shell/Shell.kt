@@ -207,6 +207,7 @@ private fun Content(
     fun frame(view: DocumentView) =
         DocumentFrame(
             scroll = scroll,
+            hold = s.viewport.hold,
             loadImage = vm::image,
             tableBounds = { id, rect -> if (rect == null) tables.remove(id) else tables[id] = rect },
             anchor = anchor,

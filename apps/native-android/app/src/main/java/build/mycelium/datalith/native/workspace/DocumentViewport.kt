@@ -2,6 +2,9 @@ package build.mycelium.datalith.native.workspace
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import build.mycelium.datalith.native.ui.graph.CameraState
 import build.mycelium.datalith.native.ui.graph.GraphCamera
@@ -83,9 +86,20 @@ data class Place(
     }
 }
 
+/**
+ * A note's restored scroll, held until the reader is touched. Its images load after the text, so
+ * the first layouts are shorter than the one the place was taken in: the scroll would stop short
+ * at their end, and the note show lower than it was left (S2 review, 88 px). The reader keeps the
+ * scroll at [target] as the content grows; the first touch hands it to the user.
+ */
+class ScrollHold(target: Int) {
+    var target by mutableStateOf(target.takeIf { it > 0 })
+}
+
 /** Live controls for one visit, started where it was left. */
 class DocumentViewport(private val initial: Place = Place()) {
     val scroll by lazy { ScrollState(initial.scroll) }
+    val hold = ScrollHold(initial.scroll)
     private val activeLists = mutableMapOf<String, LazyListState>()
     var page = initial.page
     internal val camera =
@@ -101,7 +115,7 @@ class DocumentViewport(private val initial: Place = Place()) {
     /** Where the view is now, with the Base [view] shown, if any. */
     fun snapshot(view: String? = null) =
         Place(
-            scroll.value,
+            hold.target ?: scroll.value,
             initial.lists +
                 activeLists.mapValues { (_, list) ->
                     ListPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)

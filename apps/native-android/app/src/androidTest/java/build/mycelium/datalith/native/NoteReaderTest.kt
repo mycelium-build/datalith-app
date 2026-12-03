@@ -171,6 +171,8 @@ class NoteReaderTest {
         }
         ui.waitUntil(5000) { Core.app.store.shell.value.sheet == null }
         settle()
+        // S2 review: the sheet was the press's only answer, no selection and its Copy left behind.
+        assertNull("The long press on a link left a text selection", copyButton(1500))
         assertEquals(visit, Core.document.visit)
         assertNull(vm.state.value.editor)
         // Open follows it; ← comes back.
@@ -355,24 +357,189 @@ class NoteReaderTest {
 
     /** Copy in the system's text toolbar (a window of its own), found through accessibility. */
     private fun copy() {
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        automation.serviceInfo =
-            automation.serviceInfo.apply {
-                flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-            }
-        fun find(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-            if (node == null) return null
-            if (node.text?.toString().equals("Copy", ignoreCase = true) && node.isClickable)
-                return node
-            if (node.contentDescription?.toString().equals("Copy", ignoreCase = true) && node.isClickable)
-                return node
-            return (0 until node.childCount).firstNotNullOfOrNull { find(node.getChild(it)) }
-        }
-        var button: AccessibilityNodeInfo? = null
-        ui.waitUntil(5000) {
-            button = automation.windows.firstNotNullOfOrNull { find(it.root) }
-            button != null
-        }
+        val button = copyButton(5000)
+        assertNotNull("No Copy in the text toolbar", button)
         assertTrue(button!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+    }
+
+    /** The accessibility service the tests read nodes through, with every window's. */
+    private fun automation() =
+        InstrumentationRegistry.getInstrumentation().uiAutomation.also { automation ->
+            automation.serviceInfo =
+                automation.serviceInfo.apply {
+                    flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                }
+        }
+
+    /** The first node under [node] that [matches]. */
+    private fun find(
+        node: AccessibilityNodeInfo?,
+        matches: (AccessibilityNodeInfo) -> Boolean,
+    ): AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (matches(node)) return node
+        return (0 until node.childCount).firstNotNullOfOrNull { find(node.getChild(it), matches) }
+    }
+
+    /** Copy in the system's text toolbar, if it shows within [timeout] ms. */
+    private fun copyButton(timeout: Long): AccessibilityNodeInfo? {
+        val automation = automation()
+        fun copy(node: AccessibilityNodeInfo) =
+            node.isClickable &&
+                (node.text?.toString().equals("Copy", ignoreCase = true) ||
+                    node.contentDescription?.toString().equals("Copy", ignoreCase = true))
+        var button: AccessibilityNodeInfo? = null
+        runCatching {
+            ui.waitUntil(timeout) {
+                button = automation.windows.firstNotNullOfOrNull { find(it.root, ::copy) }
+                button != null
+            }
+        }
+        return button
+    }
+
+    /**
+     * S2 review: TalkBack's own view of the reader, the accessibility nodes, names editing at a
+     * block "Edit here" and the tap on an image of the vault "Open image".
+     */
+    @Test
+    fun talkBackNodesNameEditHereAndOpenImage() {
+        open()
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Deep work"), 10000)
+        ui.onNodeWithContentDescription("Deep work").performScrollTo()
+        ui.waitForIdle()
+        val automation = automation()
+        fun labels(node: AccessibilityNodeInfo) = node.actionList.mapNotNull { it.label?.toString() }
+        var text: AccessibilityNodeInfo? = null
+        var picture: AccessibilityNodeInfo? = null
+        ui.waitUntil(5000) {
+            val root = automation.rootInActiveWindow
+            text = find(root) { it.text?.toString()?.contains("Plain words") == true }
+            picture = find(root) { it.contentDescription?.toString() == "Deep work" }
+            text != null && picture != null
+        }
+        assertTrue(labels(text!!).toString(), "Edit here" in labels(text!!))
+        val click = picture!!.actionList.single { it.id == AccessibilityNodeInfo.ACTION_CLICK }
+        assertEquals("Open image", click.label?.toString())
+        assertTrue(picture!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        Core.awaitShown(image)
+        ui.onNodeWithContentDescription("Back").performClick()
+        Core.awaitShown("Reader.md")
+    }
+
+    /** The top of the text node holding [text], in the root's coordinates. */
+    private fun top(text: String) =
+        ui.onNode(hasText(text, substring = true), useUnmergedTree = true)
+            .fetchSemanticsNode()
+            .boundsInRoot
+            .top
+
+    /** The images of the vault the reader draws, once [count] are. */
+    private fun awaitImages(count: Int) {
+        ui.waitUntil(10000) {
+            ui.onAllNodes(openImage, useUnmergedTree = true).fetchSemanticsNodes().size == count
+        }
+        ui.waitForIdle()
+    }
+
+    /**
+     * S2 review, Android: ← and → bring a note back where it was left, its last line where it was
+     * above the bar, although its images load after its text.
+     */
+    @Test
+    fun backAndForwardRestoreTheNoteWhereItWasLeft() {
+        val paragraphs = (1..30).joinToString("\n\n") { "Paragraph $it fills the note." }
+        val long =
+            open(
+                "Long.md",
+                "# Long\n\n![One]($image)\n\nWords ![Two]($image) between.\n\n![Three]($image)" +
+                    "\n\n$paragraphs\n\n[[Basics|Go further]]\n\nLast words here.\n",
+            )
+        // Reached by a link, so that ← leaves it and → comes back (the tree starts a new history).
+        File(long.parentFile, "Hub.md").writeText("# Hub\n\n[[Long|To the long note]]\n")
+        Core.await { _, sidebar -> sidebar.rows.any { it.path == "Hub.md" } }
+        Core.dispatch(Action.FileOpened("Hub.md"))
+        Core.awaitShown("Hub.md")
+        ui.waitUntil(5000) { vm.state.value.visit == Core.document.visit }
+        ui.waitForIdle()
+        val (hub, to) = at("To the long note", 2)
+        hub.performTouchInput { click(to) }
+        settle()
+        Core.awaitShown("Long.md")
+        ui.waitUntil(5000) { vm.state.value.visit == Core.document.visit }
+        awaitImages(3)
+        val scroll = vm.state.value.viewport.scroll
+        repeat(20) {
+            if (ui.runOnIdle { scroll.value < scroll.maxValue })
+                ui.onRoot().performTouchInput { swipeUp(startY = bottom * .8f, endY = top + height * .2f) }
+        }
+        assertEquals(ui.runOnIdle { scroll.maxValue }, ui.runOnIdle { scroll.value })
+        ui.waitForIdle()
+        val before = top("Last words here.")
+        // Past the debounce (on the test's clock): the core keeps where the visit was left.
+        ui.mainClock.advanceTimeBy(800)
+        ui.waitForIdle()
+
+        // ← then →: the note comes back by the forward history.
+        ui.onNodeWithContentDescription("Back").performClick()
+        Core.awaitShown("Hub.md")
+        ui.onNodeWithContentDescription("Forward").performClick()
+        Core.awaitShown("Long.md")
+        ui.waitUntil(5000) { vm.state.value.visit == Core.document.visit }
+        awaitImages(3)
+        val now = vm.state.value.viewport.scroll
+        assertEquals(
+            "→ restored the note elsewhere: ${ui.runOnIdle { now.value to now.maxValue }} " +
+                "${Core.document.restore?.encoded} was ${scroll.value}",
+            before,
+            top("Last words here."),
+            1f,
+        )
+
+        // A link followed, then ←.
+        val (link, point) = at("Go further", 2)
+        link.performTouchInput { click(point) }
+        settle()
+        Core.awaitShown("Basics.md")
+        ui.onNodeWithContentDescription("Back").performClick()
+        Core.awaitShown("Long.md")
+        ui.waitUntil(5000) { vm.state.value.visit == Core.document.visit }
+        awaitImages(3)
+        assertEquals("← restored the note elsewhere", before, top("Last words here."), 1f)
+    }
+
+    /**
+     * S2 review, Android: an image among words is drawn in their line, as on iOS, not on a line of
+     * its own that splits the sentence.
+     */
+    @Test
+    fun anImageAmongWordsStaysInTheirLine() {
+        open("Inline.md", "Inline before ![Cover]($image) and after.\n")
+        awaitImages(1)
+        // One text holds both sides of the image, on one line.
+        val node = ui.onNode(hasText("Inline before", substring = true), useUnmergedTree = true)
+        val shown = node.fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        assertTrue(shown, shown.contains("and after."))
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.single().lineCount)
+        // The image sits inside that line, after "Inline before".
+        val line = node.fetchSemanticsNode().boundsInRoot
+        val picture = ui.onNode(openImage, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("$picture outside $line", picture.top >= line.top && picture.bottom <= line.bottom)
+        val start = layouts.single().layoutInput.text.text.indexOf("Inline before")
+        assertTrue(picture.left > line.left + layouts.single().getBoundingBox(start + 12).right)
+    }
+
+    /**
+     * S2 review: the properties card comes before the note's first heading, in the core's order,
+     * as on the desktop and iOS.
+     */
+    @Test
+    fun thePropertiesCardComesBeforeTheFirstHeading() {
+        open("Card.md", "---\nstatus: reviewing\n---\n\n# Card heading\n\nBody words.\n")
+        val card = top("reviewing")
+        assertTrue(card < top("Card heading"))
+        assertTrue(top("Card heading") < top("Body words."))
     }
 }
