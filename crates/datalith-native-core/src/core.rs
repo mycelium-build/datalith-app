@@ -70,6 +70,9 @@ impl Core {
         if current.bars != self.delivered.bars {
             changed.bars.clone_from(&current.bars);
         }
+        if current.keyboard != self.delivered.keyboard {
+            changed.keyboard.clone_from(&current.keyboard);
+        }
         if current.theme != self.delivered.theme {
             changed.theme.clone_from(&current.theme);
         }
@@ -137,6 +140,7 @@ impl JobContext {
     }
 
     #[must_use]
+    #[expect(clippy::too_many_lines, reason = "one arm per job")]
     pub fn run(&self, job: Job) -> JobResult {
         match job {
             Job::LoadPrefs => JobResult::PrefsLoaded(prefs::load(&self.data_dir)),
@@ -215,6 +219,45 @@ impl JobContext {
                 outcome: vault::current(&self.session, session)
                     .and_then(|current| current.follow(&from, &url)),
                 url,
+            },
+            Job::SaveNote {
+                session,
+                generation,
+                path,
+                base,
+                text,
+            } => JobResult::NoteSaved {
+                session,
+                generation,
+                result: vault::current(&self.session, session)
+                    .ok_or_else(|| "the vault was closed".to_owned())
+                    .and_then(|current| current.save_note(&path, &base, &text)),
+                text,
+            },
+            Job::CheckNote {
+                session,
+                generation,
+                path,
+            } => JobResult::NoteChecked {
+                session,
+                generation,
+                result: vault::current(&self.session, session)
+                    .ok_or_else(|| "the vault was closed".to_owned())
+                    .and_then(|current| current.read_text(&path)),
+            },
+            Job::Suggest {
+                session,
+                generation,
+                seq,
+                query,
+                path,
+            } => JobResult::Suggested {
+                session,
+                generation,
+                seq,
+                suggestions: vault::current(&self.session, session)
+                    .map_or_default(|current| current.suggest(&query, &path)),
+                query,
             },
             Job::ForgetUndo { token } => {
                 self.undo

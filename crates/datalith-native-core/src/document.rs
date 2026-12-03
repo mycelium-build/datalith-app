@@ -316,8 +316,16 @@ pub fn reload(state: &mut State, out: &mut Outbox) {
 /// The catalog saw `paths` change: another app, a sync, a provider refresh.
 ///
 /// The note shown in reading is read again, in the same visit, put back where it was left. A note
-/// in editing keeps the editor's text (S3C settles what the editor holds against the file).
+/// in editing is compared with the file (`editor::checked`).
 pub fn files_changed(state: &mut State, session: u64, paths: &[String], out: &mut Outbox) {
+    if state
+        .editor
+        .as_ref()
+        .is_some_and(|editor| editor.session == session && paths.contains(&editor.path))
+    {
+        crate::editor::file_changed(state, out);
+        return;
+    }
     let Some(vault) = state
         .vault
         .as_mut()
@@ -353,8 +361,14 @@ fn current_visit(state: &mut State, session: u64, id: u64) -> Option<&mut Visit>
         .filter(|visit| visit.id == id)
 }
 
-/// A note read reported back.
-pub fn note_read(state: &mut State, session: u64, visit: u64, result: Result<NoteContent, String>) {
+/// A note read reported back. A note with a draft its editor never wrote opens in editing with it.
+pub fn note_read(
+    state: &mut State,
+    session: u64,
+    visit: u64,
+    result: Result<NoteContent, String>,
+    out: &mut Outbox,
+) {
     if let Some(visit) = current_visit(state, session, visit) {
         visit.content = match (result, &visit.content) {
             (Ok(note), _) => Content::Note(Arc::new(note)),
@@ -363,6 +377,7 @@ pub fn note_read(state: &mut State, session: u64, visit: u64, result: Result<Not
             (Err(_), Content::Note(shown)) => Content::Note(Arc::clone(shown)),
             (Err(reason), _) => Content::Failed(reason),
         };
+        crate::editor::restore_draft(state, out);
     }
 }
 
@@ -512,7 +527,7 @@ fn strings_units(text: &str) -> u32 {
     u32::try_from(text.encode_utf16().count()).unwrap_or(u32::MAX)
 }
 
-/// Leaves editing: back to reading, the note read again from the file the shell saved. False when
+/// Leaves editing: back to reading, the note read again from the file the editor saved. False when
 /// no note was in editing.
 pub fn leave_editing(state: &mut State, out: &mut Outbox) -> bool {
     let Some(visit) = state
@@ -746,6 +761,7 @@ pub fn bars_view(state: &State) -> BarsView {
         layout: state.layout,
         screen: screen(state),
         keyboard_up: state.keyboard_up,
+        suggesting: false,
     };
     let items = catalog::item_models(SurfaceId::ContentBar, &context)
         .into_iter()
@@ -891,14 +907,22 @@ pub fn document_view(state: &State) -> DocumentView {
                 caret,
                 focus,
             },
-        ) => DocumentBody::NoteEditing {
-            editor: EditorStart {
-                generation,
-                text: note.source.clone(),
-                caret,
-                focus,
-            },
-        },
+        ) => {
+            // The core's editor says what the widget starts from: a draft, a walk's typing.
+            let editor = state
+                .editor
+                .as_ref()
+                .filter(|editor| editor.generation == generation);
+            DocumentBody::NoteEditing {
+                editor: EditorStart {
+                    generation,
+                    text: editor
+                        .map_or_else(|| note.source.clone(), |editor| editor.start.to_string()),
+                    caret: editor.map_or(caret, |editor| editor.start_caret),
+                    focus,
+                },
+            }
+        }
         (Content::Shell, FileRowKind::Todo, _) => DocumentBody::Todo,
         (Content::Shell, FileRowKind::Base, _) => DocumentBody::Base,
         (Content::Shell, FileRowKind::Image, _) => DocumentBody::Image,

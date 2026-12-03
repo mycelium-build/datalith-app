@@ -1,0 +1,671 @@
+//! Editing a note (S3C; architecture §2.6, §2.7): what the core thread holds of the editor, and
+//! the [`EditorSession`] the shell calls on the UI thread.
+//!
+//! Rules written once for both apps:
+//! - **The widget's text is the truth.** The session reports it whole after every change; the core
+//!   writes text into the widget only through a new `EditorStart::generation` or a plan the shell
+//!   asked for. Typing never sends text back.
+//! - **Autosave** [`AUTOSAVE`] after the last change, through `datalith_vault::draft`: the text is
+//!   staged as a draft, then written with the version it was read at as the expected one. While an
+//!   input method composes, the save waits, at most [`COMPOSING_WAIT`], so provisional text is not
+//!   written. Leaving the note (✓, Read, Back, another file, another vault), sharing it or pausing
+//!   the app saves at once; leaving waits for the save, and a failed save keeps the note in editing
+//!   with its text and says so.
+//! - **Drafts.** A note whose save did not finish (the app was killed, the provider was away)
+//!   keeps its text in a draft. When it is shown again, it opens in editing with the draft, which
+//!   saves at once.
+//! - **External change** (another app, a sync) to the note in editing: when every edit is saved and
+//!   no input method composes, the editor loads the file's text as a new generation. Otherwise the
+//!   user's text is kept and its save writes over the file (the desktop's rule, §2.7: a conflict
+//!   keeps the local text and saves it last); a toast says so. Nothing is merged.
+//! - **Wiki link suggestions** for the `[[` being typed at the caret, at least
+//!   [`wikilink::MIN_QUERY_CHARS`] characters, queried [`wikilink::SUGGESTION_DEBOUNCE`] after
+//!   the last change on the query lane, latest wins; a result of another generation or another
+//!   query is dropped. They replace the keyboard bar's keys; ✓ stays.
+//! - **Undo** is the platform's undo manager on iOS and the core's stack on Android
+//!   ([`undo`]); the keys are the same catalog items, greyed the same way.
+
+pub mod session;
+pub mod undo;
+
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use datalith_core::markdown::edit::{self as core_edit, wikilink};
+
+pub use session::{
+    Clock, EditPlan, EditorChange, EditorInput, EditorReply, EditorSession, TextEdit, TextRange,
+    UndoAvailability,
+};
+
+use crate::IconId;
+use crate::catalog::{self, CommandId, Context, SurfaceId, SurfaceView};
+use crate::core::Notify;
+use crate::document::{self, Content, Mode};
+use crate::files::{ready, writable};
+use crate::strings::{self, TextId};
+use crate::toasts;
+use crate::update::{Job, Outbox, State, TimerId, TimerOp};
+use crate::view::{FileRowKind, ToastKind};
+
+/// How long typing must pause before the text is saved (§11: one value).
+pub const AUTOSAVE: Duration = Duration::from_millis(600);
+
+/// How long a save waits for an input method's composition to end (§2.7).
+pub const COMPOSING_WAIT: Duration = Duration::from_secs(5);
+
+/// A note the editor suggests for the wiki link being typed.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct Suggestion {
+    /// The note's vault-relative path: the row id.
+    pub key: String,
+    /// Its name, as the chip shows it.
+    pub label: String,
+    /// Its folder, when it is not at the root.
+    pub detail: Option<String>,
+    /// What `EditorSession::accept_suggestion` puts between `[[` `]]`: the shortest name that
+    /// resolves to it.
+    pub target: String,
+    /// The part of `label` that matches the query, UTF-16, for emphasis.
+    pub highlight: Option<TextRange>,
+}
+
+/// The keyboard bar (§2.3): the editing keys, or the suggestions in their place, and ✓ pinned.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct KeyboardBarView {
+    /// The editing session the bar acts on: send its items to `App::editor()` of this generation.
+    /// 0 when no note is in editing.
+    pub generation: u64,
+    /// A note is in editing with the keyboard up: the bar shows, and the content bar does not.
+    pub visible: bool,
+    /// The keys and ✓, in catalog order (✓ in its own group). While `suggestions` are shown, only
+    /// ✓. Each item goes to `EditorSession::command`.
+    pub bar: SurfaceView,
+    /// The notes suggested for the wiki link being typed, best first: drawn where the keys were.
+    /// Each goes to `EditorSession::accept_suggestion` with its `target`.
+    pub suggestions: Vec<Suggestion>,
+}
+
+/// The note in editing, as the core thread holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Editor {
+    pub generation: u64,
+    /// The vault session and visit it belongs to.
+    pub session: u64,
+    pub visit: u64,
+    /// Vault-relative.
+    pub path: String,
+    /// The text the widget loads (`EditorStart::text`) and where its caret goes. Fixed for the
+    /// generation: `DocumentView` never changes on keystrokes.
+    pub start: Arc<str>,
+    pub start_caret: Option<u32>,
+    /// What the file holds, as this editor last read or wrote it.
+    pub base: Arc<str>,
+    /// The widget's text, as last reported.
+    pub text: Arc<str>,
+    pub selection: TextRange,
+    pub composing: bool,
+    pub undo: UndoAvailability,
+    /// The text a save on io-serial is writing.
+    pub saving: Option<Arc<str>>,
+    /// How long the armed autosave has already waited for a composition.
+    pub composing_waited: Duration,
+    /// The last save failed: why. Cleared by a save that succeeds.
+    pub save_error: Option<String>,
+    /// The query of the wiki link being typed at the caret, when it is long enough.
+    pub query: Option<String>,
+    /// The suggestions of the last query answered while `query` is set.
+    pub suggestions: Vec<Suggestion>,
+    /// The last suggestion query sent.
+    pub asked: u64,
+}
+
+impl Editor {
+    /// The widget holds text the file does not: changed since the last save, or being saved.
+    #[must_use]
+    pub fn unsaved(&self) -> bool {
+        self.saving.is_some() || self.text != self.base
+    }
+
+    fn dirty(&self) -> bool {
+        self.text != self.base
+    }
+}
+
+/// Where the shell's session lives: created by the runtime (or the test shell) when the core's
+/// editor starts a generation, dropped when it ends.
+pub type EditorSlot = Arc<Mutex<Option<Arc<EditorSession>>>>;
+
+/// Brings `slot` in line with the core's editor: a new session for a new generation, none when
+/// no note is in editing. Called after every event the core handled.
+pub fn sync_slot(slot: &EditorSlot, state: &State, notify: &Notify, clock: &Clock) {
+    let mut held = slot.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(editor) = &state.editor else {
+        *held = None;
+        return;
+    };
+    if held
+        .as_ref()
+        .is_some_and(|session| session.generation() == editor.generation)
+    {
+        return;
+    }
+    *held = Some(Arc::new(EditorSession::new(
+        editor.generation,
+        editor.start.to_string(),
+        editor.selection,
+        state.capabilities.undo_owner(),
+        Arc::clone(notify),
+        Arc::clone(clock),
+    )));
+}
+
+/// Whether the note in editing holds text not saved yet.
+#[must_use]
+pub fn unsaved(state: &State) -> bool {
+    state.editor.as_ref().is_some_and(Editor::unsaved)
+}
+
+/// The note in editing whose session is `generation`.
+fn current(state: &mut State, generation: u64) -> Option<&mut Editor> {
+    state
+        .editor
+        .as_mut()
+        .filter(|editor| editor.generation == generation)
+}
+
+/// What the visit in editing starts from, if a note is in editing with its text read.
+struct Wanted {
+    session: u64,
+    visit: u64,
+    path: String,
+    generation: u64,
+    caret: Option<u32>,
+    source: String,
+    draft: Option<String>,
+}
+
+fn wanted(state: &State) -> Option<Wanted> {
+    let vault = ready(state)?;
+    let visit = vault.visit.as_ref()?;
+    let Mode::Editing {
+        generation, caret, ..
+    } = visit.mode
+    else {
+        return None;
+    };
+    let Content::Note(note) = &visit.content else {
+        return None;
+    };
+    Some(Wanted {
+        session: vault.session,
+        visit: visit.id,
+        path: vault.current.clone()?,
+        generation,
+        caret,
+        source: note.source.clone(),
+        draft: note.draft.clone(),
+    })
+}
+
+/// Keeps the core's editor in line with the shown document, after every event.
+///
+/// An editor starts for a note entering editing and ends once it leaves. Leaving waits for the
+/// text to be saved (`update::action_event`), so ending an editor never drops unsaved text.
+pub fn reconcile(state: &mut State, out: &mut Outbox) {
+    let Some(wanted) = wanted(state) else {
+        if state.editor.take().is_some() {
+            out.timers.push(TimerOp::Cancel {
+                id: TimerId::Autosave,
+            });
+            out.timers.push(TimerOp::Cancel {
+                id: TimerId::Suggest,
+            });
+        }
+        return;
+    };
+    if state
+        .editor
+        .as_ref()
+        .is_some_and(|editor| editor.generation == wanted.generation)
+    {
+        return;
+    }
+    let start = wanted.draft.unwrap_or_else(|| wanted.source.clone());
+    // A walk step types a wiki link at the end, the caret after it.
+    #[cfg(feature = "parity-walk")]
+    let (start, caret) = match state.walk_typed.take() {
+        Some(typed) => (format!("{start}\n{typed}"), Some(u32::MAX)),
+        None => (start, wanted.caret),
+    };
+    #[cfg(not(feature = "parity-walk"))]
+    let caret = wanted.caret;
+    let length = u32::try_from(start.encode_utf16().count()).unwrap_or(u32::MAX);
+    let start_caret = caret.map(|caret| caret.min(length));
+    let selection = TextRange::caret(start_caret.unwrap_or(0));
+    let start: Arc<str> = Arc::from(start);
+    state.editor = Some(Editor {
+        generation: wanted.generation,
+        session: wanted.session,
+        visit: wanted.visit,
+        path: wanted.path,
+        text: Arc::clone(&start),
+        start,
+        start_caret,
+        base: Arc::from(wanted.source),
+        selection,
+        composing: false,
+        undo: UndoAvailability::default(),
+        saving: None,
+        composing_waited: Duration::ZERO,
+        save_error: None,
+        query: None,
+        suggestions: Vec::new(),
+        asked: 0,
+    });
+    out.timers.push(TimerOp::Cancel {
+        id: TimerId::Autosave,
+    });
+    out.timers.push(TimerOp::Cancel {
+        id: TimerId::Suggest,
+    });
+    // A draft saves at once; a wiki link at the caret suggests at once.
+    if state.editor.as_ref().is_some_and(Editor::dirty) {
+        save(state, out);
+    }
+    if follow_caret(state) {
+        ask(state, out);
+    }
+}
+
+/// The widget reported a change of session `generation`.
+pub fn changed(state: &mut State, generation: u64, change: EditorChange, out: &mut Outbox) {
+    if state.editor.as_ref().map(|editor| editor.generation) != Some(generation) {
+        return;
+    }
+    match change {
+        EditorChange::Text {
+            text,
+            selection,
+            composing,
+            undo,
+        } => {
+            let Some(editor) = current(state, generation) else {
+                return;
+            };
+            editor.text = text;
+            editor.selection = selection;
+            editor.composing = composing;
+            editor.undo = undo;
+            if editor.dirty() {
+                editor.composing_waited = Duration::ZERO;
+                out.timers.push(TimerOp::Arm {
+                    id: TimerId::Autosave,
+                    after: AUTOSAVE,
+                });
+            }
+            debounce_suggestions(state, out);
+        }
+        EditorChange::Selection {
+            selection,
+            composing,
+            undo,
+        } => {
+            let Some(editor) = current(state, generation) else {
+                return;
+            };
+            editor.selection = selection;
+            editor.composing = composing;
+            editor.undo = undo;
+            debounce_suggestions(state, out);
+        }
+        EditorChange::Keyboard { visible } => document::keyboard_changed(state, visible),
+        // Handled by `update`: ✓ leaves editing as Read does, once the text is saved.
+        EditorChange::Done => {}
+    }
+}
+
+/// Updates the query at the caret. True when it changed and is set: suggestions should be asked.
+fn follow_caret(state: &mut State) -> bool {
+    let Some(editor) = state.editor.as_mut() else {
+        return false;
+    };
+    let query = core_edit::utf16_to_byte(&editor.text, editor.selection.start)
+        .zip(core_edit::utf16_to_byte(&editor.text, editor.selection.end))
+        .and_then(|(start, end)| wikilink::suggestion_context(&editor.text, &(start..end)))
+        .map(|link| link.query);
+    if query == editor.query {
+        return false;
+    }
+    if query.is_none() {
+        editor.suggestions.clear();
+    }
+    editor.query = query;
+    editor.query.is_some()
+}
+
+fn debounce_suggestions(state: &mut State, out: &mut Outbox) {
+    let had = state
+        .editor
+        .as_ref()
+        .is_some_and(|editor| editor.query.is_some());
+    if follow_caret(state) {
+        out.timers.push(TimerOp::Arm {
+            id: TimerId::Suggest,
+            after: wikilink::SUGGESTION_DEBOUNCE,
+        });
+    } else if had
+        && state
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.query.is_none())
+    {
+        out.timers.push(TimerOp::Cancel {
+            id: TimerId::Suggest,
+        });
+    }
+}
+
+/// Queries the suggestions of the wiki link at the caret.
+fn ask(state: &mut State, out: &mut Outbox) {
+    let Some(editor) = state.editor.as_mut() else {
+        return;
+    };
+    let Some(query) = editor.query.clone() else {
+        return;
+    };
+    editor.asked = editor.asked.saturating_add(1);
+    out.jobs.push(Job::Suggest {
+        session: editor.session,
+        generation: editor.generation,
+        seq: editor.asked,
+        query,
+        path: editor.path.clone(),
+    });
+}
+
+/// The suggestion debounce fell due.
+pub fn suggest_due(state: &mut State, out: &mut Outbox) {
+    ask(state, out);
+}
+
+/// Suggestions reported back: kept when they answer the latest query of this generation.
+pub fn suggested(
+    state: &mut State,
+    generation: u64,
+    seq: u64,
+    query: &str,
+    suggestions: Vec<Suggestion>,
+) {
+    let Some(editor) = current(state, generation) else {
+        return;
+    };
+    if editor.asked != seq || editor.query.as_deref() != Some(query) {
+        return;
+    }
+    editor.suggestions = suggestions;
+}
+
+/// The autosave fell due: saves, unless an input method composes (it waits for it, within
+/// [`COMPOSING_WAIT`]) or a save is already running (its result saves again if needed).
+pub fn autosave_due(state: &mut State, out: &mut Outbox) {
+    let Some(editor) = state.editor.as_mut() else {
+        return;
+    };
+    if !editor.dirty() || editor.saving.is_some() {
+        return;
+    }
+    if editor.composing && editor.composing_waited < COMPOSING_WAIT {
+        editor.composing_waited = editor.composing_waited.saturating_add(AUTOSAVE);
+        out.timers.push(TimerOp::Arm {
+            id: TimerId::Autosave,
+            after: AUTOSAVE,
+        });
+        return;
+    }
+    save(state, out);
+}
+
+/// Saves now, composing or not: the user leaves the note, shares it, or the app pauses. A save
+/// already running finishes first; its result saves what changed since.
+pub fn flush(state: &mut State, out: &mut Outbox) {
+    out.timers.push(TimerOp::Cancel {
+        id: TimerId::Autosave,
+    });
+    if state
+        .editor
+        .as_ref()
+        .is_some_and(|editor| editor.dirty() && editor.saving.is_none())
+    {
+        save(state, out);
+    }
+}
+
+fn save(state: &mut State, out: &mut Outbox) {
+    if !writable(state) {
+        return;
+    }
+    let Some(editor) = state.editor.as_mut() else {
+        return;
+    };
+    editor.composing_waited = Duration::ZERO;
+    editor.saving = Some(Arc::clone(&editor.text));
+    out.jobs.push(Job::SaveNote {
+        session: editor.session,
+        generation: editor.generation,
+        path: editor.path.clone(),
+        base: Arc::clone(&editor.base),
+        text: Arc::clone(&editor.text),
+    });
+}
+
+/// A save reported back.
+///
+/// Returns whether the text is now all saved (`Some(true)`), could not be (`Some(false)`), or
+/// another save went out for what changed meanwhile (`None`). `held`: a change of document
+/// waits for this answer, and says itself why it did not happen.
+pub fn saved(
+    state: &mut State,
+    generation: u64,
+    text: &Arc<str>,
+    result: Result<bool, String>,
+    held: bool,
+    out: &mut Outbox,
+) -> Option<bool> {
+    let locale = state.config.locale.clone();
+    let Some(editor) = current(state, generation) else {
+        // The editor went without waiting (its vault closed): the result changes nothing.
+        return Some(result.is_ok());
+    };
+    editor.saving = None;
+    let name = file_name(&editor.path);
+    match result {
+        Ok(overwrote) => {
+            editor.base = Arc::clone(text);
+            editor.save_error = None;
+            if overwrote {
+                let message =
+                    strings::format(TextId::ToastNoteOverwritten, &locale, &[("name", &name)]);
+                toasts::push(
+                    state,
+                    ToastKind::Warning,
+                    IconId::TriangleAlert,
+                    message,
+                    None,
+                    out,
+                );
+            }
+            let dirty = state.editor.as_ref().is_some_and(Editor::dirty);
+            if !dirty {
+                return Some(true);
+            }
+            if held {
+                save(state, out);
+                return None;
+            }
+            out.timers.push(TimerOp::Arm {
+                id: TimerId::Autosave,
+                after: AUTOSAVE,
+            });
+            None
+        }
+        Err(reason) => {
+            let first = editor.save_error.replace(reason.clone()).is_none();
+            // A change of document that waited says itself why it did not happen.
+            if first && !held {
+                let message = strings::format(
+                    TextId::ToastNoteNotSaved,
+                    &locale,
+                    &[("name", &name), ("reason", &reason)],
+                );
+                toasts::push(
+                    state,
+                    ToastKind::Error,
+                    IconId::TriangleAlert,
+                    message,
+                    None,
+                    out,
+                );
+            }
+            Some(false)
+        }
+    }
+}
+
+fn file_name(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.rsplit_once('.')
+        .filter(|(stem, _)| !stem.is_empty())
+        .map_or(name, |(stem, _)| stem)
+        .to_owned()
+}
+
+/// The catalog saw the note in editing change on disk: read it to compare.
+pub fn file_changed(state: &State, out: &mut Outbox) {
+    if let Some(editor) = &state.editor {
+        out.jobs.push(Job::CheckNote {
+            session: editor.session,
+            generation: editor.generation,
+            path: editor.path.clone(),
+        });
+    }
+}
+
+/// What the file of the note in editing holds now, read after the catalog saw it change.
+///
+/// Its own save, or no change: nothing. An external change: the editor loads it when every edit
+/// is saved and nothing composes; otherwise the user's text stays, and its next save writes
+/// over the file and says so.
+pub fn checked(state: &mut State, generation: u64, disk: Result<String, String>) {
+    let keyboard = state.keyboard_up;
+    let Ok(disk) = disk else {
+        return;
+    };
+    let Some(editor) = current(state, generation) else {
+        return;
+    };
+    if *editor.base == *disk || editor.saving.as_deref() == Some(disk.as_str()) {
+        return;
+    }
+    if editor.dirty() || editor.saving.is_some() || editor.composing {
+        return;
+    }
+    let length = u32::try_from(disk.encode_utf16().count()).unwrap_or(u32::MAX);
+    let caret = editor.selection.start.min(length);
+    state.next_generation = state.next_generation.saturating_add(1);
+    let next = state.next_generation;
+    let Some(editor) = state.editor.as_mut() else {
+        return;
+    };
+    let disk: Arc<str> = Arc::from(disk);
+    editor.generation = next;
+    editor.start = Arc::clone(&disk);
+    editor.start_caret = Some(caret);
+    editor.base = Arc::clone(&disk);
+    editor.text = disk;
+    editor.selection = TextRange::caret(caret);
+    editor.undo = UndoAvailability::default();
+    editor.query = None;
+    editor.suggestions.clear();
+    if let Some(visit) = state.vault.as_mut().and_then(|vault| vault.visit.as_mut()) {
+        visit.mode = Mode::Editing {
+            generation: next,
+            caret: Some(caret),
+            focus: keyboard,
+        };
+    }
+}
+
+/// A note shown in reading that has a draft opens in editing with it (writable vaults), which
+/// saves at once; a toast says so. Returns whether it did.
+pub fn restore_draft(state: &mut State, out: &mut Outbox) -> bool {
+    let writable = writable(state);
+    let generation = state.next_generation.saturating_add(1);
+    let locale = state.config.locale.clone();
+    let Some(vault) = state.vault.as_mut() else {
+        return false;
+    };
+    let path = vault.current.clone().unwrap_or_default();
+    let Some(visit) = vault.visit.as_mut() else {
+        return false;
+    };
+    let has_draft = matches!(&visit.content, Content::Note(note) if note.draft.is_some());
+    if !writable || visit.kind != FileRowKind::Note || visit.editing() || !has_draft {
+        return false;
+    }
+    state.next_generation = generation;
+    visit.mode = Mode::Editing {
+        generation,
+        caret: None,
+        focus: false,
+    };
+    let text = strings::format(
+        TextId::ToastDraftRestored,
+        &locale,
+        &[("name", &file_name(&path))],
+    );
+    toasts::push(state, ToastKind::Info, IconId::Pen, text, None, out);
+    true
+}
+
+/// The keyboard bar, from the state.
+#[must_use]
+pub fn keyboard_view(state: &State) -> KeyboardBarView {
+    let editor = state.editor.as_ref();
+    let suggestions: Vec<Suggestion> = editor
+        .filter(|editor| editor.query.is_some())
+        .map_or_default(|editor| editor.suggestions.clone());
+    let context = Context {
+        capabilities: state.capabilities,
+        writable: state.vault.as_ref().is_some_and(|vault| vault.writable),
+        layout: state.layout,
+        screen: document::screen(state),
+        keyboard_up: state.keyboard_up,
+        suggesting: !suggestions.is_empty(),
+    };
+    let undo = editor.map_or_default(|editor| editor.undo);
+    let items = catalog::item_models(SurfaceId::KeyboardBar, &context)
+        .into_iter()
+        .map(|mut model| {
+            model.enabled = match model.command {
+                CommandId::EditorUndo => undo.can_undo,
+                CommandId::EditorRedo => undo.can_redo,
+                _ => true,
+            };
+            model.resolve_on(SurfaceId::KeyboardBar, &state.config.locale)
+        })
+        .collect();
+    let visible = editor.is_some()
+        && context.screen == Some(catalog::ScreenId::NoteEditing)
+        && SurfaceId::KeyboardBar.shown(&context);
+    KeyboardBarView {
+        generation: editor.map_or(0, |editor| editor.generation),
+        visible,
+        bar: SurfaceView {
+            surface: SurfaceId::KeyboardBar,
+            kind: SurfaceId::KeyboardBar.kind(),
+            items,
+        },
+        suggestions,
+    }
+}

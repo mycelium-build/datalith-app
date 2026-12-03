@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use std::sync::Arc;
 
-use crate::core::{Core, JobContext};
+use crate::core::{Core, JobContext, Notify};
+use crate::editor::{self, Clock, EditorSession, EditorSlot};
 use crate::platform::{Platform, PlatformError, VaultAccess};
 use crate::update::{Event, Job, Outbox, State, TimerId, TimerOp};
 use crate::view::{Action, AppConfig, Effect, Update};
@@ -57,6 +58,15 @@ pub struct TestShell {
     /// The catalog's events reported since the last [`Self::await_notification`], when
     /// [`Self::listening`].
     notified: Arc<std::sync::Mutex<Vec<Event>>>,
+    /// The shell's editing session, kept in line with the core's editor as the runtime does.
+    editor: EditorSlot,
+    /// What the sessions reported, waiting for [`Self::pump`].
+    reported: Arc<std::sync::Mutex<Vec<Event>>>,
+    /// The virtual clock in ms, shared with the sessions.
+    millis: Arc<std::sync::atomic::AtomicU64>,
+    /// How a session reports (into `reported`) and reads the clock (`millis`).
+    report: Notify,
+    clock: Clock,
     /// Every update delivered, in order.
     pub updates: Vec<Update>,
     /// Every effect delivered, in order.
@@ -99,6 +109,17 @@ impl TestShell {
     pub fn with_host(config: AppConfig, host: Arc<dyn Platform>) -> Self {
         let platform = Arc::new(FolderPlatform::default());
         let context = JobContext::new(&config, Some(host));
+        let reported: Arc<std::sync::Mutex<Vec<Event>>> = Arc::default();
+        let millis: Arc<std::sync::atomic::AtomicU64> = Arc::default();
+        let queue = Arc::clone(&reported);
+        let report: Notify = Arc::new(move |event| {
+            queue
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(event);
+        });
+        let time = Arc::clone(&millis);
+        let clock: Clock = Arc::new(move || time.load(std::sync::atomic::Ordering::SeqCst));
         Self {
             jobs: Vec::new(),
             platform,
@@ -110,6 +131,11 @@ impl TestShell {
             defer_jobs: false,
             pending: VecDeque::new(),
             notified: Arc::default(),
+            editor: EditorSlot::default(),
+            reported,
+            millis,
+            report,
+            clock,
             updates: Vec::new(),
             effects: Vec::new(),
         }
@@ -219,10 +245,55 @@ impl TestShell {
         {
             self.timers.remove(&id);
             self.now = deadline;
+            self.tick();
             self.handle(Event::Timer(id));
             self.deliver();
         }
         self.now = until;
+        self.tick();
+    }
+
+    fn tick(&self) {
+        self.millis.store(
+            u64::try_from(self.now.as_millis()).unwrap_or(u64::MAX),
+            std::sync::atomic::Ordering::SeqCst,
+        );
+    }
+
+    /// The editing session the shell would get from `App::editor`.
+    #[must_use]
+    pub fn editor(&self) -> Option<Arc<EditorSession>> {
+        self.editor
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Calls the editing session as the UI thread does, then hands what it reported to the core,
+    /// as the mailbox would. `None` when no note is in editing.
+    pub fn edit<R>(&mut self, call: impl FnOnce(&EditorSession) -> R) -> Option<R> {
+        let session = self.editor()?;
+        let result = call(&session);
+        self.pump();
+        Some(result)
+    }
+
+    /// Hands what the sessions reported to the core, in order.
+    pub fn pump(&mut self) {
+        loop {
+            let reported: Vec<Event> = std::mem::take(
+                &mut *self
+                    .reported
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+            if reported.is_empty() {
+                return;
+            }
+            for event in reported {
+                self.send(event);
+            }
+        }
     }
 
     /// The armed timers and their deadlines on the virtual clock.
@@ -259,6 +330,7 @@ impl TestShell {
             jobs,
             timers,
         } = self.core.handle(event);
+        editor::sync_slot(&self.editor, self.core.state(), &self.report, &self.clock);
         self.effects.extend(effects);
         for op in timers {
             match op {

@@ -274,6 +274,7 @@ pub fn context(state: &State, screen: ScreenId) -> Context {
         layout: state.layout,
         screen: Some(screen),
         keyboard_up: false,
+        suggesting: false,
     }
 }
 
@@ -312,7 +313,17 @@ fn toolbar_enabled(state: &State, command: CommandId) -> bool {
         | CommandId::NoteRead
         | CommandId::Share
         | CommandId::LinkOpen
-        | CommandId::LinkCopy => true,
+        | CommandId::LinkCopy
+        | CommandId::EditorUndo
+        | CommandId::EditorWikilink
+        | CommandId::EditorTask
+        | CommandId::EditorHeading
+        | CommandId::EditorBold
+        | CommandId::EditorItalic
+        | CommandId::EditorIndent
+        | CommandId::EditorOutdent
+        | CommandId::EditorRedo
+        | CommandId::EditorDone => true,
     }
 }
 
@@ -410,7 +421,7 @@ pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) {
     };
     match id {
         // S8C opens Settings. Remove is a row's action: `Action::VaultRowCommand` carries the row.
-        // The content bar's are `document::command`'s.
+        // The content bar's are `document::command`'s; the keyboard bar's go to `EditorSession`.
         CommandId::SettingsOpen
         | CommandId::VaultRemove
         | CommandId::NavBack
@@ -420,7 +431,17 @@ pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) {
         | CommandId::NoteRead
         | CommandId::Share
         | CommandId::LinkOpen
-        | CommandId::LinkCopy => {}
+        | CommandId::LinkCopy
+        | CommandId::EditorUndo
+        | CommandId::EditorWikilink
+        | CommandId::EditorTask
+        | CommandId::EditorHeading
+        | CommandId::EditorBold
+        | CommandId::EditorItalic
+        | CommandId::EditorIndent
+        | CommandId::EditorOutdent
+        | CommandId::EditorRedo
+        | CommandId::EditorDone => {}
         CommandId::VaultSwitch => state.sheet = Some(Sheet::Vaults),
         CommandId::VaultOpenFolder => {
             state.sheet = None;
@@ -551,8 +572,6 @@ pub fn command_long_pressed(state: &mut State, id: CommandId) {
 /// Opens `target`, replacing the open vault.
 pub fn open_vault(state: &mut State, target: VaultRef, out: &mut Outbox) {
     toasts::end_undoable(state, out);
-    // The shell's document belonged to the vault being left.
-    state.document_unsaved = false;
     // A sheet acts on the vault it was opened over.
     state.sheet = None;
     state.sessions = state.sessions.saturating_add(1);
@@ -615,7 +634,6 @@ pub fn open_vault(state: &mut State, target: VaultRef, out: &mut Outbox) {
 /// Closes the open vault: the first-run screen.
 pub fn close_vault(state: &mut State, out: &mut Outbox) {
     toasts::end_undoable(state, out);
-    state.document_unsaved = false;
     state.keyboard_up = false;
     if let Some(vault) = state.vault.take() {
         out.jobs.push(Job::CloseVault {
@@ -1332,7 +1350,7 @@ pub fn file_done(
                 Some(Ok(entries)) => set_entries(state, entries),
                 Some(Err(_)) | None => read_tree(state, out),
             }
-            // Shown once the tree lists it, and once the shell saved the text it holds.
+            // Shown once the tree lists it, and once the note in editing is saved.
             if let Some((path, how)) = shown {
                 crate::update::show_or_hold(state, &path, how, out);
             }

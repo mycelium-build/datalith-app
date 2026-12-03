@@ -3,12 +3,13 @@
 //! No IO, no clock, no threads: the runtime ([`crate::runtime`]) or the [`crate::testing::TestShell`]
 //! executes the jobs and timers it asks for, and feeds their results back as events.
 
-use std::time::Duration;
-
 use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::Duration;
 
 use crate::catalog::{Capabilities, Capability};
 use crate::document;
+use crate::editor::{self, EditorChange, Suggestion};
 use crate::files::{self, OpenVault, Sheet};
 use crate::prefs::Prefs;
 use crate::toasts::{self, ToastEntry};
@@ -86,11 +87,13 @@ pub struct State {
     pub keyboard_up: bool,
     /// Wide layouts: the docked sidebar is hidden.
     pub sidebar_hidden: bool,
-    /// The shell holds document text it has not saved (`Action::DocumentUnsaved`), in the open
-    /// vault: leaving the document waits for the shell to save.
-    pub document_unsaved: bool,
-    /// What would leave the shown document (another file, reading, another vault), held until
-    /// the shell answers `Effect::FlushDocument`: it goes on once the text is saved and is dropped
+    /// The note in editing (S3C): its text, its saves, its suggestions.
+    pub editor: Option<editor::Editor>,
+    /// A wiki link a walk step types into the editor it opens.
+    #[cfg(feature = "parity-walk")]
+    pub walk_typed: Option<&'static str>,
+    /// What would leave the shown document (another file, reading, another vault) or share it,
+    /// held while the note in editing is saved: it goes on once the text is saved and is dropped
     /// otherwise.
     pub held: Option<Held>,
     /// A link that came before the preferences were read: handled once they are.
@@ -129,7 +132,9 @@ impl State {
             next_generation: 0,
             keyboard_up: false,
             sidebar_hidden: false,
-            document_unsaved: false,
+            editor: None,
+            #[cfg(feature = "parity-walk")]
+            walk_typed: None,
             held: None,
             pending_link: None,
             config,
@@ -154,6 +159,7 @@ impl State {
             sidebar: Some(files::sidebar_view(self)),
             document: Some(document::document_view(self)),
             bars: Some(document::bars_view(self)),
+            keyboard: Some(editor::keyboard_view(self)),
             theme: Some(self.theme.clone()),
             lifecycle: Some(self.lifecycle.clone()),
         }
@@ -242,6 +248,11 @@ pub enum Event {
         session: u64,
         paths: Vec<String>,
     },
+    /// The editor session `generation` reported a change of the widget (`EditorSession`).
+    Editor {
+        generation: u64,
+        change: EditorChange,
+    },
     /// Where the shell left visit `visit` (`App::set_viewport`).
     Viewport {
         visit: u64,
@@ -271,10 +282,12 @@ pub enum Lane {
     Query(QueryKind),
 }
 
-/// The kinds of latest-wins reads. S4C adds search, S3C wikilink suggestions, S6C Base queries.
-#[expect(clippy::empty_enums, reason = "S3C, S4C and S6C add the first kinds")]
+/// The kinds of latest-wins reads. S4C adds search, S6C Base queries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum QueryKind {}
+pub enum QueryKind {
+    /// The wiki link suggestions of the note in editing.
+    Wikilink,
+}
 
 /// Work for an IO lane.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -331,6 +344,29 @@ pub enum Job {
         from: String,
         url: String,
     },
+    /// Saves `text` over the note `path`, read as `base`, through its draft (`EditorSession`'s
+    /// generation `generation`).
+    SaveNote {
+        session: u64,
+        generation: u64,
+        path: String,
+        base: Arc<str>,
+        text: Arc<str>,
+    },
+    /// Reads the note in editing again: the catalog saw it change.
+    CheckNote {
+        session: u64,
+        generation: u64,
+        path: String,
+    },
+    /// The notes to suggest for the wiki link `query` typed in `path`.
+    Suggest {
+        session: u64,
+        generation: u64,
+        seq: u64,
+        query: String,
+        path: String,
+    },
 }
 
 impl Job {
@@ -347,7 +383,10 @@ impl Job {
             | Self::ForgetUndo { .. }
             | Self::ReadNote { .. }
             | Self::ToggleTask { .. }
-            | Self::FollowLink { .. } => Lane::Serial,
+            | Self::FollowLink { .. }
+            | Self::SaveNote { .. }
+            | Self::CheckNote { .. } => Lane::Serial,
+            Self::Suggest { .. } => Lane::Query(QueryKind::Wikilink),
         }
     }
 }
@@ -396,6 +435,25 @@ pub enum JobResult {
         url: String,
         outcome: Option<LinkOutcome>,
     },
+    /// `Ok(true)`: saved over a file another app had changed.
+    NoteSaved {
+        session: u64,
+        generation: u64,
+        text: Arc<str>,
+        result: Result<bool, String>,
+    },
+    NoteChecked {
+        session: u64,
+        generation: u64,
+        result: Result<String, String>,
+    },
+    Suggested {
+        session: u64,
+        generation: u64,
+        seq: u64,
+        query: String,
+        suggestions: Vec<Suggestion>,
+    },
 }
 
 /// The core's timers: one of each at most, re-arming replaces the deadline.
@@ -404,6 +462,10 @@ pub enum TimerId {
     PrefsFlush,
     /// A toast's end.
     Toast(u64),
+    /// The note in editing saves ([`editor::AUTOSAVE`] after the last change).
+    Autosave,
+    /// The wiki link suggestions are asked (their debounce).
+    Suggest,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -439,6 +501,8 @@ pub fn update(state: &mut State, event: Event, out: &mut Outbox) {
         Event::Job(result) => job_result(state, result, out),
         Event::Timer(TimerId::PrefsFlush) => flush_prefs(state, out),
         Event::Timer(TimerId::Toast(id)) => toasts::end(state, id, out),
+        Event::Timer(TimerId::Autosave) => editor::autosave_due(state, out),
+        Event::Timer(TimerId::Suggest) => editor::suggest_due(state, out),
         Event::VaultChanged { session } => files::vault_changed(state, session, out),
         Event::FilesChanged { session, paths } => {
             document::files_changed(state, session, &paths, out);
@@ -446,7 +510,17 @@ pub fn update(state: &mut State, event: Event, out: &mut Outbox) {
         Event::Viewport { visit, position } => document::set_viewport(state, visit, position),
         Event::Stopping => {
             state.stopping = true;
+            editor::flush(state, out);
             flush_now(state, out);
+        }
+        Event::Editor { generation, change } => {
+            if change == EditorChange::Done {
+                if state.editor.as_ref().map(|editor| editor.generation) == Some(generation) {
+                    action_event(state, &Action::EditorKeyboardDone, out);
+                }
+            } else {
+                editor::changed(state, generation, change, out);
+            }
         }
         Event::LegacyToast {
             id,
@@ -456,11 +530,12 @@ pub fn update(state: &mut State, event: Event, out: &mut Outbox) {
             session,
         } => toasts::push_legacy(state, id, kind, text, action, session, out),
     }
+    editor::reconcile(state, out);
     settle_pause(state);
     state.lifecycle.prefs = prefs_status(state);
 }
 
-/// A change of the shown document that waits for the shell to save its text.
+/// A change of the shown document that waits for the note in editing to be saved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Held {
     /// An action of the user.
@@ -469,48 +544,49 @@ pub enum Held {
     Show { path: String, how: document::How },
 }
 
-/// Leaving the vault never drops text the shell could not save (architecture §9.1): while the shell
-/// reports unsaved text, an action that would close or replace the open vault is held, and the
-/// shell is asked to save first. It goes on once the shell saved; a failed save keeps the vault,
-/// the text with it, and says so.
+/// Leaving a note never drops text not saved yet (architecture §2.7, §9.1): while the note in
+/// editing holds unsaved text, an action that would leave it (another file, reading, another vault)
+/// or share it is held, and the note is saved at once. It goes on once the text is saved; a failed
+/// save keeps the note in editing (and the vault), the text with it, and says so.
 fn action_event(state: &mut State, action: &Action, out: &mut Outbox) {
-    match *action {
-        Action::DocumentUnsaved { unsaved } => {
-            state.document_unsaved = unsaved && state.vault.is_some();
-            return;
-        }
-        Action::DocumentFlushed { saved } => {
-            document_flushed(state, saved, out);
-            return;
-        }
-        _ => {}
+    // A walk state replaces whatever is shown, unsaved text included: it is a debug tool.
+    #[cfg(feature = "parity-walk")]
+    if matches!(action, Action::ParityShow { .. }) {
+        apply_action(state, action, out);
+        return;
     }
     let held = Held::Action(action.clone());
-    if state.document_unsaved && leaves_document(state, &held) {
+    let shares = matches!(
+        action,
+        Action::Command {
+            id: crate::catalog::CommandId::Share
+        }
+    );
+    if editor::unsaved(state) && (shares || leaves_document(state, &held)) {
         hold(state, held, out);
         return;
     }
     apply_action(state, action, out);
 }
 
-/// Shows `path`, a file a write reported done, once the shell saved the text it holds: the same
+/// Shows `path`, a file a write reported done, once the note in editing is saved: the same
 /// rule as an action that leaves the document.
 pub fn show_or_hold(state: &mut State, path: &str, how: document::How, out: &mut Outbox) {
     let held = Held::Show {
         path: path.to_owned(),
         how,
     };
-    if state.document_unsaved && leaves_document(state, &held) {
+    if editor::unsaved(state) && leaves_document(state, &held) {
         hold(state, held, out);
         return;
     }
     apply_held(state, held, out);
 }
 
-/// Keeps `held` until the shell saved; the shell is asked once.
+/// Keeps `held` until the note in editing is saved, which starts now.
 fn hold(state: &mut State, held: Held, out: &mut Outbox) {
     if state.held.replace(held).is_none() {
-        out.effects.push(Effect::FlushDocument);
+        editor::flush(state, out);
     }
 }
 
@@ -521,7 +597,7 @@ fn apply_held(state: &mut State, held: Held, out: &mut Outbox) {
     }
 }
 
-/// What the shell's unsaved text belongs to: the vault, the visit, and editing.
+/// What the editor's unsaved text belongs to: the vault, the visit, and editing.
 fn document_key(state: &State) -> (Option<u64>, Option<u64>, bool) {
     (
         state.vault.as_ref().map(|vault| vault.session),
@@ -538,13 +614,12 @@ fn leaves_document(state: &State, held: &Held) -> bool {
     document_key(&trial) != document_key(state)
 }
 
-/// The shell answered `Effect::FlushDocument`.
+/// The save a held change waited for reported back: `saved`, or not.
 fn document_flushed(state: &mut State, saved: bool, out: &mut Outbox) {
     let Some(held) = state.held.take() else {
         return;
     };
     if saved {
-        state.document_unsaved = false;
         match held {
             Held::Action(action) => action_event(state, &action, out),
             Held::Show { path, how } => show_or_hold(state, &path, how, out),
@@ -586,8 +661,6 @@ fn document_flushed(state: &mut State, saved: bool, out: &mut Outbox) {
 
 fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
     match *action {
-        // Handled by `action_event`.
-        Action::DocumentUnsaved { .. } | Action::DocumentFlushed { .. } => {}
         Action::AppStarted => {
             if !state.started() {
                 state.prefs_load = PrefsLoad::Loading;
@@ -596,8 +669,9 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         }
         Action::AppPaused => {
             state.pauses = state.pauses.saturating_add(1);
-            // Where the shown file was left is kept for the next launch.
+            // Where the shown file was left is kept for the next launch; the note in editing saves.
             files::remember(state, out);
+            editor::flush(state, out);
             // While loading, the load's result flushes at once (`job_result`).
             flush_now(state, out);
         }
@@ -666,7 +740,6 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         | Action::ReaderCheckboxTapped { .. }
         | Action::PropertyTapped { .. }
         | Action::EditorKeyboardDone
-        | Action::EditorKeyboardChanged { .. }
         | Action::SettingSet { .. } => content_action(state, action, out),
         Action::RowLongPressed { ref path } => files::row_long_pressed(state, path),
         Action::EmptyTreeLongPressed => files::empty_tree_long_pressed(state),
@@ -707,7 +780,6 @@ fn content_action(state: &mut State, action: &Action, out: &mut Outbox) {
         Action::EditorKeyboardDone => {
             document::leave_editing(state, out);
         }
-        Action::EditorKeyboardChanged { visible } => document::keyboard_changed(state, visible),
         Action::SettingSet { id, ref value } => document::setting_set(state, id, value, out),
         _ => {}
     }
@@ -793,13 +865,14 @@ pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec, out: &mut 
             document::Mode::Editing {
                 generation: state.next_generation,
                 caret: None,
-                focus: false,
+                focus: spec.keyboard_up,
             }
         } else {
             document::Mode::Reading
         };
     }
     state.keyboard_up = spec.keyboard_up;
+    state.walk_typed = spec.typed;
     // Showing the file closed the drawer a compact sidebar step shows.
     state.drawer_open = spec.screen == ScreenId::Sidebar && spec.layout == LayoutClass::Compact;
     let target = spec.target.unwrap_or_default().to_owned();
@@ -822,7 +895,8 @@ pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec, out: &mut 
         | SurfaceId::SidebarToolbar
         | SurfaceId::SidebarHeader
         | SurfaceId::NoVault
-        | SurfaceId::ContentBar => Sheet::Vaults,
+        | SurfaceId::ContentBar
+        | SurfaceId::KeyboardBar => Sheet::Vaults,
     });
 }
 
@@ -885,7 +959,7 @@ fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
             session,
             visit,
             result,
-        } => document::note_read(state, session, visit, result),
+        } => document::note_read(state, session, visit, result, out),
         JobResult::TaskToggled {
             session,
             visit,
@@ -897,7 +971,43 @@ fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
             url,
             outcome,
         } => document::link_followed(state, session, visit, &url, outcome, out),
+        result @ (JobResult::NoteSaved { .. }
+        | JobResult::NoteChecked { .. }
+        | JobResult::Suggested { .. }) => editor_result(state, result, out),
         JobResult::VaultClosed | JobResult::UndoForgotten => {}
+    }
+}
+
+/// The editor's jobs reported back, for the vault session they ran in.
+fn editor_result(state: &mut State, result: JobResult, out: &mut Outbox) {
+    let open = state.vault.as_ref().map(|vault| vault.session);
+    match result {
+        JobResult::NoteSaved {
+            session,
+            generation,
+            text,
+            result,
+        } if open == Some(session) => {
+            let held = state.held.is_some();
+            if let Some(saved) = editor::saved(state, generation, &text, result, held, out) {
+                document_flushed(state, saved, out);
+            }
+        }
+        JobResult::NoteChecked {
+            session,
+            generation,
+            result,
+        } if open == Some(session) => editor::checked(state, generation, result),
+        JobResult::Suggested {
+            session,
+            generation,
+            seq,
+            query,
+            suggestions,
+        } if open == Some(session) => {
+            editor::suggested(state, generation, seq, &query, suggestions);
+        }
+        _ => {}
     }
 }
 

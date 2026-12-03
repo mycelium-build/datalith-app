@@ -1105,12 +1105,25 @@ fn parity_views_come_from_the_catalog() -> TestResult {
                             shown.push((surface.surface, surface.items));
                         }
                     } else {
-                        // A content screen: the document it names, and its bar.
+                        // A content screen: the document it names, and the bar that shows: the
+                        // keyboard bar while a note is edited with the keyboard up, else the
+                        // content bar. The hidden one is not drawn.
                         let document = update.document.ok_or("no document slice")?;
                         assert_eq!(document.path.as_deref(), step.current, "{}", step.key);
                         let bars = update.bars.ok_or("no bars slice")?;
-                        assert!(bars.visible, "{}: the content bar is hidden", step.key);
-                        shown.push((bars.bar.surface, bars.bar.items));
+                        let keyboard = update.keyboard.ok_or("no keyboard slice")?;
+                        assert_ne!(bars.visible, keyboard.visible, "{}: one bar", step.key);
+                        if bars.visible {
+                            shown.push((bars.bar.surface, bars.bar.items));
+                        } else {
+                            shown.push((keyboard.bar.surface, keyboard.bar.items));
+                        }
+                        assert_eq!(
+                            !keyboard.suggestions.is_empty(),
+                            step.typed.is_some(),
+                            "{}: suggestions replace the keys while a wiki link is typed",
+                            step.key
+                        );
                     }
                 }
             }

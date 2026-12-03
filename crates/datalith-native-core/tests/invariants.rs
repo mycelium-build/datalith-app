@@ -7,13 +7,14 @@ use std::time::Duration;
 
 use datalith_native_core::catalog::{self, SettingId, SurfaceId};
 use datalith_native_core::document::{self, HISTORY_LIMIT};
+use datalith_native_core::editor::EditorChange;
 use datalith_native_core::prefs;
 use datalith_native_core::testing::TestShell;
 use datalith_native_core::toasts::MAX_TOASTS;
 use datalith_native_core::update::{Event, PREFS_DEBOUNCE, TimerId};
 use datalith_native_core::{
     Action, AppConfig, CommandId, DocumentBody, FileRowKind, LayoutClass, PlatformKind, SheetView,
-    ShellRoute, Update, ViewPosition,
+    ShellRoute, TextRange, UndoAvailability, Update, ViewPosition,
 };
 
 /// xorshift64*: deterministic, so a failing seed replays exactly.
@@ -39,6 +40,16 @@ enum Step {
     Dispatch(Action),
     Send(Event),
     Advance(Duration),
+}
+
+/// The editor's generation, or now and then a stale one.
+fn editor_generation(rng: &mut Rng, shell: &TestShell) -> u64 {
+    shell
+        .state()
+        .editor
+        .as_ref()
+        .map_or(0, |editor| editor.generation)
+        .saturating_sub(rng.below(2))
 }
 
 /// The S2 actions: reader taps, modes, the keyboard, the open-mode setting, unsaved text and
@@ -77,9 +88,14 @@ fn random_s2_step(rng: &mut Rng, shell: &TestShell) -> Step {
             count,
         },
         4 => Action::EditorKeyboardDone,
-        5 => Action::EditorKeyboardChanged {
-            visible: rng.below(2) == 0,
-        },
+        5 => {
+            return Step::Send(Event::Editor {
+                generation: editor_generation(rng, shell),
+                change: EditorChange::Keyboard {
+                    visible: rng.below(2) == 0,
+                },
+            });
+        }
         6 => Action::SettingSet {
             id: SettingId::GeneralOpenMode,
             value: ["reading", "editing", "sideways"]
@@ -88,12 +104,29 @@ fn random_s2_step(rng: &mut Rng, shell: &TestShell) -> Step {
                 .unwrap_or("reading")
                 .to_owned(),
         },
-        7 => Action::DocumentUnsaved {
-            unsaved: rng.below(2) == 0,
-        },
-        8 => Action::DocumentFlushed {
-            saved: rng.below(3) != 0,
-        },
+        7 => {
+            let text = ["", "edited", "a [[Bas", "- item\n", "你好"]
+                .get(usize::try_from(rng.below(5)).unwrap_or(0))
+                .copied()
+                .unwrap_or_default();
+            let end = u32::try_from(text.encode_utf16().count()).unwrap_or(0);
+            return Step::Send(Event::Editor {
+                generation: editor_generation(rng, shell),
+                change: EditorChange::Text {
+                    text: text.into(),
+                    selection: TextRange::caret(end),
+                    composing: rng.below(3) == 0,
+                    undo: UndoAvailability::default(),
+                },
+            });
+        }
+        8 => {
+            return Step::Send(Event::Timer(if rng.below(2) == 0 {
+                TimerId::Autosave
+            } else {
+                TimerId::Suggest
+            }));
+        }
         _ => {
             let visit = shell
                 .snapshot()
@@ -354,6 +387,7 @@ fn check_s2(shell: &TestShell, held: &Update, context: &str) {
         "{context}: bar visibility"
     );
     assert_eq!(bars.bar.surface, SurfaceId::ContentBar, "{context}");
+    check_keyboard(shell, held, context);
     let keys: Vec<&str> = bars
         .bar
         .items
@@ -578,4 +612,51 @@ fn random_actions_keep_invariants() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The keyboard bar (S3C): only while a note is edited with the keyboard up, never with the
+/// content bar; ✓ always last; suggestions replace every key but ✓; its generation, the editor's
+/// and the document's editor start are one.
+fn check_keyboard(shell: &TestShell, held: &Update, context: &str) {
+    let state = shell.state();
+    let editing = document::editing(state);
+    let (Some(keyboard), Some(bars), Some(document)) = (&held.keyboard, &held.bars, &held.document)
+    else {
+        return;
+    };
+    assert_eq!(
+        keyboard.visible,
+        editing && state.keyboard_up && state.editor.is_some(),
+        "{context}: keyboard bar visibility"
+    );
+    assert!(!(keyboard.visible && bars.visible), "{context}: two bars");
+    assert_eq!(
+        keyboard.generation,
+        state.editor.as_ref().map_or(0, |editor| editor.generation),
+        "{context}"
+    );
+    let keys: Vec<&str> = keyboard
+        .bar
+        .items
+        .iter()
+        .map(|item| item.key.as_str())
+        .collect();
+    if editing {
+        assert_eq!(keys.last(), Some(&"editor.done"), "{context}: ✓ pinned");
+    }
+    if !keyboard.suggestions.is_empty() {
+        assert_eq!(
+            keys,
+            ["editor.done"],
+            "{context}: suggestions replace the keys"
+        );
+    }
+    if let (Some(editor), DocumentBody::NoteEditing { editor: start }) =
+        (&state.editor, &document.body)
+    {
+        assert_eq!(
+            start.generation, editor.generation,
+            "{context}: one generation"
+        );
+    }
 }

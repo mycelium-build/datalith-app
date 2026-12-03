@@ -8,7 +8,8 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crate::core::{Core, JobContext};
+use crate::core::{Core, JobContext, Notify};
+use crate::editor::{self, Clock, EditorSession, EditorSlot};
 use crate::platform::{Platform, ShellSink};
 use crate::update::{Event, Job, JobResult, Lane as LaneKind, Outbox, QueryKind, TimerId, TimerOp};
 use crate::vault::{SessionSlot, VaultSession};
@@ -47,6 +48,7 @@ pub struct Runtime {
     snapshot: Arc<Mutex<Update>>,
     failure: Failure,
     session: SessionSlot,
+    editor: EditorSlot,
 }
 
 impl Runtime {
@@ -76,9 +78,14 @@ impl Runtime {
         let (mailbox, inbox) = mpsc::channel();
         let mut context = JobContext::new(&config, Some(platform));
         let events = mailbox.clone();
-        context.notify = Some(Arc::new(move |event| {
+        let notify: Notify = Arc::new(move |event| {
             let _ = events.send(Message::Event(event));
-        }));
+        });
+        context.notify = Some(Arc::clone(&notify));
+        let editor = EditorSlot::default();
+        let origin = Instant::now();
+        let clock: Clock =
+            Arc::new(move || u64::try_from(origin.elapsed().as_millis()).unwrap_or(u64::MAX));
         let session = Arc::clone(&context.session);
         let core = Core::new(config);
         let snapshot = Arc::new(Mutex::new(core.snapshot()));
@@ -95,6 +102,9 @@ impl Runtime {
             serial_in_flight: 0,
             snapshot: Arc::clone(&snapshot),
             failure: Arc::clone(&failure),
+            editor: Arc::clone(&editor),
+            notify,
+            clock,
         };
         std::thread::Builder::new()
             .name("datalith-core".into())
@@ -104,6 +114,7 @@ impl Runtime {
             snapshot,
             failure,
             session,
+            editor,
         })
     }
 
@@ -147,6 +158,15 @@ impl Runtime {
         crate::vault::current(&self.session, generation)
     }
 
+    /// The editing session of the note in editing, if any.
+    #[must_use]
+    pub fn editor(&self) -> Option<Arc<EditorSession>> {
+        self.editor
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     /// Every slice, as the shell last received it.
     #[must_use]
     pub fn snapshot(&self) -> Update {
@@ -177,6 +197,10 @@ struct CoreThread {
     serial_in_flight: usize,
     snapshot: Arc<Mutex<Update>>,
     failure: Failure,
+    /// The shell's editing session, kept in line with the core's editor after every event.
+    editor: EditorSlot,
+    notify: Notify,
+    clock: Clock,
 }
 
 impl CoreThread {
@@ -275,6 +299,7 @@ impl CoreThread {
             jobs,
             timers,
         } = self.core.handle(event);
+        editor::sync_slot(&self.editor, self.core.state(), &self.notify, &self.clock);
         for op in timers {
             match op {
                 TimerOp::Arm { id, after } => {

@@ -16,7 +16,7 @@ pub mod walk;
 #[cfg(any(feature = "parity-walk", feature = "test-support"))]
 use serde_json::{Value, json};
 
-pub use capabilities::{ASYMMETRIC, Capabilities, Capability};
+pub use capabilities::{ASYMMETRIC, Capabilities, Capability, UndoOwner};
 #[cfg(any(feature = "parity-walk", feature = "test-support"))]
 pub use table::WALK;
 pub use table::{COMMAND_PLACEMENTS, LONG_PRESSES, SETTINGS};
@@ -24,6 +24,7 @@ pub use table::{COMMAND_PLACEMENTS, LONG_PRESSES, SETTINGS};
 pub use walk::{WalkItem, WalkSpec, WalkStep, WalkSurface, WalkVault};
 
 use crate::IconId;
+use crate::editor::EditorReply;
 use crate::macros::Variants;
 use crate::reader::{ReaderBlockKind, ReaderValue, SpanRole};
 use crate::strings::{self, TextId};
@@ -67,6 +68,24 @@ flat_enum! {
         LinkOpen,
         /// The long-pressed link's sheet: copies the link as written.
         LinkCopy,
+        /// The keyboard bar (§11, decision 4): undoes the last edit. The shell sends every
+        /// keyboard bar item to `EditorSession::command`, never to `App::dispatch`.
+        EditorUndo,
+        /// Wraps the selection in `[[` `]]`, or starts a wiki link at the caret.
+        EditorWikilink,
+        /// Turns the line into a task, a list item into a task, a task back into a list item.
+        EditorTask,
+        /// Cycles the line's heading: none, `#`, `##`, `###`, none.
+        EditorHeading,
+        /// Toggles `**` around the selection or the word; inside a bold run, removes it.
+        EditorBold,
+        /// Toggles `*` around the selection or the word; inside an italic run, removes it.
+        EditorItalic,
+        EditorIndent,
+        EditorOutdent,
+        EditorRedo,
+        /// ✓, pinned: the same toggle as Read, back to reading, saved (spec §5.13).
+        EditorDone,
     }
 }
 
@@ -97,6 +116,10 @@ flat_enum! {
         ContentBar,
         /// The sheet of a long press on a link in reading.
         LinkActions,
+        /// Over the keyboard while a note is edited: the editing keys, or the wiki link
+        /// suggestions in their place, and ✓ pinned. It replaces the content bar while the
+        /// keyboard is up.
+        KeyboardBar,
     }
 }
 
@@ -176,6 +199,7 @@ pub const CLOSED_KINDS: &[ClosedKind] = &[
     ClosedKind::of::<ReaderBlockKind>(),
     ClosedKind::of::<SpanRole>(),
     ClosedKind::of::<ReaderValue>(),
+    ClosedKind::of::<EditorReply>(),
 ];
 
 /// The generic renderers each registry folder also holds, besides one file per closed kind.
@@ -209,6 +233,8 @@ pub enum Availability {
     Layout(LayoutClass),
     On(ScreenId),
     KeyboardUp,
+    /// The keyboard bar shows its keys: no wiki link suggestion takes their place.
+    NoSuggestions,
     Has(Capability),
     All(&'static [Self]),
     Any(&'static [Self]),
@@ -222,6 +248,8 @@ pub struct Context {
     pub layout: LayoutClass,
     pub screen: Option<ScreenId>,
     pub keyboard_up: bool,
+    /// Wiki link suggestions replace the keyboard bar's keys.
+    pub suggesting: bool,
 }
 
 impl Availability {
@@ -233,6 +261,7 @@ impl Availability {
             Self::Layout(layout) => context.layout == layout,
             Self::On(screen) => context.screen == Some(screen),
             Self::KeyboardUp => context.keyboard_up,
+            Self::NoSuggestions => !context.suggesting,
             Self::Has(capability) => context.capabilities.has(capability),
             Self::All(all) => all.iter().all(|each| each.holds(context)),
             Self::Any(any) => any.iter().any(|each| each.holds(context)),
@@ -247,9 +276,12 @@ impl Availability {
             Self::All(each) | Self::Any(each) => {
                 each.iter().flat_map(|each| each.capabilities()).collect()
             }
-            Self::Always | Self::Writable | Self::Layout(_) | Self::On(_) | Self::KeyboardUp => {
-                Vec::new()
-            }
+            Self::Always
+            | Self::Writable
+            | Self::Layout(_)
+            | Self::On(_)
+            | Self::KeyboardUp
+            | Self::NoSuggestions => Vec::new(),
         }
     }
 
@@ -261,6 +293,7 @@ impl Availability {
             Self::Layout(layout) => json!({ "Layout": layout_name(layout) }),
             Self::On(screen) => json!({ "On": screen.name() }),
             Self::KeyboardUp => json!("KeyboardUp"),
+            Self::NoSuggestions => json!("NoSuggestions"),
             Self::Has(capability) => json!({ "Has": capability.name() }),
             Self::All(all) => {
                 json!({ "All": all.iter().map(|each| each.to_json()).collect::<Vec<_>>() })
@@ -310,6 +343,7 @@ impl CommandSpec {
 
 impl CommandId {
     #[must_use]
+    #[expect(clippy::too_many_lines, reason = "one arm per command")]
     pub const fn spec(self) -> CommandSpec {
         match self {
             // The desktop's gear (architecture §11).
@@ -388,6 +422,48 @@ impl CommandId {
                 CommandSpec::new("link.open", TextId::CommandLinkOpen, IconId::ArrowRight)
             }
             Self::LinkCopy => CommandSpec::new("link.copy", TextId::CommandLinkCopy, IconId::Copy),
+            Self::EditorUndo => {
+                CommandSpec::new("editor.undo", TextId::CommandEditorUndo, IconId::Undo)
+            }
+            // Cmd+K on the desktop: one link key (§11, decision 4).
+            Self::EditorWikilink => CommandSpec {
+                shortcut: Some("k"),
+                ..CommandSpec::new(
+                    "editor.wikilink",
+                    TextId::CommandEditorWikilink,
+                    IconId::Link,
+                )
+            },
+            Self::EditorTask => {
+                CommandSpec::new("editor.task", TextId::CommandEditorTask, IconId::Checkbox)
+            }
+            Self::EditorHeading => CommandSpec::new(
+                "editor.heading",
+                TextId::CommandEditorHeading,
+                IconId::Heading,
+            ),
+            Self::EditorBold => CommandSpec {
+                shortcut: Some("b"),
+                ..CommandSpec::new("editor.bold", TextId::CommandEditorBold, IconId::Bold)
+            },
+            Self::EditorItalic => CommandSpec {
+                shortcut: Some("i"),
+                ..CommandSpec::new("editor.italic", TextId::CommandEditorItalic, IconId::Italic)
+            },
+            Self::EditorIndent => {
+                CommandSpec::new("editor.indent", TextId::CommandEditorIndent, IconId::Indent)
+            }
+            Self::EditorOutdent => CommandSpec::new(
+                "editor.outdent",
+                TextId::CommandEditorOutdent,
+                IconId::Outdent,
+            ),
+            Self::EditorRedo => {
+                CommandSpec::new("editor.redo", TextId::CommandEditorRedo, IconId::Redo)
+            }
+            Self::EditorDone => {
+                CommandSpec::new("editor.done", TextId::CommandEditorDone, IconId::Check)
+            }
         }
     }
 }
@@ -407,6 +483,7 @@ impl SurfaceId {
             Self::NoVault => "no_vault.actions",
             Self::ContentBar => "content.bar",
             Self::LinkActions => "sheet.link_actions",
+            Self::KeyboardBar => "keyboard.bar",
         }
     }
 
@@ -424,14 +501,17 @@ impl SurfaceId {
             | Self::VaultRow
             | Self::NoVault
             | Self::ContentBar
-            | Self::LinkActions => &[],
+            | Self::LinkActions
+            | Self::KeyboardBar => &[],
         }
     }
 
     #[must_use]
     pub const fn kind(self) -> SurfaceKind {
         match self {
-            Self::SidebarToolbar | Self::SidebarHeader | Self::ContentBar => SurfaceKind::Bar,
+            Self::SidebarToolbar | Self::SidebarHeader | Self::ContentBar | Self::KeyboardBar => {
+                SurfaceKind::Bar
+            }
             Self::FileActions
             | Self::FolderActions
             | Self::TreeActions
@@ -440,6 +520,19 @@ impl SurfaceId {
             | Self::VaultRow
             | Self::NoVault
             | Self::LinkActions => SurfaceKind::ActionList,
+        }
+    }
+
+    /// Whether a surface of the screen shows in `context`: the keyboard bar replaces the content bar
+    /// while a note is edited with the keyboard up. Both apps, the walk and the view models follow
+    /// this one rule.
+    #[must_use]
+    pub fn shown(self, context: &Context) -> bool {
+        let typing = context.screen == Some(ScreenId::NoteEditing) && context.keyboard_up;
+        match self {
+            Self::ContentBar => !typing,
+            Self::KeyboardBar => typing,
+            _ => true,
         }
     }
 }
@@ -493,9 +586,8 @@ impl ScreenId {
         match self {
             Self::Sidebar => &[SurfaceId::SidebarHeader, SurfaceId::SidebarToolbar],
             Self::NoVault => &[SurfaceId::NoVault],
-            Self::Empty | Self::NoteReading | Self::NoteEditing | Self::Image => {
-                &[SurfaceId::ContentBar]
-            }
+            Self::Empty | Self::NoteReading | Self::Image => &[SurfaceId::ContentBar],
+            Self::NoteEditing => &[SurfaceId::ContentBar, SurfaceId::KeyboardBar],
         }
     }
 

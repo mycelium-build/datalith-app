@@ -4,13 +4,20 @@
 //! datalith-native-core --test parity_catalog` then writes them into the manifest.
 
 use super::{
-    Availability, ChoiceSpec, CommandId, Placement, ScreenId, SettingId, SettingKind, SettingSpec,
-    SettingValue, SettingsPageId, SurfaceId,
+    Availability, Capability, ChoiceSpec, CommandId, Placement, ScreenId, SettingId, SettingKind,
+    SettingSpec, SettingValue, SettingsPageId, SurfaceId,
 };
 #[cfg(any(feature = "parity-walk", feature = "test-support"))]
 use super::{WalkSpec, WalkVault};
 use crate::strings::TextId;
 use crate::view::LayoutClass;
+
+/// When an editing key of the keyboard bar shows: on a note in editing, unless suggestions
+/// replace the keys.
+const KEYS: Availability = Availability::All(&[
+    Availability::On(ScreenId::NoteEditing),
+    Availability::NoSuggestions,
+]);
 
 /// Every command's place. A command with none (and no shortcut) fails `parity_catalog_is_closed`.
 ///
@@ -291,6 +298,88 @@ pub const COMMAND_PLACEMENTS: &[Placement] = &[
         command: CommandId::LinkCopy,
         availability: Availability::Always,
     },
+    // The keyboard bar (§11, decision 4; handbook "Note"): Undo, Wikilink, Task, Heading, Bold,
+    // Italic, Indent, Outdent, Redo, then ✓ pinned in its own group. No Markdown-link key.
+    // Suggestions replace the keys, never ✓. Undo and Redo are the platform's undo manager on iOS
+    // and the core's stack on Android (§2.6): the same keys, greyed the same way.
+    Placement {
+        surface: SurfaceId::KeyboardBar,
+        group: 0,
+        order: 0,
+        command: CommandId::EditorUndo,
+        availability: Availability::All(&[
+            Availability::On(ScreenId::NoteEditing),
+            Availability::NoSuggestions,
+            Availability::Has(Capability::EditorUndo),
+        ]),
+    },
+    Placement {
+        surface: SurfaceId::KeyboardBar,
+        group: 0,
+        order: 1,
+        command: CommandId::EditorWikilink,
+        availability: KEYS,
+    },
+    Placement {
+        surface: SurfaceId::KeyboardBar,
+        group: 0,
+        order: 2,
+        command: CommandId::EditorTask,
+        availability: KEYS,
+    },
+    Placement {
+        surface: SurfaceId::KeyboardBar,
+        group: 0,
+        order: 3,
+        command: CommandId::EditorHeading,
+        availability: KEYS,
+    },
+    Placement {
+        surface: SurfaceId::KeyboardBar,
+        group: 0,
+        order: 4,
+        command: CommandId::EditorBold,
+        availability: KEYS,
+    },
+    Placement {
+        surface: SurfaceId::KeyboardBar,
+        group: 0,
+        order: 5,
+        command: CommandId::EditorItalic,
+        availability: KEYS,
+    },
+    Placement {
+        surface: SurfaceId::KeyboardBar,
+        group: 0,
+        order: 6,
+        command: CommandId::EditorIndent,
+        availability: KEYS,
+    },
+    Placement {
+        surface: SurfaceId::KeyboardBar,
+        group: 0,
+        order: 7,
+        command: CommandId::EditorOutdent,
+        availability: KEYS,
+    },
+    Placement {
+        surface: SurfaceId::KeyboardBar,
+        group: 0,
+        order: 8,
+        command: CommandId::EditorRedo,
+        availability: Availability::All(&[
+            Availability::On(ScreenId::NoteEditing),
+            Availability::NoSuggestions,
+            Availability::Has(Capability::EditorUndo),
+        ]),
+    },
+    Placement {
+        surface: SurfaceId::KeyboardBar,
+        group: 1,
+        order: 0,
+        command: CommandId::EditorDone,
+        availability: Availability::On(ScreenId::NoteEditing),
+    },
     // The first run offers one button, Open folder (spec §3.12, iOS §2.1); the documentation is
     // in the vault switcher.
     Placement {
@@ -354,6 +443,7 @@ pub const WALK: &[WalkSpec] = &[
         target: None,
         disabled: &[],
         marked: &[],
+        typed: None,
     },
     WalkSpec {
         key: "sidebar",
@@ -367,6 +457,7 @@ pub const WALK: &[WalkSpec] = &[
         target: None,
         disabled: &[],
         marked: &[],
+        typed: None,
     },
     WalkSpec {
         key: "sidebar.no_file",
@@ -380,6 +471,7 @@ pub const WALK: &[WalkSpec] = &[
         target: None,
         disabled: &[CommandId::FileRename],
         marked: &[],
+        typed: None,
     },
     WalkSpec {
         key: "sidebar.read_only",
@@ -397,6 +489,7 @@ pub const WALK: &[WalkSpec] = &[
             CommandId::FileRename,
         ],
         marked: &[],
+        typed: None,
     },
     WalkSpec {
         key: "sidebar.wide",
@@ -410,6 +503,7 @@ pub const WALK: &[WalkSpec] = &[
         target: None,
         disabled: &[],
         marked: &[],
+        typed: None,
     },
     WalkSpec {
         key: "sheet.file_actions",
@@ -423,6 +517,7 @@ pub const WALK: &[WalkSpec] = &[
         target: Some("Basics.md"),
         disabled: &[],
         marked: &[],
+        typed: None,
     },
     WalkSpec {
         key: "sheet.file_actions.read_only",
@@ -440,6 +535,7 @@ pub const WALK: &[WalkSpec] = &[
             CommandId::FileRename,
         ],
         marked: &[],
+        typed: None,
     },
     WalkSpec {
         key: "sheet.folder_actions",
@@ -453,6 +549,7 @@ pub const WALK: &[WalkSpec] = &[
         target: Some("formats"),
         disabled: &[],
         marked: &[],
+        typed: None,
     },
     WalkSpec {
         key: "sheet.tree_actions",
@@ -466,6 +563,7 @@ pub const WALK: &[WalkSpec] = &[
         target: None,
         disabled: &[],
         marked: &[],
+        typed: None,
     },
     WalkSpec {
         key: "sheet.new_item",
@@ -479,6 +577,7 @@ pub const WALK: &[WalkSpec] = &[
         target: None,
         disabled: &[],
         marked: &[],
+        typed: None,
     },
     WalkSpec {
         key: "sheet.vaults",
@@ -492,6 +591,7 @@ pub const WALK: &[WalkSpec] = &[
         target: None,
         disabled: &[],
         marked: &[],
+        typed: None,
     },
     WalkSpec {
         key: "sheet.vaults.documentation",
@@ -509,6 +609,7 @@ pub const WALK: &[WalkSpec] = &[
             CommandId::FileRename,
         ],
         marked: &[CommandId::VaultOpenDocumentation],
+        typed: None,
     },
     // The content bar (S2): ← → are greyed on a fresh trail.
     WalkSpec {
@@ -523,6 +624,7 @@ pub const WALK: &[WalkSpec] = &[
         target: None,
         disabled: &[CommandId::NavBack, CommandId::NavForward],
         marked: &[],
+        typed: None,
     },
     WalkSpec {
         key: "note.reading",
@@ -536,6 +638,7 @@ pub const WALK: &[WalkSpec] = &[
         target: None,
         disabled: &[CommandId::NavBack, CommandId::NavForward],
         marked: &[],
+        typed: None,
     },
     WalkSpec {
         key: "note.reading.read_only",
@@ -549,6 +652,7 @@ pub const WALK: &[WalkSpec] = &[
         target: None,
         disabled: &[CommandId::NavBack, CommandId::NavForward],
         marked: &[],
+        typed: None,
     },
     WalkSpec {
         key: "sheet.link_actions",
@@ -562,6 +666,7 @@ pub const WALK: &[WalkSpec] = &[
         target: Some("Basics"),
         disabled: &[CommandId::NavBack, CommandId::NavForward],
         marked: &[],
+        typed: None,
     },
     WalkSpec {
         key: "note.reading.wide",
@@ -575,6 +680,7 @@ pub const WALK: &[WalkSpec] = &[
         target: None,
         disabled: &[CommandId::NavBack, CommandId::NavForward],
         marked: &[],
+        typed: None,
     },
     WalkSpec {
         key: "note.editing",
@@ -588,6 +694,37 @@ pub const WALK: &[WalkSpec] = &[
         target: None,
         disabled: &[CommandId::NavBack, CommandId::NavForward],
         marked: &[],
+        typed: None,
+    },
+    // The keyboard up (S3): the keyboard bar replaces the content bar. Nothing to undo or redo yet.
+    WalkSpec {
+        key: "note.editing.keyboard",
+        screen: ScreenId::NoteEditing,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: true,
+        current: Some("Welcome.md"),
+        sheet: None,
+        target: None,
+        disabled: &[CommandId::EditorUndo, CommandId::EditorRedo],
+        marked: &[],
+        typed: None,
+    },
+    // A wiki link being typed: its suggestions replace the keys, ✓ stays.
+    WalkSpec {
+        key: "note.editing.suggestions",
+        screen: ScreenId::NoteEditing,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: true,
+        current: Some("Welcome.md"),
+        sheet: None,
+        target: None,
+        disabled: &[],
+        marked: &[],
+        typed: Some("[[Bas"),
     },
     WalkSpec {
         key: "image",
@@ -601,5 +738,6 @@ pub const WALK: &[WalkSpec] = &[
         target: None,
         disabled: &[CommandId::NavBack, CommandId::NavForward],
         marked: &[],
+        typed: None,
     },
 ];

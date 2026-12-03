@@ -13,8 +13,8 @@ use datalith_native_core::testing::TestShell;
 use datalith_native_core::update::{Event, Job};
 use datalith_native_core::vault::VaultRef;
 use datalith_native_core::{
-    Action, AppConfig, CommandId, DocumentBody, Effect, LayoutClass, LinkVault, PlatformKind,
-    SheetView, ToastKind,
+    Action, AppConfig, CommandId, DocumentBody, EditorInput, Effect, LayoutClass, LinkVault,
+    PlatformKind, SheetView, TextRange, ToastKind,
 };
 
 type TestResult = Result<(), String>;
@@ -551,10 +551,48 @@ fn toasts_say(shell: &TestShell, text: &str) -> bool {
     toast_texts(shell).iter().any(|toast| toast == text)
 }
 
-/// Second review, bug 1 (blocker): leaving a vault while the shell holds text it could not save
-/// first asks the shell to save; a failed save keeps the vault, and with it the text. Every way out
-/// of the vault waits: a recent row, a pick, the documentation, a link into another vault, removing
-/// the open vault.
+/// Opens `path` and puts it in editing, keyboard up, as Edit does.
+fn edit_note(shell: &mut TestShell, path: &str) {
+    shell.dispatch(Action::FileOpened {
+        path: path.to_owned(),
+    });
+    shell.dispatch(Action::Command {
+        id: CommandId::NoteEdit,
+    });
+}
+
+/// The user types: the widget reports its whole text, the caret at the end.
+fn type_text(shell: &mut TestShell, text: &str) {
+    let end = u32::try_from(text.encode_utf16().count()).unwrap_or(u32::MAX);
+    shell.edit(|session| {
+        session.text_changed(EditorInput {
+            text: text.to_owned(),
+            selection: TextRange::caret(end),
+            composing: false,
+            platform_undo: None,
+        });
+    });
+}
+
+/// Makes `file` read-only, or writable again: a save to it fails while it is read-only.
+fn read_only(file: &Path, locked: bool) -> TestResult {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mode = if locked { 0o444 } else { 0o644 };
+    std::fs::set_permissions(file, std::fs::Permissions::from_mode(mode)).map_err(error)
+}
+
+fn saves(shell: &TestShell) -> usize {
+    shell
+        .jobs
+        .iter()
+        .filter(|job| matches!(job, Job::SaveNote { .. }))
+        .count()
+}
+
+/// Second review, bug 1 (blocker), now with the core's own save (S3C): leaving a vault while the
+/// note in editing holds unsaved text saves it first; a failed save keeps the vault, and with it
+/// the text. Every way out of the vault waits: a recent row, a pick, the documentation, a link
+/// into another vault, removing the open vault.
 #[test]
 fn leaving_the_vault_waits_for_unsaved_text() -> TestResult {
     let _documentation = documentation_lock();
@@ -565,7 +603,10 @@ fn leaving_the_vault_waits_for_unsaved_text() -> TestResult {
     pick(&mut shell, &b, "B");
     pick(&mut shell, &a, "A");
     let first = session(&shell).ok_or("A has no session")?;
-    shell.dispatch(Action::DocumentUnsaved { unsaved: true });
+    edit_note(&mut shell, "Search.md");
+    type_text(&mut shell, "Unsaved words");
+    // The file refuses the write: every save fails.
+    read_only(&a.join("Search.md"), true)?;
     let leaving = [
         Action::VaultSelected { grant: grant(&b) },
         Action::VaultPicked {
@@ -588,56 +629,53 @@ fn leaving_the_vault_waits_for_unsaved_text() -> TestResult {
         shell.dispatch(Action::Command {
             id: CommandId::VaultSwitch,
         });
-        shell.effects.clear();
+        let before = saves(&shell);
         shell.dispatch(action.clone());
-        assert_eq!(shell.effects, [Effect::FlushDocument], "{action:?}");
-        assert_eq!(session(&shell), Some(first), "{action:?} left A unsaved");
+        assert_eq!(saves(&shell), before + 1, "{action:?} did not save first");
         // The save failed: A stays open, with its text; the switcher goes and a toast says why.
-        shell.dispatch(Action::DocumentFlushed { saved: false });
-        assert_eq!(
-            session(&shell),
-            Some(first),
-            "{action:?} left A after a failed save"
-        );
+        assert_eq!(session(&shell), Some(first), "{action:?} left A unsaved");
         assert_eq!(sheet(&shell), None);
         assert!(toasts_say(
             &shell,
             "Your changes couldn't be saved, so A stays open"
         ));
         assert_eq!(target(&shell), Some(VaultRef::Folder { grant: grant(&a) }));
+        assert_eq!(
+            shell.editor().map(|session| session.text()).as_deref(),
+            Some("Unsaved words")
+        );
     }
-    // Saved: the switch goes on.
-    shell.effects.clear();
+    // Saved: the switch goes on, and the file holds the text.
+    read_only(&a.join("Search.md"), false)?;
     shell.dispatch(Action::VaultSelected { grant: grant(&b) });
-    assert_eq!(shell.effects, [Effect::FlushDocument]);
-    shell.dispatch(Action::DocumentFlushed { saved: true });
     assert_eq!(target(&shell), Some(VaultRef::Folder { grant: grant(&b) }));
-    assert!(!shell.state().document_unsaved);
-    // A late answer, or one nobody asked for, changes nothing.
-    shell.dispatch(Action::DocumentFlushed { saved: true });
-    assert_eq!(target(&shell), Some(VaultRef::Folder { grant: grant(&b) }));
-    // With nothing unsaved, the switch is immediate and the shell is not asked.
-    shell.effects.clear();
+    assert_eq!(
+        std::fs::read_to_string(a.join("Search.md")).map_err(error)?,
+        "Unsaved words"
+    );
+    assert!(shell.editor().is_none());
+    // With nothing unsaved, the switch is immediate and nothing is saved.
+    let before = saves(&shell);
     shell.dispatch(Action::VaultSelected { grant: grant(&a) });
-    assert!(!shell.effects.contains(&Effect::FlushDocument));
+    assert_eq!(saves(&shell), before);
     assert_eq!(target(&shell), Some(VaultRef::Folder { grant: grant(&a) }));
     // Unsaved text does not hold what keeps the document; another file waits for the save too.
-    shell.dispatch(Action::FileOpened {
-        path: "Search.md".to_owned(),
-    });
-    shell.dispatch(Action::DocumentUnsaved { unsaved: true });
-    shell.effects.clear();
+    edit_note(&mut shell, "Search.md");
+    type_text(&mut shell, "More words");
+    let before = saves(&shell);
     shell.dispatch(Action::FolderToggled {
         path: "formats".to_owned(),
     });
-    assert!(shell.effects.is_empty(), "{:?}", shell.effects);
+    assert_eq!(saves(&shell), before);
     shell.dispatch(Action::FileOpened {
         path: "Basics.md".to_owned(),
     });
-    assert_eq!(shell.effects, [Effect::FlushDocument]);
-    assert_eq!(current(&shell).as_deref(), Some("Search.md"));
-    shell.dispatch(Action::DocumentFlushed { saved: true });
+    assert_eq!(saves(&shell), before + 1);
     assert_eq!(current(&shell).as_deref(), Some("Basics.md"));
+    assert_eq!(
+        std::fs::read_to_string(a.join("Search.md")).map_err(error)?,
+        "More words"
+    );
     Ok(())
 }
 

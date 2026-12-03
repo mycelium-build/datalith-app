@@ -46,6 +46,9 @@ pub struct WalkSpec {
     pub disabled: &'static [CommandId],
     /// The commands the step shows marked (the accent dot of an active filter).
     pub marked: &'static [CommandId],
+    /// A wiki link being typed at the end of the note, the caret after it, in an editing step:
+    /// its suggestions replace the keyboard bar's keys. The editor holds it unsaved.
+    pub typed: Option<&'static str>,
 }
 
 impl WalkSpec {
@@ -58,17 +61,20 @@ impl WalkSpec {
             layout: self.layout,
             screen: Some(self.screen),
             keyboard_up: self.keyboard_up,
+            suggesting: self.typed.is_some(),
         }
     }
 
-    /// The surfaces the step shows: its screen's, in order, then its sheet's, then those drawn
+    /// The surfaces the step shows: its screen's that show in its context, in order, then its sheet's, then those drawn
     /// inside its sheet (a recent vault row's actions in the switcher).
     #[must_use]
     pub fn surface_ids(&self) -> Vec<SurfaceId> {
+        let context = self.context();
         self.screen
             .surfaces()
             .iter()
             .copied()
+            .filter(|surface| surface.shown(&context))
             .chain(self.sheet)
             .chain(
                 self.sheet
@@ -250,6 +256,7 @@ pub(super) fn manifest() -> Vec<Value> {
                 "writable": spec.writable,
                 "layout": layout_name(spec.layout),
                 "keyboard_up": spec.keyboard_up,
+                "typed": spec.typed,
                 "vault": format!("{:?}", spec.vault),
                 "current": spec.current,
                 "sheet": spec.sheet.map(SurfaceId::name),

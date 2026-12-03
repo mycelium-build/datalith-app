@@ -98,6 +98,19 @@ texts! {
     CommandLinkCopy => "command.link.copy",
     ReaderEditHere => "reader.edit_here",
     ReaderOpenImage => "reader.open_image",
+    CommandEditorUndo => "command.editor.undo",
+    CommandEditorWikilink => "command.editor.wikilink",
+    CommandEditorTask => "command.editor.task",
+    CommandEditorHeading => "command.editor.heading",
+    CommandEditorBold => "command.editor.bold",
+    CommandEditorItalic => "command.editor.italic",
+    CommandEditorIndent => "command.editor.indent",
+    CommandEditorOutdent => "command.editor.outdent",
+    CommandEditorRedo => "command.editor.redo",
+    CommandEditorDone => "command.editor.done",
+    ToastNoteOverwritten => "toast.note_overwritten",
+    ToastDraftRestored => "toast.draft_restored",
+    ToastNoteNotSaved => "toast.note_not_saved",
 }
 
 /// The language every other one falls back to, key by key.

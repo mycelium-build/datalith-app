@@ -87,6 +87,27 @@ impl Capabilities {
     }
 }
 
+/// Who keeps the editor's undo history (§2.6): one owner per platform, the same keys on both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum UndoOwner {
+    /// The widget's own undo manager (`UITextView.undoManager`): the core asks the shell to undo.
+    Platform,
+    /// The core's stack: Compose clears its history on every programmatic edit.
+    Core,
+}
+
+impl Capabilities {
+    /// Who keeps the editor's undo history on this platform. If Compose ships a public user-edit
+    /// API, Android moves to `Platform` here and nowhere else.
+    #[must_use]
+    pub const fn undo_owner(self) -> UndoOwner {
+        match self.platform {
+            Some(PlatformKind::Ios) => UndoOwner::Platform,
+            Some(PlatformKind::Android) | None => UndoOwner::Core,
+        }
+    }
+}
+
 /// Every platform, for the parity checks and the manifest.
 pub const PLATFORMS: [PlatformKind; 2] = [PlatformKind::Ios, PlatformKind::Android];
 

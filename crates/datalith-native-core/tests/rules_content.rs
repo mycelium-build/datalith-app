@@ -13,8 +13,8 @@ use datalith_native_core::Platform;
 use datalith_native_core::testing::{DirProvider, ProviderPlatform, TestShell};
 use datalith_native_core::update::Event;
 use datalith_native_core::{
-    Action, AppConfig, BarsView, CommandId, DocumentBody, DocumentView, Effect, LayoutClass,
-    PlatformKind, ReaderView, SpanRole, Update, ViewPosition,
+    Action, AppConfig, BarsView, CommandId, DocumentBody, DocumentView, EditorInput, Effect,
+    LayoutClass, PlatformKind, ReaderView, SpanRole, TextRange, Update, ViewPosition,
 };
 
 type TestResult = Result<(), String>;
@@ -151,6 +151,31 @@ fn tap(shell: &mut TestShell, text: &str, count: u32) -> TestResult {
     Ok(())
 }
 
+/// The keyboard rose or fell, as the editing session reports it.
+fn keyboard(shell: &mut TestShell, visible: bool) {
+    shell.edit(|session| session.keyboard_changed(visible));
+}
+
+/// The user types: the widget reports its whole text, the caret at the end.
+fn type_text(shell: &mut TestShell, text: &str) {
+    let end = u32::try_from(text.encode_utf16().count()).unwrap_or(u32::MAX);
+    shell.edit(|session| {
+        session.text_changed(EditorInput {
+            text: text.to_owned(),
+            selection: TextRange::caret(end),
+            composing: false,
+            platform_undo: None,
+        });
+    });
+}
+
+/// Makes `file` read-only, or writable again: a save to it fails while it is read-only.
+fn lock_file(file: &Path, locked: bool) -> TestResult {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mode = if locked { 0o444 } else { 0o644 };
+    std::fs::set_permissions(file, std::fs::Permissions::from_mode(mode)).map_err(error)
+}
+
 fn command(shell: &mut TestShell, id: CommandId) {
     shell.dispatch(Action::Command { id });
 }
@@ -223,7 +248,7 @@ fn bars_match_the_spec_table() -> TestResult {
         &[false, false, true, true],
     );
     assert_eq!(bar(&shell)?, editing, "note editing, keyboard down");
-    shell.dispatch(Action::EditorKeyboardChanged { visible: true });
+    keyboard(&mut shell, true);
     assert_eq!(bar(&shell)?, None, "note editing, keyboard up");
     shell.dispatch(Action::EditorKeyboardDone);
     open(&mut shell, "examples/bases/notes/covers/deep-work.png");
@@ -338,7 +363,6 @@ fn bar_invariants_hold_for_every_state() -> TestResult {
             Action::Command {
                 id: CommandId::NoteEdit,
             },
-            Action::EditorKeyboardChanged { visible: false },
             Action::Command {
                 id: CommandId::NoteRead,
             },
@@ -433,7 +457,7 @@ fn note_mode_rules() -> TestResult {
     assert!(!shell.state().drawer_open);
     // ✓ returns to reading and drops the keyboard.
     shell.effects.clear();
-    shell.dispatch(Action::EditorKeyboardChanged { visible: true });
+    keyboard(&mut shell, true);
     shell.dispatch(Action::EditorKeyboardDone);
     assert!(editing(&shell)?.is_none());
     assert!(shell.effects.contains(&Effect::DismissKeyboard));
@@ -446,23 +470,25 @@ fn note_mode_rules() -> TestResult {
     command(&mut shell, CommandId::NoteRead);
     assert!(editing(&shell)?.is_none());
 
-    // Text the shell did not save: Read waits for the save, and a failed save stays in editing.
+    // Text not saved yet: Read saves it first, and a failed save stays in editing with the text.
     command(&mut shell, CommandId::NoteEdit);
-    shell.dispatch(Action::DocumentUnsaved { unsaved: true });
-    shell.effects.clear();
+    let changed = format!("{written}More\n");
+    type_text(&mut shell, &changed);
+    lock_file(&fixture.join("Taps.md"), true)?;
     command(&mut shell, CommandId::NoteRead);
-    assert_eq!(shell.effects, [Effect::FlushDocument]);
-    assert!(editing(&shell)?.is_some());
-    shell.dispatch(Action::DocumentFlushed { saved: false });
     assert!(editing(&shell)?.is_some());
     assert!(
         toasts(&shell)
             .iter()
             .any(|text| text.contains("stays in editing"))
     );
+    lock_file(&fixture.join("Taps.md"), false)?;
     shell.dispatch(Action::EditorKeyboardDone);
-    shell.dispatch(Action::DocumentFlushed { saved: true });
     assert!(editing(&shell)?.is_none());
+    assert_eq!(
+        std::fs::read_to_string(fixture.join("Taps.md")).map_err(error)?,
+        changed
+    );
 
     // Back (Android) and Escape leave editing before anything else.
     command(&mut shell, CommandId::NoteEdit);
@@ -783,10 +809,10 @@ fn creating_a_note_waits_for_unsaved_text() -> TestResult {
     open(&mut shell, "Basics.md");
     command(&mut shell, CommandId::NoteEdit);
     let editor = editing(&shell)?.ok_or("not editing")?;
-    shell.dispatch(Action::DocumentUnsaved { unsaved: true });
+    type_text(&mut shell, "Unsaved basics");
+    lock_file(&fixture.join("Basics.md"), true)?;
     create(&mut shell, "Meeting");
     assert!(fixture.join("Meeting.md").exists(), "the note is created");
-    assert_eq!(shell.effects, [Effect::FlushDocument]);
     assert_eq!(path(&shell).as_deref(), Some("Basics.md"));
     assert_eq!(
         editing(&shell)?.map(|start| start.generation),
@@ -794,22 +820,24 @@ fn creating_a_note_waits_for_unsaved_text() -> TestResult {
         "the editor is not replaced before the save"
     );
     // The save failed: the editor stays, with its text, and a toast says so.
-    shell.dispatch(Action::DocumentFlushed { saved: false });
-    assert_eq!(path(&shell).as_deref(), Some("Basics.md"));
-    assert_eq!(
-        editing(&shell)?.map(|start| start.generation),
-        Some(editor.generation)
+    assert!(
+        shell
+            .editor()
+            .is_some_and(|session| session.text() == "Unsaved basics")
     );
-    assert!(shell.state().document_unsaved);
+    assert!(datalith_native_core::editor::unsaved(shell.state()));
     assert!(
         toasts(&shell)
             .iter()
             .any(|text| text.contains("stays in editing"))
     );
     // Saved: the new note opens in editing.
+    lock_file(&fixture.join("Basics.md"), false)?;
     create(&mut shell, "Agenda");
-    assert_eq!(shell.effects, [Effect::FlushDocument]);
-    shell.dispatch(Action::DocumentFlushed { saved: true });
+    assert_eq!(
+        std::fs::read_to_string(fixture.join("Basics.md")).map_err(error)?,
+        "Unsaved basics"
+    );
     assert_eq!(path(&shell).as_deref(), Some("Agenda.md"));
     assert!(editing(&shell)?.is_some_and(|start| start.focus));
     Ok(())
@@ -909,8 +937,8 @@ fn reports(event: &Event, path: &str) -> bool {
 }
 
 /// S2 review, bug 2: a note open in reading that changes outside the app (a provider refresh, a
-/// sync) is read again in the same visit, put back where it was left; in editing, the editor's
-/// text is kept.
+/// sync) is read again in the same visit, put back where it was left. In editing with every edit
+/// saved, the editor loads it as a new generation (S3C; the unsaved case is `editor_sync_rules`).
 #[test]
 fn an_open_note_changed_outside_is_read_again() -> TestResult {
     let _vaults = vaults_lock();
@@ -944,16 +972,23 @@ fn an_open_note_changed_outside_is_read_again() -> TestResult {
         shown.restore.map(|position| position.encoded).as_deref(),
         Some("left-here")
     );
-    // In editing, a change outside leaves the editor's text alone.
+    // In editing with nothing unsaved, a change outside is loaded as a new generation.
     command(&mut shell, CommandId::NoteEdit);
     let before = editing(&shell)?.ok_or("not editing")?;
+    let old = shell.editor().ok_or("no session")?;
     std::fs::write(fixture.join("Taps.md"), "# Taps\n\nSynced again.\n").map_err(error)?;
     shell.dispatch(Action::ProviderChanged);
     let heard = shell.await_notification(std::time::Duration::from_secs(20), |event| {
         reports(event, "Taps.md")
     });
     assert!(heard, "the catalog reported no second change");
-    assert_eq!(editing(&shell)?, Some(before));
+    let after = editing(&shell)?.ok_or("not editing")?;
+    assert!(after.generation > before.generation);
+    assert_eq!(after.text, "# Taps\n\nSynced again.\n");
+    let session = shell.editor().ok_or("no session")?;
+    assert_eq!(session.generation(), after.generation);
+    assert_eq!(session.text(), after.text);
+    assert_ne!(old.generation(), session.generation());
     Ok(())
 }
 

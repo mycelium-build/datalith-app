@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::IconId;
 use crate::catalog::{CommandId, SettingId, SurfaceView};
+use crate::editor::KeyboardBarView;
 use crate::reader::ReaderView;
 
 /// The host the core runs in. Read in one place only, to derive capabilities (§12.6).
@@ -118,16 +119,6 @@ pub enum Action {
     FileOpened {
         path: String,
     },
-    /// Whether the shell holds document text it has not saved yet (an edit before its autosave,
-    /// or one whose save failed). While it does, leaving the vault waits for the shell to save.
-    DocumentUnsaved {
-        unsaved: bool,
-    },
-    /// The answer to `Effect::FlushDocument`: the shell saved its text (`saved`), or could not
-    /// and keeps it. Only then does the vault switch that asked go on; a failure cancels it.
-    DocumentFlushed {
-        saved: bool,
-    },
     /// A long press on a tree row: its action sheet.
     RowLongPressed {
         path: String,
@@ -189,12 +180,9 @@ pub enum Action {
         value: Option<u32>,
         count: u32,
     },
-    /// ✓ in the keyboard bar: the same toggle as Read, back to reading (spec §5.13).
+    /// ✓: the same toggle as Read, back to reading once the text is saved (spec §5.13). The
+    /// keyboard bar's ✓ goes to `EditorSession::command`, which sends this.
     EditorKeyboardDone,
-    /// The keyboard rose or fell while editing: the content bar shows only while it is down.
-    EditorKeyboardChanged {
-        visible: bool,
-    },
     /// Any setting of the schema (§12.4): `value` is a choice's key. A value the schema does not
     /// offer changes nothing.
     SettingSet {
@@ -445,6 +433,7 @@ pub struct Update {
     pub sidebar: Option<SidebarView>,
     pub document: Option<DocumentView>,
     pub bars: Option<BarsView>,
+    pub keyboard: Option<KeyboardBarView>,
     pub theme: Option<ThemeView>,
     pub lifecycle: Option<LifecycleView>,
 }
@@ -457,6 +446,7 @@ impl Update {
             && self.sidebar.is_none()
             && self.document.is_none()
             && self.bars.is_none()
+            && self.keyboard.is_none()
             && self.theme.is_none()
             && self.lifecycle.is_none()
     }
@@ -468,6 +458,7 @@ impl Update {
             sidebar,
             document,
             bars,
+            keyboard,
             theme,
             lifecycle,
         } = newer;
@@ -482,6 +473,9 @@ impl Update {
         }
         if bars.is_some() {
             self.bars = bars;
+        }
+        if keyboard.is_some() {
+            self.keyboard = keyboard;
         }
         if theme.is_some() {
             self.theme = theme;
@@ -533,9 +527,6 @@ pub enum Effect {
     },
     /// Android `moveTaskToBack(true)`; unused on iOS.
     LeaveApp,
-    /// Save the document text now, then answer `Action::DocumentFlushed`: the user is leaving the
-    /// vault while the shell reported unsaved text (`Action::DocumentUnsaved`).
-    FlushDocument,
 }
 }
 
@@ -550,6 +541,8 @@ pub struct ViewPosition {
 
 /// The editor's start, once per `generation` (architecture §2.7, rule 2): the shell loads `text`
 /// into its editor when `generation` is new, and never again for the same one.
+///
+/// From then on the shell reports every change to `App::editor()`, the `EditorSession` of this generation.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
 pub struct EditorStart {
     pub generation: u64,

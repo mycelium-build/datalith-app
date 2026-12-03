@@ -35,6 +35,12 @@
       "Image",
       "Unavailable"
     ],
+    "EditorReply": [
+      "Apply",
+      "SystemUndo",
+      "SystemRedo",
+      "Nothing"
+    ],
     "Effect": [
       "PickFolder",
       "PickThemeFile",
@@ -45,8 +51,7 @@
       "DismissKeyboard",
       "Announce",
       "PathChanged",
-      "LeaveApp",
-      "FlushDocument"
+      "LeaveApp"
     ],
     "ReaderBlockKind": [
       "Heading",
@@ -99,7 +104,8 @@
       "VaultRow",
       "NoVault",
       "ContentBar",
-      "LinkActions"
+      "LinkActions",
+      "KeyboardBar"
     ],
     "SurfaceKind": [
       "Bar",
@@ -320,6 +326,96 @@
       "id": "LinkCopy",
       "key": "link.copy",
       "label": "Copy link",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Undo",
+      "id": "EditorUndo",
+      "key": "editor.undo",
+      "label": "Undo",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Link",
+      "id": "EditorWikilink",
+      "key": "editor.wikilink",
+      "label": "Wiki link",
+      "shortcut": "k"
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Checkbox",
+      "id": "EditorTask",
+      "key": "editor.task",
+      "label": "Task",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Heading",
+      "id": "EditorHeading",
+      "key": "editor.heading",
+      "label": "Heading",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Bold",
+      "id": "EditorBold",
+      "key": "editor.bold",
+      "label": "Bold",
+      "shortcut": "b"
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Italic",
+      "id": "EditorItalic",
+      "key": "editor.italic",
+      "label": "Italic",
+      "shortcut": "i"
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Indent",
+      "id": "EditorIndent",
+      "key": "editor.indent",
+      "label": "Indent",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Outdent",
+      "id": "EditorOutdent",
+      "key": "editor.outdent",
+      "label": "Outdent",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Redo",
+      "id": "EditorRedo",
+      "key": "editor.redo",
+      "label": "Redo",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Check",
+      "id": "EditorDone",
+      "key": "editor.done",
+      "label": "Done",
       "shortcut": null
     }
   ],
@@ -587,7 +683,8 @@
       "key": "note.editing",
       "sheets": [],
       "surfaces": [
-        "ContentBar"
+        "ContentBar",
+        "KeyboardBar"
       ],
       "title": "DocumentTitle"
     },
@@ -634,6 +731,16 @@
   "strings": {
     "clip.cancel": "Cancel",
     "command.content.share": "Share",
+    "command.editor.bold": "Bold",
+    "command.editor.done": "Done",
+    "command.editor.heading": "Heading",
+    "command.editor.indent": "Indent",
+    "command.editor.italic": "Italic",
+    "command.editor.outdent": "Outdent",
+    "command.editor.redo": "Redo",
+    "command.editor.task": "Task",
+    "command.editor.undo": "Undo",
+    "command.editor.wikilink": "Wiki link",
     "command.file.copy_path": "Copy vault-relative path",
     "command.file.delete": "Delete",
     "command.file.duplicate": "Duplicate",
@@ -678,6 +785,7 @@
     "sidebar.read_only": "Read only",
     "toast.deleted": "Deleted {name}",
     "toast.document_kept": "Your changes couldn't be saved, so the note stays in editing",
+    "toast.draft_restored": "Restored unsaved changes to {name}",
     "toast.failed": "Something went wrong: {reason}",
     "toast.file_gone": "{name} no longer exists",
     "toast.link.file_missing": "{path} not found in {vault}",
@@ -685,6 +793,8 @@
     "toast.link.outside_vaults": "Open its folder as a vault first",
     "toast.link.vault_missing": "Vault {name} isn't open on this device",
     "toast.links_incomplete": "Some links could not be updated",
+    "toast.note_not_saved": "{name} couldn't be saved: {reason}",
+    "toast.note_overwritten": "{name} changed in another app. Your version was saved over it",
     "toast.path_copied": "Path copied",
     "toast.renamed": "Renamed · {count} links updated",
     "toast.undo": "Undo",
@@ -1019,6 +1129,144 @@
           "order": 1
         }
       ]
+    },
+    {
+      "id": "KeyboardBar",
+      "key": "keyboard.bar",
+      "kind": "Bar",
+      "placements": [
+        {
+          "availability": {
+            "All": [
+              {
+                "On": "NoteEditing"
+              },
+              "NoSuggestions",
+              {
+                "Has": "EditorUndo"
+              }
+            ]
+          },
+          "command": "EditorUndo",
+          "group": 0,
+          "order": 0
+        },
+        {
+          "availability": {
+            "All": [
+              {
+                "On": "NoteEditing"
+              },
+              "NoSuggestions"
+            ]
+          },
+          "command": "EditorWikilink",
+          "group": 0,
+          "order": 1
+        },
+        {
+          "availability": {
+            "All": [
+              {
+                "On": "NoteEditing"
+              },
+              "NoSuggestions"
+            ]
+          },
+          "command": "EditorTask",
+          "group": 0,
+          "order": 2
+        },
+        {
+          "availability": {
+            "All": [
+              {
+                "On": "NoteEditing"
+              },
+              "NoSuggestions"
+            ]
+          },
+          "command": "EditorHeading",
+          "group": 0,
+          "order": 3
+        },
+        {
+          "availability": {
+            "All": [
+              {
+                "On": "NoteEditing"
+              },
+              "NoSuggestions"
+            ]
+          },
+          "command": "EditorBold",
+          "group": 0,
+          "order": 4
+        },
+        {
+          "availability": {
+            "All": [
+              {
+                "On": "NoteEditing"
+              },
+              "NoSuggestions"
+            ]
+          },
+          "command": "EditorItalic",
+          "group": 0,
+          "order": 5
+        },
+        {
+          "availability": {
+            "All": [
+              {
+                "On": "NoteEditing"
+              },
+              "NoSuggestions"
+            ]
+          },
+          "command": "EditorIndent",
+          "group": 0,
+          "order": 6
+        },
+        {
+          "availability": {
+            "All": [
+              {
+                "On": "NoteEditing"
+              },
+              "NoSuggestions"
+            ]
+          },
+          "command": "EditorOutdent",
+          "group": 0,
+          "order": 7
+        },
+        {
+          "availability": {
+            "All": [
+              {
+                "On": "NoteEditing"
+              },
+              "NoSuggestions",
+              {
+                "Has": "EditorUndo"
+              }
+            ]
+          },
+          "command": "EditorRedo",
+          "group": 0,
+          "order": 8
+        },
+        {
+          "availability": {
+            "On": "NoteEditing"
+          },
+          "command": "EditorDone",
+          "group": 1,
+          "order": 0
+        }
+      ]
     }
   ],
   "walk": [
@@ -1046,6 +1294,7 @@
         }
       ],
       "target": null,
+      "typed": null,
       "vault": "None",
       "writable": false
     },
@@ -1114,6 +1363,7 @@
         }
       ],
       "target": null,
+      "typed": null,
       "vault": "Copy",
       "writable": true
     },
@@ -1182,6 +1432,7 @@
         }
       ],
       "target": null,
+      "typed": null,
       "vault": "Copy",
       "writable": true
     },
@@ -1250,6 +1501,7 @@
         }
       ],
       "target": null,
+      "typed": null,
       "vault": "Documentation",
       "writable": false
     },
@@ -1318,6 +1570,7 @@
         }
       ],
       "target": null,
+      "typed": null,
       "vault": "Copy",
       "writable": true
     },
@@ -1445,6 +1698,7 @@
         }
       ],
       "target": "Basics.md",
+      "typed": null,
       "vault": "Copy",
       "writable": true
     },
@@ -1536,6 +1790,7 @@
         }
       ],
       "target": "Basics.md",
+      "typed": null,
       "vault": "Documentation",
       "writable": false
     },
@@ -1690,6 +1945,7 @@
         }
       ],
       "target": "formats",
+      "typed": null,
       "vault": "Copy",
       "writable": true
     },
@@ -1799,6 +2055,7 @@
         }
       ],
       "target": null,
+      "typed": null,
       "vault": "Copy",
       "writable": true
     },
@@ -1890,6 +2147,7 @@
         }
       ],
       "target": null,
+      "typed": null,
       "vault": "Copy",
       "writable": true
     },
@@ -1995,6 +2253,7 @@
         }
       ],
       "target": null,
+      "typed": null,
       "vault": "Copy",
       "writable": true
     },
@@ -2100,6 +2359,7 @@
         }
       ],
       "target": null,
+      "typed": null,
       "vault": "Documentation",
       "writable": false
     },
@@ -2136,6 +2396,7 @@
         }
       ],
       "target": null,
+      "typed": null,
       "vault": "Copy",
       "writable": true
     },
@@ -2190,6 +2451,7 @@
         }
       ],
       "target": null,
+      "typed": null,
       "vault": "Copy",
       "writable": true
     },
@@ -2235,6 +2497,7 @@
         }
       ],
       "target": null,
+      "typed": null,
       "vault": "Documentation",
       "writable": false
     },
@@ -2312,6 +2575,7 @@
         }
       ],
       "target": "Basics",
+      "typed": null,
       "vault": "Copy",
       "writable": true
     },
@@ -2375,6 +2639,7 @@
         }
       ],
       "target": null,
+      "typed": null,
       "vault": "Copy",
       "writable": true
     },
@@ -2429,6 +2694,144 @@
         }
       ],
       "target": null,
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Welcome.md",
+      "key": "note.editing.keyboard",
+      "keyboard_up": true,
+      "layout": "Compact",
+      "screen": "NoteEditing",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "Undo",
+              "key": "editor.undo",
+              "label": "command.editor.undo",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Link",
+              "key": "editor.wikilink",
+              "label": "command.editor.wikilink",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Checkbox",
+              "key": "editor.task",
+              "label": "command.editor.task",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Heading",
+              "key": "editor.heading",
+              "label": "command.editor.heading",
+              "marked": false,
+              "order": 3
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Bold",
+              "key": "editor.bold",
+              "label": "command.editor.bold",
+              "marked": false,
+              "order": 4
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Italic",
+              "key": "editor.italic",
+              "label": "command.editor.italic",
+              "marked": false,
+              "order": 5
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Indent",
+              "key": "editor.indent",
+              "label": "command.editor.indent",
+              "marked": false,
+              "order": 6
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Outdent",
+              "key": "editor.outdent",
+              "label": "command.editor.outdent",
+              "marked": false,
+              "order": 7
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "Redo",
+              "key": "editor.redo",
+              "label": "command.editor.redo",
+              "marked": false,
+              "order": 8
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Check",
+              "key": "editor.done",
+              "label": "command.editor.done",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "keyboard.bar"
+        }
+      ],
+      "target": null,
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Welcome.md",
+      "key": "note.editing.suggestions",
+      "keyboard_up": true,
+      "layout": "Compact",
+      "screen": "NoteEditing",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Check",
+              "key": "editor.done",
+              "label": "command.editor.done",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "keyboard.bar"
+        }
+      ],
+      "target": null,
+      "typed": "[[Bas",
       "vault": "Copy",
       "writable": true
     },
@@ -2474,6 +2877,7 @@
         }
       ],
       "target": null,
+      "typed": null,
       "vault": "Copy",
       "writable": true
     }

@@ -4,8 +4,8 @@
 //! `scripts/mobile/build-core.sh` from the library built for the target and are never committed.
 //!
 //! Three planes (architecture §2.1): the control plane is [`App::dispatch`] in and
-//! [`ShellSink`] out, through the core thread ([`runtime`]); the editor and data planes arrive with
-//! their slices.
+//! [`ShellSink`] out, through the core thread ([`runtime`]); the editor plane is
+//! [`EditorSession`], on the UI thread; the data plane arrives with its slices.
 
 #[macro_use]
 pub mod macros;
@@ -13,6 +13,7 @@ pub mod macros;
 pub mod catalog;
 pub mod core;
 pub mod document;
+pub mod editor;
 pub mod files;
 mod icons;
 pub mod legacy;
@@ -36,6 +37,10 @@ pub use catalog::{
 };
 #[cfg(any(feature = "parity-walk", feature = "test-support"))]
 pub use catalog::{WalkItem, WalkStep, WalkSurface};
+pub use editor::{
+    EditPlan, EditorInput, EditorReply, EditorSession, KeyboardBarView, Suggestion, TextEdit,
+    TextRange, UndoAvailability,
+};
 
 // The parity walk is a debug tool (architecture §12.7): a release build must never carry
 // `Action::ParityShow` or the walk states. build-core.sh turns the feature on for debug only.
@@ -189,6 +194,15 @@ impl App {
         self.runtime
             .send(update::Event::Viewport { visit, position })
             .map_err(|reason| CoreError::Stopped { reason })
+    }
+
+    /// The editing session of the note in editing (architecture §2.7), for the UI thread: `None`
+    /// when no note is in editing. Check its `generation()` against `EditorStart::generation`
+    /// and `KeyboardBarView::generation`: a newer one replaces it when the file changed on disk
+    /// while every edit was saved.
+    #[must_use]
+    pub fn editor(&self) -> Option<Arc<EditorSession>> {
+        self.runtime.editor()
     }
 
     /// The Datalith version this core was built from.

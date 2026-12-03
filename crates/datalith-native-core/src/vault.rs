@@ -15,7 +15,9 @@ use datalith_core::file_types::{FileKind, registered_file_types};
 use datalith_vault::links::{self, LinkTarget};
 use datalith_vault::source::provider::{Attributes, DocumentProvider as Backend, Mount};
 use datalith_vault::source::{self, EmbeddedVault};
-use datalith_vault::{CatalogState, VaultCatalog, environment, file_ops, path as vault_path};
+use datalith_vault::{
+    CatalogState, VaultCatalog, draft, environment, file_ops, path as vault_path,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::platform::{DocumentProvider, Platform, PlatformError, VaultAccess};
@@ -416,7 +418,16 @@ impl VaultSession {
         let bytes = source::read(&path).map_err(|error| error.to_string())?;
         let text = String::from_utf8(bytes.into_owned())
             .map_err(|_| "the file is not UTF-8 text".to_owned())?;
-        Ok(self.render(&path, text))
+        let draft = self
+            .writable
+            .then(|| draft::Edit::open(&path, text.clone()).ok())
+            .flatten()
+            .and_then(|edit| edit.pending)
+            .filter(|pending| *pending != text);
+        Ok(NoteContent {
+            draft,
+            ..self.render(&path, text)
+        })
     }
 
     /// Checks the task of the note at `key` whose mark sits at byte `mark` off, or back on when
@@ -453,6 +464,99 @@ impl VaultSession {
         Ok(self.render(&path, text))
     }
 
+    /// Writes `text` over the note at `key`, which the editor read as `base`. Returns whether it
+    /// wrote over a version another app had saved since.
+    ///
+    /// The text is staged as a draft first (`datalith_vault::draft`), so it survives a kill or a
+    /// failed write; the draft goes once the file holds the text. A draft that cannot be staged
+    /// does not stop the write. The file is written with `base`
+    /// as the version expected; when another app changed it, the editor's text is written over
+    /// that version (the desktop's rule: a conflict keeps the local text and saves it last). A
+    /// note deleted meanwhile is created again.
+    ///
+    /// # Errors
+    /// The vault is read-only, or the file cannot be written.
+    pub fn save_note(&self, key: &str, base: &str, text: &str) -> Result<bool, String> {
+        if !self.writable {
+            return Err("This vault is read-only".to_owned());
+        }
+        let path = self
+            .resolve(key)
+            .map_err(|_| format!("{key} is not in the vault"))?;
+        // The draft is a safety net: when it cannot be staged, the file is still written.
+        let mut edit = draft::Edit::open(&path, base.to_owned()).ok();
+        if let Some(edit) = edit.as_mut() {
+            let _ = edit.stage(text);
+        }
+        let overwrote = match source::read(&path) {
+            Ok(disk) if disk.as_ref() == text.as_bytes() => false,
+            Ok(disk) if disk.as_ref() == base.as_bytes() => {
+                source::save_version(&path, Some(base.as_bytes()), text.as_bytes())
+                    .map_err(|error| error.to_string())?;
+                false
+            }
+            Ok(disk) => {
+                source::save_version(&path, Some(disk.as_ref()), text.as_bytes())
+                    .map_err(|error| error.to_string())?;
+                true
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                source::save_version(&path, None, text.as_bytes())
+                    .map_err(|error| error.to_string())?;
+                true
+            }
+            Err(error) => return Err(error.to_string()),
+        };
+        // The file holds the text: the draft goes. One left behind holds the file's text, and a
+        // draft equal to the file is never restored.
+        if let Some(mut edit) = edit {
+            let _ = edit.accept(text.to_owned());
+        }
+        self.catalog.refresh_paths(vec![path]);
+        Ok(overwrote)
+    }
+
+    /// The text of the note at `key`, as the file holds it now.
+    ///
+    /// # Errors
+    /// The file cannot be read, or is not text.
+    pub fn read_text(&self, key: &str) -> Result<String, String> {
+        let path = self
+            .resolve(key)
+            .map_err(|_| format!("{key} is not in the vault"))?;
+        let bytes = source::read(&path).map_err(|error| error.to_string())?;
+        String::from_utf8(bytes.into_owned()).map_err(|_| "the file is not UTF-8 text".to_owned())
+    }
+
+    /// The notes to suggest for the wiki link `query` typed in the note `from` (never itself),
+    /// best first, at most `wikilink::MAX_SUGGESTIONS`: the desktop's query and targets.
+    #[must_use]
+    pub fn suggest(&self, query: &str, from: &str) -> Vec<crate::editor::Suggestion> {
+        use datalith_core::markdown::edit::{byte_to_utf16, wikilink};
+        let _ = self.catalog.await_initial_sync();
+        let excluded = self.resolve(from).ok();
+        let (_, name) = wikilink::query_parts(query);
+        self.catalog
+            .suggest_wiki_links(query, excluded.as_deref(), wikilink::MAX_SUGGESTIONS)
+            .into_iter()
+            .map(|found| {
+                let highlight = wikilink::highlight_in(&found.label, name).and_then(|range| {
+                    Some(crate::editor::TextRange {
+                        start: byte_to_utf16(&found.label, range.start)?,
+                        end: byte_to_utf16(&found.label, range.end)?,
+                    })
+                });
+                crate::editor::Suggestion {
+                    target: self.catalog.wiki_link_target(&found.path, &found.label),
+                    key: found.path,
+                    label: found.label,
+                    detail: found.detail,
+                    highlight,
+                }
+            })
+            .collect()
+    }
+
     /// Where `url`, followed in the note at `from`, leads (`datalith_vault::links`, the desktop's
     /// rule). `None` for a link to a fragment of the same note.
     #[must_use]
@@ -485,6 +589,7 @@ impl VaultSession {
         NoteContent {
             source: text,
             rendered,
+            draft: None,
         }
     }
 
@@ -610,6 +715,9 @@ pub enum LinkOutcome {
 pub struct NoteContent {
     pub source: String,
     pub rendered: crate::reader::Rendered,
+    /// Text the editor staged for this note and never wrote (`datalith_vault::draft`): the app was
+    /// killed, or the save failed. It differs from `source`.
+    pub draft: Option<String>,
 }
 
 /// Whether `to` only changes the case of `from`'s name, in the same folder.
