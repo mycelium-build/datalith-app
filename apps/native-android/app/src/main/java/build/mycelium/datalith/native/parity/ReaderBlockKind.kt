@@ -56,10 +56,12 @@ import build.mycelium.datalith.native.shell.TaskCheckbox
 import build.mycelium.datalith.native.shell.taskLabelAlignment
 import build.mycelium.datalith.native.theme.colors
 import build.mycelium.datalith.native.theme.fonts
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // The registry of ReaderBlockKind (architecture §12.7): how each kind of block of a note in
 // reading is drawn, and what a tap on it reports. A new kind fails this build until it is drawn.
@@ -587,7 +589,7 @@ private sealed interface Picture {
 private fun rememberPicture(file: String?, context: ReaderContext): Picture {
     val picture by
         produceState<Picture>(Picture.Loading, file) {
-            value =
+            val loaded =
                 try {
                     file?.let { context.loadImage(it) }?.let { Picture.Ready(it) } ?: Picture.Missing
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -595,6 +597,10 @@ private fun rememberPicture(file: String?, context: ReaderContext): Picture {
                 } catch (_: Exception) {
                     Picture.Missing
                 }
+            // Written on the UI thread: where effects run unconfined (the Compose test rule), the
+            // loader resumes on the IO thread that read the file, and a write from there could be
+            // left out of the next recomposition, leaving the image a blank spacer.
+            withContext(Dispatchers.Main) { value = loaded }
         }
     return picture
 }
