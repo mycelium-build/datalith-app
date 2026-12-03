@@ -137,6 +137,7 @@ icons! {
     NotePlus => "note-plus",
     Outdent => "outdent",
     Pen => "pen",
+    Plus => "plus",
     Redo => "redo",
     Search => "search",
     Share => "share",

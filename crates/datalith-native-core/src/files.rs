@@ -211,6 +211,15 @@ pub enum Sheet {
         url: String,
         text: String,
     },
+    TodoFilter,
+    TodoSort,
+    /// The task `id` of the list shown; `draft`, its description as typed and not written yet;
+    /// `focus`, the description takes the keyboard (a new subtask).
+    TodoTask {
+        id: u32,
+        draft: Option<String>,
+        focus: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -230,6 +239,9 @@ impl Sheet {
             Self::NewItem { .. } => Some(SurfaceId::NewItem),
             Self::LinkActions { .. } => Some(SurfaceId::LinkActions),
             Self::Vaults => Some(SurfaceId::VaultSwitcher),
+            Self::TodoFilter => Some(SurfaceId::TodoFilter),
+            Self::TodoSort => Some(SurfaceId::TodoSort),
+            Self::TodoTask { .. } => Some(SurfaceId::TodoTask),
             Self::Name { .. } | Self::MoveTo { .. } => None,
         }
     }
@@ -333,7 +345,24 @@ fn toolbar_enabled(state: &State, command: CommandId) -> bool {
         | CommandId::EditorOutdent
         | CommandId::EditorRedo
         | CommandId::EditorDone
-        | CommandId::SearchClose => true,
+        | CommandId::SearchClose
+        | CommandId::TodoFilter
+        | CommandId::TodoSort
+        | CommandId::TodoShowAll
+        | CommandId::TodoShowIncomplete
+        | CommandId::TodoShowCompleted
+        | CommandId::TodoShowPriorityA
+        | CommandId::TodoShowPriorityB
+        | CommandId::TodoShowPriorityC
+        | CommandId::TodoSortPriority
+        | CommandId::TodoSortDate
+        | CommandId::TodoSortDescription
+        | CommandId::TodoSortProject
+        | CommandId::TodoSortContext
+        | CommandId::TodoSortAscending
+        | CommandId::TodoSortDescending
+        | CommandId::TodoAddSubtask
+        | CommandId::TodoDelete => true,
     }
 }
 
@@ -418,6 +447,7 @@ const fn default_name(kind: NewKind) -> TextId {
 }
 
 /// A catalog command of S1.
+#[expect(clippy::too_many_lines, reason = "one arm per command")]
 pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) {
     let Some(origin) = origin(state, id) else {
         return;
@@ -452,7 +482,24 @@ pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) {
         | CommandId::EditorOutdent
         | CommandId::EditorRedo
         | CommandId::EditorDone
-        | CommandId::SearchClose => {}
+        | CommandId::SearchClose
+        | CommandId::TodoFilter
+        | CommandId::TodoSort
+        | CommandId::TodoShowAll
+        | CommandId::TodoShowIncomplete
+        | CommandId::TodoShowCompleted
+        | CommandId::TodoShowPriorityA
+        | CommandId::TodoShowPriorityB
+        | CommandId::TodoShowPriorityC
+        | CommandId::TodoSortPriority
+        | CommandId::TodoSortDate
+        | CommandId::TodoSortDescription
+        | CommandId::TodoSortProject
+        | CommandId::TodoSortContext
+        | CommandId::TodoSortAscending
+        | CommandId::TodoSortDescending
+        | CommandId::TodoAddSubtask
+        | CommandId::TodoDelete => {}
         CommandId::VaultSwitch => state.sheet = Some(Sheet::Vaults),
         CommandId::VaultOpenFolder => {
             state.sheet = None;
@@ -1341,7 +1388,10 @@ fn sheet_target_gone(state: &mut State) {
             }
             | Sheet::TreeActions
             | Sheet::Vaults
-            | Sheet::LinkActions { .. },
+            | Sheet::LinkActions { .. }
+            | Sheet::TodoFilter
+            | Sheet::TodoSort
+            | Sheet::TodoTask { .. },
         )
         | None => None,
     };
@@ -1673,6 +1723,9 @@ pub fn sheet_view(state: &State) -> Option<SheetView> {
             icon: None,
             actions: surface(state, ScreenId::Sidebar, sheet.surface()?),
         },
+        Sheet::TodoFilter | Sheet::TodoSort | Sheet::TodoTask { .. } => {
+            return crate::todo::sheet_view(state, sheet);
+        }
         Sheet::Vaults => {
             let rows = recent_rows(state, vault.and_then(|vault| vault.target.row_grant()));
             SheetView::Vaults {

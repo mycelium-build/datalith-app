@@ -28,6 +28,7 @@ parity-walk = []
 [dependencies]
 uniffi.workspace = true
 serde.workspace = true
+txtodo.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
 toml.workspace = true
@@ -49,4 +50,5 @@ datalith-native-core = { path = ".", features = ["test-support"] }
 datalith-native-ios-ffi = { path = "../../apps/native-ios/ffi" }
 datalith-vault = { workspace = true, features = ["test-support"] }
 pollster.workspace = true
+time.workspace = true
 roxmltree = "0.21"

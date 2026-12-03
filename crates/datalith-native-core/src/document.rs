@@ -128,11 +128,11 @@ pub enum Mode {
 /// What the core holds of the shown file's content.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Content {
-    /// Not read by the core: a todo list, a Base, an image (their shells read them until their
-    /// slices).
+    /// Not read by the core: a Base, an image (their shells read them until their slices).
     Shell,
     Loading,
     Note(Arc<NoteContent>),
+    Todo(Box<crate::todo::TodoDoc>),
     Failed(String),
 }
 
@@ -158,7 +158,7 @@ impl Visit {
     fn note(&self) -> Option<&NoteContent> {
         match &self.content {
             Content::Note(note) => Some(note),
-            Content::Shell | Content::Loading | Content::Failed(_) => None,
+            Content::Shell | Content::Loading | Content::Todo(_) | Content::Failed(_) => None,
         }
     }
 }
@@ -267,6 +267,14 @@ pub fn show(state: &mut State, path: &str, how: How, out: &mut Outbox) {
             path: path.to_owned(),
         });
         Content::Loading
+    } else if kind == FileRowKind::Todo {
+        out.jobs.push(Job::ReadTodo {
+            session: vault.session,
+            visit: id,
+            path: path.to_owned(),
+            edits: 0,
+        });
+        Content::Loading
     } else {
         Content::Shell
     };
@@ -295,6 +303,10 @@ pub fn show(state: &mut State, path: &str, how: How, out: &mut Outbox) {
 /// Reads the shown note again, in the same visit: after reading resumes, or after a write that
 /// may have changed it (a rename rewrote its links).
 pub fn reload(state: &mut State, out: &mut Outbox) {
+    if visit(state).is_some_and(|visit| visit.kind == FileRowKind::Todo) {
+        crate::todo::read(state, out);
+        return;
+    }
     let Some(vault) = state.vault.as_mut().filter(|vault| vault.ready) else {
         return;
     };
@@ -338,11 +350,9 @@ pub fn files_changed(state: &mut State, session: u64, paths: &[String], out: &mu
         .current
         .as_ref()
         .is_some_and(|current| paths.contains(current));
-    let Some(visit) = vault
-        .visit
-        .as_mut()
-        .filter(|visit| shown && visit.kind == FileRowKind::Note && !visit.editing())
-    else {
+    let Some(visit) = vault.visit.as_mut().filter(|visit| {
+        shown && matches!(visit.kind, FileRowKind::Note | FileRowKind::Todo) && !visit.editing()
+    }) else {
         return;
     };
     if let Some(position) = visit.position.clone() {
@@ -722,8 +732,8 @@ pub fn setting_set(state: &mut State, id: catalog::SettingId, value: &str, out: 
     }
 }
 
-/// The screen the content shows, if the core describes it: none for todo lists and Bases until
-/// their slices, nor while no vault is open.
+/// The screen the content shows, if the core describes it: none for Bases until their slice,
+/// nor while no vault is open.
 #[must_use]
 pub fn screen(state: &State) -> Option<ScreenId> {
     state.vault.as_ref()?;
@@ -734,7 +744,8 @@ pub fn screen(state: &State) -> Option<ScreenId> {
         FileRowKind::Note if visit.editing() => Some(ScreenId::NoteEditing),
         FileRowKind::Note => Some(ScreenId::NoteReading),
         FileRowKind::Image => Some(ScreenId::Image),
-        FileRowKind::Todo | FileRowKind::Base | FileRowKind::Folder | FileRowKind::Other => None,
+        FileRowKind::Todo => Some(ScreenId::Todo),
+        FileRowKind::Base | FileRowKind::Folder | FileRowKind::Other => None,
     }
 }
 
@@ -749,6 +760,7 @@ fn bar_enabled(state: &State, command: CommandId) -> bool {
                 && visit(state).is_some_and(|visit| !visit.editing() && visit.note().is_some())
         }
         CommandId::Share => vault.is_some_and(|vault| vault.current.is_some()),
+        CommandId::TodoFilter | CommandId::TodoSort => crate::todo::shown(state).is_some(),
         _ => true,
     }
 }
@@ -768,6 +780,8 @@ pub fn bars_view(state: &State) -> BarsView {
         .into_iter()
         .map(|mut model| {
             model.enabled = bar_enabled(state, model.command);
+            model.marked = crate::todo::marked(state, model.command)
+                && matches!(model.command, CommandId::TodoFilter | CommandId::TodoSort);
             model.resolve_on(SurfaceId::ContentBar, &state.config.locale)
         })
         .collect();
@@ -840,6 +854,7 @@ pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) -> bool {
 
 /// The content, from the state.
 #[must_use]
+#[expect(clippy::too_many_lines, reason = "one arm per body")]
 pub fn document_view(state: &State) -> DocumentView {
     let locale = &state.config.locale;
     let Some(vault) = state.vault.as_ref() else {
@@ -884,7 +899,12 @@ pub fn document_view(state: &State) -> DocumentView {
     };
     let folder = parent(path);
     let body = match (&visit.content, visit.kind, visit.mode) {
-        (Content::Loading, _, _) => DocumentBody::Loading,
+        (Content::Loading, _, _)
+        | (
+            Content::Shell,
+            FileRowKind::Note | FileRowKind::Todo | FileRowKind::Folder | FileRowKind::Other,
+            _,
+        ) => DocumentBody::Loading,
         (Content::Failed(reason), _, _) => DocumentBody::Unavailable {
             text: strings::format(TextId::DocumentUnreadable, locale, &[("reason", reason)]),
         },
@@ -925,12 +945,11 @@ pub fn document_view(state: &State) -> DocumentView {
                 },
             }
         }
-        (Content::Shell, FileRowKind::Todo, _) => DocumentBody::Todo,
+        (Content::Todo(doc), _, _) => DocumentBody::Todo {
+            todo: crate::todo::view(state, doc),
+        },
         (Content::Shell, FileRowKind::Base, _) => DocumentBody::Base,
         (Content::Shell, FileRowKind::Image, _) => DocumentBody::Image,
-        (Content::Shell, FileRowKind::Note | FileRowKind::Folder | FileRowKind::Other, _) => {
-            DocumentBody::Loading
-        }
     };
     DocumentView {
         visit: visit.id,

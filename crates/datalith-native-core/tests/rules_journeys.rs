@@ -320,7 +320,11 @@ fn a_new_note_asks_for_the_editor_once() -> TestResult {
     });
     assert_eq!(current(&shell).as_deref(), Some("Chores.todotxt"));
     let document = shell.snapshot().document.ok_or("no document")?;
-    assert_eq!(document.body, DocumentBody::Todo);
+    assert!(
+        matches!(document.body, DocumentBody::Todo { ref todo } if todo.rows.is_empty() && todo.can_add),
+        "{:?}",
+        document.body
+    );
     Ok(())
 }
 

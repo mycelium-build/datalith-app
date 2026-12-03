@@ -651,6 +651,24 @@ impl VaultSession {
         Ok(self.render(&path, text))
     }
 
+    /// Writes `text` over the todo list at `key`, if the file still holds `base`: the text the
+    /// list's last edit started from.
+    ///
+    /// # Errors
+    /// The vault is read-only, the file changed since, or it cannot be written.
+    pub fn write_todo(&self, key: &str, base: &str, text: &str) -> Result<(), String> {
+        if !self.writable {
+            return Err("This vault is read-only".to_owned());
+        }
+        let path = self
+            .resolve(key)
+            .map_err(|_| format!("{key} is not in the vault"))?;
+        source::save_version(&path, Some(base.as_bytes()), text.as_bytes())
+            .map_err(|error| error.to_string())?;
+        self.catalog.refresh_paths(vec![path]);
+        Ok(())
+    }
+
     /// Writes `text` over the note at `key`, which the editor read as `base`. Returns whether it
     /// wrote over a version another app had saved since.
     ///

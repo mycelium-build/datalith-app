@@ -1,0 +1,177 @@
+{
+  "filters": {
+    "All": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "Completed": [
+      0
+    ],
+    "Incomplete": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "Priority A": [
+      1
+    ],
+    "Priority B": [
+      2
+    ],
+    "Priority C": [
+      3
+    ]
+  },
+  "searches": {
+    "(c)": [
+      3
+    ],
+    "+datalith": [
+      1
+    ],
+    "@guide": [
+      2,
+      3
+    ],
+    "explore": [
+      2,
+      6
+    ],
+    "nothing matches": []
+  },
+  "sorts": {
+    "Context": [
+      6,
+      7,
+      8,
+      5,
+      2,
+      3,
+      4,
+      0,
+      1
+    ],
+    "Context descending": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "Date": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "Date descending": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "Description": [
+      5,
+      2,
+      6,
+      7,
+      0,
+      1,
+      8,
+      3,
+      4
+    ],
+    "Description descending": [
+      3,
+      4,
+      8,
+      1,
+      0,
+      7,
+      6,
+      2,
+      5
+    ],
+    "Priority": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      0
+    ],
+    "Priority descending": [
+      0,
+      8,
+      7,
+      6,
+      5,
+      3,
+      4,
+      2,
+      1
+    ],
+    "Project": [
+      0,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      1
+    ],
+    "Project descending": [
+      1,
+      0,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ]
+  },
+  "tasks": [
+    "Open this Vault and take a look around @welcome",
+    "Read Welcome.md to see what this Vault contains @welcome +datalith-docs",
+    "Explore Basics.md to learn how Vaults, tabs and the sidebar work @guide",
+    "Try the search with ⌘⇧F @guide",
+    "Or use Overview.base",
+    "Discover all the formats we support in formats/ folder @formats",
+    "Explore the rest of the docs",
+    "Open a personal folder with \"Open a new vault\" in the vault selector",
+    "To try editing tasks, copy this checklist into a .todotxt file in your personal vault; this documentation is read-only"
+  ]
+}

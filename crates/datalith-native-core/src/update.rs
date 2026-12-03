@@ -345,6 +345,21 @@ pub enum Job {
         checked: bool,
         expected: String,
     },
+    /// Reads the todo list `path` for visit `visit`, as its `edits`-th edit left it.
+    ReadTodo {
+        session: u64,
+        visit: u64,
+        path: String,
+        edits: u64,
+    },
+    /// Writes `text` over the todo list `path`, if the file still holds `base`.
+    WriteTodo {
+        session: u64,
+        visit: u64,
+        path: String,
+        base: Arc<str>,
+        text: Arc<str>,
+    },
     /// Resolves `url`, followed in `from`.
     FollowLink {
         session: u64,
@@ -420,6 +435,8 @@ impl Job {
             | Self::ForgetUndo { .. }
             | Self::ReadNote { .. }
             | Self::ToggleTask { .. }
+            | Self::ReadTodo { .. }
+            | Self::WriteTodo { .. }
             | Self::FollowLink { .. }
             | Self::SaveNote { .. }
             | Self::StageDraft { .. }
@@ -469,6 +486,17 @@ pub enum JobResult {
         session: u64,
         visit: u64,
         result: Result<NoteContent, String>,
+    },
+    TodoRead {
+        session: u64,
+        visit: u64,
+        edits: u64,
+        result: Result<String, String>,
+    },
+    TodoWritten {
+        session: u64,
+        visit: u64,
+        result: Result<(), String>,
     },
     LinkFollowed {
         session: u64,
@@ -754,6 +782,7 @@ fn document_flushed(state: &mut State, saved: bool, out: &mut Outbox) {
     );
 }
 
+#[expect(clippy::too_many_lines, reason = "one arm per action")]
 fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
     match *action {
         Action::AppStarted => {
@@ -792,7 +821,10 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         }
         Action::ProviderChanged => files::provider_changed(state, out),
         Action::Command { id } => {
-            if !crate::search::command(state, id, out) && !document::command(state, id, out) {
+            if !crate::search::command(state, id, out)
+                && !crate::todo::command(state, id, out)
+                && !document::command(state, id, out)
+            {
                 files::command(state, id, out);
             }
         }
@@ -817,7 +849,9 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
             crate::search::open(state, path, out);
         }
         Action::SheetDismissed => {
-            // A write the name sheet started still reports back; the sheet just goes.
+            // A write the name sheet started still reports back; the sheet just goes. The task
+            // sheet's description is written first.
+            crate::todo::sheet_closing(state, out);
             state.sheet = None;
         }
         Action::SheetSubmit { ref text } => files::sheet_submitted(state, text, out),
@@ -841,6 +875,14 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         | Action::PropertyTapped { .. }
         | Action::EditorKeyboardDone
         | Action::SettingSet { .. } => content_action(state, action, out),
+        Action::TodoAdded { .. }
+        | Action::TodoToggled { .. }
+        | Action::TodoOpened { .. }
+        | Action::TodoCollapsed { .. }
+        | Action::TodoTagTapped { .. }
+        | Action::TodoQueryChanged { .. }
+        | Action::TodoChipCleared { .. }
+        | Action::TodoTaskEdited { .. } => crate::todo::action(state, action, out),
         Action::RowLongPressed { ref path } => files::row_long_pressed(state, path),
         Action::EmptyTreeLongPressed => files::empty_tree_long_pressed(state),
         Action::RowDropped {
@@ -889,6 +931,7 @@ fn content_action(state: &mut State, action: &Action, out: &mut Outbox) {
 /// Escape: close the sheet, else search, else the drawer, else leave editing. False when there
 /// was nothing to close: Back then goes back in history, else leaves the app.
 fn dismiss(state: &mut State, out: &mut Outbox) -> bool {
+    crate::todo::sheet_closing(state, out);
     if state.sheet.take().is_some() {
         return true;
     }
@@ -992,6 +1035,16 @@ pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec, out: &mut 
             url: target.clone(),
             text: target,
         },
+        SurfaceId::TodoFilter => Sheet::TodoFilter,
+        SurfaceId::TodoSort => Sheet::TodoSort,
+        SurfaceId::TodoTask => Sheet::TodoTask {
+            id: spec
+                .target
+                .and_then(|id| id.parse().ok())
+                .unwrap_or_default(),
+            draft: None,
+            focus: false,
+        },
         SurfaceId::VaultSwitcher
         | SurfaceId::VaultRow
         | SurfaceId::SidebarToolbar
@@ -1070,6 +1123,17 @@ fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
             visit,
             result,
         } => document::task_toggled(state, session, visit, result, out),
+        JobResult::TodoRead {
+            session,
+            visit,
+            edits,
+            result,
+        } => crate::todo::read_done(state, session, visit, edits, result),
+        JobResult::TodoWritten {
+            session,
+            visit,
+            result,
+        } => crate::todo::written(state, session, visit, result, out),
         JobResult::LinkFollowed {
             session,
             visit,

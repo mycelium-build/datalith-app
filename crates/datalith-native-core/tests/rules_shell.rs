@@ -1071,6 +1071,7 @@ fn vault_session_rules() -> TestResult {
 /// walk says both apps must show (architecture §12.7).
 #[cfg(feature = "parity-walk")]
 #[test]
+#[expect(clippy::too_many_lines, reason = "one branch per kind of surface")]
 fn parity_views_come_from_the_catalog() -> TestResult {
     use datalith_native_core::catalog::{ScreenId, SurfaceId, WALK};
     let _documentation = documentation_lock();
@@ -1107,7 +1108,7 @@ fn parity_views_come_from_the_catalog() -> TestResult {
                     } else if step.screen == ScreenId::Search {
                         // The search panel, over the content: its bar beside the field.
                         assert!(shell_view.search_open, "{}: search is not open", step.key);
-                        let search = update.search.clone().ok_or("no search slice")?;
+                        let search = update.search.ok_or("no search slice")?;
                         shown.push((search.bar.surface, search.bar.items));
                     } else {
                         // A content screen: the document it names, and the bar that shows: the
@@ -1134,8 +1135,15 @@ fn parity_views_come_from_the_catalog() -> TestResult {
             }
             let mut vault_rows = Vec::new();
             match shell_view.sheet {
-                Some(SheetView::Actions { actions, .. }) => {
+                Some(
+                    SheetView::Actions { actions, .. }
+                    | SheetView::TodoFilter { actions, .. }
+                    | SheetView::TodoSort { actions, .. },
+                ) => {
                     shown.push((actions.surface, actions.items));
+                }
+                Some(SheetView::TodoTask { task }) => {
+                    shown.push((task.actions.surface, task.actions.items));
                 }
                 Some(SheetView::Vaults {
                     actions,

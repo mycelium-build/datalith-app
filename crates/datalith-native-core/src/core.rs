@@ -213,6 +213,32 @@ impl JobContext {
                     .ok_or_else(|| "the vault was closed".to_owned())
                     .and_then(|current| current.toggle_task(&path, mark, checked, &expected)),
             },
+            Job::ReadTodo {
+                session,
+                visit,
+                path,
+                edits,
+            } => JobResult::TodoRead {
+                session,
+                visit,
+                edits,
+                result: vault::current(&self.session, session)
+                    .ok_or_else(|| "the vault was closed".to_owned())
+                    .and_then(|current| current.read_text(&path)),
+            },
+            Job::WriteTodo {
+                session,
+                visit,
+                path,
+                base,
+                text,
+            } => JobResult::TodoWritten {
+                session,
+                visit,
+                result: vault::current(&self.session, session)
+                    .ok_or_else(|| "the vault was closed".to_owned())
+                    .and_then(|current| current.write_todo(&path, &base, &text)),
+            },
             Job::FollowLink {
                 session,
                 visit,

@@ -88,6 +88,29 @@ flat_enum! {
         EditorDone,
         /// Closes the search panel.
         SearchClose,
+        /// The todo list's Filter sheet (§11, decision 8).
+        TodoFilter,
+        /// The todo list's Sort sheet.
+        TodoSort,
+        /// The Filter sheet's choices: the desktop's filters.
+        TodoShowAll,
+        TodoShowIncomplete,
+        TodoShowCompleted,
+        TodoShowPriorityA,
+        TodoShowPriorityB,
+        TodoShowPriorityC,
+        /// The Sort sheet's choices: the desktop's sorts, then the direction.
+        TodoSortPriority,
+        TodoSortDate,
+        TodoSortDescription,
+        TodoSortProject,
+        TodoSortContext,
+        TodoSortAscending,
+        TodoSortDescending,
+        /// The task sheet: "New subtask" first under the task, shown with the keyboard up.
+        TodoAddSubtask,
+        /// The task sheet: deletes the task and its subtasks; the toast offers Undo.
+        TodoDelete,
     }
 }
 
@@ -124,6 +147,12 @@ flat_enum! {
         KeyboardBar,
         /// Beside the search field: Cancel.
         SearchBar,
+        /// The todo list's Filter sheet.
+        TodoFilter,
+        /// The todo list's Sort sheet.
+        TodoSort,
+        /// The actions of a task's sheet, under its fields.
+        TodoTask,
     }
 }
 
@@ -158,6 +187,8 @@ flat_enum! {
         Image,
         /// The search panel, over the content.
         Search,
+        /// A todo.txt list.
+        Todo,
     }
 }
 
@@ -475,6 +506,84 @@ impl CommandId {
             Self::SearchClose => {
                 CommandSpec::new("search.close", TextId::CommandSearchClose, IconId::Close)
             }
+            Self::TodoFilter => {
+                CommandSpec::new("todo.filter", TextId::CommandTodoFilter, IconId::Funnel)
+            }
+            Self::TodoSort => {
+                CommandSpec::new("todo.sort", TextId::CommandTodoSort, IconId::ArrowUpAz)
+            }
+            Self::TodoShowAll => {
+                CommandSpec::new("todo.show.all", TextId::CommandTodoShowAll, IconId::Todo)
+            }
+            Self::TodoShowIncomplete => CommandSpec::new(
+                "todo.show.incomplete",
+                TextId::CommandTodoShowIncomplete,
+                IconId::Checkbox,
+            ),
+            Self::TodoShowCompleted => CommandSpec::new(
+                "todo.show.completed",
+                TextId::CommandTodoShowCompleted,
+                IconId::Check,
+            ),
+            Self::TodoShowPriorityA => CommandSpec::new(
+                "todo.show.priority_a",
+                TextId::CommandTodoShowPriorityA,
+                IconId::Funnel,
+            ),
+            Self::TodoShowPriorityB => CommandSpec::new(
+                "todo.show.priority_b",
+                TextId::CommandTodoShowPriorityB,
+                IconId::Funnel,
+            ),
+            Self::TodoShowPriorityC => CommandSpec::new(
+                "todo.show.priority_c",
+                TextId::CommandTodoShowPriorityC,
+                IconId::Funnel,
+            ),
+            Self::TodoSortPriority => CommandSpec::new(
+                "todo.sort.priority",
+                TextId::CommandTodoSortPriority,
+                IconId::ArrowUpAz,
+            ),
+            Self::TodoSortDate => CommandSpec::new(
+                "todo.sort.date",
+                TextId::CommandTodoSortDate,
+                IconId::ArrowUpAz,
+            ),
+            Self::TodoSortDescription => CommandSpec::new(
+                "todo.sort.description",
+                TextId::CommandTodoSortDescription,
+                IconId::ArrowUpAz,
+            ),
+            Self::TodoSortProject => CommandSpec::new(
+                "todo.sort.project",
+                TextId::CommandTodoSortProject,
+                IconId::ArrowUpAz,
+            ),
+            Self::TodoSortContext => CommandSpec::new(
+                "todo.sort.context",
+                TextId::CommandTodoSortContext,
+                IconId::ArrowUpAz,
+            ),
+            Self::TodoSortAscending => CommandSpec::new(
+                "todo.sort.ascending",
+                TextId::CommandTodoSortAscending,
+                IconId::ArrowUp,
+            ),
+            Self::TodoSortDescending => CommandSpec::new(
+                "todo.sort.descending",
+                TextId::CommandTodoSortDescending,
+                IconId::ArrowDown,
+            ),
+            Self::TodoAddSubtask => CommandSpec::new(
+                "todo.add_subtask",
+                TextId::CommandTodoAddSubtask,
+                IconId::Plus,
+            ),
+            Self::TodoDelete => CommandSpec {
+                destructive: true,
+                ..CommandSpec::new("todo.delete", TextId::CommandTodoDelete, IconId::Trash)
+            },
         }
     }
 }
@@ -496,6 +605,9 @@ impl SurfaceId {
             Self::LinkActions => "sheet.link_actions",
             Self::KeyboardBar => "keyboard.bar",
             Self::SearchBar => "search.bar",
+            Self::TodoFilter => "sheet.todo_filter",
+            Self::TodoSort => "sheet.todo_sort",
+            Self::TodoTask => "sheet.todo_task",
         }
     }
 
@@ -515,7 +627,10 @@ impl SurfaceId {
             | Self::ContentBar
             | Self::LinkActions
             | Self::KeyboardBar
-            | Self::SearchBar => &[],
+            | Self::SearchBar
+            | Self::TodoFilter
+            | Self::TodoSort
+            | Self::TodoTask => &[],
         }
     }
 
@@ -534,7 +649,10 @@ impl SurfaceId {
             | Self::VaultSwitcher
             | Self::VaultRow
             | Self::NoVault
-            | Self::LinkActions => SurfaceKind::ActionList,
+            | Self::LinkActions
+            | Self::TodoFilter
+            | Self::TodoSort
+            | Self::TodoTask => SurfaceKind::ActionList,
         }
     }
 
@@ -584,6 +702,7 @@ impl ScreenId {
             Self::NoteEditing => "note.editing",
             Self::Image => "image",
             Self::Search => "search",
+            Self::Todo => "todo",
         }
     }
 
@@ -592,7 +711,9 @@ impl ScreenId {
         match self {
             Self::Sidebar | Self::Empty => TitleRule::VaultName,
             Self::NoVault => TitleRule::Text(TextId::ScreenNoVaultTitle),
-            Self::NoteReading | Self::NoteEditing | Self::Image => TitleRule::DocumentTitle,
+            Self::NoteReading | Self::NoteEditing | Self::Image | Self::Todo => {
+                TitleRule::DocumentTitle
+            }
             Self::Search => TitleRule::Text(TextId::ScreenSearchTitle),
         }
     }
@@ -603,7 +724,7 @@ impl ScreenId {
         match self {
             Self::Sidebar => &[SurfaceId::SidebarHeader, SurfaceId::SidebarToolbar],
             Self::NoVault => &[SurfaceId::NoVault],
-            Self::Empty | Self::NoteReading | Self::Image => &[SurfaceId::ContentBar],
+            Self::Empty | Self::NoteReading | Self::Image | Self::Todo => &[SurfaceId::ContentBar],
             Self::NoteEditing => &[SurfaceId::ContentBar, SurfaceId::KeyboardBar],
             Self::Search => &[SurfaceId::SearchBar],
         }
@@ -623,6 +744,11 @@ impl ScreenId {
                 SurfaceId::VaultRow,
             ],
             Self::NoteReading => &[SurfaceId::LinkActions],
+            Self::Todo => &[
+                SurfaceId::TodoFilter,
+                SurfaceId::TodoSort,
+                SurfaceId::TodoTask,
+            ],
             Self::NoVault | Self::Empty | Self::NoteEditing | Self::Image | Self::Search => &[],
         }
     }

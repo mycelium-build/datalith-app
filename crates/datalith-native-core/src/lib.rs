@@ -26,6 +26,7 @@ pub mod strings;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 pub mod toasts;
+pub mod todo;
 pub mod update;
 pub mod vault;
 pub mod view;
@@ -55,6 +56,7 @@ pub use reader::{
     ReaderBlock, ReaderBlockKind, ReaderProperty, ReaderSpan, ReaderValue, ReaderView, SpanRole,
 };
 pub use search::{RecentRow, ScoreTier, SearchBody, SearchHit, SearchView};
+pub use todo::{TodoChip, TodoChoice, TodoEdit, TodoLabels, TodoRow, TodoTaskView, TodoView};
 pub use view::{
     Action, AppConfig, BarsView, DocumentBody, DocumentView, EditorStart, Effect, FileRow,
     FileRowKind, FolderChoice, LayoutClass, LifecycleView, LinkVault, PlatformKind, PrefsStatus,

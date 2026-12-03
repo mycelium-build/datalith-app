@@ -81,7 +81,8 @@
       "NoteReading",
       "NoteEditing",
       "Image",
-      "Search"
+      "Search",
+      "Todo"
     ],
     "SearchBody": [
       "Hint",
@@ -94,7 +95,10 @@
       "Actions",
       "Name",
       "MoveTo",
-      "Vaults"
+      "Vaults",
+      "TodoFilter",
+      "TodoSort",
+      "TodoTask"
     ],
     "ShellRoute": [
       "NoVault",
@@ -121,7 +125,10 @@
       "ContentBar",
       "LinkActions",
       "KeyboardBar",
-      "SearchBar"
+      "SearchBar",
+      "TodoFilter",
+      "TodoSort",
+      "TodoTask"
     ],
     "SurfaceKind": [
       "Bar",
@@ -442,6 +449,159 @@
       "key": "search.close",
       "label": "Cancel",
       "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Funnel",
+      "id": "TodoFilter",
+      "key": "todo.filter",
+      "label": "Filter",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "ArrowUpAz",
+      "id": "TodoSort",
+      "key": "todo.sort",
+      "label": "Sort",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Todo",
+      "id": "TodoShowAll",
+      "key": "todo.show.all",
+      "label": "All",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Checkbox",
+      "id": "TodoShowIncomplete",
+      "key": "todo.show.incomplete",
+      "label": "Incomplete",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Check",
+      "id": "TodoShowCompleted",
+      "key": "todo.show.completed",
+      "label": "Completed",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Funnel",
+      "id": "TodoShowPriorityA",
+      "key": "todo.show.priority_a",
+      "label": "Priority A",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Funnel",
+      "id": "TodoShowPriorityB",
+      "key": "todo.show.priority_b",
+      "label": "Priority B",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Funnel",
+      "id": "TodoShowPriorityC",
+      "key": "todo.show.priority_c",
+      "label": "Priority C",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "ArrowUpAz",
+      "id": "TodoSortPriority",
+      "key": "todo.sort.priority",
+      "label": "Priority",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "ArrowUpAz",
+      "id": "TodoSortDate",
+      "key": "todo.sort.date",
+      "label": "Date",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "ArrowUpAz",
+      "id": "TodoSortDescription",
+      "key": "todo.sort.description",
+      "label": "Description",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "ArrowUpAz",
+      "id": "TodoSortProject",
+      "key": "todo.sort.project",
+      "label": "Project",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "ArrowUpAz",
+      "id": "TodoSortContext",
+      "key": "todo.sort.context",
+      "label": "Context",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "ArrowUp",
+      "id": "TodoSortAscending",
+      "key": "todo.sort.ascending",
+      "label": "Ascending",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "ArrowDown",
+      "id": "TodoSortDescending",
+      "key": "todo.sort.descending",
+      "label": "Descending",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Plus",
+      "id": "TodoAddSubtask",
+      "key": "todo.add_subtask",
+      "label": "Add subtask",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": true,
+      "icon": "Trash",
+      "id": "TodoDelete",
+      "key": "todo.delete",
+      "label": "Delete",
+      "shortcut": null
     }
   ],
   "icons": [
@@ -614,6 +774,10 @@
       "stem": "pen"
     },
     {
+      "id": "Plus",
+      "stem": "plus"
+    },
+    {
       "id": "Redo",
       "stem": "redo"
     },
@@ -732,6 +896,19 @@
       "title": {
         "Text": "screen.search.title"
       }
+    },
+    {
+      "id": "Todo",
+      "key": "todo",
+      "sheets": [
+        "TodoFilter",
+        "TodoSort",
+        "TodoTask"
+      ],
+      "surfaces": [
+        "ContentBar"
+      ],
+      "title": "DocumentTitle"
     }
   ],
   "settings": [
@@ -796,6 +973,23 @@
     "command.search.close": "Cancel",
     "command.settings.open": "Settings",
     "command.sidebar.toggle": "Sidebar",
+    "command.todo.add_subtask": "Add subtask",
+    "command.todo.delete": "Delete",
+    "command.todo.filter": "Filter",
+    "command.todo.show.all": "All",
+    "command.todo.show.completed": "Completed",
+    "command.todo.show.incomplete": "Incomplete",
+    "command.todo.show.priority_a": "Priority A",
+    "command.todo.show.priority_b": "Priority B",
+    "command.todo.show.priority_c": "Priority C",
+    "command.todo.sort": "Sort",
+    "command.todo.sort.ascending": "Ascending",
+    "command.todo.sort.context": "Context",
+    "command.todo.sort.date": "Date",
+    "command.todo.sort.descending": "Descending",
+    "command.todo.sort.description": "Description",
+    "command.todo.sort.priority": "Priority",
+    "command.todo.sort.project": "Project",
     "command.vault.documentation": "Datalith Documentation",
     "command.vault.open_folder": "Open folder…",
     "command.vault.remove": "Remove",
@@ -848,9 +1042,33 @@
     "toast.note_renamed_outside": "{name} was renamed to {new} in another app. Your changes follow it",
     "toast.path_copied": "Path copied",
     "toast.renamed": "Renamed · {count} links updated",
+    "toast.task_deleted": "Task deleted",
+    "toast.todo_changed": "Task list has changed",
     "toast.undo": "Undo",
     "toast.vault_kept": "Your changes couldn't be saved, so {name} stays open",
-    "toast.vault_unavailable": "Can't open {name}"
+    "toast.vault_unavailable": "Can't open {name}",
+    "todo.add": "Add a task…",
+    "todo.clear_chip": "Clear {chip}",
+    "todo.clear_search": "Clear search",
+    "todo.collapsed": "Collapsed",
+    "todo.complete": "Complete",
+    "todo.empty": "No tasks yet",
+    "todo.expanded": "Expanded",
+    "todo.incomplete": "Mark incomplete",
+    "todo.no_match": "No tasks match",
+    "todo.parse_error": "This list could not be read: {reason}",
+    "todo.progress": "{done} of {total} completed",
+    "todo.search": "Search tasks…",
+    "todo.subtasks": "Subtasks",
+    "todo.task.clear_date": "Clear date",
+    "todo.task.date": "Creation date",
+    "todo.task.description": "Description",
+    "todo.task.priority": "Priority",
+    "todo.task.priority_down": "Decrease priority",
+    "todo.task.priority_none": "None",
+    "todo.task.priority_up": "Increase priority",
+    "todo.task.set_date": "Set date",
+    "todo.task.title": "Task"
   },
   "surfaces": [
     {
@@ -1159,6 +1377,22 @@
           "command": "Share",
           "group": 2,
           "order": 2
+        },
+        {
+          "availability": {
+            "On": "Todo"
+          },
+          "command": "TodoFilter",
+          "group": 2,
+          "order": 3
+        },
+        {
+          "availability": {
+            "On": "Todo"
+          },
+          "command": "TodoSort",
+          "group": 2,
+          "order": 4
         }
       ]
     },
@@ -1328,6 +1562,117 @@
           "availability": "Always",
           "command": "SearchClose",
           "group": 0,
+          "order": 0
+        }
+      ]
+    },
+    {
+      "id": "TodoFilter",
+      "key": "sheet.todo_filter",
+      "kind": "ActionList",
+      "placements": [
+        {
+          "availability": "Always",
+          "command": "TodoShowAll",
+          "group": 0,
+          "order": 0
+        },
+        {
+          "availability": "Always",
+          "command": "TodoShowIncomplete",
+          "group": 0,
+          "order": 1
+        },
+        {
+          "availability": "Always",
+          "command": "TodoShowCompleted",
+          "group": 0,
+          "order": 2
+        },
+        {
+          "availability": "Always",
+          "command": "TodoShowPriorityA",
+          "group": 0,
+          "order": 3
+        },
+        {
+          "availability": "Always",
+          "command": "TodoShowPriorityB",
+          "group": 0,
+          "order": 4
+        },
+        {
+          "availability": "Always",
+          "command": "TodoShowPriorityC",
+          "group": 0,
+          "order": 5
+        }
+      ]
+    },
+    {
+      "id": "TodoSort",
+      "key": "sheet.todo_sort",
+      "kind": "ActionList",
+      "placements": [
+        {
+          "availability": "Always",
+          "command": "TodoSortPriority",
+          "group": 0,
+          "order": 0
+        },
+        {
+          "availability": "Always",
+          "command": "TodoSortDate",
+          "group": 0,
+          "order": 1
+        },
+        {
+          "availability": "Always",
+          "command": "TodoSortDescription",
+          "group": 0,
+          "order": 2
+        },
+        {
+          "availability": "Always",
+          "command": "TodoSortProject",
+          "group": 0,
+          "order": 3
+        },
+        {
+          "availability": "Always",
+          "command": "TodoSortContext",
+          "group": 0,
+          "order": 4
+        },
+        {
+          "availability": "Always",
+          "command": "TodoSortAscending",
+          "group": 1,
+          "order": 0
+        },
+        {
+          "availability": "Always",
+          "command": "TodoSortDescending",
+          "group": 1,
+          "order": 1
+        }
+      ]
+    },
+    {
+      "id": "TodoTask",
+      "key": "sheet.todo_task",
+      "kind": "ActionList",
+      "placements": [
+        {
+          "availability": "Writable",
+          "command": "TodoAddSubtask",
+          "group": 0,
+          "order": 0
+        },
+        {
+          "availability": "Writable",
+          "command": "TodoDelete",
+          "group": 1,
           "order": 0
         }
       ]
@@ -2972,6 +3317,490 @@
       "typed": null,
       "vault": "Copy",
       "writable": true
+    },
+    {
+      "current": "Tour.todotxt",
+      "key": "todo",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Todo",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Funnel",
+              "key": "todo.filter",
+              "label": "command.todo.filter",
+              "marked": false,
+              "order": 3
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "ArrowUpAz",
+              "key": "todo.sort",
+              "label": "command.todo.sort",
+              "marked": false,
+              "order": 4
+            }
+          ],
+          "surface": "content.bar"
+        }
+      ],
+      "target": null,
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Tour.todotxt",
+      "key": "todo.read_only",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Todo",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Funnel",
+              "key": "todo.filter",
+              "label": "command.todo.filter",
+              "marked": false,
+              "order": 3
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "ArrowUpAz",
+              "key": "todo.sort",
+              "label": "command.todo.sort",
+              "marked": false,
+              "order": 4
+            }
+          ],
+          "surface": "content.bar"
+        }
+      ],
+      "target": null,
+      "typed": null,
+      "vault": "Documentation",
+      "writable": false
+    },
+    {
+      "current": "Tour.todotxt",
+      "key": "sheet.todo_filter",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Todo",
+      "sheet": "TodoFilter",
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Funnel",
+              "key": "todo.filter",
+              "label": "command.todo.filter",
+              "marked": false,
+              "order": 3
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "ArrowUpAz",
+              "key": "todo.sort",
+              "label": "command.todo.sort",
+              "marked": false,
+              "order": 4
+            }
+          ],
+          "surface": "content.bar"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Todo",
+              "key": "todo.show.all",
+              "label": "command.todo.show.all",
+              "marked": true,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Checkbox",
+              "key": "todo.show.incomplete",
+              "label": "command.todo.show.incomplete",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Check",
+              "key": "todo.show.completed",
+              "label": "command.todo.show.completed",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Funnel",
+              "key": "todo.show.priority_a",
+              "label": "command.todo.show.priority_a",
+              "marked": false,
+              "order": 3
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Funnel",
+              "key": "todo.show.priority_b",
+              "label": "command.todo.show.priority_b",
+              "marked": false,
+              "order": 4
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Funnel",
+              "key": "todo.show.priority_c",
+              "label": "command.todo.show.priority_c",
+              "marked": false,
+              "order": 5
+            }
+          ],
+          "surface": "sheet.todo_filter"
+        }
+      ],
+      "target": null,
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Tour.todotxt",
+      "key": "sheet.todo_sort",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Todo",
+      "sheet": "TodoSort",
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Funnel",
+              "key": "todo.filter",
+              "label": "command.todo.filter",
+              "marked": false,
+              "order": 3
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "ArrowUpAz",
+              "key": "todo.sort",
+              "label": "command.todo.sort",
+              "marked": false,
+              "order": 4
+            }
+          ],
+          "surface": "content.bar"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ArrowUpAz",
+              "key": "todo.sort.priority",
+              "label": "command.todo.sort.priority",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ArrowUpAz",
+              "key": "todo.sort.date",
+              "label": "command.todo.sort.date",
+              "marked": true,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ArrowUpAz",
+              "key": "todo.sort.description",
+              "label": "command.todo.sort.description",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ArrowUpAz",
+              "key": "todo.sort.project",
+              "label": "command.todo.sort.project",
+              "marked": false,
+              "order": 3
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ArrowUpAz",
+              "key": "todo.sort.context",
+              "label": "command.todo.sort.context",
+              "marked": false,
+              "order": 4
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "ArrowUp",
+              "key": "todo.sort.ascending",
+              "label": "command.todo.sort.ascending",
+              "marked": true,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "ArrowDown",
+              "key": "todo.sort.descending",
+              "label": "command.todo.sort.descending",
+              "marked": false,
+              "order": 1
+            }
+          ],
+          "surface": "sheet.todo_sort"
+        }
+      ],
+      "target": null,
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Tour.todotxt",
+      "key": "sheet.todo_task",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Todo",
+      "sheet": "TodoTask",
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Funnel",
+              "key": "todo.filter",
+              "label": "command.todo.filter",
+              "marked": false,
+              "order": 3
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "ArrowUpAz",
+              "key": "todo.sort",
+              "label": "command.todo.sort",
+              "marked": false,
+              "order": 4
+            }
+          ],
+          "surface": "content.bar"
+        },
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Plus",
+              "key": "todo.add_subtask",
+              "label": "command.todo.add_subtask",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Trash",
+              "key": "todo.delete",
+              "label": "command.todo.delete",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "sheet.todo_task"
+        }
+      ],
+      "target": "1",
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Tour.todotxt",
+      "key": "sheet.todo_task.read_only",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Todo",
+      "sheet": "TodoTask",
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Funnel",
+              "key": "todo.filter",
+              "label": "command.todo.filter",
+              "marked": false,
+              "order": 3
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "ArrowUpAz",
+              "key": "todo.sort",
+              "label": "command.todo.sort",
+              "marked": false,
+              "order": 4
+            }
+          ],
+          "surface": "content.bar"
+        },
+        {
+          "items": [],
+          "surface": "sheet.todo_task"
+        }
+      ],
+      "target": "1",
+      "typed": null,
+      "vault": "Documentation",
+      "writable": false
     }
   ]
 }

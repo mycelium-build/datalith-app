@@ -51,31 +51,6 @@ impl std::fmt::Debug for TodoTxtWorkspace {
     }
 }
 
-impl Clone for TodoTxtWorkspace {
-    fn clone(&self) -> Self {
-        // `TodoTxt` is not `Clone`: the same options again, with the same tasks.
-        let mut todo = new_todo(Self::options(
-            &self.path,
-            self.read_only,
-            self.source.is_some(),
-        ));
-        todo.tasks.clone_from(&self.todo.tasks);
-        Self {
-            todo,
-            path: self.path.clone(),
-            source: self.source.clone(),
-            search_query: self.search_query.clone(),
-            filter: self.filter,
-            sort: self.sort,
-            sort_descending: self.sort_descending,
-            expanded: self.expanded.clone(),
-            selected: self.selected,
-            parse_errors: self.parse_errors.clone(),
-            read_only: self.read_only,
-        }
-    }
-}
-
 fn new_todo(options: TodoOptions) -> TodoTxt {
     // `TodoTxt::new` only fails when a configured extension fails to initialize; the options here
     // register no extensions.

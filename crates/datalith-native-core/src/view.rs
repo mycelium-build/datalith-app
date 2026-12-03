@@ -198,6 +198,38 @@ pub enum Action {
     /// ✓: the same toggle as Read, back to reading once the text is saved (spec §5.13). The
     /// keyboard bar's ✓ goes to `EditorSession::command`, which sends this.
     EditorKeyboardDone,
+    /// The add field's Return, with its text: a task at the end of the list.
+    TodoAdded {
+        text: String,
+    },
+    /// A task's checkbox.
+    TodoToggled {
+        id: u32,
+    },
+    /// A tap on a task: its sheet.
+    TodoOpened {
+        id: u32,
+    },
+    /// A parent's disclosure: collapses or expands its subtasks.
+    TodoCollapsed {
+        id: u32,
+    },
+    /// A `+project` or `@context` pill: the list shows only the tasks that carry it.
+    TodoTagTapped {
+        tag: String,
+    },
+    /// The text of the "Search tasks…" field changed.
+    TodoQueryChanged {
+        query: String,
+    },
+    /// A filter chip: clears that filter (`TodoChip::key`).
+    TodoChipCleared {
+        key: String,
+    },
+    /// A field of the task sheet.
+    TodoTaskEdited {
+        edit: crate::todo::TodoEdit,
+    },
     /// Any setting of the schema (§12.4): `value` is a choice's key. A value the schema does not
     /// offer changes nothing.
     SettingSet {
@@ -277,6 +309,7 @@ pub struct ShellView {
 listed_enum! {
 /// A sheet, drawn natively (a closed kind). Text typed in a sheet stays in the native field and
 /// comes back in `SheetSubmit`; a validation error comes back in the next `SheetView`.
+#[expect(clippy::large_enum_variant, reason = "one sheet at a time; the shells get it by value")]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum SheetView {
     /// Rows of direct actions: a tree row's, the tree's empty space's, or New note's long press.
@@ -309,6 +342,20 @@ pub enum SheetView {
         rows: Vec<VaultRow>,
         row_actions: SurfaceView,
         actions: SurfaceView,
+    },
+    /// The todo list's Filter: its choices are `actions`, the one shown marked.
+    TodoFilter {
+        title: String,
+        actions: SurfaceView,
+    },
+    /// The todo list's Sort: the orders, then ascending or descending, the ones shown marked.
+    TodoSort {
+        title: String,
+        actions: SurfaceView,
+    },
+    /// A task's sheet.
+    TodoTask {
+        task: crate::todo::TodoTaskView,
     },
 }
 }
@@ -539,8 +586,7 @@ pub enum Effect {
         text: String,
     },
     /// An item was renamed or moved from `from` to `to`, or deleted (`to` is `None`); what was
-    /// under a folder went with it. The todo list or Base the shell's own screens show follows it
-    /// (until S5, S6); the core rewrites ← → and the recent files itself. Sent before the update
+    /// under a folder went with it. The Base the shell's own screens show follows it (until S6); the core rewrites ← → and the recent files itself. Sent before the update
     /// that shows it.
     PathChanged {
         from: String,
@@ -588,8 +634,8 @@ pub enum DocumentBody {
     Loading,
     NoteReading { reader: ReaderView },
     NoteEditing { editor: EditorStart },
-    /// A todo.txt file: the shell's own screen draws it until S5C.
-    Todo,
+    /// A todo.txt list.
+    Todo { todo: crate::todo::TodoView },
     /// A Base: the shell's own screens draw it until S6C.
     Base,
     /// An image: `DocumentView::path`'s bytes.

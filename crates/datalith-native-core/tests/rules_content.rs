@@ -222,7 +222,8 @@ fn keys(list: &[&str], enabled: &[bool]) -> Option<Vec<(String, bool)>> {
 /// The bottom bar per context, write access and layout (spec §5.12, §5.13; iOS §4.11, §4.12): ←
 /// → first, greyed on a fresh trail; Edit in reading, Read in editing with the keyboard down,
 /// no bar with it up; Share on notes and images; the sidebar toggle on wide layouts; ← → alone
-/// on an empty vault, a todo list and a Base (their actions come with their slices); no Edit in a
+/// on an empty vault and a Base (its actions come with its slice); ← → · Filter · Sort on a todo
+/// list (§11, decision 8); no Edit in a
 /// read-only vault; no bar without a vault.
 #[test]
 fn bars_match_the_spec_table() -> TestResult {
@@ -258,10 +259,14 @@ fn bars_match_the_spec_table() -> TestResult {
         &[false, false, true],
     );
     assert_eq!(bar(&shell)?, image, "image");
-    for other in ["Tour.todotxt", "Overview.base"] {
-        open(&mut shell, other);
-        assert_eq!(bar(&shell)?, keys(&nav, &[false, false]), "{other}");
-    }
+    open(&mut shell, "Tour.todotxt");
+    let todo = keys(
+        &["nav.back", "nav.forward", "todo.filter", "todo.sort"],
+        &[false, false, true, true],
+    );
+    assert_eq!(bar(&shell)?, todo, "todo list");
+    open(&mut shell, "Overview.base");
+    assert_eq!(bar(&shell)?, keys(&nav, &[false, false]), "Overview.base");
     shell.dispatch(Action::LayoutChanged {
         class: LayoutClass::Wide,
     });

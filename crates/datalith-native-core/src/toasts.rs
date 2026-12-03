@@ -38,6 +38,8 @@ pub struct ToastEntry {
     pub icon: IconId,
     pub text: String,
     pub undo: Option<UndoRef>,
+    /// A deleted task's Undo.
+    pub todo: Option<crate::todo::TodoUndo>,
     /// The label of a legacy screen's action (the strangler bridge, `App::legacy_toast`): the shell
     /// runs it on `ToastAction`, the core only ends the toast. Gone in X1.
     pub action: Option<String>,
@@ -59,6 +61,7 @@ impl ToastEntry {
             icon,
             text,
             undo: None,
+            todo: None,
             action: None,
             session: None,
             effect: None,
@@ -69,6 +72,7 @@ impl ToastEntry {
     #[must_use]
     pub const fn duration(&self) -> Duration {
         if self.undo.is_some()
+            || self.todo.is_some()
             || self.action.is_some()
             || self.effect.is_some()
             || matches!(self.kind, ToastKind::Error)
@@ -86,10 +90,10 @@ impl ToastEntry {
             kind: self.kind,
             icon: self.icon,
             text: self.text.clone(),
-            action: match (&self.undo, &self.effect) {
-                (Some(_), _) => Some(strings::text(TextId::ToastUndo, locale).to_owned()),
-                (None, Some((label, _))) => Some(strings::text(*label, locale).to_owned()),
-                (None, None) => self.action.clone(),
+            action: match (self.undo.is_some() || self.todo.is_some(), &self.effect) {
+                (true, _) => Some(strings::text(TextId::ToastUndo, locale).to_owned()),
+                (false, Some((label, _))) => Some(strings::text(*label, locale).to_owned()),
+                (false, None) => self.action.clone(),
             },
         }
     }
@@ -113,6 +117,15 @@ pub fn push(
     let toast = ToastEntry {
         undo,
         ..ToastEntry::new(next_id(state), kind, icon, text)
+    };
+    show(state, toast, out);
+}
+
+/// Shows a deleted task's toast, whose Undo restores it.
+pub fn push_todo(state: &mut State, text: String, undo: crate::todo::TodoUndo, out: &mut Outbox) {
+    let toast = ToastEntry {
+        todo: Some(undo),
+        ..ToastEntry::new(next_id(state), ToastKind::Info, IconId::Trash, text)
     };
     show(state, toast, out);
 }
@@ -201,7 +214,7 @@ pub fn end_undoable(state: &mut State, out: &mut Outbox) {
     let ids: Vec<u64> = state
         .toasts
         .iter()
-        .filter(|toast| toast.undo.is_some() || toast.session.is_some())
+        .filter(|toast| toast.undo.is_some() || toast.todo.is_some() || toast.session.is_some())
         .map(|toast| toast.id)
         .collect();
     for id in ids {
@@ -215,7 +228,11 @@ pub fn act(state: &mut State, id: u64, out: &mut Outbox) {
     let Some(toast) = state.toasts.iter().find(|toast| toast.id == id) else {
         return;
     };
-    if toast.undo.is_none() && toast.effect.is_none() && toast.action.is_none() {
+    if toast.undo.is_none()
+        && toast.todo.is_none()
+        && toast.effect.is_none()
+        && toast.action.is_none()
+    {
         return;
     }
     let Some(toast) = take(state, id, out) else {
@@ -226,6 +243,10 @@ pub fn act(state: &mut State, id: u64, out: &mut Outbox) {
         // first, as Open folder… in the vault switcher does.
         state.sheet = None;
         out.effects.push(effect);
+        return;
+    }
+    if let Some(undo) = toast.todo {
+        crate::todo::undo(state, undo, out);
         return;
     }
     let Some(undo) = toast.undo else {
