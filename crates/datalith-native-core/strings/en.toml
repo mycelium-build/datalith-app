@@ -72,6 +72,9 @@
 "toast.note_overwritten" = "{name} changed in another app. Your version was saved over it"
 "toast.draft_restored" = "Restored unsaved changes to {name}"
 "toast.note_not_saved" = "{name} couldn't be saved: {reason}"
+"toast.draft_restored_conflict" = "Restored unsaved changes to {name}. The version another app saved meanwhile is in {copy}"
+"toast.note_renamed_outside" = "{name} was renamed to {new} in another app. Your changes follow it"
+"toast.note_gone_outside" = "{name} was moved or deleted in another app. Your text was saved to it again"
 
 "settings.root.title" = "Settings"
 "setting.group.general" = "General"

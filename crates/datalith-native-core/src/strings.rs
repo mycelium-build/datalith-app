@@ -111,6 +111,9 @@ texts! {
     ToastNoteOverwritten => "toast.note_overwritten",
     ToastDraftRestored => "toast.draft_restored",
     ToastNoteNotSaved => "toast.note_not_saved",
+    ToastDraftRestoredConflict => "toast.draft_restored_conflict",
+    ToastNoteRenamedOutside => "toast.note_renamed_outside",
+    ToastNoteGoneOutside => "toast.note_gone_outside",
 }
 
 /// The language every other one falls back to, key by key.

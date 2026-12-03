@@ -353,6 +353,23 @@ pub enum Job {
         base: Arc<str>,
         text: Arc<str>,
     },
+    /// Stages `text` as the draft of the note `path`, without writing it: typing that never pauses.
+    StageDraft {
+        session: u64,
+        generation: u64,
+        path: String,
+        text: Arc<str>,
+    },
+    /// The note in editing `path` left the tree with `text` unsaved: stage it, then look for the
+    /// note among `candidates` (renamed outside), by `base` or `text`.
+    FindNote {
+        session: u64,
+        generation: u64,
+        path: String,
+        candidates: Vec<String>,
+        base: Arc<str>,
+        text: Arc<str>,
+    },
     /// Reads the note in editing again: the catalog saw it change.
     CheckNote {
         session: u64,
@@ -385,6 +402,8 @@ impl Job {
             | Self::ToggleTask { .. }
             | Self::FollowLink { .. }
             | Self::SaveNote { .. }
+            | Self::StageDraft { .. }
+            | Self::FindNote { .. }
             | Self::CheckNote { .. } => Lane::Serial,
             Self::Suggest { .. } => Lane::Query(QueryKind::Wikilink),
         }
@@ -447,6 +466,18 @@ pub enum JobResult {
         generation: u64,
         result: Result<String, String>,
     },
+    DraftStaged {
+        session: u64,
+        generation: u64,
+        result: Result<(), String>,
+    },
+    /// Where the note `path` in editing went: `None` when it is not in the tree any more.
+    NoteFound {
+        session: u64,
+        generation: u64,
+        path: String,
+        found: Option<String>,
+    },
     Suggested {
         session: u64,
         generation: u64,
@@ -466,6 +497,12 @@ pub enum TimerId {
     Autosave,
     /// The wiki link suggestions are asked (their debounce).
     Suggest,
+    /// The text typed since the last save or draft is staged as a draft ([`editor::DRAFT_EVERY`]
+    /// after the first change), however fast the typing goes on.
+    Draft,
+    /// The note in editing saves ([`editor::SAVE_EVERY`] after the first unsaved change), however
+    /// fast the typing goes on.
+    SaveMax,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -503,6 +540,8 @@ pub fn update(state: &mut State, event: Event, out: &mut Outbox) {
         Event::Timer(TimerId::Toast(id)) => toasts::end(state, id, out),
         Event::Timer(TimerId::Autosave) => editor::autosave_due(state, out),
         Event::Timer(TimerId::Suggest) => editor::suggest_due(state, out),
+        Event::Timer(TimerId::Draft) => editor::draft_due(state, out),
+        Event::Timer(TimerId::SaveMax) => editor::save_max_due(state, out),
         Event::VaultChanged { session } => files::vault_changed(state, session, out),
         Event::FilesChanged { session, paths } => {
             document::files_changed(state, session, &paths, out);
@@ -973,6 +1012,8 @@ fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
         } => document::link_followed(state, session, visit, &url, outcome, out),
         result @ (JobResult::NoteSaved { .. }
         | JobResult::NoteChecked { .. }
+        | JobResult::DraftStaged { .. }
+        | JobResult::NoteFound { .. }
         | JobResult::Suggested { .. }) => editor_result(state, result, out),
         JobResult::VaultClosed | JobResult::UndoForgotten => {}
     }
@@ -998,6 +1039,14 @@ fn editor_result(state: &mut State, result: JobResult, out: &mut Outbox) {
             generation,
             result,
         } if open == Some(session) => editor::checked(state, generation, result),
+        JobResult::NoteFound {
+            session,
+            generation,
+            path,
+            found,
+        } if open == Some(session) => {
+            editor::found(state, generation, &path, found.as_deref(), out);
+        }
         JobResult::Suggested {
             session,
             generation,
@@ -1044,7 +1093,11 @@ fn flush_prefs(state: &mut State, out: &mut Outbox) {
 
 /// A pause is settled once no write it caused, and no load it waits for, is still running.
 fn settle_pause(state: &mut State) {
-    if state.pause_pending() && state.prefs_load != PrefsLoad::Loading && state.prefs_saving == 0 {
+    if state.pause_pending()
+        && state.prefs_load != PrefsLoad::Loading
+        && state.prefs_saving == 0
+        && editor::settled(state)
+    {
         state.lifecycle.pauses_settled = state.pauses;
     }
 }

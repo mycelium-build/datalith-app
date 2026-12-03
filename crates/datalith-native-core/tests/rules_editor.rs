@@ -9,9 +9,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use datalith_native_core::Platform;
 use datalith_native_core::catalog::SurfaceId;
 use datalith_native_core::editor::{AUTOSAVE, COMPOSING_WAIT};
-use datalith_native_core::testing::TestShell;
+use datalith_native_core::testing::{DirProvider, ProviderPlatform, TestShell};
 use datalith_native_core::update::Event;
 use datalith_native_core::{
     Action, AppConfig, CommandId, DocumentBody, EditPlan, EditorInput, EditorReply, EditorSession,
@@ -837,5 +838,444 @@ fn typing_scripts_replay() -> TestResult {
     assert_eq!(shell.editor().map(|s| s.text()), Some(widget.text()));
     shell.advance(AUTOSAVE);
     assert_eq!(read(&note)?, widget.text());
+    Ok(())
+}
+
+// S3C review (Codex Astra): data-safety regressions, each replayed through `EditorSession` on
+// real note files. Each failed at 991a27bd.
+
+/// `opened` with every job held until the test runs it: a slow io-serial lane.
+fn opened_deferred(dir: &Path, fixture: &Path) -> TestShell {
+    let mut shell = TestShell::new(config(dir, PlatformKind::Android)).deferring_jobs();
+    shell.dispatch(Action::AppStarted);
+    shell.complete_jobs();
+    shell.dispatch(Action::VaultPicked {
+        grant: fixture.display().to_string(),
+        name: "Fixture".to_owned(),
+    });
+    shell.complete_jobs();
+    shell
+}
+
+/// `edit` on a shell that holds its jobs.
+fn edit_deferred(shell: &mut TestShell, path: &str) -> Result<Widget, String> {
+    shell.dispatch(Action::FileOpened {
+        path: path.to_owned(),
+    });
+    shell.complete_jobs();
+    shell.dispatch(Action::Command {
+        id: CommandId::NoteEdit,
+    });
+    shell.complete_jobs();
+    shell.edit(|session| session.keyboard_changed(true));
+    Widget::load(shell)
+}
+
+/// The app is launched again on the same data folder.
+fn relaunch(dir: &Path) -> TestShell {
+    let mut shell = TestShell::new(config(dir, PlatformKind::Android));
+    shell.dispatch(Action::AppStarted);
+    shell
+}
+
+/// Finding 1: A widget the shell creates again (an Activity recreated, a view controller reloaded) for
+/// the generation in editing loads the text the session holds, not the generation's start.
+#[test]
+fn a_recreated_widget_loads_the_live_text() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let note = fixture.join("Scratch.md");
+    let mut shell = opened(dir.path(), &fixture, PlatformKind::Android);
+    let mut widget = edit(&mut shell, "Scratch.md")?;
+    let documents = shell
+        .updates
+        .iter()
+        .filter(|u| u.document.is_some())
+        .count();
+    widget.insert(&mut shell, "Buy milk");
+    shell.advance(AUTOSAVE);
+    assert_eq!(read(&note)?, "Buy milk");
+    assert_eq!(
+        shell
+            .updates
+            .iter()
+            .filter(|u| u.document.is_some())
+            .count(),
+        documents,
+        "keystrokes still send no document"
+    );
+    // The widget is gone; a new one is built from the snapshot (`App::snapshot`).
+    drop(widget);
+    let Some(DocumentBody::NoteEditing { editor: start }) =
+        shell.app_snapshot().document.map(|document| document.body)
+    else {
+        return Err("not editing".to_owned());
+    };
+    let caret = start.caret.unwrap_or(0);
+    let mut fresh = Widget {
+        text: start.text.encode_utf16().collect(),
+        selection: (caret, caret),
+        marked: None,
+        platform_undo: None,
+    };
+    assert_eq!(fresh.text(), "Buy milk");
+    assert_eq!(fresh.selection, (8, 8));
+    fresh.insert(&mut shell, " and eggs");
+    fresh.key(&mut shell, CommandId::EditorDone)?;
+    assert_eq!(read(&note)?, "Buy milk and eggs");
+    Ok(())
+}
+
+/// Finding 2: A pause while a save is on io-serial settles only once the text typed meanwhile is saved
+/// too.
+#[test]
+fn a_pause_during_a_save_waits_for_the_latest_text() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let note = fixture.join("Scratch.md");
+    let mut shell = opened_deferred(dir.path(), &fixture);
+    let mut widget = edit_deferred(&mut shell, "Scratch.md")?;
+    widget.insert(&mut shell, "Buy milk");
+    shell.advance(AUTOSAVE);
+    assert!(
+        shell
+            .pending_jobs()
+            .iter()
+            .any(|job| matches!(job, datalith_native_core::update::Job::SaveNote { .. })),
+        "the autosave is on io-serial"
+    );
+    widget.insert(&mut shell, " and eggs");
+    shell.dispatch(Action::AppPaused);
+    // Not settled while a save is on io-serial or " and eggs" is not saved.
+    loop {
+        let saving = shell
+            .pending_jobs()
+            .iter()
+            .any(|job| matches!(job, datalith_native_core::update::Job::SaveNote { .. }));
+        if saving || read(&note)? != "Buy milk and eggs" {
+            assert_eq!(shell.state().lifecycle.pauses_settled, 0, "settled early");
+        }
+        if !shell.complete_job() {
+            break;
+        }
+    }
+    assert_eq!(read(&note)?, "Buy milk and eggs");
+    assert_eq!(shell.state().lifecycle.pauses_settled, 1);
+    Ok(())
+}
+
+/// Finding 3: Renaming the note in editing (the file sheet) moves the editor with it: its next saves go
+/// to the new name, also a save asked while the rename is on io-serial.
+#[test]
+fn renaming_the_note_in_editing_saves_to_the_new_name() -> TestResult {
+    let rename = |shell: &mut TestShell, from: &str, to: &str| {
+        shell.dispatch(Action::RowLongPressed {
+            path: from.to_owned(),
+        });
+        shell.dispatch(Action::Command {
+            id: CommandId::FileRename,
+        });
+        shell.dispatch(Action::SheetSubmit {
+            text: to.to_owned(),
+        });
+    };
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let mut shell = opened(dir.path(), &fixture, PlatformKind::Android);
+    let mut widget = edit(&mut shell, "Scratch.md")?;
+    widget.insert(&mut shell, "Buy milk");
+    shell.advance(AUTOSAVE);
+    rename(&mut shell, "Scratch.md", "Groceries.md");
+    assert!(!fixture.join("Scratch.md").exists());
+    widget.insert(&mut shell, " and eggs");
+    widget.key(&mut shell, CommandId::EditorDone)?;
+    assert_eq!(read(&fixture.join("Groceries.md"))?, "Buy milk and eggs");
+    assert!(
+        !fixture.join("Scratch.md").exists(),
+        "the old name is created again"
+    );
+
+    // The rename waits on io-serial while the autosave falls due.
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let mut shell = opened_deferred(dir.path(), &fixture);
+    let mut widget = edit_deferred(&mut shell, "Scratch.md")?;
+    widget.insert(&mut shell, "Buy milk");
+    shell.advance(AUTOSAVE);
+    shell.complete_jobs();
+    widget.insert(&mut shell, " and eggs");
+    rename(&mut shell, "Scratch.md", "Groceries.md");
+    shell.advance(AUTOSAVE);
+    shell.complete_jobs();
+    widget.key(&mut shell, CommandId::EditorDone)?;
+    shell.complete_jobs();
+    assert_eq!(read(&fixture.join("Groceries.md"))?, "Buy milk and eggs");
+    assert!(!fixture.join("Scratch.md").exists());
+    Ok(())
+}
+
+/// Finding 4: The note in editing renamed or deleted by another app (a sync) while its text is not
+/// saved: the editor follows a rename; a note gone is written again with the text. A toast says
+/// where the text is; it is never dropped. Through a folder grant and a provider grant.
+#[test]
+fn a_note_renamed_outside_keeps_the_unsaved_text() -> TestResult {
+    for provider in [false, true] {
+        let dir = tempfile::tempdir().map_err(error)?;
+        let fixture = vault(dir.path())?;
+        let mut shell = if provider {
+            let grant = "content://renamed-outside";
+            let platform = ProviderPlatform::default();
+            platform.add(grant, &DirProvider::new(&fixture), true);
+            let host: std::sync::Arc<dyn Platform> = std::sync::Arc::new(platform);
+            let mut shell = TestShell::with_host(config(dir.path(), PlatformKind::Android), host);
+            shell.dispatch(Action::AppStarted);
+            shell.dispatch(Action::VaultPicked {
+                grant: grant.to_owned(),
+                name: "Fixture".to_owned(),
+            });
+            shell
+        } else {
+            opened(dir.path(), &fixture, PlatformKind::Android)
+        };
+        let mut widget = edit(&mut shell, "Scratch.md")?;
+        widget.insert(&mut shell, "Buy milk");
+        shell.advance(AUTOSAVE);
+        widget.insert(&mut shell, " and eggs");
+        std::fs::rename(fixture.join("Scratch.md"), fixture.join("Shopping.md")).map_err(error)?;
+        shell.dispatch(Action::ProviderChanged);
+        assert!(
+            shell.editor().is_some(),
+            "provider {provider}: editor dropped"
+        );
+        assert_eq!(
+            shell
+                .state()
+                .vault
+                .as_ref()
+                .and_then(|v| v.current.clone())
+                .as_deref(),
+            Some("Shopping.md")
+        );
+        widget.insert(&mut shell, "!");
+        widget.key(&mut shell, CommandId::EditorDone)?;
+        assert_eq!(
+            read(&fixture.join("Shopping.md"))?,
+            "Buy milk and eggs!",
+            "provider {provider}"
+        );
+        assert!(!fixture.join("Scratch.md").exists(), "provider {provider}");
+        assert!(
+            toasts(&shell).iter().any(|text| text
+                == "Scratch was renamed to Shopping in another app. Your changes follow it"),
+            "{:?}",
+            toasts(&shell)
+        );
+
+        // Deleted outside: the text is written to the note again, and the toast says so.
+        let mut widget = edit(&mut shell, "Shopping.md")?;
+        let end = units(&widget.text());
+        widget.select(&mut shell, end, end);
+        widget.insert(&mut shell, " Bread.");
+        std::fs::remove_file(fixture.join("Shopping.md")).map_err(error)?;
+        shell.dispatch(Action::ProviderChanged);
+        assert!(
+            shell.editor().is_some(),
+            "provider {provider}: editor dropped"
+        );
+        assert_eq!(
+            read(&fixture.join("Shopping.md"))?,
+            "Buy milk and eggs! Bread."
+        );
+        assert!(
+            toasts(&shell).iter().any(|text| text
+                == "Shopping was moved or deleted in another app. Your text was saved to it again"),
+            "{:?}",
+            toasts(&shell)
+        );
+    }
+    Ok(())
+}
+
+/// Finding 5: Undo back to the saved text after a failed save: the failed save's draft is cleared, and ✓
+/// never writes the undone text.
+#[test]
+fn undo_after_a_failed_save_never_writes_the_undone_text() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let note = fixture.join("Scratch.md");
+    let mut shell = opened(dir.path(), &fixture, PlatformKind::Android);
+    let mut widget = edit(&mut shell, "Scratch.md")?;
+    widget.insert(&mut shell, "Dinner at 7");
+    shell.advance(AUTOSAVE);
+    lock_file(&note, true)?;
+    shell.advance(Duration::from_secs(2));
+    widget.insert(&mut shell, " cancelled");
+    shell.advance(AUTOSAVE);
+    assert!(
+        toasts(&shell)
+            .iter()
+            .any(|t| t.starts_with("Scratch couldn't be saved"))
+    );
+    widget.key(&mut shell, CommandId::EditorUndo)?;
+    assert_eq!(widget.text(), "Dinner at 7");
+    lock_file(&note, false)?;
+    widget.key(&mut shell, CommandId::EditorDone)?;
+    assert!(editor_start(&shell).is_none(), "✓ left editing");
+    assert_eq!(read(&note)?, "Dinner at 7");
+    // Neither the reading view nor the next launch brings the undone text back.
+    shell.dispatch(Action::FileOpened {
+        path: "Scratch.md".to_owned(),
+    });
+    assert!(editor_start(&shell).is_none());
+    drop(shell);
+    let shell = relaunch(dir.path());
+    assert!(editor_start(&shell).is_none());
+    assert_eq!(read(&note)?, "Dinner at 7");
+    Ok(())
+}
+
+/// Finding 6: Typing that never pauses 600 ms still leaves its text recoverable: a draft at most every
+/// `DRAFT_EVERY`, a save at most every `SAVE_EVERY`.
+#[test]
+fn continuous_typing_stays_recoverable() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let note = fixture.join("Scratch.md");
+    let mut shell = opened(dir.path(), &fixture, PlatformKind::Android);
+    let mut widget = edit(&mut shell, "Scratch.md")?;
+    widget.insert(&mut shell, "Minutes:");
+    shell.advance(AUTOSAVE);
+    let typed = " we agreed to ship on Friday at noon.";
+    assert_eq!(typed.chars().count(), 37);
+    for character in typed.chars() {
+        widget.insert(&mut shell, &character.to_string());
+        shell.advance(Duration::from_millis(350));
+    }
+    assert!(
+        read(&note)?.len() > "Minutes:".len(),
+        "nothing saved in 13 s of typing"
+    );
+    // The process is lost: no pause, no stop.
+    drop(shell);
+    let shell = relaunch(dir.path());
+    let recovered = read(&note)?;
+    let full = format!("Minutes:{typed}");
+    assert!(full.starts_with(&recovered), "{recovered:?}");
+    // At most the last ~2 s of typing (6 characters) is lost.
+    assert!(recovered.len() + 6 >= full.len(), "{recovered:?}");
+    drop(shell);
+    Ok(())
+}
+
+/// Finding 7: A caret carried into a new generation never lands inside a surrogate pair.
+#[test]
+fn a_caret_carried_over_a_sync_stays_on_a_character() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let note = fixture.join("Scratch.md");
+    let mut shell = opened(dir.path(), &fixture, PlatformKind::Android);
+    let mut widget = edit(&mut shell, "Scratch.md")?;
+    widget.insert(&mut shell, "A");
+    shell.advance(AUTOSAVE);
+    std::fs::write(&note, "🙂 lunch").map_err(error)?;
+    let session = shell.state().vault.as_ref().ok_or("no vault")?.session;
+    shell.send(Event::FilesChanged {
+        session,
+        paths: vec!["Scratch.md".to_owned()],
+    });
+    let start = editor_start(&shell).ok_or("not editing")?;
+    assert_eq!(start.text, "🙂 lunch");
+    assert!(matches!(start.caret, Some(0 | 2)), "{:?}", start.caret);
+    let mut widget = Widget::load(&shell)?;
+    widget.insert(&mut shell, "!");
+    assert!(!widget.text().contains('\u{FFFD}'), "{}", widget.text());
+    shell.advance(AUTOSAVE);
+    assert!(!read(&note)?.contains('\u{FFFD}'));
+    Ok(())
+}
+
+/// Finding 8: A suggestion accepted with the caret inside an existing link replaces its whole target and
+/// keeps one closer.
+#[test]
+fn a_suggestion_inside_a_link_replaces_its_target() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let mut shell = opened(dir.path(), &fixture, PlatformKind::Android);
+    let mut widget = edit(&mut shell, "Scratch.md")?;
+    widget.insert(&mut shell, "See [[Basic]] today");
+    widget.select(&mut shell, 9, 9);
+    shell.advance(SUGGEST);
+    let plan = shell
+        .edit(|session| session.accept_suggestion("Basics"))
+        .flatten()
+        .ok_or("no plan for the chip")?;
+    widget.apply(&mut shell, &plan);
+    assert_eq!(widget.text(), "See [[Basics]] today");
+    assert_eq!(widget.selection, (14, 14));
+    Ok(())
+}
+
+/// Finding 9: A composition is one undo step from its start to its commit, however long the user takes
+/// to choose a candidate.
+#[test]
+fn a_slow_composition_is_one_undo_step() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let mut shell = opened(dir.path(), &fixture, PlatformKind::Android);
+    let mut widget = edit(&mut shell, "Scratch.md")?;
+    widget.insert(&mut shell, "Hi ");
+    shell.advance(Duration::from_secs(2));
+    widget.compose(&mut shell, "n");
+    widget.compose(&mut shell, "ni");
+    shell.advance(Duration::from_millis(1300));
+    widget.insert(&mut shell, "你");
+    assert_eq!(widget.text(), "Hi 你");
+    widget.key(&mut shell, CommandId::EditorUndo)?;
+    assert_eq!(widget.text(), "Hi ");
+    Ok(())
+}
+
+/// Finding 10: A draft restored at launch over a note another app changed while the app was closed: the
+/// local text wins, as in editing, and the other version is kept beside it; a toast says where.
+#[test]
+fn a_draft_restored_over_a_synced_change_keeps_both() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let note = fixture.join("Scratch.md");
+    let mut shell = opened(dir.path(), &fixture, PlatformKind::Android);
+    let mut widget = edit(&mut shell, "Scratch.md")?;
+    widget.insert(&mut shell, "Dinner at 7");
+    shell.advance(AUTOSAVE);
+    lock_file(&note, true)?;
+    widget.insert(&mut shell, ", bring flowers");
+    shell.advance(AUTOSAVE);
+    drop(shell);
+    lock_file(&note, false)?;
+    std::fs::write(&note, "Dinner at 8").map_err(error)?;
+    let shell = relaunch(dir.path());
+    assert_eq!(read(&note)?, "Dinner at 7, bring flowers");
+    assert_eq!(read(&fixture.join("Scratch (conflict).md"))?, "Dinner at 8");
+    assert!(
+        toasts(&shell).iter().any(|text| text
+            == "Restored unsaved changes to Scratch. The version another app saved meanwhile is in Scratch (conflict)"),
+        "{:?}",
+        toasts(&shell)
+    );
+    Ok(())
+}
+
+/// Finding 11: Indent and Outdent through the session renumber an ordered item: the first child is `1.`,
+/// an item moved out continues its new list.
+#[test]
+fn indent_renumbers_an_ordered_item() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let mut shell = opened(dir.path(), &fixture, PlatformKind::Android);
+    let mut widget = edit(&mut shell, "Scratch.md")?;
+    widget.insert(&mut shell, "1. Home\n2. Errands");
+    widget.key(&mut shell, CommandId::EditorIndent)?;
+    assert_eq!(widget.text(), "1. Home\n   1. Errands");
+    widget.key(&mut shell, CommandId::EditorOutdent)?;
+    assert_eq!(widget.text(), "1. Home\n2. Errands");
     Ok(())
 }

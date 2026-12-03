@@ -6,7 +6,7 @@
 //! - one step per command, per Return, per accepted suggestion and per paste;
 //! - one step per typing burst. A burst ends on a line break, a caret jump or a pause of
 //!   [`BURST_PAUSE`]; an input method's composition (pinyin, a swiped word, dictation) stays in
-//!   the burst it started in, however it rewrites its marked text.
+//!   the burst it started in, however it rewrites its marked text and however long it lasts.
 //!
 //! A new edit clears redo. The stack keeps [`UNDO_LIMIT`] steps and dies with the session.
 
@@ -155,9 +155,20 @@ impl UndoStack {
                 (line_break || paste, line_break || paste)
             }
         };
-        let recent = self.burst.is_some_and(|last| {
-            now.saturating_sub(last) < u64::try_from(BURST_PAUSE.as_millis()).unwrap_or(u64::MAX)
-        });
+        // A composition joins the step it started in however long the user takes to choose its
+        // candidate: from its first marked text to its commit, it is one step.
+        let composition = matches!(
+            origin,
+            Origin::Typing {
+                composing_before: true,
+                ..
+            }
+        );
+        let recent = composition
+            || self.burst.is_some_and(|last| {
+                now.saturating_sub(last)
+                    < u64::try_from(BURST_PAUSE.as_millis()).unwrap_or(u64::MAX)
+            });
         if !alone && recent && self.extend(&step) {
             self.burst = Some(now);
             // A burst that undid itself (a letter, then backspace) is no step.

@@ -236,6 +236,32 @@ impl JobContext {
                     .and_then(|current| current.save_note(&path, &base, &text)),
                 text,
             },
+            Job::StageDraft {
+                session,
+                generation,
+                path,
+                text,
+            } => JobResult::DraftStaged {
+                session,
+                generation,
+                result: vault::current(&self.session, session)
+                    .ok_or_else(|| "the vault was closed".to_owned())
+                    .and_then(|current| current.stage_draft(&path, &text)),
+            },
+            Job::FindNote {
+                session,
+                generation,
+                path,
+                candidates,
+                base,
+                text,
+            } => JobResult::NoteFound {
+                session,
+                generation,
+                found: vault::current(&self.session, session)
+                    .and_then(|current| current.find_note(&path, &candidates, &base, &text)),
+                path,
+            },
             Job::CheckNote {
                 session,
                 generation,

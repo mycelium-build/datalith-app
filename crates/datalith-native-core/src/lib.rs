@@ -178,10 +178,14 @@ impl App {
             .map_err(|reason| CoreError::Stopped { reason })
     }
 
-    /// Every slice, for the first render and for an Android Activity that was recreated.
+    /// Every slice, for the first render and for an Android Activity that was recreated. A note in
+    /// editing starts from the text and caret its session holds now, so a widget created again
+    /// keeps what was typed (`EditorSession::text`).
     #[must_use]
     pub fn snapshot(&self) -> Update {
-        self.runtime.snapshot()
+        let mut update = self.runtime.snapshot();
+        crate::editor::live_start(&mut update, self.runtime.editor().as_deref());
+        update
     }
 
     /// Where the shell left visit `visit` of `DocumentView` (scroll, anchors, a camera): kept

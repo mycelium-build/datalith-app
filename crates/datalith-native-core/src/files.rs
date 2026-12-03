@@ -139,7 +139,7 @@ impl OpenVault {
     }
 
     /// Follows a rename or a move: `from` and what is under it now live at `to`.
-    fn rewrite(&mut self, from: &str, to: &str) {
+    pub(crate) fn rewrite(&mut self, from: &str, to: &str) {
         let map = |path: &str| -> String {
             if path == from {
                 to.to_owned()
@@ -541,6 +541,12 @@ fn file_action(state: &mut State, id: CommandId, path: String, out: &mut Outbox)
 /// Queues a write and returns its id, which its result carries back.
 pub fn file_job(state: &mut State, session: u64, op: FileOp, out: &mut Outbox) -> u64 {
     state.next_op = state.next_op.saturating_add(1);
+    let id = state.next_op;
+    // Renaming or moving the note in editing (or a folder above it): its text is saved first,
+    // and its saves wait for the write, then go to the new path.
+    if let FileOp::Rename { path, .. } = &op {
+        crate::editor::moving(state, path, id, out);
+    }
     out.jobs.push(Job::File {
         session,
         id: state.next_op,
@@ -1200,7 +1206,7 @@ pub fn vault_changed(state: &mut State, session: u64, out: &mut Outbox) {
 
 /// Reads the open vault's tree again: now, or once the read already queued reports back, since
 /// that one may have listed a folder before the change.
-fn read_tree(state: &mut State, out: &mut Outbox) {
+pub(crate) fn read_tree(state: &mut State, out: &mut Outbox) {
     let Some(vault) = state.vault.as_mut() else {
         return;
     };
@@ -1251,7 +1257,7 @@ pub fn tree_refreshed(
         out.jobs.push(Job::RefreshTree { session });
     }
     if let Ok(entries) = result {
-        set_entries(state, entries);
+        set_entries(state, entries, out);
         remember(state, out);
     }
 }
@@ -1274,16 +1280,26 @@ pub fn tree_read(
         read_tree(state, out);
     }
     if let Ok(entries) = result {
-        set_entries(state, entries);
+        set_entries(state, entries, out);
         remember(state, out);
     }
 }
 
 /// A fresh tree: what no longer exists goes, and a sheet whose row went closes.
-fn set_entries(state: &mut State, entries: Vec<TreeEntry>) {
+///
+/// The note in editing stays while its text is not saved, even when the tree lost it (another
+/// app renamed, moved or deleted it): the editor looks for it (`editor::vanished`).
+fn set_entries(state: &mut State, entries: Vec<TreeEntry>, out: &mut Outbox) {
+    let kept = crate::editor::vanished(state, &entries, out);
     if let Some(vault) = state.vault.as_mut() {
         vault.entries = entries;
         vault.prune();
+        if let Some((current, visit)) = kept
+            && vault.current.is_none()
+        {
+            vault.current = Some(current);
+            vault.visit = Some(visit);
+        }
     }
     sheet_target_gone(state);
 }
@@ -1347,7 +1363,7 @@ pub fn file_done(
         Ok(done) => {
             let shown = file_succeeded(state, session, op, done, ours, out);
             match tree {
-                Some(Ok(entries)) => set_entries(state, entries),
+                Some(Ok(entries)) => set_entries(state, entries, out),
                 Some(Err(_)) | None => read_tree(state, out),
             }
             // Shown once the tree lists it, and once the note in editing is saved.
@@ -1362,6 +1378,8 @@ pub fn file_done(
         }
         Err(error) => file_failed(state, op, error, ours, out),
     }
+    // The note in editing waited for this write: its saves go on, to where it is now.
+    crate::editor::moved(state, id, out);
 }
 
 /// Whether a file of this kind opens: a folder or a plain file never is current (§11, 14).
@@ -1398,6 +1416,7 @@ fn file_succeeded(
                 from: path.clone(),
                 to: Some(to.clone()),
             });
+            crate::editor::renamed(state, path, to);
             if let Some(vault) = state.vault.as_mut() {
                 vault.rewrite(path, to);
                 vault.reveal(to);

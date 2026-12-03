@@ -466,16 +466,95 @@ impl VaultSession {
         let bytes = source::read(&path).map_err(|error| error.to_string())?;
         let text = String::from_utf8(bytes.into_owned())
             .map_err(|_| "the file is not UTF-8 text".to_owned())?;
-        let draft = self
+        let mut edit = self
             .writable
             .then(|| draft::Edit::open_in(&self.drafts, &path, text.clone()).ok())
             .flatten()
-            .and_then(|edit| edit.pending)
-            .filter(|pending| *pending != text);
+            .filter(|edit| {
+                edit.pending
+                    .as_ref()
+                    .is_some_and(|pending| *pending != text)
+            });
+        // The file changed since the draft was typed over it (a sync while the app was closed):
+        // the draft wins, as in editing, and the other version is kept beside the note.
+        let draft_conflict = edit
+            .as_mut()
+            .filter(|edit| edit.base() != text)
+            .map(|edit| self.keep_conflict(&path, &text, edit));
         Ok(NoteContent {
-            draft,
+            draft: edit.and_then(|edit| edit.pending),
+            draft_conflict,
             ..self.render(&path, text)
         })
+    }
+
+    /// Writes `theirs`, the version of `path` a restored draft replaces, to `Name (conflict).md`
+    /// beside it, and takes it as the draft's base so it is kept once.
+    fn keep_conflict(&self, path: &Path, theirs: &str, edit: &mut draft::Edit) -> DraftConflict {
+        let (Some(folder), Some(stem)) = (path.parent(), path.file_stem()) else {
+            return DraftConflict::Overwritten;
+        };
+        let extension = path
+            .extension()
+            .map_or_else(String::new, |e| format!(".{}", e.to_string_lossy()));
+        let name = format!("{} (conflict){extension}", stem.to_string_lossy());
+        let copy = vault_path::unique_path(folder, &name);
+        if source::save_version(&copy, None, theirs.as_bytes()).is_err() {
+            return DraftConflict::Overwritten;
+        }
+        let _ = edit.rebase(theirs.to_owned());
+        self.catalog.refresh_paths(vec![copy.clone()]);
+        DraftConflict::Kept(self.relative(&copy))
+    }
+
+    /// Stages `text` as the draft of the note at `key`, without writing the file: what typing
+    /// that never pauses leaves to recover. A draft already there keeps the version it was typed
+    /// over; a new one is typed over the file as it is.
+    ///
+    /// # Errors
+    /// The vault is read-only, or the draft cannot be written.
+    pub fn stage_draft(&self, key: &str, text: &str) -> Result<(), String> {
+        if !self.writable {
+            return Err("This vault is read-only".to_owned());
+        }
+        let path = self
+            .resolve(key)
+            .map_err(|_| format!("{key} is not in the vault"))?;
+        let base = match source::read(&path) {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound || !source::exists(&path) =>
+            {
+                String::new()
+            }
+            Err(error) => return Err(error.to_string()),
+        };
+        draft::Edit::open_in(&self.drafts, &path, base)
+            .and_then(|mut edit| edit.stage(text))
+            .map_err(|error| format!("{error:#}"))
+    }
+
+    /// The note in editing at `key` left the tree with `text` not saved (another app renamed,
+    /// moved or deleted it). Stages `text` as its draft first, then looks for it among
+    /// `candidates`, the notes new in the tree: the one holding `base` (what the editor last read
+    /// or wrote), or `text` itself. Its draft follows it there. `None` when none does.
+    #[must_use]
+    pub fn find_note(
+        &self,
+        key: &str,
+        candidates: &[String],
+        base: &str,
+        text: &str,
+    ) -> Option<String> {
+        let _ = self.stage_draft(key, text);
+        let found = candidates.iter().find(|candidate| {
+            self.read_text(candidate)
+                .is_ok_and(|disk| disk == base || disk == text)
+        })?;
+        if let (Ok(from), Ok(to)) = (self.resolve(key), self.resolve(found)) {
+            let _ = draft::rename_in(&self.drafts, &from, &to);
+        }
+        Some(found.clone())
     }
 
     /// Checks the task of the note at `key` whose mark sits at byte `mark` off, or back on when
@@ -548,7 +627,11 @@ impl VaultSession {
                     .map_err(|error| error.to_string())?;
                 true
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            // A provider may not report a missing document as `NotFound`: it is asked whether it
+            // exists.
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound || !source::exists(&path) =>
+            {
                 source::save_version(&path, None, text.as_bytes())
                     .map_err(|error| error.to_string())?;
                 true
@@ -638,6 +721,7 @@ impl VaultSession {
             source: text,
             rendered,
             draft: None,
+            draft_conflict: None,
         }
     }
 
@@ -694,6 +778,10 @@ impl VaultSession {
                 // `source::rename` never replaces an item: a name taken since the check (a sync
                 // client, another app) comes back as `NameTaken`.
                 let result = file_ops::rename(&self.catalog, &old, &new).map_err(anyhow_error)?;
+                // A note's unsaved text follows it, under the folder renamed too.
+                if let (Ok(from), Ok(into)) = (self.resolve(path), self.resolve(to)) {
+                    let _ = draft::rename_in(&self.drafts, &from, &into);
+                }
                 self.catalog.refresh_paths(vec![old, new]);
                 Ok(FileDone::Renamed {
                     links: u64::try_from(result.updated_links).unwrap_or(u64::MAX),
@@ -766,6 +854,18 @@ pub struct NoteContent {
     /// Text the editor staged for this note and never wrote (`datalith_vault::draft`): the app was
     /// killed, or the save failed. It differs from `source`.
     pub draft: Option<String>,
+    /// The file changed outside the app since `draft` was typed over it (a sync while the app was
+    /// closed). The draft still wins, as in editing; this says where the other version went.
+    pub draft_conflict: Option<DraftConflict>,
+}
+
+/// Where the version a restored draft replaces went.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DraftConflict {
+    /// Kept beside the note, at this vault-relative path.
+    Kept(String),
+    /// It could not be kept: the draft is written over it.
+    Overwritten,
 }
 
 /// Whether `to` only changes the case of `from`'s name, in the same folder.

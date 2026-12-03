@@ -50,6 +50,44 @@ pub fn pending_paths() -> anyhow::Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
+/// Moves the drafts kept in `directory` for `from`, or for anything under it when it is a folder,
+/// to the same place under `to`: the document was renamed or moved, and its unsaved text follows it.
+///
+/// # Errors
+/// Returns an error when `directory` cannot be read or a draft cannot be written again.
+pub fn rename_in(directory: &Path, from: &Path, to: &Path) -> anyhow::Result<()> {
+    if !directory.exists() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(directory)? {
+        let file = entry?.path();
+        let Ok(bytes) = std::fs::read(&file) else {
+            continue;
+        };
+        let Ok(mut draft) = serde_json::from_slice::<Pending>(&bytes) else {
+            continue;
+        };
+        let Ok(rest) = draft.path.strip_prefix(from) else {
+            continue;
+        };
+        draft.path = if rest.as_os_str().is_empty() {
+            to.to_owned()
+        } else {
+            to.join(rest)
+        };
+        let target = directory.join(storage_key(draft.path.as_os_str().as_encoded_bytes()));
+        let mut tmp = tempfile::NamedTempFile::new_in(directory)?;
+        serde_json::to_writer(&mut tmp, &draft)?;
+        tmp.flush()?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(&target)?;
+        if target != file {
+            std::fs::remove_file(&file)?;
+        }
+    }
+    Ok(())
+}
+
 pub struct Edit {
     path: PathBuf,
     file: PathBuf,
@@ -117,6 +155,25 @@ impl Edit {
         }
         Ok(edit)
     }
+    /// The version of the document the draft was typed over: the file's text when it was staged
+    /// first. A file that no longer holds it changed since, outside the draft.
+    #[must_use]
+    pub fn base(&self) -> &str {
+        &self.base
+    }
+
+    /// Takes `base` as the version the pending text was typed over, and stages it again: the
+    /// version it was typed over is kept elsewhere, and the pending text is meant to replace `base`.
+    ///
+    /// # Errors
+    /// Returns an error when private storage is unavailable.
+    pub fn rebase(&mut self, base: String) -> anyhow::Result<()> {
+        self.base = base;
+        self.pending
+            .clone()
+            .map_or_else(|| Ok(()), |text| self.stage(&text))
+    }
+
     /// # Errors
     /// Returns an error if persistence fails or the document changed externally.
     pub fn save(&mut self, text: &str) -> anyhow::Result<()> {
@@ -240,6 +297,35 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "two");
         assert!(!draft.exists());
     }
+    #[test]
+    fn drafts_follow_a_rename_of_their_document_or_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let drafts = dir.path().join("drafts");
+        let note = dir.path().join("A").join("Note.md");
+        let other = dir.path().join("Other.md");
+        Edit::open_in(&drafts, &note, "base".into())
+            .unwrap()
+            .stage("typed")
+            .unwrap();
+        Edit::open_in(&drafts, &other, "x".into())
+            .unwrap()
+            .stage("y")
+            .unwrap();
+        rename_in(&drafts, &dir.path().join("A"), &dir.path().join("B")).unwrap();
+        let moved = dir.path().join("B").join("Note.md");
+        let edit = Edit::open_in(&drafts, &moved, "base".into()).unwrap();
+        assert_eq!(edit.pending.as_deref(), Some("typed"));
+        assert_eq!(edit.base(), "base");
+        assert!(
+            Edit::open_in(&drafts, &note, String::new())
+                .unwrap()
+                .pending
+                .is_none()
+        );
+        let other = Edit::open_in(&drafts, &other, String::new()).unwrap();
+        assert_eq!(other.pending.as_deref(), Some("y"), "another draft stays");
+    }
+
     #[test]
     fn external_change_and_relaunch_preserve_both_versions() {
         let dir = tempfile::tempdir().unwrap();

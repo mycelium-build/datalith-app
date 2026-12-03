@@ -311,6 +311,20 @@ impl EditorSession {
         self.generation
     }
 
+    /// The text the session holds: the widget's, as last reported. A widget the shell creates
+    /// again for this generation (a view reloaded) loads it, with [`Self::selection`], not
+    /// `EditorStart::text`; `App::snapshot` already carries both.
+    #[must_use]
+    pub fn text(&self) -> String {
+        self.lock().text.clone()
+    }
+
+    /// The selection the session holds, as last reported.
+    #[must_use]
+    pub fn selection(&self) -> TextRange {
+        self.lock().selection
+    }
+
     /// The widget changed: its whole text, selection and composition. Called after every native
     /// change, the application of a plan included.
     pub fn text_changed(&self, input: EditorInput) {
@@ -445,18 +459,6 @@ impl EditorSession {
 }
 
 impl EditorSession {
-    /// The text the session holds: the widget's, as last reported.
-    #[must_use]
-    pub fn text(&self) -> String {
-        self.lock().text.clone()
-    }
-
-    /// The selection the session holds.
-    #[must_use]
-    pub fn selection(&self) -> TextRange {
-        self.lock().selection
-    }
-
     /// How many steps the core's undo stack holds (0 where the platform owns the history).
     #[must_use]
     pub fn undo_depth(&self) -> usize {

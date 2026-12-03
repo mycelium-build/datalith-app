@@ -324,6 +324,15 @@ impl TestShell {
         self.core.snapshot()
     }
 
+    /// What `App::snapshot` returns: every slice, a note in editing starting from the text and
+    /// caret its session holds now (for a widget the shell creates again).
+    #[must_use]
+    pub fn app_snapshot(&self) -> Update {
+        let mut update = self.core.snapshot();
+        editor::live_start(&mut update, self.editor().as_deref());
+        update
+    }
+
     fn handle(&mut self, event: Event) {
         let Outbox {
             effects,

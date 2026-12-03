@@ -11,9 +11,21 @@
 //!   written. Leaving the note (✓, Read, Back, another file, another vault), sharing it or pausing
 //!   the app saves at once; leaving waits for the save, and a failed save keeps the note in editing
 //!   with its text and says so.
+//!   Typing that never pauses still saves at most [`SAVE_EVERY`] after its first unsaved change,
+//!   and stages a draft at most [`DRAFT_EVERY`] after it. A pause settles only once the latest
+//!   text is saved, or its save failed (its text is then in the draft).
 //! - **Drafts.** A note whose save did not finish (the app was killed, the provider was away)
 //!   keeps its text in a draft. When it is shown again, it opens in editing with the draft, which
-//!   saves at once.
+//!   saves at once. When the file changed outside since the draft was typed over it, the draft
+//!   still wins (the rule below) and the other version is kept as `Name (conflict).md`; a toast
+//!   says so. Text back to the saved version after a failed save still saves, which clears the
+//!   draft: an undone text is never restored.
+//! - **Moves.** Renaming or moving the note in editing saves it first, and later saves go to the
+//!   new path, its draft with them. When the tree loses the note while its text is unsaved
+//!   (another app renamed, moved or deleted it), the editor stays: it follows the note to a new
+//!   file holding its last saved text, or writes the text to its path again; a toast says which.
+//! - **Recreated widgets** load the session's live text: `App::snapshot` carries it, and
+//!   `EditorSession::text` and `selection` give it.
 //! - **External change** (another app, a sync) to the note in editing: when every edit is saved and
 //!   no input method composes, the editor loads the file's text as a new generation. Otherwise the
 //!   user's text is kept and its save writes over the file (the desktop's rule, §2.7: a conflict
@@ -46,6 +58,7 @@ use crate::files::{ready, writable};
 use crate::strings::{self, TextId};
 use crate::toasts;
 use crate::update::{Job, Outbox, State, TimerId, TimerOp};
+use crate::vault::DraftConflict;
 use crate::view::{FileRowKind, ToastKind};
 
 /// How long typing must pause before the text is saved (§11: one value).
@@ -53,6 +66,18 @@ pub const AUTOSAVE: Duration = Duration::from_millis(600);
 
 /// How long a save waits for an input method's composition to end (§2.7).
 pub const COMPOSING_WAIT: Duration = Duration::from_secs(5);
+
+/// How long typing that never pauses waits, at most, for its text to be staged as a draft.
+///
+/// Counted from the first change not saved or staged: a process lost mid-sentence loses at most
+/// this much typing. A draft is one small private file.
+pub const DRAFT_EVERY: Duration = Duration::from_millis(1500);
+
+/// How long typing that never pauses waits, at most, for the note to save.
+///
+/// Counted from the first change not saved, while the pause [`AUTOSAVE`] waits for never comes:
+/// another app (a sync) sees the text.
+pub const SAVE_EVERY: Duration = Duration::from_secs(5);
 
 /// A note the editor suggests for the wiki link being typed.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
@@ -88,6 +113,10 @@ pub struct KeyboardBarView {
 
 /// The note in editing, as the core thread holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags of one editing session, not a mode"
+)]
 pub struct Editor {
     pub generation: u64,
     /// The vault session and visit it belongs to.
@@ -118,17 +147,35 @@ pub struct Editor {
     pub suggestions: Vec<Suggestion>,
     /// The last suggestion query sent.
     pub asked: u64,
+    /// A draft may hold text the file does not (staged while typing, or left by a failed save): a
+    /// save is due even when the text is back to `base`, which clears it.
+    pub draft: bool,
+    /// A draft was staged after the save running now went out: it stays once that save is done.
+    pub draft_after_save: bool,
+    /// The [`TimerId::Draft`] and [`TimerId::SaveMax`] deadlines are armed: typing does not push
+    /// them back.
+    pub draft_armed: bool,
+    pub save_armed: bool,
+    /// A rename or move of this note (or a folder above it) runs on io-serial, write `id`: saves
+    /// wait for it, then go to the new path.
+    pub moving: Option<u64>,
+    /// The note left the tree with its text unsaved (another app renamed, moved or deleted it):
+    /// saves wait while it is looked for (`Job::FindNote`).
+    pub lost: bool,
+    /// The next save writes a note another app deleted again: its toast was already shown.
+    pub recreating: bool,
 }
 
 impl Editor {
     /// The widget holds text the file does not: changed since the last save, or being saved.
     #[must_use]
     pub fn unsaved(&self) -> bool {
-        self.saving.is_some() || self.text != self.base
+        self.saving.is_some() || self.dirty()
     }
 
+    /// A save is due: the text differs from the file, or a draft holds text the file does not.
     fn dirty(&self) -> bool {
-        self.text != self.base
+        self.draft || self.text != self.base
     }
 }
 
@@ -158,6 +205,34 @@ pub fn sync_slot(slot: &EditorSlot, state: &State, notify: &Notify, clock: &Cloc
         Arc::clone(notify),
         Arc::clone(clock),
     )));
+}
+
+/// Gives `update`'s note in editing the text and caret its session holds now.
+///
+/// A widget the shell creates for a generation already in editing (an Activity recreated, a view
+/// reloaded) loads what the session holds, never the generation's start: the document takes the live text and caret of `session` when it edits the generation the document shows.
+/// Delivered updates keep the start, so keystrokes still send no document (`App::snapshot`).
+pub fn live_start(update: &mut crate::view::Update, session: Option<&EditorSession>) {
+    let Some(session) = session else {
+        return;
+    };
+    if let Some(crate::view::DocumentBody::NoteEditing { editor }) =
+        update.document.as_mut().map(|document| &mut document.body)
+        && editor.generation == session.generation()
+    {
+        editor.text = session.text();
+        editor.caret = Some(session.selection().end);
+    }
+}
+
+/// `at`, or the nearest UTF-16 offset before it that is not inside a surrogate pair of `text`.
+fn snap_utf16(text: &str, at: u32) -> u32 {
+    let length = u32::try_from(text.encode_utf16().count()).unwrap_or(u32::MAX);
+    let mut at = at.min(length);
+    while at > 0 && core_edit::utf16_to_byte(text, at).is_none() {
+        at = at.saturating_sub(1);
+    }
+    at
 }
 
 /// Whether the note in editing holds text not saved yet.
@@ -215,12 +290,7 @@ fn wanted(state: &State) -> Option<Wanted> {
 pub fn reconcile(state: &mut State, out: &mut Outbox) {
     let Some(wanted) = wanted(state) else {
         if state.editor.take().is_some() {
-            out.timers.push(TimerOp::Cancel {
-                id: TimerId::Autosave,
-            });
-            out.timers.push(TimerOp::Cancel {
-                id: TimerId::Suggest,
-            });
+            cancel_timers(out);
         }
         return;
     };
@@ -240,8 +310,7 @@ pub fn reconcile(state: &mut State, out: &mut Outbox) {
     };
     #[cfg(not(feature = "parity-walk"))]
     let caret = wanted.caret;
-    let length = u32::try_from(start.encode_utf16().count()).unwrap_or(u32::MAX);
-    let start_caret = caret.map(|caret| caret.min(length));
+    let start_caret = caret.map(|caret| snap_utf16(&start, caret));
     let selection = TextRange::caret(start_caret.unwrap_or(0));
     let start: Arc<str> = Arc::from(start);
     state.editor = Some(Editor {
@@ -262,19 +331,32 @@ pub fn reconcile(state: &mut State, out: &mut Outbox) {
         query: None,
         suggestions: Vec::new(),
         asked: 0,
+        draft: false,
+        draft_after_save: false,
+        draft_armed: false,
+        save_armed: false,
+        moving: None,
+        lost: false,
+        recreating: false,
     });
-    out.timers.push(TimerOp::Cancel {
-        id: TimerId::Autosave,
-    });
-    out.timers.push(TimerOp::Cancel {
-        id: TimerId::Suggest,
-    });
+    cancel_timers(out);
     // A draft saves at once; a wiki link at the caret suggests at once.
     if state.editor.as_ref().is_some_and(Editor::dirty) {
         save(state, out);
     }
     if follow_caret(state) {
         ask(state, out);
+    }
+}
+
+fn cancel_timers(out: &mut Outbox) {
+    for id in [
+        TimerId::Autosave,
+        TimerId::Suggest,
+        TimerId::Draft,
+        TimerId::SaveMax,
+    ] {
+        out.timers.push(TimerOp::Cancel { id });
     }
 }
 
@@ -303,6 +385,19 @@ pub fn changed(state: &mut State, generation: u64, change: EditorChange, out: &m
                     id: TimerId::Autosave,
                     after: AUTOSAVE,
                 });
+                // Typing that never pauses still leaves a draft, and saves, at a bounded pace.
+                if !std::mem::replace(&mut editor.draft_armed, true) {
+                    out.timers.push(TimerOp::Arm {
+                        id: TimerId::Draft,
+                        after: DRAFT_EVERY,
+                    });
+                }
+                if !std::mem::replace(&mut editor.save_armed, true) {
+                    out.timers.push(TimerOp::Arm {
+                        id: TimerId::SaveMax,
+                        after: SAVE_EVERY,
+                    });
+                }
             }
             debounce_suggestions(state, out);
         }
@@ -448,8 +543,17 @@ fn save(state: &mut State, out: &mut Outbox) {
     let Some(editor) = state.editor.as_mut() else {
         return;
     };
+    // The note is being renamed, or looked for: its path is not known yet. The save follows.
+    if editor.moving.is_some() || editor.lost {
+        return;
+    }
     editor.composing_waited = Duration::ZERO;
     editor.saving = Some(Arc::clone(&editor.text));
+    editor.draft_after_save = false;
+    editor.save_armed = false;
+    out.timers.push(TimerOp::Cancel {
+        id: TimerId::SaveMax,
+    });
     out.jobs.push(Job::SaveNote {
         session: editor.session,
         generation: editor.generation,
@@ -483,7 +587,14 @@ pub fn saved(
         Ok(overwrote) => {
             editor.base = Arc::clone(text);
             editor.save_error = None;
-            if overwrote {
+            // The save cleared the draft, unless one was staged after it.
+            editor.draft = editor.draft_after_save;
+            // A note written again after another app deleted it already said so.
+            let recreated = std::mem::take(&mut editor.recreating);
+            if recreated {
+                // The note written again shows in the tree once it is read after the save.
+                crate::files::read_tree(state, out);
+            } else if overwrote {
                 let message =
                     strings::format(TextId::ToastNoteOverwritten, &locale, &[("name", &name)]);
                 toasts::push(
@@ -499,7 +610,8 @@ pub fn saved(
             if !dirty {
                 return Some(true);
             }
-            if held {
+            // A change of document, a pause or the app stopping waits for what changed meanwhile.
+            if held || state.pause_pending() || state.stopping {
                 save(state, out);
                 return None;
             }
@@ -510,6 +622,9 @@ pub fn saved(
             None
         }
         Err(reason) => {
+            // The save staged its text as a draft before it failed.
+            editor.draft = true;
+            editor.recreating = false;
             let first = editor.save_error.replace(reason.clone()).is_none();
             // A change of document that waited says itself why it did not happen.
             if first && !held {
@@ -529,6 +644,198 @@ pub fn saved(
             }
             Some(false)
         }
+    }
+}
+
+/// [`DRAFT_EVERY`] fell due while typing goes on: the text not saved is staged as a draft, so a
+/// process lost now keeps it. The file is not written.
+pub fn draft_due(state: &mut State, out: &mut Outbox) {
+    let Some(editor) = state.editor.as_mut() else {
+        return;
+    };
+    editor.draft_armed = false;
+    if editor.text == editor.base || editor.saving.as_ref() == Some(&editor.text) {
+        return;
+    }
+    editor.draft = true;
+    editor.draft_after_save = editor.saving.is_some();
+    out.jobs.push(Job::StageDraft {
+        session: editor.session,
+        generation: editor.generation,
+        path: editor.path.clone(),
+        text: Arc::clone(&editor.text),
+    });
+}
+
+/// [`SAVE_EVERY`] fell due while typing goes on: the note saves, unless a save runs (its result
+/// saves again) or an input method composes (the autosave waits for it; the draft keeps it).
+pub fn save_max_due(state: &mut State, out: &mut Outbox) {
+    let Some(editor) = state.editor.as_mut() else {
+        return;
+    };
+    editor.save_armed = false;
+    if editor.dirty() && editor.saving.is_none() && !editor.composing {
+        save(state, out);
+    }
+}
+
+/// Whether the note in editing lets a pause settle: no save, rename or search runs for it, and
+/// its text is saved, or the save failed (the text is then in its draft).
+#[must_use]
+pub fn settled(state: &State) -> bool {
+    state.editor.as_ref().is_none_or(|editor| {
+        editor.saving.is_none()
+            && editor.moving.is_none()
+            && !editor.lost
+            && (!editor.dirty() || editor.save_error.is_some())
+    })
+}
+
+/// Write `id` renames or moves `path`: when it is the note in editing or a folder above it, the
+/// text is saved first (io-serial runs it before the write), and saves wait for the write.
+pub fn moving(state: &mut State, path: &str, id: u64, out: &mut Outbox) {
+    let covers = state
+        .editor
+        .as_ref()
+        .is_some_and(|editor| under(&editor.path, path));
+    if !covers {
+        return;
+    }
+    flush(state, out);
+    if let Some(editor) = state.editor.as_mut() {
+        editor.moving = Some(id);
+    }
+}
+
+/// Write `id` reported back, done or not: saves the note in editing waited for go on.
+pub fn moved(state: &mut State, id: u64, out: &mut Outbox) {
+    let Some(editor) = state.editor.as_mut() else {
+        return;
+    };
+    if editor.moving != Some(id) {
+        return;
+    }
+    editor.moving = None;
+    if editor.dirty() && editor.saving.is_none() {
+        save(state, out);
+    }
+}
+
+/// `from` was renamed or moved to `to`: the note in editing, if it was there, is at its new path.
+pub fn renamed(state: &mut State, from: &str, to: &str) {
+    let Some(editor) = state.editor.as_mut() else {
+        return;
+    };
+    if editor.path == from {
+        to.clone_into(&mut editor.path);
+    } else if let Some(rest) = editor.path.strip_prefix(&format!("{from}/")) {
+        editor.path = format!("{to}/{rest}");
+    }
+}
+
+fn under(path: &str, ancestor: &str) -> bool {
+    path == ancestor || path.starts_with(&format!("{ancestor}/"))
+}
+
+/// Keeps the note in editing when a fresh tree, `entries`, lost it while its text is unsaved.
+///
+/// When the tree lost the note in editing while its text is not saved (another app renamed, moved or deleted it), the editor
+/// stays: it looks for the note among the notes new in the tree (`Job::FindNote`, which stages
+/// the text as a draft first) and its saves wait. Returns the current file and visit to keep.
+pub fn vanished(
+    state: &mut State,
+    entries: &[crate::vault::TreeEntry],
+    out: &mut Outbox,
+) -> Option<(String, document::Visit)> {
+    let vault = ready(state)?;
+    let editor = state.editor.as_ref()?;
+    let current = vault
+        .current
+        .as_ref()
+        .filter(|path| **path == editor.path)?;
+    let visit = vault.visit.as_ref()?;
+    if editor.session != vault.session || editor.moving.is_some() {
+        return None;
+    }
+    let kept = Some((current.clone(), visit.clone()));
+    if editor.lost {
+        return kept;
+    }
+    let listed = entries
+        .iter()
+        .any(|entry| entry.path == editor.path && crate::files::openable(entry.kind));
+    if listed || !editor.unsaved() {
+        return None;
+    }
+    let candidates: Vec<String> = entries
+        .iter()
+        .filter(|entry| entry.kind == visit.kind && vault.entry(&entry.path).is_none())
+        .map(|entry| entry.path.clone())
+        .collect();
+    out.jobs.push(Job::FindNote {
+        session: editor.session,
+        generation: editor.generation,
+        path: editor.path.clone(),
+        candidates,
+        base: Arc::clone(&editor.base),
+        text: Arc::clone(&editor.text),
+    });
+    if let Some(editor) = state.editor.as_mut() {
+        editor.lost = true;
+    }
+    kept
+}
+
+/// Where the note in editing went, looked for after the tree lost it.
+///
+/// Found (renamed or moved outside): the editor follows it, and its text saves there. Not found (deleted): its text is
+/// written to its path again. A toast says which.
+pub fn found(
+    state: &mut State,
+    generation: u64,
+    path: &str,
+    found: Option<&str>,
+    out: &mut Outbox,
+) {
+    let locale = state.config.locale.clone();
+    let Some(editor) = current(state, generation).filter(|editor| editor.path == path) else {
+        return;
+    };
+    editor.lost = false;
+    let name = file_name(path);
+    let message = if let Some(to) = found {
+        to.clone_into(&mut editor.path);
+        if let Some(vault) = state.vault.as_mut() {
+            vault.rewrite(path, to);
+            vault.reveal(to);
+        }
+        out.effects.push(crate::view::Effect::PathChanged {
+            from: path.to_owned(),
+            to: Some(to.to_owned()),
+        });
+        strings::format(
+            TextId::ToastNoteRenamedOutside,
+            &locale,
+            &[("name", &name), ("new", &file_name(to))],
+        )
+    } else {
+        editor.recreating = true;
+        strings::format(TextId::ToastNoteGoneOutside, &locale, &[("name", &name)])
+    };
+    toasts::push(
+        state,
+        ToastKind::Warning,
+        IconId::TriangleAlert,
+        message,
+        None,
+        out,
+    );
+    if state
+        .editor
+        .as_ref()
+        .is_some_and(|editor| editor.dirty() && editor.saving.is_none())
+    {
+        save(state, out);
     }
 }
 
@@ -570,8 +877,8 @@ pub fn checked(state: &mut State, generation: u64, disk: Result<String, String>)
     if editor.dirty() || editor.saving.is_some() || editor.composing {
         return;
     }
-    let length = u32::try_from(disk.encode_utf16().count()).unwrap_or(u32::MAX);
-    let caret = editor.selection.start.min(length);
+    // Where the caret was, on a character of the new text (never inside a surrogate pair).
+    let caret = snap_utf16(&disk, editor.selection.start);
     state.next_generation = state.next_generation.saturating_add(1);
     let next = state.next_generation;
     let Some(editor) = state.editor.as_mut() else {
@@ -609,8 +916,11 @@ pub fn restore_draft(state: &mut State, out: &mut Outbox) -> bool {
     let Some(visit) = vault.visit.as_mut() else {
         return false;
     };
-    let has_draft = matches!(&visit.content, Content::Note(note) if note.draft.is_some());
-    if !writable || visit.kind != FileRowKind::Note || visit.editing() || !has_draft {
+    let conflict = match &visit.content {
+        Content::Note(note) if note.draft.is_some() => note.draft_conflict.clone(),
+        _ => return false,
+    };
+    if !writable || visit.kind != FileRowKind::Note || visit.editing() {
         return false;
     }
     state.next_generation = generation;
@@ -619,12 +929,38 @@ pub fn restore_draft(state: &mut State, out: &mut Outbox) -> bool {
         caret: None,
         focus: false,
     };
-    let text = strings::format(
-        TextId::ToastDraftRestored,
-        &locale,
-        &[("name", &file_name(&path))],
-    );
-    toasts::push(state, ToastKind::Info, IconId::Pen, text, None, out);
+    let name = file_name(&path);
+    // The file changed outside since the draft was typed over it: the draft wins, as in editing,
+    // and the toast says where the other version went.
+    match conflict {
+        None => {
+            let text = strings::format(TextId::ToastDraftRestored, &locale, &[("name", &name)]);
+            toasts::push(state, ToastKind::Info, IconId::Pen, text, None, out);
+        }
+        Some(DraftConflict::Kept(copy)) => {
+            let text = strings::format(
+                TextId::ToastDraftRestoredConflict,
+                &locale,
+                &[("name", &name), ("copy", &file_name(&copy))],
+            );
+            toasts::push(state, ToastKind::Warning, IconId::Pen, text, None, out);
+            // The copy shows in the tree.
+            crate::files::read_tree(state, out);
+        }
+        Some(DraftConflict::Overwritten) => {
+            let text = strings::format(TextId::ToastDraftRestored, &locale, &[("name", &name)]);
+            toasts::push(state, ToastKind::Info, IconId::Pen, text, None, out);
+            let text = strings::format(TextId::ToastNoteOverwritten, &locale, &[("name", &name)]);
+            toasts::push(
+                state,
+                ToastKind::Warning,
+                IconId::TriangleAlert,
+                text,
+                None,
+                out,
+            );
+        }
+    }
     true
 }
 
