@@ -124,88 +124,70 @@ internal fun ActionBar(maxWidth: Dp = Dp.Infinity, content: @Composable RowScope
     }
 }
 
-internal enum class ContentAction {
-    ToggleEditing,
-    Share,
+/** The tools of the screens not moved to the core yet (todo lists until S5, Bases until S6). */
+internal enum class LegacyTool {
     Filter,
     Sort,
-    EditDefinition,
     NewCard,
+    EditDefinition,
     Fit,
     Find,
 }
 
-internal fun Document?.contentActions(readOnly: Boolean): List<ContentAction> =
-    when {
+/** A todo list's Filter and Sort; a Base's Fit and Find (graph) or New card and Edit definition. */
+internal fun Document?.legacyTools(readOnly: Boolean): List<LegacyTool> {
+    val base = this?.base
+    return when {
         this == null -> emptyList()
-        todo != null -> listOf(ContentAction.Filter, ContentAction.Sort)
-        base == null && !readOnly && path.endsWith(".md", true) ->
-            listOf(ContentAction.ToggleEditing, ContentAction.Share)
-        base == null -> listOf(ContentAction.Share)
-        base.selected?.layout == BaseLayout.GRAPH -> listOf(ContentAction.Fit, ContentAction.Find)
+        todo != null -> listOf(LegacyTool.Filter, LegacyTool.Sort)
+        base == null -> emptyList()
+        base.selected?.layout == BaseLayout.GRAPH -> listOf(LegacyTool.Fit, LegacyTool.Find)
         readOnly -> emptyList()
         else ->
             buildList {
-                if (base.selected?.layout == BaseLayout.KANBAN) add(ContentAction.NewCard)
-                if (base.error == null) add(ContentAction.EditDefinition)
+                if (base.selected?.layout == BaseLayout.KANBAN) add(LegacyTool.NewCard)
+                if (base.error == null) add(LegacyTool.EditDefinition)
             }
     }
+}
 
+/** The [legacyTools], after the core's content bar. */
 @Composable
-fun BottomBar(
+fun RowScope.LegacyContentTools(
     s: WorkspaceState,
     vm: Workspace,
-    wide: Boolean,
     fitGraph: () -> Unit,
     findNode: () -> Unit,
     canAddCard: Boolean,
     addCard: () -> Unit,
-    toggleDock: () -> Unit,
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     val doc = s.document
-    ActionBar(if (wide) 560.dp else Dp.Infinity) {
-        Tool(R.drawable.arrow_left, "Back", doc != null && s.history.back.isNotEmpty()) {
-            vm.history(false)
-        }
-        Tool(R.drawable.arrow_right, "Forward", doc != null && s.history.forward.isNotEmpty()) {
-            vm.history(true)
-        }
-        if (wide) Tool(R.drawable.sidebar, "Toggle sidebar", click = toggleDock)
-        val graphReady = !s.search && doc?.base?.graph?.model?.nodes?.isNotEmpty() == true
-        for (action in doc.contentActions(s.readOnly)) {
-            when (action) {
-                ContentAction.ToggleEditing ->
-                    if (s.editor == null)
-                        Tool(R.drawable.pen, "Edit") { vm.startEdit(0, showKeyboard = false) }
-                    else Tool(R.drawable.eye, "Read", click = vm::done)
-                ContentAction.Share ->
-                    Tool(R.drawable.share, "Share") { vm.share(context::startActivity) }
-                ContentAction.Filter ->
-                    TodoTool(R.drawable.funnel, "Filter", s.todoQuery.filtered) {
-                        vm.sheet(Sheet.TodoFilter)
-                    }
-                ContentAction.Sort ->
-                    TodoTool(
-                        if (s.todoQuery.reverse) R.drawable.arrow_down_a_z
-                        else R.drawable.arrow_up_a_z,
-                        "Sort",
-                        s.todoQuery.sorted,
-                    ) {
-                        vm.sheet(Sheet.TodoSortOrder)
-                    }
-                ContentAction.EditDefinition ->
-                    Tool(R.drawable.pen, "Edit definition") { vm.startEdit(0) }
-                ContentAction.NewCard ->
-                    Tool(
-                        R.drawable.note_plus,
-                        "New card",
-                        canAddCard && doc?.base?.page?.groupProperty != null,
-                        click = addCard,
-                    )
-                ContentAction.Fit -> Tool(R.drawable.maximize, "Fit", graphReady, click = fitGraph)
-                ContentAction.Find -> Tool(R.drawable.search, "Find", graphReady, click = findNode)
-            }
+    val graphReady = !s.search && doc?.base?.graph?.model?.nodes?.isNotEmpty() == true
+    for (tool in doc.legacyTools(s.readOnly)) {
+        when (tool) {
+            LegacyTool.Filter ->
+                TodoTool(R.drawable.funnel, "Filter", s.todoQuery.filtered) {
+                    vm.sheet(Sheet.TodoFilter)
+                }
+            LegacyTool.Sort ->
+                TodoTool(
+                    if (s.todoQuery.reverse) R.drawable.arrow_down_a_z else R.drawable.arrow_up_a_z,
+                    "Sort",
+                    s.todoQuery.sorted,
+                ) {
+                    vm.sheet(Sheet.TodoSortOrder)
+                }
+            LegacyTool.NewCard ->
+                Tool(
+                    R.drawable.note_plus,
+                    "New card",
+                    canAddCard && doc?.base?.page?.groupProperty != null,
+                    click = addCard,
+                )
+            LegacyTool.EditDefinition ->
+                Tool(R.drawable.pen, "Edit definition") { vm.startEdit(0) }
+            LegacyTool.Fit -> Tool(R.drawable.maximize, "Fit", graphReady, click = fitGraph)
+            LegacyTool.Find -> Tool(R.drawable.search, "Find", graphReady, click = findNode)
         }
     }
 }

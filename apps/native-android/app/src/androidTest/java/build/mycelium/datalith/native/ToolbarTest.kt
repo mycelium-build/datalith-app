@@ -20,10 +20,12 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.layout.FoldingFeature
+import build.mycelium.datalith.core.CommandId
 import build.mycelium.datalith.core.ScreenId
 import build.mycelium.datalith.native.data.*
 import build.mycelium.datalith.native.parity.ScreenContent
 import build.mycelium.datalith.native.parity.ScreenHost
+import build.mycelium.datalith.native.parity.SurfaceHost
 import build.mycelium.datalith.native.shell.*
 import build.mycelium.datalith.native.theme.DatalithTheme
 import build.mycelium.datalith.native.workspace.*
@@ -50,17 +52,52 @@ class ToolbarTest {
         ui.setContent { DatalithTheme(appearance) { content() } }
     }
 
+    /**
+     * The content bar is the core's surface (S2A): its items in catalog order, greyed and never
+     * hidden, then the old todo and Base screens' tools (until S5 and S6).
+     */
     @Test
     fun contentBarHasExactActionsInDisplayOrder() {
+        var doc by mutableStateOf<Document?>(null)
+        screen {
+            val bars by Core.app.store.bars.collectAsState(context = Dispatchers.Main)
+            Box(Modifier.fillMaxSize()) {
+                SurfaceHost(bars.bar, {}) {
+                    LegacyContentTools(WorkspaceState(document = doc), vm, {}, {}, false, {})
+                }
+            }
+        }
+        fun shows(labels: List<String>) {
+            ui.waitUntil(10000) {
+                ui.onAllNodes(hasClickAction()).fetchSemanticsNodes().size == labels.size
+            }
+            val positions =
+                labels.map { icon(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.left }
+            assertEquals(positions.sorted(), positions)
+        }
+        fun core(step: String, labels: List<String>) {
+            Core.show(step)
+            ui.waitUntil(10000) {
+                Core.app.store.bars.value.bar.items.map { it.label } == labels
+            }
+            shows(labels)
+            // A fresh trail: ← → are greyed, never hidden.
+            icon("Back").assertIsNotEnabled()
+            icon("Forward").assertIsNotEnabled()
+        }
+        core("content.empty", listOf("Back", "Forward"))
+        core("note.reading", listOf("Back", "Forward", "Edit", "Share"))
+        // Enabled once the note is read.
+        ui.waitUntil(10000) { Core.offers(CommandId.NOTE_EDIT) }
+        icon("Edit").assertIsEnabled()
+        core("note.reading.read_only", listOf("Back", "Forward", "Share"))
+        core("image", listOf("Back", "Forward", "Share"))
+        core("note.reading.wide", listOf("Back", "Forward", "Sidebar", "Edit", "Share"))
+        core("content.empty", listOf("Back", "Forward"))
+
         val note = Document("Note.md", "", emptyList())
         val todo = note.copy(todo = TodoPage(emptyList(), emptyList(), emptyList(), 0))
-        val cases =
-            mutableListOf<Pair<Document?, List<String>>>(
-                null to emptyList(),
-                note to listOf("Edit", "Share"),
-                note.copy(path = "Image.png") to listOf("Share"),
-                todo to listOf("Filter", "Sort"),
-            )
+        val cases = mutableListOf<Pair<Document?, List<String>>>(todo to listOf("Filter", "Sort"))
         for (layout in BaseLayout.entries) {
             val actions =
                 when (layout) {
@@ -71,44 +108,12 @@ class ToolbarTest {
             cases +=
                 note.copy(base = BaseDocument(selected = BaseViewInfo("View", layout))) to actions
         }
-        var doc by mutableStateOf<Document?>(null)
-        var wide by mutableStateOf(false)
-        val history =
-            LinkHistory(listOf(HistoryEntry("Previous.md")), listOf(HistoryEntry("Next.md")))
-        screen {
-            BottomBar(
-                WorkspaceState(document = doc, history = history),
-                vm,
-                wide,
-                {},
-                {},
-                false,
-                {},
-            ) {}
-        }
-        for (docked in listOf(false, true)) {
-            for ((document, actions) in cases) {
-                ui.runOnIdle {
-                    doc = document
-                    wide = docked
-                }
-                val labels =
-                    listOf("Back", "Forward") +
-                        (if (docked) listOf("Toggle sidebar") else emptyList()) +
-                        actions
-                ui.onAllNodes(hasClickAction()).assertCountEquals(labels.size)
-                val positions =
-                    labels.map {
-                        icon(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.left
-                    }
-                assertEquals(positions.sorted(), positions)
-                if (document == null) {
-                    icon("Back").assertIsNotEnabled()
-                    icon("Forward").assertIsNotEnabled()
-                }
-            }
+        for ((document, actions) in cases) {
+            ui.runOnIdle { doc = document }
+            shows(listOf("Back", "Forward") + actions)
         }
     }
+
 
     /**
      * The sidebar toolbar is the core's surface (S1A): its four bar items keep 48 dp targets in one
@@ -118,7 +123,7 @@ class ToolbarTest {
     fun sidebarTargetsFitAcrossWindowSizesThemesAndFontScales() {
         Core.show("sidebar")
         Core.await { shell, sidebar ->
-            shell.vaultSession != null && !sidebar.loading && shell.currentFile == "Welcome.md"
+            shell.vaultSession != null && !sidebar.loading && Core.document.path == "Welcome.md"
         }
         val appearance = runBlocking { vm.appearance.filterNotNull().first() }
         val systemAppearance = Appearance(appearance.builtIn, emptyList(), emptyPreferences())
@@ -171,7 +176,7 @@ class ToolbarTest {
             )
         }
         Core.show("sidebar.no_file")
-        Core.await { shell, sidebar -> shell.currentFile == null && !sidebar.loading }
+        Core.await { shell, sidebar -> Core.document.path == null && !sidebar.loading }
         ui.waitForIdle()
         item("file.rename").assertIsNotEnabled()
         item("file.new_note").assertIsEnabled()

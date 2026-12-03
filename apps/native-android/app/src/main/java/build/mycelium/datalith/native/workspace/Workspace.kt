@@ -8,9 +8,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.core.CommandId
+import build.mycelium.datalith.core.CoreException
+import build.mycelium.datalith.core.DocumentBody
+import build.mycelium.datalith.core.DocumentView
 import build.mycelium.datalith.core.LinkVault
+import build.mycelium.datalith.core.SettingId
 import build.mycelium.datalith.core.ShellView
 import build.mycelium.datalith.core.ToastKind
+import build.mycelium.datalith.core.ViewPosition
 import build.mycelium.datalith.native.app.DatalithApp
 import build.mycelium.datalith.native.data.*
 import kotlinx.coroutines.*
@@ -24,7 +29,6 @@ enum class Sheet {
     BaseRow,
     BaseViews,
     KanbanMove,
-    Link,
     TodoFilter,
     TodoSortOrder,
     TodoTask,
@@ -41,13 +45,22 @@ data class TaskUndo(
 )
 
 /**
- * The state of the screens not moved to the core yet. The vault, the drawer and search come from
- * the core (`ShellView`): [vault] is the session the core opened, by its key in the old
- * preferences; [drawer] and [search] mirror the core's.
+ * A note in editing: the core started it (`EditorStart.generation`); the legacy editor saves it
+ * until S3, against [saved], the text last written.
+ */
+data class NoteEdit(val path: String, val generation: ULong, val saved: String)
+
+/**
+ * The state of the screens not moved to the core yet. What is shown, and how it got there, is the
+ * core's (`DocumentView`): [visit] is the visit these screens show, [document] the todo list or
+ * Base they read themselves until S5 and S6, [note] the note the core put in editing. The vault,
+ * the drawer and search come from the core (`ShellView`).
  */
 data class WorkspaceState(
     val vault: Recent? = null,
+    val visit: ULong = 0u,
     val document: Document? = null,
+    val note: NoteEdit? = null,
     val editor: TextFieldValue? = null,
     val focusEditorOnOpen: Boolean = false,
     val suggestions: List<String> = emptyList(),
@@ -55,7 +68,6 @@ data class WorkspaceState(
     val search: Boolean = false,
     val sheet: Sheet? = null,
     val settings: Boolean = false,
-    val history: LinkHistory = LinkHistory(),
     val viewport: DocumentViewport = DocumentViewport(),
     val query: String = "",
     val hits: List<Hit> = emptyList(),
@@ -66,10 +78,7 @@ data class WorkspaceState(
     val cardGroup: String? = null,
     val todoQuery: TodoQuery = defaultTodoQuery(),
     val taskEditor: TaskEditor? = null,
-    val link: String = "",
-    val wiki: Boolean = false,
     val recentFiles: List<String> = emptyList(),
-    val hint: Boolean = false,
     val readOnly: Boolean = false,
 )
 
@@ -118,44 +127,38 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     private fun update(fn: (WorkspaceState) -> WorkspaceState) = mutable.update(fn)
 
     private val baseViews = mutableMapOf<String, String>()
-    private val basePositions = android.util.LruCache<Pair<String, String>, ViewPosition>(50)
+    private val basePositions = android.util.LruCache<Pair<String, String>, Place>(50)
     private val operations = Mutex()
     private var autosave: Job? = null
     private var searches: Job? = null
     private var suggestions: Job? = null
     private var baseQuery: Job? = null
 
-    /** The core's vault session this state shows, and the current file it last reported. */
+    /** The core's vault session this state shows. */
     private var session: ULong? = null
-    private var observed: String? = null
     private var searchOpen = false
 
     /** The session [repo] wraps: set and read only inside [action], so a write checks it there. */
     private var bound: ULong? = null
 
-    /**
-     * The core's `editRequests` last seen, and the file it asked to open in editing (a new note):
-     * shown once, in editing with the keyboard up.
-     */
-    private var edits = core.store.shell.value.editRequests
-    private var editFile: String? = null
-
-    /**
-     * The core's `openRequests` last seen: a rise asks to show its current file again (a row
-     * tapped), even when the core's current file did not change.
-     */
-    private var opens = core.store.shell.value.openRequests
+    /** The core's visit and editing generation last followed (on Main). */
+    private var followedVisit: ULong? = null
+    private var followedGeneration: ULong? = null
 
     /** The core's sidebar: the file actions of a kanban card come from it. */
     val sidebar = core.store.sidebar
 
+    /** What the core shows. */
+    val document = core.store.document
+
     init {
         viewModelScope.launch { core.store.shell.collect(::follow) }
-        // Text not saved yet: the core knows, so leaving the vault waits for a save
-        // (Effect.FlushDocument).
+        viewModelScope.launch { core.store.document.collect(::followDocument) }
+        // Text not saved yet: the core knows, so leaving the document or the vault waits for a
+        // save (Effect.FlushDocument).
         viewModelScope.launch {
             state
-                .map { it.editor != null && it.editor.text != it.document?.source }
+                .map { it.editor != null && it.editor.text != (it.note?.saved ?: it.document?.source) }
                 .distinctUntilChanged()
                 .collect { core.dispatch(Action.DocumentUnsaved(it)) }
         }
@@ -169,31 +172,52 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+        // "Open notes in" is the core's setting (prefs.json); the Settings screen still writes the
+        // old store until S8, so its value is handed to the core once the core's preferences are
+        // read, and again whenever it changes there.
+        viewModelScope.launch {
+            combine(
+                    appearance.filterNotNull().map { it.editing }.distinctUntilChanged(),
+                    core.store.shell.map { !it.loading }.distinctUntilChanged(),
+                ) { editing, ready ->
+                    editing.takeIf { ready }
+                }
+                .filterNotNull()
+                .collect { editing ->
+                    core.dispatch(
+                        Action.SettingSet(
+                            SettingId.GENERAL_OPEN_MODE,
+                            if (editing) "editing" else "reading",
+                        )
+                    )
+                }
+        }
     }
 
-    /** Follows the core: its vault session, its current file, its drawer and search. */
+    /** Follows the core: its vault session, its drawer and search. */
     private fun follow(shell: ShellView) {
         update { it.copy(drawer = shell.drawerOpen, search = shell.searchOpen) }
-        if (shell.editRequests != edits) {
-            edits = shell.editRequests
-            editFile = shell.currentFile
-        }
         if (shell.searchOpen != searchOpen) {
             searchOpen = shell.searchOpen
             searchChanged(shell.searchOpen)
         }
-        val requested = shell.openRequests != opens
-        opens = shell.openRequests
         if (shell.vaultSession != session) {
             session = shell.vaultSession
-            observed = shell.currentFile
             val generation = shell.vaultSession
-            val current = shell.currentFile
-            action { bind(generation, current) }
-        } else if (requested || shell.currentFile != observed) {
-            observed = shell.currentFile
-            val current = shell.currentFile
-            action { followCurrent(current, requested) }
+            action { bind(generation) }
+        }
+    }
+
+    /** Follows the core's content: a new visit, or a new editing session of the note shown. */
+    private fun followDocument(view: DocumentView) {
+        val generation = (view.body as? DocumentBody.NoteEditing)?.editor?.generation
+        if (view.visit == followedVisit && generation == followedGeneration) return
+        val visitChanged = view.visit != followedVisit
+        followedVisit = view.visit
+        followedGeneration = generation
+        action {
+            if (visitChanged) show(view)
+            edit(view)
         }
     }
 
@@ -279,8 +303,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
      * Binds these screens to the core's session [generation] (none: no vault is open), with the
      * old namespace's `Vault` over the core's catalog. Never opens a vault itself.
      */
-    private suspend fun bind(generation: ULong?, current: String?) {
-        saveBeforeLeavingVault()
+    private suspend fun bind(generation: ULong?) {
+        save()
         baseQuery?.cancel()
         searches?.cancel()
         suggestions?.cancel()
@@ -318,67 +342,59 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 if (s.search) query(s.query)
             }
         }
-        refreshRecentFiles(restoring = true)
+        refreshRecentFiles()
         next.events(
             object : ChangeListener {
                 override fun changed(paths: List<String>, structureChanged: Boolean) {
                     action {
                         if (repo !== next) return@action
-                        val doc = s.document
-                        if (
-                            doc != null &&
-                                s.editor == null &&
-                                (structureChanged || doc.path in paths || doc.base != null)
-                        ) {
-                            val refreshed =
-                                try {
-                                    next.document(
-                                        doc.path,
-                                        s.todoQuery,
-                                        baseViews[doc.path],
-                                        metadataOnly = doc.base != null,
-                                    )
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    // Gone: the core drops it as the current file.
-                                    return@action
-                                }
-                            if (s.editor == null && s.taskEditor == null && s.document === doc) {
-                                if (
-                                    refreshed.base != null &&
-                                        refreshed.base.selected == doc.base?.selected &&
-                                        refreshed.source == doc.source
-                                ) {
-                                    queryBase(next, doc, doc.base)
-                                } else if (refreshed.todo == null) {
-                                    // Link resolution can change even when the note itself did not.
-                                    update { it.copy(document = refreshed) }
-                                    if (refreshed.base?.loading == true) queryBase(next, refreshed)
-                                } else if (refreshed.source != doc.source) {
-                                    val query = s.todoQuery.copy(collapsed = emptyList())
-                                    val current = project(refreshed, query)
-                                    update { it.copy(document = current, todoQuery = query) }
-                                }
-                            }
-                        }
+                        refresh(next, paths, structureChanged)
                         if (s.search) query(s.query)
                     }
                 }
             }
         )
-        when {
-            current != null ->
-                navigate(
-                    current,
-                    Navigation.Restore,
-                    prefs.lastEntry(next.key)?.takeIf { it.path == current },
-                    fromCore = true,
+        // What the core shows in this vault, which may have come before the vault was bound.
+        val shown = core.store.document.value
+        show(shown)
+        edit(shown)
+    }
+
+    /**
+     * A change outside the app: the todo list or Base shown reads its file again (a note in
+     * reading is the core's, which does not read it again until S3C).
+     */
+    private suspend fun refresh(vault: VaultRepository, paths: List<String>, structure: Boolean) {
+        val doc = s.document ?: return
+        if (s.editor != null || !(structure || doc.path in paths || doc.base != null)) return
+        val refreshed =
+            try {
+                vault.document(
+                    doc.path,
+                    s.todoQuery,
+                    baseViews[doc.path],
+                    metadataOnly = doc.base != null,
                 )
-            else -> {
-                val hint = prefs.showHint()
-                update { it.copy(hint = hint) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Gone: the core drops it as the current file.
+                return
             }
+        if (s.editor != null || s.taskEditor != null || s.document !== doc) return
+        if (
+            refreshed.base != null &&
+                refreshed.base.selected == doc.base?.selected &&
+                refreshed.source == doc.source
+        ) {
+            queryBase(vault, doc, doc.base)
+        } else if (refreshed.todo == null) {
+            update { it.copy(document = refreshed) }
+            if (refreshed.base?.loading == true) queryBase(vault, refreshed)
+        } else if (refreshed.source != doc.source) {
+            val query = s.todoQuery.copy(collapsed = emptyList())
+            val current = project(refreshed, query)
+            update { it.copy(document = current, todoQuery = query) }
         }
     }
 
@@ -406,30 +422,92 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         }
 
     /**
-     * The core's current file changed (a row tapped, a file created, renamed or deleted), or the
-     * core asked to show it again ([requested]: a row tapped while another file shows).
+     * A new visit: its view starts where the core says it was left, and a todo list or a Base is
+     * read here until its slice. Only in the vault these screens are bound to.
      */
-    private suspend fun followCurrent(path: String?, requested: Boolean = false) {
-        if (repo == null) return
-        if (path == null) {
-            if (s.document == null) return
-            save()
-            baseQuery?.cancel()
-            update { it.copy(document = null, editor = null, taskEditor = null, suggestions = emptyList()) }
-            return
+    private suspend fun show(view: DocumentView) {
+        val vault = repo ?: return
+        if (core.store.shell.value.vaultSession != bound) return
+        baseQuery?.cancel()
+        val place = Place.decode(view.restore?.encoded)
+        val path = view.path
+        val document =
+            try {
+                when (view.body) {
+                    DocumentBody.Todo -> path?.let { vault.document(it) }
+                    DocumentBody.Base ->
+                        path?.let {
+                            vault.document(it, view = place.view ?: baseViews[it], metadataOnly = true)
+                        }
+                    else -> null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showError(e)
+                null
+            }
+        if (path != null) document?.base?.selected?.let { baseViews[path] = it.name }
+        update {
+            it.copy(
+                visit = view.visit,
+                document = document,
+                note = null,
+                editor = null,
+                focusEditorOnOpen = false,
+                suggestions = emptyList(),
+                todoQuery = defaultTodoQuery(),
+                taskEditor = null,
+                sheet = null,
+                viewport = DocumentViewport(place),
+            )
         }
-        if (requested || path != s.document?.path) navigate(path, Navigation.Browse, fromCore = true)
+        if (document?.base?.loading == true) queryBase(vault, document)
+        if (path != null) {
+            prefs.opened(vault.key, path)
+            val recent = prefs.recentFiles(vault.key)
+            update { it.copy(recentFiles = recent) }
+        }
     }
 
-    private suspend fun refreshRecentFiles(restoring: Boolean = false): Set<String> {
-        val vault = repo ?: return emptySet()
-        val files =
-            prefs.checkedFiles(
-                vault.key,
-                if (restoring) null else s.history,
-                vault::missingFiles,
+    /**
+     * The core's editing of the note shown: a new generation loads its text once, with the caret
+     * where it says and the keyboard up when it asks; leaving editing drops the editor.
+     */
+    private fun edit(view: DocumentView) {
+        val start = (view.body as? DocumentBody.NoteEditing)?.editor
+        val path = view.path
+        if (start == null || path == null) {
+            if (s.note != null)
+                update { it.copy(note = null, editor = null, suggestions = emptyList()) }
+            return
+        }
+        if (s.note?.generation == start.generation) return
+        val caret = start.caret?.toInt()?.coerceIn(0, start.text.length) ?: 0
+        update {
+            it.copy(
+                note = NoteEdit(path, start.generation, start.text),
+                editor = TextFieldValue(start.text, TextRange(caret)),
+                focusEditorOnOpen = start.focus,
+                suggestions = emptyList(),
             )
-        update { it.copy(recentFiles = files.recents, history = files.history) }
+        }
+    }
+
+    /** Where the visit [visit] is left now: the core keeps it for ← → and the next launch. */
+    fun reportViewport(visit: ULong, place: Place) {
+        if (visit == 0uL) return
+        try {
+            core.core.setViewport(visit, ViewPosition(place.encode()))
+        } catch (e: CoreException) {
+            android.util.Log.e("Datalith", "core stopped", e)
+        }
+    }
+
+    private suspend fun refreshRecentFiles(): Set<String> {
+        val vault = repo ?: return emptySet()
+        val files = prefs.checkedFiles(vault.key, vault::missingFiles)
+        update { it.copy(recentFiles = files.recents) }
         return files.missing
     }
 
@@ -437,10 +515,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     fun drawer(open: Boolean) = dispatch(Action.DrawerSettled(open))
 
     fun sheet(sheet: Sheet?) = update { it.copy(sheet = sheet) }
-
-    fun link(target: String, wiki: Boolean) = update {
-        it.copy(sheet = Sheet.Link, link = target, wiki = wiki)
-    }
 
     suspend fun render(text: String) = repo?.render(text).orEmpty()
 
@@ -450,15 +524,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     suspend fun media(path: String) = repo?.media(path)
 
-    suspend fun resolveImage(note: String, target: String) = repo?.resolveImage(note, target)
-
     suspend fun image(path: String) = withContext(Dispatchers.IO) { media(path)?.preview(720) }
-
-    fun openImage(path: String) = action { navigate(path, Navigation.Link) }
-
-    fun share(launch: (android.content.Intent) -> Unit) {
-        s.document?.let { share(it.path, launch) }
-    }
 
     /** The system share sheet with [path] of the open vault, once the text is saved. */
     fun share(path: String, launch: (android.content.Intent) -> Unit) = action {
@@ -468,7 +534,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The user leaves the vault: save, and tell the core whether the text is safe. */
+    /** The user leaves the document or the vault: save, and tell the core whether it is safe. */
     fun flushDocument() = action {
         val saved =
             try {
@@ -489,32 +555,16 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         update { it.copy(settings = true) }
     }
 
+    /** A recent file or a search hit (until S4C): the core opens it in a new trail. */
     fun open(path: String) {
-        action { navigate(path, Navigation.Browse) }
-    }
-
-    fun follow(target: String) {
-        action { repo?.resolve(target)?.let { navigate(it, Navigation.Link) } }
-    }
-
-    fun openLink(target: String, wiki: Boolean, openUri: (String) -> Unit) {
-        if (wiki) {
-            follow(target)
-            return
-        }
-        action {
-            val vault = repo ?: return@action
-            val current = s.document?.path ?: return@action
-            val path = vault.href(current, target)
-            if (path == null) openUri(target)
-            else if (path != current) navigate(path, Navigation.Link)
-        }
+        dispatch(Action.FileOpened(path))
+        if (s.search) search(false)
     }
 
     /**
-     * The core renamed or moved [from] to [to], or deleted it ([to] null): the history, in memory
-     * and kept across launches, the recent files and the open document follow it, and what was
-     * under a folder goes with the folder. Comes before the core's update that shows the change.
+     * The core renamed or moved [from] to [to], or deleted it ([to] null): the recent files and
+     * the todo list or Base shown follow it, and what was under a folder goes with the folder.
+     * Comes before the core's update that shows the change.
      */
     fun pathChanged(from: String, to: String?) = action {
         val vault = repo ?: return@action
@@ -526,96 +576,21 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         update {
             val doc = it.document
             val moved = doc?.path?.let(::map)
+            val note = it.note
+            val noteMoved = note?.path?.let(::map)
             it.copy(
-                history = it.history.mapPaths(::map),
                 recentFiles = recent,
                 // The core's next update names the same file: nothing to open again.
                 document = if (doc != null && moved != null) doc.copy(path = moved) else doc,
+                note = if (note != null && noteMoved != null) note.copy(path = noteMoved) else note,
             )
         }
     }
 
-    fun history(forward: Boolean) {
-        action {
-            (if (forward) s.history.forward else s.history.back).lastOrNull()?.let {
-                navigate(it.path, if (forward) Navigation.Forward else Navigation.Back, it)
-            }
-        }
-    }
-
-    /**
-     * Shows [path]. Unless the core asked for it ([fromCore]), the core is told, so its sidebar
-     * selection and remembered file follow; a file it does not open gets its action sheet there.
-     */
-    private suspend fun navigate(
-        path: String,
-        kind: Navigation,
-        entry: HistoryEntry? = null,
-        fromCore: Boolean = false,
-    ) {
-        val vault = repo ?: return
-        // A file it does not open: the core gives its action sheet.
-        if (!isReadablePath(path)) {
-            if (!fromCore) dispatch(Action.FileOpened(path))
-            return
-        }
-        val current = currentEntry()
-        save()
-        val doc = vault.document(path, view = entry?.view ?: baseViews[path], metadataOnly = true)
-        doc.base?.selected?.let { baseViews[path] = it.name }
-        baseQuery?.cancel()
-        // The core asked for this file in editing (a new note): once, keyboard up.
-        val edit = editFile == path
-        if (edit) editFile = null
-        val editor =
-            if (
-                !vault.readOnly &&
-                    path.endsWith(".md", true) &&
-                    (edit || settingsStore.openInEditor())
-            )
-                TextFieldValue(doc.source)
-            else null
-        val history = s.history.navigate(kind, current)
-        val view = doc.base?.selected?.name
-        val position =
-            entry?.takeIf { it.view == view }?.position
-                ?: current?.takeIf { it.path == path && it.view == view }?.position
-                ?: view?.let { basePositions.get(path to it) }
-        val visit = HistoryEntry(path, view, position ?: ViewPosition())
-        val viewport = DocumentViewport(visit.position)
-        prefs.opened(vault.key, visit, history)
-        update {
-            it.copy(
-                document = doc,
-                todoQuery = defaultTodoQuery(),
-                taskEditor = null,
-                editor = editor,
-                focusEditorOnOpen = edit,
-                suggestions = emptyList(),
-                history = history,
-                viewport = viewport,
-            )
-        }
-        // Shown here: the core marks it and closes its drawer, without asking to show it again.
-        if (!fromCore) dispatch(Action.FileShown(path))
-        // Search closes on a file opened here.
-        if (!fromCore && s.search) search(false)
-        if (doc.base?.loading == true) queryBase(vault, doc)
-        val recent = prefs.recentFiles(vault.key)
-        update { it.copy(recentFiles = recent) }
-    }
-
-    private fun currentEntry(): HistoryEntry? {
-        val doc = s.document ?: return null
-        val view = doc.base?.selected?.name
-        val position = s.viewport.snapshot()
-        if (view != null) basePositions.put(doc.path to view, position)
-        return HistoryEntry(doc.path, view, position)
-    }
-
-    fun openBaseRow(path: String) = action {
+    /** A Base's row, card or graph node: the core opens it as a followed link. */
+    fun openBaseRow(path: String) {
         sheet(null)
-        navigate(path, Navigation.Link)
+        dispatch(Action.BaseRowOpened(path))
     }
 
     private fun queryBase(vault: VaultRepository, doc: Document, previous: BaseDocument? = null) {
@@ -649,8 +624,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         val vault = repo ?: return
         sheet(null)
         if (selected == base.selected) return
-        currentEntry()
-        val viewport = DocumentViewport(basePositions.get(doc.path to name) ?: ViewPosition())
+        base.selected?.let { basePositions.put(doc.path to it.name, s.viewport.snapshot(it.name)) }
+        val viewport = DocumentViewport(basePositions.get(doc.path to name) ?: Place(view = name))
         baseViews[doc.path] = name
         val loading = doc.copy(base = BaseDocument(base.views, selected, loading = true))
         update { it.copy(document = loading, viewport = viewport) }
@@ -728,13 +703,15 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         it.copy(sheet = Sheet.BaseRow, target = path, cardGroup = group)
     }
 
-    fun startEdit(offset: Int, showKeyboard: Boolean = true) {
+
+    /** Edit definition: a Base's source in the editor (a note's editing is the core's). */
+    fun startEdit(offset: Int) {
         if (s.readOnly) return
-        val doc = s.document ?: return
+        val doc = s.document?.takeIf { it.base != null } ?: return
         update {
             it.copy(
                 search = false,
-                focusEditorOnOpen = showKeyboard,
+                focusEditorOnOpen = true,
                 editor =
                     TextFieldValue(doc.source, TextRange(offset.coerceIn(0, doc.source.length))),
             )
@@ -756,14 +733,14 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 }
             val cursor = old.selection.min
             if (value.text == old.text.replaceRange(cursor, old.selection.max, "\n")) {
-                val path = s.document?.path
+                val path = s.note?.path ?: s.document?.path
                 viewModelScope.launch {
                     val edit =
                         withContext(Dispatchers.IO) { continueList(old.text, cursor) }
                             ?: return@launch
                     val live = s.editor ?: return@launch
                     if (
-                        s.document?.path != path ||
+                        (s.note?.path ?: s.document?.path) != path ||
                             !live.text.startsWith(value.text.take(cursor + 1))
                     )
                         return@launch
@@ -781,7 +758,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         else {
             suggestions =
                 viewModelScope.launch {
-                    val items = repo?.suggest(prefix, s.document?.path.orEmpty()).orEmpty()
+                    val items = repo?.suggest(prefix, (s.note?.path ?: s.document?.path).orEmpty()).orEmpty()
                     if (s.editor == value) update { it.copy(suggestions = items) }
                 }
         }
@@ -840,59 +817,58 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         change(TextFieldValue(text, TextRange(caret)))
     }
 
+    /** Writes the editor's text: a note's against the text last saved, or a Base's definition. */
     private suspend fun save() {
         val editor = s.editor ?: return
+        val note = s.note
+        if (note != null) {
+            if (editor.text == note.saved) return
+            repo?.save(note.path, note.saved, editor.text)
+            update {
+                it.copy(
+                    note =
+                        it.note
+                            ?.takeIf { live -> live.generation == note.generation }
+                            ?.copy(saved = editor.text)
+                )
+            }
+            return
+        }
         val doc = s.document ?: return
         if (editor.text == doc.source) return
         repo?.save(doc.path, doc.source, editor.text)
         update { it.copy(document = doc.copy(source = editor.text)) }
     }
 
-    private suspend fun saveBeforeLeavingVault() {
-        save()
-        val uri = s.vault?.uri ?: return
-        currentEntry()?.let { prefs.rememberPosition(uri, it) }
-    }
-
     fun pause() {
-        action { saveBeforeLeavingVault() }
+        action { save() }
     }
 
+    /** ✓ and Read: a note goes back to reading through the core; a Base's definition here. */
     fun done() {
+        if (s.note != null) {
+            dispatch(Action.EditorKeyboardDone)
+            return
+        }
         action {
             if (s.editor == null) return@action
             save()
             val doc = s.document ?: return@action
+            val base = doc.base ?: return@action
             if (s.editor?.text != doc.source) return@action
+            val index = base.views.indexOfFirst { it == base.selected }
             val refreshed =
-                if (doc.base != null) {
-                    val index = doc.base.views.indexOfFirst { it == doc.base.selected }
-                    repo?.document(
-                        doc.path,
-                        view = doc.base.selected?.name,
-                        viewIndex = index,
-                        metadataOnly = true,
-                    ) ?: doc
-                } else doc.copy(blocks = repo?.render(doc.source).orEmpty())
+                repo?.document(
+                    doc.path,
+                    view = base.selected?.name,
+                    viewIndex = index,
+                    metadataOnly = true,
+                ) ?: doc
             refreshed.base?.selected?.let { baseViews[doc.path] = it.name }
             if (s.editor?.text == doc.source) {
                 update { it.copy(editor = null, document = refreshed, suggestions = emptyList()) }
                 if (refreshed.base?.loading == true) repo?.let { queryBase(it, refreshed) }
             }
-        }
-    }
-
-    fun toggle(block: Block) {
-        if (s.readOnly) return
-        action {
-            val doc = s.document ?: return@action
-            val offset = block.checkboxOffset ?: return@action
-            val text =
-                doc.source.replaceRange(offset, offset + 1, if (block.checked == true) " " else "x")
-            val vault = repo ?: return@action
-            vault.save(doc.path, doc.source, text)
-            val updated = vault.document(doc.path)
-            update { it.copy(document = updated) }
         }
     }
 
@@ -1088,8 +1064,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     /**
      * System Back for what the core does not own yet, in the handbook's order around the core's
-     * part: [core] closes the core's sheet, search or drawer and, when nothing is left, leaves the
-     * app (`Effect.LeaveApp`).
+     * part: [core] closes the core's sheet, search or drawer, leaves a note's editing, goes back
+     * in history and, when nothing is left, leaves the app (`Effect.LeaveApp`).
      */
     fun back(coreHasSomething: Boolean, core: () -> Unit) {
         when {
@@ -1097,8 +1073,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             s.sheet != null -> sheet(null)
             s.settings -> update { it.copy(settings = false) }
             coreHasSomething -> core()
-            s.editor != null -> done()
-            s.history.back.isNotEmpty() -> history(false)
+            // A Base's definition in the editor (a note's editing is the core's).
+            s.editor != null && s.note == null -> done()
             else -> core()
         }
     }

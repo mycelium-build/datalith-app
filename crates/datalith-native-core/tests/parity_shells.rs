@@ -1315,7 +1315,6 @@ const F5_LEGACY: &[&str] = &[
     "apps/native-android/app/src/main/java/build/mycelium/datalith/native/data/Clip.kt",
     "apps/native-android/app/src/main/java/build/mycelium/datalith/native/data/CoverCache.kt",
     "apps/native-android/app/src/main/java/build/mycelium/datalith/native/data/IntentRoutes.kt",
-    "apps/native-android/app/src/main/java/build/mycelium/datalith/native/data/LinkHistory.kt",
     "apps/native-android/app/src/main/java/build/mycelium/datalith/native/data/Media.kt",
     "apps/native-android/app/src/main/java/build/mycelium/datalith/native/data/Prefs.kt",
     "apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Adaptive.kt",

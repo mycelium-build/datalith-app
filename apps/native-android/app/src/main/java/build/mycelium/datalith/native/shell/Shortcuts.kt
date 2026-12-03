@@ -3,6 +3,7 @@ package build.mycelium.datalith.native.shell
 import android.view.KeyEvent.*
 import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.core.CommandId
+import build.mycelium.datalith.core.DocumentBody
 import build.mycelium.datalith.core.ShellView
 import build.mycelium.datalith.native.workspace.Workspace
 
@@ -53,15 +54,22 @@ internal enum class Shortcut(val label: String, val key: Int, val modifiers: Int
                     else -> vm.format("[", "]()")
                 }
             }
-            Edit -> {
-                val doc = s.document ?: return false
-                if (s.readOnly || (doc.base == null && !doc.path.endsWith(".md", true)))
-                    return false
-                if (s.editor != null) vm.done() else vm.startEdit(0)
-            }
+            Edit ->
+                when {
+                    // A note: the core's Edit and Read, which decide when they apply.
+                    s.note != null -> vm.done()
+                    vm.document.value.body is DocumentBody.NoteReading ->
+                        vm.dispatch(Action.Command(CommandId.NOTE_EDIT))
+                    s.document?.base == null || s.readOnly -> return false
+                    s.editor != null -> vm.done()
+                    else -> vm.startEdit(0)
+                }
             Dismiss -> if (s.search || s.drawer) vm.dispatch(Action.Dismiss) else return false
             Back,
-            Forward -> vm.history(this == Forward)
+            Forward ->
+                vm.dispatch(
+                    Action.Command(if (this == Forward) CommandId.NAV_FORWARD else CommandId.NAV_BACK)
+                )
             Settings -> vm.settings()
         }
         return true

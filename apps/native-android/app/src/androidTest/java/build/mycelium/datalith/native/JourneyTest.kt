@@ -50,8 +50,9 @@ class JourneyTest {
         }
         Core.dispatch(Action.FileOpened(file))
         Core.dispatch(Action.DrawerSettled(false))
-        Core.await { shell, _ -> shell.currentFile == file && !shell.drawerOpen }
-        await { it.document?.path == file && !it.readOnly }
+        Core.await { shell, _ -> !shell.drawerOpen }
+        Core.awaitShown(file)
+        await { Core.document.path == file && !it.readOnly }
     }
 
     /** The open walk copy's folder on disk. */
@@ -88,17 +89,16 @@ class JourneyTest {
     @Test
     fun backFollowsARename() {
         copy("Welcome.md")
-        ui.runOnIdle { vm.follow("Basics") }
-        await { it.document?.path == "Basics.md" && it.history.back.isNotEmpty() }
+        Core.tap("Basics")
+        await { Core.document.path == "Basics.md" && Core.offers(build.mycelium.datalith.core.CommandId.NAV_BACK) }
         Core.dispatch(Action.RowLongPressed("Welcome.md"))
         Core.dispatch(Action.Command(CommandId.FILE_RENAME))
         Core.await { shell, _ -> shell.sheet is SheetView.Name }
         Core.dispatch(Action.SheetSubmit("Hello.md"))
         Core.await { _, sidebar -> sidebar.rows.any { it.path == "Hello.md" } }
-        await { it.history.back.lastOrNull()?.path == "Hello.md" }
-        ui.runOnIdle { vm.history(false) }
-        await { it.document?.path == "Hello.md" }
-        Core.await { shell, _ -> shell.currentFile == "Hello.md" }
+        Core.awaitDocument { Core.offers(CommandId.NAV_BACK) }
+        Core.dispatch(Action.Command(CommandId.NAV_BACK))
+        Core.awaitShown("Hello.md")
     }
 
     /**
@@ -130,9 +130,9 @@ class JourneyTest {
             )
         }
         Core.await { shell, sidebar ->
-            sidebar.readOnly != null && shell.currentFile == "formats/Markdown.md"
+            sidebar.readOnly != null && Core.document.path == "formats/Markdown.md"
         }
-        await { it.readOnly && it.document?.path == "formats/Markdown.md" }
+        await { it.readOnly && Core.document.path == "formats/Markdown.md" }
     }
 
     /** Bug 5: a kanban card's long press offers the board's actions and the card file's own. */
@@ -183,7 +183,8 @@ class JourneyTest {
         val file = File(root, "Welcome.md")
         try {
             assertTrue(file.setWritable(false) && root.setWritable(false))
-            ui.runOnIdle { vm.startEdit(0, showKeyboard = false) }
+            Core.awaitDocument { Core.offers(CommandId.NOTE_EDIT) }
+            Core.dispatch(Action.Command(CommandId.NOTE_EDIT))
             await { it.editor != null }
             val typed = "Typed " + vm.state.value.editor!!.text
             ui.runOnIdle { vm.change(androidx.compose.ui.text.input.TextFieldValue(typed)) }
@@ -199,7 +200,7 @@ class JourneyTest {
             assertEquals(session, shell().vaultSession)
             assertNull(Core.app.store.sidebar.value.readOnly)
             assertEquals(null, shell().sheet)
-            await { it.editor?.text == typed && it.document?.path == "Welcome.md" }
+            await { it.editor?.text == typed && Core.document.path == "Welcome.md" }
         } finally {
             root.setWritable(true)
             file.setWritable(true)
@@ -219,17 +220,18 @@ class JourneyTest {
     @Test
     fun theSelectedRowShowsItsFileAgain() {
         copy("Welcome.md")
-        val shown = vm.state.value.document
+        val shown = Core.document.visit
         Core.dispatch(Action.FileOpened("Welcome.md"))
-        await { it.document !== shown && it.document?.path == "Welcome.md" }
-        // A file the shell showed itself becomes current without being opened again.
-        ui.runOnIdle { vm.follow("Basics") }
-        await { it.document?.path == "Basics.md" && it.history.back.isNotEmpty() }
-        Core.await { shell, _ -> shell.currentFile == "Basics.md" }
-        val followed = vm.state.value.document
+        Core.awaitDocument { it.visit != shown && it.path == "Welcome.md" }
+        await { it.visit == Core.document.visit }
+        // A followed link is one visit, shown once and not opened again.
+        Core.tap("Basics")
+        Core.awaitShown("Basics.md")
+        val followed = Core.document.visit
         Thread.sleep(500)
         ui.waitForIdle()
-        assertSame(followed, vm.state.value.document)
+        assertEquals(followed, Core.document.visit)
+        assertEquals(followed, vm.state.value.visit)
     }
 
     /** Second review, bug 3: Share… in a file row's sheet opens the system share sheet. */

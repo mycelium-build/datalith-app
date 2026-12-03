@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.core.Item
@@ -13,6 +14,7 @@ import build.mycelium.datalith.core.SurfaceId
 import build.mycelium.datalith.core.SurfaceView
 import build.mycelium.datalith.core.catalog
 import build.mycelium.datalith.native.shell.ActionBar
+import build.mycelium.datalith.native.shell.LocalWindowLayout
 import build.mycelium.datalith.native.theme.colors
 
 // The registry of SurfaceId (architecture §12.7): where and how each surface is presented on
@@ -29,6 +31,7 @@ fun SurfaceHost(
     dispatch: (Action) -> Unit,
     action: (Item) -> Action = Item::command,
     hold: ((Item) -> Action)? = { Action.CommandLongPressed(it.command) },
+    extra: @Composable RowScope.() -> Unit = {},
 ) {
     val tag = Modifier.testTag(surface.surface.key)
     when (surface.surface) {
@@ -37,6 +40,15 @@ fun SurfaceHost(
             Box(tag) {
                 ActionBar {
                     for (item in surface.items) ItemView(item, surface.kind, dispatch, action, hold)
+                }
+            }
+        SurfaceId.CONTENT_BAR ->
+            // Bar glyphs under the content, within thumb reach, in catalog order; [extra] holds
+            // the old screens' own tools (Filter, Sort, a Base's) until their slices.
+            Box(tag) {
+                ActionBar(if (LocalWindowLayout.current.wide) 560.dp else Dp.Infinity) {
+                    for (item in surface.items) ItemView(item, surface.kind, dispatch, action, hold)
+                    extra()
                 }
             }
         SurfaceId.SIDEBAR_HEADER ->

@@ -1,6 +1,9 @@
 package build.mycelium.datalith.native.data
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import build.mycelium.datalith.native.workspace.CameraPosition
+import build.mycelium.datalith.native.workspace.ListPosition
+import build.mycelium.datalith.native.workspace.Place
 import java.io.File
 import kotlinx.coroutines.*
 import org.junit.Assert.*
@@ -8,29 +11,27 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class LinkHistoryTest {
+/**
+ * What this shell still keeps itself: the recent files of search (until S4C), and where a visit
+ * was left, in its own encoding the core keeps opaque. ← → and their limits, renames and relaunch
+ * are the core's (`history_rules`).
+ */
+class RecentFilesTest {
     @get:Rule val folder = TemporaryFolder()
 
     @Test
-    fun backAndForwardAreBoundedBrowsingClearsBothAndRestoringKeepsThem() {
-        var history = LinkHistory()
-        fun entry(i: Int) = HistoryEntry("notes/$i.md")
-        for (i in 0..59) history = history.navigate(Navigation.Link, entry(i))
-        assertEquals((10..59).map(::entry), history.back)
-        for (i in 60 downTo 11) history = history.navigate(Navigation.Back, entry(i))
-        assertEquals((60 downTo 11).map(::entry), history.forward)
-        assertTrue(history.back.isEmpty())
-
-        history = history.navigate(Navigation.Forward, entry(10))
-        assertEquals(listOf(entry(10)), history.back)
-        assertEquals((60 downTo 12).map(::entry), history.forward)
-        // Opened from the sidebar or search: a new trail (§11 #1). Reopened at launch: kept (#2).
-        assertEquals(LinkHistory(), history.navigate(Navigation.Browse, entry(11)))
-        assertEquals(history, history.navigate(Navigation.Restore, entry(11)))
-        assertEquals(
-            LinkHistory(listOf(entry(10), entry(11))),
-            history.navigate(Navigation.Link, entry(11)),
-        )
+    fun placesRoundTripAndAnythingElseIsTheTop() {
+        val places =
+            listOf(
+                Place(camera = CameraPosition(-1.25f, 16f, 2.5f, false), view = "Graph"),
+                Place(45, mapOf("rows" to ListPosition(8, 55)), view = "Table"),
+                Place(lists = mapOf("column/\"Done\"" to ListPosition(2, 42)), page = 3, view = "Board"),
+                Place(scroll = 1200),
+                Place(view = "é view"),
+            )
+        for (place in places) assertEquals(place, Place.decode(place.encode()))
+        for (other in listOf(null, "", "not json", "[1,2]", "{\"lists\": 3}"))
+            assertEquals(Place(), Place.decode(other))
     }
 
     private suspend fun reopen(run: suspend Prefs.() -> Unit) {
@@ -47,56 +48,36 @@ class LinkHistoryTest {
     }
 
     @Test
-    fun relaunchRestoresEachVisitAndVaultAndPrunesMissingPaths() = runBlocking {
-        val graph =
-            HistoryEntry(
-                "folder/é.base",
-                "Graph",
-                ViewPosition(camera = CameraPosition(-1.25f, 16f, 2.5f, false)),
-            )
-        val rows =
-            graph.copy(
-                view = "Table",
-                position = ViewPosition(45, mapOf("rows" to ListPosition(8, 55))),
-            )
-        val board =
-            graph.copy(
-                view = "Board",
-                position =
-                    ViewPosition(lists = mapOf("column/\"Done\"" to ListPosition(2, 42)), page = 3),
-            )
-        val note = HistoryEntry("Notes/N.md", position = ViewPosition(scroll = 1200))
-        val lost = HistoryEntry("removed/folder.md")
-        val history = LinkHistory(listOf(graph, lost, rows), listOf(lost, note, board))
-        val other = LinkHistory(listOf(lost))
+    fun recentFilesArePerVaultBoundedAndFollowRenamesAndDeletes() = runBlocking {
         reopen {
-            assertEquals(LinkHistory(), history("a"))
-            opened("a", HistoryEntry("here.md"), history)
-            rememberPosition("a", HistoryEntry("here.md", position = ViewPosition(scroll = 32)))
-            opened("b", HistoryEntry("other.md"), other)
+            for (i in 0..11) opened("a", "notes/$i.md")
+            opened("a", "notes/3.md")
+            opened("a", "folder/é.base")
+            opened("b", "other.md")
         }
         reopen {
-            assertEquals("here.md", last("a"))
-            assertEquals(32, lastEntry("a")?.position?.scroll)
-            assertEquals(history, history("a"))
-            assertEquals(other, history("b"))
+            assertEquals("folder/é.base", last("a"))
+            assertEquals(
+                listOf("folder/é.base", "notes/3.md") + (11 downTo 4).filter { it != 3 }.map { "notes/$it.md" },
+                recentFiles("a"),
+            )
+            assertEquals(listOf("other.md"), recentFiles("b"))
             val checked =
-                checkedFiles("a", null) { paths ->
-                    assertEquals(setOf(graph.path, lost.path, note.path, "here.md"), paths.toSet())
-                    setOf(lost.path)
+                checkedFiles("a") { paths ->
+                    assertEquals(recentFiles("a").toSet(), paths.toSet())
+                    setOf("notes/11.md")
                 }
-            assertEquals(LinkHistory(listOf(graph, rows), listOf(note, board)), checked.history)
-            assertEquals(listOf("here.md"), checked.recents)
+            assertEquals(setOf("notes/11.md"), checked.missing)
+            assertFalse("notes/11.md" in checked.recents)
             rewrite("a") { path -> path.replaceFirst("folder/", "moved/") }
         }
         reopen {
-            fun moved(entry: HistoryEntry) = entry.copy(path = "moved/é.base")
-            assertEquals(
-                LinkHistory(listOf(moved(graph), moved(rows)), listOf(note, moved(board))),
-                history("a"),
-            )
-            assertEquals(other, history("b"))
-            assertEquals(listOf("here.md"), recentFiles("a"))
+            assertEquals("moved/é.base", last("a"))
+            assertEquals("moved/é.base", recentFiles("a").first())
+            assertFalse("notes/11.md" in recentFiles("a"))
+            rewrite("a") { path -> path.takeUnless { it == "moved/é.base" } }
+            assertNull(last("a"))
+            assertEquals(listOf("other.md"), recentFiles("b"))
         }
     }
 }

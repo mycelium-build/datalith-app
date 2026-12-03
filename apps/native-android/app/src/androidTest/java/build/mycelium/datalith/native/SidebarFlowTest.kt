@@ -58,10 +58,10 @@ class SidebarFlowTest {
     @Test
     fun docsDrawerGesturesBackAndHistory() {
         Core.openDocumentation("Welcome.md")
-        await { it.readOnly && it.document?.path == "Welcome.md" }
-        ui.runOnIdle { vm.follow("Basics") }
-        await { it.document?.path == "Basics.md" }
-        Core.await { shell, _ -> shell.currentFile == "Basics.md" }
+        await { it.readOnly && Core.document.path == "Welcome.md" }
+        Core.tap("Basics")
+        Core.awaitShown("Basics.md")
+        Core.awaitShown("Basics.md")
         openDrawer()
         for (key in listOf("file.new_note", "file.new_folder", "file.rename"))
             tag(key).assertIsDisplayed().assertIsNotEnabled()
@@ -76,31 +76,31 @@ class SidebarFlowTest {
         openDrawer()
         back()
         Core.await { shell, _ -> !shell.drawerOpen }
-        await { it.document?.path == "Basics.md" }
+        Core.awaitShown("Basics.md")
         ui.onAllNodes(isRoot()).onFirst().performTouchInput {
             swipe(Offset(centerX, height * .16f), Offset(centerX, height * .65f), 400)
         }
         Core.await { shell, _ -> shell.searchOpen }
         back()
         Core.await { shell, _ -> !shell.searchOpen }
-        await { !it.search && it.document?.path == "Basics.md" }
+        await { !it.search && Core.document.path == "Basics.md" }
         icon("Back").performClick()
-        await { it.document?.path == "Welcome.md" }
+        Core.awaitShown("Welcome.md")
         icon("Forward").performClick()
-        await { it.document?.path == "Basics.md" }
+        Core.awaitShown("Basics.md")
         // History first (kept across launches, so earlier visits may remain), then nothing left:
         // the core's LeaveApp sends the task to the back.
         back()
-        await { it.document?.path == "Welcome.md" }
+        Core.awaitShown("Welcome.md")
         fun started() = ui.activityRule.scenario.state.isAtLeast(Lifecycle.State.STARTED)
         repeat(20) {
             if (!started()) return@repeat
-            val history = vm.state.value.history.back.size
+            val visit = Core.document.visit
             back()
             val until = android.os.SystemClock.elapsedRealtime() + 3000
             while (
                 started() &&
-                    vm.state.value.history.back.size == history &&
+                    Core.document.visit == visit &&
                     android.os.SystemClock.elapsedRealtime() < until
             )
                 android.os.SystemClock.sleep(50)
@@ -112,17 +112,17 @@ class SidebarFlowTest {
     @Test
     fun openingFromTheTreeClearsLinkHistory() {
         Core.openDocumentation("Welcome.md")
-        await { it.document?.path == "Welcome.md" }
-        ui.runOnIdle { vm.follow("Basics") }
-        await { it.document?.path == "Basics.md" && it.history.back.isNotEmpty() }
+        Core.awaitShown("Welcome.md")
+        Core.tap("Basics")
+        await { Core.document.path == "Basics.md" && Core.offers(build.mycelium.datalith.core.CommandId.NAV_BACK) }
         icon("Back").assertIsEnabled()
         openDrawer()
         ui.onAllNodesWithTag("sidebar.row", useUnmergedTree = true)
             .filterToOne(hasAnyDescendant(hasText("Search.md")))
             .performClick()
-        await { it.document?.path == "Search.md" }
-        assertTrue(vm.state.value.history.back.isEmpty())
-        assertTrue(vm.state.value.history.forward.isEmpty())
+        Core.awaitShown("Search.md")
+        assertFalse(Core.offers(build.mycelium.datalith.core.CommandId.NAV_BACK))
+        assertFalse(Core.offers(build.mycelium.datalith.core.CommandId.NAV_FORWARD))
         icon("Back").assertIsNotEnabled()
         icon("Forward").assertIsNotEnabled()
     }
@@ -132,9 +132,9 @@ class SidebarFlowTest {
         Core.show("sidebar")
         Core.await { shell, sidebar ->
             shell.vaultSession != null && sidebar.readOnly == null && !sidebar.loading &&
-                shell.currentFile == "Welcome.md" && shell.drawerOpen
+                Core.document.path == "Welcome.md" && shell.drawerOpen
         }
-        await { it.document?.path == "Welcome.md" && !it.readOnly }
+        await { Core.document.path == "Welcome.md" && !it.readOnly }
         // New note's long press offers the other new items; Back closes that sheet only.
         tag("file.new_note").performTouchInput { longClick() }
         ui.waitUntilAtLeastOneExists(hasTestTag("file.new_base"), 5000)
@@ -149,9 +149,9 @@ class SidebarFlowTest {
         }
         tag("file.new_note").performClick()
         name("Created")
-        Core.await { shell, _ -> shell.currentFile == "Created.md" }
+        Core.awaitShown("Created.md")
         // A new note opens in editing, keyboard up (spec §5.12).
-        await { it.document?.path == "Created.md" && it.editor != null }
+        await { Core.document.path == "Created.md" && it.editor != null }
         icon("Markdown editor").assertIsDisplayed()
         // Focused, so the keyboard comes up.
         ui.waitUntilAtLeastOneExists(isFocused() and hasSetTextAction(), 5000)
@@ -160,14 +160,14 @@ class SidebarFlowTest {
 
         // Rename a linked note: the link that points to it follows.
         Core.dispatch(build.mycelium.datalith.core.Action.FileOpened("Search.md"))
-        await { it.document?.path == "Search.md" }
+        Core.awaitShown("Search.md")
         openDrawer()
         tag("file.rename").performClick()
         ui.waitUntilAtLeastOneExists(hasTestTag("sheet.name.field"), 5000)
         tag("sheet.name.field").assertTextEquals("Search.md")
         name("Finding.md")
-        Core.await { shell, _ -> shell.currentFile == "Finding.md" }
-        await { it.document?.path == "Finding.md" }
+        Core.awaitShown("Finding.md")
+        Core.awaitShown("Finding.md")
         val welcome =
             File(ui.activity.cacheDir, "parity-walk").walk().first {
                 it.name == "Welcome.md" && it.parentFile?.name == "Datalith Documentation"
@@ -193,7 +193,7 @@ class SidebarFlowTest {
         ui.onAllNodesWithTag("sheet.move_to.row", useUnmergedTree = true)
             .filterToOne(hasAnyDescendant(hasText("Subfolder")))
             .performClick()
-        Core.await { shell, _ -> shell.currentFile == "Subfolder/Finding.md" }
+        Core.awaitShown("Subfolder/Finding.md")
 
         // Delete from its sheet, then Undo from the toast: it comes back, current again.
         Core.dispatch(build.mycelium.datalith.core.Action.RowLongPressed("Subfolder/Finding.md"))
@@ -208,8 +208,8 @@ class SidebarFlowTest {
         }
         ui.waitUntilAtLeastOneExists(hasText(shell().toasts.last().action!!), 5000)
         ui.onNodeWithText(shell().toasts.last().action!!).performClick()
-        Core.await { shell, _ -> shell.currentFile == "Subfolder/Finding.md" }
-        await { it.document?.path == "Subfolder/Finding.md" }
+        Core.awaitShown("Subfolder/Finding.md")
+        Core.awaitShown("Subfolder/Finding.md")
     }
 
     /** A finger held on Undo's toast stops its clock (8 s); letting go restarts it. */
@@ -289,7 +289,7 @@ class SidebarFlowTest {
         scale("2.0")
         try {
             Core.openDocumentation("Welcome.md")
-            await { it.document?.path == "Welcome.md" }
+            Core.awaitShown("Welcome.md")
             openDrawer()
             ui.waitUntil(5000) { ui.activity.resources.configuration.fontScale >= 2f }
             ui.waitForIdle()

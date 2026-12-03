@@ -79,11 +79,11 @@ class NoteModeTest {
     @Test
     fun docsHaveNoEditButtonOrEditHereAction() {
         Core.openDocumentation("Welcome.md")
-        await { it.readOnly && it.document?.path == "Welcome.md" }
+        await { it.readOnly && Core.document.path == "Welcome.md" }
         val paragraph =
-            vm.state.value.document!!
+            Core.reader()
                 .blocks
-                .first { it.kind == uniffi.datalith_android_ffi.BlockKind.PARAGRAPH }
+                .first { it.kind == build.mycelium.datalith.core.ReaderBlockKind.PARAGRAPH }
                 .spans
                 .joinToString("") { it.text }
         icon("Edit").assertDoesNotExist()
@@ -96,7 +96,7 @@ class NoteModeTest {
             ) {
                 emptyList()
             }
-        assertFalse(actions.any { it.label == "Edit here" })
+        assertFalse(actions.any { it.label == "Edit" })
     }
 
     @Test
@@ -123,7 +123,7 @@ class NoteModeTest {
             Core.await { shell, sidebar -> shell.vaultSession != null && sidebar.readOnly == null }
             await { it.vault?.uri == grant }
             ui.runOnIdle { vm.open(path) }
-            await { it.document?.path == path && !it.indexing }
+            await { Core.document.path == path && !it.indexing }
             val char = body.indexOf("rate")
             tap(body, char)
             // Wait past the double-tap timeout before checking a deferred single tap.
@@ -132,8 +132,8 @@ class NoteModeTest {
             icon("Markdown editor").assertDoesNotExist()
 
             icon("Verify").assertIsOff().performTouchInput { click() }
-            await { it.document?.source?.contains("- [x] Verify") == true && it.editor == null }
-            assertTrue(provider.read(path).decodeToString().contains("- [x] Verify"))
+            ui.waitUntil(10000) { provider.read(path).decodeToString().contains("- [x] Verify") }
+            ui.runOnIdle { assertNull(vm.state.value.editor) }
             val links = "Visit and Website"
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             val filter =
@@ -150,9 +150,9 @@ class NoteModeTest {
                 instrumentation.removeMonitor(monitor)
             }
             tap(links, 2)
-            await { it.document?.path == "$folder/$target.md" }
+            Core.awaitShown("$folder/$target.md")
             icon("Back").performClick()
-            await { it.document?.path == path }
+            await { Core.document.path == path }
 
             tap(body, char, twice = true)
             await { it.editor != null }
@@ -193,16 +193,16 @@ class NoteModeTest {
             assertTrue(provider.read(path).decodeToString().contains("Y"))
 
             val block = accessibilityNode { it.text?.toString() == links }
-            val action = block.actionList.single { it.label == "Edit here" }
+            val action = block.actionList.single { it.label == "Edit" }
             assertTrue(block.performAction(action.id))
             await { it.editor != null }
             waitForTool("Done")
-            val doc = vm.state.value.document!!.path
+            val doc = Core.document.path
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            await { it.editor == null && it.document?.path == doc }
+            await { it.editor == null && Core.document.path == doc }
             runBlocking { settings.editing(true) }
             ui.runOnIdle { vm.open("$folder/$target.md") }
-            await { it.document?.path == "$folder/$target.md" && it.editor != null }
+            await { Core.document.path == "$folder/$target.md" && it.editor != null }
             waitForTool("Read")
             icon("Done").assertDoesNotExist()
         } finally {

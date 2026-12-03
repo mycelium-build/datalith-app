@@ -45,8 +45,13 @@ class ParityWalkTest {
         val mismatches = mutableListOf<String>()
         for (step in parityWalk()) {
             val before = app.store.shell.value
+            val shownBefore = app.store.document.value
             ui.runOnIdle { app.dispatch(Action.ParityShow(step.key)) }
-            runCatching { ui.waitUntil(3000) { app.store.shell.value !== before } }
+            runCatching {
+                ui.waitUntil(3000) {
+                    app.store.shell.value !== before || app.store.document.value !== shownBefore
+                }
+            }
             val expected = step.surfaces.associate { it.surface to it.items.map { item -> Triple(item.key, item.label, item.enabled) } }
             fun shown() = step.surfaces.associate { it.surface to items(it.surface) }
             if (SurfaceId.VAULT_ROW in expected) runCatching {
@@ -55,6 +60,12 @@ class ParityWalkTest {
                 ui.onAllNodesWithTag("sheet.vaults.recent").onFirst().performTouchInput { longClick() }
             }
             runCatching { ui.waitUntil(10000) { shown() == expected } }
+            // The step's screen is the one presented (content screens from S2: empty, a note in
+            // reading or editing, an image), by its catalog key.
+            fun presented() =
+                ui.onAllNodesWithTag(step.screen.key, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            runCatching { ui.waitUntil(10000) { presented() } }
+            if (!presented()) mismatches += "${step.key}: screen ${step.screen.key} not shown"
             ui.waitForIdle()
             val actual = shown()
             if (actual != expected) mismatches += "${step.key}: expected $expected, shown $actual"

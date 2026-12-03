@@ -1,5 +1,7 @@
 package build.mycelium.datalith.native.app
 
+import build.mycelium.datalith.core.BarsView
+import build.mycelium.datalith.core.DocumentView
 import build.mycelium.datalith.core.Effect
 import build.mycelium.datalith.core.LifecycleView
 import build.mycelium.datalith.core.ShellSink
@@ -22,12 +24,16 @@ import kotlinx.coroutines.flow.receiveAsFlow
 class CoreStore(initial: Update) : ShellSink {
     private val shellFlow = MutableStateFlow(checkNotNull(initial.shell))
     private val sidebarFlow = MutableStateFlow(checkNotNull(initial.sidebar))
+    private val documentFlow = MutableStateFlow(checkNotNull(initial.document))
+    private val barsFlow = MutableStateFlow(checkNotNull(initial.bars))
     private val themeFlow = MutableStateFlow(checkNotNull(initial.theme))
     private val lifecycleFlow = MutableStateFlow(checkNotNull(initial.lifecycle))
     private val queue = Channel<List<Effect>>(Channel.UNLIMITED)
 
     val shell: StateFlow<ShellView> = shellFlow
     val sidebar: StateFlow<SidebarView> = sidebarFlow
+    val document: StateFlow<DocumentView> = documentFlow
+    val bars: StateFlow<BarsView> = barsFlow
     val theme: StateFlow<ThemeView> = themeFlow
     val lifecycle: StateFlow<LifecycleView> = lifecycleFlow
 
@@ -43,6 +49,8 @@ class CoreStore(initial: Update) : ShellSink {
             onShell(it)
         }
         update.sidebar?.let { sidebarFlow.value = it }
+        update.document?.let { documentFlow.value = it }
+        update.bars?.let { barsFlow.value = it }
         update.theme?.let { themeFlow.value = it }
         update.lifecycle?.let { lifecycleFlow.value = it }
     }

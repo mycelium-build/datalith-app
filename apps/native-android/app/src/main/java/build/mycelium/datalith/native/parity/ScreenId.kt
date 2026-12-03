@@ -9,7 +9,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
@@ -27,12 +30,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import build.mycelium.datalith.android.R
 import build.mycelium.datalith.core.Action
+import build.mycelium.datalith.core.DocumentBody
+import build.mycelium.datalith.core.DocumentView
+import build.mycelium.datalith.core.ReaderBlockKind
+import build.mycelium.datalith.core.ReaderView
 import build.mycelium.datalith.core.FileRow
 import build.mycelium.datalith.core.FileRowKind
 import build.mycelium.datalith.core.ScreenId
@@ -41,6 +49,7 @@ import build.mycelium.datalith.core.SidebarView
 import build.mycelium.datalith.core.drawable
 import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.theme.colors
+import build.mycelium.datalith.native.theme.fonts
 import build.mycelium.datalith.native.theme.pixel
 import kotlinx.coroutines.delay
 
@@ -52,6 +61,9 @@ sealed interface ScreenContent {
     class Sidebar(val view: SidebarView, val opening: Boolean) : ScreenContent
 
     class NoVault(val route: ShellRoute.NoVault) : ScreenContent
+
+    /** The content of the file the core shows (`DocumentView`), with what the shell lends it. */
+    class Document(val view: DocumentView, val frame: DocumentFrame) : ScreenContent
 }
 
 @Composable
@@ -61,13 +73,30 @@ fun ScreenHost(
     dispatch: (Action) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Its key from the catalog, for the walk and the tests (the sidebar tags its own column).
+    val tagged = modifier.testTag(screen.key)
     when (screen) {
         ScreenId.SIDEBAR ->
             (content as? ScreenContent.Sidebar)?.let {
                 Sidebar(it.view, it.opening, dispatch, modifier)
             }
         ScreenId.NO_VAULT ->
-            (content as? ScreenContent.NoVault)?.let { NoVault(it.route, dispatch, modifier) }
+            (content as? ScreenContent.NoVault)?.let { NoVault(it.route, dispatch, tagged) }
+        ScreenId.EMPTY ->
+            (content as? ScreenContent.Document)?.let {
+                EmptyContent((it.view.body as? DocumentBody.Empty)?.hint, tagged)
+            }
+        ScreenId.NOTE_READING ->
+            (content as? ScreenContent.Document)?.let {
+                val reader = (it.view.body as? DocumentBody.NoteReading)?.reader
+                if (reader != null) Reader(it.view, reader, it.frame, dispatch, tagged)
+            }
+        // The editor is the old screen's until S3, under the same caption.
+        ScreenId.NOTE_EDITING ->
+            (content as? ScreenContent.Document)?.let { Box(tagged.fillMaxSize()) { it.frame.editor() } }
+        // The image viewer is the old screen's until S9.
+        ScreenId.IMAGE ->
+            (content as? ScreenContent.Document)?.let { Box(tagged.fillMaxSize()) { it.frame.image() } }
     }
 }
 
@@ -344,3 +373,132 @@ private fun TreeRow(
         )
     }
 }
+
+/** Between the folders of the file's path in its caption, as on the desktop. */
+private const val CRUMB = " › "
+
+/**
+ * The file's place, small and muted at the top of the content as on the desktop (not a second
+ * title), with the read-only chip of a read-only vault.
+ */
+@Composable
+internal fun DocumentCaption(view: DocumentView) {
+    val path = view.path ?: return
+    val crumbs = remember(path) { path.split('/').joinToString(CRUMB) }
+    Row(
+        Modifier.fillMaxWidth().padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(crumbs, Modifier.weight(1f, fill = false), fontSize = 13.sp, color = colors.muted)
+        view.readOnly?.let {
+            Text(
+                it,
+                Modifier.background(colors.hairline, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                color = colors.muted,
+                fontSize = 12.sp,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** No file open: the hint toward the sidebar, for the first launches. */
+@Composable
+private fun EmptyContent(hint: String?, modifier: Modifier) {
+    Box(modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+        hint?.let {
+            Text(
+                it,
+                color = colors.muted,
+                fontFamily = pixel,
+                fontSize = 13.sp,
+            )
+        }
+    }
+}
+
+/**
+ * A note in reading (spec §3.8, §5.2, §5.13): the caption, the title (the note's H1, or the file's
+ * name in the headings font), the properties card and the blocks, at most 680 dp wide (720 on an
+ * expanded window). The text is selectable: a long press selects and offers Copy.
+ */
+@Composable
+private fun Reader(
+    view: DocumentView,
+    reader: ReaderView,
+    frame: DocumentFrame,
+    dispatch: (Action) -> Unit,
+    modifier: Modifier,
+) {
+    val context =
+        ReaderContext(
+            reader,
+            dispatch,
+            frame.editLabel,
+            frame.loadImage,
+            frame.tableBounds,
+            frame.anchor,
+        )
+    val expanded =
+        build.mycelium.datalith.native.shell.LocalWindowLayout.current.width ==
+            androidx.compose.material3.windowsizeclass.WindowWidthSizeClass.Expanded
+    Column(
+        modifier.fillMaxSize().verticalScroll(frame.scroll),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(Modifier.widthIn(max = if (expanded) 720.dp else 680.dp).fillMaxWidth()) {
+            DocumentCaption(view)
+            SelectionContainer {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val title =
+                        reader.blocks.firstOrNull {
+                            it.kind == ReaderBlockKind.HEADING && it.level == 1u
+                        }
+                    if (title != null) ReaderBlockView(title, context)
+                    else
+                        Text(
+                            view.title,
+                            Modifier.padding(vertical = 8.dp).semantics { heading() },
+                            color = colors.fg,
+                            fontFamily = fonts.headings,
+                            fontSize = 24.sp,
+                            lineHeight = 32.sp,
+                        )
+                    if (reader.properties.isNotEmpty() || reader.propertiesError != null)
+                        PropertiesCard(context)
+                    for (block in reader.blocks) if (block !== title) ReaderBlockView(block, context)
+                    reader.placeholder?.let { placeholder ->
+                        Text(
+                            placeholder,
+                            Modifier.fillMaxWidth().padding(vertical = 24.dp).readerTaps(
+                                context.editable
+                            ) { _, count ->
+                                dispatch(Action.ReaderTapped(0u, null, 0u, count.toUInt()))
+                            },
+                            color = colors.muted,
+                            fontFamily = fonts.reading,
+                            fontSize = 16.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Spacer(Modifier.height(64.dp))
+                }
+            }
+        }
+    }
+}
+
+/** Each screen's stable key from the catalog: its test tag. */
+private val screenKeys: Map<ScreenId, String> by lazy {
+    build.mycelium.datalith.core.catalog(java.util.Locale.ROOT.toLanguageTag()).screens.associate {
+        it.id to it.key
+    }
+}
+
+val ScreenId.key: String
+    get() = screenKeys.getValue(this)

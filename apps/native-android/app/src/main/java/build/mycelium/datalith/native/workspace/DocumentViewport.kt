@@ -3,12 +3,88 @@ package build.mycelium.datalith.native.workspace
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.geometry.Offset
-import build.mycelium.datalith.native.data.*
 import build.mycelium.datalith.native.ui.graph.CameraState
 import build.mycelium.datalith.native.ui.graph.GraphCamera
+import org.json.JSONArray
+import org.json.JSONObject
 
-/** Live controls for one visit. History retains only their values. */
-class DocumentViewport(private val initial: ViewPosition = ViewPosition()) {
+data class ListPosition(val index: Int, val offset: Int)
+
+data class CameraPosition(val x: Float, val y: Float, val zoom: Float, val fitted: Boolean)
+
+/**
+ * Where a visit was left: the note's scroll, the anchors of its lists, a kanban page, a graph
+ * camera, and a Base's view. The core keeps it with the visit and in ← → as an opaque string
+ * (`ViewPosition.encoded`, architecture §11 decision 3) and hands it back in `DocumentView.restore`.
+ */
+data class Place(
+    val scroll: Int = 0,
+    val lists: Map<String, ListPosition> = emptyMap(),
+    val page: Int = 0,
+    val camera: CameraPosition? = null,
+    val view: String? = null,
+) {
+    fun encode(): String =
+        JSONObject()
+            .apply {
+                put("scroll", scroll)
+                put("page", page)
+                view?.let { put("view", it) }
+                put(
+                    "lists",
+                    JSONObject().apply {
+                        for ((key, anchor) in lists) {
+                            put(key, JSONArray().put(anchor.index).put(anchor.offset))
+                        }
+                    },
+                )
+                camera?.let {
+                    put(
+                        "camera",
+                        JSONObject()
+                            .put("x", it.x.toDouble())
+                            .put("y", it.y.toDouble())
+                            .put("zoom", it.zoom.toDouble())
+                            .put("fitted", it.fitted),
+                    )
+                }
+            }
+            .toString()
+
+    companion object {
+        /** A place this shell encoded; anything else (another build's, damaged) is the top. */
+        fun decode(encoded: String?): Place =
+            encoded
+                ?.let { runCatching { JSONObject(it) }.getOrNull() }
+                ?.let { json ->
+                    runCatching {
+                            val lists = json.optJSONObject("lists") ?: JSONObject()
+                            val camera = json.optJSONObject("camera")
+                            Place(
+                                json.optInt("scroll"),
+                                lists.keys().asSequence().associateWith { key ->
+                                    val pair = lists.getJSONArray(key)
+                                    ListPosition(pair.getInt(0), pair.getInt(1))
+                                },
+                                json.optInt("page"),
+                                camera?.let {
+                                    CameraPosition(
+                                        it.getDouble("x").toFloat(),
+                                        it.getDouble("y").toFloat(),
+                                        it.getDouble("zoom").toFloat(),
+                                        it.getBoolean("fitted"),
+                                    )
+                                },
+                                json.optString("view").takeIf { json.has("view") },
+                            )
+                        }
+                        .getOrNull()
+                } ?: Place()
+    }
+}
+
+/** Live controls for one visit, started where it was left. */
+class DocumentViewport(private val initial: Place = Place()) {
     val scroll by lazy { ScrollState(initial.scroll) }
     private val activeLists = mutableMapOf<String, LazyListState>()
     var page = initial.page
@@ -22,8 +98,9 @@ class DocumentViewport(private val initial: ViewPosition = ViewPosition()) {
             LazyListState(anchor?.index ?: 0, anchor?.offset ?: 0)
         }
 
-    fun snapshot() =
-        ViewPosition(
+    /** Where the view is now, with the Base [view] shown, if any. */
+    fun snapshot(view: String? = null) =
+        Place(
             scroll.value,
             initial.lists +
                 activeLists.mapValues { (_, list) ->
@@ -31,5 +108,6 @@ class DocumentViewport(private val initial: ViewPosition = ViewPosition()) {
                 },
             page,
             camera.value?.let { CameraPosition(it.center.x, it.center.y, it.zoom, camera.fitted) },
+            view,
         )
 }

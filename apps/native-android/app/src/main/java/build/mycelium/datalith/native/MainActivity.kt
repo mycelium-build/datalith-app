@@ -86,6 +86,8 @@ class MainActivity : ComponentActivity(), EffectPresenter {
             // drives the composition (a test's runs continuations where they resume).
             val shell by app.store.shell.collectAsStateWithLifecycle(context = Dispatchers.Main)
             val sidebar by app.store.sidebar.collectAsStateWithLifecycle(context = Dispatchers.Main)
+            val document by app.store.document.collectAsStateWithLifecycle(context = Dispatchers.Main)
+            val bars by app.store.bars.collectAsStateWithLifecycle(context = Dispatchers.Main)
             val appearance by vm.appearance.collectAsStateWithLifecycle()
             appearance?.let { settings ->
                 build.mycelium.datalith.native.shell.AdaptiveWindow(this@MainActivity) {
@@ -97,7 +99,7 @@ class MainActivity : ComponentActivity(), EffectPresenter {
                                 isAppearanceLightNavigationBars = lightBackground
                             }
                         }
-                        Shell(state, vm, shell, sidebar, vm::dispatch)
+                        Shell(state, vm, shell, sidebar, document, bars, vm::dispatch)
                     }
                 }
             }

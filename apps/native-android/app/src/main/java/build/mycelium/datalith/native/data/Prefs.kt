@@ -9,7 +9,6 @@ import build.mycelium.datalith.core.LegacyRecent
 import build.mycelium.datalith.core.LegacyVaultMemory
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
-import org.json.JSONObject
 
 private val Context.store by preferencesDataStore("workspace")
 
@@ -18,11 +17,7 @@ data class Recent(val uri: String, val name: String)
 /** The documentation's key in this store's per-vault entries. */
 const val DOCUMENTATION_KEY = "datalith:documentation"
 
-data class CheckedFiles(
-    val recents: List<String>,
-    val history: LinkHistory,
-    val missing: Set<String>,
-)
+data class CheckedFiles(val recents: List<String>, val missing: Set<String>)
 
 class Prefs(private val store: DataStore<Preferences>) {
     constructor(context: Context) : this(context.store)
@@ -72,60 +67,34 @@ class Prefs(private val store: DataStore<Preferences>) {
     suspend fun recentFiles(uri: String) =
         paths(store.data.first()[stringPreferencesKey("files/$uri")])
 
-    /** On vault open also check both saved stacks. Search refreshes only need the recent paths. */
+    /**
+     * The recent files of search (until S4C), without those [missingFiles] reports gone: they are
+     * dropped from the store too. ← → and where each file was left are the core's.
+     */
     suspend fun checkedFiles(
         uri: String,
-        current: LinkHistory?,
         missingFiles: suspend (List<String>) -> Set<String>,
     ): CheckedFiles {
         val recents = recentFiles(uri)
-        val history = current ?: history(uri)
-        val paths = recents + listOfNotNull(last(uri))
-        val toCheck =
-            if (current == null) paths + (history.back + history.forward).map { it.path } else paths
-        val missing = missingFiles(toCheck.distinct())
-        if (missing.isEmpty()) return CheckedFiles(recents, history, missing)
-        fun keep(path: String) = path.takeUnless(missing::contains)
-        rewrite(uri, ::keep)
-        return CheckedFiles(recents - missing, history.mapPaths(::keep), missing)
+        val missing = missingFiles((recents + listOfNotNull(last(uri))).distinct())
+        if (missing.isEmpty()) return CheckedFiles(recents, missing)
+        rewrite(uri) { path -> path.takeUnless(missing::contains) }
+        return CheckedFiles(recents - missing, missing)
     }
 
-    private fun historyKey(uri: String) = stringPreferencesKey("history/$uri")
-
-    suspend fun history(uri: String) = LinkHistory.decode(store.data.first()[historyKey(uri)])
-
-    private fun positionKey(uri: String) = stringPreferencesKey("position/$uri")
-
-    suspend fun lastEntry(uri: String) =
-        store.data.first()[positionKey(uri)]?.let { HistoryEntry.fromJson(JSONObject(it)) }
-
-    suspend fun rememberPosition(uri: String, entry: HistoryEntry) {
-        store.edit { it[positionKey(uri)] = entry.json().toString() }
-    }
-
+    /** A file renamed, moved or deleted ([map] gives its new path, or null). */
     suspend fun rewrite(uri: String, map: (String) -> String?) {
         store.edit {
-            val position = positionKey(uri)
-            it[position]?.let { raw ->
-                val entry = HistoryEntry.fromJson(JSONObject(raw))
-                val path = map(entry.path)
-                if (path == null) it.remove(position)
-                else it[position] = entry.copy(path = path).json().toString()
-            }
             val files = stringPreferencesKey("files/$uri")
             val last = stringPreferencesKey("last/$uri")
-            val history = historyKey(uri)
-            it[history]?.let { raw -> it[history] = LinkHistory.decode(raw).mapPaths(map).encode() }
             it[files] = JSONArray(paths(it[files]).mapNotNull(map).distinct()).toString()
             it[last]?.let { path -> map(path)?.let { next -> it[last] = next } ?: it.remove(last) }
         }
     }
 
-    suspend fun opened(uri: String, entry: HistoryEntry, history: LinkHistory) {
+    /** A file was shown: it leads the recent files of search. */
+    suspend fun opened(uri: String, path: String) {
         store.edit {
-            val path = entry.path
-            it[positionKey(uri)] = entry.json().toString()
-            it[historyKey(uri)] = history.encode()
             it[stringPreferencesKey("last/$uri")] = path
             val key = stringPreferencesKey("files/$uri")
             it[key] = JSONArray((listOf(path) + paths(it[key])).distinct().take(10)).toString()
@@ -144,16 +113,5 @@ class Prefs(private val store: DataStore<Preferences>) {
             it[stringPreferencesKey("clip-vault")] = vault
             it[stringPreferencesKey("clip-folder")] = folder
         }
-    }
-
-    suspend fun showHint(): Boolean {
-        val key = intPreferencesKey("hint-count")
-        var show = false
-        store.edit {
-            val count = it[key] ?: 0
-            show = count < 3
-            if (show) it[key] = count + 1
-        }
-        return show
     }
 }

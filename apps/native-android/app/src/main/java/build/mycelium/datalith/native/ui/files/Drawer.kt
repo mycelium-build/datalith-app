@@ -75,8 +75,6 @@ private fun Action(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LegacySheet(s: WorkspaceState, vm: Workspace, toasts: @Composable () -> Unit) {
-    val clipboard = LocalClipboardManager.current
-    val uriHandler = LocalUriHandler.current
     val taskSheet = s.sheet == Sheet.TodoTask
     build.mycelium.datalith.native.shell.AdaptiveSheet(
         onDismissRequest = { if (taskSheet) vm.closeTask() else vm.sheet(null) },
@@ -152,16 +150,6 @@ fun LegacySheet(s: WorkspaceState, vm: Workspace, toasts: @Composable () -> Unit
                         ) {
                             if (current) vm.sheet(null) else vm.moveCard(s.target, group)
                         }
-                    }
-                }
-                Sheet.Link -> {
-                    Action("Open", R.drawable.arrow_right) {
-                        vm.sheet(null)
-                        vm.openLink(s.link, s.wiki, uriHandler::openUri)
-                    }
-                    Action("Copy link", R.drawable.file) {
-                        clipboard.setText(AnnotatedString(s.link))
-                        vm.sheet(null)
                     }
                 }
                 Sheet.TodoTask,

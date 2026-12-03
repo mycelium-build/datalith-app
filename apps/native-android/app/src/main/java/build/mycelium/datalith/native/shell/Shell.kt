@@ -23,14 +23,23 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.core.Action
+import build.mycelium.datalith.core.BarsView
+import build.mycelium.datalith.core.CommandId
+import build.mycelium.datalith.core.DocumentBody
+import build.mycelium.datalith.core.DocumentView
 import build.mycelium.datalith.core.LayoutClass
 import build.mycelium.datalith.core.ScreenId
 import build.mycelium.datalith.core.ShellView
 import build.mycelium.datalith.core.SidebarView
+import build.mycelium.datalith.native.parity.DocumentCaption
+import build.mycelium.datalith.native.parity.DocumentFrame
+import build.mycelium.datalith.native.parity.DocumentHost
 import build.mycelium.datalith.native.parity.RouteHost
 import build.mycelium.datalith.native.parity.ScreenContent
 import build.mycelium.datalith.native.parity.ScreenHost
 import build.mycelium.datalith.native.parity.SheetHost
+import build.mycelium.datalith.native.parity.SurfaceHost
+import build.mycelium.datalith.native.parity.TapAnchor
 import build.mycelium.datalith.native.parity.ToastHost
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.ui.base.*
@@ -41,6 +50,8 @@ import build.mycelium.datalith.native.ui.search.*
 import build.mycelium.datalith.native.ui.todo.Todo
 import build.mycelium.datalith.native.workspace.*
 import kotlin.math.roundToInt
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
 
 /**
  * The window: the core's route (first run or vault), its sheet and toasts, and the screens not
@@ -52,6 +63,8 @@ fun Shell(
     vm: Workspace,
     shell: ShellView,
     sidebar: SidebarView,
+    document: DocumentView,
+    bars: BarsView,
     dispatch: (Action) -> Unit,
 ) {
     val workspacePages = rememberSaveableStateHolder()
@@ -86,7 +99,7 @@ fun Shell(
                 if (s.settings) build.mycelium.datalith.native.ui.settings.Settings(vm)
                 else
                     workspacePages.SaveableStateProvider(s.vault?.uri.orEmpty()) {
-                        Content(s, vm, shell, sidebar, reported, dispatch)
+                        Content(s, vm, shell, sidebar, document, bars, reported, dispatch)
                     }
             }
         }
@@ -108,18 +121,21 @@ fun Shell(
     }
 }
 
+@OptIn(FlowPreview::class)
 @Composable
 private fun Content(
     s: WorkspaceState,
     vm: Workspace,
     shell: ShellView,
     sidebar: SidebarView,
+    document: DocumentView,
+    bars: BarsView,
     reported: MutableState<LayoutClass?>,
     dispatch: (Action) -> Unit,
 ) {
     val density = LocalDensity.current
-    val image = build.mycelium.datalith.native.data.isImagePath(s.document?.path.orEmpty())
-    val pan = remember(s.vault, s.document?.path) { build.mycelium.datalith.native.ui.ImagePan() }
+    val image = document.body == DocumentBody.Image
+    val pan = remember(s.vault, document.visit) { build.mycelium.datalith.native.ui.ImagePan() }
     val scroll = s.viewport.scroll
     val documentList = s.viewport.list("todo")
     val baseStates = rememberSaveableStateHolder()
@@ -146,7 +162,7 @@ private fun Content(
     var todoEditing by remember { mutableStateOf(false) }
     val horizontal = remember { mutableStateOf<Float?>(null) }
     val vertical = remember { mutableStateOf<Float?>(null) }
-    val tables = remember(s.document?.path) { mutableMapOf<Int, Rect>() }
+    val tables = remember(document.visit) { mutableMapOf<Int, Rect>() }
     var origin by remember { mutableStateOf(Offset.Zero) }
     var barHeight by remember { mutableIntStateOf(0) }
     val drawerProgress = motion(s.drawer, horizontal)
@@ -173,20 +189,77 @@ private fun Content(
             layout.width == WindowWidthSizeClass.Medium &&
             density.fontScale >= 1.5f &&
             maxWidth - dockWidth < 360.dp
-    var dock by rememberSaveable(autoCollapse) { mutableStateOf(!autoCollapse) }
-    // The core's layout class is whether the sidebar is docked: it then has no drawer to open.
-    // What shows follows the core, which a parity-walk step may set.
-    LaunchedEffect(wide && dock) {
-        val layout = if (wide && dock) LayoutClass.WIDE else LayoutClass.COMPACT
+    // A wide window docks the sidebar (the core then has no drawer, and its bar a sidebar toggle);
+    // a medium one at the largest text keeps the drawer. What shows follows the core, which a
+    // parity-walk step may set.
+    val dockable = wide && !autoCollapse
+    LaunchedEffect(dockable) {
+        val layout = if (dockable) LayoutClass.WIDE else LayoutClass.COMPACT
         if (reported.value != layout) {
             reported.value = layout
             dispatch(Action.LayoutChanged(layout))
         }
     }
-    val docked = shell.layout == LayoutClass.WIDE
+    val docked = shell.layout == LayoutClass.WIDE && !shell.sidebarHidden
     val overlay = !docked
     val sidebarWidth by animateDpAsState(if (docked) dockWidth else 0.dp, label = "Sidebar width")
     val barPadding = if (layout.tabletop) 0.dp else with(density) { barHeight.toDp() }
+    val anchor = remember(document.visit) { TapAnchor() }
+    // TalkBack's name for editing at a block: the bar's Edit, while the core offers it.
+    val editLabel = bars.bar.items.firstOrNull { it.command == CommandId.NOTE_EDIT && it.enabled }?.label
+    fun frame(view: DocumentView) =
+        DocumentFrame(
+            scroll = scroll,
+            editLabel = editLabel,
+            loadImage = vm::image,
+            tableBounds = { id, rect -> if (rect == null) tables.remove(id) else tables[id] = rect },
+            anchor = anchor,
+            editor = { NoteEditor(s, vm, scroll, anchor) { DocumentCaption(view) } },
+            todo = {
+                if (s.document?.todo != null)
+                    Box(Modifier.fillMaxSize().padding(bottom = barPadding)) {
+                        Todo(s, vm, documentList) { todoEditing = it }
+                    }
+            },
+            base = {
+                val doc = s.document
+                if (doc?.base != null)
+                    baseStates.SaveableStateProvider(
+                        arrayListOf(
+                            s.vault?.uri.orEmpty(),
+                            doc.path,
+                            doc.base.selected?.name.orEmpty(),
+                        )
+                    ) {
+                        Box(
+                            Modifier.fillMaxSize()
+                                .then(
+                                    if (s.editor == null) Modifier.padding(bottom = barPadding)
+                                    else Modifier
+                                )
+                        ) {
+                            Base(
+                                s,
+                                vm,
+                                { baseAtTop = it },
+                                { rect -> if (rect == null) tables.remove(-1) else tables[-1] = rect },
+                                { cellEditor = it },
+                                board,
+                                graph,
+                                wide,
+                                overlay && drawerVisible,
+                            )
+                        }
+                    }
+            },
+            image = {
+                view.path?.let { path ->
+                    Box(Modifier.fillMaxSize().padding(bottom = barPadding)) {
+                        build.mycelium.datalith.native.ui.ImageViewer(path, s.readOnly, vm, pan)
+                    }
+                }
+            },
+        )
     Box(
         Modifier.fillMaxSize()
             .onGloballyPositioned {
@@ -283,70 +356,12 @@ private fun Content(
                                 Results(s, vm, resultsList)
                             }
                         else {
-                            if (s.document?.todo != null)
-                                key(s.vault?.uri, s.document.path) {
-                                    Box(Modifier.fillMaxSize().padding(bottom = barPadding)) {
-                                        Todo(s, vm, documentList) { todoEditing = it }
-                                    }
+                            // The visit these screens were set up for (its view, a todo list or a
+                            // Base read here): nothing for the frame before they are.
+                            if (document.visit == s.visit)
+                                key(document.visit) {
+                                    DocumentHost(document, frame(document), dispatch)
                                 }
-                            else if (s.document?.base != null)
-                                baseStates.SaveableStateProvider(
-                                    arrayListOf(
-                                        s.vault?.uri.orEmpty(),
-                                        s.document.path,
-                                        s.document.base.selected?.name.orEmpty(),
-                                    )
-                                ) {
-                                    Box(
-                                        Modifier.fillMaxSize()
-                                            .then(
-                                                if (s.editor == null)
-                                                    Modifier.padding(bottom = barPadding)
-                                                else Modifier
-                                            )
-                                    ) {
-                                        Base(
-                                            s,
-                                            vm,
-                                            { baseAtTop = it },
-                                            { rect ->
-                                                if (rect == null) tables.remove(-1)
-                                                else tables[-1] = rect
-                                            },
-                                            { cellEditor = it },
-                                            board,
-                                            graph,
-                                            wide,
-                                            overlay && drawerVisible,
-                                        )
-                                    }
-                                }
-                            else if (image && s.document != null)
-                                key(s.vault, s.document.path) {
-                                    Box(Modifier.fillMaxSize().padding(bottom = barPadding)) {
-                                        build.mycelium.datalith.native.ui.ImageViewer(
-                                            s.document.path,
-                                            s.readOnly,
-                                            vm,
-                                            pan,
-                                        )
-                                    }
-                                }
-                            else if (s.document != null)
-                                key(s.viewport) {
-                                    Note(s, vm, scroll) { id, rect ->
-                                        if (rect == null) tables.remove(id) else tables[id] = rect
-                                    }
-                                }
-                            else if (s.hint)
-                                Text(
-                                    if (docked) "Choose a file in the sidebar"
-                                    else "Swipe right to open the sidebar",
-                                    Modifier.align(Alignment.Center).padding(16.dp),
-                                    color = colors.muted,
-                                    fontFamily = pixel,
-                                    fontSize = 13.sp,
-                                )
                             if (searchVisible)
                                 Box(
                                     Modifier.offset {
@@ -394,18 +409,16 @@ private fun Content(
                         .onGloballyPositioned { barHeight = it.size.height }
                 ) {
                     if (s.editor != null && (ime || s.document?.base != null)) KeyboardBar(s, vm)
-                    else if (!s.search || !ime)
-                        BottomBar(
-                            s,
-                            vm,
-                            wide,
-                            { graph.fit() },
-                            { graph.finding = true },
-                            board.currentKey != null,
-                            { board.editingKey = board.currentKey },
-                        ) {
-                            if (s.drawer) vm.drawer(false)
-                            dock = !dock
+                    else if (bars.visible && (!s.search || !ime))
+                        SurfaceHost(bars.bar, dispatch) {
+                            LegacyContentTools(
+                                s,
+                                vm,
+                                { graph.fit() },
+                                { graph.finding = true },
+                                board.currentKey != null,
+                                { board.editingKey = board.currentKey },
+                            )
                         }
                 }
         }
@@ -414,6 +427,20 @@ private fun Content(
         remember(s.search, s.editor != null, LocalConfiguration.current.orientation, maxWidth) {
             mutableStateOf(false)
         }
+    // The keyboard while a note is in editing: the core shows the content bar only while it is down.
+    val editingNote = s.note != null
+    LaunchedEffect(ime, editingNote) {
+        if (editingNote) dispatch(Action.EditorKeyboardChanged(ime))
+    }
+    // Where the visit is left, once scrolling settles: the core hands it back on ← → and relaunch.
+    val baseView by rememberUpdatedState(s.document?.base?.selected?.name)
+    LaunchedEffect(s.visit, s.viewport) {
+        val visit = s.visit
+        val viewport = s.viewport
+        snapshotFlow { viewport.snapshot(baseView) }
+            .debounce(300)
+            .collect { vm.reportViewport(visit, it) }
+    }
     LaunchedEffect(ime, s.search, s.editor != null) {
         if (ime) sawIme = true
         else if (sawIme) {
