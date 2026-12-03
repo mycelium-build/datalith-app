@@ -94,7 +94,7 @@ struct SearchPanel: View {
 
   private func folder(_ path: String) -> String { path.isEmpty ? "/" : path + "/" }
 
-  private func open(_ path: String) { Task { await model.navigate(path, via: .replace) } }
+  private func open(_ path: String) { model.open(path) }
 
   private func move(_ step: Int) {
     let files = paths

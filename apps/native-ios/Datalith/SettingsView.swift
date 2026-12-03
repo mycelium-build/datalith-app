@@ -41,6 +41,7 @@ struct SettingsView: View {
         } label: {
           LabeledContent("Open documents in", value: openMode.rawValue.capitalized)
         }.accessibilityIdentifier("settings.openMode")
+          .onChange(of: openMode) { _, mode in Core.shared.dispatch(.settingSet(id: .generalOpenMode, value: mode.rawValue)) }
       }.listRowBackground(Theme.panel)
       themedSection("Appearance") {
         let mode = library.preference.resolve(system: ThemeMode(scheme))

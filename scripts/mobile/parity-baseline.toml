@@ -140,7 +140,7 @@ text = 6
 
 ["apps/native-ios/Datalith/AppModel.swift"]
 glyph = 1
-text = 6
+text = 4
 storage = 3
 
 ["apps/native-ios/Datalith/BaseCellField.swift"]
@@ -165,10 +165,6 @@ control = 4
 glyph = 1
 text = 12
 
-["apps/native-ios/Datalith/FileShare.swift"]
-control = 1
-text = 1
-
 ["apps/native-ios/Datalith/FontSettings.swift"]
 control = 5
 text = 7
@@ -189,25 +185,13 @@ text = 6
 control = 1
 text = 2
 
-["apps/native-ios/Datalith/MarkdownTable.swift"]
-control = 1
-
 ["apps/native-ios/Datalith/NoteEditor.swift"]
 control = 3
 text = 32
 
-["apps/native-ios/Datalith/NoteReader.swift"]
-control = 4
-text = 9
-
 ["apps/native-ios/Datalith/PaneSheet.swift"]
 control = 2
 text = 1
-
-["apps/native-ios/Datalith/PropertyCard.swift"]
-control = 2
-glyph = 1
-text = 2
 
 ["apps/native-ios/Datalith/SearchPanel.swift"]
 control = 4
@@ -221,9 +205,9 @@ text = 21
 storage = 3
 
 ["apps/native-ios/Datalith/Shell.swift"]
-control = 26
+control = 21
 glyph = 1
-text = 20
+text = 14
 
 ["apps/native-ios/Datalith/Theme.swift"]
 control = 4

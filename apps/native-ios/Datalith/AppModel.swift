@@ -1,10 +1,10 @@
 import SwiftUI
 
-enum Route { case replace, deepLink, follow, back, forward }
-
-/// The state of the screens not moved to the core yet. The vault, the tree, the drawer, search
-/// and the file sheets are the core's (`ShellView`, `SidebarView`): `service` wraps the session
-/// the core opened, by its `vault_session`, and the document follows the core's current file.
+/// The state of the screens not moved to the core yet. The vault, the tree, the drawer, search,
+/// the file sheets and what the content shows are the core's (`ShellView`, `SidebarView`,
+/// `DocumentView`): `service` wraps the session the core opened, by its `vault_session`, and these
+/// screens follow the core's visit: the editor until S3, todo lists until S5, Bases until S6, the
+/// image viewer until S9.
 @Observable @MainActor
 final class AppModel: EffectPresenter {
   var service: VaultService?
@@ -18,18 +18,18 @@ final class AppModel: EffectPresenter {
   /// A file to share (Effect.share) once the core's sheet it was pressed in has gone.
   @ObservationIgnored var shareAfterSheet: SharedFile?
   @ObservationIgnored private var session: UInt64?
-  @ObservationIgnored private var observed: String?
   /// The session `service` wraps: a write of these screens checks it where it writes.
   @ObservationIgnored private(set) var bound: UInt64?
-  /// The core's `editRequests` last seen, and the file it asked to open in editing (a new note):
-  /// shown once, in editing with the keyboard up.
-  @ObservationIgnored private var edits: UInt64?
-  @ObservationIgnored private var editFile: String?
-  /// The core's `openRequests` last seen: a rise asks to show its current file again (a row
-  /// tapped), even when the core's current file did not change.
-  @ObservationIgnored private var opens: UInt64?
   /// A file to open once the core has opened the vault at this folder (a debug launch argument).
-  @ObservationIgnored private var pending: (folder: URL?, path: String)?
+  @ObservationIgnored private var pending: (folder: URL, path: String)?
+  /// The core's visit and editor generation these screens are set up for, and the core's view
+  /// still to set them up for.
+  @ObservationIgnored private var shown: (visit: UInt64, generation: UInt64?)?
+  @ObservationIgnored private var latest: DocumentView?
+  @ObservationIgnored private var syncing = false
+  /// Where the visit shown was last left on screen (this shell's encoding): a reader shown again
+  /// after editing starts there.
+  @ObservationIgnored private var left: (visit: UInt64, position: ViewPosition)?
   var nodes: [TreeNode] = [] {
     didSet {
       var files: [String: TreeNode] = [:]
@@ -58,6 +58,8 @@ final class AppModel: EffectPresenter {
     recentFiles = Array(paths.prefix(20))
     UserDefaults.standard.set(recentFiles, forKey: recentFilesKey)
   }
+  /// The core's visit these screens show (`DocumentView.visit`), and its file.
+  private(set) var visit: UInt64 = 0
   var path: String?
   var documentKind: NodeKind = .note
   var base = BasePresentation()
@@ -65,20 +67,23 @@ final class AppModel: EffectPresenter {
   private var baseViews: [String: String] = [:]
   var todo = TodoPresentation()
   var todoWritable = false
+  /// `source` holds the file's text: a note in editing, a todo list, a Base's definition.
   var hasText = false
   var safariURL: URL?
   var source = ""
-  var blocks: [Block] = []
-  var back: [String] = []
-  var forward: [String] = []
   @ObservationIgnored var rowTouchMoved = false
-  var docked = true
   var settings = false
-  var editing = false
+  /// The note's editing the core started (`EditorStart.generation`): the old editor shows it and
+  /// saves it until S3.
+  private(set) var generation: UInt64?
+  /// A Base's definition in the old editor, until S6.
+  var editingDefinition = false
+  var editing: Bool { generation != nil || editingDefinition }
   var focusEditorOnOpen = true
   var caret = 0
   var editorAnchorY: CGFloat?
-  @ObservationIgnored var readerOffset: CGFloat?
+  /// The old editor's keyboard bar and keyboard, until S3.
+  let editorControls = EditorControls()
   var loading = false {
     didSet { if !loading { dispatchPendingLinks() } }
   }
@@ -86,16 +91,18 @@ final class AppModel: EffectPresenter {
   private var handlingLinks = false
   private var restored = false
   var catalogRevision = 0
-  /// Text not saved yet: the core knows, so leaving the vault waits for a save (Effect.flushDocument).
+  /// Text not saved yet: the core knows, so leaving the document or the vault waits for a save
+  /// (Effect.flushDocument).
   private var dirty = false {
     didSet { if dirty != oldValue { core.dispatch(.documentUnsaved(unsaved: dirty)) } }
   }
+  /// The text last written of the note in editing.
+  @ObservationIgnored private var saved = ""
   private var autosave: Task<Void, Never>?
   private var activeSave: Task<Bool, Never>?
   private var didRestore = false
 
   private var core: Core { Core.shared }
-  var vaultName: String { core.store.sidebar.vaultName }
   var writable: Bool { service != nil && core.store.sidebar.readOnly == nil }
   /// The core's drawer: opening asks the core, which refuses when its gate is shut.
   var drawer: Bool {
@@ -109,11 +116,8 @@ final class AppModel: EffectPresenter {
   }
   /// The core's sheet is up.
   var coreSheet: Bool { core.store.shell.sheet != nil }
-
-  var title: String {
-    if documentKind == .image { return path?.filename ?? "" }
-    return path.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? ""
-  }
+  /// Wide layouts: the sidebar is docked unless the content bar's toggle hid it.
+  var docked: Bool { !core.store.shell.sidebarHidden }
 
   /// The debug launch argument naming a folder to open (reviewers, UI tests).
   private static let vaultArgument = "-DatalithVault"
@@ -154,6 +158,9 @@ final class AppModel: EffectPresenter {
     for _ in 0..<100 where core.store.shell.loading {
       try? await Task.sleep(for: .milliseconds(50))
     }
+    // "Open notes in" is the core's setting; the old Settings screen still keeps it until S8, so
+    // its value is handed over once the core's preferences are read, and on every change there.
+    if !Self.walking { openModeChanged(DocumentOpenMode.current) }
     #if DEBUG
       let args = ProcessInfo.processInfo.arguments
       if let i = args.firstIndex(of: Self.vaultArgument), args.indices.contains(i + 1) {
@@ -251,28 +258,48 @@ final class AppModel: EffectPresenter {
     }
   }
 
-  /// Follows the core: its vault session and its current file.
+  /// "Open notes in", as the old Settings screen keeps it, handed to the core (until S8).
+  func openModeChanged(_ mode: DocumentOpenMode) {
+    core.dispatch(.settingSet(id: .generalOpenMode, value: mode.rawValue))
+  }
+
+  /// Follows the core's vault session.
   func follow(_ shell: ShellView) {
-    if let edits, shell.editRequests != edits { editFile = shell.currentFile }
-    edits = shell.editRequests
-    let requested = opens.map { shell.openRequests != $0 } ?? false
-    opens = shell.openRequests
-    if shell.vaultSession != session {
-      session = shell.vaultSession
-      observed = shell.currentFile
-      let generation = shell.vaultSession
-      let current = shell.currentFile
-      Task { await bind(generation, current: current) }
-    } else if requested || shell.currentFile != observed {
-      observed = shell.currentFile
-      let current = shell.currentFile
-      Task { await followCurrent(current, requested: requested) }
+    guard shell.vaultSession != session else { return }
+    session = shell.vaultSession
+    let generation = shell.vaultSession
+    Task { await bind(generation) }
+  }
+
+  /// Follows the core's content: a new visit, or a new editing of the note shown.
+  func follow(_ view: DocumentView) {
+    latest = view
+    Task { await sync() }
+  }
+
+  /// Sets these screens up for the core's latest view, in order, once they are bound to the
+  /// vault it shows.
+  private func sync() async {
+    guard !syncing else { return }
+    syncing = true
+    defer { syncing = false }
+    while let view = latest, bound == session {
+      latest = nil
+      let start: EditorStart? = if case .noteEditing(let start) = view.body { start } else { nil }
+      if shown?.visit != view.visit {
+        await show(view)
+      } else if let file = view.path, file != path {
+        // Renamed or moved while shown: the same visit.
+        path = file
+      }
+      edit(start, path: view.path)
+      shown = (view.visit, start?.generation)
     }
   }
 
   /// Binds these screens to the core's session `generation` (none: no vault is open), with the
   /// old namespace's `Vault` over the core's catalog. Never opens a vault itself.
-  private func bind(_ generation: UInt64?, current: String?) async {
+  private func bind(_ generation: UInt64?) async {
     await flush()
     guard generation == session else { return }
     let next = generation.flatMap { core.legacyVault($0) }.map { VaultService(vault: $0) }
@@ -280,16 +307,13 @@ final class AppModel: EffectPresenter {
     service = next
     bound = next == nil ? nil : generation
     nodes = []
-    path = nil
-    source = ""
-    hasText = false
-    dirty = false
-    blocks = []
-    back = []
-    forward = []
-    editing = false
+    clear()
+    shown = nil
+    left = nil
+    latest = core.store.document
     guard let next else {
       currentVaultID = nil
+      await sync()
       return
     }
     currentVaultID = next.url == VaultService.documentation ? "documentation" : next.url.path
@@ -305,33 +329,126 @@ final class AppModel: EffectPresenter {
       nodes = tree
     } catch { showToast(fileMessage(error)) }
     recentFiles = loadRecentFiles(of: next)
-    let link = pending.flatMap { pending in
-      pending.folder.map { $0.standardizedFileURL.resolvingSymlinksInPath() }
+    await sync()
+    if let pending,
+      pending.folder.standardizedFileURL.resolvingSymlinksInPath()
         == next.url.standardizedFileURL.resolvingSymlinksInPath()
-        || pending.folder == nil ? pending.path : nil
-    }
-    if link != nil { pending = nil }
-    if let file = link ?? current {
-      await navigate(file, via: link != nil ? .deepLink : .replace, fromCore: link == nil)
+    {
+      self.pending = nil
+      core.dispatch(.fileOpened(path: pending.path))
     }
   }
 
-  /// The core's current file changed (a row tapped, a file created, renamed, moved or deleted), or
-  /// the core asked to show it again (`requested`: a row tapped while another file shows).
-  private func followCurrent(_ file: String?, requested: Bool = false) async {
-    guard service != nil else { return }
-    guard let file else {
-      guard path != nil else { return }
-      await flush()
-      await service?.observe(nil)
-      path = nil
-      editing = false
-      source = ""
-      hasText = false
-      blocks = []
+  /// Nothing shown: no text, no editor.
+  private func clear() {
+    path = nil
+    source = ""
+    saved = ""
+    hasText = false
+    dirty = false
+    generation = nil
+    editingDefinition = false
+  }
+
+  /// A new visit: a todo list or a Base is read here until its slice, the old editor is dropped.
+  private func show(_ view: DocumentView) async {
+    await flush()
+    if documentKind == .base, let path { baseViews[path] = base.selected }
+    clear()
+    left = nil
+    visit = view.visit
+    guard let service else { return }
+    let file = view.path
+    let kind: NodeKind
+    switch view.body {
+    case .todo: kind = .todo
+    case .base: kind = .base
+    case .image: kind = .image
+    case .empty, .loading, .noteReading, .noteEditing, .unavailable: kind = .note
+    }
+    base = BasePresentation()
+    base.selected = view.restore.flatMap(Self.baseView) ?? file.flatMap { baseViews[$0] }
+    todo = TodoPresentation(key: (currentVaultID ?? "") + "/" + (file ?? ""))
+    documentKind = kind
+    path = file
+    guard let file else { return }
+    let writableFile =
+      writable && FileManager.default.isWritableFile(atPath: service.url.appendingPathComponent(file).path)
+    definitionWritable = kind == .base && writableFile
+    todoWritable = kind == .todo && writableFile
+    saveRecentFiles([file] + recentFiles.filter { $0 != file && filesByPath[$0] != nil })
+    guard kind == .todo || kind == .base else { return }
+    do {
+      let text = try await service.text(file)
+      guard self.service === service, path == file, visit == view.visit else { return }
+      source = text ?? ""
+      hasText = text != nil
+      await service.observe(text == nil ? nil : file)
+    } catch { showToast(fileMessage(error)) }
+  }
+
+  /// The core's editing of the note shown: a new generation loads its text once, with the caret
+  /// where it says and the keyboard up when it asks; leaving editing drops the editor.
+  private func edit(_ start: EditorStart?, path file: String?) {
+    guard let start, let file else {
+      if generation != nil {
+        generation = nil
+        source = ""
+        saved = ""
+        hasText = false
+        dirty = false
+      }
       return
     }
-    if requested || file != path { await navigate(file, via: .replace, fromCore: true) }
+    guard generation != start.generation else { return }
+    path = file
+    documentKind = .note
+    source = start.text
+    saved = start.text
+    hasText = true
+    dirty = false
+    caret = min(Int(start.caret ?? 0), start.text.utf16.count)
+    focusEditorOnOpen = start.focus
+    if start.caret == nil { editorAnchorY = nil }
+    generation = start.generation
+  }
+
+  /// The Base view a position names (`view <name>`), this shell's encoding.
+  private static func baseView(_ position: ViewPosition) -> String? {
+    position.encoded.hasPrefix("view ") ? String(position.encoded.dropFirst(5)) : nil
+  }
+
+  /// Where the visit shown was last left (a reader shown again after editing), or where the
+  /// core restores it.
+  func position(of visit: UInt64) -> ViewPosition? {
+    if let left, left.visit == visit { return left.position }
+    return core.store.document.visit == visit ? core.store.document.restore : nil
+  }
+
+  /// Where `visit` is left now: the core keeps it for ← → and the next launch.
+  func report(_ visit: UInt64, _ position: ViewPosition) {
+    guard visit != 0, visit == core.store.document.visit else { return }
+    left = (visit, position)
+    do {
+      try core.app.setViewport(visit: visit, position: position)
+    } catch {}
+  }
+
+  /// A Base's view changed: the visit keeps it, for ← → and relaunch.
+  func baseViewChanged(_ name: String?) {
+    guard let name, documentKind == .base else { return }
+    report(visit, ViewPosition(encoded: "view " + name))
+  }
+
+  /// A recent file or a search hit (until S4C): the core opens it in a new trail.
+  func open(_ file: String) {
+    core.dispatch(.fileOpened(path: file))
+    if searching { searching = false }
+  }
+
+  /// A Base's row, card or graph node: the core opens it as a followed link.
+  func openBaseRow(_ file: String) {
+    core.dispatch(.baseRowOpened(path: file))
   }
 
   func receive(_ url: URL) {
@@ -384,119 +501,36 @@ final class AppModel: EffectPresenter {
         let tree = try await session.tree()
         if service === session { nodes = tree }
       }
-      guard service === session, !loading, !dirty, hasText,
+      // A todo list or a Base's definition changed on disk: read again, when nothing is unsaved.
+      // A note is the core's.
+      guard service === session, !loading, !dirty, hasText, generation == nil,
+        documentKind == .todo || documentKind == .base,
         let file = path, paths.contains(file)
       else { return }
       let original = source
-      let (text, rendered) = try await session.read(file, markdown: documentKind == .note)
+      let text = try await session.text(file)
       guard service === session, file == path, !dirty, !loading, original == source else { return }
-      if let text, text != source {
-        source = text
-        blocks = rendered
-      }
+      if let text, text != source { source = text }
     } catch {
       // A document that went away (deleted, moved): the core drops it as the current file and
       // reports what happened; these screens just follow.
     }
   }
 
-  /// Shows `file`. Unless the core asked for it (`fromCore`), the core is told, so its sidebar
-  /// marks it and closes the drawer.
-  func navigate(_ file: String, via route: Route, fromCore: Bool = false) async {
-    guard !loading, let service else { return }
-    loading = true
-    defer { loading = false }
-    guard await flush() else { return }
-    if route == .replace, file == path {
-      back = []
-      forward = []
-      if searching { searching = false }
+  /// Edits a Base's definition in the old editor (until S6).
+  func editDefinition() {
+    guard definitionWritable, hasText, documentKind == .base, base.cell == nil, !loading else {
       return
     }
-    do {
-      let kind: NodeKind
-      if route != .deepLink, let listed = filesByPath[file] { kind = listed.kind }
-      else {
-        do { kind = try await service.fileKind(file) }
-        catch { showToast("File not found: " + file); return }
-      }
-      // The core marks it and closes the drawer; it never opens an "other" file (a .txt): its
-      // tap gives the file's actions, so only a link or a search hit shows one here.
-      if !fromCore, kind != .other {
-        observed = file
-        core.dispatch(.fileShown(path: file))
-      }
-      let (text, rendered): (String?, [Block]) =
-        kind == .image
-        ? (nil, []) : try await service.read(file, markdown: kind == .note)
-      await service.observe(text == nil ? nil : file)
-      switch route {
-      case .replace, .deepLink:
-        back = []
-        forward = []
-      case .follow:
-        if let path, path != file { back.append(path) }
-        forward = []
-      case .back:
-        _ = back.popLast()
-        if let path { forward.append(path) }
-      case .forward:
-        _ = forward.popLast()
-        if let path { back.append(path) }
-      }
-      saveRecentFiles([file] + recentFiles.filter { $0 != file && filesByPath[$0] != nil })
-      if documentKind == .base, let path { baseViews[path] = base.selected }
-      base = BasePresentation()
-      base.selected = baseViews[file]
-      definitionWritable = kind == .base && writable && FileManager.default.isWritableFile(
-        atPath: service.url.appendingPathComponent(file).path)
-      path = file
-      documentKind = kind
-      todo = TodoPresentation(key: (currentVaultID ?? "") + "/" + file)
-      todoWritable = kind == .todo && writable && FileManager.default.isWritableFile(
-        atPath: service.url.appendingPathComponent(file).path)
-      hasText = text != nil
-      source = text ?? ""
-      blocks = rendered
-      readerOffset = nil
-      caret = 0
-      dirty = false
-      // The core asked for this file in editing (a new note): once, keyboard up.
-      let edit = editFile == file
-      if edit { editFile = nil }
-      editing =
-        hasText && writable && kind != .todo && kind != .base
-        && (edit || DocumentOpenMode.current == .editing)
-      focusEditorOnOpen = edit || !searching || fromCore
-      editorAnchorY = nil
-      if searching { searching = false }
-    } catch { showToast(fileMessage(error)) }
-  }
-
-  func follow(_ authored: String) async {
-    let target = authored.removingPercentEncoding ?? authored
-    guard let session = service, let file = path else { return }
-    let destination = await session.resolve(target, from: file)
-    guard session === service, path == file else { return }
-    if let destination {
-      await navigate(destination, via: .follow)
-    } else {
-      showToast("Link target not found: " + target)
-    }
-  }
-
-  func beginEditing(at offset: Int, viewportY: CGFloat? = nil) {
-    guard writable, hasText, documentKind != .todo, !loading else { return }
-    guard documentKind != .base || (definitionWritable && base.cell == nil) else { return }
     focusEditorOnOpen = true
-    editorAnchorY = viewportY
-    caret = min(max(0, offset), source.utf16.count)
-    editing = true
+    editorAnchorY = nil
+    caret = 0
+    editingDefinition = true
   }
 
   func edited(_ text: String) {
     source = text
-    dirty = true
+    dirty = generation != nil ? text != saved : true
     autosave?.cancel()
     autosave = Task {
       try? await Task.sleep(for: .milliseconds(500))
@@ -526,7 +560,10 @@ final class AppModel: EffectPresenter {
       while dirty, self.service === service, path == file {
         let snapshot = source
         try await service.write(snapshot, to: file)
-        if self.service === service, path == file, source == snapshot { dirty = false }
+        if self.service === service, path == file {
+          saved = snapshot
+          if source == snapshot { dirty = false }
+        }
       }
       return true
     } catch {
@@ -535,38 +572,33 @@ final class AppModel: EffectPresenter {
     }
   }
 
+  /// ✓ and Read: a note goes back to reading through the core (which asks for a save first when
+  /// text is unsaved); a Base's definition is saved and read again here.
   func done() async {
-    guard !loading, let service else { return }
+    if generation != nil {
+      core.dispatch(.editorKeyboardDone)
+      return
+    }
+    guard editingDefinition, !loading else { return }
     loading = true
     defer { loading = false }
     guard await flush() else { return }
-    blocks = documentKind == .note ? await service.render(source) : []
-    editing = false
+    editingDefinition = false
   }
 
-  func remapPaths(from old: String, to new: String) {
-    func remap(_ key: String) -> String {
-      key == old || key.hasPrefix(old + "/") ? new + String(key.dropFirst(old.count)) : key
-    }
-    saveRecentFiles(recentFiles.map(remap))
-    back = back.map(remap)
-    forward = forward.map(remap)
-    path = path.map(remap)
-    observed = observed.map(remap)
-  }
-
-  /// The core renamed or moved `from` to `to`, or deleted it (`to` nil): history, recent files and
-  /// the open document follow, what was under a folder with it. Comes before the update that
-  /// shows the change, so the document is not opened again.
+  /// The core renamed or moved `from` to `to`, or deleted it (`to` nil): the recent files follow,
+  /// what was under a folder with it. Comes before the update that shows the change.
   func pathChanged(from: String, to: String?) {
-    if let to {
-      remapPaths(from: from, to: to)
+    func gone(_ key: String) -> Bool { key == from || key.hasPrefix(from + "/") }
+    guard let to else {
+      saveRecentFiles(recentFiles.filter { !gone($0) })
       return
     }
-    func gone(_ key: String) -> Bool { key == from || key.hasPrefix(from + "/") }
-    saveRecentFiles(recentFiles.filter { !gone($0) })
-    back.removeAll(where: gone)
-    forward.removeAll(where: gone)
+    func remap(_ key: String) -> String {
+      gone(key) ? to + String(key.dropFirst(from.count)) : key
+    }
+    saveRecentFiles(recentFiles.map(remap))
+    path = path.map(remap)
   }
 
   /// A toast of these screens, on the core's stack (the legacy bridge, until they move). An undo
@@ -619,12 +651,17 @@ final class AppModel: EffectPresenter {
     }
   }
 
-  /// The user leaves the vault: save, and tell the core whether the text is safe.
+  /// The user leaves the document or the vault: save, and tell the core whether the text is safe.
   func flushDocument() {
     Task { core.dispatch(.documentFlushed(saved: await flush())) }
   }
 
-  func focusEditor(keyboard: Bool) {}
+  /// The core wants the editor focused (the keyboard up when `keyboard`).
+  func focusEditor(keyboard: Bool) {
+    guard keyboard else { return }
+    focusEditorOnOpen = true
+    editorControls.editor?.becomeFirstResponder()
+  }
 
   func openInApp(_ url: URL) { safariURL = url }
 }

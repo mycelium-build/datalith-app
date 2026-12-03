@@ -41,7 +41,7 @@ struct BaseView: View {
         VStack {
           Text(text).foregroundStyle(Theme.danger)
           if model.definitionWritable {
-            Button("Edit definition") { model.beginEditing(at: 0) }.foregroundStyle(Theme.accent)
+            Button("Edit definition") { model.editDefinition() }.foregroundStyle(Theme.accent)
           }
         }.padding().frame(maxWidth: .infinity, maxHeight: .infinity)
       case .ready(let snapshot):
@@ -150,7 +150,7 @@ struct BaseView: View {
   private func open(_ row: BaseViewRow) {
     guard !model.rowTouchMoved, state.cell == nil else { return }
     state.rowPath = nil
-    Task { await model.navigate(row.path, via: .follow) }
+    model.openBaseRow(row.path)
   }
 
   private func titleIndex(_ snapshot: BaseViewSnapshot) -> Int? {

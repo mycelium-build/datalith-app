@@ -38,22 +38,6 @@ actor VaultService {
   func tree() throws -> [TreeNode] { try vault?.tree() ?? [] }
   func isIndexing() -> Bool { vault?.isIndexing() ?? false }
   func search(_ query: String) -> [SearchHit] { vault?.search(query: query) ?? [] }
-  func resolve(_ authored: String, from file: String) -> String? {
-    let target = String(authored.prefix(while: { $0 != "#" }))
-    guard !target.isEmpty else { return nil }
-    if target.hasPrefix("./") || target.hasPrefix("../") {
-      let parent = url.appendingPathComponent(file).deletingLastPathComponent()
-      let candidate = parent.appendingPathComponent(target).standardizedFileURL.path
-      let prefix = url.standardizedFileURL.path + "/"
-      if candidate.hasPrefix(prefix),
-        let relative = vault?.resolve(target: String(candidate.dropFirst(prefix.count)))
-      {
-        return relative
-      }
-    }
-    return vault?.resolve(target: target)
-  }
-
   func evaluateBase(_ path: String, selected: String?, metrics: BaseMetrics) throws -> ([BaseViewInfo], String?, BaseState) {
     guard let base = try vault?.openBase(path: path) else { throw CocoaError(.fileNoSuchFile) }
     let views = try base.views()
@@ -140,9 +124,11 @@ actor VaultService {
     listener.changed(paths: [path], structureChanged: false)
   }
 
-  func read(_ path: String, markdown: Bool) throws -> (String?, [Block]) {
+  /// A todo list's or a Base definition's text, in the encoding it was found in (`write` keeps
+  /// it); nil when it is not text.
+  func text(_ path: String) throws -> String? {
     guard let vault else { throw CocoaError(.fileNoSuchFile) }
-    if !markdown {
+    do {
       let bytes = try vault.readBytes(path: path)
       let signatures: [(String.Encoding, [UInt8])] = [
         (.utf32LittleEndian, [0xff, 0xfe, 0, 0]), (.utf32BigEndian, [0, 0, 0xfe, 0xff]),
@@ -164,65 +150,27 @@ actor VaultService {
           encoding = candidate
         }
       }
-      guard let decoded, !decoded.utf8.contains(0) else { return (nil, []) }
+      guard let decoded, !decoded.utf8.contains(0) else { return nil }
       plainEncoding = (path, encoding, Data(signature))
-      return (decoded, [])
-    }
-    let text = try vault.read(path: path)
-    return (text, renderMarkdown(text: text))
-  }
-  func unresolvedLinks(in blocks: [Block], note: String) -> Set<String> {
-    let inline = blocks.flatMap(\.spans).filter { $0.wiki && !$0.image }.compactMap(\.target)
-    let properties = blocks.flatMap(\.properties).flatMap(\.values).compactMap { value -> String? in
-      guard case .link(_, let target) = value, URL(string: target)?.scheme == nil else {
-        return nil
-      }
-      return target
-    }
-    return Set(inline + properties).filter {
-      resolve($0.removingPercentEncoding ?? $0, from: note) == nil
+      return decoded
     }
   }
-
-  func images(in blocks: [Block], note: String) -> [String: UIImage] {
-    let root = url.resolvingSymlinksInPath().standardizedFileURL
-    let parent = root.appendingPathComponent(note).deletingLastPathComponent()
-    var images: [String: UIImage] = [:]
-    for span in blocks.flatMap(\.spans) where span.image {
-      guard let target = span.target, images[target] == nil else { continue }
-      let name = target.removingPercentEncoding ?? target
-      var candidates = [parent.appendingPathComponent(name), root.appendingPathComponent(name)]
-      if let resolved = vault?.resolve(target: name) {
-        candidates.append(root.appendingPathComponent(resolved))
-      }
-      for candidate in candidates {
-        let file = candidate.resolvingSymlinksInPath().standardizedFileURL
-        guard file.path.hasPrefix(root.path + "/"),
-          let source = imageSource(file, root: root)
-        else { continue }
-        let options: [CFString: Any] = [
-          kCGImageSourceCreateThumbnailFromImageAlways: true,
-          kCGImageSourceCreateThumbnailWithTransform: true,
-          kCGImageSourceThumbnailMaxPixelSize: 1400,
-        ]
-        if let bitmap = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
-          images[target] = UIImage(cgImage: bitmap)
-          break
-        }
-      }
+  /// An image of the vault for the reader, at most 1400 pixels on its longer side (the old
+  /// loader, until the core's data plane in S9C).
+  func picture(_ path: String) -> UIImage? {
+    guard let bytes = try? vault?.readBytes(path: path),
+      let source = CGImageSourceCreateWithData(bytes as CFData, nil)
+    else { return nil }
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: 1400,
+    ]
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map {
+      UIImage(cgImage: $0)
     }
-    return images
-  }
-  private func imageSource(_ file: URL, root: URL) -> CGImageSource? {
-    if url == Self.documentation {
-      let key = String(file.path.dropFirst(root.path.count + 1))
-      guard let data = try? vault?.readBytes(path: key) else { return nil }
-      return CGImageSourceCreateWithData(data as CFData, nil)
-    }
-    return CGImageSourceCreateWithURL(file as CFURL, nil)
   }
 
-  func render(_ text: String) -> [Block] { renderMarkdown(text: text) }
   func write(_ text: String, to path: String) throws {
     guard let vault else { throw CocoaError(.fileNoSuchFile) }
     if let format = plainEncoding, format.path == path {

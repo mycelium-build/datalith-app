@@ -9,6 +9,8 @@ import Observation
 @MainActor @Observable final class CoreStore {
   var shell: ShellView
   var sidebar: SidebarView
+  var document: DocumentView
+  var bars: BarsView
   var theme: ThemeView
   var lifecycle: LifecycleView
 
@@ -16,6 +18,8 @@ import Observation
     // A snapshot fills every slice (App.snapshot).
     shell = initial.shell!
     sidebar = initial.sidebar!
+    document = initial.document!
+    bars = initial.bars!
     theme = initial.theme!
     lifecycle = initial.lifecycle!
   }
@@ -23,6 +27,8 @@ import Observation
   func apply(_ update: Update) {
     if let shell = update.shell { self.shell = shell }
     if let sidebar = update.sidebar { self.sidebar = sidebar }
+    if let document = update.document { self.document = document }
+    if let bars = update.bars { self.bars = bars }
     if let theme = update.theme { self.theme = theme }
     if let lifecycle = update.lifecycle { self.lifecycle = lifecycle }
   }

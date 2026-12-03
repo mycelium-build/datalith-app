@@ -10,7 +10,6 @@ struct Shell: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var fold: FoldState = .unavailable
   @State private var pull: CGFloat = 0
-  @State private var editorControls = EditorControls()
   @Environment(\.colorScheme) private var scheme
   private let core = Core.shared
 
@@ -149,7 +148,7 @@ struct Shell: View {
             model.shareAfterSheet = nil
             model.paneSharedFile = shared
           }
-          if model.editing && model.focusEditorOnOpen { editorControls.editor?.becomeFirstResponder() }
+          if model.editing && model.focusEditorOnOpen { model.editorControls.editor?.becomeFirstResponder() }
         }
       ) {
         if let sheet = core.store.shell.sheet {
@@ -184,9 +183,94 @@ struct Shell: View {
   }
 
   private var documentTitle: some View {
-    Text(model.searching ? "Search" : model.title)
+    Text(model.searching ? "Search" : core.store.document.title)
       .themeFont(.headings, .headline, size: 20, family: !model.searching && model.documentKind == .image ? "Pixeloid Sans" : nil)
       .accessibilityAddTraits(.isHeader).accessibilityIdentifier("documentTitle")
+  }
+
+  /// What the core's content screens borrow from these screens until their slices.
+  private var frame: DocumentFrame {
+    let model = model
+    let visit = core.store.document.visit
+    return DocumentFrame(
+      loadImage: { file in
+        guard let service = model.service else { return nil }
+        return await service.picture(file)
+      },
+      position: { model.position(of: $0) },
+      report: { model.report($0, $1) },
+      anchor: { model.editorAnchorY = $0 },
+      editor: {
+        AnyView(Group {
+          if model.visit == visit, let generation = model.generation {
+            NoteEditor(model: model, controls: model.editorControls).id(generation)
+          }
+        })
+      },
+      todo: {
+        AnyView(Group {
+          if model.visit == visit, model.documentKind == .todo, model.hasText, model.path != nil {
+            TodoListView(model: model, state: model.todo).id(model.path)
+          }
+        })
+      },
+      base: {
+        AnyView(Group {
+          if model.visit == visit, model.documentKind == .base, let path = model.path {
+            if model.editingDefinition {
+              NoteEditor(model: model, controls: model.editorControls).id(path)
+            } else {
+              BaseView(model: model, state: model.base, path: path).id(path)
+            }
+          }
+        })
+      },
+      image: {
+        AnyView(Group {
+          if model.visit == visit, let session = model.service, let path = model.path {
+            ImageViewer(session: session, path: path).id(session.url.appendingPathComponent(path))
+          }
+        })
+      })
+  }
+
+  /// The old screens' tools after the core's items (todo lists until S5, Bases until S6).
+  private var legacyTools: AnyView? {
+    guard model.path != nil, model.documentKind == .todo || model.documentKind == .base else {
+      return nil
+    }
+    return AnyView(HStack(spacing: 0) {
+      if model.documentKind == .todo {
+        IconAction(icon: "funnel", label: "Filter & sort", id: "todoFilter") {
+          model.todo.showFilters(search: false)
+        }.overlay(alignment: .topTrailing) {
+          if model.todo.active { Circle().fill(Theme.accent).frame(width: 7, height: 7).padding(5).allowsHitTesting(false) }
+        }
+      }
+      if model.documentKind == .base, !model.editing {
+        if model.base.canCreateCard {
+          IconAction(icon: "note-plus", label: "New card", id: "kanban.new") {
+            model.base.newCard = true
+          }
+        }
+        if let graph = model.base.graph {
+          IconAction(icon: "maximize", label: "Fit", id: "graph.fit") { graph.fit() }
+          IconAction(icon: "search", label: "Find", id: "graph.find") {
+            model.base.findNode = true
+          }
+        }
+        if model.definitionWritable && !model.base.hasError {
+          IconAction(icon: "pen", label: "Edit definition", id: "editDefinition") {
+            model.editDefinition()
+          }
+        }
+      }
+      if model.documentKind == .base, model.editingDefinition {
+        IconAction(icon: "eye", label: "Read", id: "document.toggleEdit") {
+          model.editorControls.finish()
+        }
+      }
+    })
   }
 
   private func content(wide: Bool) -> some View {
@@ -195,27 +279,9 @@ struct Shell: View {
         Theme.canvas.ignoresSafeArea()
         if model.searching {
           SearchPanel(model: model)
-        } else if model.documentKind == .image, let session = model.service, let path = model.path {
-          ImageViewer(session: session, path: path).id(session.url.appendingPathComponent(path))
-        } else if model.documentKind == .todo, model.hasText, model.path != nil {
-          TodoListView(model: model, state: model.todo).id(model.path)
-        } else if model.documentKind == .base, let path = model.path, !model.editing {
-          BaseView(model: model, state: model.base, path: path).id(path)
-        } else if (model.documentKind == .note || model.documentKind == .other), model.hasText, model.path != nil {
-          NoteReader(model: model).id(model.path).frame(maxWidth: 700)
-            .opacity(model.editing ? 0 : 1).allowsHitTesting(!model.editing)
-            .accessibilityHidden(model.editing)
-          if model.editing { NoteEditor(model: model, controls: editorControls).id(model.path) }
-        } else if model.editing {
-          NoteEditor(model: model, controls: editorControls).id(model.path)
-        } else if model.hasText, model.path != nil {
-          NoteReader(model: model).id(model.path).frame(maxWidth: 700)
-        } else if model.path != nil {
-          Text("Preview unavailable").foregroundStyle(Theme.muted)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-          Text("Choose a file in the sidebar").foregroundStyle(Theme.muted)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+          DocumentHost(view: core.store.document, frame: frame, dispatch: model.dispatch)
+            .id(core.store.document.visit)
         }
         if pull > 0 && !model.searching {
           HStack {
@@ -228,7 +294,7 @@ struct Shell: View {
         }
       }
       .safeAreaInset(edge: .top, spacing: 0) {
-        if size.isAccessibilitySize, model.path != nil || model.searching {
+        if size.isAccessibilitySize, core.store.document.path != nil || model.searching {
           documentTitle.fixedSize(horizontal: false, vertical: true)
             .multilineTextAlignment(.center).padding(.horizontal, model.searching ? 56 : 8)
             .frame(maxWidth: .infinity)
@@ -246,62 +312,16 @@ struct Shell: View {
       .themedBars()
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        if !size.isAccessibilitySize, model.path != nil || model.searching {
+        if !size.isAccessibilitySize, core.store.document.path != nil || model.searching {
           ToolbarItem(placement: .principal) {
             documentTitle
           }.withoutSystemBarMaterial()
         }
-        if (!model.editing || !editorControls.keyboardVisible) && !model.searching && (wide || !model.drawer) {
-          ToolbarItemGroup(placement: .bottomBar) {
-            if wide {
-              IconAction(icon: "sidebar", label: "Toggle sidebar", id: "toggleSidebar") {
-                settle { model.docked.toggle() }
-              }
-            }
-            IconAction(icon: "arrow-left", label: "Back", id: "back") {
-              if let file = model.back.last { Task { await model.navigate(file, via: .back, fromCore: false) } }
-            }.disabled(model.back.isEmpty)
-            IconAction(icon: "arrow-right", label: "Forward", id: "forward") {
-              if let file = model.forward.last {
-                Task { await model.navigate(file, via: .forward, fromCore: false) }
-              }
-            }.disabled(model.forward.isEmpty)
-            Spacer()
-            if model.hasText, model.writable, model.documentKind == .note || model.documentKind == .other || model.editing {
-              IconAction(icon: model.editing ? "eye" : "pen", label: model.editing ? "Read" : "Edit", id: "document.toggleEdit") {
-                if model.editing { editorControls.finish() } else { model.beginEditing(at: model.caret) }
-              }.keyboardShortcut("e", modifiers: .command)
-            }
-            if let path = model.path, model.documentKind == .image || model.documentKind == .note || (model.documentKind == .other && model.hasText) {
-              ShareFileAction(model: model, path: path)
-            }
-            if model.path != nil, model.documentKind == .todo {
-              IconAction(icon: "funnel", label: "Filter & sort", id: "todoFilter") {
-                model.todo.showFilters(search: false)
-              }.overlay(alignment: .topTrailing) {
-                if model.todo.active { Circle().fill(Theme.accent).frame(width: 7, height: 7).padding(5).allowsHitTesting(false) }
-              }
-            }
-            if model.documentKind == .base, model.path != nil, !model.editing {
-              if model.base.canCreateCard {
-                IconAction(icon: "note-plus", label: "New card", id: "kanban.new") {
-                  model.base.newCard = true
-                }
-              }
-              HStack(spacing: 0) {
-                if let graph = model.base.graph {
-                  IconAction(icon: "maximize", label: "Fit", id: "graph.fit") { graph.fit() }
-                  IconAction(icon: "search", label: "Find", id: "graph.find") {
-                    model.base.findNode = true
-                  }
-                }
-                if model.definitionWritable && !model.base.hasError {
-                  IconAction(icon: "pen", label: "Edit definition", id: "editDefinition") {
-                    model.beginEditing(at: 0)
-                  }
-                }
-              }
-            }
+        if core.store.bars.visible, !(model.editingDefinition && model.editorControls.keyboardVisible),
+          !model.searching, wide || !model.drawer
+        {
+          ToolbarItem(placement: .bottomBar) {
+            SurfaceHost(surface: core.store.bars.bar, dispatch: model.dispatch, extra: legacyTools)
           }.withoutSystemBarMaterial()
         }
       }
@@ -309,9 +329,18 @@ struct Shell: View {
     .disabled(model.loading)
     .accessibilityHidden(!wide && model.drawer && !model.settings)
     .accessibilityAction(named: "Open sidebar") {
-      if wide { model.docked = true } else { model.drawer = true }
+      if wide {
+        if !model.docked { model.dispatch(.command(id: .sidebarToggle)) }
+      } else {
+        model.drawer = true
+      }
     }
     .accessibilityAction(named: "Search vault") { model.showSearch() }
+    .onChange(of: model.editorControls.keyboardVisible) { _, visible in
+      // The content bar shows only while the keyboard is down (the core decides).
+      if model.generation != nil { core.dispatch(.editorKeyboardChanged(visible: visible)) }
+    }
+    .onChange(of: core.store.document, initial: true) { _, view in model.follow(view) }
   }
 }
 

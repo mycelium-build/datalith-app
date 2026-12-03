@@ -14,7 +14,7 @@ struct BaseGraphView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      GraphInput(scene: scene) { file in Task { await model.navigate(file, via: .follow) } }
+      GraphInput(scene: scene) { file in model.openBaseRow(file) }
       if !scene.data.legend.isEmpty {
         TodoWrap(spacing: 4) {
           ForEach(scene.data.legend.indices, id: \.self) { i in

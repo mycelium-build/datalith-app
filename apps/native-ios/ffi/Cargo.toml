@@ -19,7 +19,6 @@ percent-encoding.workspace = true
 anyhow.workspace = true
 datalith-core.workspace = true
 datalith-vault.workspace = true
-pulldown-cmark.workspace = true
 uniffi = "0.33"
 thiserror = "2"
 tempfile = "3"

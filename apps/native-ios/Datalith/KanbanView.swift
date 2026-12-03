@@ -396,7 +396,7 @@ struct KanbanView: View {
     }
   }
 
-  private func open(_ path: String) { Task { await model.navigate(path, via: .follow) } }
+  private func open(_ path: String) { model.openBaseRow(path) }
 
   private func move(_ row: BaseViewRow, to column: String) {
     guard let service = model.service, !moving else { return }
@@ -407,7 +407,7 @@ struct KanbanView: View {
         let newPath = try await service.moveCard(
           in: path, view: snapshot.view.name, card: row.path, column: column)
         guard model.service === service else { return }
-        if newPath != row.path { model.remapPaths(from: row.path, to: newPath) }
+        if newPath != row.path { model.pathChanged(from: row.path, to: newPath) }
         selected = column
         state.cardActions = nil
         state.revision += 1

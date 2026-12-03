@@ -6,7 +6,6 @@ mod deeplink;
 pub use clip::*;
 pub use deeplink::*;
 mod file_actions;
-mod markdown;
 mod theme;
 pub use theme::*;
 mod todo;
@@ -25,7 +24,6 @@ use datalith_core::file_types::registered_file_types;
 #[cfg(test)]
 use datalith_vault::environment;
 use datalith_vault::{VaultCatalog, path, source};
-pub use markdown::*;
 // The tests open the documentation themselves; the app gets every vault from the core.
 #[cfg(test)]
 include!(concat!(env!("OUT_DIR"), "/docs_vault.rs"));

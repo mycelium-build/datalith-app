@@ -177,8 +177,9 @@ private final class DocumentController: UIHostingController<Shell>, DocumentShor
       if model.todoWritable { commands.append(command("n", .command, #selector(addTask), "Add task")) }
       return commands
     }
-    if model.writable, model.hasText,
-      traitCollection.horizontalSizeClass == .regular || !model.drawer {
+    // The core's content bar offers Edit: the same command.
+    let editable = Core.shared.store.bars.bar.items.contains { $0.command == .noteEdit && $0.enabled }
+    if editable, traitCollection.horizontalSizeClass == .regular || !model.drawer {
       commands.append(command("e", .command, #selector(edit), "Edit document"))
     }
     return commands
@@ -198,7 +199,10 @@ private final class DocumentController: UIHostingController<Shell>, DocumentShor
   }
   @objc private func filterTasks() { rootView.model.todo.showFilters(search: true) }
   @objc private func addTask() { rootView.model.todo.focusAdd += 1 }
-  @objc private func edit() { rootView.model.beginEditing(at: rootView.model.caret) }
+  @objc private func edit() {
+    let model = rootView.model
+    if model.documentKind == .base { model.editDefinition() } else { model.dispatch(.command(id: .noteEdit)) }
+  }
   @objc private func search() { rootView.model.showSearch() }
   @objc private func closeSearch() { rootView.model.searching = false }
 }

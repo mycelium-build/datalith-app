@@ -379,8 +379,10 @@ fn one_action_one_icon() {
             }
         }
     }
+    // A floor that only proves the scan still reads call sites: they shrink as each slice moves an
+    // app's buttons into the catalog (S2I left iOS 9).
     assert!(
-        seen.iter().all(|count| *count >= 10),
+        seen.iter().all(|count| *count >= 5),
         "the call-site scan found too few labelled icons ({seen:?}): update labelled_icons"
     );
     let conflicts: Vec<String> = icons

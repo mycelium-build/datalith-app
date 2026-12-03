@@ -14,33 +14,6 @@ final class SharedFile: Identifiable {
   deinit { if let temporaryDirectory { try? FileManager.default.removeItem(at: temporaryDirectory) } }
 }
 
-struct ShareFileAction: View {
-  let model: AppModel
-  let path: String
-  @Environment(\.presentsInPane) private var inPane
-  @State private var file: SharedFile?
-
-  var body: some View {
-    IconAction(icon: "share", label: "Share", id: "document.share", action: share)
-      .sheet(item: $file) { ActivitySheet(file: $0) }
-  }
-
-  private func share() {
-    Task {
-      guard let session = model.service, await model.flush() else { return }
-      do {
-        let shared = try await session.shareFile(path)
-        if inPane {
-          model.paneSharedFile = shared
-        } else {
-          file = shared
-        }
-      }
-      catch { model.showToast(fileMessage(error)) }
-    }
-  }
-}
-
 struct ActivitySheet: UIViewControllerRepresentable {
   let file: SharedFile
   var completed: (() -> Void)?

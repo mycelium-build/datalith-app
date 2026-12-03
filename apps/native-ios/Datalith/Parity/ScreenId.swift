@@ -8,6 +8,8 @@ enum ScreenContent {
   /// The sidebar; `opening` while the drawer shows it, `allowsTap` false while a pan moves it.
   case sidebar(SidebarView, opening: Bool, allowsTap: () -> Bool)
   case noVault(ShellRoute)
+  /// The content of the file the core shows (`DocumentView`), with what the shell lends it.
+  case document(DocumentView, DocumentFrame)
 }
 
 struct ScreenHost: View {
@@ -24,8 +26,55 @@ struct ScreenHost: View {
     case .noVault:
       if case .noVault(.noVault(let title, let actions)) = content {
         NoVaultScreen(title: title, actions: actions, dispatch: dispatch)
+          .accessibilityElement(children: .contain).accessibilityIdentifier(screen.key)
+      }
+    case .empty:
+      if case .document(let view, _) = content, case .empty(let hint) = view.body {
+        EmptyContent(hint: hint)
+          .accessibilityElement(children: .contain).accessibilityIdentifier(screen.key)
+      }
+    case .noteReading:
+      // The text view carries the screen's key itself.
+      if case .document(let view, let frame) = content, case .noteReading(let reader) = view.body {
+        ReaderScreen(view: view, reader: reader, frame: frame, dispatch: dispatch)
+      }
+    case .noteEditing:
+      // The editor is the old screen's until S3.
+      if case .document(_, let frame) = content {
+        frame.editor()
+          .accessibilityElement(children: .contain).accessibilityIdentifier(screen.key)
+      }
+    case .image:
+      // The image viewer is the old screen's until S9.
+      if case .document(_, let frame) = content {
+        frame.image()
+          .accessibilityElement(children: .contain).accessibilityIdentifier(screen.key)
       }
     }
+  }
+}
+
+extension ScreenId {
+  /// The screen's stable key from the catalog: its accessibility identifier.
+  var key: String { Self.keys[self] ?? "" }
+
+  private static let keys: [ScreenId: String] = Dictionary(
+    uniqueKeysWithValues: catalog(locale: "en").screens.map { ($0.id, $0.key) })
+}
+
+/// No file open: the hint toward the sidebar, for the first launches.
+private struct EmptyContent: View {
+  let hint: String?
+
+  var body: some View {
+    ZStack {
+      Theme.canvas.ignoresSafeArea()
+      if let hint {
+        Text(hint).themeFont(.headings, .footnote, size: 13).foregroundStyle(Theme.muted)
+          .multilineTextAlignment(.center).padding(16)
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 }
 
