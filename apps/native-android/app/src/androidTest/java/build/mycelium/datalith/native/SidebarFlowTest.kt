@@ -1,5 +1,7 @@
 package build.mycelium.datalith.native
 
+import android.os.ParcelFileDescriptor.AutoCloseInputStream
+import android.os.ParcelFileDescriptor.AutoCloseOutputStream
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -16,6 +18,8 @@ import org.junit.Test
  * The drawer, system Back and the file actions in the running app, reading the core (S1A; review
  * grid criteria 1 and 8). Moved from ToolbarTest, which drove the legacy workspace directly.
  */
+private const val CAPTURES = "/data/local/tmp/datalith-captures"
+
 @OptIn(ExperimentalTestApi::class)
 class SidebarFlowTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
@@ -104,6 +108,25 @@ class SidebarFlowTest {
         assertFalse(started())
     }
 
+    /** §11 #1: a file opened from the tree after a followed link starts a new trail. */
+    @Test
+    fun openingFromTheTreeClearsLinkHistory() {
+        Core.openDocumentation("Welcome.md")
+        await { it.document?.path == "Welcome.md" }
+        ui.runOnIdle { vm.follow("Basics") }
+        await { it.document?.path == "Basics.md" && it.history.back.isNotEmpty() }
+        icon("Back").assertIsEnabled()
+        openDrawer()
+        ui.onAllNodesWithTag("sidebar.row", useUnmergedTree = true)
+            .filterToOne(hasAnyDescendant(hasText("Search.md")))
+            .performClick()
+        await { it.document?.path == "Search.md" }
+        assertTrue(vm.state.value.history.back.isEmpty())
+        assertTrue(vm.state.value.history.forward.isEmpty())
+        icon("Back").assertIsNotEnabled()
+        icon("Forward").assertIsNotEnabled()
+    }
+
     @Test
     fun createRenameMoveDeleteAndUndoThroughTheSidebar() {
         Core.show("sidebar")
@@ -187,6 +210,127 @@ class SidebarFlowTest {
         ui.onNodeWithText(shell().toasts.last().action!!).performClick()
         Core.await { shell, _ -> shell.currentFile == "Subfolder/Finding.md" }
         await { it.document?.path == "Subfolder/Finding.md" }
+    }
+
+    /** A finger held on Undo's toast stops its clock (8 s); letting go restarts it. */
+    @Test
+    fun holdingAToastKeepsItsUndo() {
+        Core.show("sidebar")
+        Core.await { shell, sidebar ->
+            shell.vaultSession != null && sidebar.readOnly == null && !sidebar.loading &&
+                sidebar.rows.any { it.path == "Shortcuts.md" }
+        }
+        // Shortcuts.md: the other tests of the walk copy use Search.md and Welcome.md.
+        Core.dispatch(build.mycelium.datalith.core.Action.RowLongPressed("Shortcuts.md"))
+        ui.waitUntilAtLeastOneExists(hasTestTag("sheet.file_actions"), 5000)
+        ui.onNode(
+                hasTestTag("file.delete") and hasAnyAncestor(hasTestTag("sheet.file_actions")),
+                useUnmergedTree = true,
+            )
+            .performClick()
+        Core.await { _, sidebar -> sidebar.rows.none { it.path == "Shortcuts.md" } }
+        ui.waitUntilAtLeastOneExists(hasTestTag("toast"), 5000)
+        val toast = ui.onAllNodesWithTag("toast", useUnmergedTree = true).onLast()
+        toast.performTouchInput { down(centerLeft + androidx.compose.ui.geometry.Offset(24f, 0f)) }
+        // Compose runs frames only while the test waits: let the touch reach the core.
+        ui.waitForIdle()
+        Thread.sleep(10_000)
+        ui.waitForIdle()
+        assertTrue("the toast expired under the finger", shell().toasts.any { it.action != null })
+        toast.assertExists()
+        toast.performTouchInput { up() }
+        ui.waitForIdle()
+        // Let go: the clock runs again, so it ends on its own.
+        Core.await(12000) { shell, _ -> shell.toasts.none { it.action != null } }
+    }
+
+    /** Two delete toasts never cover the next file sheet's actions (third review, item 4). */
+    @Test
+    fun toastsLeaveTheSheetActionsReachable() {
+        Core.show("sidebar")
+        Core.await { shell, sidebar ->
+            shell.vaultSession != null && sidebar.readOnly == null && !sidebar.loading &&
+                sidebar.rows.any { it.path == "Local Server.md" }
+        }
+        fun sheetRow(key: String) =
+            ui.onNode(
+                hasTestTag(key) and hasAnyAncestor(hasTestTag("sheet.file_actions")),
+                useUnmergedTree = true,
+            )
+        // Files the other tests of the walk copy leave alone.
+        for (file in listOf("Clipper.md", "FileTypes.md", "Local Server.md")) {
+            Core.dispatch(build.mycelium.datalith.core.Action.RowLongPressed(file))
+            ui.waitUntilAtLeastOneExists(hasTestTag("sheet.file_actions"), 5000)
+            if (file == "Local Server.md") break
+            sheetRow("file.delete").performClick()
+            Core.await { _, sidebar -> sidebar.rows.none { it.path == file } }
+        }
+        ui.waitUntil(5000) {
+            ui.onAllNodesWithTag("toast", useUnmergedTree = true).fetchSemanticsNodes().size == 2
+        }
+        capture("sheet-under-two-toasts")
+        val delete = sheetRow("file.delete").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        for (toast in ui.onAllNodesWithTag("toast", useUnmergedTree = true).fetchSemanticsNodes())
+            assertFalse("a toast covers Delete", toast.boundsInRoot.overlaps(delete))
+        sheetRow("file.delete").performClick()
+        Core.await { _, sidebar -> sidebar.rows.none { it.path == "Local Server.md" } }
+    }
+
+    /**
+     * At the largest system text size the drawer's header keeps the vault's name whole, in at most
+     * two lines above the tree, beside or above its Read only badge (third review, item 5).
+     */
+    @Test
+    fun largestTextKeepsTheVaultNameReadable() {
+        val automation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            .uiAutomation
+        fun scale(value: String) =
+            automation.executeShellCommand("settings put system font_scale $value").close()
+        scale("2.0")
+        try {
+            Core.openDocumentation("Welcome.md")
+            await { it.document?.path == "Welcome.md" }
+            openDrawer()
+            ui.waitUntil(5000) { ui.activity.resources.configuration.fontScale >= 2f }
+            ui.waitForIdle()
+            val name = tag("sidebar.vault_name").assertIsDisplayed()
+            ui.onNode(
+                    hasText("Read only") and hasAnyAncestor(hasTestTag("sidebar")),
+                    useUnmergedTree = true,
+                )
+                .assertIsDisplayed()
+            val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            name.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            assertFalse("the name is cut", layout.single().hasVisualOverflow)
+            assertTrue(layout.single().lineCount <= 2)
+            val bounds = name.fetchSemanticsNode().boundsInRoot
+            val sidebar = tag("sidebar").fetchSemanticsNode().boundsInRoot
+            assertTrue("the name is squeezed", bounds.width >= sidebar.width * .5f)
+            val firstRow =
+                ui.onAllNodesWithTag("sidebar.row", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .minOf { it.boundsInRoot.top }
+            assertTrue("the header runs over the tree", bounds.bottom <= firstRow + 1)
+            assertTrue("the header runs out of the drawer", bounds.top >= sidebar.top)
+        } finally {
+            scale("1.0")
+        }
+    }
+
+    /** The screen, every window, as evidence: /data/local/tmp/datalith-captures/[name].png. */
+    private fun capture(name: String) {
+        val automation =
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+        val png = java.io.ByteArrayOutputStream()
+        automation.takeScreenshot()?.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, png)
+        AutoCloseInputStream(automation.executeShellCommand("mkdir -p $CAPTURES")).use {
+            it.readBytes()
+        }
+        val (output, input) = automation.executeShellCommandRw("tee $CAPTURES/$name.png")
+        val drain = Thread { AutoCloseInputStream(output).use { it.readBytes() } }
+        drain.start()
+        AutoCloseOutputStream(input).use { it.write(png.toByteArray()) }
+        drain.join()
     }
 
     private fun shell() = Core.app.store.shell.value

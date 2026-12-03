@@ -371,7 +371,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             current != null ->
                 navigate(
                     current,
-                    Navigation.Browse,
+                    Navigation.Restore,
                     prefs.lastEntry(next.key)?.takeIf { it.path == current },
                     fromCore = true,
                 )

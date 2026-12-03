@@ -14,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.core.CommandId
 import build.mycelium.datalith.core.SheetView
+import build.mycelium.datalith.core.SurfaceId
 import build.mycelium.datalith.native.workspace.*
 import java.io.File
 import org.junit.Assert.*
@@ -282,6 +283,19 @@ class JourneyTest {
                 .config
                 .getOrNull(SemanticsActions.OnLongClick)
         assertEquals("Actions", row?.label)
+        // TalkBack's named action does what the long press does: the row's and New note's sheets.
+        fun sheet() = Core.app.store.shell.value.sheet as? SheetView.Actions
+        ui.onAllNodesWithTag("sidebar.row", useUnmergedTree = true)
+            .filterToOne(hasAnyDescendant(hasText("Welcome.md")))
+            .performSemanticsAction(SemanticsActions.OnLongClick)
+        Core.await { _, _ -> sheet()?.actions?.surface == SurfaceId.FILE_ACTIONS }
+        Core.dispatch(Action.SheetDismissed)
+        Core.await { shell, _ -> shell.sheet == null }
+        ui.onNode(hasTestTag("file.new_note"), useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.OnLongClick)
+        Core.await { _, _ -> sheet()?.actions?.surface == SurfaceId.NEW_ITEM }
+        Core.dispatch(Action.SheetDismissed)
+        Core.await { shell, _ -> shell.sheet == null }
         ui.onNodeWithText(Core.app.store.sidebar.value.vaultName).performClick()
         Core.await { shell, _ -> shell.sheet is SheetView.Vaults }
     }

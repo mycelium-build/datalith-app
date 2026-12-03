@@ -10,6 +10,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,6 +26,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -117,32 +120,44 @@ private fun Sidebar(
         ) {
             // The name does what the header's item beside it does (the vault switcher).
             val header = view.header.items.firstOrNull()
-            Text(
-                view.vaultName,
-                Modifier.weight(1f)
-                    .semantics { heading() }
-                    .then(
-                        if (header == null) Modifier
-                        else
-                            Modifier.clickable(enabled = header.enabled, onClickLabel = header.label) {
-                                dispatch(header.command())
-                            }
-                    ),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                fontFamily = pixel,
-                color = colors.fg,
-                fontSize = 16.sp,
-            )
-            view.readOnly?.let {
-                Text(
-                    it,
-                    Modifier.background(colors.hairline, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                    color = colors.muted,
-                    fontSize = 12.sp,
+            // The name and its badge on one line when they fit; else the badge goes under a name
+            // of at most two lines (largest text), and the switcher keeps its place.
+            FlowRow(
+                Modifier.weight(1f).padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicText(
+                    view.vaultName,
+                    Modifier.testTag("sidebar.vault_name")
+                        .semantics { heading() }
+                        .then(
+                            if (header == null) Modifier
+                            else
+                                Modifier.clickable(
+                                    enabled = header.enabled,
+                                    onClickLabel = header.label,
+                                ) {
+                                    dispatch(header.command())
+                                }
+                        ),
+                    style = TextStyle(fontFamily = pixel, color = colors.fg, fontSize = 16.sp),
+                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 2,
+                    // Shrinks rather than cut a word, down to half the size.
+                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 16.sp),
                 )
+                view.readOnly?.let {
+                    Text(
+                        it,
+                        Modifier.background(colors.hairline, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        color = colors.muted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                    )
+                }
             }
             SurfaceHost(view.header, dispatch)
         }

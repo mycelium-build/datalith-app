@@ -5,6 +5,8 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.testTag
@@ -31,7 +34,7 @@ import build.mycelium.datalith.native.theme.colors
 
 // The registry of ToastKind (architecture §12.7): the tint of each tone, and the toast stack. The
 // core times, stacks and announces every toast; this file draws them and reports a swipe, the
-// action and the screen reader's focus (which holds a toast's clock).
+// action, and a finger or the screen reader's focus on it (which holds a toast's clock).
 
 /** The tint of a toast's tone. */
 val ToastKind.tint: Color
@@ -54,8 +57,10 @@ fun ToastHost(toasts: List<Toast>, dispatch: (Action) -> Unit, modifier: Modifie
         toasts.forEachIndexed { index, toast ->
             key(toast.id) {
                 var focused by remember { mutableStateOf(false) }
-                // The core holds the clock while the screen reader is on the toast.
-                LaunchedEffect(focused) { dispatch(Action.ToastHeld(toast.id, focused)) }
+                var touched by remember { mutableStateOf(false) }
+                // The core holds the clock while a finger or the screen reader is on the toast.
+                val held = focused || touched
+                LaunchedEffect(held) { dispatch(Action.ToastHeld(toast.id, held)) }
                 // TalkBack moves accessibility focus independently of Compose input focus.
                 val parent = rememberCompositionContext()
                 val latest by rememberUpdatedState(toast)
@@ -80,7 +85,7 @@ fun ToastHost(toasts: List<Toast>, dispatch: (Action) -> Unit, modifier: Modifie
                                 addView(
                                     ComposeView(context).apply {
                                         setParentCompositionContext(parent)
-                                        setContent { ToastCard(latest, dispatch) }
+                                        setContent { ToastCard(latest, dispatch) { touched = it } }
                                     }
                                 )
                             }
@@ -92,11 +97,26 @@ fun ToastHost(toasts: List<Toast>, dispatch: (Action) -> Unit, modifier: Modifie
 }
 
 @Composable
-private fun ToastCard(toast: Toast, dispatch: (Action) -> Unit) {
+private fun ToastCard(toast: Toast, dispatch: (Action) -> Unit, touched: (Boolean) -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Row(
         Modifier.fillMaxWidth()
             .testTag("toast")
+            // From touch down to the last finger up, seen before the swipe and the action button
+            // and consuming nothing.
+            .pointerInput(toast.id) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    touched(true)
+                    try {
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                        } while (event.changes.any { it.pressed })
+                    } finally {
+                        touched(false)
+                    }
+                }
+            }
             .background(lerp(colors.bg, colors.fg, .03f), shape)
             .border(1.dp, colors.hairline, shape)
             .pointerInput(toast.id) {

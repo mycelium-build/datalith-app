@@ -12,7 +12,7 @@ class LinkHistoryTest {
     @get:Rule val folder = TemporaryFolder()
 
     @Test
-    fun backAndForwardAreBoundedAndBrowsingPreservesBoth() {
+    fun backAndForwardAreBoundedBrowsingClearsBothAndRestoringKeepsThem() {
         var history = LinkHistory()
         fun entry(i: Int) = HistoryEntry("notes/$i.md")
         for (i in 0..59) history = history.navigate(Navigation.Link, entry(i))
@@ -24,7 +24,9 @@ class LinkHistoryTest {
         history = history.navigate(Navigation.Forward, entry(10))
         assertEquals(listOf(entry(10)), history.back)
         assertEquals((60 downTo 12).map(::entry), history.forward)
-        assertEquals(history, history.navigate(Navigation.Browse, entry(11)))
+        // Opened from the sidebar or search: a new trail (§11 #1). Reopened at launch: kept (#2).
+        assertEquals(LinkHistory(), history.navigate(Navigation.Browse, entry(11)))
+        assertEquals(history, history.navigate(Navigation.Restore, entry(11)))
         assertEquals(
             LinkHistory(listOf(entry(10), entry(11))),
             history.navigate(Navigation.Link, entry(11)),

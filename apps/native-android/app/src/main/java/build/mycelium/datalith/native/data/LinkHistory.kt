@@ -72,6 +72,9 @@ data class HistoryEntry(
 }
 
 enum class Navigation {
+    /** Shown again on reopening the vault: the trail kept across launches comes back (§11 #2). */
+    Restore,
+    /** Opened from the sidebar or search: a new trail, ← → cleared (§11 #1). */
     Browse,
     Link,
     Back,
@@ -86,7 +89,8 @@ data class LinkHistory(
         fun List<HistoryEntry>.push() =
             if (current == null) this else (this + current).takeLast(LIMIT)
         return when (kind) {
-            Navigation.Browse -> this
+            Navigation.Restore -> this
+            Navigation.Browse -> LinkHistory()
             Navigation.Link -> LinkHistory(back.push(), emptyList())
             Navigation.Back -> LinkHistory(back.dropLast(1), forward.push())
             Navigation.Forward -> LinkHistory(back.push(), forward.dropLast(1))
