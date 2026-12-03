@@ -10,22 +10,16 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use datalith_core::markdown::edit::wikilink::{
+    self, MAX_SUGGESTIONS, SUGGESTION_DEBOUNCE, WikiLink, highlight_in, query_parts,
+};
 use datalith_vault::VaultCatalog;
 use datalith_vault::catalog::WikiLinkMatch;
 
-const MIN_QUERY_CHARS: usize = 3;
-const MAX_SUGGESTIONS: usize = 16;
 const MAX_VISIBLE_ITEMS: usize = 7;
-const SUGGESTION_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(50);
 const POPUP_WIDTH: f32 = 360.0;
 const POPUP_MARGIN: f32 = 8.0;
 const POPUP_GAP: f32 = 4.0;
-
-struct WikiLink {
-    query: String,
-    replace_start: usize,
-    replace_end: usize,
-}
 
 /// Suggests vault files while the user types the target of a `[[wiki link]]`.
 pub(super) struct WikiLinkAutocomplete {
@@ -92,7 +86,7 @@ impl WikiLinkAutocomplete {
             self.close(cx);
             return;
         };
-        if link.query.chars().count() < MIN_QUERY_CHARS {
+        if !link.suggests() {
             self.close(cx);
             return;
         }
@@ -140,7 +134,7 @@ impl WikiLinkAutocomplete {
             .and_then(|path| items.iter().position(|item| item.path == path))
             .unwrap_or(0);
         self.items = items;
-        self.replace_range = link.replace_start..link.replace_end;
+        self.replace_range = link.range;
         self.query = link.query;
         self.open = true;
         cx.notify();
@@ -215,10 +209,7 @@ impl WikiLinkAutocomplete {
             self.close(cx);
             return;
         };
-        if current.query != self.query
-            || current.replace_start != self.replace_range.start
-            || current.replace_end != self.replace_range.end
-        {
+        if (&current.query, &current.range) != (&self.query, &self.replace_range) {
             self.close(cx);
             return;
         }
@@ -406,64 +397,26 @@ fn highlight_style(color: gpui_kit::Hsla) -> HighlightStyle {
     }
 }
 
-fn query_parts(query: &str) -> (Option<&str>, &str) {
-    query
-        .rsplit_once('/')
-        .map_or((None, query), |(folder, name)| {
-            (Some(folder.rsplit('/').next().unwrap_or(folder)), name)
-        })
-}
-
-fn highlight_in(text: &str, needle: &str) -> Option<Range<usize>> {
-    let needle = needle.trim();
-    if needle.is_empty() {
-        return None;
-    }
-
-    let needle_folded = needle.to_lowercase();
-    let needle_len = needle.chars().count();
-    text.char_indices().find_map(|(start, _)| {
-        let end = text
-            .get(start..)?
-            .char_indices()
-            .nth(needle_len)
-            .map_or(text.len(), |(offset, _)| start.saturating_add(offset));
-        let candidate = text.get(start..end)?;
-        (candidate.to_lowercase() == needle_folded).then_some(start..end)
-    })
-}
-
+/// The wiki link being typed at `offset` of the editor's rope, by the shared rule over the line
+/// up to the caret and the two bytes after it.
 fn wiki_link_at(text: &Rope, offset: usize) -> Option<WikiLink> {
     if offset > text.len() || !text.is_char_boundary(offset) {
         return None;
     }
-
-    let position = text.offset_to_position(offset);
-    let line = usize::try_from(position.line).ok()?;
-    let line_start = text.line_start_offset(line);
-    let before = text.slice(line_start..offset).to_string();
-    let open_index = before.rfind("[[")?;
-    let query = before.get(open_index.saturating_add(2)..)?;
-
-    // A closed link or a link that already points at an anchor or label is not being edited any more.
-    if query.contains("]]") || query.contains(['|', '#']) {
-        return None;
+    let row = usize::try_from(text.offset_to_position(offset).line).ok()?;
+    let line_start = text.line_start_offset(row);
+    let mut window = text.slice(line_start..offset).to_string();
+    let caret = window.len();
+    // Two bytes, or fewer when they would split a character.
+    let mut after_end = text.len().min(offset.saturating_add(2));
+    while !text.is_char_boundary(after_end) {
+        after_end = after_end.saturating_sub(1);
     }
-
-    let replace_start = line_start.checked_add(open_index)?;
-    let after = text
-        .slice(offset..text.len().min(offset.saturating_add(2)))
-        .to_string();
-    let replace_end = if after == "]]" {
-        offset.saturating_add(2)
-    } else {
-        offset
-    };
-
+    window.push_str(&text.slice(offset..after_end).to_string());
+    let link = wikilink::wiki_link_at(&window, caret)?;
     Some(WikiLink {
-        query: query.trim().to_string(),
-        replace_start,
-        replace_end,
+        query: link.query,
+        range: line_start.checked_add(link.range.start)?..line_start.checked_add(link.range.end)?,
     })
 }
 
@@ -587,132 +540,5 @@ mod tests {
 
         let suggestions = catalog.suggest_wiki_links("match", None, MAX_SUGGESTIONS);
         assert_eq!(suggestions.len(), MAX_SUGGESTIONS);
-    }
-}
-
-/// S3M: the desktop's wiki-link rules against their copy in `datalith_core::markdown::edit`,
-/// before the desktop switches to it. Every byte offset of every text in the corpus, through
-/// the same `Rope` calls the desktop makes.
-#[cfg(test)]
-mod shared_equivalence {
-    use super::*;
-    use datalith_core::markdown::edit::wikilink as shared;
-
-    /// The desktop's call into the shared rule: the line up to the caret and the two bytes after
-    /// it, read from the rope with the calls `wiki_link_at` makes.
-    fn shared_link_at(text: &Rope, offset: usize) -> Option<WikiLink> {
-        if offset > text.len() || !text.is_char_boundary(offset) {
-            return None;
-        }
-        let row = usize::try_from(text.offset_to_position(offset).line).ok()?;
-        let line_start = text.line_start_offset(row);
-        let mut window = text.slice(line_start..offset).to_string();
-        let caret = window.len();
-        // Two bytes, or fewer when they would split a character: the old read panicked there.
-        let mut after_end = text.len().min(offset.saturating_add(2));
-        while !text.is_char_boundary(after_end) {
-            after_end = after_end.saturating_sub(1);
-        }
-        window.push_str(&text.slice(offset..after_end).to_string());
-        let link = shared::wiki_link_at(&window, caret)?;
-        Some(WikiLink {
-            query: link.query,
-            replace_start: line_start.checked_add(link.range.start)?,
-            replace_end: line_start.checked_add(link.range.end)?,
-        })
-    }
-
-    pub(super) const CORPUS: &[&str] = &[
-        "",
-        "plain text",
-        "[[",
-        "[[]]",
-        "see [[Alp",
-        "see [[Alp]] and more",
-        "[[a]] then [[Beta",
-        "[[a|label",
-        "[[a#heading",
-        "[[  spaced  ]]",
-        "first\nsecond [[Note\nthird [[x]]",
-        "crlf\r\n[[Win\r\ndows]]",
-        "[[é🦀 note]]",
-        "日本語 [[日本語のノート]] 後",
-        "[[a/b/Note",
-        "[[[[nested",
-        "]][[after",
-        "[[x]",
-        "[[x]]]]",
-        "\n\n[[\n",
-        "tab\t[[Tab\tbed",
-        "🦀[[🦀🦀]]🦀",
-    ];
-
-    #[test]
-    fn wiki_link_at_matches_the_shared_rule_at_every_offset() {
-        let mut compared = 0usize;
-        let mut panicked = 0usize;
-        for text in CORPUS {
-            let rope = Rope::from(*text);
-            for offset in 0..=text.len().saturating_add(2) {
-                let new = shared_link_at(&rope, offset);
-                let Ok(old) = std::panic::catch_unwind(|| wiki_link_at(&rope, offset)) else {
-                    // The old rule read two bytes past the caret and panicked when they split a
-                    // character; the shared one finds the same open link, not closed by `]]`.
-                    let new = new.expect("an open link");
-                    assert_eq!(new.replace_end, offset, "{text:?} at {offset}");
-                    panicked = panicked.saturating_add(1);
-                    continue;
-                };
-                assert_eq!(
-                    old.as_ref()
-                        .map(|link| (&link.query, link.replace_start, link.replace_end)),
-                    new.as_ref()
-                        .map(|link| (&link.query, link.replace_start, link.replace_end)),
-                    "{text:?} at {offset}"
-                );
-                compared = compared.saturating_add(1);
-            }
-        }
-        assert!(compared > 300, "{compared}");
-        // `[[é🦀 note]]`, `日本語 [[日本語のノート]] 後` and `🦀[[🦀🦀]]🦀` reach the old panic.
-        assert!(panicked > 0, "{panicked}");
-        eprintln!("wiki_link_at: {compared} offsets equal, {panicked} where the old rule panicked");
-    }
-
-    #[test]
-    fn query_parts_and_highlights_match_the_shared_rule() {
-        let queries = [
-            "",
-            "Note",
-            "a/b/Note",
-            "/",
-            "a/",
-            "/b",
-            " sp ",
-            "Ünï",
-            "日本",
-            "🦀/🦀",
-        ];
-        let labels = [
-            "Note",
-            "Ünïcode Note",
-            "日本語のノート",
-            "🦀 crab",
-            "",
-            "a/b",
-        ];
-        for query in queries {
-            assert_eq!(query_parts(query), shared::query_parts(query), "{query:?}");
-            for label in labels {
-                assert_eq!(
-                    highlight_in(label, query),
-                    shared::highlight_in(label, query),
-                    "{label:?} {query:?}"
-                );
-            }
-        }
-        assert_eq!(MIN_QUERY_CHARS, shared::MIN_QUERY_CHARS);
-        assert_eq!(MAX_SUGGESTIONS, shared::MAX_SUGGESTIONS);
-        assert_eq!(SUGGESTION_DEBOUNCE, shared::SUGGESTION_DEBOUNCE);
     }
 }

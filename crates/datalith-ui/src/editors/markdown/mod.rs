@@ -8,6 +8,7 @@ use gpui_kit::{
 
 use crate::actions::{Bold, InsertWikiLink, Italic};
 use crate::{BASE_FONT_SIZE, LINE_HEIGHT};
+use datalith_core::markdown::edit::emphasis::toggle_wrap;
 use datalith_vault::VaultCatalog;
 
 mod wikilink;
@@ -148,21 +149,6 @@ fn wrap_on<A: Action + 'static>(
     })
 }
 
-/// The text replacing `selected`, and the range of its inner text.
-fn toggle_wrap(selected: &str, open: &str, close: &str) -> (String, std::ops::Range<usize>) {
-    let unwrapped = selected
-        .strip_prefix(open)
-        .and_then(|rest| rest.strip_suffix(close))
-        .filter(|_| selected.len() >= open.len().saturating_add(close.len()));
-    unwrapped.map_or_else(
-        || {
-            let inner_end = open.len().saturating_add(selected.len());
-            (format!("{open}{selected}{close}"), open.len()..inner_end)
-        },
-        |inner| (inner.to_owned(), 0..inner.len()),
-    )
-}
-
 /// Routes wiki-link popup keys before the editor handles them itself.
 fn capture_menu_key<A: Action + 'static>(
     container: Div,
@@ -178,63 +164,4 @@ fn capture_menu_key<A: Action + 'static>(
             cx.stop_propagation();
         }
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::toggle_wrap;
-
-    #[test]
-    fn toggle_wrap_wraps_then_unwraps() {
-        assert_eq!(
-            toggle_wrap("word", "**", "**"),
-            ("**word**".to_owned(), 2..6)
-        );
-        assert_eq!(
-            toggle_wrap("**word**", "**", "**"),
-            ("word".to_owned(), 0..4)
-        );
-        assert_eq!(toggle_wrap("", "[[", "]]"), ("[[]]".to_owned(), 2..2));
-        assert_eq!(toggle_wrap("*", "*", "*"), ("***".to_owned(), 1..2));
-    }
-}
-
-/// S3M: the desktop's wrap rule against its copy in `datalith_core::markdown::edit`, before the
-/// desktop switches to it.
-#[cfg(test)]
-mod shared_equivalence {
-    use datalith_core::markdown::edit::emphasis::toggle_wrap as shared;
-
-    #[test]
-    fn toggle_wrap_matches_the_shared_rule() {
-        let selections = [
-            "",
-            "*",
-            "**",
-            "***",
-            "****",
-            "word",
-            "**word**",
-            "*word*",
-            "***w***",
-            "[[",
-            "]]",
-            "[[]]",
-            "[[Note]]",
-            "é🦀",
-            "**é🦀**",
-            "* x *",
-            "a\nb",
-            "**a\nb**",
-        ];
-        for selected in selections {
-            for (open, close) in [("**", "**"), ("*", "*"), ("[[", "]]")] {
-                assert_eq!(
-                    super::toggle_wrap(selected, open, close),
-                    shared(selected, open, close),
-                    "{selected:?} {open:?}"
-                );
-            }
-        }
-    }
 }
