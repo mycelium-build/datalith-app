@@ -30,7 +30,7 @@ fn error(error: impl std::fmt::Display) -> String {
 }
 
 /// One cache folder for the whole binary: the core declares the first one it is given as the
-/// vault environment's data folder, which holds the drafts, for the whole process.
+/// vault environment's data folder for the whole process. Drafts live in each test's `data_dir`.
 fn cache_dir() -> &'static Path {
     static CACHE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     CACHE.get_or_init(|| {
