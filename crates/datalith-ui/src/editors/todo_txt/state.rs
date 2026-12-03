@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use crate::handler::ReloadOutcome;
 use crate::notifications;
-use crate::todo_txt::{FocusTarget, TodoTxtWorkspace, parse_date};
+use crate::todo_txt::{FocusTarget, TodoTxtWorkspace, WorkspaceFile, parse_date};
 
 use super::constants::TODO_ROW_HEIGHT;
 

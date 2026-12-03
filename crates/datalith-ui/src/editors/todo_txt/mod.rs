@@ -17,7 +17,7 @@ use gpui_kit::{
 };
 
 use crate::handler::{FileHandler, ReloadOutcome};
-use crate::todo_txt::{FilterKind, SortKind, TodoTxtWorkspace};
+use crate::todo_txt::{FilterKind, SortKind, TodoTxtWorkspace, WorkspaceFile};
 
 use constants::TODO_ROW_HEIGHT;
 

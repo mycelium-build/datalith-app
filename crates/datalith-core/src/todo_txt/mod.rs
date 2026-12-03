@@ -3,11 +3,13 @@ mod edit;
 mod filter;
 mod sort;
 mod view;
+pub mod workspace;
 
 pub use edit::*;
 pub use filter::FilterKind;
 pub use sort::SortKind;
 pub use view::visible_tasks;
+pub use workspace::{FocusTarget, MutationOutcome, TodoTxtWorkspace};
 
 #[must_use]
 pub fn parse_date(value: &str) -> Option<time::Date> {
