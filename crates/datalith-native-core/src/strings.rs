@@ -115,6 +115,17 @@ texts! {
     ToastDraftRestoredConflict => "toast.draft_restored_conflict",
     ToastNoteRenamedOutside => "toast.note_renamed_outside",
     ToastNoteGoneOutside => "toast.note_gone_outside",
+    ScreenSearchTitle => "screen.search.title",
+    CommandSearchClose => "command.search.close",
+    SearchPlaceholder => "search.placeholder",
+    SearchLabel => "search.label",
+    SearchRecent => "search.recent",
+    SearchHintEmpty => "search.hint.empty",
+    SearchHintTooShort => "search.hint.too_short",
+    SearchHintNoMatch => "search.hint.no_match",
+    SearchIndexing => "search.indexing",
+    SearchIndexFailed => "search.index_failed",
+    SearchSearching => "search.searching",
 }
 
 /// The language every other one falls back to, key by key.

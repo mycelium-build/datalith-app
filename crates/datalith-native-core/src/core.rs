@@ -73,6 +73,9 @@ impl Core {
         if current.keyboard != self.delivered.keyboard {
             changed.keyboard.clone_from(&current.keyboard);
         }
+        if current.search != self.delivered.search {
+            changed.search.clone_from(&current.search);
+        }
         if current.theme != self.delivered.theme {
             changed.theme.clone_from(&current.theme);
         }
@@ -286,6 +289,22 @@ impl JobContext {
                 seq,
                 suggestions: vault::current(&self.session, session)
                     .map_or_default(|current| current.suggest(&query, &path)),
+                query,
+            },
+            Job::AwaitIndex { session } => JobResult::Indexed {
+                session,
+                ok: vault::current(&self.session, session)
+                    .is_some_and(|current| current.catalog().await_initial_sync().is_ok()),
+            },
+            Job::Search {
+                session,
+                seq,
+                query,
+            } => JobResult::Searched {
+                session,
+                seq,
+                hits: vault::current(&self.session, session)
+                    .map_or_default(|current| current.search(&query)),
                 query,
             },
             Job::ForgetUndo { token } => {

@@ -80,7 +80,15 @@
       "Empty",
       "NoteReading",
       "NoteEditing",
-      "Image"
+      "Image",
+      "Search"
+    ],
+    "SearchBody": [
+      "Hint",
+      "Indexing",
+      "Searching",
+      "Recents",
+      "Results"
     ],
     "SheetView": [
       "Actions",
@@ -112,7 +120,8 @@
       "NoVault",
       "ContentBar",
       "LinkActions",
-      "KeyboardBar"
+      "KeyboardBar",
+      "SearchBar"
     ],
     "SurfaceKind": [
       "Bar",
@@ -424,6 +433,15 @@
       "key": "editor.done",
       "label": "Done",
       "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Close",
+      "id": "SearchClose",
+      "key": "search.close",
+      "label": "Cancel",
+      "shortcut": null
     }
   ],
   "icons": [
@@ -703,6 +721,17 @@
         "ContentBar"
       ],
       "title": "DocumentTitle"
+    },
+    {
+      "id": "Search",
+      "key": "search",
+      "sheets": [],
+      "surfaces": [
+        "SearchBar"
+      ],
+      "title": {
+        "Text": "screen.search.title"
+      }
     }
   ],
   "settings": [
@@ -764,6 +793,7 @@
     "command.nav.forward": "Forward",
     "command.note.edit": "Edit",
     "command.note.read": "Read",
+    "command.search.close": "Cancel",
     "command.settings.open": "Settings",
     "command.sidebar.toggle": "Sidebar",
     "command.vault.documentation": "Datalith Documentation",
@@ -784,6 +814,16 @@
     "reader.edit_here": "Edit here",
     "reader.open_image": "Open image",
     "screen.no_vault.title": "Datalith",
+    "screen.search.title": "Search",
+    "search.hint.empty": "Start typing to search your vault",
+    "search.hint.no_match": "No files match your query",
+    "search.hint.too_short": "Keep typing to search",
+    "search.index_failed": "Couldn’t index your vault",
+    "search.indexing": "Indexing your vault…",
+    "search.label": "Search vault",
+    "search.placeholder": "Search",
+    "search.recent": "Recent",
+    "search.searching": "Searching…",
     "setting.general.open_mode": "Open notes in",
     "setting.general.open_mode.editing": "Editing",
     "setting.general.open_mode.reading": "Reading",
@@ -1275,6 +1315,19 @@
           },
           "command": "EditorDone",
           "group": 1,
+          "order": 0
+        }
+      ]
+    },
+    {
+      "id": "SearchBar",
+      "key": "search.bar",
+      "kind": "Bar",
+      "placements": [
+        {
+          "availability": "Always",
+          "command": "SearchClose",
+          "group": 0,
           "order": 0
         }
       ]
@@ -2885,6 +2938,34 @@
             }
           ],
           "surface": "content.bar"
+        }
+      ],
+      "target": null,
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Welcome.md",
+      "key": "search",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "Search",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "Close",
+              "key": "search.close",
+              "label": "command.search.close",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "search.bar"
         }
       ],
       "target": null,

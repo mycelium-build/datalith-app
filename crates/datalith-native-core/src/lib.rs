@@ -21,6 +21,7 @@ pub mod platform;
 pub mod prefs;
 pub mod reader;
 pub mod runtime;
+pub mod search;
 pub mod strings;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
@@ -53,6 +54,7 @@ pub use platform::{
 pub use reader::{
     ReaderBlock, ReaderBlockKind, ReaderProperty, ReaderSpan, ReaderValue, ReaderView, SpanRole,
 };
+pub use search::{RecentRow, ScoreTier, SearchBody, SearchHit, SearchView};
 pub use view::{
     Action, AppConfig, BarsView, DocumentBody, DocumentView, EditorStart, Effect, FileRow,
     FileRowKind, FolderChoice, LayoutClass, LifecycleView, LinkVault, PlatformKind, PrefsStatus,

@@ -750,6 +750,36 @@ impl VaultSession {
             .collect()
     }
 
+    /// The desktop's ranked hits for `query` (already trimmed and long enough), with each score's
+    /// label and tier (`datalith_vault::search::presentation`) and the excerpt's highlights in
+    /// UTF-16.
+    #[must_use]
+    pub fn search(&self, query: &str) -> Vec<crate::search::Found> {
+        use datalith_core::markdown::edit::byte_to_utf16;
+        use datalith_vault::search::presentation;
+        let hits = self.catalog.search(query);
+        let best = presentation::best_score(hits.iter().map(|hit| hit.score));
+        hits.into_iter()
+            .map(|hit| crate::search::Found {
+                path: relative(&self.root, &hit.path),
+                name: vault_path::display_name(&hit.path).to_owned(),
+                score: presentation::score_label(hit.score),
+                tier: presentation::score_tier(hit.score, best).into(),
+                highlights: hit
+                    .highlights
+                    .iter()
+                    .filter_map(|range| {
+                        Some(crate::editor::TextRange {
+                            start: byte_to_utf16(&hit.snippet, range.start)?,
+                            end: byte_to_utf16(&hit.snippet, range.end)?,
+                        })
+                    })
+                    .collect(),
+                excerpt: hit.snippet,
+            })
+            .collect()
+    }
+
     /// Where `url`, followed in the note at `from`, leads (`datalith_vault::links`, the desktop's
     /// rule). `None` for a link to a fragment of the same note.
     #[must_use]

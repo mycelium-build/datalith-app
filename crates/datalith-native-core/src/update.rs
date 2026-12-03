@@ -87,6 +87,8 @@ pub struct State {
     pub keyboard_up: bool,
     /// Wide layouts: the docked sidebar is hidden.
     pub sidebar_hidden: bool,
+    /// The search panel (S4C): its query and results.
+    pub search: crate::search::Search,
     /// The note in editing (S3C): its text, its saves, its suggestions.
     pub editor: Option<editor::Editor>,
     /// A wiki link a walk step types into the editor it opens.
@@ -132,6 +134,7 @@ impl State {
             next_generation: 0,
             keyboard_up: false,
             sidebar_hidden: false,
+            search: crate::search::Search::default(),
             editor: None,
             #[cfg(feature = "parity-walk")]
             walk_typed: None,
@@ -160,6 +163,7 @@ impl State {
             document: Some(document::document_view(self)),
             bars: Some(document::bars_view(self)),
             keyboard: Some(editor::keyboard_view(self)),
+            search: Some(crate::search::view(self)),
             theme: Some(self.theme.clone()),
             lifecycle: Some(self.lifecycle.clone()),
         }
@@ -282,11 +286,15 @@ pub enum Lane {
     Query(QueryKind),
 }
 
-/// The kinds of latest-wins reads. S4C adds search, S6C Base queries.
+/// The kinds of latest-wins reads. S6C adds Base queries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum QueryKind {
     /// The wiki link suggestions of the note in editing.
     Wikilink,
+    /// The search panel's query.
+    Search,
+    /// Waits for the open vault's index: search is offered once it is built.
+    Index,
 }
 
 /// Work for an IO lane.
@@ -378,6 +386,16 @@ pub enum Job {
         generation: u64,
         path: String,
     },
+    /// Waits for the first build of the session's index.
+    AwaitIndex {
+        session: u64,
+    },
+    /// Searches `query` (trimmed, long enough), for the search panel's query `seq`.
+    Search {
+        session: u64,
+        seq: u64,
+        query: String,
+    },
     /// The notes to suggest for the wiki link `query` typed in `path`.
     Suggest {
         session: u64,
@@ -408,6 +426,8 @@ impl Job {
             | Self::FindNote { .. }
             | Self::CheckNote { .. } => Lane::Serial,
             Self::Suggest { .. } => Lane::Query(QueryKind::Wikilink),
+            Self::Search { .. } => Lane::Query(QueryKind::Search),
+            Self::AwaitIndex { .. } => Lane::Query(QueryKind::Index),
         }
     }
 }
@@ -487,6 +507,17 @@ pub enum JobResult {
         query: String,
         suggestions: Vec<Suggestion>,
     },
+    /// The index of `session` is built (`ok`), or could not be.
+    Indexed {
+        session: u64,
+        ok: bool,
+    },
+    Searched {
+        session: u64,
+        seq: u64,
+        query: String,
+        hits: Vec<crate::search::Found>,
+    },
 }
 
 /// The core's timers: one of each at most, re-arming replaces the deadline.
@@ -505,6 +536,8 @@ pub enum TimerId {
     /// The note in editing saves ([`editor::SAVE_EVERY`] after the first unsaved change), however
     /// fast the typing goes on.
     SaveMax,
+    /// The search query is searched (its debounce, [`crate::search::DEBOUNCE`]).
+    Search,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -544,9 +577,26 @@ pub fn update(state: &mut State, event: Event, out: &mut Outbox) {
         Event::Timer(TimerId::Suggest) => editor::suggest_due(state, out),
         Event::Timer(TimerId::Draft) => editor::draft_due(state, out),
         Event::Timer(TimerId::SaveMax) => editor::save_max_due(state, out),
-        Event::VaultChanged { session } => files::vault_changed(state, session, out),
+        Event::Timer(TimerId::Search) => crate::search::due(state, out),
+        Event::VaultChanged { session } => {
+            files::vault_changed(state, session, out);
+            if state
+                .vault
+                .as_ref()
+                .is_some_and(|vault| vault.session == session)
+            {
+                crate::search::refresh(state, out);
+            }
+        }
         Event::FilesChanged { session, paths } => {
             document::files_changed(state, session, &paths, out);
+            if state
+                .vault
+                .as_ref()
+                .is_some_and(|vault| vault.session == session)
+            {
+                crate::search::refresh(state, out);
+            }
         }
         Event::Viewport { visit, position } => document::set_viewport(state, visit, position),
         Event::Stopping => {
@@ -738,7 +788,7 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         }
         Action::ProviderChanged => files::provider_changed(state, out),
         Action::Command { id } => {
-            if !document::command(state, id, out) {
+            if !crate::search::command(state, id, out) && !document::command(state, id, out) {
                 files::command(state, id, out);
             }
         }
@@ -752,10 +802,15 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         }
         Action::SearchSettled { open } => {
             if !open {
-                state.search_open = false;
+                crate::search::close(state, out);
             } else if state.search_pull() {
                 state.search_open = true;
+                crate::search::reset(state, out);
             }
+        }
+        Action::SearchQueryChanged { ref query } => crate::search::query_changed(state, query, out),
+        Action::SearchHitOpened { ref path } | Action::RecentOpened { ref path } => {
+            crate::search::open(state, path, out);
         }
         Action::SheetDismissed => {
             // A write the name sheet started still reports back; the sheet just goes.
@@ -833,8 +888,7 @@ fn dismiss(state: &mut State, out: &mut Outbox) -> bool {
     if state.sheet.take().is_some() {
         return true;
     }
-    if state.search_open {
-        state.search_open = false;
+    if crate::search::close(state, out) {
         return true;
     }
     if state.drawer_open {
@@ -912,7 +966,10 @@ pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec, out: &mut 
             document::Mode::Reading
         };
     }
-    state.keyboard_up = spec.keyboard_up;
+    // The keyboard is up only over a note in editing: the step's file may be gone (moved away in
+    // the walk copy).
+    state.keyboard_up =
+        spec.keyboard_up && vault.visit.as_ref().is_some_and(document::Visit::editing);
     state.walk_typed = spec.typed;
     // Showing the file closed the drawer a compact sidebar step shows.
     state.drawer_open = spec.screen == ScreenId::Sidebar && spec.layout == LayoutClass::Compact;
@@ -937,8 +994,11 @@ pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec, out: &mut 
         | SurfaceId::SidebarHeader
         | SurfaceId::NoVault
         | SurfaceId::ContentBar
-        | SurfaceId::KeyboardBar => Sheet::Vaults,
+        | SurfaceId::KeyboardBar
+        | SurfaceId::SearchBar => Sheet::Vaults,
     });
+    state.search_open = spec.screen == ScreenId::Search;
+    crate::search::reset(state, out);
 }
 
 fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
@@ -1017,6 +1077,17 @@ fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
         | JobResult::DraftStaged { .. }
         | JobResult::NoteFound { .. }
         | JobResult::Suggested { .. }) => editor_result(state, result, out),
+        JobResult::Indexed { session, ok } => crate::search::indexed(state, session, ok, out),
+        JobResult::Searched {
+            session,
+            seq,
+            query,
+            hits,
+        } => {
+            if state.vault.as_ref().map(|vault| vault.session) == Some(session) {
+                crate::search::searched(state, seq, query, hits);
+            }
+        }
         JobResult::VaultClosed | JobResult::UndoForgotten => {}
     }
 }

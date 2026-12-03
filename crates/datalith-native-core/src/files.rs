@@ -61,6 +61,9 @@ pub struct VaultMemory {
     pub position: Option<ViewPosition>,
     #[serde(skip_serializing_if = "History::is_empty")]
     pub history: History,
+    /// The files shown last, most recent first: the empty search lists them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent_files: Vec<String>,
 }
 
 /// The open vault as `update` knows it.
@@ -98,6 +101,10 @@ pub struct OpenVault {
     pub refresh_dirty: bool,
     /// The file an incoming link asked for, opened once the vault is.
     pub link: Option<String>,
+    /// The files shown last, most recent first (at most `search::MAX_RECENT_FILES`).
+    pub recent_files: Vec<String>,
+    /// Where building the search index stands.
+    pub index: crate::search::Index,
 }
 
 impl OpenVault {
@@ -136,6 +143,7 @@ impl OpenVault {
             .collect();
         self.history
             .map(|path| files.contains(path).then(|| path.to_owned()));
+        self.recent_files.retain(|path| files.contains(path));
     }
 
     /// Follows a rename or a move: `from` and what is under it now live at `to`.
@@ -152,6 +160,7 @@ impl OpenVault {
         self.expanded = self.expanded.iter().map(|path| map(path)).collect();
         self.current = self.current.as_deref().map(map);
         self.history.map(|path| Some(map(path)));
+        self.recent_files = self.recent_files.iter().map(|path| map(path)).collect();
     }
 
     /// Drops the current file, as shown: it was deleted, or no longer opens.
@@ -323,7 +332,8 @@ fn toolbar_enabled(state: &State, command: CommandId) -> bool {
         | CommandId::EditorIndent
         | CommandId::EditorOutdent
         | CommandId::EditorRedo
-        | CommandId::EditorDone => true,
+        | CommandId::EditorDone
+        | CommandId::SearchClose => true,
     }
 }
 
@@ -441,7 +451,8 @@ pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) {
         | CommandId::EditorIndent
         | CommandId::EditorOutdent
         | CommandId::EditorRedo
-        | CommandId::EditorDone => {}
+        | CommandId::EditorDone
+        | CommandId::SearchClose => {}
         CommandId::VaultSwitch => state.sheet = Some(Sheet::Vaults),
         CommandId::VaultOpenFolder => {
             state.sheet = None;
@@ -623,7 +634,11 @@ pub fn open_vault(state: &mut State, target: VaultRef, out: &mut Outbox) {
         refresh_queued: false,
         refresh_dirty: false,
         link: None,
+        recent_files: memory.recent_files,
+        index: crate::search::Index::Building,
     });
+    // Search belongs to the vault it was opened over.
+    crate::search::close(state, out);
     if target.remembered()
         && let Some(prefs) = state.prefs.as_mut()
         && prefs.open_vault.as_ref() != Some(&target)
@@ -669,6 +684,7 @@ pub fn remember(state: &mut State, out: &mut Outbox) {
             |visit| visit.position.clone().or_else(|| visit.restore.clone()),
         ),
         history: vault.history.clone(),
+        recent_files: vault.recent_files.clone(),
     };
     let key = vault.target.key();
     if let Some(prefs) = state.prefs.as_mut()
@@ -698,6 +714,7 @@ pub fn vault_opened(
         return;
     };
     vault.ready = true;
+    out.jobs.push(Job::AwaitIndex { session });
     // A change reported while it opened: the listing may predate it.
     let changed = std::mem::take(&mut vault.tree_dirty);
     vault.writable = opened.writable;
@@ -1466,6 +1483,7 @@ fn file_succeeded(
                 vault
                     .history
                     .map(|step| (!under(step, path)).then(|| step.to_owned()));
+                vault.recent_files.retain(|recent| !under(recent, path));
             }
             let text = strings::format(TextId::ToastDeleted, &locale, &[("name", file_name(path))]);
             let undo = UndoRef {
@@ -1530,7 +1548,7 @@ fn file_failed(state: &mut State, op: &FileOp, error: FileError, ours: bool, out
     );
 }
 
-const fn row_icon(kind: FileRowKind, expanded: bool) -> IconId {
+pub(crate) const fn row_icon(kind: FileRowKind, expanded: bool) -> IconId {
     match kind {
         FileRowKind::Folder if expanded => IconId::FolderOpen,
         FileRowKind::Folder => IconId::Folder,

@@ -10,6 +10,7 @@ use crate::IconId;
 use crate::catalog::{CommandId, SettingId, SurfaceView};
 use crate::editor::KeyboardBarView;
 use crate::reader::ReaderView;
+use crate::search::SearchView;
 
 /// The host the core runs in. Read in one place only, to derive capabilities (§12.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
@@ -116,9 +117,21 @@ pub enum Action {
     FolderToggled {
         path: String,
     },
-    /// A tap on a tree row, or a search hit until S4C: opens the file in a new visit and clears
-    /// ← → (§11, decision 1). A folder toggles; a plain file gives its action sheet.
+    /// A tap on a tree row: opens the file in a new visit and clears ← → (§11, decision 1). A
+    /// folder toggles; a plain file gives its action sheet.
     FileOpened {
+        path: String,
+    },
+    /// The text of the search field changed. Ignored while search is closed.
+    SearchQueryChanged {
+        query: String,
+    },
+    /// A search result: search closes and the file opens in a new trail (§11, decision 1).
+    SearchHitOpened {
+        path: String,
+    },
+    /// A recent file of the empty search: as `SearchHitOpened`.
+    RecentOpened {
         path: String,
     },
     /// A long press on a tree row: its action sheet.
@@ -436,6 +449,7 @@ pub struct Update {
     pub document: Option<DocumentView>,
     pub bars: Option<BarsView>,
     pub keyboard: Option<KeyboardBarView>,
+    pub search: Option<SearchView>,
     pub theme: Option<ThemeView>,
     pub lifecycle: Option<LifecycleView>,
 }
@@ -449,6 +463,7 @@ impl Update {
             && self.document.is_none()
             && self.bars.is_none()
             && self.keyboard.is_none()
+            && self.search.is_none()
             && self.theme.is_none()
             && self.lifecycle.is_none()
     }
@@ -461,6 +476,7 @@ impl Update {
             document,
             bars,
             keyboard,
+            search,
             theme,
             lifecycle,
         } = newer;
@@ -478,6 +494,9 @@ impl Update {
         }
         if keyboard.is_some() {
             self.keyboard = keyboard;
+        }
+        if search.is_some() {
+            self.search = search;
         }
         if theme.is_some() {
             self.theme = theme;
@@ -520,9 +539,9 @@ pub enum Effect {
         text: String,
     },
     /// An item was renamed or moved from `from` to `to`, or deleted (`to` is `None`); what was
-    /// under a folder went with it. The recent files of the search panels, not moved to the core
-    /// yet, follow it; the core rewrites ← → itself. Sent before the update that shows it. Gone
-    /// when S4C owns the recent files.
+    /// under a folder went with it. The todo list or Base the shell's own screens show follows it
+    /// (until S5, S6); the core rewrites ← → and the recent files itself. Sent before the update
+    /// that shows it.
     PathChanged {
         from: String,
         to: Option<String>,

@@ -86,6 +86,8 @@ flat_enum! {
         EditorRedo,
         /// ✓, pinned: the same toggle as Read, back to reading, saved (spec §5.13).
         EditorDone,
+        /// Closes the search panel.
+        SearchClose,
     }
 }
 
@@ -120,6 +122,8 @@ flat_enum! {
         /// suggestions in their place, and ✓ pinned. It replaces the content bar while the
         /// keyboard is up.
         KeyboardBar,
+        /// Beside the search field: Cancel.
+        SearchBar,
     }
 }
 
@@ -152,6 +156,8 @@ flat_enum! {
         NoteReading,
         NoteEditing,
         Image,
+        /// The search panel, over the content.
+        Search,
     }
 }
 
@@ -201,6 +207,7 @@ pub const CLOSED_KINDS: &[ClosedKind] = &[
     ClosedKind::of::<ReaderValue>(),
     ClosedKind::of::<EditorReply>(),
     ClosedKind::of::<crate::editor::EditorStyleRole>(),
+    ClosedKind::of::<crate::search::SearchBody>(),
 ];
 
 /// The generic renderers each registry folder also holds, besides one file per closed kind.
@@ -465,6 +472,9 @@ impl CommandId {
             Self::EditorDone => {
                 CommandSpec::new("editor.done", TextId::CommandEditorDone, IconId::Check)
             }
+            Self::SearchClose => {
+                CommandSpec::new("search.close", TextId::CommandSearchClose, IconId::Close)
+            }
         }
     }
 }
@@ -485,6 +495,7 @@ impl SurfaceId {
             Self::ContentBar => "content.bar",
             Self::LinkActions => "sheet.link_actions",
             Self::KeyboardBar => "keyboard.bar",
+            Self::SearchBar => "search.bar",
         }
     }
 
@@ -503,16 +514,19 @@ impl SurfaceId {
             | Self::NoVault
             | Self::ContentBar
             | Self::LinkActions
-            | Self::KeyboardBar => &[],
+            | Self::KeyboardBar
+            | Self::SearchBar => &[],
         }
     }
 
     #[must_use]
     pub const fn kind(self) -> SurfaceKind {
         match self {
-            Self::SidebarToolbar | Self::SidebarHeader | Self::ContentBar | Self::KeyboardBar => {
-                SurfaceKind::Bar
-            }
+            Self::SidebarToolbar
+            | Self::SidebarHeader
+            | Self::ContentBar
+            | Self::KeyboardBar
+            | Self::SearchBar => SurfaceKind::Bar,
             Self::FileActions
             | Self::FolderActions
             | Self::TreeActions
@@ -569,6 +583,7 @@ impl ScreenId {
             Self::NoteReading => "note.reading",
             Self::NoteEditing => "note.editing",
             Self::Image => "image",
+            Self::Search => "search",
         }
     }
 
@@ -578,6 +593,7 @@ impl ScreenId {
             Self::Sidebar | Self::Empty => TitleRule::VaultName,
             Self::NoVault => TitleRule::Text(TextId::ScreenNoVaultTitle),
             Self::NoteReading | Self::NoteEditing | Self::Image => TitleRule::DocumentTitle,
+            Self::Search => TitleRule::Text(TextId::ScreenSearchTitle),
         }
     }
 
@@ -589,6 +605,7 @@ impl ScreenId {
             Self::NoVault => &[SurfaceId::NoVault],
             Self::Empty | Self::NoteReading | Self::Image => &[SurfaceId::ContentBar],
             Self::NoteEditing => &[SurfaceId::ContentBar, SurfaceId::KeyboardBar],
+            Self::Search => &[SurfaceId::SearchBar],
         }
     }
 
@@ -606,7 +623,7 @@ impl ScreenId {
                 SurfaceId::VaultRow,
             ],
             Self::NoteReading => &[SurfaceId::LinkActions],
-            Self::NoVault | Self::Empty | Self::NoteEditing | Self::Image => &[],
+            Self::NoVault | Self::Empty | Self::NoteEditing | Self::Image | Self::Search => &[],
         }
     }
 }

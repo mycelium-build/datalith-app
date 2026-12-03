@@ -61,6 +61,8 @@ pub struct LegacyVaultMemory {
     pub grant: Option<String>,
     pub expanded: Vec<String>,
     pub current: Option<String>,
+    /// The files search listed as recent, most recent first.
+    pub recent_files: Vec<String>,
 }
 
 /// The preferences an app kept before the core (Android `DataStore`, iOS `UserDefaults`), handed
@@ -109,6 +111,11 @@ impl LegacyPrefs {
                 VaultMemory {
                     expanded: memory.expanded.into_iter().collect(),
                     current: memory.current,
+                    recent_files: memory
+                        .recent_files
+                        .into_iter()
+                        .take(crate::search::MAX_RECENT_FILES)
+                        .collect(),
                     ..VaultMemory::default()
                 },
             );
@@ -280,11 +287,13 @@ mod tests {
                     grant: Some("b".to_owned()),
                     expanded: vec!["x".to_owned(), "x/y".to_owned()],
                     current: Some("x/y/Note.md".to_owned()),
+                    recent_files: vec!["x/y/Note.md".to_owned(), "A.md".to_owned()],
                 },
                 LegacyVaultMemory {
                     grant: None,
                     expanded: Vec::new(),
                     current: Some("Welcome.md".to_owned()),
+                    recent_files: Vec::new(),
                 },
             ],
         };
@@ -305,6 +314,7 @@ mod tests {
         let memory = prefs.vaults.get("folder:b").ok_or("no memory")?;
         assert_eq!(memory.current.as_deref(), Some("x/y/Note.md"));
         assert!(memory.expanded.contains("x/y"));
+        assert_eq!(memory.recent_files, ["x/y/Note.md", "A.md"]);
         assert_eq!(
             prefs
                 .vaults

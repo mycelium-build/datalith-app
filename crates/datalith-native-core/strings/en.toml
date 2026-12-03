@@ -77,6 +77,18 @@
 "toast.note_renamed_outside" = "{name} was renamed to {new} in another app. Your changes follow it"
 "toast.note_gone_outside" = "{name} was moved or deleted in another app. Your text was saved to it again"
 
+"screen.search.title" = "Search"
+"command.search.close" = "Cancel"
+"search.placeholder" = "Search"
+"search.label" = "Search vault"
+"search.recent" = "Recent"
+"search.hint.empty" = "Start typing to search your vault"
+"search.hint.too_short" = "Keep typing to search"
+"search.hint.no_match" = "No files match your query"
+"search.indexing" = "Indexing your vault…"
+"search.index_failed" = "Couldn’t index your vault"
+"search.searching" = "Searching…"
+
 "settings.root.title" = "Settings"
 "setting.group.general" = "General"
 "setting.general.open_mode" = "Open notes in"

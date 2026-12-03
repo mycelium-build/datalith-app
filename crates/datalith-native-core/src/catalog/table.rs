@@ -380,6 +380,14 @@ pub const COMMAND_PLACEMENTS: &[Placement] = &[
         command: CommandId::EditorDone,
         availability: Availability::On(ScreenId::NoteEditing),
     },
+    // The search panel: Cancel beside the field (iOS §4.4).
+    Placement {
+        surface: SurfaceId::SearchBar,
+        group: 0,
+        order: 0,
+        command: CommandId::SearchClose,
+        availability: Availability::Always,
+    },
     // The first run offers one button, Open folder (spec §3.12, iOS §2.1); the documentation is
     // in the vault switcher.
     Placement {
@@ -737,6 +745,21 @@ pub const WALK: &[WalkSpec] = &[
         sheet: None,
         target: None,
         disabled: &[CommandId::NavBack, CommandId::NavForward],
+        marked: &[],
+        typed: None,
+    },
+    // The search panel (S4): Cancel; the empty query lists the recent files.
+    WalkSpec {
+        key: "search",
+        screen: ScreenId::Search,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: Some("Welcome.md"),
+        sheet: None,
+        target: None,
+        disabled: &[],
         marked: &[],
         typed: None,
     },

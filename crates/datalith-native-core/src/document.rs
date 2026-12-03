@@ -273,6 +273,7 @@ pub fn show(state: &mut State, path: &str, how: How, out: &mut Outbox) {
     if reveal {
         vault.reveal(path);
     }
+    crate::search::shown(vault, path);
     vault.current = Some(path.to_owned());
     vault.visit = Some(Visit {
         id,
