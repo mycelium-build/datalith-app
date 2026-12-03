@@ -319,12 +319,13 @@ final class JourneyTests: XCTestCase {
     app.launchArguments = [
       "-DatalithVault", folder.path, "-DatalithDocument", "A.md", "-defaultOpenMode", "reading",
       "-recentVaults", "<\(hex)>", "-recentFiles:legacy-id", "(\"C.md\", \"B.md\")",
+      "-freshPrefs",
     ]
     app.launch()
     addTeardownBlock { @MainActor in self.app.terminate() }
     XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 10))
     app.typeKey("k", modifierFlags: .command)
-    XCTAssertTrue(app.textFields["searchField"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.textFields["search.field"].waitForExistence(timeout: 5))
     let rows = ["A.md", "C.md", "B.md"].map { app.buttons["recent." + $0] }
     for row in rows { XCTAssertTrue(row.waitForExistence(timeout: 3), row.identifier) }
     XCTAssertLessThan(rows[0].frame.minY, rows[1].frame.minY)

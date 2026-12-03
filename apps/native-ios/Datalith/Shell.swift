@@ -277,7 +277,9 @@ struct Shell: View {
       ZStack(alignment: .top) {
         Theme.canvas.ignoresSafeArea()
         if model.searching {
-          SearchPanel(model: model)
+          ScreenHost(
+            screen: .search, content: .search(core.store.search, allowsTap: { !model.rowTouchMoved }),
+            dispatch: model.dispatch)
         } else {
           DocumentHost(view: core.store.document, frame: frame, dispatch: model.dispatch)
             .id(core.store.document.visit)
@@ -295,15 +297,8 @@ struct Shell: View {
       .safeAreaInset(edge: .top, spacing: 0) {
         if size.isAccessibilitySize, core.store.document.path != nil || model.searching {
           documentTitle.fixedSize(horizontal: false, vertical: true)
-            .multilineTextAlignment(.center).padding(.horizontal, model.searching ? 56 : 8)
+            .multilineTextAlignment(.center).padding(.horizontal, 8)
             .frame(maxWidth: .infinity)
-            .overlay(alignment: .trailing) {
-              if model.searching {
-                IconAction(icon: "close", label: "Cancel", id: "cancelSearch") {
-                  model.searching = false
-                }.padding(.trailing, 8)
-              }
-            }
         }
       }
       .toolbarVisibility(size.isAccessibilitySize ? .hidden : .automatic, for: .navigationBar)

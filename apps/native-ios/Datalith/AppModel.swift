@@ -29,34 +29,6 @@ final class AppModel: EffectPresenter {
   /// Where the visit shown was last left on screen (this shell's encoding): a reader shown again
   /// after editing starts there.
   @ObservationIgnored private var left: (visit: UInt64, position: ViewPosition)?
-  var nodes: [TreeNode] = [] {
-    didSet {
-      var files: [String: TreeNode] = [:]
-      var counts: [String: Int] = [:]
-      func visit(_ nodes: [TreeNode]) {
-        for node in nodes {
-          if node.kind == .folder {
-            visit(node.children)
-          } else {
-            files[node.path] = node
-            counts[node.name.lowercased(), default: 0] += 1
-          }
-        }
-      }
-      visit(nodes)
-      filesByPath = files
-      ambiguousNames = Set(counts.compactMap { $0.value > 1 ? $0.key : nil })
-    }
-  }
-  private(set) var filesByPath: [String: TreeNode] = [:]
-  private(set) var ambiguousNames: Set<String> = []
-  private(set) var recentFiles: [String] = []
-  private var recentFilesKey: String { "recentFiles:" + (currentVaultID ?? "") }
-
-  private func saveRecentFiles(_ paths: [String]) {
-    recentFiles = Array(paths.prefix(20))
-    UserDefaults.standard.set(recentFiles, forKey: recentFilesKey)
-  }
   /// The core's visit these screens show (`DocumentView.visit`), and its file.
   private(set) var visit: UInt64 = 0
   var path: String?
@@ -139,6 +111,11 @@ final class AppModel: EffectPresenter {
       dispatchPendingLinks()
     }
     #if DEBUG
+      // An upgrade from a build before the core: no prefs.json yet, so the migration runs.
+      if ProcessInfo.processInfo.arguments.contains("-freshPrefs") {
+        try? FileManager.default.removeItem(
+          at: SharedVaults.dataDirectory.appendingPathComponent("prefs.json"))
+      }
       // A debug launch names its vault: the core must not first reopen the last one (which a
       // previous test run may have deleted), as the app before the core did not.
       if ProcessInfo.processInfo.arguments.contains(Self.vaultArgument) {
@@ -189,9 +166,10 @@ final class AppModel: EffectPresenter {
     let documentation = defaults.bool(forKey: "documentationSelected")
     let recents = saved.map { LegacyRecent(grant: $0.bookmark.base64EncodedString(), name: $0.name) }
     func memory(_ id: String, grant: String?) -> LegacyVaultMemory {
-      LegacyVaultMemory(
+      let recentFiles = defaults.stringArray(forKey: "recentFiles:" + id) ?? []
+      return LegacyVaultMemory(
         grant: grant, expanded: defaults.stringArray(forKey: "expanded:" + id) ?? [],
-        current: defaults.stringArray(forKey: "recentFiles:" + id)?.first)
+        current: recentFiles.first, recentFiles: recentFiles)
     }
     // The old app opened the documentation when it had no recent vault.
     let used = defaults.object(forKey: "recentVaults") != nil
@@ -203,40 +181,21 @@ final class AppModel: EffectPresenter {
         + zip(saved, recents).map { memory($0.id, grant: $1.grant) })
   }
 
-  /// The open vault's recent files (Search's recents), most recent first, under its key (its
-  /// folder). The builds before the core kept them under the vault's old id
-  /// (`recentFiles:<UUID>`): the first time a vault opens here, its whole list is copied to its
-  /// key, in order. The old key stays, for a rollback.
-  private func loadRecentFiles(of vault: VaultService) -> [String] {
-    let defaults = UserDefaults.standard
-    if let saved = defaults.stringArray(forKey: recentFilesKey) { return saved }
-    guard vault.url != VaultService.documentation,
-      let id = Self.legacyVaultID(
-        of: vault.url, recentVaults: defaults.data(forKey: "recentVaults"),
-        live: { core.platform.url(of: $0) != nil }),
-      let legacy = defaults.stringArray(forKey: "recentFiles:" + id)
-    else { return [] }
-    defaults.set(legacy, forKey: recentFilesKey)
-    return legacy
-  }
-
-  /// The id the builds before the core gave the vault at `url`: the recent vault whose bookmark is
-  /// the grant the core holds open (`live`), else whose bookmark resolves to the same folder.
-  /// `recentVaults` is the old `recentVaults` key's value.
-  static func legacyVaultID(of url: URL, recentVaults: Data?, live: (String) -> Bool) -> String? {
+  /// The grant and name the builds before the core kept for the folder at `url` (the old
+  /// `recentVaults` key): the migration handed that vault's memory, its recent files included, to
+  /// the core under this grant.
+  static func legacyGrant(of url: URL) -> (grant: String, name: String)? {
     struct Saved: Decodable {
-      let id: String
+      let name: String
       let bookmark: Data
     }
-    guard let data = recentVaults,
+    guard let data = UserDefaults.standard.data(forKey: "recentVaults"),
       let saved = try? JSONDecoder().decode([Saved].self, from: data)
     else { return nil }
-    if let open = saved.first(where: { live($0.bookmark.base64EncodedString()) }) { return open.id }
     let folder = url.standardizedFileURL.resolvingSymlinksInPath()
-    return saved.first {
-      IosPlatform.folder(of: $0.bookmark.base64EncodedString())?.standardizedFileURL
-        .resolvingSymlinksInPath() == folder
-    }?.id
+    return saved.lazy.map { ($0.bookmark.base64EncodedString(), $0.name) }.first {
+      IosPlatform.folder(of: $0.0)?.standardizedFileURL.resolvingSymlinksInPath() == folder
+    }
   }
 
   /// A folder the user picked (or a debug launch named): the core opens it. A folder already
@@ -249,8 +208,10 @@ final class AppModel: EffectPresenter {
       (try? $0.resolve().standardizedFileURL.resolvingSymlinksInPath()) == target
     }
     do {
-      let grant = try known?.id ?? IosPlatform.grant(for: url)
-      core.dispatch(.vaultPicked(grant: grant, name: known?.name ?? url.lastPathComponent))
+      let legacy = known == nil ? Self.legacyGrant(of: url) : nil
+      let grant = try known?.id ?? legacy?.grant ?? IosPlatform.grant(for: url)
+      core.dispatch(
+        .vaultPicked(grant: grant, name: known?.name ?? legacy?.name ?? url.lastPathComponent))
     } catch {
       showToast(fileMessage(error))
     }
@@ -304,7 +265,6 @@ final class AppModel: EffectPresenter {
     baseViews.removeAll()
     service = next
     bound = next == nil ? nil : generation
-    nodes = []
     clear()
     shown = nil
     left = nil
@@ -322,11 +282,8 @@ final class AppModel: EffectPresenter {
           await self.changed(paths, structure: structure, session: next)
         }
       }
-      let tree = try await next.subscribe(events: events)
-      guard service === next else { return }
-      nodes = tree
+      try await next.subscribe(events: events)
     } catch { showToast(fileMessage(error)) }
-    recentFiles = loadRecentFiles(of: next)
     await sync()
     if let pending,
       pending.folder.standardizedFileURL.resolvingSymlinksInPath()
@@ -373,7 +330,6 @@ final class AppModel: EffectPresenter {
       writable && FileManager.default.isWritableFile(atPath: service.url.appendingPathComponent(file).path)
     definitionWritable = kind == .base && writableFile
     todoWritable = kind == .todo && writableFile
-    saveRecentFiles([file] + recentFiles.filter { $0 != file && filesByPath[$0] != nil })
     guard kind == .todo || kind == .base else { return }
     do {
       let text = try await service.text(file)
@@ -409,12 +365,6 @@ final class AppModel: EffectPresenter {
   func baseViewChanged(_ name: String?) {
     guard let name, documentKind == .base else { return }
     report(visit, ViewPosition(encoded: "view " + name))
-  }
-
-  /// A recent file or a search hit (until S4C): the core opens it in a new trail.
-  func open(_ file: String) {
-    core.dispatch(.fileOpened(path: file))
-    if searching { searching = false }
   }
 
   /// A Base's row, card or graph node: the core opens it as a followed link.
@@ -468,10 +418,6 @@ final class AppModel: EffectPresenter {
   func changed(_ paths: [String], structure: Bool, session: VaultService) async {
     catalogRevision += 1
     do {
-      if structure {
-        let tree = try await session.tree()
-        if service === session { nodes = tree }
-      }
       // A todo list or a Base's definition changed on disk: read again, when nothing is unsaved.
       // A note is the core's.
       guard service === session, !loading, !dirty, hasText, !editingDefinition,
@@ -557,18 +503,14 @@ final class AppModel: EffectPresenter {
     editingDefinition = false
   }
 
-  /// The core renamed or moved `from` to `to`, or deleted it (`to` nil): the recent files follow,
-  /// what was under a folder with it. Comes before the update that shows the change.
+  /// The core renamed or moved `from` to `to`, or deleted it (`to` nil): the todo list or Base
+  /// these screens show follows it, what was under a folder with it. Comes before the update that
+  /// shows the change.
   func pathChanged(from: String, to: String?) {
-    func gone(_ key: String) -> Bool { key == from || key.hasPrefix(from + "/") }
-    guard let to else {
-      saveRecentFiles(recentFiles.filter { !gone($0) })
-      return
-    }
+    guard let to else { return }
     func remap(_ key: String) -> String {
-      gone(key) ? to + String(key.dropFirst(from.count)) : key
+      key == from || key.hasPrefix(from + "/") ? to + String(key.dropFirst(from.count)) : key
     }
-    saveRecentFiles(recentFiles.map(remap))
     path = path.map(remap)
   }
 

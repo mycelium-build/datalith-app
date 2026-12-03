@@ -10,6 +10,8 @@ enum ScreenContent {
   case noVault(ShellRoute)
   /// The content of the file the core shows (`DocumentView`), with what the shell lends it.
   case document(DocumentView, DocumentFrame)
+  /// The search panel; `allowsTap` false while a pan moves the content.
+  case search(SearchView, allowsTap: () -> Bool)
 }
 
 struct ScreenHost: View {
@@ -48,6 +50,11 @@ struct ScreenHost: View {
       // The image viewer is the old screen's until S9.
       if case .document(_, let frame) = content {
         frame.image()
+          .accessibilityElement(children: .contain).accessibilityIdentifier(screen.key)
+      }
+    case .search:
+      if case .search(let view, let allowsTap) = content {
+        SearchPanel(view: view, dispatch: dispatch, allowsTap: allowsTap)
           .accessibilityElement(children: .contain).accessibilityIdentifier(screen.key)
       }
     }

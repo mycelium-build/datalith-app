@@ -221,7 +221,7 @@ final class NoteShortcutTests: XCTestCase {
 
   func testSearchShortcutsAndExplicitSelection() throws {
     let app = try launchNote(editing: false)
-    let field = app.textFields["searchField"]
+    let field = app.textFields["search.field"]
     app.typeKey("k", modifierFlags: .command)
     XCTAssertTrue(field.waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["recent.Shortcut.md"].exists)
@@ -258,13 +258,15 @@ final class NoteShortcutTests: XCTestCase {
   func testReturnWithNoSelectionDismissesKeyboardOnly() throws {
     let app = try launchNote(editing: false)
     app.typeKey("k", modifierFlags: .command)
-    let field = app.textFields["searchField"]
+    let field = app.textFields["search.field"]
     XCTAssertTrue(field.waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["recent.Shortcut.md"].exists)
     field.typeText("anchor")
     let row = app.buttons["result.Shortcut.md"]
     XCTAssertTrue(row.waitForExistence(timeout: 5))
-    XCTAssertTrue(row.label.contains("anchor"))
+    // The results of the whole query, once its debounce ran out.
+    let matched = expectation(for: NSPredicate { _, _ in row.label.contains("anchor") }, evaluatedWith: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [matched], timeout: 5), .completed)
     try pressHardwareKey(.keyboardReturnOrEnter)
     XCTAssertTrue(row.exists)
     // The field resigns: the keyboard goes once its dismissal has played.

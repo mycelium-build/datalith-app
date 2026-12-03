@@ -1,100 +1,85 @@
 import SwiftUI
 
-struct SearchPanel: View {
-  let model: AppModel
-  @State private var query = ""
-  @State private var hits: [SearchHit] = []
-  @State private var selection: String?
-  @State private var pending = false
-  @State private var indexing = false
-  @Environment(\.dynamicTypeSize) private var size
+// The registry of SearchBody (architecture §12.7): how the search panel shows what the core says
+// it holds. The field's text stays here and goes to the core as typed; hints, rows, scores and
+// their tiers are the core's. A hardware keyboard's ↑ ↓ pick a row and Return opens it.
 
-  private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-  private var recents: [TreeNode] {
-    model.recentFiles.compactMap { model.filesByPath[$0] }
+struct SearchPanel: View {
+  let view: SearchView
+  let dispatch: (Action) -> Void
+  /// False while a pan moves the content: a row lifted at its end is no tap.
+  let allowsTap: () -> Bool
+  @State private var query = ""
+  @State private var selection: String?
+
+  /// The rows a hardware keyboard moves through, in order.
+  private var paths: [String] {
+    switch view.body {
+    case .recents(_, let rows): rows.map(\.path)
+    case .results(let hits): hits.map(\.path)
+    case .hint, .indexing, .searching: []
+    }
   }
-  private var paths: [String] { trimmed.isEmpty ? recents.map(\.path) : hits.map(\.path) }
-  private var hint: String {
-    if indexing { return "Indexing…" }
-    if trimmed.isEmpty { return "Start typing to search your vault" }
-    if trimmed.count < 3 { return "Keep typing to search" }
-    return pending ? "Searching…" : "No files match your query"
+
+  /// The kind of body shown.
+  private var kind: Int {
+    switch view.body {
+    case .hint: 0
+    case .indexing: 1
+    case .searching: 2
+    case .recents: 3
+    case .results: 4
+    }
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
         HStack {
-          Pixel("search").foregroundStyle(Theme.muted)
-          SearchField(query: $query, move: move, close: { model.searching = false }, openSelection: {
-            guard let selection, paths.contains(selection) else { return false }
-            open(selection)
-            return true
-          })
+          Pixel(IconId.search.assetName).foregroundStyle(Theme.muted)
+          SearchField(
+            query: $query, placeholder: view.placeholder, label: view.label, move: move,
+            close: { dispatch(.dismiss) },
+            openSelection: {
+              guard let selection, paths.contains(selection) else { return false }
+              open(selection)
+              return true
+            }
+          )
           .frame(height: max(44, ThemeFonts.ui(.interface).lineHeight + 10))
         }.padding(.horizontal, 12)
           .background(Theme.panel, in: RoundedRectangle(cornerRadius: 9))
-        if !size.isAccessibilitySize {
-          Button("Cancel") { model.searching = false }
-            .fixedSize().frame(minHeight: 44).accessibilityIdentifier("cancelSearch")
-        }
+        SurfaceHost(surface: view.bar, dispatch: dispatch)
       }.padding(.horizontal, 14).padding(.vertical, 8)
       Divider()
       ScrollViewReader { proxy in
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 0) {
-            if trimmed.isEmpty && !recents.isEmpty {
-              Text("Recent").themeFont(.headings, .headline).padding(.horizontal, 16).padding(.vertical, 8)
-                .accessibilityAddTraits(.isHeader)
-              ForEach(recents, id: \.path) { node in
-                row(path: node.path, name: node.name, folder: folder(node.path.parentKey), hit: nil)
-              }
-            } else if hits.isEmpty {
-              Text(hint).foregroundStyle(Theme.muted).padding()
-            } else {
-              ForEach(hits, id: \.path) { hit in
-                let ambiguous = model.ambiguousNames.contains(hit.name.lowercased())
-                row(path: hit.path, name: hit.name, folder: ambiguous ? folder(hit.folder) : nil, hit: hit)
-              }
-            }
-          }.id(trimmed.isEmpty)
+            SearchBodyView(content: view.body, selection: selection, open: open)
+          }
+          // A lazy stack keeps rows of the kind it showed before: a new kind starts it afresh.
+          .id(kind)
         }
         .onChange(of: selection) { _, path in
           if let path { proxy.scrollTo(path) }
         }
       }
     }
-    .task(id: SearchRequest(query: trimmed, revision: model.catalogRevision)) {
-      hits = []
+    .onAppear { query = view.query }
+    .onChange(of: query) { _, text in
       selection = nil
-      guard let service = model.service else { return }
-      let request = trimmed
-      pending = request.count >= 3
-      // The catalog publishes its last file event just before marking the index ready.
-      while !Task.isCancelled {
-        let building = await service.isIndexing()
-        guard !Task.isCancelled else { return }
-        indexing = building
-        if !building { break }
-        do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
-      }
-      guard request.count >= 3 else { return }
-      do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
-      let found = await service.search(request)
-      guard !Task.isCancelled else { return }
-      hits = found
-      pending = false
+      dispatch(.searchQueryChanged(query: text))
     }
   }
 
-  private struct SearchRequest: Equatable {
-    let query: String
-    let revision: Int
+  private func open(_ path: String) {
+    guard allowsTap() else { return }
+    if case .recents = view.body {
+      dispatch(.recentOpened(path: path))
+    } else {
+      dispatch(.searchHitOpened(path: path))
+    }
   }
-
-  private func folder(_ path: String) -> String { path.isEmpty ? "/" : path + "/" }
-
-  private func open(_ path: String) { model.open(path) }
 
   private func move(_ step: Int) {
     let files = paths
@@ -102,11 +87,41 @@ struct SearchPanel: View {
     let previous = selection.flatMap { files.firstIndex(of: $0) } ?? (step > 0 ? -1 : files.count)
     selection = files[min(max(previous + step, 0), files.count - 1)]
   }
+}
 
-  private func row(path: String, name: String, folder: String?, hit: SearchHit?) -> some View {
-    Button { if !model.rowTouchMoved { open(path) } } label: {
+/// What the core says the panel holds, under the field.
+private struct SearchBodyView: View {
+  let content: SearchBody
+  let selection: String?
+  let open: (String) -> Void
+  @Environment(\.dynamicTypeSize) private var size
+
+  var body: some View {
+    switch content {
+    case .hint(let text), .searching(let text):
+      Text(text).foregroundStyle(Theme.muted).padding()
+    case .indexing(let text):
+      HStack(spacing: 12) {
+        ProgressView()
+        Text(text).foregroundStyle(Theme.muted)
+      }.padding().accessibilityElement(children: .combine)
+    case .recents(let title, let rows):
+      Text(title).themeFont(.headings, .headline).padding(.horizontal, 16).padding(.vertical, 8)
+        .accessibilityAddTraits(.isHeader)
+      ForEach(rows, id: \.path) { row in
+        self.row(path: row.path, name: row.name, folder: row.folder, icon: row.icon, hit: nil)
+      }
+    case .results(let hits):
+      ForEach(hits, id: \.path) { hit in
+        self.row(path: hit.path, name: hit.name, folder: hit.folder, icon: hit.icon, hit: hit)
+      }
+    }
+  }
+
+  private func row(path: String, name: String, folder: String?, icon: IconId, hit: SearchHit?) -> some View {
+    Button { open(path) } label: {
       HStack(alignment: .top, spacing: 8) {
-        Pixel(model.filesByPath[path]?.icon ?? "file").foregroundStyle(Theme.ink)
+        Pixel(icon.assetName).foregroundStyle(Theme.ink)
         VStack(alignment: .leading, spacing: 4) {
           let layout = size.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
@@ -119,8 +134,8 @@ struct SearchPanel: View {
               badge(hit)
             }
           }
-          if let hit, !hit.snippet.isEmpty {
-            Text(snippet(hit)).themeFont(.interface, .subheadline).foregroundStyle(Theme.muted)
+          if let hit, !hit.excerpt.isEmpty {
+            Text(excerpt(hit)).themeFont(.interface, .subheadline).foregroundStyle(Theme.muted)
               .lineLimit(1).truncationMode(.tail)
           }
         }
@@ -132,21 +147,30 @@ struct SearchPanel: View {
       .accessibilityIdentifier((hit == nil ? "recent." : "result.") + path).id(path)
   }
 
+  private func tint(_ tier: ScoreTier) -> Color {
+    switch tier {
+    case .high: Color(uiColor: Theme.success)
+    case .medium: Color(uiColor: Theme.warning)
+    case .low: Color(uiColor: Theme.info)
+    }
+  }
+
   private func badge(_ hit: SearchHit) -> some View {
-    let best = hits.first?.score ?? 0
-    let ratio = best > 0 ? hit.score / best : 0
-    let color = Color(uiColor: ratio >= 0.66 ? Theme.success : ratio >= 0.33 ? Theme.warning : Theme.info)
-    return Text(verbatim: String(format: "%.2f", hit.score))
+    let color = tint(hit.tier)
+    return Text(verbatim: hit.score)
       .themeFont(.interface, .caption1).monospacedDigit().foregroundStyle(color).fixedSize()
       .padding(.horizontal, 5).padding(.vertical, 2)
       .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
   }
 
-  private func snippet(_ hit: SearchHit) -> AttributedString {
-    var result = AttributedString(hit.snippet)
+  private func excerpt(_ hit: SearchHit) -> AttributedString {
+    var result = AttributedString(hit.excerpt)
+    let units = Array(hit.excerpt.utf16)
     for highlight in hit.highlights {
-      let ns = NSRange(location: Int(highlight.location), length: Int(highlight.length))
-      if let range = Range(ns, in: hit.snippet), let indices = Range(range, in: result) {
+      let start = Int(min(highlight.start, UInt32(units.count)))
+      let end = Int(min(max(highlight.end, highlight.start), UInt32(units.count)))
+      let ns = NSRange(location: start, length: end - start)
+      if let range = Range(ns, in: hit.excerpt), let indices = Range(range, in: result) {
         result[indices].backgroundColor = Color(uiColor: Theme.warning).opacity(0.3)
         result[indices].inlinePresentationIntent = .stronglyEmphasized
       }
@@ -157,6 +181,8 @@ struct SearchPanel: View {
 
 private struct SearchField: UIViewRepresentable {
   @Binding var query: String
+  let placeholder: String
+  let label: String
   let move: (Int) -> Void
   let close: () -> Void
   let openSelection: () -> Bool
@@ -171,10 +197,9 @@ private struct SearchField: UIViewRepresentable {
       if window != nil { DispatchQueue.main.async { [weak self] in self?.becomeFirstResponder() } }
     }
     override var keyCommands: [UIKeyCommand]? {
-      [(UIKeyCommand.inputUpArrow, #selector(up), "Previous result"), (UIKeyCommand.inputDownArrow, #selector(down), "Next result"),
-       (UIKeyCommand.inputEscape, #selector(escape), "Close search"), ("\r", #selector(enter), "Open result")].map { input, action, title in
+      [(UIKeyCommand.inputUpArrow, #selector(up)), (UIKeyCommand.inputDownArrow, #selector(down)),
+       (UIKeyCommand.inputEscape, #selector(escape)), ("\r", #selector(enter))].map { input, action in
         let key = UIKeyCommand(input: input, modifierFlags: [], action: action)
-        key.discoverabilityTitle = title
         key.wantsPriorityOverSystemBehavior = true
         return key
       }
@@ -197,13 +222,11 @@ private struct SearchField: UIViewRepresentable {
 
   func makeUIView(context: Context) -> Field {
     let field = Field()
-    field.placeholder = "Search"
     field.adjustsFontForContentSizeCategory = true
     field.autocorrectionType = .no
     field.autocapitalizationType = .none
     field.returnKeyType = .search
-    field.accessibilityLabel = "Search vault"
-    field.accessibilityIdentifier = "searchField"
+    field.accessibilityIdentifier = "search.field"
     field.addTarget(field, action: #selector(Field.changed), for: .editingChanged)
     field.delegate = field
     return field
@@ -212,6 +235,8 @@ private struct SearchField: UIViewRepresentable {
   func updateUIView(_ field: Field, context: Context) {
     field.font = ThemeFonts.ui(.interface, traits: field.traitCollection)
     field.textColor = UIColor(Theme.ink)
+    field.placeholder = placeholder
+    field.accessibilityLabel = label
     if field.text != query { field.text = query }
     field.update = { query = $0 }
     field.moveSelection = move

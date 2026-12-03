@@ -5,19 +5,6 @@ extension String {
   var filename: String { (self as NSString).lastPathComponent }
 }
 
-extension TreeNode {
-  var icon: String {
-    switch kind {
-    case .folder: "folder"
-    case .note: "note"
-    case .todo: "todo"
-    case .base: "base"
-    case .image: "image"
-    case .other: "file"
-    }
-  }
-}
-
 func fileMessage(_ error: Error) -> String {
   switch error {
   case VaultError.File(let message), VaultError.Catalog(let message): message

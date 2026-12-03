@@ -135,7 +135,7 @@ text = 6
 ["apps/native-ios/Datalith/AppModel.swift"]
 glyph = 1
 text = 4
-storage = 3
+storage = 2
 
 ["apps/native-ios/Datalith/BaseCellField.swift"]
 control = 5
@@ -187,11 +187,6 @@ text = 9
 control = 2
 text = 1
 
-["apps/native-ios/Datalith/SearchPanel.swift"]
-control = 4
-glyph = 2
-text = 13
-
 ["apps/native-ios/Datalith/SettingsView.swift"]
 control = 11
 glyph = 3
@@ -199,9 +194,9 @@ text = 18
 storage = 3
 
 ["apps/native-ios/Datalith/Shell.swift"]
-control = 21
+control = 19
 glyph = 1
-text = 14
+text = 13
 
 ["apps/native-ios/Datalith/Theme.swift"]
 control = 4

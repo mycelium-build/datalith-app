@@ -28,16 +28,12 @@ actor VaultService {
     self.vault = vault
   }
 
-  /// Listens to the catalog's changes; returns the tree.
-  func subscribe(events: CatalogEvents) throws -> [TreeNode] {
+  /// Listens to the catalog's changes.
+  func subscribe(events: CatalogEvents) throws {
     try vault?.subscribe(listener: events)
     listener = events
-    return try tree()
   }
 
-  func tree() throws -> [TreeNode] { try vault?.tree() ?? [] }
-  func isIndexing() -> Bool { vault?.isIndexing() ?? false }
-  func search(_ query: String) -> [SearchHit] { vault?.search(query: query) ?? [] }
   func evaluateBase(_ path: String, selected: String?, metrics: BaseMetrics) throws -> ([BaseViewInfo], String?, BaseState) {
     guard let base = try vault?.openBase(path: path) else { throw CocoaError(.fileNoSuchFile) }
     let views = try base.views()

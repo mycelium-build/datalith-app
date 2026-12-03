@@ -13,7 +13,6 @@ mod tree;
 pub use todo::*;
 
 use std::io::Write as _;
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 #[cfg(test)]
@@ -50,34 +49,6 @@ impl From<std::io::Error> for VaultError {
             message: error.to_string(),
         }
     }
-}
-
-/// A highlighted range of a search snippet, in UTF-16 (until S4I moves search to the core).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Record)]
-pub struct SnippetRange {
-    pub location: u64,
-    pub length: u64,
-}
-
-fn units(text: &str) -> u64 {
-    u64::try_from(text.encode_utf16().count()).unwrap_or(u64::MAX)
-}
-
-fn utf16_range(text: &str, bytes: Range<usize>) -> Option<SnippetRange> {
-    Some(SnippetRange {
-        location: units(text.get(..bytes.start)?),
-        length: units(text.get(bytes)?),
-    })
-}
-
-#[derive(uniffi::Record)]
-pub struct SearchHit {
-    pub path: String,
-    pub name: String,
-    pub folder: String,
-    pub score: f32,
-    pub snippet: String,
-    pub highlights: Vec<SnippetRange>,
 }
 
 #[uniffi::export(callback_interface)]
@@ -278,42 +249,10 @@ impl Vault {
         Ok(())
     }
 
+    /// The index is still being built (the Base screens wait for it, until S6).
     #[must_use]
     pub fn is_indexing(&self) -> bool {
         self.catalog.state() == datalith_vault::CatalogState::Syncing
-    }
-
-    #[must_use]
-    pub fn search(&self, query: &str) -> Vec<SearchHit> {
-        let query = query.trim();
-        if query.len() < 3 {
-            return Vec::new();
-        }
-        self.catalog
-            .search(query)
-            .into_iter()
-            .filter_map(|hit| {
-                let path = relative(&self.root, &hit.path)?;
-                let folder = Path::new(&path)
-                    .parent()
-                    .and_then(Path::to_str)
-                    .unwrap_or_default()
-                    .into();
-                let highlights = hit
-                    .highlights
-                    .into_iter()
-                    .filter_map(|range| utf16_range(&hit.snippet, range))
-                    .collect();
-                Some(SearchHit {
-                    name: path::display_name(&hit.path).to_owned(),
-                    folder,
-                    path,
-                    score: hit.score,
-                    snippet: hit.snippet,
-                    highlights,
-                })
-            })
-            .collect()
     }
 }
 

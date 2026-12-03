@@ -49,6 +49,13 @@ struct SurfaceHost: View {
           }
         }
         .frame(maxWidth: .infinity)
+      case .searchBar:
+        // Beside the search field.
+        HStack(spacing: 0) {
+          ForEach(surface.items, id: \.key) { item in
+            ItemView(item: item, kind: surface.kind, dispatch: dispatch, action: action)
+          }
+        }
       case .keyboardBar:
         // Over the keyboard: the editing keys scroll, or the suggestions for the wiki link being
         // typed are drawn where they were; the last group (✓) stays pinned at the end.

@@ -2,6 +2,18 @@ use super::*;
 use anyhow::{Context as _, Result, ensure};
 use std::time::{Duration, Instant};
 
+/// The vault-relative paths the catalog finds for `query` (search moved to the core in S4C).
+fn search(vault: &Vault, query: &str) -> Vec<String> {
+    datalith_vault::search::presentation::searchable(query).map_or_default(|query| {
+        vault
+            .catalog
+            .search(query)
+            .into_iter()
+            .filter_map(|hit| relative(&vault.root, &hit.path))
+            .collect()
+    })
+}
+
 fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
     std::fs::create_dir_all(dst)?;
     for item in src.read_dir()? {
@@ -20,49 +32,6 @@ fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
 }
 
 #[test]
-fn desktop_search_parity() -> Result<()> {
-    let temp = tempfile::tempdir()?;
-    let root = temp.path().join("docs");
-    copy_dir(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/vault"),
-        &root,
-    )?;
-    let vault = Vault::open(
-        root.to_str().context("root")?,
-        temp.path().to_str().context("temp")?,
-    )?;
-    let desktop_root = temp.path().join("desktop-docs");
-    copy_dir(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/vault"),
-        &desktop_root,
-    )?;
-    let desktop_catalog = VaultCatalog::open(&desktop_root, registered_file_types())?;
-    let start = Instant::now();
-    while vault.is_indexing() || desktop_catalog.state() == datalith_vault::CatalogState::Syncing {
-        ensure!(
-            start.elapsed() < Duration::from_secs(60),
-            "catalog timed out"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    for query in ["vault", "Markdown", "project"] {
-        let hits = vault.search(query);
-        let desktop = desktop_catalog.search(query);
-        ensure!(!hits.is_empty(), "expected matches for {query}");
-        for hit in hits.iter().take(3) {
-            println!("{query}: {} {:.2}", hit.path, hit.score);
-        }
-        ensure!(
-            hits.iter()
-                .map(|h| (desktop_root.join(&h.path), h.score.to_bits()))
-                .eq(desktop.into_iter().map(|h| (h.path, h.score.to_bits()))),
-            "ranked paths or scores differ for {query}"
-        );
-    }
-    Ok(())
-}
-
-#[test]
 fn search_refreshes_after_writes() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
@@ -72,7 +41,7 @@ fn search_refreshes_after_writes() -> Result<()> {
         root.to_str().context("temp")?,
     )?;
     let start = Instant::now();
-    while vault.is_indexing() {
+    while vault.catalog.state() == datalith_vault::CatalogState::Syncing {
         ensure!(
             start.elapsed() < Duration::from_secs(60),
             "catalog timed out"
@@ -81,20 +50,18 @@ fn search_refreshes_after_writes() -> Result<()> {
     }
     vault.write("Basics.md", "Heliotrope")?;
     ensure!(
-        vault
-            .search("Heliotrope")
+        search(&vault, "Heliotrope")
             .iter()
-            .any(|hit| hit.path == "Basics.md")
+            .any(|path| path == "Basics.md")
     );
     std::fs::write(root.join("Basics.md"), "Periwinkle")?;
     vault.refresh("Basics.md")?;
     ensure!(
-        vault
-            .search("Periwinkle")
+        search(&vault, "Periwinkle")
             .iter()
-            .any(|hit| hit.path == "Basics.md")
+            .any(|path| path == "Basics.md")
     );
-    ensure!(vault.search("ab").is_empty());
+    ensure!(search(&vault, "ab").is_empty());
     ensure!(vault.read("../outside").is_err());
     Ok(())
 }
