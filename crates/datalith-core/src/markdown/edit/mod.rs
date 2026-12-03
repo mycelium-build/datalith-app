@@ -16,7 +16,7 @@
 //! | Bold, Italic | [`emphasis::toggle_wrap`]: unwraps only a selection that is exactly a wrapped run | [`emphasis::toggle_emphasis`]: a caret or selection inside a run removes it (decision 5, the iOS rule) |
 //! | Wikilink key | [`emphasis::toggle_wrap`] with `[[` `]]` | the same rule, as [`emphasis::wrap_plan`] |
 //! | Return in a list | the editor's plain line break (no continuation) | [`list::plan_return`] (decision 6) |
-//! | Heading, Task | none | [`list::cycle_heading`], [`list::toggle_line_prefix`] |
+//! | Heading, Task | none | [`list::cycle_heading`], [`list::toggle_task`] |
 //! | Indent, Outdent | the editor's own Tab (gpui-kit) | [`list::indent`], [`list::outdent`] |
 //! | Wikilink context | [`wikilink::wiki_link_at`], [`wikilink::MIN_QUERY_CHARS`] | the same functions (decision 7) |
 
@@ -167,7 +167,7 @@ pub fn command(text: &str, selection: Range<usize>, command: Command) -> Option<
         Command::Italic => emphasis::toggle_emphasis(text, selection, emphasis::Emphasis::Italic),
         Command::Wikilink => emphasis::wrap_plan(text, selection, "[[", "]]"),
         Command::Heading => list::cycle_heading(text, selection),
-        Command::Task => list::toggle_line_prefix(text, selection, list::TASK_PREFIX),
+        Command::Task => list::toggle_task(text, selection),
         Command::Indent => list::indent(text, selection),
         Command::Outdent => list::outdent(text, selection),
     }

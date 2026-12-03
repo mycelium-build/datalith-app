@@ -122,6 +122,56 @@ pub fn toggle_line_prefix(text: &str, selection: Range<usize>, prefix: &str) -> 
     super::plan_keeping_selection(vec![edit], &selection)
 }
 
+/// The Task key: a plain line becomes a task (`- [ ] `, after its indent), a list item gains a
+/// checkbox after its marker (`- item` becomes `- [ ] item`, never `- [ ] - item`), and a task
+/// loses its checkbox and stays a list item (`- [x] item` becomes `- item`). The selection keeps
+/// its characters.
+#[must_use]
+pub fn toggle_task(text: &str, selection: Range<usize>) -> Option<EditPlan> {
+    text.get(selection.clone())?;
+    let start = super::line_start(text, selection.start);
+    let line = text.get(start..super::line_end(text, start))?;
+    let indent = indent_of(line);
+    let body = line.get(indent..)?;
+    let marker = ["- ", "* ", "+ "]
+        .iter()
+        .find(|marker| body.starts_with(**marker))
+        .map(|marker| marker.len())
+        .or_else(|| {
+            let (_, rest) = numbered(body)?;
+            Some(body.len().saturating_sub(rest.len()))
+        });
+    let edit = if let Some(marker) = marker {
+        let at = start.saturating_add(indent).saturating_add(marker);
+        let rest = body.get(marker..)?;
+        // `[ ] ` before the item's text, or a bare `[ ]` ending the line.
+        let checkbox = ["[ ] ", "[x] ", "[X] ", "[ ]", "[x]", "[X]"]
+            .iter()
+            .find(|checkbox| {
+                rest.strip_prefix(**checkbox)
+                    .is_some_and(|after| checkbox.ends_with(' ') || after.is_empty())
+            })
+            .map(|checkbox| checkbox.len());
+        match checkbox {
+            Some(width) => TextEdit {
+                range: at..at.saturating_add(width),
+                replacement: String::new(),
+            },
+            None => TextEdit {
+                range: at..at,
+                replacement: "[ ] ".to_owned(),
+            },
+        }
+    } else {
+        let at = start.saturating_add(indent);
+        TextEdit {
+            range: at..at,
+            replacement: TASK_PREFIX.to_owned(),
+        }
+    };
+    super::plan_keeping_selection(vec![edit], &selection)
+}
+
 /// The Heading key (iOS rule): no heading becomes `# `, `# ` becomes `## `, `## ` becomes
 /// `### `, and `### ` or deeper loses its heading. The selection keeps its characters.
 #[must_use]
@@ -370,13 +420,27 @@ mod tests {
     #[test]
     fn line_prefix_and_indent_table() {
         type Command = fn(&str, Range<usize>) -> Option<EditPlan>;
-        let task: Command = |text, selection| toggle_line_prefix(text, selection, TASK_PREFIX);
+        let task: Command = toggle_task;
         let table: &[(&str, Command, &str, Option<&str>)] = &[
+            // A plain line becomes a task, a list item gains a checkbox, and a task loses it and
+            // stays a list item: never `- [ ] - item`.
             ("task", task, "it|em", Some("- [ ] it|em")),
-            ("task", task, "- [ ] it|em", Some("it|em")),
-            ("task", task, "- [ |] item", Some("|item")),
+            ("task", task, "  it|em", Some("  - [ ] it|em")),
+            ("task", task, "- it|em", Some("- [ ] it|em")),
+            ("task", task, "* it|em", Some("* [ ] it|em")),
+            ("task", task, "  - it|em", Some("  - [ ] it|em")),
+            ("task", task, "1. it|em", Some("1. [ ] it|em")),
+            ("task", task, "- |", Some("- [ ] |")),
+            ("task", task, "- 🦀|", Some("- [ ] 🦀|")),
+            ("task", task, "- [ ] it|em", Some("- it|em")),
+            ("task", task, "- [x] it|em", Some("- it|em")),
+            ("task", task, "  - [X] it|em", Some("  - it|em")),
+            ("task", task, "3. [ ] it|em", Some("3. it|em")),
+            ("task", task, "- [ ]|", Some("- |")),
+            ("task", task, "- [ |] item", Some("- |item")),
             ("task", task, "a\nb|", Some("a\n- [ ] b|")),
             ("task", task, "[it]em", Some("- [ ] [it]em")),
+            ("task", task, "-not|", Some("- [ ] -not|")),
             ("heading", cycle_heading, "Ti|tle", Some("# Ti|tle")),
             ("heading", cycle_heading, "# Ti|tle", Some("## Ti|tle")),
             ("heading", cycle_heading, "## Ti|tle", Some("### Ti|tle")),
