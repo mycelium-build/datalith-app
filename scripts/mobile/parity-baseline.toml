@@ -137,11 +137,11 @@ glyph = 4
 text = 19
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/workspace/Workspace.kt"]
-text = 10
+text = 6
 
 ["apps/native-ios/Datalith/AppModel.swift"]
 glyph = 1
-text = 7
+text = 6
 storage = 3
 
 ["apps/native-ios/Datalith/BaseCellField.swift"]
@@ -179,9 +179,9 @@ control = 3
 text = 1
 
 ["apps/native-ios/Datalith/KanbanView.swift"]
-control = 10
+control = 9
 glyph = 1
-text = 6
+text = 5
 
 ["apps/native-ios/Datalith/LicenseNotice.swift"]
 text = 6
