@@ -1,0 +1,697 @@
+//! The content's rules (S2C): its bottom bar, a note's modes and taps, links, and ← → (spec §5.12,
+//! §5.13; iOS §4.11, §4.12; handbook "Bars", "Opening files"; architecture §7.4, §11 decisions
+//! 1–3). Each runs the `TestShell` on a copy of the docs vault.
+#![allow(clippy::panic_in_result_fn, reason = "a test fails by asserting")]
+
+use std::path::{Path, PathBuf};
+
+use datalith_native_core::catalog::{self, SettingId, SurfaceId};
+use datalith_native_core::document::HISTORY_LIMIT;
+use std::sync::Arc;
+
+use datalith_native_core::Platform;
+use datalith_native_core::testing::{DirProvider, ProviderPlatform, TestShell};
+use datalith_native_core::update::Event;
+use datalith_native_core::{
+    Action, AppConfig, BarsView, CommandId, DocumentBody, DocumentView, Effect, LayoutClass,
+    PlatformKind, ReaderView, SpanRole, Update, ViewPosition,
+};
+
+type TestResult = Result<(), String>;
+
+static DOCUMENTATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The documentation's index is shared by every test of the binary: one opens it at a time.
+fn documentation_lock() -> std::sync::MutexGuard<'static, ()> {
+    DOCUMENTATION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn error(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
+
+fn config(dir: &Path, layout: LayoutClass) -> AppConfig {
+    AppConfig {
+        data_dir: dir.join("data").display().to_string(),
+        cache_dir: dir.join("cache").display().to_string(),
+        platform: PlatformKind::Android,
+        layout,
+        system_dark: false,
+        locale: "en".to_owned(),
+    }
+}
+
+/// A note with every kind of tap target, added to the copy.
+const TAPS: &str = "# Taps\n\nPlain words, [[Basics]], [site](https://example.com/a) and [[Nowhere]].\n\n- [ ] first\n- [x] second\n";
+
+/// The docs vault copied to `dir/Fixture`, with `Taps.md`.
+fn vault(dir: &Path) -> Result<PathBuf, String> {
+    let vault = dir.join("Fixture");
+    datalith_vault::testing::copy_docs_vault(&vault).map_err(error)?;
+    std::fs::write(vault.join("Taps.md"), TAPS).map_err(error)?;
+    std::fs::write(vault.join("Ping.md"), "[[Pong]]\n").map_err(error)?;
+    std::fs::write(vault.join("Pong.md"), "[[Ping]]\n").map_err(error)?;
+    vault.canonicalize().map_err(error)
+}
+
+fn grant(path: &Path) -> String {
+    path.display().to_string()
+}
+
+/// The app started on `dir` with the fixture picked.
+fn opened(dir: &Path, vault: &Path, layout: LayoutClass) -> TestShell {
+    let mut shell = TestShell::new(config(dir, layout));
+    shell.dispatch(Action::AppStarted);
+    shell.dispatch(Action::VaultPicked {
+        grant: grant(vault),
+        name: "Fixture".to_owned(),
+    });
+    shell
+}
+
+/// Switches to the read-only documentation (the vault switcher offers it).
+fn documentation(shell: &mut TestShell) {
+    command(shell, CommandId::VaultSwitch);
+    command(shell, CommandId::VaultOpenDocumentation);
+}
+
+fn open(shell: &mut TestShell, path: &str) {
+    shell.dispatch(Action::FileOpened {
+        path: path.to_owned(),
+    });
+}
+
+fn document(shell: &TestShell) -> Result<DocumentView, String> {
+    shell
+        .snapshot()
+        .document
+        .ok_or_else(|| "no document".to_owned())
+}
+
+fn bars(shell: &TestShell) -> Result<BarsView, String> {
+    shell.snapshot().bars.ok_or_else(|| "no bars".to_owned())
+}
+
+fn path(shell: &TestShell) -> Option<String> {
+    shell.snapshot().document.and_then(|document| document.path)
+}
+
+/// The bar's keys, each with its enabled state; `None` when the bar is hidden.
+fn bar(shell: &TestShell) -> Result<Option<Vec<(String, bool)>>, String> {
+    let bars = bars(shell)?;
+    Ok(bars.visible.then(|| {
+        bars.bar
+            .items
+            .into_iter()
+            .map(|item| (item.key, item.enabled))
+            .collect()
+    }))
+}
+
+fn reader(shell: &TestShell) -> Result<ReaderView, String> {
+    match document(shell)?.body {
+        DocumentBody::NoteReading { reader } => Ok(reader),
+        other => Err(format!("not reading: {other:?}")),
+    }
+}
+
+/// The block and span of the first span showing `text`.
+fn span_of(shell: &TestShell, text: &str) -> Result<(u32, u32, u32), String> {
+    let reader = reader(shell)?;
+    for block in &reader.blocks {
+        for (index, span) in block.spans.iter().enumerate() {
+            if span.text == text {
+                let index = u32::try_from(index).map_err(error)?;
+                return Ok((block.id, index, span.source_start));
+            }
+        }
+    }
+    Err(format!("no span {text:?}"))
+}
+
+fn tap(shell: &mut TestShell, text: &str, count: u32) -> TestResult {
+    let (block, span, offset) = span_of(shell, text)?;
+    shell.dispatch(Action::ReaderTapped {
+        block,
+        span: Some(span),
+        source_offset: offset,
+        count,
+    });
+    Ok(())
+}
+
+fn command(shell: &mut TestShell, id: CommandId) {
+    shell.dispatch(Action::Command { id });
+}
+
+fn history(shell: &TestShell) -> (Vec<String>, Vec<String>) {
+    shell.state().vault.as_ref().map_or_default(|vault| {
+        let paths = |stack: &[datalith_native_core::document::HistoryEntry]| {
+            stack.iter().map(|entry| entry.path.clone()).collect()
+        };
+        (paths(&vault.history.back), paths(&vault.history.forward))
+    })
+}
+
+fn toasts(shell: &TestShell) -> Vec<String> {
+    shell
+        .state()
+        .toasts
+        .iter()
+        .map(|toast| toast.text.clone())
+        .collect()
+}
+
+fn editing(shell: &TestShell) -> Result<Option<datalith_native_core::EditorStart>, String> {
+    Ok(match document(shell)?.body {
+        DocumentBody::NoteEditing { editor } => Some(editor),
+        _ => None,
+    })
+}
+
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "compared with a bar, which may be hidden"
+)]
+fn keys(list: &[&str], enabled: &[bool]) -> Option<Vec<(String, bool)>> {
+    Some(
+        list.iter()
+            .zip(enabled)
+            .map(|(key, on)| ((*key).to_owned(), *on))
+            .collect(),
+    )
+}
+
+/// The bottom bar per context, write access and layout (spec §5.12, §5.13; iOS §4.11, §4.12): ←
+/// → first, greyed on a fresh trail; Edit in reading, Read in editing with the keyboard down,
+/// no bar with it up; Share on notes and images; the sidebar toggle on wide layouts; ← → alone
+/// on an empty vault, a todo list and a Base (their actions come with their slices); no Edit in a
+/// read-only vault; no bar without a vault.
+#[test]
+fn bars_match_the_spec_table() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let mut fresh = TestShell::new(config(dir.path(), LayoutClass::Compact));
+    fresh.dispatch(Action::AppStarted);
+    assert_eq!(bar(&fresh)?, None, "no vault: no bar");
+    drop(fresh);
+
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
+    let nav = ["nav.back", "nav.forward"];
+    assert_eq!(bar(&shell)?, keys(&nav, &[false, false]), "empty");
+    open(&mut shell, "Welcome.md");
+    let reading = keys(
+        &["nav.back", "nav.forward", "note.edit", "content.share"],
+        &[false, false, true, true],
+    );
+    assert_eq!(bar(&shell)?, reading, "note reading");
+    command(&mut shell, CommandId::NoteEdit);
+    let editing = keys(
+        &["nav.back", "nav.forward", "note.read", "content.share"],
+        &[false, false, true, true],
+    );
+    assert_eq!(bar(&shell)?, editing, "note editing, keyboard down");
+    shell.dispatch(Action::EditorKeyboardChanged { visible: true });
+    assert_eq!(bar(&shell)?, None, "note editing, keyboard up");
+    shell.dispatch(Action::EditorKeyboardDone);
+    open(&mut shell, "examples/bases/notes/covers/deep-work.png");
+    let image = keys(
+        &["nav.back", "nav.forward", "content.share"],
+        &[false, false, true],
+    );
+    assert_eq!(bar(&shell)?, image, "image");
+    for other in ["Tour.todotxt", "Overview.base"] {
+        open(&mut shell, other);
+        assert_eq!(bar(&shell)?, keys(&nav, &[false, false]), "{other}");
+    }
+    shell.dispatch(Action::LayoutChanged {
+        class: LayoutClass::Wide,
+    });
+    open(&mut shell, "Welcome.md");
+    let wide = keys(
+        &[
+            "nav.back",
+            "nav.forward",
+            "sidebar.toggle",
+            "note.edit",
+            "content.share",
+        ],
+        &[false, false, true, true, true],
+    );
+    assert_eq!(bar(&shell)?, wide, "wide note reading");
+    // The toggle hides and shows the docked sidebar.
+    command(&mut shell, CommandId::SidebarToggle);
+    assert_eq!(
+        shell.snapshot().shell.map(|view| view.sidebar_hidden),
+        Some(true)
+    );
+    command(&mut shell, CommandId::SidebarToggle);
+    assert_eq!(
+        shell.snapshot().shell.map(|view| view.sidebar_hidden),
+        Some(false)
+    );
+    drop(shell);
+
+    let _documentation = documentation_lock();
+    let mut docs = opened(dir.path(), &fixture, LayoutClass::Compact);
+    documentation(&mut docs);
+    let read_only = keys(
+        &["nav.back", "nav.forward", "content.share"],
+        &[false, false, true],
+    );
+    assert_eq!(path(&docs).as_deref(), Some("Welcome.md"));
+    assert_eq!(bar(&docs)?, read_only, "read-only note");
+    Ok(())
+}
+
+/// The handbook's bar rules, in every state a journey goes through: ← → first and always there,
+/// at most 5 items on a compact layout, no Delete, no file or vault action, catalog order.
+fn bar_invariants(update: &Update, context: &str) {
+    assert!(update.bars.is_some(), "{context}: no bars");
+    let Some(bars) = &update.bars else {
+        return;
+    };
+    assert_eq!(bars.bar.surface, SurfaceId::ContentBar, "{context}");
+    let keys: Vec<&str> = bars
+        .bar
+        .items
+        .iter()
+        .map(|item| item.key.as_str())
+        .collect();
+    assert_eq!(
+        keys.get(..2),
+        Some(&["nav.back", "nav.forward"][..]),
+        "{context}: ← → first"
+    );
+    if update.shell.as_ref().map(|shell| shell.layout) == Some(LayoutClass::Compact) {
+        assert!(keys.len() <= 5, "{context}: {keys:?}");
+    }
+    for item in &bars.bar.items {
+        assert!(
+            item.command != CommandId::FileDelete && !item.destructive,
+            "{context}: Delete in the bar"
+        );
+        assert!(
+            !["file.", "vault.", "settings."]
+                .iter()
+                .any(|prefix| item.key.starts_with(prefix)),
+            "{context}: {} is a file or vault action",
+            item.key
+        );
+    }
+    let placed: Vec<CommandId> = catalog::placements(SurfaceId::ContentBar)
+        .iter()
+        .map(|placement| placement.command)
+        .collect();
+    let mut rest = placed.iter();
+    assert!(
+        bars.bar
+            .items
+            .iter()
+            .all(|item| rest.any(|command| *command == item.command)),
+        "{context}: not in catalog order"
+    );
+}
+
+#[test]
+fn bar_invariants_hold_for_every_state() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    for layout in [LayoutClass::Compact, LayoutClass::Wide] {
+        let mut shell = opened(dir.path(), &fixture, layout);
+        let journey: Vec<Action> = vec![
+            Action::FileOpened {
+                path: "Welcome.md".to_owned(),
+            },
+            Action::Command {
+                id: CommandId::NoteEdit,
+            },
+            Action::EditorKeyboardChanged { visible: false },
+            Action::Command {
+                id: CommandId::NoteRead,
+            },
+            Action::FileOpened {
+                path: "Tour.todotxt".to_owned(),
+            },
+            Action::FileOpened {
+                path: "examples/bases/Library.base".to_owned(),
+            },
+            Action::FileOpened {
+                path: "examples/bases/notes/covers/deep-work.png".to_owned(),
+            },
+            Action::Command {
+                id: CommandId::VaultSwitch,
+            },
+            Action::SheetDismissed,
+            Action::DrawerSettled { open: true },
+        ];
+        bar_invariants(&shell.snapshot(), &format!("{layout:?}: start"));
+        for (step, action) in journey.into_iter().enumerate() {
+            shell.dispatch(action);
+            bar_invariants(&shell.snapshot(), &format!("{layout:?}: step {step}"));
+        }
+        open(&mut shell, "Welcome.md");
+        tap(&mut shell, "Basics", 1)?;
+        bar_invariants(&shell.snapshot(), &format!("{layout:?}: after a link"));
+        assert_eq!(
+            bar(&shell)?
+                .and_then(|items| items.first().cloned())
+                .map(|(_, enabled)| enabled),
+            Some(true),
+            "← is enabled after a link"
+        );
+    }
+    Ok(())
+}
+
+/// Spec §5.13: a single tap follows links and toggles checkboxes and nothing else; a double tap
+/// edits at the caret; pen, eye and ✓; read-only has no editing and inert checkboxes; the open
+/// mode setting; Back and Escape leave editing first; the drawer and search wait while editing.
+#[test]
+fn note_mode_rules() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
+    open(&mut shell, "Taps.md");
+    let visit = document(&shell)?.visit;
+
+    // A single tap on plain text does nothing.
+    let jobs = shell.jobs.len();
+    tap(&mut shell, "Plain words, ", 1)?;
+    assert!(editing(&shell)?.is_none());
+    assert_eq!(shell.jobs.len(), jobs, "a tap on text asks for nothing");
+    assert_eq!(document(&shell)?.visit, visit);
+
+    // A single tap on a checkbox toggles it in the file, without editing.
+    let first = reader(&shell)?
+        .blocks
+        .iter()
+        .find(|block| block.task == Some(false))
+        .map(|block| block.id)
+        .ok_or("no open task")?;
+    shell.dispatch(Action::ReaderCheckboxTapped { block: first });
+    let written = std::fs::read_to_string(fixture.join("Taps.md")).map_err(error)?;
+    assert!(written.contains("- [x] first"), "{written}");
+    assert_eq!(
+        reader(&shell)?
+            .blocks
+            .iter()
+            .find(|block| block.id == first)
+            .and_then(|block| block.task),
+        Some(true)
+    );
+    assert!(reader(&shell)?.tasks_enabled);
+
+    // A double tap edits with the caret where it landed, keyboard up.
+    let (block, span, offset) = span_of(&shell, "Plain words, ")?;
+    shell.dispatch(Action::ReaderTapped {
+        block,
+        span: Some(span),
+        source_offset: offset + 3,
+        count: 2,
+    });
+    let editor = editing(&shell)?.ok_or("not editing")?;
+    assert_eq!((editor.caret, editor.focus), (Some(offset + 3), true));
+    assert_eq!(editor.text, written);
+    // While editing, the drawer and search wait.
+    let view = shell.snapshot().shell.ok_or("no shell")?;
+    assert!(!view.drawer_swipe && !view.search_pull);
+    shell.dispatch(Action::DrawerSettled { open: true });
+    assert!(!shell.state().drawer_open);
+    // ✓ returns to reading and drops the keyboard.
+    shell.effects.clear();
+    shell.dispatch(Action::EditorKeyboardChanged { visible: true });
+    shell.dispatch(Action::EditorKeyboardDone);
+    assert!(editing(&shell)?.is_none());
+    assert!(shell.effects.contains(&Effect::DismissKeyboard));
+    assert!(reader(&shell).is_ok(), "read again");
+
+    // Pen → editing; the eye → reading. Each editing session is a new generation.
+    command(&mut shell, CommandId::NoteEdit);
+    let pen = editing(&shell)?.ok_or("pen did not edit")?;
+    assert!(pen.focus && pen.generation > editor.generation);
+    command(&mut shell, CommandId::NoteRead);
+    assert!(editing(&shell)?.is_none());
+
+    // Text the shell did not save: Read waits for the save, and a failed save stays in editing.
+    command(&mut shell, CommandId::NoteEdit);
+    shell.dispatch(Action::DocumentUnsaved { unsaved: true });
+    shell.effects.clear();
+    command(&mut shell, CommandId::NoteRead);
+    assert_eq!(shell.effects, [Effect::FlushDocument]);
+    assert!(editing(&shell)?.is_some());
+    shell.dispatch(Action::DocumentFlushed { saved: false });
+    assert!(editing(&shell)?.is_some());
+    assert!(
+        toasts(&shell)
+            .iter()
+            .any(|text| text.contains("stays in editing"))
+    );
+    shell.dispatch(Action::EditorKeyboardDone);
+    shell.dispatch(Action::DocumentFlushed { saved: true });
+    assert!(editing(&shell)?.is_none());
+
+    // Back (Android) and Escape leave editing before anything else.
+    command(&mut shell, CommandId::NoteEdit);
+    shell.dispatch(Action::SystemBack);
+    assert!(editing(&shell)?.is_none());
+    assert_eq!(path(&shell).as_deref(), Some("Taps.md"));
+    command(&mut shell, CommandId::NoteEdit);
+    shell.dispatch(Action::Dismiss);
+    assert!(editing(&shell)?.is_none());
+
+    // "Open notes in: Editing" opens a note in editing with the keyboard down: the eye shows.
+    shell.dispatch(Action::SettingSet {
+        id: SettingId::GeneralOpenMode,
+        value: "editing".to_owned(),
+    });
+    open(&mut shell, "Basics.md");
+    let start = editing(&shell)?.ok_or("not opened in editing")?;
+    assert!(!start.focus && start.caret.is_none());
+    assert!(bar(&shell)?.is_some_and(|items| items.iter().any(|(key, _)| key == "note.read")));
+    // A value the schema does not offer changes nothing.
+    shell.dispatch(Action::SettingSet {
+        id: SettingId::GeneralOpenMode,
+        value: "sideways".to_owned(),
+    });
+    open(&mut shell, "Search.md");
+    assert!(editing(&shell)?.is_some());
+    shell.dispatch(Action::SettingSet {
+        id: SettingId::GeneralOpenMode,
+        value: "reading".to_owned(),
+    });
+    drop(shell);
+    read_only_notes_never_edit(dir.path(), &fixture)
+}
+
+/// A read-only vault (a provider grant without write access): no pen, no double-tap editing,
+/// inert checkboxes, even when the setting says Editing; links still follow.
+fn read_only_notes_never_edit(dir: &Path, fixture: &Path) -> TestResult {
+    let platform = ProviderPlatform::default();
+    platform.add("content://read-only", &DirProvider::new(fixture), false);
+    let host: Arc<dyn Platform> = Arc::new(platform);
+    let mut docs = TestShell::with_host(config(dir, LayoutClass::Compact), host);
+    docs.dispatch(Action::AppStarted);
+    docs.dispatch(Action::VaultPicked {
+        grant: "content://read-only".to_owned(),
+        name: "Read only".to_owned(),
+    });
+    docs.dispatch(Action::SettingSet {
+        id: SettingId::GeneralOpenMode,
+        value: "editing".to_owned(),
+    });
+    open(&mut docs, "Taps.md");
+    assert!(editing(&docs)?.is_none(), "read-only opens in reading");
+    assert!(
+        bar(&docs)?.is_some_and(|items| items.iter().all(|(key, _)| key != "note.edit")),
+        "no pen"
+    );
+    command(&mut docs, CommandId::NoteEdit);
+    assert!(editing(&docs)?.is_none());
+    tap(&mut docs, "Plain words, ", 2)?;
+    assert!(editing(&docs)?.is_none());
+    assert!(!reader(&docs)?.tasks_enabled);
+    let task = reader(&docs)?
+        .blocks
+        .iter()
+        .find(|block| block.task.is_some())
+        .map(|block| block.id)
+        .ok_or("no task")?;
+    let jobs = docs.jobs.len();
+    let before = std::fs::read_to_string(fixture.join("Taps.md")).map_err(error)?;
+    docs.dispatch(Action::ReaderCheckboxTapped { block: task });
+    assert_eq!(docs.jobs.len(), jobs, "no write from a read-only vault");
+    assert_eq!(
+        std::fs::read_to_string(fixture.join("Taps.md")).map_err(error)?,
+        before
+    );
+    // Links still follow.
+    tap(&mut docs, "Basics", 1)?;
+    assert_eq!(path(&docs).as_deref(), Some("Basics.md"));
+    Ok(())
+}
+
+/// Links (spec §5.13; desktop rule, `datalith_vault::links`): a wiki link opens its note, an
+/// external link asks the system, an unresolved one says it is not found, a property link
+/// follows.
+#[test]
+fn links_follow_like_the_desktop() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    std::fs::write(
+        fixture.join("Props.md"),
+        "---\nsee: \"[[Search]]\"\n---\nBody\n",
+    )
+    .map_err(error)?;
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
+    open(&mut shell, "Taps.md");
+    let roles: Vec<SpanRole> = reader(&shell)?
+        .blocks
+        .iter()
+        .flat_map(|block| block.spans.iter().map(|span| span.role))
+        .collect();
+    assert!(roles.contains(&SpanRole::Wikilink) && roles.contains(&SpanRole::UnresolvedWikilink));
+    tap(&mut shell, "site", 1)?;
+    assert!(shell.effects.contains(&Effect::OpenUrl {
+        url: "https://example.com/a".to_owned(),
+        in_app: true,
+    }));
+    assert_eq!(path(&shell).as_deref(), Some("Taps.md"));
+    tap(&mut shell, "Nowhere", 1)?;
+    assert!(toasts(&shell).contains(&"Link target not found: Nowhere".to_owned()));
+    assert_eq!(path(&shell).as_deref(), Some("Taps.md"));
+    tap(&mut shell, "Basics", 1)?;
+    assert_eq!(path(&shell).as_deref(), Some("Basics.md"));
+    open(&mut shell, "Props.md");
+    shell.dispatch(Action::PropertyTapped {
+        property: 0,
+        value: Some(0),
+        count: 1,
+    });
+    assert_eq!(path(&shell).as_deref(), Some("Search.md"));
+    Ok(())
+}
+
+fn viewport(shell: &mut TestShell, encoded: &str) -> Result<(), String> {
+    let visit = document(shell)?.visit;
+    shell.send(Event::Viewport {
+        visit,
+        position: ViewPosition {
+            encoded: encoded.to_owned(),
+        },
+    });
+    Ok(())
+}
+
+/// Handbook "Opening files" and §11, decisions 1–3: browsing starts a new trail; a link pushes
+/// and clears →; ← → move along it and restore where each visit was left; the trail has a limit,
+/// follows renames and deletes, and comes back after a relaunch.
+#[test]
+fn history_rules() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
+    open(&mut shell, "Welcome.md");
+    viewport(&mut shell, "welcome-scrolled")?;
+    // A link pushes the visit left, and its position.
+    tap(&mut shell, "Basics", 1)?;
+    assert_eq!(path(&shell).as_deref(), Some("Basics.md"));
+    assert_eq!(history(&shell), (vec!["Welcome.md".to_owned()], vec![]));
+    assert_eq!(document(&shell)?.restore, None, "a link opens at the top");
+    viewport(&mut shell, "basics-scrolled")?;
+    // ← restores where Welcome was left; → restores Basics.
+    command(&mut shell, CommandId::NavBack);
+    let back = document(&shell)?;
+    assert_eq!(back.path.as_deref(), Some("Welcome.md"));
+    assert_eq!(
+        back.restore.map(|position| position.encoded).as_deref(),
+        Some("welcome-scrolled")
+    );
+    assert_eq!(history(&shell), (vec![], vec!["Basics.md".to_owned()]));
+    command(&mut shell, CommandId::NavForward);
+    let forward = document(&shell)?;
+    assert_eq!(forward.path.as_deref(), Some("Basics.md"));
+    assert_eq!(
+        forward.restore.map(|position| position.encoded).as_deref(),
+        Some("basics-scrolled")
+    );
+    // A new link clears →.
+    command(&mut shell, CommandId::NavBack);
+    tap(&mut shell, "Search", 1)?;
+    assert_eq!(history(&shell), (vec!["Welcome.md".to_owned()], vec![]));
+    // System Back (Android) goes back once nothing else is open, then leaves the app.
+    shell.dispatch(Action::SystemBack);
+    assert_eq!(path(&shell).as_deref(), Some("Welcome.md"));
+    shell.effects.clear();
+    shell.dispatch(Action::SystemBack);
+    assert_eq!(shell.effects, [Effect::LeaveApp]);
+    // Browsing from the sidebar starts a new trail.
+    tap(&mut shell, "Basics", 1)?;
+    open(&mut shell, "Search.md");
+    assert_eq!(history(&shell), (vec![], vec![]));
+
+    // Renames and moves follow; a delete drops its steps.
+    open(&mut shell, "Welcome.md");
+    tap(&mut shell, "Basics", 1)?;
+    command(&mut shell, CommandId::NavBack);
+    tap(&mut shell, "Search", 1)?;
+    command(&mut shell, CommandId::NavBack);
+    assert_eq!(
+        history(&shell),
+        (vec![], vec!["Search.md".to_owned()]),
+        "→ holds Search"
+    );
+    shell.dispatch(Action::RowLongPressed {
+        path: "Search.md".to_owned(),
+    });
+    command(&mut shell, CommandId::FileRename);
+    shell.dispatch(Action::SheetSubmit {
+        text: "Finding.md".to_owned(),
+    });
+    assert_eq!(history(&shell), (vec![], vec!["Finding.md".to_owned()]));
+    shell.dispatch(Action::RowLongPressed {
+        path: "Finding.md".to_owned(),
+    });
+    command(&mut shell, CommandId::FileDelete);
+    assert_eq!(history(&shell), (vec![], vec![]));
+
+    // The trail keeps at most HISTORY_LIMIT steps, the oldest dropped.
+    open(&mut shell, "Ping.md");
+    for step in 0..HISTORY_LIMIT + 5 {
+        tap(&mut shell, if step % 2 == 0 { "Pong" } else { "Ping" }, 1)?;
+    }
+    assert_eq!(history(&shell).0.len(), HISTORY_LIMIT);
+
+    // The trail and where the file was left come back after a relaunch.
+    viewport(&mut shell, "left-here")?;
+    let before = history(&shell);
+    let current = path(&shell);
+    shell.dispatch(Action::AppPaused);
+    drop(shell);
+    let mut again = TestShell::new(config(dir.path(), LayoutClass::Compact));
+    again.dispatch(Action::AppStarted);
+    assert_eq!(path(&again), current);
+    assert_eq!(history(&again), before);
+    assert_eq!(
+        document(&again)?
+            .restore
+            .map(|position| position.encoded)
+            .as_deref(),
+        Some("left-here")
+    );
+    // Relaunched again without scrolling: still there.
+    again.dispatch(Action::AppPaused);
+    drop(again);
+    let mut third = TestShell::new(config(dir.path(), LayoutClass::Compact));
+    third.dispatch(Action::AppStarted);
+    assert_eq!(
+        document(&third)?
+            .restore
+            .map(|position| position.encoded)
+            .as_deref(),
+        Some("left-here")
+    );
+    Ok(())
+}

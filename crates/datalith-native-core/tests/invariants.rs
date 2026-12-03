@@ -5,13 +5,15 @@
 
 use std::time::Duration;
 
-use datalith_native_core::catalog;
+use datalith_native_core::catalog::{self, SettingId, SurfaceId};
+use datalith_native_core::document::{self, HISTORY_LIMIT};
 use datalith_native_core::prefs;
 use datalith_native_core::testing::TestShell;
 use datalith_native_core::toasts::MAX_TOASTS;
-use datalith_native_core::update::{PREFS_DEBOUNCE, TimerId};
+use datalith_native_core::update::{Event, PREFS_DEBOUNCE, TimerId};
 use datalith_native_core::{
-    Action, AppConfig, CommandId, LayoutClass, PlatformKind, SheetView, ShellRoute, Update,
+    Action, AppConfig, CommandId, DocumentBody, FileRowKind, LayoutClass, PlatformKind, SheetView,
+    ShellRoute, Update, ViewPosition,
 };
 
 /// xorshift64*: deterministic, so a failing seed replays exactly.
@@ -35,7 +37,62 @@ impl Rng {
 
 enum Step {
     Dispatch(Action),
+    Send(Event),
     Advance(Duration),
+}
+
+/// The S2 actions: reader taps, modes, the keyboard, the open-mode setting, unsaved text and
+/// where the view was left.
+fn random_s2_step(rng: &mut Rng, shell: &TestShell) -> Step {
+    let small = |rng: &mut Rng, bound: u64| u32::try_from(rng.below(bound)).unwrap_or(0);
+    let count = small(rng, 2).saturating_add(1);
+    Step::Dispatch(match rng.below(10) {
+        0 | 1 => Action::ReaderTapped {
+            block: small(rng, 8),
+            span: (rng.below(4) != 0).then(|| small(rng, 6)),
+            source_offset: small(rng, 300),
+            count,
+        },
+        2 => Action::ReaderCheckboxTapped {
+            block: small(rng, 8),
+        },
+        3 => Action::PropertyTapped {
+            property: small(rng, 3),
+            value: (rng.below(2) == 0).then(|| small(rng, 2)),
+            count,
+        },
+        4 => Action::EditorKeyboardDone,
+        5 => Action::EditorKeyboardChanged {
+            visible: rng.below(2) == 0,
+        },
+        6 => Action::SettingSet {
+            id: SettingId::GeneralOpenMode,
+            value: ["reading", "editing", "sideways"]
+                .get(usize::try_from(rng.below(3)).unwrap_or(0))
+                .copied()
+                .unwrap_or("reading")
+                .to_owned(),
+        },
+        7 => Action::DocumentUnsaved {
+            unsaved: rng.below(2) == 0,
+        },
+        8 => Action::DocumentFlushed {
+            saved: rng.below(3) != 0,
+        },
+        _ => {
+            let visit = shell
+                .snapshot()
+                .document
+                .map_or(0, |document| document.visit)
+                .saturating_add(rng.below(2));
+            return Step::Send(Event::Viewport {
+                visit,
+                position: ViewPosition {
+                    encoded: format!("at {}", rng.below(100)),
+                },
+            });
+        }
+    })
 }
 
 /// A row path of the tree as the shell shows it, or one that does not exist.
@@ -120,8 +177,10 @@ fn random_s1_step(rng: &mut Rng, shell: &TestShell, grant: &str) -> Action {
 }
 
 fn random_step(rng: &mut Rng, shell: &TestShell, grant: &str) -> Step {
-    if rng.below(2) == 0 {
-        return Step::Dispatch(random_s1_step(rng, shell, grant));
+    match rng.below(4) {
+        0 | 1 => return Step::Dispatch(random_s1_step(rng, shell, grant)),
+        2 if rng.below(2) == 0 => return random_s2_step(rng, shell),
+        _ => {}
     }
     match rng.below(9) {
         0 => Step::Dispatch(Action::AppStarted),
@@ -209,7 +268,108 @@ fn check(shell: &TestShell, held: &Update, context: &str) {
     // Before `AppStarted` the shell holds the launch state only.
     if state.started() {
         check_s1(shell, held, context);
+        check_s2(shell, held, context);
     }
+}
+
+/// The S2 rules: the visit and the current file agree, the bar keeps the handbook's rules, editing
+/// only in a writable vault, gates closed while editing, the trail within its limit and on files
+/// that exist.
+fn check_s2(shell: &TestShell, held: &Update, context: &str) {
+    let state = shell.state();
+    assert!(
+        held.document.is_some() && held.bars.is_some(),
+        "{context}: a slice is missing"
+    );
+    let (Some(view), Some(document), Some(bars)) = (&held.shell, &held.document, &held.bars) else {
+        return;
+    };
+    let editing = document::editing(state);
+    if let Some(vault) = state.vault.as_ref().filter(|vault| vault.ready) {
+        assert_eq!(
+            vault.current.is_some(),
+            vault.visit.is_some(),
+            "{context}: current file and visit disagree"
+        );
+        assert_eq!(document.path, vault.current, "{context}: document path");
+        assert_eq!(
+            document.visit,
+            vault.visit.as_ref().map_or(0, |visit| visit.id),
+            "{context}: visit"
+        );
+        for step in vault.history.back.iter().chain(&vault.history.forward) {
+            assert!(
+                vault.entry(&step.path).is_some_and(|entry| {
+                    !matches!(entry.kind, FileRowKind::Folder | FileRowKind::Other)
+                }),
+                "{context}: the trail holds {}",
+                step.path
+            );
+        }
+        assert!(
+            vault.history.back.len() <= HISTORY_LIMIT
+                && vault.history.forward.len() <= HISTORY_LIMIT,
+            "{context}: the trail outgrew its limit"
+        );
+        if editing {
+            assert!(vault.writable, "{context}: editing a read-only vault");
+        }
+    }
+    if editing {
+        assert!(
+            matches!(
+                document.body,
+                DocumentBody::NoteEditing { .. } | DocumentBody::Loading
+            ),
+            "{context}: editing shows {:?}",
+            document.body
+        );
+        assert!(
+            !view.drawer_swipe && !view.search_pull && !view.drawer_open,
+            "{context}: a gate open while editing"
+        );
+    }
+    assert!(
+        !state.keyboard_up || editing,
+        "{context}: keyboard up outside editing"
+    );
+    assert_eq!(
+        bars.visible,
+        state.vault.is_some() && !(editing && state.keyboard_up),
+        "{context}: bar visibility"
+    );
+    assert_eq!(bars.bar.surface, SurfaceId::ContentBar, "{context}");
+    let keys: Vec<&str> = bars
+        .bar
+        .items
+        .iter()
+        .map(|item| item.key.as_str())
+        .collect();
+    assert_eq!(
+        keys.get(..2),
+        Some(&["nav.back", "nav.forward"][..]),
+        "{context}: ← → first"
+    );
+    if view.layout == LayoutClass::Compact {
+        assert!(keys.len() <= 5, "{context}: {keys:?}");
+    }
+    assert!(
+        keys.iter()
+            .all(|key| !key.starts_with("file.") && !key.starts_with("vault.")),
+        "{context}: a file or vault action in the bar: {keys:?}"
+    );
+    let placed: Vec<CommandId> = catalog::placements(SurfaceId::ContentBar)
+        .iter()
+        .map(|placement| placement.command)
+        .collect();
+    let mut rest = placed.iter();
+    assert!(
+        bars.bar
+            .items
+            .iter()
+            .all(|item| rest.any(|command| *command == item.command)),
+        "{context}: the bar is not in catalog order"
+    );
 }
 
 /// The S1 rules: route, sheets, toasts, gates and the tree.
@@ -328,6 +488,12 @@ fn random_actions_keep_invariants() -> Result<(), String> {
         let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
         let vault = dir.path().join("Fixture");
         datalith_vault::testing::copy_docs_vault(&vault).map_err(|error| error.to_string())?;
+        // A note with tasks, links and properties for the reader's taps.
+        std::fs::write(
+            vault.join("Taps.md"),
+            "---\nsee: \"[[Basics]]\"\n---\n# Taps\n\n[[Basics]] [x](https://example.com) [[Nowhere]]\n\n- [ ] one\n- [x] two\n",
+        )
+        .map_err(|error| error.to_string())?;
         let grant = vault
             .canonicalize()
             .map_err(|error| error.to_string())?
@@ -341,6 +507,7 @@ fn random_actions_keep_invariants() -> Result<(), String> {
             let held_before = held.clone();
             match random_step(&mut rng, &shell, &grant) {
                 Step::Dispatch(action) => shell.dispatch(action),
+                Step::Send(event) => shell.send(event),
                 Step::Advance(by) => shell.advance(by),
             }
             for update in shell.updates.iter().skip(delivered) {
@@ -371,6 +538,14 @@ fn random_actions_keep_invariants() -> Result<(), String> {
                 assert!(
                     update.sidebar.is_none() || update.sidebar != replay.sidebar,
                     "{context}: unchanged sidebar slice sent"
+                );
+                assert!(
+                    update.document.is_none() || update.document != replay.document,
+                    "{context}: unchanged document slice sent"
+                );
+                assert!(
+                    update.bars.is_none() || update.bars != replay.bars,
+                    "{context}: unchanged bars slice sent"
                 );
                 replay.apply(update.clone());
             }
