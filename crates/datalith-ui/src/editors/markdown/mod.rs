@@ -198,3 +198,43 @@ mod tests {
         assert_eq!(toggle_wrap("*", "*", "*"), ("***".to_owned(), 1..2));
     }
 }
+
+/// S3M: the desktop's wrap rule against its copy in `datalith_core::markdown::edit`, before the
+/// desktop switches to it.
+#[cfg(test)]
+mod shared_equivalence {
+    use datalith_core::markdown::edit::emphasis::toggle_wrap as shared;
+
+    #[test]
+    fn toggle_wrap_matches_the_shared_rule() {
+        let selections = [
+            "",
+            "*",
+            "**",
+            "***",
+            "****",
+            "word",
+            "**word**",
+            "*word*",
+            "***w***",
+            "[[",
+            "]]",
+            "[[]]",
+            "[[Note]]",
+            "é🦀",
+            "**é🦀**",
+            "* x *",
+            "a\nb",
+            "**a\nb**",
+        ];
+        for selected in selections {
+            for (open, close) in [("**", "**"), ("*", "*"), ("[[", "]]")] {
+                assert_eq!(
+                    super::toggle_wrap(selected, open, close),
+                    shared(selected, open, close),
+                    "{selected:?} {open:?}"
+                );
+            }
+        }
+    }
+}
