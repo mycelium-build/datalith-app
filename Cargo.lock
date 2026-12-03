@@ -1958,7 +1958,6 @@ dependencies = [
  "datalith-core",
  "datalith-vault",
  "gpui-kit",
- "percent-encoding",
  "rand 0.10.3",
  "serde",
  "serde_json",

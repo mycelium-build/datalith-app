@@ -53,7 +53,7 @@ fn config(dir: &Path, layout: LayoutClass) -> AppConfig {
 }
 
 /// A note with every kind of tap target, added to the copy.
-const TAPS: &str = "# Taps\n\nPlain words, [[Basics]], [site](https://example.com/a) and [[Nowhere]].\n\n- [ ] first\n- [x] second\n";
+const TAPS: &str = "# Taps\n\nPlain words, [[Basics]], [site](https://example.com/a), [Email Alice](mailto:alice@example.com), [Call](TEL:+15550100) and [[Nowhere]].\n\n- [ ] first\n- [x] second\n";
 
 /// The docs vault copied to `dir/Fixture`, with `Taps.md`.
 fn vault(dir: &Path) -> Result<PathBuf, String> {
@@ -582,6 +582,18 @@ fn links_follow_like_the_desktop() -> TestResult {
     assert!(shell.effects.contains(&Effect::OpenUrl {
         url: "https://example.com/a".to_owned(),
         in_app: true,
+    }));
+    assert_eq!(path(&shell).as_deref(), Some("Taps.md"));
+    // Only a web page opens in the in-app browser: any other scheme goes to the system.
+    tap(&mut shell, "Email Alice", 1)?;
+    assert!(shell.effects.contains(&Effect::OpenUrl {
+        url: "mailto:alice@example.com".to_owned(),
+        in_app: false,
+    }));
+    tap(&mut shell, "Call", 1)?;
+    assert!(shell.effects.contains(&Effect::OpenUrl {
+        url: "TEL:+15550100".to_owned(),
+        in_app: false,
     }));
     assert_eq!(path(&shell).as_deref(), Some("Taps.md"));
     tap(&mut shell, "Nowhere", 1)?;
@@ -1150,7 +1162,7 @@ fn a_tapped_image_shows_and_back_returns() -> TestResult {
     let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
     open(&mut shell, "Pictures.md");
     let reader = reader(&shell)?;
-    let spans: Vec<(u32, Option<String>)> = reader
+    let spans: Vec<(u32, String, Option<String>)> = reader
         .blocks
         .iter()
         .flat_map(|block| {
@@ -1158,12 +1170,16 @@ fn a_tapped_image_shows_and_back_returns() -> TestResult {
                 .spans
                 .iter()
                 .filter(|span| span.role == SpanRole::Image)
-                .map(|span| (block.id, span.file.clone()))
+                .map(|span| (block.id, span.text.clone(), span.file.clone()))
         })
         .collect();
+    // A missing image shows the target its author wrote (iOS design), not its alternative text.
     assert_eq!(
         spans,
-        [(0, Some(image.to_owned())), (1, None)],
+        [
+            (0, "Deep work".to_owned(), Some(image.to_owned())),
+            (1, "nowhere.png".to_owned(), None)
+        ],
         "{reader:?}"
     );
     // An image that is no file of the vault does nothing.
@@ -1185,6 +1201,57 @@ fn a_tapped_image_shows_and_back_returns() -> TestResult {
     assert_eq!(history(&shell), (vec!["Pictures.md".to_owned()], vec![]));
     command(&mut shell, CommandId::NavBack);
     assert_eq!(path(&shell).as_deref(), Some("Pictures.md"));
+    Ok(())
+}
+
+/// S2I review: a Markdown image is read from its note's folder first, then vault-wide: in
+/// `Trips/Plan.md`, `map.png` is `Trips/map.png`, drawn and shown on a tap, not the root's.
+#[test]
+fn an_image_is_read_beside_its_note_first() -> TestResult {
+    let _vaults = vaults_lock();
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let cover = fixture.join("examples/bases/notes/covers/deep-work.png");
+    std::fs::create_dir_all(fixture.join("Trips")).map_err(error)?;
+    std::fs::copy(&cover, fixture.join("map.png")).map_err(error)?;
+    std::fs::copy(&cover, fixture.join("Trips/map.png")).map_err(error)?;
+    std::fs::copy(&cover, fixture.join("Trips/only-there.png")).map_err(error)?;
+    std::fs::write(
+        fixture.join("Trips/Plan.md"),
+        "![Route map](map.png)\n\n![Elsewhere](deep-work.png)\n",
+    )
+    .map_err(error)?;
+    std::fs::write(fixture.join("Root.md"), "![Route map](map.png)\n").map_err(error)?;
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
+    let files = |shell: &TestShell| -> Result<Vec<Option<String>>, String> {
+        Ok(reader(shell)?
+            .blocks
+            .iter()
+            .flat_map(|block| block.spans.iter())
+            .filter(|span| span.role == SpanRole::Image)
+            .map(|span| span.file.clone())
+            .collect())
+    };
+    open(&mut shell, "Root.md");
+    assert_eq!(files(&shell)?, [Some("map.png".to_owned())]);
+    open(&mut shell, "Trips/Plan.md");
+    // Beside the note, then the vault-wide lookup.
+    assert_eq!(
+        files(&shell)?,
+        [
+            Some("Trips/map.png".to_owned()),
+            Some("examples/bases/notes/covers/deep-work.png".to_owned())
+        ]
+    );
+    // The viewer shows the same file.
+    shell.dispatch(Action::ReaderTapped {
+        block: 0,
+        span: Some(0),
+        source_offset: 0,
+        count: 1,
+    });
+    assert_eq!(path(&shell).as_deref(), Some("Trips/map.png"));
+    assert_eq!(document(&shell)?.body, DocumentBody::Image);
     Ok(())
 }
 

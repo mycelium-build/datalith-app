@@ -74,7 +74,7 @@ pub fn normalized_path(path: &Path) -> PathBuf {
 }
 
 /// Resolves `.` and `..` lexically, without touching the filesystem.
-fn normalize_components(path: &Path) -> PathBuf {
+pub(crate) fn normalize_components(path: &Path) -> PathBuf {
     let mut normalized = PathBuf::new();
     for component in path.components() {
         match component {

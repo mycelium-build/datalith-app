@@ -684,9 +684,50 @@ fn property_offset(raw: &str, key: &str) -> u32 {
     best.map_or(0, |(_, offset)| offset)
 }
 
+/// What a URL handed to `render`'s `resolve` is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// A link, or a wiki embed (`![[map.png]]`).
+    Link,
+    /// A Markdown image (`![alt](map.png)`): read from the note's folder first.
+    Image,
+}
+
+/// The span of `draft` with its link resolved: its role, and the file an image shows.
+fn resolved(draft: &Draft, resolve: &mut dyn FnMut(&str, Target) -> Option<String>) -> ReaderSpan {
+    let mut span = draft.span.clone();
+    let wiki = draft.wiki.is_some();
+    let target = if draft.image && !wiki {
+        Target::Image
+    } else {
+        Target::Link
+    };
+    let file = draft.link.as_deref().and_then(|url| resolve(url, target));
+    span.role = match (draft.image, wiki, &draft.link) {
+        (true, _, _) => SpanRole::Image,
+        (false, _, None) if draft.tag => SpanRole::Tag,
+        (false, _, None) => SpanRole::Text,
+        (false, true, Some(_)) if file.is_some() => SpanRole::Wikilink,
+        (false, true, Some(_)) => SpanRole::UnresolvedWikilink,
+        (false, false, Some(_)) => SpanRole::Link,
+    };
+    if draft.image {
+        // An image that is no file of the vault shows the target its author wrote, a muted
+        // placeholder in both shells (iOS design: "a missing image shows its path"), never
+        // nothing.
+        if file.is_none()
+            && let Some(authored) = draft.wiki.as_ref().or(draft.link.as_ref())
+        {
+            span.text.clone_from(authored);
+        }
+        span.file = file;
+    }
+    span
+}
+
 /// Renders `text`. `resolve` gives the vault-relative file a link leads to, if any: wiki links
 /// that lead nowhere are drawn unresolved, and images show their file.
-pub fn render(text: &str, resolve: &mut dyn FnMut(&str) -> Option<String>) -> Rendered {
+pub fn render(text: &str, resolve: &mut dyn FnMut(&str, Target) -> Option<String>) -> Rendered {
     let document = parse_markdown(text);
     let mut rendered = Rendered::default();
     let body = if let Some(frontmatter) = document.frontmatter
@@ -764,22 +805,9 @@ pub fn render(text: &str, resolve: &mut dyn FnMut(&str) -> Option<String>) -> Re
         let mut links = Vec::with_capacity(spans.len());
         let mut link_texts = Vec::with_capacity(spans.len());
         for draft in spans {
-            let mut span = draft.span;
+            let mut span = resolved(&draft, &mut *resolve);
             span.source_start = span.source_start.saturating_add(base);
             span.source_end = span.source_end.saturating_add(base);
-            let file = draft.link.as_deref().and_then(&mut *resolve);
-            let wiki = draft.wiki.is_some();
-            span.role = match (draft.image, wiki, &draft.link) {
-                (true, _, _) => SpanRole::Image,
-                (false, _, None) if draft.tag => SpanRole::Tag,
-                (false, _, None) => SpanRole::Text,
-                (false, true, Some(_)) if file.is_some() => SpanRole::Wikilink,
-                (false, true, Some(_)) => SpanRole::UnresolvedWikilink,
-                (false, false, Some(_)) => SpanRole::Link,
-            };
-            if draft.image {
-                span.file = file;
-            }
             // An image is not followed as a link: a tap shows its file (`Rendered::image`).
             let followed = draft.link.is_some() && !draft.image;
             links.push(draft.link.filter(|_| followed));
@@ -812,7 +840,7 @@ mod tests {
     #[test]
     fn spans_point_at_their_source_in_utf16() {
         let text = "---\ntitle: Ünïcode\ndone: true\n---\n# Hé 😀\n\nSee [[Basics|the basics]] and [x](https://example.com), **bold** `code`.\n\n- [ ] one\n- [x] two\n  1. nested\n\n> quoted [[Nowhere]]\n\n| A | B |\n|---|---|\n| 1 | 😀 |\n\n![[cover.png]]\n";
-        let mut resolve = |url: &str| match url {
+        let mut resolve = |url: &str, _| match url {
             "Basics" => Some("Basics.md".to_owned()),
             "cover.png" => Some("img/cover.png".to_owned()),
             _ => None,
@@ -897,7 +925,7 @@ mod tests {
     #[test]
     fn carets_land_exactly_over_every_kind_of_block() {
         let text = "---\ntitle: T\ntags: [a]\n---\n# Heading é\n\nPara *one* and `code`.\n\n```rust\nfn main() {}\n```\n\n```\nlet x = 1;\n\n  let y = 2;\n```\n\n    indented a\n    indented b\n\n        deeper c\n\nAfter indented.\n\n- tight one\n- tight two\n\nBetween.\n\n- loose one\n\n- loose two\n\n1. first\n\n   second para\n2. next 😀\n\n> quoted\n> more\n\n> > deep\n\n| A | B |\n|---|---|\n| x | 😀 |\n\n- [ ] task\n\n      code in a list\n\n***\n\n## Tail\n\nLast words.\n";
-        let rendered = render(text, &mut |_| None);
+        let rendered = render(text, &mut |_, _| None);
         let mut last_end = 0_u32;
         let mut seen = Vec::new();
         for block in &rendered.view.blocks {
@@ -938,7 +966,7 @@ mod tests {
     fn tasks_of_a_loose_list_keep_their_checkboxes() {
         let text =
             "Intro.\n\n- [ ] Call the shop\n\n- [x] Pay rent\n\n  More about rent.\n\n- plain\n";
-        let rendered = render(text, &mut |_| None);
+        let rendered = render(text, &mut |_, _| None);
         let mark = |task: &str| text.find(task).map(|at| at.saturating_add(1));
         let items: Vec<(ReaderBlockKind, Option<bool>)> = rendered
             .view
@@ -973,7 +1001,7 @@ mod tests {
     fn an_image_inside_text_is_an_image_span() {
         let image = "examples/bases/notes/covers/deep-work.png";
         let text = format!("Cover: ![]({image}) and more.\n");
-        let rendered = render(&text, &mut |url| Some(url.to_owned()));
+        let rendered = render(&text, &mut |url, _| Some(url.to_owned()));
         let block = &rendered.view.blocks[0];
         assert_eq!(block.kind, ReaderBlockKind::Paragraph);
         let roles: Vec<SpanRole> = block.spans.iter().map(|span| span.role).collect();
@@ -981,12 +1009,39 @@ mod tests {
         assert_eq!(rendered.image(0, 1), Some(image));
     }
 
+    /// S2I review: a missing image, Markdown or wiki embed, with or without alternative text,
+    /// shows the target its author wrote; a found one keeps its alternative text.
+    #[test]
+    fn a_missing_image_shows_its_target() {
+        let text = "![](gone.png)\n\nSee ![Route map](maps/route%20map.png) here.\n\n![[lost.png]]\n\n![Found](found.png)\n";
+        let rendered = render(text, &mut |url, _| {
+            (url == "found.png").then(|| "img/found.png".to_owned())
+        });
+        let images: Vec<(&str, Option<&str>)> = rendered
+            .view
+            .blocks
+            .iter()
+            .flat_map(|block| &block.spans)
+            .filter(|span| span.role == SpanRole::Image)
+            .map(|span| (span.text.as_str(), span.file.as_deref()))
+            .collect();
+        assert_eq!(
+            images,
+            [
+                ("gone.png", None),
+                ("maps/route%20map.png", None),
+                ("lost.png", None),
+                ("Found", Some("img/found.png")),
+            ]
+        );
+    }
+
     /// S2 review, bug 5: two taps k characters into any line of a code block, indented or fenced,
     /// put the caret k characters into that line's source.
     #[test]
     fn each_code_line_starts_where_its_source_does() {
         let text = "Intro.\n\n    let a = 1;\n    let b = 2;\n\n```\nfn c() {}\n  fn d() {}\n```\n";
-        let rendered = render(text, &mut |_| None);
+        let rendered = render(text, &mut |_, _| None);
         let at = |needle: &str| {
             text.find(needle)
                 .and_then(|at| u32::try_from(at).ok())
@@ -1019,7 +1074,7 @@ mod tests {
     #[test]
     fn strikethrough_and_tags_keep_their_look() {
         let text = "~~Friday~~ Monday #planning, #a/b-c and a#not `#code` **#bold**.\n";
-        let rendered = render(text, &mut |_| None);
+        let rendered = render(text, &mut |_, _| None);
         let spans: Vec<(&str, SpanRole, bool)> = rendered.view.blocks[0]
             .spans
             .iter()
@@ -1050,7 +1105,7 @@ mod tests {
     #[test]
     fn a_wiki_link_keeps_its_target_as_written() {
         let text = "See [[My Note|notes]] and [site](https://example.com/a b).\n";
-        let rendered = render(text, &mut |_| None);
+        let rendered = render(text, &mut |_, _| None);
         assert_eq!(rendered.link(0, 1), Some("My%20Note"));
         assert_eq!(rendered.link_text(0, 1), Some("My Note"));
         assert_eq!(rendered.link_text(0, 0), None);
@@ -1060,19 +1115,19 @@ mod tests {
     #[test]
     fn unreadable_front_matter_is_kept_as_written() {
         let text = "---\nd:\n 1. a\n 1. b\nloose text\n---\nBody\n";
-        let rendered = render(text, &mut |_| None);
+        let rendered = render(text, &mut |_, _| None);
         assert!(rendered.view.properties_error.is_some());
         assert_eq!(
             rendered.view.properties_source.as_deref(),
             Some("d:\n 1. a\n 1. b\nloose text")
         );
-        let fine = render("---\na: b\n---\nBody\n", &mut |_| None);
+        let fine = render("---\na: b\n---\nBody\n", &mut |_, _| None);
         assert_eq!(fine.view.properties_source, None);
     }
 
     #[test]
     fn an_empty_note_has_no_blocks() {
-        let rendered = render("", &mut |_| None);
+        let rendered = render("", &mut |_, _| None);
         assert!(rendered.view.blocks.is_empty() && rendered.view.properties.is_empty());
     }
 }

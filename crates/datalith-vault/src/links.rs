@@ -12,7 +12,7 @@ use datalith_core::markdown::is_external_url;
 use percent_encoding::percent_decode_str;
 
 use crate::VaultCatalog;
-use crate::path::{path_to_vault_relative, resolve_relative_link};
+use crate::path::{normalize_components, path_to_vault_relative, resolve_relative_link};
 
 /// Where a link leads.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,13 +86,45 @@ pub fn resolve(
     })
 }
 
+/// The file beside the document at `source` that a Markdown image (`![alt](map.png)`) shows.
+///
+/// The desktop's rule: the whole URL percent-decoded, joined to the document's folder. `None`
+/// when no file is there.
+#[must_use]
+pub fn image_beside(source: &Path, url: &str) -> Option<PathBuf> {
+    let decoded = percent_decode_str(url).decode_utf8_lossy();
+    let path = normalize_components(&source.parent()?.join(decoded.as_ref()));
+    crate::source::is_file(&path).then_some(path)
+}
+
+/// Where a Markdown image of the document at `source` leads.
+///
+/// The file beside the document first ([`image_beside`], kept inside `root`), then the rule of a
+/// followed link ([`resolve`]), which finds it vault-wide. A wiki embed (`![[map.png]]`) is a
+/// link, resolved by [`resolve`] alone.
+#[must_use]
+pub fn resolve_image(
+    url: &str,
+    source: &Path,
+    root: Option<&Path>,
+    catalog: Option<&VaultCatalog>,
+    openable: impl Fn(&Path) -> bool,
+) -> Option<LinkTarget> {
+    if let Some(path) = image_beside(source, url)
+        .filter(|path| root.is_none_or(|root| path.starts_with(root)) && openable(path))
+    {
+        return Some(LinkTarget::File(path));
+    }
+    resolve(url, source, root, catalog, openable)
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
     use datalith_core::file_types::registered_file_types;
 
-    use super::{LinkTarget, link_target, resolve};
+    use super::{LinkTarget, image_beside, link_target, resolve, resolve_image};
     use crate::{VaultCatalog, source};
 
     #[test]
@@ -137,5 +169,51 @@ mod tests {
         assert_eq!(follow("#Top"), None);
         // Never outside the vault.
         assert_eq!(follow("../../outside.md"), Some(LinkTarget::NotFound));
+    }
+
+    /// S2 review: a Markdown image is read from its note's folder first, then vault-wide; the
+    /// same name at the root does not win over the one beside the note.
+    #[test]
+    fn images_resolve_beside_their_note_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("Trips/Old")).unwrap();
+        std::fs::create_dir_all(root.join("Assets")).unwrap();
+        for file in ["map.png", "Trips/map.png", "Assets/only here.png"] {
+            std::fs::write(root.join(file), b"png").unwrap();
+        }
+        let note = root.join("Trips/Plan.md");
+        std::fs::write(&note, "![Route map](map.png)").unwrap();
+        let catalog = VaultCatalog::open(&root, registered_file_types()).unwrap();
+        catalog.await_initial_sync().unwrap();
+        let openable = |path: &Path| source::is_file(path);
+        let image = |source: &Path, url: &str| {
+            resolve_image(url, source, Some(&root), Some(&catalog), openable)
+        };
+        let file = |path: &str| Some(LinkTarget::File(root.join(path)));
+        assert_eq!(image(&note, "map.png"), file("Trips/map.png"));
+        assert_eq!(image(&note, "../map.png"), file("map.png"));
+        assert_eq!(image(&root.join("Notes.md"), "map.png"), file("map.png"));
+        // Not beside the note: vault-wide, percent-decoded.
+        assert_eq!(
+            image(&note, "only%20here.png"),
+            file("Assets/only here.png")
+        );
+        assert_eq!(
+            image(&root.join("Trips/Old/Day.md"), "map.png"),
+            file("map.png")
+        );
+        // Never outside the vault, and a missing one is not a file.
+        assert_eq!(
+            image(&note, "../../outside.png"),
+            Some(LinkTarget::NotFound)
+        );
+        assert_eq!(image(&note, "gone.png"), Some(LinkTarget::NotFound));
+        // The desktop's lookup: beside the note, or nothing.
+        assert_eq!(
+            image_beside(&note, "map.png"),
+            Some(root.join("Trips/map.png"))
+        );
+        assert_eq!(image_beside(&note, "gone.png"), None);
     }
 }

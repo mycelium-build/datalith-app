@@ -423,7 +423,7 @@ pub fn link_followed(
         }
         Some(LinkOutcome::External) => out.effects.push(Effect::OpenUrl {
             url: url.to_owned(),
-            in_app: true,
+            in_app: opens_in_app(url),
         }),
         Some(LinkOutcome::File(_) | LinkOutcome::NotFound) => {
             let target = datalith_vault::links::link_target(url);
@@ -442,6 +442,14 @@ pub fn link_followed(
             );
         }
     }
+}
+
+/// An in-app browser shows only web pages: `http` and `https` open in it, every other scheme
+/// (`mailto:`, `tel:`, an app's own) goes to the system, which picks the app that handles it.
+fn opens_in_app(url: &str) -> bool {
+    url.split_once(':').is_some_and(|(scheme, _)| {
+        scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+    })
 }
 
 /// Follows `url`, a link of the shown note: the vault resolves it on io-serial.

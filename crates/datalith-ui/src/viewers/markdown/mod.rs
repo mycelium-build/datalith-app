@@ -16,7 +16,6 @@ use gpui_kit::{
     InteractiveElement, IntoElement, MouseButton, ParentElement, ScrollHandle, SharedString,
     SharedUri, StatefulInteractiveElement, Styled, div, img, px, relative,
 };
-use percent_encoding::percent_decode_str;
 
 use crate::BASE_FONT_SIZE;
 use crate::fonts::ResolvedFonts;
@@ -85,12 +84,7 @@ impl MarkdownViewer {
                 .child(img(SharedUri::from(url.to_string())).max_w(relative(1.)))
                 .into_any_element();
         }
-        let decoded = percent_decode_str(url).decode_utf8_lossy().to_string();
-        let path = self
-            .file_path
-            .parent()
-            .map_or_else(|| PathBuf::from(&decoded), |parent| parent.join(&decoded));
-        if datalith_vault::source::is_file(&path) {
+        if let Some(path) = datalith_vault::links::image_beside(&self.file_path, url) {
             return container
                 .child(img(crate::viewers::image::image_source(&path)).max_w(relative(1.)))
                 .into_any_element();

@@ -19,6 +19,7 @@ use datalith_vault::{CatalogState, VaultCatalog, environment, file_ops, path as 
 use serde::{Deserialize, Serialize};
 
 use crate::platform::{DocumentProvider, Platform, PlatformError, VaultAccess};
+use crate::reader::Target;
 use crate::view::FileRowKind;
 
 include!(concat!(env!("OUT_DIR"), "/docs_vault.rs"));
@@ -468,15 +469,17 @@ impl VaultSession {
 
     fn render(&self, path: &Path, text: String) -> NoteContent {
         let _ = self.catalog.await_initial_sync();
-        let mut resolve = |url: &str| match links::resolve(
-            url,
-            path,
-            Some(&self.root),
-            Some(&self.catalog),
-            opens,
-        ) {
-            Some(LinkTarget::File(file)) => Some(self.relative(&file)),
-            _ => None,
+        let (root, catalog) = (Some(self.root.as_path()), Some(&self.catalog));
+        let mut resolve = |url: &str, target| {
+            let found = match target {
+                Target::Link => links::resolve(url, path, root, catalog, opens),
+                // A Markdown image: beside the note first, then vault-wide.
+                Target::Image => links::resolve_image(url, path, root, catalog, opens),
+            };
+            match found {
+                Some(LinkTarget::File(file)) => Some(self.relative(&file)),
+                _ => None,
+            }
         };
         let rendered = crate::reader::render(&text, &mut resolve);
         NoteContent {
