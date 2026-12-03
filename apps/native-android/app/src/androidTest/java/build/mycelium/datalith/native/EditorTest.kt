@@ -176,10 +176,18 @@ class EditorTest {
     fun aCompositionIsReportedAndReturnWaitsForIt() {
         start("- item")
         // The system keyboard ends a composition it did not start: this test's connection is
-        // the only input method while it runs.
+        // the only one composing while it runs. Disabling the default input method binds the
+        // next one (the voice input) a moment after `ime disable` returns; its input restart
+        // could end the composition mid-test (the flake seen once in a full run), so the test
+        // waits until the switch is over.
         val ime = shell("settings get secure default_input_method").trim()
         shell("ime disable $ime")
         try {
+            ui.waitUntil(10000) {
+                val state = shell("dumpsys input_method")
+                "mCurMethodId=$ime" !in state && "mBoundToMethod=true" in state
+            }
+            ui.waitForIdle()
             compose()
         } finally {
             shell("ime enable $ime")
