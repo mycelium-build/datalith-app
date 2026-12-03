@@ -149,6 +149,11 @@ impl Widget {
     }
 
     fn report(&self, shell: &mut TestShell) {
+        self.send(shell, false);
+    }
+
+    /// Reports the widget's state; `paste` when the change came from a paste, a drop or autofill.
+    fn send(&self, shell: &mut TestShell, paste: bool) {
         let input = EditorInput {
             text: self.text(),
             selection: TextRange {
@@ -157,6 +162,7 @@ impl Widget {
             },
             composing: self.marked.is_some(),
             platform_undo: self.platform_undo,
+            paste,
         };
         shell.edit(|session| session.text_changed(input));
     }
@@ -174,6 +180,16 @@ impl Widget {
         self.selection = (caret, caret);
         self.marked = None;
         self.report(shell);
+    }
+
+    /// Pasted text, which the shell reports as a paste: its own undo step, however short.
+    fn paste(&mut self, shell: &mut TestShell, text: &str) {
+        let (start, end) = self.target();
+        self.splice(start, end, text);
+        let caret = start.saturating_add(units(text));
+        self.selection = (caret, caret);
+        self.marked = None;
+        self.send(shell, true);
     }
 
     /// The input method's marked text becomes `text` (pinyin, a swiped word, dictation).
@@ -536,6 +552,7 @@ fn editor_sync_rules() -> TestResult {
         selection: TextRange::caret(0),
         composing: false,
         platform_undo: None,
+        paste: false,
     });
     shell.pump();
     assert_eq!(shell.editor().map(|s| s.text()).as_deref(), Some("Synced."));
@@ -1232,6 +1249,39 @@ fn a_slow_composition_is_one_undo_step() -> TestResult {
     assert_eq!(widget.text(), "Hi 你");
     widget.key(&mut shell, CommandId::EditorUndo)?;
     assert_eq!(widget.text(), "Hi ");
+    Ok(())
+}
+
+/// A paste is its own undo step even when it is one character (S3A review): `Price ` typed, `€`
+/// pasted, `25` typed, all inside one burst's pause, undo in three steps. Before the shell flagged
+/// pastes, the core took a one-character paste for typing and merged the three into one.
+#[test]
+fn a_one_character_paste_is_its_own_undo_step() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let mut shell = opened(dir.path(), &fixture, PlatformKind::Android);
+    let mut widget = edit(&mut shell, "Scratch.md")?;
+    let tick = Duration::from_millis(100);
+    for character in ["P", "r", "i", "c", "e", " "] {
+        widget.insert(&mut shell, character);
+        shell.advance(tick);
+    }
+    widget.paste(&mut shell, "€");
+    shell.advance(tick);
+    widget.insert(&mut shell, "2");
+    shell.advance(tick);
+    widget.insert(&mut shell, "5");
+    assert_eq!(widget.text(), "Price €25");
+    let undo = |widget: &mut Widget, shell: &mut TestShell| -> Result<String, String> {
+        widget.key(shell, CommandId::EditorUndo)?;
+        Ok(widget.text())
+    };
+    assert_eq!(undo(&mut widget, &mut shell)?, "Price €");
+    assert_eq!(undo(&mut widget, &mut shell)?, "Price ");
+    assert_eq!(undo(&mut widget, &mut shell)?, "");
+    widget.key(&mut shell, CommandId::EditorRedo)?;
+    widget.key(&mut shell, CommandId::EditorRedo)?;
+    assert_eq!(widget.text(), "Price €");
     Ok(())
 }
 

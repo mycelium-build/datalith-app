@@ -165,6 +165,7 @@ fn type_text(shell: &mut TestShell, text: &str) {
             selection: TextRange::caret(end),
             composing: false,
             platform_undo: None,
+            paste: false,
         });
     });
 }

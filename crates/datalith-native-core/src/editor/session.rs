@@ -66,6 +66,10 @@ pub struct EditorInput {
     pub composing: bool,
     /// The widget's own undo manager, where it owns the history (iOS); `None` elsewhere.
     pub platform_undo: Option<UndoAvailability>,
+    /// The change is a paste, a drop or an autofill, however short: the core's undo stack makes
+    /// it a step of its own, never part of the typing around it. Only where the core owns the
+    /// history (Android); iOS's undo manager groups its own pastes.
+    pub paste: bool,
 }
 
 /// Replace `start..end` of the text before the plan with `replacement` (UTF-16).
@@ -365,9 +369,13 @@ impl EditorSession {
                     }
                     _ => {
                         let new = inner.text.clone();
-                        let origin = Origin::Typing {
-                            composing_before,
-                            composing: input.composing,
+                        let origin = if input.paste {
+                            Origin::Paste
+                        } else {
+                            Origin::Typing {
+                                composing_before,
+                                composing: input.composing,
+                            }
                         };
                         inner.undo.record(&old, &new, (before, after), origin, now);
                     }

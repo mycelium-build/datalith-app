@@ -98,6 +98,7 @@ fn drafts_live_in_the_data_folder() -> TestResult {
             },
             composing: false,
             platform_undo: None,
+            paste: false,
         });
     });
     shell.advance(AUTOSAVE);

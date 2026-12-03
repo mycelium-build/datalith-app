@@ -1,11 +1,15 @@
 package build.mycelium.datalith.native
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -213,6 +217,28 @@ class EditorTest {
         // A bar key applies over a composition: Compose commits it and restarts the input.
         key(CommandId.EDITOR_TASK).performClick()
         awaitText("- itemni\n- 你\n- [ ] hao")
+    }
+
+    /**
+     * S3A review: a paste is one undo step of its own, even one character: `Price `, `€` pasted,
+     * `25` typed; Undo takes back `25`, then `€`.
+     */
+    @Test
+    fun aOneCharacterPasteIsItsOwnUndoStep() {
+        start("Price ")
+        ui.runOnUiThread {
+            val clipboard = ui.activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("price", "€"))
+        }
+        field().performSemanticsAction(SemanticsActions.PasteText)
+        awaitText("Price €")
+        field().performTextInput("2")
+        field().performTextInput("5")
+        awaitText("Price €25")
+        key(CommandId.EDITOR_UNDO).performClick()
+        awaitText("Price €")
+        key(CommandId.EDITOR_UNDO).performClick()
+        awaitText("Price ")
     }
 
     @Test

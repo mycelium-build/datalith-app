@@ -49,6 +49,9 @@ pub enum Origin {
     },
     /// A plan the core gave (a command, Return, a suggestion): always its own step.
     Plan,
+    /// A paste, a drop or an autofill, as the shell reports it: always its own step, even a
+    /// single character (a longer insertion outside a composition is taken for one anyway).
+    Paste,
 }
 
 /// A change to apply for Undo or Redo, in bytes of the current text.
@@ -144,7 +147,7 @@ impl UndoStack {
         };
         self.redo.clear();
         let (alone, ends_burst) = match origin {
-            Origin::Plan => (true, true),
+            Origin::Plan | Origin::Paste => (true, true),
             Origin::Typing {
                 composing_before,
                 composing,

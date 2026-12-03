@@ -1,6 +1,9 @@
 package build.mycelium.datalith.native.parity
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.content.MediaType
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
@@ -17,6 +20,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
@@ -71,14 +75,33 @@ class EditorLink(val session: EditorSession, val state: TextFieldState) {
         seen = text
     }
 
-    /** Reports [text] with [selection]: the widget shows it, or is about to in this edit. */
-    internal fun report(text: String, selection: FieldRange, composing: Boolean) {
+    /**
+     * Reports [text] with [selection]: the widget shows it, or is about to in this edit. A
+     * [paste] is one undo step of its own in the core, however short.
+     */
+    internal fun report(text: String, selection: FieldRange, composing: Boolean, paste: Boolean = false) {
         val started = System.nanoTime()
-        session.textChanged(EditorInput(text, selection.core(), composing, null))
+        session.textChanged(EditorInput(text, selection.core(), composing, null, paste))
         onTextReport?.invoke(text.length, System.nanoTime() - started)
         reported = text
         reportedSelection = selection
         reportedComposing = composing
+    }
+
+    /**
+     * Pasted or dropped [text] (the field's content receiver): it replaces the selection and is
+     * reported at once as a paste, so the core keeps it apart from the typing around it.
+     */
+    fun paste(text: String) {
+        report()
+        val at = state.selection
+        state.edit {
+            replace(at.min, at.max, text)
+            selection = FieldRange(at.min + text.length)
+        }
+        val shown = state.text
+        report(shown.toString(), state.selection, state.composition != null, paste = true)
+        seen = shown
     }
 
     /** A key of the keyboard bar, or its hardware shortcut: the reply is applied at once. */
@@ -188,6 +211,7 @@ private val shortcuts =
  * The note's text field. Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) are the core's Undo and Redo, caught
  * before the field's own undo; Ctrl+B, Ctrl+I and Ctrl+K are Bold, Italic and Wiki link.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun EditorField(
     link: EditorLink,
@@ -197,10 +221,24 @@ fun EditorField(
     onTextLayout: Density.(getResult: () -> TextLayoutResult?) -> Unit,
 ) {
     val transformation = remember(link) { ReturnTransformation(link) }
+    val context = LocalContext.current
     BasicTextField(
         state = link.state,
         modifier =
-            modifier.onPreviewKeyEvent { event ->
+            modifier
+                // Paste (the menu, Ctrl+V) and drag and drop: text the field inserts through the
+                // link, flagged as a paste. Other content goes on to the field.
+                .contentReceiver { content ->
+                    if (!content.hasMediaType(MediaType.Text)) return@contentReceiver content
+                    val clip = content.clipEntry.clipData
+                    val text =
+                        (0 until clip.itemCount).joinToString("\n") {
+                            clip.getItemAt(it).coerceToText(context).toString()
+                        }
+                    link.paste(text)
+                    null
+                }
+                .onPreviewKeyEvent { event ->
                 val shortcut =
                     shortcuts.firstOrNull {
                         event.type == KeyEventType.KeyDown &&
