@@ -695,3 +695,33 @@ fn history_rules() -> TestResult {
     );
     Ok(())
 }
+
+/// A Base's row, card or graph node opens its file as a followed link (until S6C the shells' Base
+/// screens report it): ← comes back to the Base. From anything but a Base it does nothing.
+#[test]
+fn base_rows_open_as_links() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
+    let row = |path: &str| Action::BaseRowOpened {
+        path: path.to_owned(),
+    };
+    open(&mut shell, "Welcome.md");
+    shell.dispatch(row("Basics.md"));
+    assert_eq!(
+        path(&shell).as_deref(),
+        Some("Welcome.md"),
+        "not from a note"
+    );
+    open(&mut shell, "Overview.base");
+    assert_eq!(document(&shell)?.body, DocumentBody::Base);
+    shell.dispatch(row("Basics.md"));
+    assert_eq!(path(&shell).as_deref(), Some("Basics.md"));
+    assert_eq!(history(&shell), (vec!["Overview.base".to_owned()], vec![]));
+    command(&mut shell, CommandId::NavBack);
+    assert_eq!(path(&shell).as_deref(), Some("Overview.base"));
+    // A row that is no file of the vault changes nothing.
+    shell.dispatch(row("missing.md"));
+    assert_eq!(path(&shell).as_deref(), Some("Overview.base"));
+    Ok(())
+}

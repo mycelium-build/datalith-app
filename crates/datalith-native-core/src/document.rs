@@ -425,6 +425,14 @@ fn follow(state: &State, url: &str, out: &mut Outbox) {
     }
 }
 
+/// A row, card or graph node of the shown Base opened: its file opens as a followed link, so ←
+/// comes back to the Base. Only from a Base, under nothing.
+pub fn base_row_opened(state: &mut State, path: &str, out: &mut Outbox) {
+    if visit(state).is_some_and(|visit| visit.kind == FileRowKind::Base) && uncovered(state) {
+        show(state, path, How::Link, out);
+    }
+}
+
 /// Nothing covers the content: no sheet, no search, no drawer over it.
 const fn uncovered(state: &State) -> bool {
     state.sheet.is_none() && !state.search_open && !state.drawer_open

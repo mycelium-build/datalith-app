@@ -46,7 +46,10 @@ enum Step {
 fn random_s2_step(rng: &mut Rng, shell: &TestShell) -> Step {
     let small = |rng: &mut Rng, bound: u64| u32::try_from(rng.below(bound)).unwrap_or(0);
     let count = small(rng, 2).saturating_add(1);
-    Step::Dispatch(match rng.below(10) {
+    Step::Dispatch(match rng.below(11) {
+        9 => Action::BaseRowOpened {
+            path: some_path(rng, shell),
+        },
         0 | 1 => Action::ReaderTapped {
             block: small(rng, 8),
             span: (rng.below(4) != 0).then(|| small(rng, 6)),

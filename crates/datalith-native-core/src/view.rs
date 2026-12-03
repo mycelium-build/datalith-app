@@ -153,6 +153,12 @@ pub enum Action {
         vault: LinkVault,
         path: String,
     },
+    /// A row, card or graph node of the shown Base opened (its shell screens report it until S6C):
+    /// `path` opens as a followed link, so ← comes back to the Base. Ignored unless a Base is
+    /// shown.
+    BaseRowOpened {
+        path: String,
+    },
     /// A tap on the note in reading (spec §5.13), where the shell's text layout put it: `block` and
     /// `span` are the row ids of `ReaderView`, `source_offset` the UTF-16 offset in the note's
     /// source under the finger, `count` 1 or 2. One tap follows a link and does nothing else; two

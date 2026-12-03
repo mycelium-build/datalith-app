@@ -611,6 +611,7 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         }
         Action::FolderToggled { ref path } => files::folder_toggled(state, path, out),
         Action::FileOpened { ref path } => files::file_opened(state, path, out),
+        Action::BaseRowOpened { ref path } => document::base_row_opened(state, path, out),
         Action::ReaderTapped { .. }
         | Action::ReaderCheckboxTapped { .. }
         | Action::PropertyTapped { .. }
