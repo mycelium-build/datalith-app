@@ -134,6 +134,24 @@ mod tests {
         assert_eq!(items[2].task, None);
     }
 
+    /// S2 review: a blank line between tasks makes the list loose, and `CommonMark` puts each
+    /// item's paragraph before its marker: the marker is still the item's.
+    #[test]
+    fn parses_task_markers_of_a_loose_list() {
+        let document = parse_markdown("- [ ] Call the shop\n\n- [x] Pay rent\n\n- plain\n");
+        let MarkdownBlock::List { items, .. } = &document.blocks[0] else {
+            panic!("expected list, got {:#?}", document.blocks)
+        };
+        let tasks: Vec<_> = items.iter().map(|item| item.task).collect();
+        assert_eq!(tasks, vec![Some(false), Some(true), None]);
+        assert_eq!(
+            items[1].blocks,
+            vec![MarkdownBlock::Paragraph(vec![MarkdownInline::Text(
+                "Pay rent".into()
+            )])]
+        );
+    }
+
     #[test]
     fn parses_tables() {
         let document = parse_markdown("| A | B |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |");

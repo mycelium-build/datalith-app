@@ -90,6 +90,12 @@ where
     while let Some(next) = events.next() {
         match next {
             Event::Start(Tag::Item) => {
+                // A loose list (blank lines between items) wraps each item in a paragraph, which
+                // CommonMark starts before the item's task marker.
+                let loose = matches!(events.peek(), Some(Event::Start(Tag::Paragraph)));
+                if loose {
+                    events.next();
+                }
                 let task = match events.peek() {
                     Some(Event::TaskListMarker(checked)) => Some(*checked),
                     _ => None,
@@ -97,10 +103,15 @@ where
                 if task.is_some() {
                     events.next();
                 }
-                items.push(ListItem {
-                    task,
-                    blocks: parse_blocks(events, Some(TagEnd::Item)),
-                });
+                let mut blocks = Vec::new();
+                if loose {
+                    blocks.push(MarkdownBlock::Paragraph(parse_inlines(
+                        events,
+                        TagEnd::Paragraph,
+                    )));
+                }
+                blocks.extend(parse_blocks(events, Some(TagEnd::Item)));
+                items.push(ListItem { task, blocks });
             }
             Event::End(TagEnd::List(_)) => break,
             _ => {}

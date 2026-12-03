@@ -95,8 +95,10 @@ fn frontmatter_values(value: Value) -> Vec<FrontmatterValue> {
 }
 
 fn parse_frontmatter_link(value: &str) -> Option<(&str, &str)> {
+    // `[[target|label]]`: the file on the left, the words shown on the right.
     if let Some(link) = value.strip_prefix("[[").and_then(|v| v.strip_suffix("]]")) {
-        return Some(link.split_once('|').unwrap_or((link, link)));
+        let (target, label) = link.split_once('|').unwrap_or((link, link));
+        return Some((label, target));
     }
     let markdown = value.strip_prefix('[')?.strip_suffix(')')?;
     markdown.split_once("](")
@@ -244,8 +246,8 @@ mod tests {
                 FrontmatterProperty {
                     key: "related".into(),
                     values: vec![FrontmatterValue::Link {
-                        label: "Page".into(),
-                        target: "Alias".into(),
+                        label: "Alias".into(),
+                        target: "Page".into(),
                     }],
                 },
                 FrontmatterProperty {
@@ -254,6 +256,39 @@ mod tests {
                         FrontmatterValue::Text("rust".into()),
                         FrontmatterValue::Text("markdown".into()),
                     ],
+                },
+            ]
+        );
+    }
+
+    /// S2 review: in `[[target|label]]` the left side is the file, the right side the words
+    /// shown; a Markdown link is `[label](target)`.
+    #[test]
+    fn an_aliased_property_wikilink_follows_its_target() {
+        let document = parse_markdown(
+            "---\nproject: '[[Basics|Project overview]]'\nplain: '[[Basics]]'\nsite: '[Docs](https://example.com)'\n---\nBody",
+        );
+        let values: Vec<FrontmatterValue> = document
+            .frontmatter
+            .expect("frontmatter")
+            .properties
+            .into_iter()
+            .flat_map(|property| property.values)
+            .collect();
+        assert_eq!(
+            values,
+            vec![
+                FrontmatterValue::Link {
+                    label: "Project overview".into(),
+                    target: "Basics".into(),
+                },
+                FrontmatterValue::Link {
+                    label: "Basics".into(),
+                    target: "Basics".into(),
+                },
+                FrontmatterValue::Link {
+                    label: "Docs".into(),
+                    target: "https://example.com".into(),
                 },
             ]
         );

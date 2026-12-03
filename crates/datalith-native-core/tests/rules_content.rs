@@ -882,6 +882,178 @@ fn a_double_tap_after_indented_code_edits_where_it_lands() -> TestResult {
     Ok(())
 }
 
+/// The reading view's text, block by block.
+fn reading_text(shell: &TestShell) -> Result<Vec<String>, String> {
+    Ok(reader(shell)?
+        .blocks
+        .iter()
+        .map(|block| block.spans.iter().map(|span| span.text.as_str()).collect())
+        .collect())
+}
+
+/// Whether `event` reports `path` changed.
+fn reports(event: &Event, path: &str) -> bool {
+    matches!(event, Event::FilesChanged { paths, .. } if paths.iter().any(|changed| changed == path))
+}
+
+/// S2 review, bug 2: a note open in reading that changes outside the app (a provider refresh, a
+/// sync) is read again in the same visit, put back where it was left; in editing, the editor's
+/// text is kept.
+#[test]
+fn an_open_note_changed_outside_is_read_again() -> TestResult {
+    let _vaults = vaults_lock();
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let grant = "content://external-change";
+    let platform = ProviderPlatform::default();
+    platform.add(grant, &DirProvider::new(&fixture), true);
+    let host: Arc<dyn Platform> = Arc::new(platform);
+    let mut shell =
+        TestShell::with_host(config(dir.path(), LayoutClass::Compact), host).listening();
+    shell.dispatch(Action::AppStarted);
+    shell.dispatch(Action::VaultPicked {
+        grant: grant.to_owned(),
+        name: "Fixture".to_owned(),
+    });
+    open(&mut shell, "Taps.md");
+    let visit = document(&shell)?.visit;
+    viewport(&mut shell, "left-here")?;
+    // Another app (a sync) rewrites the note; the provider reports a change.
+    std::fs::write(fixture.join("Taps.md"), "# Taps\n\nSynced words.\n").map_err(error)?;
+    shell.dispatch(Action::ProviderChanged);
+    let heard = shell.await_notification(std::time::Duration::from_secs(20), |event| {
+        reports(event, "Taps.md")
+    });
+    assert!(heard, "the catalog reported no change to Taps.md");
+    assert_eq!(reading_text(&shell)?, ["Taps", "Synced words."]);
+    let shown = document(&shell)?;
+    assert_eq!(shown.visit, visit, "the same visit");
+    assert_eq!(
+        shown.restore.map(|position| position.encoded).as_deref(),
+        Some("left-here")
+    );
+    // In editing, a change outside leaves the editor's text alone.
+    command(&mut shell, CommandId::NoteEdit);
+    let before = editing(&shell)?.ok_or("not editing")?;
+    std::fs::write(fixture.join("Taps.md"), "# Taps\n\nSynced again.\n").map_err(error)?;
+    shell.dispatch(Action::ProviderChanged);
+    let heard = shell.await_notification(std::time::Duration::from_secs(20), |event| {
+        reports(event, "Taps.md")
+    });
+    assert!(heard, "the catalog reported no second change");
+    assert_eq!(editing(&shell)?, Some(before));
+    Ok(())
+}
+
+/// S2 review, bug 5: two taps inside line 2 of an indented code block edit at that character,
+/// not 4 characters early per line (the indentation the block's text strips).
+#[test]
+fn a_double_tap_inside_multiline_code_edits_at_its_character() -> TestResult {
+    let _vaults = vaults_lock();
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let text =
+        "Intro line.\n\n    let a = 1;\n    let b = 2;\n\n```\nfn c() {}\n  fn d() {}\n```\n";
+    std::fs::write(fixture.join("Code.md"), text).map_err(error)?;
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
+    open(&mut shell, "Code.md");
+    for (line, needle) in [("let b = 2;", "b = 2"), ("  fn d() {}", "d()")] {
+        command(&mut shell, CommandId::NoteRead);
+        let reader = reader(&shell)?;
+        let (block, span, source) = reader
+            .blocks
+            .iter()
+            .flat_map(|block| {
+                block
+                    .spans
+                    .iter()
+                    .enumerate()
+                    .map(move |(at, span)| (block.id, at, span))
+            })
+            .find(|(_, _, span)| span.text.trim_end() == line)
+            .map(|(block, at, span)| {
+                // A shell puts the caret k characters into the span: here, at `needle`.
+                let k = line.find(needle).unwrap_or_default();
+                let k = u32::try_from(k).unwrap_or_default();
+                (
+                    block,
+                    u32::try_from(at).ok(),
+                    span.source_start.saturating_add(k),
+                )
+            })
+            .ok_or_else(|| format!("no line {line:?}"))?;
+        shell.dispatch(Action::ReaderTapped {
+            block,
+            span,
+            source_offset: source,
+            count: 2,
+        });
+        let caret = editing(&shell)?.and_then(|start| start.caret);
+        assert_eq!(caret, Some(offset_of(text, needle, 0)?), "{line}");
+    }
+    Ok(())
+}
+
+/// S2 review, bug 7: the link sheet of a wiki link names and copies its target as written, not
+/// percent-encoded; Open still follows it.
+#[test]
+fn copy_link_copies_a_wiki_target_as_written() -> TestResult {
+    let _vaults = vaults_lock();
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    std::fs::write(fixture.join("My Note.md"), "Here.\n").map_err(error)?;
+    std::fs::write(fixture.join("Spaced.md"), "See [[My Note|notes]].\n").map_err(error)?;
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
+    open(&mut shell, "Spaced.md");
+    long_press(&mut shell, "notes", true)?;
+    let rows = vec!["link.open".to_owned(), "link.copy".to_owned()];
+    assert_eq!(link_sheet(&shell), Some((Some("My Note".to_owned()), rows)));
+    shell.effects.clear();
+    command(&mut shell, CommandId::LinkCopy);
+    assert_eq!(
+        shell.effects,
+        [Effect::CopyText {
+            text: "My Note".to_owned()
+        }]
+    );
+    long_press(&mut shell, "notes", true)?;
+    command(&mut shell, CommandId::LinkOpen);
+    assert_eq!(path(&shell).as_deref(), Some("My Note.md"));
+    Ok(())
+}
+
+/// S2 review, bug 4: an aliased wiki link in a property shows its label and opens its target.
+#[test]
+fn an_aliased_property_link_opens_its_target() -> TestResult {
+    let _vaults = vaults_lock();
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    std::fs::write(
+        fixture.join("Project.md"),
+        "---\nproject: '[[Basics|Project overview]]'\n---\nBody.\n",
+    )
+    .map_err(error)?;
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
+    open(&mut shell, "Project.md");
+    let reader = reader(&shell)?;
+    assert_eq!(
+        reader
+            .properties
+            .first()
+            .map(|property| property.values.clone()),
+        Some(vec![datalith_native_core::ReaderValue::Link {
+            label: "Project overview".to_owned()
+        }])
+    );
+    shell.dispatch(Action::PropertyTapped {
+        property: 0,
+        value: Some(0),
+        count: 1,
+    });
+    assert_eq!(path(&shell).as_deref(), Some("Basics.md"));
+    Ok(())
+}
+
 fn long_press(shell: &mut TestShell, text: &str, with_span: bool) -> TestResult {
     let (block, span, offset) = span_of(shell, text)?;
     shell.dispatch(Action::ReaderLongPressed {

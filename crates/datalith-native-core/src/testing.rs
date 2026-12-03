@@ -54,6 +54,9 @@ pub struct TestShell {
     /// Hold jobs in `pending` instead of running them inline.
     defer_jobs: bool,
     pending: VecDeque<Job>,
+    /// The catalog's events reported since the last [`Self::await_notification`], when
+    /// [`Self::listening`].
+    notified: Arc<std::sync::Mutex<Vec<Event>>>,
     /// Every update delivered, in order.
     pub updates: Vec<Update>,
     /// Every effect delivered, in order.
@@ -106,6 +109,7 @@ impl TestShell {
             paused: BTreeMap::new(),
             defer_jobs: false,
             pending: VecDeque::new(),
+            notified: Arc::default(),
             updates: Vec::new(),
             effects: Vec::new(),
         }
@@ -117,6 +121,53 @@ impl TestShell {
     pub const fn deferring_jobs(mut self) -> Self {
         self.defer_jobs = true;
         self
+    }
+
+    /// Hears the catalog's events, as the runtime does (`VaultChanged`, `FilesChanged`): they
+    /// queue until [`Self::await_notification`]. Set before a vault opens.
+    #[must_use]
+    pub fn listening(mut self) -> Self {
+        let queue = Arc::clone(&self.notified);
+        self.context.notify = Some(Arc::new(move |event| {
+            queue
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(event);
+        }));
+        self
+    }
+
+    /// Waits up to `timeout` for a catalog event `until` accepts, then sends every event heard so
+    /// far, in order. False when none came.
+    pub fn await_notification(
+        &mut self,
+        timeout: Duration,
+        until: impl Fn(&Event) -> bool,
+    ) -> bool {
+        let deadline = std::time::Instant::now().checked_add(timeout);
+        loop {
+            let heard: Vec<Event> = {
+                let mut queue = self
+                    .notified
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if queue.iter().any(&until) {
+                    std::mem::take(&mut *queue)
+                } else {
+                    Vec::new()
+                }
+            };
+            if !heard.is_empty() {
+                for event in heard {
+                    self.send(event);
+                }
+                return true;
+            }
+            if deadline.is_none_or(|deadline| std::time::Instant::now() >= deadline) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// Dispatches an action and runs every job it causes, then delivers the update.

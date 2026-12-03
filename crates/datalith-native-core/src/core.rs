@@ -319,12 +319,22 @@ impl JobContext {
         let events = opened.catalog().events();
         let tree = opened.catalog().tree_events();
         let indexed = Arc::clone(notify);
+        let root = opened.root().to_owned();
         let _ = std::thread::Builder::new()
             .name("datalith-vault-events".into())
             .spawn(move || {
                 for event in events {
                     if event.structure_changed {
                         indexed(Event::VaultChanged { session });
+                    }
+                    // Files whose content changed (on disk, by a sync, by another app).
+                    let paths: Vec<String> = event
+                        .paths
+                        .iter()
+                        .map(|path| vault::relative(&root, path))
+                        .collect();
+                    if !paths.is_empty() {
+                        indexed(Event::FilesChanged { session, paths });
                     }
                 }
             });

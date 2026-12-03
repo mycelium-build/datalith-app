@@ -47,17 +47,25 @@ pub enum SpanRole {
     UnresolvedWikilink,
     /// An image: `file` is the vault file it shows, if it is one.
     Image,
+    /// A `#tag`: drawn in the accent colour, as the old apps did; a tap does nothing.
+    Tag,
 }
 }
 
 /// A run of text with one style and one role.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, uniffi::Record)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "a record both shells read: each style is a flag of its own"
+)]
 pub struct ReaderSpan {
     pub text: String,
     pub role: SpanRole,
     pub bold: bool,
     pub italic: bool,
     pub code: bool,
+    /// Struck through (`~~text~~`).
+    pub strikethrough: bool,
     /// Where it sits in the note's source, in UTF-16 code units.
     pub source_start: u32,
     pub source_end: u32,
@@ -116,6 +124,9 @@ pub struct ReaderView {
     pub properties: Vec<ReaderProperty>,
     /// The front matter could not be read: the card says so.
     pub properties_error: Option<String>,
+    /// The front matter as written (between its fences), when it could not be read: the card
+    /// shows it as code under the error.
+    pub properties_source: Option<String>,
     pub blocks: Vec<ReaderBlock>,
     /// Shown instead of blocks when the note is empty.
     pub placeholder: Option<String>,
@@ -132,9 +143,13 @@ pub struct ReaderView {
 /// A rendered note and what the core keeps beside it to act on taps.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rendered {
-    pub view: ReaderView,
+    /// Boxed: a note read travels in job results, which stay small.
+    pub view: Box<ReaderView>,
     /// Per block, per span: the link it follows (a URL as the parser gives it).
     pub links: Vec<Vec<Option<String>>>,
+    /// Per block, per span: a wiki link's target as written (`My Note`, where the link is
+    /// `My%20Note`), for the link sheet's title and Copy link.
+    pub link_texts: Vec<Vec<Option<String>>>,
     /// Per block: where its task's mark (the character between the brackets) sits in the
     /// source, in bytes. The writer finds the task by the same offset
     /// (`datalith_core::markdown::source::toggle_task_at`), so a tap never toggles another task,
@@ -149,6 +164,16 @@ impl Rendered {
     #[must_use]
     pub fn link(&self, block: u32, span: u32) -> Option<&str> {
         self.links
+            .get(usize::try_from(block).ok()?)?
+            .get(usize::try_from(span).ok()?)?
+            .as_deref()
+    }
+
+    /// What the link sheet shows and Copy link copies for `span` in `block`: a wiki link's target
+    /// as written, if it is one.
+    #[must_use]
+    pub fn link_text(&self, block: u32, span: u32) -> Option<&str> {
+        self.link_texts
             .get(usize::try_from(block).ok()?)?
             .get(usize::try_from(span).ok()?)?
             .as_deref()
@@ -201,6 +226,11 @@ impl Rendered {
     }
 }
 
+/// A line without its line break.
+fn words(text: &str) -> &str {
+    text.trim_end_matches(['\n', '\r'])
+}
+
 fn units(text: &str) -> u32 {
     u32::try_from(text.encode_utf16().count()).unwrap_or(u32::MAX)
 }
@@ -210,14 +240,37 @@ fn units(text: &str) -> u32 {
 struct Draft {
     span: ReaderSpan,
     link: Option<String>,
-    wiki: bool,
+    /// A wiki link's target as written.
+    wiki: Option<String>,
     image: bool,
+    tag: bool,
 }
 
+/// A leaf of the offset-keeping pass: where it sits, and what it sits in.
+#[derive(Clone)]
 struct Leaf {
     bytes: Range<usize>,
     block: Range<usize>,
-    wiki: bool,
+    /// In a wiki link: its target as written.
+    wiki: Option<String>,
+    strike: bool,
+}
+
+/// Whether `#` at byte `at` of `source` starts a tag: at a word's start, with a letter or digit
+/// after it. Returns the tag's end.
+fn tag_end(source: &str, at: usize) -> Option<usize> {
+    let before = source.get(..at)?.chars().next_back();
+    if before.is_some_and(|c| c.is_alphanumeric() || c == '#' || c == '&') {
+        return None;
+    }
+    let rest = source.get(at.saturating_add(1)..)?;
+    if !rest.chars().next()?.is_alphanumeric() {
+        return None;
+    }
+    let length = rest
+        .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '/')))
+        .unwrap_or(rest.len());
+    Some(at.saturating_add(1).saturating_add(length))
 }
 
 /// Where the parser's leaves sit in the unmodified body.
@@ -237,7 +290,8 @@ impl<'a> Positions<'a> {
             | Options::ENABLE_WIKILINKS;
         let mut leaves = VecDeque::new();
         let mut containers = Vec::new();
-        let mut wiki = false;
+        let mut wiki: Option<String> = None;
+        let mut strike = 0_usize;
         let mut empty_blocks = Vec::new();
         for (event, bytes) in Parser::new_ext(text, options).into_offset_iter() {
             match event {
@@ -250,10 +304,14 @@ impl<'a> Positions<'a> {
                             | Tag::Table(_)
                             | Tag::CodeBlock(_)
                     );
-                    if matches!(tag, Tag::Link { .. } | Tag::Image { .. }) {
+                    if let Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. } = tag {
                         wiki = text
                             .get(bytes.clone())
-                            .is_some_and(|s| s.trim_start_matches('!').starts_with("[["));
+                            .is_some_and(|s| s.trim_start_matches('!').starts_with("[["))
+                            .then(|| dest_url.to_string());
+                    }
+                    if matches!(tag, Tag::Strikethrough) {
+                        strike = strike.saturating_add(1);
                     }
                     let can_be_empty = matches!(
                         tag,
@@ -269,12 +327,16 @@ impl<'a> Positions<'a> {
                         leaves.push_back(Leaf {
                             bytes: block.start..block.start,
                             block,
-                            wiki,
+                            wiki: wiki.clone(),
+                            strike: strike > 0,
                         });
                     }
                     containers.pop();
                     if matches!(tag, TagEnd::Link | TagEnd::Image) {
-                        wiki = false;
+                        wiki = None;
+                    }
+                    if matches!(tag, TagEnd::Strikethrough) {
+                        strike = strike.saturating_sub(1);
                     }
                 }
                 Event::Text(_)
@@ -291,7 +353,12 @@ impl<'a> Positions<'a> {
                         .next()
                         .cloned()
                         .unwrap_or_else(|| bytes.clone());
-                    leaves.push_back(Leaf { bytes, block, wiki });
+                    leaves.push_back(Leaf {
+                        bytes,
+                        block,
+                        wiki: wiki.clone(),
+                        strike: strike > 0,
+                    });
                 }
                 _ => {}
             }
@@ -317,8 +384,8 @@ impl<'a> Positions<'a> {
         (start, end.max(start))
     }
 
-    /// The source range of the next leaf, which renders as `value`.
-    fn take(&mut self, value: &str) -> ((u32, u32), bool) {
+    /// The source bytes of the next leaf, which renders as `value`, and what it sits in.
+    fn take(&mut self, value: &str) -> (Range<usize>, Option<Leaf>) {
         // The desktop parser splits a decreasing quote depth into separate blocks, which removes
         // the soft break CommonMark emits between them in the original document.
         while value != "\n"
@@ -331,9 +398,9 @@ impl<'a> Positions<'a> {
             self.leaves.pop_front();
         }
         let Some(leaf) = self.leaves.pop_front() else {
-            return (self.range(&(self.end..self.end)), false);
+            return (self.end..self.end, None);
         };
-        let mut bytes = leaf.bytes;
+        let mut bytes = leaf.bytes.clone();
         self.end = leaf.block.end;
         // A code event includes its backticks; a fenced code block can span several text events.
         let raw = self.text.get(bytes.clone()).unwrap_or_default();
@@ -354,15 +421,17 @@ impl<'a> Positions<'a> {
                 self.leaves.pop_front();
             }
         }
-        (self.range(&bytes), leaf.wiki)
+        (bytes, Some(leaf))
     }
 
-    /// The source range of a code block's content: every leaf of the block, which an indented
-    /// block splits into one per line (its indentation between them), so none is left for the
-    /// next block.
-    fn take_code(&mut self) -> (u32, u32) {
+    /// The lines of a code block's `content`, each with where it sits in the source (after its
+    /// indentation, which an indented block strips), so a caret k characters into a line lands
+    /// k characters into its source. Takes every leaf of the block, which an indented block
+    /// splits into one per line, so none is left for the next block.
+    fn take_code(&mut self, content: &str) -> Vec<(String, (u32, u32))> {
         let Some(first) = self.leaves.pop_front() else {
-            return self.range(&(self.end..self.end));
+            let at = self.range(&(self.end..self.end));
+            return vec![(content.to_owned(), at)];
         };
         let mut bytes = first.bytes;
         while let Some(next) = self.leaves.front().filter(|next| next.block == first.block) {
@@ -370,7 +439,33 @@ impl<'a> Positions<'a> {
             self.leaves.pop_front();
         }
         self.end = first.block.end;
-        self.range(&bytes)
+        let mut lines = Vec::new();
+        let mut cursor = bytes.start;
+        let pieces: Vec<&str> = if content.is_empty() {
+            vec![""]
+        } else {
+            content.split_inclusive('\n').collect()
+        };
+        for piece in pieces {
+            // The source line the cursor is on ends with the piece: what comes before it is
+            // indentation or a quote marker.
+            let rest = self.text.get(cursor..).unwrap_or_default();
+            let line_end = rest.find('\n').map_or(self.text.len(), |at| {
+                cursor.saturating_add(at).saturating_add(1)
+            });
+            let line = self.text.get(cursor..line_end).unwrap_or_default();
+            let start = if words(line).ends_with(words(piece)) {
+                cursor
+                    .saturating_add(words(line).len())
+                    .saturating_sub(words(piece).len())
+            } else {
+                cursor
+            };
+            let end = line_end.min(start.saturating_add(piece.len()));
+            lines.push((piece.to_owned(), self.range(&(start..end))));
+            cursor = line_end;
+        }
+        lines
     }
 
     fn inlines(&mut self, values: &[MarkdownInline], style: &Draft, spans: &mut Vec<Draft>) {
@@ -404,13 +499,57 @@ impl<'a> Positions<'a> {
                 MarkdownInline::Text(text) => text,
                 MarkdownInline::Break => "\n",
             };
-            let ((start, end), wiki) = self.take(text);
-            span.span.source_start = start;
-            span.span.source_end = end;
-            span.wiki = wiki;
+            let (bytes, leaf) = self.take(text);
+            if let Some(leaf) = leaf {
+                span.wiki = leaf.wiki;
+                span.span.strikethrough |= leaf.strike;
+            }
+            let plain = matches!(inline, MarkdownInline::Text(_)) && span.link.is_none();
+            // Literal text only: an entity or an escape has a wider source than its text.
+            if plain && text.contains('#') && self.text.get(bytes.clone()) == Some(text) {
+                self.tags(&bytes, &span, spans);
+                continue;
+            }
+            (span.span.source_start, span.span.source_end) = self.range(&bytes);
             text.clone_into(&mut span.span.text);
             spans.push(span);
         }
+    }
+
+    /// The text at `bytes` (literal source) as runs, each `#tag` its own.
+    fn tags(&self, bytes: &Range<usize>, style: &Draft, spans: &mut Vec<Draft>) {
+        let mut push = |range: Range<usize>, tag: bool| {
+            if range.is_empty() {
+                return;
+            }
+            let mut span = style.clone();
+            span.tag = tag;
+            (span.span.source_start, span.span.source_end) = self.range(&range);
+            self.text
+                .get(range)
+                .unwrap_or_default()
+                .clone_into(&mut span.span.text);
+            spans.push(span);
+        };
+        let mut from = bytes.start;
+        let mut at = bytes.start;
+        while let Some(found) = self
+            .text
+            .get(at..bytes.end)
+            .and_then(|rest| rest.find('#'))
+            .map(|found| at.saturating_add(found))
+        {
+            match tag_end(self.text, found).map(|end| end.min(bytes.end)) {
+                Some(end) => {
+                    push(from..found, false);
+                    push(found..end, true);
+                    from = end;
+                    at = end;
+                }
+                None => at = found.saturating_add(1),
+            }
+        }
+        push(from..bytes.end, false);
     }
 
     fn table(
@@ -495,13 +634,14 @@ impl<'a> Positions<'a> {
                 }
                 MarkdownBlock::Code { content, .. } => {
                     row.kind = ReaderBlockKind::Code;
-                    let (source_start, source_end) = self.take_code();
-                    let mut code = style;
-                    code.span.text.clone_from(content);
-                    code.span.code = true;
-                    code.span.source_start = source_start;
-                    code.span.source_end = source_end;
-                    spans.push(code);
+                    for (line, (source_start, source_end)) in self.take_code(content) {
+                        let mut code = style.clone();
+                        code.span.text = line;
+                        code.span.code = true;
+                        code.span.source_start = source_start;
+                        code.span.source_end = source_end;
+                        spans.push(code);
+                    }
                 }
                 MarkdownBlock::Rule => {
                     row.kind = ReaderBlockKind::Rule;
@@ -554,6 +694,12 @@ pub fn render(text: &str, resolve: &mut dyn FnMut(&str) -> Option<String>) -> Re
     {
         let length = end.saturating_add(4);
         let raw = text.get(..length).unwrap_or_default();
+        if frontmatter.error.is_some() {
+            // Between the fences, as written.
+            rendered.view.properties_source = text
+                .get(3..end)
+                .map(|yaml| yaml.trim_start_matches(['\r', '\n']).to_owned());
+        }
         rendered.view.properties_error = frontmatter.error;
         for property in frontmatter.properties {
             let mut links = Vec::new();
@@ -616,13 +762,16 @@ pub fn render(text: &str, resolve: &mut dyn FnMut(&str) -> Option<String>) -> Re
                 .map(|(mark, _)| *mark)
         }));
         let mut links = Vec::with_capacity(spans.len());
+        let mut link_texts = Vec::with_capacity(spans.len());
         for draft in spans {
             let mut span = draft.span;
             span.source_start = span.source_start.saturating_add(base);
             span.source_end = span.source_end.saturating_add(base);
             let file = draft.link.as_deref().and_then(&mut *resolve);
-            span.role = match (draft.image, draft.wiki, &draft.link) {
+            let wiki = draft.wiki.is_some();
+            span.role = match (draft.image, wiki, &draft.link) {
                 (true, _, _) => SpanRole::Image,
+                (false, _, None) if draft.tag => SpanRole::Tag,
                 (false, _, None) => SpanRole::Text,
                 (false, true, Some(_)) if file.is_some() => SpanRole::Wikilink,
                 (false, true, Some(_)) => SpanRole::UnresolvedWikilink,
@@ -632,10 +781,13 @@ pub fn render(text: &str, resolve: &mut dyn FnMut(&str) -> Option<String>) -> Re
                 span.file = file;
             }
             // An image is not followed as a link: a tap shows its file (`Rendered::image`).
-            links.push(draft.link.filter(|_| !draft.image));
+            let followed = draft.link.is_some() && !draft.image;
+            links.push(draft.link.filter(|_| followed));
+            link_texts.push(draft.wiki.filter(|_| followed));
             block.spans.push(span);
         }
         rendered.links.push(links);
+        rendered.link_texts.push(link_texts);
         rendered.view.blocks.push(block);
     }
     rendered
@@ -744,23 +896,15 @@ mod tests {
     /// one before or after; and the spans run forward, none reaching back into an earlier block.
     #[test]
     fn carets_land_exactly_over_every_kind_of_block() {
-        let text = "---\ntitle: T\ntags: [a]\n---\n# Heading é\n\nPara *one* and `code`.\n\n```rust\nfn main() {}\n```\n\n    indented a\n    indented b\n\nAfter indented.\n\n- tight one\n- tight two\n\nBetween.\n\n- loose one\n\n- loose two\n\n1. first\n\n   second para\n2. next 😀\n\n> quoted\n> more\n\n> > deep\n\n| A | B |\n|---|---|\n| x | 😀 |\n\n- [ ] task\n\n      code in a list\n\n***\n\n## Tail\n\nLast words.\n";
+        let text = "---\ntitle: T\ntags: [a]\n---\n# Heading é\n\nPara *one* and `code`.\n\n```rust\nfn main() {}\n```\n\n```\nlet x = 1;\n\n  let y = 2;\n```\n\n    indented a\n    indented b\n\n        deeper c\n\nAfter indented.\n\n- tight one\n- tight two\n\nBetween.\n\n- loose one\n\n- loose two\n\n1. first\n\n   second para\n2. next 😀\n\n> quoted\n> more\n\n> > deep\n\n| A | B |\n|---|---|\n| x | 😀 |\n\n- [ ] task\n\n      code in a list\n\n***\n\n## Tail\n\nLast words.\n";
         let rendered = render(text, &mut |_| None);
         let mut last_end = 0_u32;
         let mut seen = Vec::new();
         for block in &rendered.view.blocks {
             for span in block.spans.iter().filter(|span| !span.text.is_empty()) {
                 let source = utf16(text, span.source_start, span.source_end);
-                if block.kind == ReaderBlockKind::Code {
-                    // An indented block's source holds its indentation; the text does not.
-                    let unindented: String = source
-                        .split_inclusive('\n')
-                        .map(|line| line.strip_prefix("    ").unwrap_or(line))
-                        .collect();
-                    assert_eq!(unindented.trim_end(), span.text.trim_end(), "{block:?}");
-                } else {
-                    assert_eq!(source, span.text, "{block:?}");
-                }
+                // A code block has a span per line, after its indentation (S2 review, bug 5).
+                assert_eq!(source, span.text, "{block:?}");
                 assert!(span.source_start >= last_end, "{span:?} reaches back");
                 last_end = span.source_end;
                 seen.push(span.text.clone());
@@ -768,21 +912,162 @@ mod tests {
         }
         for expected in [
             "Heading é",
-            "fn main() {}\n",
+            "fn main() {}",
+            "let x = 1;\n",
+            "  let y = 2;",
+            "indented b\n",
+            "    deeper c",
             "After indented.",
             "loose two",
             "second para",
             "deep",
             "😀",
-            "code in a list\n",
+            "code in a list",
             "Last words.",
         ] {
             assert!(
-                seen.iter()
-                    .any(|text| text.trim_end() == expected.trim_end()),
+                seen.iter().any(|text| text == expected),
                 "{expected:?} not in {seen:?}"
             );
         }
+    }
+
+    /// S2 review, bug 1: tasks separated by blank lines (a loose list) keep their checkboxes, and
+    /// each names its own marker, so a tap toggles the right one.
+    #[test]
+    fn tasks_of_a_loose_list_keep_their_checkboxes() {
+        let text =
+            "Intro.\n\n- [ ] Call the shop\n\n- [x] Pay rent\n\n  More about rent.\n\n- plain\n";
+        let rendered = render(text, &mut |_| None);
+        let mark = |task: &str| text.find(task).map(|at| at.saturating_add(1));
+        let items: Vec<(ReaderBlockKind, Option<bool>)> = rendered
+            .view
+            .blocks
+            .iter()
+            .map(|block| (block.kind, block.task))
+            .collect();
+        assert_eq!(
+            items,
+            [
+                (ReaderBlockKind::Paragraph, None),
+                (ReaderBlockKind::ListItem, Some(false)),
+                (ReaderBlockKind::ListItem, Some(true)),
+                (ReaderBlockKind::Paragraph, None),
+                (ReaderBlockKind::ListItem, None),
+            ]
+        );
+        assert_eq!(
+            rendered.task(1).map(|(at, checked)| (Some(at), checked)),
+            Some((mark("[ ] Call"), false))
+        );
+        assert_eq!(
+            rendered.task(2).map(|(at, checked)| (Some(at), checked)),
+            Some((mark("[x] Pay"), true))
+        );
+        assert_eq!(rendered.task(4), None);
+    }
+
+    /// S2 review, bug 3: an image inside a paragraph of text is an image span the shells draw,
+    /// with its file and its index for taps.
+    #[test]
+    fn an_image_inside_text_is_an_image_span() {
+        let image = "examples/bases/notes/covers/deep-work.png";
+        let text = format!("Cover: ![]({image}) and more.\n");
+        let rendered = render(&text, &mut |url| Some(url.to_owned()));
+        let block = &rendered.view.blocks[0];
+        assert_eq!(block.kind, ReaderBlockKind::Paragraph);
+        let roles: Vec<SpanRole> = block.spans.iter().map(|span| span.role).collect();
+        assert_eq!(roles, [SpanRole::Text, SpanRole::Image, SpanRole::Text]);
+        assert_eq!(rendered.image(0, 1), Some(image));
+    }
+
+    /// S2 review, bug 5: two taps k characters into any line of a code block, indented or fenced,
+    /// put the caret k characters into that line's source.
+    #[test]
+    fn each_code_line_starts_where_its_source_does() {
+        let text = "Intro.\n\n    let a = 1;\n    let b = 2;\n\n```\nfn c() {}\n  fn d() {}\n```\n";
+        let rendered = render(text, &mut |_| None);
+        let at = |needle: &str| {
+            text.find(needle)
+                .and_then(|at| u32::try_from(at).ok())
+                .unwrap_or(u32::MAX)
+        };
+        for needle in ["let a", "let b", "fn c", "  fn d"] {
+            let span = rendered
+                .view
+                .blocks
+                .iter()
+                .filter(|block| block.kind == ReaderBlockKind::Code)
+                .flat_map(|block| &block.spans)
+                .find(|span| span.text.starts_with(needle));
+            assert_eq!(
+                span.map(|span| span.source_start),
+                Some(at(needle)),
+                "{needle}"
+            );
+        }
+        // Line 2 of the indented block: `b` sits 4 characters in.
+        let b = rendered.view.blocks[1]
+            .spans
+            .iter()
+            .find(|span| span.text.starts_with("let b"))
+            .map(|span| span.source_start.saturating_add(4));
+        assert_eq!(b, Some(at("b = 2")));
+    }
+
+    /// S2 review, bug 6: struck text and tags keep their look.
+    #[test]
+    fn strikethrough_and_tags_keep_their_look() {
+        let text = "~~Friday~~ Monday #planning, #a/b-c and a#not `#code` **#bold**.\n";
+        let rendered = render(text, &mut |_| None);
+        let spans: Vec<(&str, SpanRole, bool)> = rendered.view.blocks[0]
+            .spans
+            .iter()
+            .map(|span| (span.text.as_str(), span.role, span.strikethrough))
+            .collect();
+        assert_eq!(
+            spans,
+            [
+                ("Friday", SpanRole::Text, true),
+                (" Monday ", SpanRole::Text, false),
+                ("#planning", SpanRole::Tag, false),
+                (", ", SpanRole::Text, false),
+                ("#a/b-c", SpanRole::Tag, false),
+                (" and a#not ", SpanRole::Text, false),
+                ("#code", SpanRole::Text, false),
+                (" ", SpanRole::Text, false),
+                ("#bold", SpanRole::Tag, false),
+                (".", SpanRole::Text, false),
+            ]
+        );
+        for span in &rendered.view.blocks[0].spans {
+            assert_eq!(utf16(text, span.source_start, span.source_end), span.text);
+        }
+    }
+
+    /// S2 review, bug 7: a wiki link is followed by its encoded target, but shown and copied as
+    /// written.
+    #[test]
+    fn a_wiki_link_keeps_its_target_as_written() {
+        let text = "See [[My Note|notes]] and [site](https://example.com/a b).\n";
+        let rendered = render(text, &mut |_| None);
+        assert_eq!(rendered.link(0, 1), Some("My%20Note"));
+        assert_eq!(rendered.link_text(0, 1), Some("My Note"));
+        assert_eq!(rendered.link_text(0, 0), None);
+    }
+
+    /// S2 review, bug 8: front matter that cannot be read is shown as written, beside the error.
+    #[test]
+    fn unreadable_front_matter_is_kept_as_written() {
+        let text = "---\nd:\n 1. a\n 1. b\nloose text\n---\nBody\n";
+        let rendered = render(text, &mut |_| None);
+        assert!(rendered.view.properties_error.is_some());
+        assert_eq!(
+            rendered.view.properties_source.as_deref(),
+            Some("d:\n 1. a\n 1. b\nloose text")
+        );
+        let fine = render("---\na: b\n---\nBody\n", &mut |_| None);
+        assert_eq!(fine.view.properties_source, None);
     }
 
     #[test]

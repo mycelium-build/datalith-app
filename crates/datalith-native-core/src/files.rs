@@ -196,9 +196,11 @@ pub enum Sheet {
         path: String,
     },
     Vaults,
-    /// A long-pressed link of the note in reading: `url` as written.
+    /// A long-pressed link of the note in reading: `url` is followed by Open; `text` (the link
+    /// as written) is the title and what Copy link copies.
     LinkActions {
         url: String,
+        text: String,
     },
 }
 
@@ -1606,8 +1608,8 @@ pub fn sheet_view(state: &State) -> Option<SheetView> {
                 actions: surface(state, ScreenId::Sidebar, sheet.surface()?),
             }
         }
-        Sheet::LinkActions { url } => SheetView::Actions {
-            title: Some(url.clone()),
+        Sheet::LinkActions { text, .. } => SheetView::Actions {
+            title: Some(text.clone()),
             icon: Some(IconId::Link),
             actions: surface(state, ScreenId::NoteReading, SurfaceId::LinkActions),
         },

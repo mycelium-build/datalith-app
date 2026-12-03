@@ -236,6 +236,12 @@ pub enum Event {
     VaultChanged {
         session: u64,
     },
+    /// The open vault's catalog saw these files (vault-relative) change or go: the note shown
+    /// in reading is read again.
+    FilesChanged {
+        session: u64,
+        paths: Vec<String>,
+    },
     /// Where the shell left visit `visit` (`App::set_viewport`).
     Viewport {
         visit: u64,
@@ -434,6 +440,9 @@ pub fn update(state: &mut State, event: Event, out: &mut Outbox) {
         Event::Timer(TimerId::PrefsFlush) => flush_prefs(state, out),
         Event::Timer(TimerId::Toast(id)) => toasts::end(state, id, out),
         Event::VaultChanged { session } => files::vault_changed(state, session, out),
+        Event::FilesChanged { session, paths } => {
+            document::files_changed(state, session, &paths, out);
+        }
         Event::Viewport { visit, position } => document::set_viewport(state, visit, position),
         Event::Stopping => {
             state.stopping = true;
@@ -804,7 +813,10 @@ pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec, out: &mut 
         SurfaceId::FolderActions => Sheet::FolderActions { path: target },
         SurfaceId::TreeActions => Sheet::TreeActions,
         SurfaceId::NewItem => Sheet::NewItem { folder },
-        SurfaceId::LinkActions => Sheet::LinkActions { url: target },
+        SurfaceId::LinkActions => Sheet::LinkActions {
+            url: target.clone(),
+            text: target,
+        },
         SurfaceId::VaultSwitcher
         | SurfaceId::VaultRow
         | SurfaceId::SidebarToolbar

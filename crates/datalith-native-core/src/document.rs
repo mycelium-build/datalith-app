@@ -28,6 +28,7 @@ use std::sync::Arc;
 use crate::IconId;
 use crate::catalog::{self, CommandId, Context, ScreenId, SettingKind, SettingValue, SurfaceId};
 use crate::files::{self, Sheet, parent, ready, writable};
+use crate::reader::ReaderView;
 use crate::strings::{self, TextId};
 use crate::toasts;
 use crate::update::{Job, Outbox, State, mark_prefs_dirty};
@@ -312,6 +313,35 @@ pub fn reload(state: &mut State, out: &mut Outbox) {
     });
 }
 
+/// The catalog saw `paths` change: another app, a sync, a provider refresh.
+///
+/// The note shown in reading is read again, in the same visit, put back where it was left. A note
+/// in editing keeps the editor's text (S3C settles what the editor holds against the file).
+pub fn files_changed(state: &mut State, session: u64, paths: &[String], out: &mut Outbox) {
+    let Some(vault) = state
+        .vault
+        .as_mut()
+        .filter(|vault| vault.ready && vault.session == session)
+    else {
+        return;
+    };
+    let shown = vault
+        .current
+        .as_ref()
+        .is_some_and(|current| paths.contains(current));
+    let Some(visit) = vault
+        .visit
+        .as_mut()
+        .filter(|visit| shown && visit.kind == FileRowKind::Note && !visit.editing())
+    else {
+        return;
+    };
+    if let Some(position) = visit.position.clone() {
+        visit.restore = Some(position);
+    }
+    reload(state, out);
+}
+
 /// The visit `id` of session `session`, if it is still the one shown.
 fn current_visit(state: &mut State, session: u64, id: u64) -> Option<&mut Visit> {
     state
@@ -326,9 +356,12 @@ fn current_visit(state: &mut State, session: u64, id: u64) -> Option<&mut Visit>
 /// A note read reported back.
 pub fn note_read(state: &mut State, session: u64, visit: u64, result: Result<NoteContent, String>) {
     if let Some(visit) = current_visit(state, session, visit) {
-        visit.content = match result {
-            Ok(note) => Content::Note(Arc::new(note)),
-            Err(reason) => Content::Failed(reason),
+        visit.content = match (result, &visit.content) {
+            (Ok(note), _) => Content::Note(Arc::new(note)),
+            // A note read again that cannot be read now (moved, deleted, mid-sync) stays as it
+            // was shown: the tree's read settles where it went.
+            (Err(_), Content::Note(shown)) => Content::Note(Arc::clone(shown)),
+            (Err(reason), _) => Content::Failed(reason),
         };
     }
 }
@@ -526,25 +559,28 @@ pub fn reader_long_pressed(state: &mut State, block: u32, span: Option<u32>, sou
         return;
     };
     let rendered = &note.rendered;
-    let Some(url) = rendered
+    let Some((span, url)) = rendered
         .span_at(block, span, source_offset)
-        .and_then(|span| rendered.link(block, span))
+        .and_then(|span| Some((span, rendered.link(block, span)?)))
     else {
         return;
     };
+    // A wiki link as written (`My Note`), not as followed (`My%20Note`).
+    let text = rendered.link_text(block, span).unwrap_or(url).to_owned();
     state.sheet = Some(Sheet::LinkActions {
         url: url.to_owned(),
+        text,
     });
 }
 
 /// A row of the link sheet: Open follows the link as a tap does, Copy link copies it as written.
 fn link_command(state: &mut State, id: CommandId, out: &mut Outbox) {
-    let Some(Sheet::LinkActions { url }) = state.sheet.take() else {
+    let Some(Sheet::LinkActions { url, text }) = state.sheet.take() else {
         return;
     };
     match id {
         CommandId::LinkOpen => follow(state, &url, out),
-        CommandId::LinkCopy => out.effects.push(Effect::CopyText { text: url }),
+        CommandId::LinkCopy => out.effects.push(Effect::CopyText { text }),
         _ => {}
     }
 }
@@ -828,7 +864,7 @@ pub fn document_view(state: &State) -> DocumentView {
             text: strings::format(TextId::DocumentUnreadable, locale, &[("reason", reason)]),
         },
         (Content::Note(note), _, Mode::Reading) => {
-            let mut reader = note.rendered.view.clone();
+            let mut reader = ReaderView::clone(&note.rendered.view);
             reader.tasks_enabled = vault.writable;
             reader.edit_action = vault
                 .writable

@@ -85,7 +85,8 @@
       "Link",
       "Wikilink",
       "UnresolvedWikilink",
-      "Image"
+      "Image",
+      "Tag"
     ],
     "SurfaceId": [
       "SidebarToolbar",
