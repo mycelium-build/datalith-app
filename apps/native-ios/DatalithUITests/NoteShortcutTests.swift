@@ -157,7 +157,10 @@ final class NoteShortcutTests: XCTestCase {
     toggle.tap()
     let editor = app.textViews["noteEditor"]
     XCTAssertTrue(editor.waitForExistence(timeout: 5))
-    XCTAssertTrue(app.toolbars["editor.toolbar"].buttons["editor.done"].isHittable)
+    // The core's keyboard bar over the keyboard, ✓ pinned in it.
+    let bar = app.descendants(matching: .any)["keyboard.bar"]
+    XCTAssertTrue(bar.waitForExistence(timeout: 5))
+    XCTAssertTrue(bar.buttons["editor.done"].isHittable)
     let start = editor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
     let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
     start.press(forDuration: 0.05, thenDragTo: end)
@@ -262,34 +265,73 @@ final class NoteShortcutTests: XCTestCase {
     let row = app.buttons["result.Shortcut.md"]
     XCTAssertTrue(row.waitForExistence(timeout: 5))
     XCTAssertTrue(row.label.contains("anchor"))
-    field.typeKey(.return, modifierFlags: [])
+    try pressHardwareKey(.keyboardReturnOrEnter)
     XCTAssertTrue(row.exists)
-    XCTAssertFalse(app.keyboards.firstMatch.exists)
+    // The field resigns: the keyboard goes once its dismissal has played.
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
+    XCTAssertTrue(row.exists)
   }
 
-  /// S2I review: an Undo made while the autosave writes is saved too. The write takes its text,
-  /// the Undo brings back the text saved before; once the write ends, the next one saves the
-  /// Undo (it used to stay "Meet at 34" on disk, with nothing left to save).
-  func testUndoWhileTheAutosaveWritesIsSaved() throws {
-    let app = try launchNote(
-      editing: true, text: "Meet at 3", arguments: ["-slowWrites", "2500"])
+  /// S2I review, rewritten for S3I (the core saves notes now; `-slowWrites` was the old app's
+  /// own save loop): an Undo made after the autosave wrote is saved too. ⌘Z is the text view's
+  /// own undo manager; the core sees the undone text like any other change.
+  func testUndoAfterTheAutosaveIsSaved() throws {
+    let app = try launchNote(editing: true, text: "Meet at 3")
     let file = try XCTUnwrap(note)
     let editor = app.textViews["noteEditor"]
     editor.typeKey(.downArrow, modifierFlags: .command)
     editor.typeKey("4", modifierFlags: [])
     XCTAssertEqual(editor.value as? String, "Meet at 34")
-    // The autosave starts 0.5 s after the edit, then holds its text for 2.5 s before writing.
-    Thread.sleep(forTimeInterval: 1.2)
-    XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "Meet at 3")
-    editor.typeKey("z", modifierFlags: .command)
-    XCTAssertEqual(editor.value as? String, "Meet at 3")
     func onDisk(_ text: String, timeout: TimeInterval) -> Bool {
       let written = expectation(
         for: NSPredicate { _, _ in (try? String(contentsOf: file, encoding: .utf8)) == text },
         evaluatedWith: nil)
       return XCTWaiter.wait(for: [written], timeout: timeout) == .completed
     }
-    XCTAssertTrue(onDisk("Meet at 34", timeout: 5), "the first write lands")
-    XCTAssertTrue(onDisk("Meet at 3", timeout: 8), "the Undo is saved after it")
+    XCTAssertTrue(onDisk("Meet at 34", timeout: 5), "the autosave writes the edit")
+    editor.typeKey("z", modifierFlags: .command)
+    XCTAssertEqual(editor.value as? String, "Meet at 3")
+    XCTAssertTrue(onDisk("Meet at 3", timeout: 5), "the Undo is saved after it")
+    editor.typeKey("z", modifierFlags: [.command, .shift])
+    XCTAssertEqual(editor.value as? String, "Meet at 34")
+    XCTAssertTrue(onDisk("Meet at 34", timeout: 5), "and the Redo")
+  }
+
+  /// Return is the core's list rule (S3I), applied as one undo step of the text view: the bar's
+  /// Undo takes it back and Redo brings it again.
+  func testHardwareReturnContinuesTheListAsOneUndoStep() throws {
+    let app = try launchNote(editing: true, text: "- eggs")
+    let editor = app.textViews["noteEditor"]
+    editor.typeKey(.downArrow, modifierFlags: .command)
+    try pressHardwareKey(.keyboardReturnOrEnter)
+    let continued = expectation(
+      for: NSPredicate(format: "value == %@", "- eggs\n- "), evaluatedWith: editor)
+    XCTAssertEqual(XCTWaiter.wait(for: [continued], timeout: 5), .completed)
+    let undo = app.buttons["editor.undo"]
+    XCTAssertTrue(undo.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    undo.tap()
+    XCTAssertEqual(editor.value as? String, "- eggs")
+    let redo = app.buttons["editor.redo"]
+    XCTAssertTrue(redo.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    redo.tap()
+    XCTAssertEqual(editor.value as? String, "- eggs\n- ")
+  }
+
+  /// A wiki link being typed: the core's suggestions replace the bar's keys, ✓ stays, and a chip
+  /// puts the link's shortest target in place.
+  func testASuggestionChipCompletesTheWikiLink() throws {
+    let app = try launchNote(editing: true, text: "", hardwareKeyboard: false)
+    let editor = app.textViews["noteEditor"]
+    editor.typeText("See [[Atl")
+    let chips = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'suggestion.'"))
+    XCTAssertTrue(chips.firstMatch.waitForExistence(timeout: 5))
+    XCTAssertEqual(chips.count, 2)
+    XCTAssertFalse(app.buttons["editor.bold"].exists)
+    XCTAssertTrue(app.buttons["editor.done"].exists)
+    chips.element(boundBy: 0).tap()
+    let value = try XCTUnwrap(editor.value as? String)
+    XCTAssertTrue(
+      value == "See [[North/Atlas]]" || value == "See [[South/Atlas]]", "found \(value)")
+    XCTAssertTrue(app.buttons["editor.bold"].waitForExistence(timeout: 5))
   }
 }

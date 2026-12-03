@@ -16,6 +16,8 @@ final class ParityWalkTests: XCTestCase {
     let key: String
     let screen: String
     let surfaces: [Surface]
+    /// The text a walk step has typed in the editor (a wiki link, for the suggestions).
+    let typed: String?
   }
 
   private let app = XCUIApplication()
@@ -36,7 +38,28 @@ final class ParityWalkTests: XCTestCase {
         buttons = list.allElementsBoundByIndex.filter { !before.contains($0.identifier) }
       }
     }
-    return buttons.map { ["key": $0.identifier, "label": $0.label, "enabled": $0.isEnabled] }
+    // The keyboard bar's suggestion chips are the core's suggestions, not catalog items: they
+    // are checked on their own (`chips`).
+    if surface == "keyboard.bar", container.exists {
+      // XCUITest lists a scroll view's buttons after their siblings. The bar's keys scroll, left
+      // to right, and the last group (✓) is pinned after them.
+      let keys = container.scrollViews.firstMatch.descendants(matching: .button)
+        .allElementsBoundByIndex.sorted { $0.frame.minX < $1.frame.minX }
+      let scrolling = Set(keys.map(\.identifier))
+      buttons = keys + buttons.filter { !scrolling.contains($0.identifier) }
+    }
+    return buttons.filter { !$0.identifier.hasPrefix(Self.chip) }
+      .map { ["key": $0.identifier, "label": $0.label, "enabled": $0.isEnabled] }
+  }
+
+  /// The identifier prefix of a suggestion chip in the keyboard bar.
+  private static let chip = "suggestion."
+
+  /// The suggestion chips drawn in the keyboard bar.
+  private func chips() -> [XCUIElement] {
+    app.descendants(matching: .any).matching(identifier: "keyboard.bar").firstMatch
+      .descendants(matching: .button)
+      .matching(NSPredicate(format: "identifier BEGINSWITH %@", Self.chip)).allElementsBoundByIndex
   }
 
   func testEveryStepShowsItsCatalogEntries() throws {
@@ -71,6 +94,27 @@ final class ParityWalkTests: XCTestCase {
       let screen = app.descendants(matching: .any).matching(identifier: key).firstMatch
       if !screen.waitForExistence(timeout: 10) {
         mismatches.append("\(step.key): screen \(key) not shown")
+      }
+      if step.screen == "NoteEditing" {
+        // The keyboard bar replaces the content bar while a note is edited with the keyboard up
+        // (S3): the one the step does not list is not on screen either.
+        for bar in ["keyboard.bar", "content.bar"] where !step.surfaces.contains(where: { $0.surface == bar }) {
+          if app.descendants(matching: .any).matching(identifier: bar).firstMatch.exists {
+            mismatches.append("\(step.key): \(bar) shown, not in the step")
+          }
+        }
+        // A wiki link being typed: the core's suggestions are drawn in the keyboard bar, in place
+        // of the keys, and each names a note whose name matches what was typed.
+        let shown = chips()
+        if let typed = step.typed, let open = typed.range(of: "[[") {
+          let query = typed[open.upperBound...].lowercased()
+          if shown.isEmpty { mismatches.append("\(step.key): no suggestions") }
+          for chip in shown where !chip.label.lowercased().contains(query) {
+            mismatches.append("\(step.key): suggestion \(chip.label) does not match \(query)")
+          }
+        } else if !shown.isEmpty {
+          mismatches.append("\(step.key): suggestions shown with no link typed")
+        }
       }
       report.append(["key": step.key, "screen": step.screen, "surfaces": surfaces])
       app.terminate()
