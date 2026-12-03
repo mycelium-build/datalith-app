@@ -268,7 +268,10 @@ extension NSAttributedString.Key {
         while cells.count <= row { cells.append([]) }
         while cells[row].count <= column { cells[row].append(NSMutableAttributedString()) }
         let cell = NSMutableAttributedString(attributedString: run(block, at, span))
-        if row == 0, let font = cell.attribute(.font, at: 0, effectiveRange: nil) as? UIFont {
+        // A blank cell (`| | Planned |`) is an empty span: it keeps its place, with no font to read.
+        if row == 0, cell.length > 0,
+          let font = cell.attribute(.font, at: 0, effectiveRange: nil) as? UIFont
+        {
           cell.addAttribute(.font, value: font.withTraits(.traitBold), range: NSRange(location: 0, length: cell.length))
         }
         cells[row][column].append(cell)

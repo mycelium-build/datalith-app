@@ -2,7 +2,12 @@ import XCTest
 
 @MainActor
 final class NoteShortcutTests: XCTestCase {
-  private func launchNote(editing: Bool, text: String = "anchor", hardwareKeyboard: Bool = true) throws -> XCUIApplication {
+  /// The note `launchNote` opened.
+  private var note: URL?
+  private func launchNote(
+    editing: Bool, text: String = "anchor", hardwareKeyboard: Bool = true,
+    arguments: [String] = []
+  ) throws -> XCUIApplication {
     continueAfterFailure = false
     let vault = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: false)
@@ -18,10 +23,12 @@ final class NoteShortcutTests: XCTestCase {
     }
 
     let app = XCUIApplication()
-    app.launchArguments = [
-      "-DatalithVault", vault.path, "-DatalithDocument", "Shortcut.md",
-      "-defaultOpenMode", editing ? "editing" : "reading",
-    ]
+    app.launchArguments =
+      [
+        "-DatalithVault", vault.path, "-DatalithDocument", "Shortcut.md",
+        "-defaultOpenMode", editing ? "editing" : "reading",
+      ] + arguments
+    note = vault.appendingPathComponent("Shortcut.md")
     app.launch()
     addTeardownBlock { @MainActor in app.terminate() }
     let initialView = editing ? app.textViews["noteEditor"] : app.buttons["note.edit"]
@@ -258,5 +265,31 @@ final class NoteShortcutTests: XCTestCase {
     field.typeKey(.return, modifierFlags: [])
     XCTAssertTrue(row.exists)
     XCTAssertFalse(app.keyboards.firstMatch.exists)
+  }
+
+  /// S2I review: an Undo made while the autosave writes is saved too. The write takes its text,
+  /// the Undo brings back the text saved before; once the write ends, the next one saves the
+  /// Undo (it used to stay "Meet at 34" on disk, with nothing left to save).
+  func testUndoWhileTheAutosaveWritesIsSaved() throws {
+    let app = try launchNote(
+      editing: true, text: "Meet at 3", arguments: ["-slowWrites", "2500"])
+    let file = try XCTUnwrap(note)
+    let editor = app.textViews["noteEditor"]
+    editor.typeKey(.downArrow, modifierFlags: .command)
+    editor.typeKey("4", modifierFlags: [])
+    XCTAssertEqual(editor.value as? String, "Meet at 34")
+    // The autosave starts 0.5 s after the edit, then holds its text for 2.5 s before writing.
+    Thread.sleep(forTimeInterval: 1.2)
+    XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "Meet at 3")
+    editor.typeKey("z", modifierFlags: .command)
+    XCTAssertEqual(editor.value as? String, "Meet at 3")
+    func onDisk(_ text: String, timeout: TimeInterval) -> Bool {
+      let written = expectation(
+        for: NSPredicate { _, _ in (try? String(contentsOf: file, encoding: .utf8)) == text },
+        evaluatedWith: nil)
+      return XCTWaiter.wait(for: [written], timeout: timeout) == .completed
+    }
+    XCTAssertTrue(onDisk("Meet at 34", timeout: 5), "the first write lands")
+    XCTAssertTrue(onDisk("Meet at 3", timeout: 8), "the Undo is saved after it")
   }
 }

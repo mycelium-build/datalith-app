@@ -132,6 +132,18 @@ final class AppModel: EffectPresenter {
     #endif
   }()
 
+  /// How long each write of a document waits once its text is taken, in milliseconds (debug
+  /// builds, `-slowWrites`): a UI test edits while a write is under way.
+  static let slowWrites: Int? = {
+    #if DEBUG
+      let args = ProcessInfo.processInfo.arguments
+      if let i = args.firstIndex(of: "-slowWrites"), args.indices.contains(i + 1) {
+        return Int(args[i + 1])
+      }
+    #endif
+    return nil
+  }()
+
   /// Starts the core once, then applies the debug launch arguments.
   func restore() async {
     guard !didRestore else { return }
@@ -559,10 +571,16 @@ final class AppModel: EffectPresenter {
     do {
       while dirty, self.service === service, path == file {
         let snapshot = source
+        #if DEBUG
+          // A UI test widens the moment between taking the text and writing it.
+          if let delay = Self.slowWrites { try? await Task.sleep(for: .milliseconds(delay)) }
+        #endif
         try await service.write(snapshot, to: file)
         if self.service === service, path == file {
+          // What the file holds now is what was written. An edit made while it was written
+          // (an Undo back to the text saved before) still differs from it: the loop writes again.
           saved = snapshot
-          if source == snapshot { dirty = false }
+          dirty = source != saved
         }
       }
       return true

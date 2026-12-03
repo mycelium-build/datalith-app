@@ -166,4 +166,44 @@ final class NoteReaderTests: XCTestCase {
       .matching(NSPredicate(format: "label BEGINSWITH %@", "Invalid YAML frontmatter")).firstMatch
     XCTAssertTrue(error.exists)
   }
+
+  /// S2I review, blocker: a table whose header has a blank cell (`| | Planned | Actual |`) is
+  /// drawn with that cell kept; reading it used to crash.
+  func testATableWithABlankHeaderCellIsDrawn() throws {
+    try "# Week\n\n| | Planned | Actual |\n|---|---|---|\n| Mon | 3 | 4 |\n".write(
+      to: file("Week.md"), atomically: true, encoding: .utf8)
+    _ = open("Week.md")
+    XCTAssertTrue(title.wait(for: \.label, toEqual: "Week", timeout: 5))
+    XCTAssertEqual(app.state, .runningForeground)
+    XCTAssertTrue(app.textViews["note.reading"].exists)
+  }
+
+  /// S2I review, blocker: a `mailto:` link goes to the system, which picks the app that sends
+  /// mail; the in-app browser (web pages only) used to crash on it.
+  func testAMailtoLinkGoesToTheSystem() throws {
+    try "# Contact\n\n[Email Alice](mailto:alice@example.com)\n".write(
+      to: file("Contact.md"), atomically: true, encoding: .utf8)
+    let reader = open("Contact.md")
+    let link = reader.links["Email Alice"]
+    XCTAssertTrue(link.waitForExistence(timeout: 5))
+    link.tap()
+    // No in-app browser; the app is still running (in front, or behind the mail app).
+    Thread.sleep(forTimeInterval: 2)
+    XCTAssertNotEqual(app.state, .notRunning)
+    XCTAssertFalse(app.otherElements["SFSafariView"].exists)
+    if app.state == .runningForeground {
+      XCTAssertTrue(title.wait(for: \.label, toEqual: "Contact", timeout: 5))
+    }
+  }
+
+  /// S2I review: an image that is no file of the vault shows the target its author wrote, in a
+  /// muted placeholder, instead of disappearing.
+  func testAMissingImageShowsItsTarget() throws {
+    try "# Gone\n\n![](gone.png)\n".write(to: file("Gone.md"), atomically: true, encoding: .utf8)
+    let reader = open("Gone.md")
+    let shown = reader.descendants(matching: .any)
+      .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "gone.png", "gone.png"))
+      .firstMatch
+    XCTAssertTrue(shown.waitForExistence(timeout: 5))
+  }
 }
