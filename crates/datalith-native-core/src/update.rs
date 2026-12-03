@@ -354,14 +354,16 @@ pub enum Job {
         text: Arc<str>,
     },
     /// Stages `text` as the draft of the note `path`, without writing it: typing that never pauses.
+    /// `base`: the version the editor last read or wrote, which a new draft is typed over.
     StageDraft {
         session: u64,
         generation: u64,
         path: String,
+        base: Arc<str>,
         text: Arc<str>,
     },
     /// The note in editing `path` left the tree with `text` unsaved: stage it, then look for the
-    /// note among `candidates` (renamed outside), by `base` or `text`.
+    /// note among `candidates` (renamed outside), by its file identity, else by `base` or `text`.
     FindNote {
         session: u64,
         generation: u64,

@@ -286,6 +286,9 @@ pub struct VaultSession {
     local: bool,
     /// Where this session's notes stage their drafts: [`drafts_dir`].
     drafts: PathBuf,
+    /// What identifies each note this session read or wrote ([`source::identity`]), as it was
+    /// then: how a note renamed by another app is found again (`find_note`).
+    identities: Mutex<std::collections::HashMap<PathBuf, String>>,
     _mount: Option<Mount>,
     _grant: Option<Grant>,
 }
@@ -466,6 +469,7 @@ impl VaultSession {
         let bytes = source::read(&path).map_err(|error| error.to_string())?;
         let text = String::from_utf8(bytes.into_owned())
             .map_err(|_| "the file is not UTF-8 text".to_owned())?;
+        self.note_identity(&path);
         let mut edit = self
             .writable
             .then(|| draft::Edit::open_in(&self.drafts, &path, text.clone()).ok())
@@ -509,35 +513,70 @@ impl VaultSession {
 
     /// Stages `text` as the draft of the note at `key`, without writing the file: what typing
     /// that never pauses leaves to recover. A draft already there keeps the version it was typed
-    /// over; a new one is typed over the file as it is.
+    /// over; a new one is typed over `base`, the version the editor last read or wrote, never the
+    /// file as it is now: a sync that wrote it meanwhile is then kept as a conflict copy when the
+    /// draft is restored.
     ///
     /// # Errors
     /// The vault is read-only, or the draft cannot be written.
-    pub fn stage_draft(&self, key: &str, text: &str) -> Result<(), String> {
+    pub fn stage_draft(&self, key: &str, base: &str, text: &str) -> Result<(), String> {
         if !self.writable {
             return Err("This vault is read-only".to_owned());
         }
         let path = self
             .resolve(key)
             .map_err(|_| format!("{key} is not in the vault"))?;
-        let base = match source::read(&path) {
-            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-            Err(error)
-                if error.kind() == std::io::ErrorKind::NotFound || !source::exists(&path) =>
-            {
-                String::new()
-            }
-            Err(error) => return Err(error.to_string()),
-        };
-        draft::Edit::open_in(&self.drafts, &path, base)
+        draft::Edit::open_in(&self.drafts, &path, base.to_owned())
             .and_then(|mut edit| edit.stage(text))
             .map_err(|error| format!("{error:#}"))
     }
 
+    /// Remembers what identifies the note at `path` now ([`source::identity`]).
+    fn note_identity(&self, path: &Path) {
+        let mut identities = self
+            .identities
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        match source::identity(path) {
+            Some(identity) => identities.insert(path.to_owned(), identity),
+            None => identities.remove(path),
+        };
+    }
+
+    /// The notes at or under `from` are now at or under `into`: what identifies them follows.
+    fn identities_moved(&self, from: &Path, into: &Path) {
+        let mut identities = self
+            .identities
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let moved: Vec<PathBuf> = identities
+            .keys()
+            .filter(|path| path.starts_with(from))
+            .cloned()
+            .collect();
+        for old in moved {
+            let Some(identity) = identities.remove(&old) else {
+                continue;
+            };
+            let new = match old.strip_prefix(from) {
+                Ok(rest) if rest.as_os_str().is_empty() => into.to_owned(),
+                Ok(rest) => into.join(rest),
+                Err(_) => continue,
+            };
+            identities.insert(new, identity);
+        }
+    }
+
     /// The note in editing at `key` left the tree with `text` not saved (another app renamed,
-    /// moved or deleted it). Stages `text` as its draft first, then looks for it among
-    /// `candidates`, the notes new in the tree: the one holding `base` (what the editor last read
-    /// or wrote), or `text` itself. Its draft follows it there. `None` when none does.
+    /// moved or deleted it). Stages `text` as its draft first (typed over `base`, what the editor
+    /// last read or wrote), then looks for it among `candidates`, the notes new in the tree. Its
+    /// draft follows it there. `None` when it is not found for sure.
+    ///
+    /// Found by its file identity (inode on a folder, a provider's stable document id) when the
+    /// storage gives one. Else by its content, and only when exactly one candidate holds `base` or
+    /// `text`, neither empty: an empty note proves nothing, and two equal notes are ambiguous.
+    /// Writing the text to the wrong note would overwrite it; `None` instead writes it to `key`
+    /// again and leaves every candidate untouched.
     #[must_use]
     pub fn find_note(
         &self,
@@ -546,13 +585,34 @@ impl VaultSession {
         base: &str,
         text: &str,
     ) -> Option<String> {
-        let _ = self.stage_draft(key, text);
-        let found = candidates.iter().find(|candidate| {
-            self.read_text(candidate)
-                .is_ok_and(|disk| disk == base || disk == text)
+        let _ = self.stage_draft(key, base, text);
+        let from = self.resolve(key).ok()?;
+        let known = self
+            .identities
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&from)
+            .cloned();
+        let by_identity = known.and_then(|known| {
+            candidates.iter().find(|candidate| {
+                self.resolve(candidate)
+                    .ok()
+                    .and_then(|path| source::identity(&path))
+                    .is_some_and(|identity| identity == known)
+            })
+        });
+        let found = by_identity.or_else(|| {
+            let mut holding = candidates.iter().filter(|candidate| {
+                self.read_text(candidate).is_ok_and(|disk| {
+                    (!base.is_empty() && disk == base) || (!text.is_empty() && disk == text)
+                })
+            });
+            let first = holding.next()?;
+            holding.next().is_none().then_some(first)
         })?;
-        if let (Ok(from), Ok(to)) = (self.resolve(key), self.resolve(found)) {
+        if let Ok(to) = self.resolve(found) {
             let _ = draft::rename_in(&self.drafts, &from, &to);
+            self.note_identity(&to);
         }
         Some(found.clone())
     }
@@ -643,6 +703,7 @@ impl VaultSession {
         if let Some(mut edit) = edit {
             let _ = edit.accept(text.to_owned());
         }
+        self.note_identity(&path);
         self.catalog.refresh_paths(vec![path]);
         Ok(overwrote)
     }
@@ -656,6 +717,7 @@ impl VaultSession {
             .resolve(key)
             .map_err(|_| format!("{key} is not in the vault"))?;
         let bytes = source::read(&path).map_err(|error| error.to_string())?;
+        self.note_identity(&path);
         String::from_utf8(bytes.into_owned()).map_err(|_| "the file is not UTF-8 text".to_owned())
     }
 
@@ -781,6 +843,7 @@ impl VaultSession {
                 // A note's unsaved text follows it, under the folder renamed too.
                 if let (Ok(from), Ok(into)) = (self.resolve(path), self.resolve(to)) {
                     let _ = draft::rename_in(&self.drafts, &from, &into);
+                    self.identities_moved(&from, &into);
                 }
                 self.catalog.refresh_paths(vec![old, new]);
                 Ok(FileDone::Renamed {
@@ -1023,6 +1086,7 @@ pub fn open(
         writable,
         local,
         drafts: drafts_dir(data_dir),
+        identities: Mutex::default(),
         _mount: mount,
         _grant: grant,
     })
@@ -1119,6 +1183,12 @@ impl Backend for Provider {
         self.writes()?;
         self.shell
             .rename(name(from), name(to))
+            .map_err(provider_error)
+    }
+    fn identity(&self, path: &Path) -> std::io::Result<Option<String>> {
+        self.shell
+            .attributes(name(path))
+            .map(|attributes| Some(attributes.document_id).filter(|id| !id.is_empty()))
             .map_err(provider_error)
     }
 }

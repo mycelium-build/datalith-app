@@ -240,13 +240,14 @@ impl JobContext {
                 session,
                 generation,
                 path,
+                base,
                 text,
             } => JobResult::DraftStaged {
                 session,
                 generation,
                 result: vault::current(&self.session, session)
                     .ok_or_else(|| "the vault was closed".to_owned())
-                    .and_then(|current| current.stage_draft(&path, &text)),
+                    .and_then(|current| current.stage_draft(&path, &base, &text)),
             },
             Job::FindNote {
                 session,

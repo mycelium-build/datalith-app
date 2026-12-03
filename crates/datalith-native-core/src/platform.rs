@@ -35,10 +35,15 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for PlatformError {
 }
 
 /// File attributes a document provider reports. Zero means unknown.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct DocumentAttributes {
     pub size: i64,
     pub modified_ns: i64,
+    /// An id of the document that stays the same when it is renamed or moved (a provider's
+    /// stable document id): how the core finds a note in editing another app renamed. Empty when
+    /// the provider has none. Path-based ids (a renamed document gets a new one) may be given: the
+    /// core then finds a renamed note only by its content, when that is unambiguous.
+    pub document_id: String,
 }
 
 /// Names relative to a folder the user granted, served by the host (Android SAF). Paths are

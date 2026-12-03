@@ -1279,3 +1279,116 @@ fn indent_renumbers_an_ordered_item() -> TestResult {
     assert_eq!(widget.text(), "1. Home\n2. Errands");
     Ok(())
 }
+
+// S3 fix (Codex Astra): data-safety regressions after S3C. Each failed at 9f566303.
+
+/// The note in editing, empty on disk, renamed by a sync batch that also adds another empty note:
+/// the editor follows the note by its file identity, never by its (empty) content. Without an
+/// identity (a provider that gives none), the match is ambiguous: the text goes back to the old
+/// name and both candidates stay untouched.
+#[test]
+fn a_sync_rename_beside_an_empty_note_never_writes_to_the_wrong_file() -> TestResult {
+    // (grant, the provider reports document ids, where the text must end up)
+    for (provider, ids, expected) in [
+        (false, false, "Visit.md"),
+        (true, true, "Visit.md"),
+        (true, false, "Scratch.md"),
+    ] {
+        let dir = tempfile::tempdir().map_err(error)?;
+        let fixture = vault(dir.path())?;
+        let mut shell = if provider {
+            let grant = "content://sync-rename";
+            let platform = ProviderPlatform::default();
+            let backend = DirProvider::new(&fixture);
+            backend.ids.store(ids, std::sync::atomic::Ordering::SeqCst);
+            platform.add(grant, &backend, true);
+            let host: std::sync::Arc<dyn Platform> = std::sync::Arc::new(platform);
+            let mut shell = TestShell::with_host(config(dir.path(), PlatformKind::Android), host);
+            shell.dispatch(Action::AppStarted);
+            shell.dispatch(Action::VaultPicked {
+                grant: grant.to_owned(),
+                name: "Fixture".to_owned(),
+            });
+            shell
+        } else {
+            opened(dir.path(), &fixture, PlatformKind::Android)
+        };
+        let case = format!("provider {provider}, ids {ids}");
+        let mut widget = edit(&mut shell, "Scratch.md")?;
+        widget.insert(&mut shell, "Patient appointment at 11");
+        // One sync batch, before the autosave: the note is renamed, an empty note is added.
+        std::fs::rename(fixture.join("Scratch.md"), fixture.join("Visit.md")).map_err(error)?;
+        std::fs::write(fixture.join("Budget.md"), "").map_err(error)?;
+        shell.dispatch(Action::ProviderChanged);
+        assert!(shell.editor().is_some(), "{case}: editor dropped");
+        assert_eq!(
+            shell
+                .state()
+                .vault
+                .as_ref()
+                .and_then(|v| v.current.clone())
+                .as_deref(),
+            Some(expected),
+            "{case}"
+        );
+        widget.key(&mut shell, CommandId::EditorDone)?;
+        assert_eq!(
+            read(&fixture.join(expected))?,
+            "Patient appointment at 11",
+            "{case}"
+        );
+        assert_eq!(read(&fixture.join("Budget.md"))?, "", "{case}");
+        if expected == "Scratch.md" {
+            assert_eq!(read(&fixture.join("Visit.md"))?, "", "{case}");
+            assert!(
+                toasts(&shell).iter().any(|text| text
+                    == "Scratch was moved or deleted in another app. Your text was saved to it again"),
+                "{case}: {:?}",
+                toasts(&shell)
+            );
+        } else {
+            assert!(!fixture.join("Scratch.md").exists(), "{case}");
+        }
+    }
+    Ok(())
+}
+
+/// A periodic draft keeps the version the editor last read as its base, never the file a sync
+/// wrote meanwhile: the process lost before the save, the relaunch keeps the synced version as a
+/// conflict copy.
+#[test]
+fn a_periodic_draft_keeps_the_version_typed_over() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let note = fixture.join("Scratch.md");
+    let mut shell = opened(dir.path(), &fixture, PlatformKind::Android);
+    let mut widget = edit(&mut shell, "Scratch.md")?;
+    widget.insert(&mut shell, "Dinner at 7");
+    shell.advance(AUTOSAVE);
+    assert_eq!(read(&note)?, "Dinner at 7");
+    let typed = ", bring wine";
+    let mut first = true;
+    for character in typed.chars() {
+        widget.insert(&mut shell, &character.to_string());
+        if first {
+            // A sync writes another version before the first periodic draft.
+            std::fs::write(&note, "Dinner at 8").map_err(error)?;
+            let session = shell.state().vault.as_ref().ok_or("no vault")?.session;
+            shell.send(Event::FilesChanged {
+                session,
+                paths: vec!["Scratch.md".to_owned()],
+            });
+            first = false;
+        }
+        shell.advance(Duration::from_millis(300));
+    }
+    // The draft is staged; the save is not due yet. The process is lost.
+    assert_eq!(read(&note)?, "Dinner at 8");
+    drop(shell);
+    let shell = relaunch(dir.path());
+    let recovered = read(&note)?;
+    assert!(recovered.starts_with("Dinner at 7,"), "{recovered:?}");
+    assert_eq!(read(&fixture.join("Scratch (conflict).md"))?, "Dinner at 8");
+    drop(shell);
+    Ok(())
+}

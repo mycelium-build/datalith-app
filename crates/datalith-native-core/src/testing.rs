@@ -394,6 +394,9 @@ pub struct DirProvider {
     pub fail_list: std::sync::atomic::AtomicBool,
     /// A name `is_directory` reports as missing, although it exists.
     pub hidden: std::sync::Mutex<Option<String>>,
+    /// `attributes` reports a document id that follows the document across renames (its inode),
+    /// as a provider with stable ids does. Off: no id, as a path-based provider.
+    pub ids: std::sync::atomic::AtomicBool,
     /// While closed, `list` on the catalog's sync thread waits.
     gate: (std::sync::Mutex<bool>, std::sync::Condvar),
 }
@@ -406,6 +409,7 @@ impl DirProvider {
             writes: std::sync::atomic::AtomicUsize::new(0),
             fail_list: std::sync::atomic::AtomicBool::new(false),
             hidden: std::sync::Mutex::new(None),
+            ids: std::sync::atomic::AtomicBool::new(false),
             gate: (std::sync::Mutex::new(true), std::sync::Condvar::new()),
         })
     }
@@ -498,6 +502,12 @@ impl crate::platform::DocumentProvider for DirProvider {
         Ok(crate::DocumentAttributes {
             size: i64::try_from(meta.len()).unwrap_or(i64::MAX),
             modified_ns,
+            document_id: if self.ids.load(std::sync::atomic::Ordering::SeqCst) {
+                use std::os::unix::fs::MetadataExt as _;
+                format!("doc:{}", meta.ino())
+            } else {
+                String::new()
+            },
         })
     }
     fn save(

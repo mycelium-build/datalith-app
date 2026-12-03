@@ -333,6 +333,43 @@ pub fn attributes(path: &Path) -> io::Result<provider::Attributes> {
         Ok((&std::fs::metadata(path)?).into())
     }
 }
+/// What identifies the document at `path` across renames, when the storage tells.
+///
+/// The device, inode and creation date of a local file (a rename keeps them; the date tells apart
+/// a file made on a freed inode), or the id a provider reports for it. `None` when unknown: an
+/// embedded file, a provider without stable ids, a platform without inodes.
+#[must_use]
+pub fn identity(path: &Path) -> Option<String> {
+    if is_provider(path) {
+        let (p, r) = provider::resolve(path).ok()?;
+        return p.identity(r).ok().flatten().filter(|id| !id.is_empty());
+    }
+    if is_read_only(path) {
+        return None;
+    }
+    local_identity(path)
+}
+
+#[cfg(unix)]
+fn local_identity(path: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt as _;
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let born = meta
+        .created()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |since| since.as_nanos());
+    Some(format!("file:{}:{}:{born}", meta.dev(), meta.ino()))
+}
+
+#[cfg(not(unix))]
+fn local_identity(_: &Path) -> Option<String> {
+    None
+}
+
 /// Saves a new document or replaces the version the editor actually read.
 ///
 /// # Errors

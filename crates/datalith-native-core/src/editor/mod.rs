@@ -663,6 +663,7 @@ pub fn draft_due(state: &mut State, out: &mut Outbox) {
         session: editor.session,
         generation: editor.generation,
         path: editor.path.clone(),
+        base: Arc::clone(&editor.base),
         text: Arc::clone(&editor.text),
     });
 }

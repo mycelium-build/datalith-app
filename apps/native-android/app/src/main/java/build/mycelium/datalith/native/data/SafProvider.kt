@@ -77,6 +77,10 @@ class SafProvider(private val resolver: ContentResolver, private val tree: Uri) 
                             DocumentAttributes(
                                 cursor.getLong(3),
                                 cursor.getLong(4) * 1_000_000L,
+                                // The provider's id: stable across renames for most cloud
+                                // providers; path-based for local storage, which the core
+                                // never mistakes for the old note.
+                                cursor.getString(0),
                             ),
                         )
                     )

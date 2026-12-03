@@ -66,6 +66,14 @@ pub trait DocumentProvider: Send + Sync {
     /// # Errors
     /// Returns an error when the destination exists or the provider refuses the move.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
+    /// An id of the document that stays the same when it is renamed or moved, if the provider
+    /// has one: what `source::identity` reports. `None` by default.
+    ///
+    /// # Errors
+    /// Returns the provider error when the document cannot be queried.
+    fn identity(&self, _path: &Path) -> io::Result<Option<String>> {
+        Ok(None)
+    }
 }
 
 pub struct Mount {
