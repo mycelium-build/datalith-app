@@ -79,8 +79,19 @@ impl Edit {
     /// # Errors
     /// Returns an error if private draft storage is unavailable or a saved draft cannot be decoded.
     pub fn open(path: &Path, base: String) -> anyhow::Result<Self> {
-        let directory = crate::environment::app_data_dir()?.join("drafts");
-        std::fs::create_dir_all(&directory)?;
+        Self::open_in(
+            &crate::environment::app_data_dir()?.join("drafts"),
+            path,
+            base,
+        )
+    }
+    /// [`Edit::open`] with the drafts kept in `directory`, for an application whose drafts do not
+    /// live in the environment's data directory.
+    ///
+    /// # Errors
+    /// Returns an error if `directory` cannot be created or a saved draft cannot be decoded.
+    pub fn open_in(directory: &Path, path: &Path, base: String) -> anyhow::Result<Self> {
+        std::fs::create_dir_all(directory)?;
         Self::from_file(
             path,
             base,

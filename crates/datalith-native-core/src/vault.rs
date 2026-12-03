@@ -34,6 +34,9 @@ static ENVIRONMENT_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 /// Declares the embedded documentation and where vault caches live, once per process. The first
 /// caller wins: an old FFI namespace that declared the same documentation first is equivalent.
+///
+/// Drafts are not kept there: they are user data, and the cache folder is purgeable (iOS
+/// `Library/Caches`). They live in [`drafts_dir`] under `AppConfig::data_dir`.
 pub fn init_environment(cache_dir: &Path) {
     ENVIRONMENT_DIR.get_or_init(|| cache_dir.to_owned());
     environment::init(environment::VaultEnvironment {
@@ -41,6 +44,49 @@ pub fn init_environment(cache_dir: &Path) {
         channel_directory: None,
         app_data_dir: || ENVIRONMENT_DIR.get().cloned().unwrap_or_default(),
     });
+}
+
+/// Where the editor stages drafts (`datalith_vault::draft`): user data, under `AppConfig::data_dir`
+/// (iOS Application Support or the App Group container, Android `filesDir`), never the cache.
+#[must_use]
+pub fn drafts_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("drafts")
+}
+
+/// Moves the drafts an earlier build left under `cache_dir/drafts` to [`drafts_dir`], once.
+///
+/// Earlier builds staged drafts in the vault environment's data folder, which was the cache. The
+/// old folder is removed when empty. A draft already in the new folder is newer and stays. Best
+/// effort: a draft that cannot be moved stays where it was, and the next start tries again.
+pub fn migrate_drafts(cache_dir: &Path, data_dir: &Path) {
+    let legacy = cache_dir.join("drafts");
+    let target = drafts_dir(data_dir);
+    if legacy == target {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(&legacy) else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(&target);
+    for entry in entries.flatten() {
+        let from = entry.path();
+        // A draft is named by its note's key: 64 hex digits. Anything else is not ours to move.
+        let name = entry.file_name();
+        let is_draft = name.to_str().is_some_and(|name| {
+            name.len() == 64 && name.bytes().all(|byte| byte.is_ascii_hexdigit())
+        });
+        if !is_draft || !from.is_file() {
+            continue;
+        }
+        let to = target.join(&name);
+        // Renamed, or copied across volumes; the old copy goes once the new one is there.
+        let moved =
+            to.exists() || std::fs::rename(&from, &to).is_ok() || std::fs::copy(&from, &to).is_ok();
+        if moved && from.exists() {
+            let _ = std::fs::remove_file(&from);
+        }
+    }
+    let _ = std::fs::remove_dir(&legacy);
 }
 
 /// The row of the walk copy among the recent vaults: the switcher's walk steps act on a recent
@@ -238,6 +284,8 @@ pub struct VaultSession {
     writable: bool,
     /// The root is a folder of the filesystem: paths are checked against links.
     local: bool,
+    /// Where this session's notes stage their drafts: [`drafts_dir`].
+    drafts: PathBuf,
     _mount: Option<Mount>,
     _grant: Option<Grant>,
 }
@@ -420,7 +468,7 @@ impl VaultSession {
             .map_err(|_| "the file is not UTF-8 text".to_owned())?;
         let draft = self
             .writable
-            .then(|| draft::Edit::open(&path, text.clone()).ok())
+            .then(|| draft::Edit::open_in(&self.drafts, &path, text.clone()).ok())
             .flatten()
             .and_then(|edit| edit.pending)
             .filter(|pending| *pending != text);
@@ -484,7 +532,7 @@ impl VaultSession {
             .resolve(key)
             .map_err(|_| format!("{key} is not in the vault"))?;
         // The draft is a safety net: when it cannot be staged, the file is still written.
-        let mut edit = draft::Edit::open(&path, base.to_owned()).ok();
+        let mut edit = draft::Edit::open_in(&self.drafts, &path, base.to_owned()).ok();
         if let Some(edit) = edit.as_mut() {
             let _ = edit.stage(text);
         }
@@ -801,8 +849,9 @@ pub fn valid_name(name: &str) -> bool {
         || name.chars().any(char::is_control))
 }
 
-/// Opens a vault on io-serial. `settle` runs with the resolved root before the catalog opens:
-/// it waits for catalogs of the same storage still syncing.
+/// Opens a vault on io-serial, its drafts in [`drafts_dir`] of `data_dir`. `settle` runs with the
+/// resolved root before the catalog opens: it waits for catalogs of the same storage still
+/// syncing.
 ///
 /// # Errors
 /// The grant cannot be resolved, or the folder or its catalog cannot be opened.
@@ -811,6 +860,7 @@ pub fn open(
     target: &VaultRef,
     platform: Option<&Arc<dyn Platform>>,
     cache_dir: &Path,
+    data_dir: &Path,
     settle: &dyn Fn(&Path),
 ) -> Result<VaultSession, String> {
     // `grant` is released when this returns an error, or with the session.
@@ -872,6 +922,7 @@ pub fn open(
         catalog,
         writable,
         local,
+        drafts: drafts_dir(data_dir),
         _mount: mount,
         _grant: grant,
     })

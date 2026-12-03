@@ -29,9 +29,11 @@ pub enum LayoutClass {
 /// What the shell knows at launch.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct AppConfig {
-    /// `prefs.json` and drafts. On iOS, the App Group container.
+    /// `prefs.json` and the editor's drafts: user data, never purged by the OS. On iOS, the App
+    /// Group container; on Android, under `filesDir`.
     pub data_dir: String,
-    /// The catalog and the search index.
+    /// The catalog and the search index: rebuilt when the OS purges it. Drafts an earlier build
+    /// left in its `drafts` folder move to `data_dir` at launch.
     pub cache_dir: String,
     pub platform: PlatformKind,
     pub layout: LayoutClass,

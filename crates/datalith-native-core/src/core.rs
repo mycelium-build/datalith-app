@@ -127,9 +127,11 @@ impl JobContext {
     #[must_use]
     pub fn new(config: &AppConfig, platform: Option<Arc<dyn Platform>>) -> Self {
         let cache_dir = PathBuf::from(&config.cache_dir);
+        let data_dir = PathBuf::from(&config.data_dir);
         vault::init_environment(&cache_dir);
+        vault::migrate_drafts(&cache_dir, &data_dir);
         Self {
-            data_dir: PathBuf::from(&config.data_dir),
+            data_dir,
             cache_dir,
             host: platform,
             session: SessionSlot::default(),
@@ -326,6 +328,7 @@ impl JobContext {
             target,
             self.host.as_ref(),
             &self.cache_dir,
+            &self.data_dir,
             &|root| self.settle(root),
         )?;
         // Subscribed before the first listing: a change while it runs is reported, and `update`

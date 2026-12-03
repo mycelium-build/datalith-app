@@ -170,8 +170,15 @@ impl AndroidVault {
         let target = VaultRef::Folder {
             grant: grant.to_owned(),
         };
-        let session = vault::open(1, &target, Some(&platform), cache_dir(), &|_| {})
-            .unwrap_or_else(|error| panic!("open the fixture vault: {error}"));
+        let session = vault::open(
+            1,
+            &target,
+            Some(&platform),
+            cache_dir(),
+            cache_dir(),
+            &|_| {},
+        )
+        .unwrap_or_else(|error| panic!("open the fixture vault: {error}"));
         let vault = Vault::from_catalog(session.catalog().clone());
         vault
             .await_index()
