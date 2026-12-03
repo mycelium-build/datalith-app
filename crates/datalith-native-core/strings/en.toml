@@ -58,6 +58,7 @@
 "command.link.copy" = "Copy link"
 "reader.edit_here" = "Edit here"
 "reader.open_image" = "Open image"
+"editor.label" = "Markdown editor"
 
 "command.editor.undo" = "Undo"
 "command.editor.wikilink" = "Wiki link"

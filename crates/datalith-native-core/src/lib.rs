@@ -38,8 +38,8 @@ pub use catalog::{
 #[cfg(any(feature = "parity-walk", feature = "test-support"))]
 pub use catalog::{WalkItem, WalkStep, WalkSurface};
 pub use editor::{
-    EditPlan, EditorInput, EditorReply, EditorSession, KeyboardBarView, Suggestion, TextEdit,
-    TextRange, UndoAvailability,
+    EditPlan, EditorInput, EditorReply, EditorSession, EditorStyle, EditorStyleRole,
+    KeyboardBarView, Suggestion, TextEdit, TextRange, UndoAvailability,
 };
 
 // The parity walk is a debug tool (architecture §12.7): a release build must never carry

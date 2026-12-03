@@ -258,7 +258,7 @@ struct Leaf {
 
 /// Whether `#` at byte `at` of `source` starts a tag: at a word's start, with a letter or digit
 /// after it. Returns the tag's end.
-fn tag_end(source: &str, at: usize) -> Option<usize> {
+pub(crate) fn tag_end(source: &str, at: usize) -> Option<usize> {
     let before = source.get(..at)?.chars().next_back();
     if before.is_some_and(|c| c.is_alphanumeric() || c == '#' || c == '&') {
         return None;

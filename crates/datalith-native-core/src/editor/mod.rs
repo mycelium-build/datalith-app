@@ -38,6 +38,7 @@
 //!   ([`undo`]); the keys are the same catalog items, greyed the same way.
 
 pub mod session;
+pub mod styles;
 pub mod undo;
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -49,6 +50,7 @@ pub use session::{
     Clock, EditPlan, EditorChange, EditorInput, EditorReply, EditorSession, TextEdit, TextRange,
     UndoAvailability,
 };
+pub use styles::{EditorStyle, EditorStyleRole};
 
 use crate::IconId;
 use crate::catalog::{self, CommandId, Context, SurfaceId, SurfaceView};

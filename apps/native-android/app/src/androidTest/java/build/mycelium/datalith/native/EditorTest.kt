@@ -13,10 +13,14 @@ import androidx.compose.ui.text.TextRange
 import androidx.test.platform.app.InstrumentationRegistry
 import build.mycelium.datalith.core.CommandId
 import build.mycelium.datalith.core.DocumentBody
+import build.mycelium.datalith.core.EditorStyle
+import build.mycelium.datalith.core.EditorStyleRole
 import build.mycelium.datalith.native.parity.EditorLink
+import build.mycelium.datalith.native.ui.note.Tint
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -233,6 +237,37 @@ class EditorTest {
         ui.onAllNodesWithText(suggestion.label, substring = true).onFirst().performClick()
         ui.waitUntil(5000) { Core.editor()?.text()?.endsWith("[[${suggestion.target}]]") == true }
         ui.waitUntil(5000) { Core.app.store.keyboard.value.suggestions.isEmpty() }
+    }
+
+    /**
+     * The field is named in the core's words, and its text is drawn tinted with the core's runs:
+     * the heading and strong text bold, links and wiki links in the accent, code on its
+     * background, the syntax muted. The runs are the ones the frame drew for the text on screen.
+     */
+    @Test
+    fun theFieldIsTintedAndLabelled() {
+        val drawn = AtomicReference<Pair<String, List<EditorStyle>>?>(null)
+        Tint.onDrawn = { text, runs -> drawn.set(text to runs) }
+        val text = "# Plan\n**Ship** [[Basics]] and [docs](https://x.org) `cargo`"
+        try {
+            start(text)
+            ui.waitUntil(5000) { drawn.get()?.let { (shown, runs) -> shown == text && runs.size >= 6 } == true }
+        } finally {
+            Tint.onDrawn = null
+        }
+        val runs = requireNotNull(drawn.get()).second
+        fun run(part: String) =
+            runs.firstOrNull { text.substring(it.start.toInt(), it.end.toInt()) == part }
+                ?: error("no run for $part in $runs")
+        assertEquals(EditorStyleRole.MARKUP, run("# ").role)
+        assertTrue(run("Plan").bold)
+        assertTrue(run("Ship").bold)
+        assertEquals(EditorStyleRole.LINK, run("Basics").role)
+        assertEquals(EditorStyleRole.LINK, run("docs").role)
+        assertTrue(run("cargo").code)
+        val label = (Core.document.body as DocumentBody.NoteEditing).editor.label
+        assertEquals("Markdown editor", label)
+        ui.onNodeWithContentDescription(label).assertExists()
     }
 
     /**

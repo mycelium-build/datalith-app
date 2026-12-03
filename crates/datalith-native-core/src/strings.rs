@@ -98,6 +98,7 @@ texts! {
     CommandLinkCopy => "command.link.copy",
     ReaderEditHere => "reader.edit_here",
     ReaderOpenImage => "reader.open_image",
+    EditorLabel => "editor.label",
     CommandEditorUndo => "command.editor.undo",
     CommandEditorWikilink => "command.editor.wikilink",
     CommandEditorTask => "command.editor.task",

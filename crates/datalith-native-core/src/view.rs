@@ -555,6 +555,8 @@ pub struct EditorStart {
     /// Focus the editor and raise the keyboard (a double tap, Edit, a new note); otherwise the
     /// keyboard stays down (a note opened in editing by the open-mode setting).
     pub focus: bool,
+    /// What a screen reader calls the text field.
+    pub label: String,
 }
 
 listed_enum! {

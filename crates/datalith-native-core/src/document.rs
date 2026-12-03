@@ -920,6 +920,7 @@ pub fn document_view(state: &State) -> DocumentView {
                         .map_or_else(|| note.source.clone(), |editor| editor.start.to_string()),
                     caret: editor.map_or(caret, |editor| editor.start_caret),
                     focus,
+                    label: strings::text(TextId::EditorLabel, locale).to_owned(),
                 },
             }
         }

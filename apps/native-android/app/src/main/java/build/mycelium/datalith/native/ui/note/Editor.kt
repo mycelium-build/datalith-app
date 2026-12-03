@@ -8,14 +8,20 @@ import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -112,6 +118,12 @@ fun NoteEditor(
     var caretAligned by remember { mutableStateOf(false) }
     val readingOffset = remember { scroll.value }
     val wide = LocalWindowLayout.current.width == WindowWidthSizeClass.Expanded
+    // The syntax tint, painted from the field's own layout (EditorTint.kt).
+    val tint by rememberTint(link)
+    var layout by remember(link) { mutableStateOf<(() -> TextLayoutResult?)?>(null) }
+    val window = LocalWindowInfo.current
+    val fontSize = 15.sp
+    val boldStroke = with(density) { fontSize.toPx() } / 24f
     Column(
         Modifier.fillMaxSize().verticalScroll(scroll),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -126,22 +138,39 @@ fun NoteEditor(
                         .padding(horizontal = 16.dp)
                         .heightIn(min = 100.dp)
                         .focusRequester(focus)
-                        .onGloballyPositioned { editorWindowY = it.positionInWindow().y },
+                        .onGloballyPositioned { editorWindowY = it.positionInWindow().y }
+                        .semantics { contentDescription = start.label }
+                        .drawWithContent {
+                            drawContent()
+                            val result = layout?.invoke() ?: return@drawWithContent
+                            // The lines on screen, and a screen's height around them for a scroll.
+                            val screen = window.containerSize.height.toFloat()
+                            drawTinted(
+                                result,
+                                tint,
+                                scheme,
+                                boldStroke,
+                                -editorWindowY - screen,
+                                -editorWindowY + 2 * screen,
+                            )
+                        },
                     TextStyle(
-                        color = scheme.fg,
+                        // Drawn by the tint, in its colours.
+                        color = Color.Transparent,
                         fontFamily = fonts.code,
-                        fontSize = 15.sp,
+                        fontSize = fontSize,
                         lineHeight = 23.sp,
                     ),
                     SolidColor(scheme.accent),
                 ) { result ->
+                    layout = result
                     val targetY = anchor.windowY
-                    val layout = result()
-                    if (!caretAligned && targetY != null && layout != null) {
+                    val laid = result()
+                    if (!caretAligned && targetY != null && laid != null) {
                         caretAligned = true
                         val caret =
-                            layout.getCursorRect(
-                                link.state.selection.end.coerceIn(0, layout.layoutInput.text.length)
+                            laid.getCursorRect(
+                                link.state.selection.end.coerceIn(0, laid.layoutInput.text.length)
                             )
                         scope.launch {
                             withFrameNanos {}

@@ -456,6 +456,14 @@ impl EditorSession {
         drop(inner);
         plan
     }
+
+    /// The syntax tint of `text` (`editor::styles`): style runs in UTF-16, in order, plain text left
+    /// out. Pure: it reads nothing of the session, so a shell calls it off the UI thread, for the
+    /// text it is about to draw, and keeps the runs with that text.
+    #[must_use]
+    pub fn styles(&self, text: &str) -> Vec<super::EditorStyle> {
+        super::styles::styles(text)
+    }
 }
 
 impl EditorSession {

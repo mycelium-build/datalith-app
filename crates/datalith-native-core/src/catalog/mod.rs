@@ -200,6 +200,7 @@ pub const CLOSED_KINDS: &[ClosedKind] = &[
     ClosedKind::of::<SpanRole>(),
     ClosedKind::of::<ReaderValue>(),
     ClosedKind::of::<EditorReply>(),
+    ClosedKind::of::<crate::editor::EditorStyleRole>(),
 ];
 
 /// The generic renderers each registry folder also holds, besides one file per closed kind.

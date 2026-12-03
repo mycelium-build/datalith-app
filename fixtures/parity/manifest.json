@@ -41,6 +41,13 @@
       "SystemRedo",
       "Nothing"
     ],
+    "EditorStyleRole": [
+      "Text",
+      "Markup",
+      "Link",
+      "Tag",
+      "Property"
+    ],
     "Effect": [
       "PickFolder",
       "PickThemeFile",
@@ -764,6 +771,7 @@
     "command.vault.remove": "Remove",
     "command.vault.switch": "Switch vault",
     "document.unreadable": "Can't read this file: {reason}",
+    "editor.label": "Markdown editor",
     "error.name_empty": "Enter a name",
     "error.name_invalid": "Enter a valid name",
     "error.name_taken": "That name is already in use",

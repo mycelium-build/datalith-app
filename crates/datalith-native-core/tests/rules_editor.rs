@@ -1392,3 +1392,52 @@ fn a_periodic_draft_keeps_the_version_typed_over() -> TestResult {
     drop(shell);
     Ok(())
 }
+
+/// The field is named for screen readers in the core's words, and the session tints the text the
+/// widget shows: headings and strong text bold, links and wiki links in the accent, code flagged,
+/// syntax muted. Runs are UTF-16, past an emoji too.
+#[test]
+fn the_editor_is_labelled_and_tinted() -> TestResult {
+    use datalith_native_core::EditorStyleRole;
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let mut shell = opened(dir.path(), &fixture, PlatformKind::Android);
+    let mut widget = edit(&mut shell, "Scratch.md")?;
+    assert_eq!(
+        editor_start(&shell).ok_or("not editing")?.label,
+        "Markdown editor"
+    );
+    widget.insert(
+        &mut shell,
+        "# Plan 🙂\n**Ship** [[Basics]] and [docs](https://x.org) `cargo`",
+    );
+    let text = widget.text();
+    let styles = shell
+        .edit(|session| session.styles(&text))
+        .ok_or("no editing session")?;
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let run = |wanted: &str| {
+        styles.iter().copied().find(|run| {
+            units
+                .get(
+                    usize::try_from(run.start).unwrap_or_default()
+                        ..usize::try_from(run.end).unwrap_or_default(),
+                )
+                .is_some_and(|slice| String::from_utf16_lossy(slice) == wanted)
+        })
+    };
+    let heading = run("Plan 🙂").ok_or("heading")?;
+    assert!(heading.bold && heading.role == EditorStyleRole::Text);
+    assert_eq!(
+        run("# ").ok_or("heading mark")?.role,
+        EditorStyleRole::Markup
+    );
+    assert!(run("Ship").ok_or("strong")?.bold);
+    assert_eq!(
+        run("Basics").ok_or("wiki link")?.role,
+        EditorStyleRole::Link
+    );
+    assert_eq!(run("docs").ok_or("link")?.role, EditorStyleRole::Link);
+    assert!(run("cargo").ok_or("code")?.code);
+    Ok(())
+}
