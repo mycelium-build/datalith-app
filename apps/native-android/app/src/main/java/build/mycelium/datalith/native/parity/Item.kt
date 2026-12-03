@@ -27,8 +27,9 @@ import build.mycelium.datalith.native.theme.colors
 fun Item.command(): Action = Action.Command(command)
 
 /**
- * Draws [item] on a surface of [kind]. A tap sends [action]; a long press sends [hold] when given
- * (the core decides what it means: New note's offers the other new items).
+ * Draws [item] on a surface of [kind]. A tap sends [action]; a long press sends [hold], only on an
+ * item the core gives one (`Item.longPress`: New note's offers the other new items), and TalkBack
+ * offers it as an action of the core's name.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -52,7 +53,9 @@ fun ItemView(
             .combinedClickable(
                 enabled = item.enabled,
                 role = Role.Button,
-                onLongClick = hold?.let { { dispatch(it(item)) } },
+                onLongClickLabel = item.longPress,
+                onLongClick =
+                    hold?.takeIf { item.longPress != null }?.let { { dispatch(it(item)) } },
                 onClick = { dispatch(action(item)) },
             )
             .padding(horizontal = if (kind.showsLabel) 16.dp else 0.dp),

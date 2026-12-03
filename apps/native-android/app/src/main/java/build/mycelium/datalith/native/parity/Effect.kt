@@ -20,6 +20,8 @@ interface EffectPresenter {
     fun focusEditor(keyboard: Boolean)
     /** A Custom Tab over the app. */
     fun openInApp(url: String)
+    /** The screens not moved to the core yet follow a rename, a move or a delete ([to] null). */
+    fun pathChanged(from: String, to: String?)
 }
 
 /** The effects the system carries out: [ActivitySystem] in the app, a recorder in the tests. */
@@ -44,6 +46,7 @@ fun route(effect: Effect, presenter: EffectPresenter, system: EffectSystem) {
         Effect.DismissKeyboard -> system.dismissKeyboard()
         is Effect.Announce -> system.announce(effect.text)
         Effect.LeaveApp -> system.leaveApp()
+        is Effect.PathChanged -> presenter.pathChanged(effect.from, effect.to)
     }
 }
 

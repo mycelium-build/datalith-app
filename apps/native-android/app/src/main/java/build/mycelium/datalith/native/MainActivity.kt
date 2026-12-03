@@ -138,6 +138,10 @@ class MainActivity : ComponentActivity(), EffectPresenter {
                 .show(WindowInsetsCompat.Type.ime())
     }
 
+    override fun pathChanged(from: String, to: String?) {
+        vm.pathChanged(from, to)
+    }
+
     override fun openInApp(url: String) {
         // A Custom Tab when the browser offers one, without a library: the session extra asks for it.
         val view =

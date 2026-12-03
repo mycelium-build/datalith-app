@@ -3,6 +3,7 @@ package build.mycelium.datalith.native.parity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -114,9 +115,19 @@ private fun Sidebar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // The name does what the header's item beside it does (the vault switcher).
+            val header = view.header.items.firstOrNull()
             Text(
                 view.vaultName,
-                Modifier.weight(1f).semantics { heading() },
+                Modifier.weight(1f)
+                    .semantics { heading() }
+                    .then(
+                        if (header == null) Modifier
+                        else
+                            Modifier.clickable(enabled = header.enabled, onClickLabel = header.label) {
+                                dispatch(header.command())
+                            }
+                    ),
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -240,7 +251,9 @@ private fun Tree(
             },
             state = scroll,
         ) {
-            items(rows, key = { it.path }) { row -> TreeRow(row, row.path == dragged, row.path == drop, dispatch) }
+            items(rows, key = { it.path }) { row ->
+                TreeRow(row, view.rowLongPress, row.path == dragged, row.path == drop, dispatch)
+            }
         }
         val lifted = rows.firstOrNull { dragged != null && it.path == dragged }
         if (lifted != null) {
@@ -261,7 +274,13 @@ private fun Tree(
 }
 
 @Composable
-private fun TreeRow(row: FileRow, lifted: Boolean, target: Boolean, dispatch: (Action) -> Unit) {
+private fun TreeRow(
+    row: FileRow,
+    longPress: String,
+    lifted: Boolean,
+    target: Boolean,
+    dispatch: (Action) -> Unit,
+) {
     val highlighted = row.selected || target
     Row(
         Modifier.fillMaxWidth()
@@ -281,7 +300,7 @@ private fun TreeRow(row: FileRow, lifted: Boolean, target: Boolean, dispatch: (A
                     )
                     true
                 }
-                onLongClick {
+                onLongClick(longPress) {
                     dispatch(Action.RowLongPressed(row.path))
                     true
                 }

@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
 import build.mycelium.datalith.native.data.*
+import build.mycelium.datalith.native.parity.SurfaceHost
 import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.shell.Tool
 import build.mycelium.datalith.native.theme.*
@@ -123,11 +124,24 @@ fun LegacySheet(s: WorkspaceState, vm: Workspace, toasts: @Composable () -> Unit
                                 vm.startEdit(0)
                             }
                     }
-                // A kanban card: its file actions are the core's (a long press on a plain row).
+                // A kanban card: the board's actions, then the card file's own, from the core.
                 Sheet.BaseRow -> {
                     Action("Open", R.drawable.note) { vm.openBaseRow(s.target) }
                     if (!s.readOnly && s.cardGroup != null)
                         Action("Move to ›", R.drawable.arrow_right) { vm.sheet(Sheet.KanbanMove) }
+                    val sidebar by vm.sidebar.collectAsState()
+                    HorizontalDivider(color = colors.hairline)
+                    SurfaceHost(
+                        sidebar.fileActions,
+                        { action ->
+                            vm.sheet(null)
+                            vm.dispatch(action)
+                        },
+                        action = { item ->
+                            build.mycelium.datalith.core.Action.RowCommand(s.target, item.command)
+                        },
+                        hold = null,
+                    )
                 }
                 Sheet.KanbanMove -> {
                     for (group in s.document?.base?.page?.groups.orEmpty()) {

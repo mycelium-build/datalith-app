@@ -127,7 +127,13 @@ class SidebarFlowTest {
         tag("file.new_note").performClick()
         name("Created")
         Core.await { shell, _ -> shell.currentFile == "Created.md" }
-        await { it.document?.path == "Created.md" }
+        // A new note opens in editing, keyboard up (spec §5.12).
+        await { it.document?.path == "Created.md" && it.editor != null }
+        icon("Markdown editor").assertIsDisplayed()
+        // Focused, so the keyboard comes up.
+        ui.waitUntilAtLeastOneExists(isFocused() and hasSetTextAction(), 5000)
+        ui.runOnIdle { vm.done() }
+        await { it.editor == null }
 
         // Rename a linked note: the link that points to it follows.
         Core.dispatch(build.mycelium.datalith.core.Action.FileOpened("Search.md"))

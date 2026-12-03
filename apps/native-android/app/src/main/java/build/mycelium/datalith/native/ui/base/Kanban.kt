@@ -249,7 +249,7 @@ internal fun Kanban(
                 geometry.origin = it.localToRoot(Offset.Zero)
                 viewport = it.boundsInRoot()
             }
-            .cardGestures(board, geometry, s.readOnly, vm::baseRowActions) { row, id ->
+            .cardGestures(board, geometry, s.readOnly, vm::cardActions) { row, id ->
                 latestGroups.firstOrNull { it.valueJson == id }?.let { moveCard(row, it) }
             }
     ) {
@@ -503,7 +503,7 @@ private fun BoardColumn(
                     .alpha(if (row.path == lifted) .25f else 1f)
                     .semantics {
                         onLongClick("Card actions") {
-                            vm.baseRowActions(row.path, id.takeIf { row.movable })
+                            vm.cardActions(row.path, id.takeIf { row.movable })
                             true
                         }
                     }

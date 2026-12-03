@@ -93,10 +93,18 @@ class DatalithApp : Application() {
     /**
      * A toast of a screen not moved to the core yet (the legacy bridge, until X1): it joins the
      * core's stack, which times and announces it. [run] is its action's code, labelled [label].
+     * An action that acts on a vault names its [session] (`ShellView.vaultSession`): the core ends
+     * the toast when that vault goes, and [run] checks it again where it writes.
      */
-    fun legacyToast(kind: ToastKind, text: String, label: String? = null, run: () -> Unit = {}) {
+    fun legacyToast(
+        kind: ToastKind,
+        text: String,
+        label: String? = null,
+        session: ULong? = null,
+        run: () -> Unit = {},
+    ) {
         try {
-            val id = core.legacyToast(kind, text, label)
+            val id = core.legacyToast(kind, text, label, session)
             if (label != null) legacyActions[id] = run
         } catch (e: CoreException) {
             Log.e("Datalith", "core stopped", e)
