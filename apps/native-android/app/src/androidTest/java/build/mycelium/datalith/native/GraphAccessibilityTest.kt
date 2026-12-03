@@ -69,7 +69,7 @@ class GraphAccessibilityTest {
             val target = welcome()
             assertTrue(target.isClickable)
             assertTrue(target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-            await { it.text?.toString() == "Welcome.md" }
+            await { it.text?.toString() == "Welcome" && it.isHeading }
             fun history(key: Int) {
                 val now = SystemClock.uptimeMillis()
                 for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) ui
@@ -81,7 +81,7 @@ class GraphAccessibilityTest {
             history(KeyEvent.KEYCODE_DPAD_LEFT)
             welcome()
             history(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await { it.text?.toString() == "Welcome.md" }
+            await { it.text?.toString() == "Welcome" && it.isHeading }
             val groups = mutableListOf<android.view.KeyboardShortcutGroup>()
             instrumentation.runOnMainSync { activity.onProvideKeyboardShortcuts(groups, null, -1) }
             val shortcuts = groups.single { it.label == "Datalith" }.items

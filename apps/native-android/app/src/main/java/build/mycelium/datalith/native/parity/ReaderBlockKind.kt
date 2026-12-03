@@ -22,6 +22,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.text.Placeholder
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -74,8 +76,6 @@ internal class ReaderContext(
     val loadImage: suspend (String) -> Bitmap?,
     val tableBounds: (Int, Rect?) -> Unit,
     val anchor: TapAnchor,
-    /** Drops the text selection: a long press on a link may have started one under its sheet. */
-    val clearSelection: () -> Unit = {},
 ) {
     /** Two taps mean something: the vault is writable. */
     val editable
@@ -93,12 +93,14 @@ internal class ReaderContext(
  * modifier's: its events are consumed, so the selection does not start, and a long press there is
  * reported to [held] with `fire`. Any other long press is the selection's, and nothing is consumed.
  * The selection's own long press still fires on a still finger (no event is left to consume), so
- * [linkReleased] runs once a link's long press ends, for the reader to drop that selection.
+ * [linkPressed] is told when a finger lands on a link and when it leaves it (or its press is
+ * cancelled, as when the link sheet's window opens over it), for the text to stop being selectable
+ * meanwhile (S2 re-review).
  */
 internal fun Modifier.readerTaps(
     double: Boolean,
     held: ((Offset, fire: Boolean) -> Boolean)? = null,
-    linkReleased: () -> Unit = {},
+    linkPressed: (Boolean) -> Unit = {},
     tapped: (Offset, Int) -> Unit,
 ): Modifier =
     pointerInput(double, held) {
@@ -111,52 +113,58 @@ internal fun Modifier.readerTaps(
                 // Main pass's events of a tap for itself.
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val mine = held?.invoke(down.position, false) == true
-                if (mine) down.consume()
-                var moved = false
-                val up =
-                    withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                        var lifted: PointerInputChange? = null
-                        while (lifted == null) {
-                            val changes = awaitPointerEvent(PointerEventPass.Initial).changes
-                            val change = changes.singleOrNull { it.id == down.id } ?: break
-                            if (mine) change.consume()
-                            val travel = (change.position - down.position).getDistance()
-                            if (travel > viewConfiguration.touchSlop) {
-                                moved = true
-                                break
-                            }
-                            if (!change.pressed) lifted = change
-                        }
-                        lifted
-                    }
-                if (up == null) {
-                    if (mine && !moved) {
-                        // A long press on a link: the core's sheet. The rest of the press is ours.
-                        held?.invoke(down.position, true)
-                        do {
-                            val changes = awaitPointerEvent(PointerEventPass.Initial).changes
-                            changes.forEach { it.consume() }
-                        } while (changes.any { it.pressed })
-                        linkReleased()
-                    }
-                    return@awaitEachGesture
+                if (mine) {
+                    down.consume()
+                    linkPressed(true)
                 }
-                val at = up.position
-                val second =
-                    pending?.isActive == true &&
-                        down.uptimeMillis - lastUp <= viewConfiguration.doubleTapTimeoutMillis &&
-                        (at - lastAt).getDistance() <= viewConfiguration.touchSlop * 4
-                pending?.cancel()
-                pending = null
-                if (second) tapped(at, 2)
-                else if (!double) tapped(at, 1)
-                else {
-                    lastUp = up.uptimeMillis
-                    lastAt = at
-                    pending = launch {
-                        delay(viewConfiguration.doubleTapTimeoutMillis)
-                        tapped(at, 1)
+                try {
+                    var moved = false
+                    val up =
+                        withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            var lifted: PointerInputChange? = null
+                            while (lifted == null) {
+                                val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+                                val change = changes.singleOrNull { it.id == down.id } ?: break
+                                if (mine) change.consume()
+                                val travel = (change.position - down.position).getDistance()
+                                if (travel > viewConfiguration.touchSlop) {
+                                    moved = true
+                                    break
+                                }
+                                if (!change.pressed) lifted = change
+                            }
+                            lifted
+                        }
+                    if (up == null) {
+                        if (mine && !moved) {
+                            // A long press on a link: the core's sheet. The rest of the press is ours.
+                            held?.invoke(down.position, true)
+                            do {
+                                val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+                                changes.forEach { it.consume() }
+                            } while (changes.any { it.pressed })
+                        }
+                        return@awaitEachGesture
                     }
+                    val at = up.position
+                    val second =
+                        pending?.isActive == true &&
+                            down.uptimeMillis - lastUp <= viewConfiguration.doubleTapTimeoutMillis &&
+                            (at - lastAt).getDistance() <= viewConfiguration.touchSlop * 4
+                    pending?.cancel()
+                    pending = null
+                    if (second) tapped(at, 2)
+                    else if (!double) tapped(at, 1)
+                    else {
+                        lastUp = up.uptimeMillis
+                        lastAt = at
+                        pending = launch {
+                            delay(viewConfiguration.doubleTapTimeoutMillis)
+                            tapped(at, 1)
+                        }
+                    }
+                } finally {
+                    if (mine) linkPressed(false)
                 }
             }
         }
@@ -270,16 +278,34 @@ private fun ReaderText(
                     ReaderImage(block, index, span.value, context, image.picture, Modifier.fillMaxSize())
                 }
             }
-    Text(
-        text,
+    // The gesture's key: one press survives the recomposition it causes.
+    val heldNow by rememberUpdatedState(held)
+    val stableHeld = remember { { point: Offset, fire: Boolean -> heldNow(point, fire) } }
+    // While a finger is on a link the text is not selectable: the selection's long press, which
+    // fires on a still finger whatever is consumed, cannot start under the link sheet.
+    var onLink by remember { mutableStateOf(false) }
+    Box(
         modifier
             .onGloballyPositioned { top = it.positionInWindow().y }
-            .semantics { customActions = actions }
-            .readerTaps(context.editable, held, context.clearSelection, ::report),
-        style = style,
-        inlineContent = inline,
-        onTextLayout = { layout = it },
-    )
+            .readerTaps(
+                context.editable,
+                stableHeld,
+                linkPressed = { onLink = it },
+                tapped = ::report,
+            ),
+        propagateMinConstraints = true,
+    ) {
+        val shown: @Composable () -> Unit = {
+            Text(
+                text,
+                Modifier.semantics { customActions = actions },
+                style = style,
+                inlineContent = inline,
+                onTextLayout = { layout = it },
+            )
+        }
+        if (onLink) DisableSelection(shown) else shown()
+    }
 }
 
 private const val INLINE = "image:"

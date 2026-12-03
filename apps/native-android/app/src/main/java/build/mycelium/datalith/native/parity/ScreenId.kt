@@ -51,10 +51,8 @@ import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.theme.colors
 import build.mycelium.datalith.native.theme.fonts
 import build.mycelium.datalith.native.theme.pixel
-import androidx.compose.ui.platform.LocalFocusManager
 import build.mycelium.datalith.native.workspace.ScrollHold
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 // The registry of ScreenId (architecture §12.7): how each screen arranges its content and the
 // surfaces the core lists for it. A new screen fails this build until it is arranged here.
@@ -381,19 +379,23 @@ private fun TreeRow(
 private const val CRUMB = " › "
 
 /**
- * The file's place, small and muted at the top of the content as on the desktop (not a second
- * title), with the read-only chip of a read-only vault.
+ * The folder the file is in (the core's caption: none at the vault's root, never the file's name,
+ * which the title gives), small and muted at the top of the content as on the desktop and iOS, with
+ * the read-only chip of a read-only vault.
  */
 @Composable
 internal fun DocumentCaption(view: DocumentView) {
-    val path = view.path ?: return
-    val crumbs = remember(path) { path.split('/').joinToString(CRUMB) }
+    val folder = view.caption
+    if (folder == null && view.readOnly == null) return
+    val crumbs = remember(folder) { folder?.split('/')?.joinToString(CRUMB) }
     Row(
         Modifier.fillMaxWidth().padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(crumbs, Modifier.weight(1f, fill = false), fontSize = 13.sp, color = colors.muted)
+        crumbs?.let {
+            Text(it, Modifier.weight(1f, fill = false), fontSize = 13.sp, color = colors.muted)
+        }
         view.readOnly?.let {
             Text(
                 it,
@@ -426,8 +428,8 @@ private fun EmptyContent(hint: String?, modifier: Modifier) {
  * A note in reading (spec §3.8, §5.2, §5.13): the caption, the properties card and the blocks in
  * the core's order, as on the desktop and iOS (a note without an H1 is titled with its name), at
  * most 680 dp wide (720 on an expanded window). The text is selectable: a long press selects and
- * offers Copy. A long press on a link is the link sheet's alone: the selection it may have started
- * is cleared.
+ * offers Copy. A long press on a link is the link sheet's alone: the text under the finger is not
+ * selectable while it is on the link.
  */
 @Composable
 private fun Reader(
@@ -437,8 +439,6 @@ private fun Reader(
     dispatch: (Action) -> Unit,
     modifier: Modifier,
 ) {
-    val focus = LocalFocusManager.current
-    val scope = rememberCoroutineScope()
     val context =
         ReaderContext(
             reader,
@@ -446,14 +446,6 @@ private fun Reader(
             frame.loadImage,
             frame.tableBounds,
             frame.anchor,
-            // The selection drops when its container loses focus; after this frame, so that a
-            // selection started by the same press is dropped too.
-            clearSelection = {
-                scope.launch {
-                    withFrameNanos {}
-                    focus.clearFocus(force = true)
-                }
-            },
         )
     val expanded =
         build.mycelium.datalith.native.shell.LocalWindowLayout.current.width ==

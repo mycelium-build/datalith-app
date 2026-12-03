@@ -161,9 +161,11 @@ class NoteReaderTest {
         val visit = Core.document.visit
         val clipboard = ui.activity.getSystemService(ClipboardManager::class.java)
         ui.runOnIdle { clipboard.clearPrimaryClip() }
-        // Copy link: the link as written, and nothing followed, edited or selected.
+        // Copy link: the link as written, and nothing followed, edited or selected. The finger is
+        // held well past the system's long-press time, as a hand does (S2 re-review): the
+        // selection's own long press fires then, under the sheet.
         val (text, point) = at("Basics", 2)
-        text.performTouchInput { longClick(point) }
+        hold(text, point)
         ui.onNodeWithText("Open").assertExists()
         linkRow("link.copy").assertTextEquals("Copy link").performClick()
         ui.waitUntil(5000) {
@@ -173,6 +175,7 @@ class NoteReaderTest {
         settle()
         // S2 review: the sheet was the press's only answer, no selection and its Copy left behind.
         assertNull("The long press on a link left a text selection", copyButton(1500))
+        assertNull("The long press on a link left selection handles", selectionHandle())
         assertEquals(visit, Core.document.visit)
         assertNull(vm.state.value.editor)
         // Open follows it; ← comes back.
@@ -399,6 +402,55 @@ class NoteReaderTest {
     }
 
     /**
+     * A finger held on [point] of [node] for three times the system's long-press time, through the
+     * window system as a hand's is (the sheet's window opens over the press), not Compose's own
+     * test input.
+     */
+    private fun hold(node: SemanticsNodeInteraction, point: Offset) {
+        val bounds = node.fetchSemanticsNode().boundsInWindow
+        val origin = IntArray(2)
+        ui.runOnIdle { ui.activity.window.decorView.getLocationOnScreen(origin) }
+        val x = origin[0] + bounds.left + point.x
+        val y = origin[1] + bounds.top + point.y
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val down = android.os.SystemClock.uptimeMillis()
+        fun send(action: Int) {
+            val event =
+                android.view.MotionEvent.obtain(
+                    down,
+                    android.os.SystemClock.uptimeMillis(),
+                    action,
+                    x,
+                    y,
+                    0,
+                )
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            assertTrue(automation.injectInputEvent(event, true))
+            event.recycle()
+        }
+        send(android.view.MotionEvent.ACTION_DOWN)
+        val timeout = android.view.ViewConfiguration.getLongPressTimeout().toLong()
+        // The reader's clock and the wall's both pass the long-press time, three times over.
+        repeat(6) {
+            ui.mainClock.advanceTimeBy(timeout / 2)
+            Thread.sleep(timeout / 2)
+        }
+        send(android.view.MotionEvent.ACTION_UP)
+        ui.waitForIdle()
+    }
+
+    /** A selection handle of the reader's text, if one shows. */
+    private fun selectionHandle() =
+        ui.onAllNodes(
+                SemanticsMatcher("a selection handle") { node ->
+                    node.config.any { (key, _) -> key.name == "SelectionHandleInfo" }
+                },
+                useUnmergedTree = true,
+            )
+            .fetchSemanticsNodes()
+            .firstOrNull()
+
+    /**
      * S2 review: TalkBack's own view of the reader, the accessibility nodes, names editing at a
      * block "Edit here" and the tap on an image of the vault "Open image".
      */
@@ -529,6 +581,40 @@ class NoteReaderTest {
         assertTrue("$picture outside $line", picture.top >= line.top && picture.bottom <= line.bottom)
         val start = layouts.single().layoutInput.text.text.indexOf("Inline before")
         assertTrue(picture.left > line.left + layouts.single().getBoundingBox(start + 12).right)
+    }
+
+    /**
+     * S2 re-review: the Documentation's Welcome (no H1) is titled "Welcome", its name without the
+     * extension, once: the caption above it holds the folder (none at the root) and the read-only
+     * chip, never the file's name, as on iOS and the desktop. A note in a folder shows its folders;
+     * a note with an H1 is not titled with its name.
+     */
+    @Test
+    fun aNoteIsTitledOnceWithItsNameWithoutExtension() {
+        Core.openDocumentation("Welcome.md")
+        ui.waitUntil(5000) { vm.state.value.visit == Core.document.visit }
+        ui.waitForIdle()
+        ui.onNode(hasText("Welcome") and isHeading()).assertExists()
+        ui.onNodeWithText("Read only").assertExists()
+        assertEquals(0, ui.onAllNodes(hasText("Welcome.md", substring = true)).fetchSemanticsNodes().size)
+        // In a folder, without an H1: the folders above, the name below.
+        val queue = "examples/bases/notes/projects/Reading Queue.md"
+        Core.dispatch(Action.FileOpened(queue))
+        Core.awaitShown(queue)
+        ui.waitUntil(5000) { vm.state.value.visit == Core.document.visit }
+        ui.waitForIdle()
+        ui.onNode(hasText("Reading Queue") and isHeading()).assertExists()
+        ui.onNodeWithText("examples › bases › notes › projects").assertExists()
+        assertEquals(0, ui.onAllNodes(hasText("Reading Queue.md", substring = true)).fetchSemanticsNodes().size)
+        // With an H1: no title of its name, its own headings only.
+        Core.dispatch(Action.FileOpened("formats/Markdown.md"))
+        Core.awaitShown("formats/Markdown.md")
+        ui.waitUntil(5000) { vm.state.value.visit == Core.document.visit }
+        ui.waitForIdle()
+        ui.onNodeWithText("Core syntax").assertExists()
+        assertEquals(0, ui.onAllNodes(hasText("Markdown") and isHeading()).fetchSemanticsNodes().size)
+        ui.onNodeWithText("formats").assertExists()
+        assertEquals(0, ui.onAllNodes(hasText("Markdown.md", substring = true)).fetchSemanticsNodes().size)
     }
 
     /**
