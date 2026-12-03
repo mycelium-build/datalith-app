@@ -138,11 +138,11 @@ final class ReaderAccessibilityTests: XCTestCase {
   private func reader(editAction: String?) -> ReaderView {
     func span(_ text: String, _ role: SpanRole, _ start: UInt32, file: String? = nil) -> ReaderSpan {
       ReaderSpan(
-        text: text, role: role, bold: false, italic: false, code: false, sourceStart: start,
-        sourceEnd: start + UInt32(text.utf16.count), row: 0, column: 0, file: file)
+        text: text, role: role, bold: false, italic: false, code: false, strikethrough: false,
+        sourceStart: start, sourceEnd: start + UInt32(text.utf16.count), row: 0, column: 0, file: file)
     }
     return ReaderView(
-      properties: [], propertiesError: nil,
+      properties: [], propertiesError: nil, propertiesSource: nil,
       blocks: [
         ReaderBlock(
           id: 0, kind: .paragraph, level: 0, quoteDepth: 0, number: nil, task: nil,

@@ -156,6 +156,35 @@ final class TodoShortcutTests: XCTestCase {
     onDisk(file, contains: "(F) " + date.string(from: Date()) + " Parent @home")
   }
 
+  /// The row nearest the top of the list among those on screen.
+  private func topRow(_ app: XCUIApplication) -> String? {
+    app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "todo.row."))
+      .allElementsBoundByIndex.filter(\.isHittable).min { $0.frame.minY < $1.frame.minY }?
+      .identifier
+  }
+
+  /// S2 review, bug 9: a todo list comes back where it was left after a relaunch, as on Android.
+  func testTheListComesBackWhereItWasLeftAfterARelaunch() throws {
+    let source = (0..<80).map { "Task number \($0)" }.joined(separator: "\n")
+    let (app, file) = try launch(source)
+    for _ in 0..<3 { app.swipeUp(velocity: .slow) }
+    XCTAssertFalse(app.buttons["todo.row.0"].isHittable)
+    let top = try XCTUnwrap(topRow(app))
+    // Settled, then the app goes to the background (where the core writes what it keeps) and is
+    // ended there.
+    Thread.sleep(forTimeInterval: 1.5)
+    XCUIDevice.shared.press(.home)
+    Thread.sleep(forTimeInterval: 2)
+    app.terminate()
+    app.launchArguments = ["-DatalithVault", file.deletingLastPathComponent().path]
+    app.launch()
+    let row = app.buttons[top]
+    XCTAssertTrue(row.waitForExistence(timeout: 10))
+    let back = expectation(for: NSPredicate { _, _ in row.isHittable }, evaluatedWith: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [back], timeout: 5), .completed)
+    XCTAssertFalse(app.buttons["todo.row.0"].isHittable)
+  }
+
   func testReadOnlyFileHasNoWritePath() throws {
     let (app, file) = try launch("Read only", readOnly: true)
     XCTAssertFalse(app.textFields["todoAdd"].exists)

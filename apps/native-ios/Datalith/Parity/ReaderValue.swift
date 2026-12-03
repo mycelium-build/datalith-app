@@ -11,12 +11,12 @@ final class PropertiesAttachment: NSTextAttachment {
   let card: UIView
 
   @MainActor init(
-    reader: ReaderView, width: CGFloat, font: UIFont, stacked: Bool,
+    reader: ReaderView, width: CGFloat, font: UIFont, codeFont: UIFont, stacked: Bool,
     dispatch: @escaping (Action) -> Void
   ) {
     let content = PropertiesCard(
-      reader: reader, font: font, keyFont: font.withTraits(.traitBold), width: width,
-      stacked: stacked, dispatch: dispatch)
+      reader: reader, font: font, keyFont: font.withTraits(.traitBold), codeFont: codeFont,
+      width: width, stacked: stacked, dispatch: dispatch)
     card = UIHostingConfiguration { content }.margins(.all, 0).makeContentView()
     card.accessibilityIdentifier = "reader.properties"
     super.init(data: nil, ofType: nil)
@@ -34,6 +34,8 @@ private struct PropertiesCard: View {
   let reader: ReaderView
   let font: UIFont
   let keyFont: UIFont
+  /// The front matter as written, when it cannot be read.
+  let codeFont: UIFont
   let width: CGFloat
   /// The accessibility text sizes: each key sits above its values.
   let stacked: Bool
@@ -53,6 +55,17 @@ private struct PropertiesCard: View {
     VStack(alignment: .leading, spacing: 6) {
       if let error = reader.propertiesError {
         Text(error).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true)
+      }
+      if let source = reader.propertiesSource {
+        // The front matter as written: code, as the old Android app drew it.
+        ScrollView(.horizontal, showsIndicators: false) {
+          Text(source).font(Font(codeFont)).foregroundStyle(Theme.ink)
+            .fixedSize(horizontal: true, vertical: true)
+            .padding(8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.mutedSurface, in: RoundedRectangle(cornerRadius: 4))
+        .accessibilityIdentifier("reader.properties.source")
       }
       ForEach(Array(reader.properties.enumerated()), id: \.offset) { index, property in
         if let keyWidth {

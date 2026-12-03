@@ -38,9 +38,9 @@ final class NoteReaderTests: XCTestCase {
 
   private func file(_ name: String) -> URL { vault.appendingPathComponent(name) }
 
-  private func open() -> XCUIElement {
+  private func open(_ document: String = "Reader.md") -> XCUIElement {
     app.launchArguments = [
-      "-DatalithVault", vault.path, "-DatalithDocument", "Reader.md", "-defaultOpenMode", "reading",
+      "-DatalithVault", vault.path, "-DatalithDocument", document, "-defaultOpenMode", "reading",
     ]
     app.launch()
     let reader = app.textViews["note.reading"]
@@ -133,5 +133,37 @@ final class NoteReaderTests: XCTestCase {
     XCTAssertTrue(title.wait(for: \.label, toEqual: "cover", timeout: 5))
     app.buttons["nav.back"].tap()
     XCTAssertTrue(title.wait(for: \.label, toEqual: "Reader", timeout: 5))
+  }
+
+  /// S2 review, bug 3: an image inside a paragraph of text is drawn where it sits, and one tap
+  /// shows it.
+  func testAnImageInsideTextIsDrawnAndATapShowsIt() throws {
+    try "Cover: ![](cover.png) and more words.\n".write(
+      to: file("Inline.md"), atomically: true, encoding: .utf8)
+    let reader = open("Inline.md")
+    let image = reader.descendants(matching: .any)["cover.png"].firstMatch
+    XCTAssertTrue(image.waitForExistence(timeout: 5))
+    // Drawn as the picture (80 points tall), not as its name.
+    let drawn = expectation(for: NSPredicate { _, _ in image.frame.height > 60 }, evaluatedWith: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [drawn], timeout: 5), .completed, "\(image.frame)")
+    image.tap()
+    XCTAssertTrue(app.otherElements["image"].waitForExistence(timeout: 5))
+    XCTAssertTrue(title.wait(for: \.label, toEqual: "cover", timeout: 5))
+  }
+
+  /// S2 review, bug 8: front matter that cannot be read is shown as written, as code, under the
+  /// error.
+  func testUnreadableFrontMatterIsShownAsWritten() throws {
+    try "---\nd:\n 1. a\n 1. b\nloose text\n---\nBody\n".write(
+      to: file("Broken.md"), atomically: true, encoding: .utf8)
+    _ = open("Broken.md")
+    let source = app.descendants(matching: .any)["reader.properties.source"].firstMatch
+    XCTAssertTrue(source.waitForExistence(timeout: 5))
+    let written = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label CONTAINS %@", "loose text")).firstMatch
+    XCTAssertTrue(written.exists)
+    let error = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "Invalid YAML frontmatter")).firstMatch
+    XCTAssertTrue(error.exists)
   }
 }

@@ -15,6 +15,7 @@ extension SpanRole {
     case .unresolvedWikilink: true
     // An image is an attachment: its tap is the reader's own (`ReaderBlockKind`).
     case .image: false
+    case .tag: false
     }
   }
 
@@ -41,12 +42,16 @@ extension SpanRole {
         .foregroundColor: muted,
         .backgroundColor: Theme.ui("muted.background", fallback: .secondarySystemFill),
       ]
+    case .tag:
+      // A #tag: the accent, as the old Android reader drew it.
+      return [.foregroundColor: link]
     }
   }
 }
 
 extension ReaderSpan {
-  /// The span's font: the block's `font` with its emphasis; code in the code font, tinted.
+  /// The span's font: the block's `font` with its emphasis, struck through when it is; code in
+  /// the code font, tinted.
   @MainActor func attributes(
     font: UIFont, style: UIFont.TextStyle, traits: UITraitCollection
   ) -> [NSAttributedString.Key: Any] {
@@ -55,6 +60,9 @@ extension ReaderSpan {
     if italic { face = face.withTraits(.traitItalic) }
     var attributes = role.attributes()
     attributes[.font] = face
+    if strikethrough {
+      attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+    }
     if code, attributes[.backgroundColor] == nil {
       attributes[.backgroundColor] = Theme.ui("muted.background", fallback: .secondarySystemFill)
     }

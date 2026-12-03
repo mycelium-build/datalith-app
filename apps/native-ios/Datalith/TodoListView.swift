@@ -5,6 +5,8 @@ struct TodoListView: View {
   @Bindable var state: TodoPresentation
   @Environment(\.dynamicTypeSize) private var size
   @ScaledMetric private var checkboxSize: CGFloat = 17
+  /// The line of the task at the top: where the visit is left, for ← → and relaunch.
+  @State private var top: UInt64?
 
   var body: some View {
     let page = todoPage(source: model.source, query: state.query)
@@ -37,11 +39,21 @@ struct TodoListView: View {
               }.foregroundStyle(Theme.muted).padding().frame(maxWidth: .infinity)
             }
             ForEach(page.rows, id: \.line) { row in
-              task(row, width: geometry.size.width)
-              Theme.border.opacity(0.3).frame(height: 1)
+              VStack(alignment: .leading, spacing: 0) {
+                task(row, width: geometry.size.width)
+                Theme.border.opacity(0.3).frame(height: 1)
+              }
             }
           }
-        }.scrollDismissesKeyboard(.immediately)
+          .scrollTargetLayout()
+        }
+        .scrollPosition(id: $top, anchor: .top)
+        .onScrollPhaseChange { _, phase in
+          guard phase == .idle, let top else { return }
+          model.report(model.visit, ViewPosition(encoded: Self.encode(top)))
+        }
+        .onAppear { top = model.position(of: model.visit).flatMap(Self.decode) }
+        .scrollDismissesKeyboard(.immediately)
         if model.todoWritable {
           AddTodoField(state: state) { text in state.apply(.add(text: text), to: model) != nil }
             .frame(height: max(44, ThemeFonts.ui(.interface).lineHeight + 14))
@@ -68,6 +80,13 @@ struct TodoListView: View {
         }
       }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }
+  }
+
+  /// This shell's encoding of where a todo list is left: the line of its top task.
+  static func encode(_ line: UInt64) -> String { "todo:\(line)" }
+
+  static func decode(_ position: ViewPosition) -> UInt64? {
+    position.encoded.hasPrefix("todo:") ? UInt64(position.encoded.dropFirst(5)) : nil
   }
 
   private func pill(_ text: String, priority: Color? = nil) -> some View {

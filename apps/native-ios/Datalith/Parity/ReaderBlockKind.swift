@@ -118,6 +118,7 @@ extension NSAttributedString.Key {
       let card = PropertiesAttachment(
         reader: reader, width: max(1, width - 46),
         font: ThemeFonts.ui(.reading, .footnote, traits: traits),
+        codeFont: ThemeFonts.ui(.code, .footnote, traits: traits),
         stacked: traits.preferredContentSizeCategory.isAccessibilityCategory,
         dispatch: taps.dispatch)
       let paragraph = NSMutableParagraphStyle()
@@ -233,12 +234,12 @@ extension NSAttributedString.Key {
     }
     switch block.kind {
     case .heading:
-      for (at, span) in block.spans.enumerated() { result.append(run(block, at, span)) }
+      result.append(runs(block, base))
     case .paragraph:
-      for (at, span) in block.spans.enumerated() { result.append(run(block, at, span)) }
+      result.append(runs(block, base))
     case .listItem:
       result.append(marker(block, base))
-      for (at, span) in block.spans.enumerated() { result.append(run(block, at, span)) }
+      result.append(runs(block, base))
     case .code:
       var code = base
       code[.backgroundColor] = Theme.ui("muted.background", fallback: .secondarySystemFill)
@@ -278,13 +279,19 @@ extension NSAttributedString.Key {
         result.append(NSAttributedString(attachment: table, attributes: base))
       }
     case .image:
-      for (at, span) in block.spans.enumerated() {
-        guard span.role == .image else {
-          result.append(run(block, at, span))
-          continue
-        }
-        result.append(picture(block, at, span, base))
-      }
+      result.append(runs(block, base))
+    }
+    return result
+  }
+
+  /// The spans of a block of text, with the images it holds drawn where they sit: an image
+  /// inside a paragraph of text is drawn, not dropped.
+  private func runs(_ block: ReaderBlock, _ base: [NSAttributedString.Key: Any])
+    -> NSAttributedString
+  {
+    let result = NSMutableAttributedString()
+    for (at, span) in block.spans.enumerated() {
+      result.append(span.role == .image ? picture(block, at, span, base) : run(block, at, span))
     }
     return result
   }
