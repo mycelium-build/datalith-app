@@ -140,11 +140,25 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     private var edits = core.store.shell.value.editRequests
     private var editFile: String? = null
 
+    /**
+     * The core's `openRequests` last seen: a rise asks to show its current file again (a row
+     * tapped), even when the core's current file did not change.
+     */
+    private var opens = core.store.shell.value.openRequests
+
     /** The core's sidebar: the file actions of a kanban card come from it. */
     val sidebar = core.store.sidebar
 
     init {
         viewModelScope.launch { core.store.shell.collect(::follow) }
+        // Text not saved yet: the core knows, so leaving the vault waits for a save
+        // (Effect.FlushDocument).
+        viewModelScope.launch {
+            state
+                .map { it.editor != null && it.editor.text != it.document?.source }
+                .distinctUntilChanged()
+                .collect { core.dispatch(Action.DocumentUnsaved(it)) }
+        }
         viewModelScope.launch {
             core.store.sidebar.collect { sidebar ->
                 update {
@@ -168,16 +182,18 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             searchOpen = shell.searchOpen
             searchChanged(shell.searchOpen)
         }
+        val requested = shell.openRequests != opens
+        opens = shell.openRequests
         if (shell.vaultSession != session) {
             session = shell.vaultSession
             observed = shell.currentFile
             val generation = shell.vaultSession
             val current = shell.currentFile
             action { bind(generation, current) }
-        } else if (shell.currentFile != observed) {
+        } else if (requested || shell.currentFile != observed) {
             observed = shell.currentFile
             val current = shell.currentFile
-            action { followCurrent(current) }
+            action { followCurrent(current, requested) }
         }
     }
 
@@ -389,8 +405,11 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             )
         }
 
-    /** The core's current file changed: a row tapped, a file created, renamed or deleted. */
-    private suspend fun followCurrent(path: String?) {
+    /**
+     * The core's current file changed (a row tapped, a file created, renamed or deleted), or the
+     * core asked to show it again ([requested]: a row tapped while another file shows).
+     */
+    private suspend fun followCurrent(path: String?, requested: Boolean = false) {
         if (repo == null) return
         if (path == null) {
             if (s.document == null) return
@@ -399,7 +418,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             update { it.copy(document = null, editor = null, taskEditor = null, suggestions = emptyList()) }
             return
         }
-        if (path != s.document?.path) navigate(path, Navigation.Browse, fromCore = true)
+        if (requested || path != s.document?.path) navigate(path, Navigation.Browse, fromCore = true)
     }
 
     private suspend fun refreshRecentFiles(restoring: Boolean = false): Set<String> {
@@ -437,12 +456,31 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     fun openImage(path: String) = action { navigate(path, Navigation.Link) }
 
-    fun share(launch: (android.content.Intent) -> Unit) = action {
+    fun share(launch: (android.content.Intent) -> Unit) {
+        s.document?.let { share(it.path, launch) }
+    }
+
+    /** The system share sheet with [path] of the open vault, once the text is saved. */
+    fun share(path: String, launch: (android.content.Intent) -> Unit) = action {
         save()
-        val doc = s.document ?: return@action
-        repo?.share(getApplication(), doc)?.let {
+        repo?.share(getApplication(), path)?.let {
             launch(android.content.Intent.createChooser(it, null))
         }
+    }
+
+    /** The user leaves the vault: save, and tell the core whether the text is safe. */
+    fun flushDocument() = action {
+        val saved =
+            try {
+                save()
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showError(e)
+                false
+            }
+        core.dispatch(Action.DocumentFlushed(saved))
     }
 
     fun settings() {
@@ -516,8 +554,11 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         fromCore: Boolean = false,
     ) {
         val vault = repo ?: return
-        if (!fromCore) dispatch(Action.FileOpened(path))
-        if (!isReadablePath(path)) return
+        // A file it does not open: the core gives its action sheet.
+        if (!isReadablePath(path)) {
+            if (!fromCore) dispatch(Action.FileOpened(path))
+            return
+        }
         val current = currentEntry()
         save()
         val doc = vault.document(path, view = entry?.view ?: baseViews[path], metadataOnly = true)
@@ -555,7 +596,9 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 viewport = viewport,
             )
         }
-        // The core closes its drawer when a file opens; search closes on a file opened here.
+        // Shown here: the core marks it and closes its drawer, without asking to show it again.
+        if (!fromCore) dispatch(Action.FileShown(path))
+        // Search closes on a file opened here.
         if (!fromCore && s.search) search(false)
         if (doc.base?.loading == true) queryBase(vault, doc)
         val recent = prefs.recentFiles(vault.key)

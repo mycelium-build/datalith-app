@@ -101,7 +101,7 @@ class IntentAccessibilityTest {
             )
         try {
             val doc = repo.document("Basics.md")
-            val intent = repo.share(context, doc)
+            val intent = repo.share(context, doc.path)
             assertEquals(Intent.ACTION_SEND, intent.action)
             assertEquals(doc.path, intent.getStringExtra(Intent.EXTRA_SUBJECT))
             assertEquals(doc.source, intent.getStringExtra(Intent.EXTRA_TEXT))

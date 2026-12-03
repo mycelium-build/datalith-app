@@ -218,18 +218,19 @@ internal constructor(
             MediaSource { provider?.stream(path) ?: vault.readBytes(path).inputStream() }
         }
 
-    suspend fun share(context: Context, doc: Document): Intent =
+    /** A share of the file at [path]: a note also as its text. */
+    suspend fun share(context: Context, path: String): Intent =
         withContext(Dispatchers.IO) {
-            val filename = doc.path.substringAfterLast('/')
-            val image = isImagePath(doc.path)
+            val filename = path.substringAfterLast('/')
+            val image = isImagePath(path)
+            val bytes = provider?.stream(path)?.use { it.readBytes() } ?: vault.readBytes(path)
+            val text = if (image) null else bytes.decodeToString()
             val uri =
-                provider?.documentUri(doc.path)
+                provider?.documentUri(path)
                     ?: run {
                         val directory = java.io.File(context.cacheDir, "shared").apply { mkdirs() }
-                        val file = java.io.File(directory, doc.path).apply { parentFile?.mkdirs() }
-                        file.writeBytes(
-                            if (image) vault.readBytes(doc.path) else doc.source.toByteArray()
-                        )
+                        val file = java.io.File(directory, path).apply { parentFile?.mkdirs() }
+                        file.writeBytes(bytes)
                         androidx.core.content.FileProvider.getUriForFile(
                             context,
                             "${context.packageName}.files",
@@ -244,7 +245,7 @@ internal constructor(
                             ?: "image/*"
                     else "text/plain"
                 putExtra(Intent.EXTRA_SUBJECT, filename)
-                if (!image) putExtra(Intent.EXTRA_TEXT, doc.source)
+                if (text != null) putExtra(Intent.EXTRA_TEXT, text)
                 putExtra(Intent.EXTRA_STREAM, uri)
                 clipData = android.content.ClipData.newRawUri(filename, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

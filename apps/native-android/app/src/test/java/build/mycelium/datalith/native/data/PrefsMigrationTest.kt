@@ -52,6 +52,16 @@ class PrefsMigrationTest {
                 ),
                 Prefs(store).legacyPrefs(),
             )
+            // Search's recent files stay in this store under the vault's grant, which the core
+            // keeps as its grant: the whole ordered list is the open vault's after the handover.
+            store.edit {
+                it[stringPreferencesKey("files/content://a")] = """["x/y/Note.md","b.md","c/d.md"]"""
+            }
+            Prefs(store).legacyPrefs()
+            assertEquals(
+                listOf("x/y/Note.md", "b.md", "c/d.md"),
+                Prefs(store).recentFiles(LegacyRecent("content://a", "Alpha").grant),
+            )
             store.edit { it[stringPreferencesKey("current")] = DOCUMENTATION_KEY }
             val documentation = Prefs(store).legacyPrefs()
             assertEquals(null to true, documentation.openGrant to documentation.openDocumentation)

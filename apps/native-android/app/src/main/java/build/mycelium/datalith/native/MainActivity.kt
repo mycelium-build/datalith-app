@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity(), EffectPresenter {
 
     override fun share(title: String, text: String, file: String?) {
         if (file != null) {
-            vm.share(::startActivity)
+            vm.share(file, ::startActivity)
             return
         }
         val send =
@@ -140,6 +140,10 @@ class MainActivity : ComponentActivity(), EffectPresenter {
 
     override fun pathChanged(from: String, to: String?) {
         vm.pathChanged(from, to)
+    }
+
+    override fun flushDocument() {
+        vm.flushDocument()
     }
 
     override fun openInApp(url: String) {

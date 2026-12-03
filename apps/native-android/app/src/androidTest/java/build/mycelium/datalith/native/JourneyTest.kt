@@ -155,13 +155,106 @@ class JourneyTest {
             )
         ui.waitUntilAtLeastOneExists(hasTestTag("sheet.file_actions"), 5000)
         for (key in
-            listOf("file.rename", "file.move", "file.duplicate", "file.copy_path", "file.delete"))
+            listOf(
+                "file.rename",
+                "file.move",
+                "file.duplicate",
+                "file.share",
+                "file.copy_path",
+                "file.delete",
+            ))
             row(key).assertExists()
         row("file.rename").performClick()
         Core.await { shell, _ -> shell.sheet is SheetView.Name }
         await { it.sheet == null }
         val name = (shell().sheet as SheetView.Name).text
         assertEquals(card.substringAfterLast('/'), name)
+    }
+
+    /**
+     * Second review, bug 1 (blocker): switching vault after a failed save keeps the vault and the
+     * unsaved text, and says why; the core asks the shell to save before it leaves.
+     */
+    @Test
+    fun aFailedSaveKeepsTheVaultAndTheText() {
+        copy("Welcome.md")
+        val root = copyRoot()
+        val file = File(root, "Welcome.md")
+        try {
+            assertTrue(file.setWritable(false) && root.setWritable(false))
+            ui.runOnIdle { vm.startEdit(0, showKeyboard = false) }
+            await { it.editor != null }
+            val typed = "Typed " + vm.state.value.editor!!.text
+            ui.runOnIdle { vm.change(androidx.compose.ui.text.input.TextFieldValue(typed)) }
+            // The autosave fails.
+            Thread.sleep(1500)
+            ui.waitForIdle()
+            val session = shell().vaultSession
+            Core.dispatch(Action.Command(CommandId.VAULT_SWITCH))
+            Core.dispatch(Action.Command(CommandId.VAULT_OPEN_DOCUMENTATION))
+            Core.await { shell, _ ->
+                shell.toasts.any { it.text.startsWith("Your changes couldn't be saved, so ") }
+            }
+            assertEquals(session, shell().vaultSession)
+            assertNull(Core.app.store.sidebar.value.readOnly)
+            assertEquals(null, shell().sheet)
+            await { it.editor?.text == typed && it.document?.path == "Welcome.md" }
+        } finally {
+            root.setWritable(true)
+            file.setWritable(true)
+        }
+        // Saved, the switch goes on.
+        ui.runOnIdle { vm.done() }
+        await { it.editor == null }
+        Core.dispatch(Action.Command(CommandId.VAULT_SWITCH))
+        Core.dispatch(Action.Command(CommandId.VAULT_OPEN_DOCUMENTATION))
+        Core.await { _, sidebar -> sidebar.readOnly != null && !sidebar.loading }
+    }
+
+    /**
+     * Second review, bug 2: tapping the selected row shows its file again, as a sidebar open does,
+     * even when the core's current file is unchanged.
+     */
+    @Test
+    fun theSelectedRowShowsItsFileAgain() {
+        copy("Welcome.md")
+        val shown = vm.state.value.document
+        Core.dispatch(Action.FileOpened("Welcome.md"))
+        await { it.document !== shown && it.document?.path == "Welcome.md" }
+        // A file the shell showed itself becomes current without being opened again.
+        ui.runOnIdle { vm.follow("Basics") }
+        await { it.document?.path == "Basics.md" && it.history.back.isNotEmpty() }
+        Core.await { shell, _ -> shell.currentFile == "Basics.md" }
+        val followed = vm.state.value.document
+        Thread.sleep(500)
+        ui.waitForIdle()
+        assertSame(followed, vm.state.value.document)
+    }
+
+    /** Second review, bug 3: Share… in a file row's sheet opens the system share sheet. */
+    @Test
+    fun fileActionsShareTheFile() {
+        copy("Welcome.md")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val chooser =
+            instrumentation.addMonitor(
+                IntentFilter(Intent.ACTION_CHOOSER),
+                Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null),
+                true,
+            )
+        try {
+            Core.dispatch(Action.RowLongPressed("Basics.md"))
+            ui.waitUntilAtLeastOneExists(hasTestTag("sheet.file_actions"), 5000)
+            ui.onNode(
+                    hasTestTag("file.share") and hasAnyAncestor(hasTestTag("sheet.file_actions")),
+                    useUnmergedTree = true,
+                )
+                .performClick()
+            ui.waitUntil(5000) { chooser.hits > 0 }
+        } finally {
+            instrumentation.removeMonitor(chooser)
+        }
+        Core.await { shell, _ -> shell.sheet == null }
     }
 
     /**

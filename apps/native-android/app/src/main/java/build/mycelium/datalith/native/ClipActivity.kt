@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import build.mycelium.datalith.core.clipView
 import build.mycelium.datalith.native.app.DatalithApp
 import build.mycelium.datalith.native.data.*
 import build.mycelium.datalith.native.theme.*
@@ -189,6 +190,8 @@ class ClipActivity : ComponentActivity() {
                 intent.getStringExtra(Intent.EXTRA_SUBJECT),
                 LocalDateTime.now(),
             )
+        // The core's words for this surface: it draws its own controls (parity-allow.toml).
+        val words = clipView(resources.configuration.locales[0].toLanguageTag())
         setContent {
             val appearance by vm.appearance.collectAsStateWithLifecycle(null)
             val settings = appearance ?: return@setContent
@@ -325,8 +328,11 @@ class ClipActivity : ComponentActivity() {
                                                     "Save to ${vm.vault?.name} › ${vm.folder.ifEmpty { "Root" }}"
                                                 )
                                             }
-                                            // Back, a swipe or the scrim cancel: one button.
+                                            // Back, a swipe or the scrim cancel too (spec §5.10).
                                             Row(Modifier.align(Alignment.End)) {
+                                                TextButton(onClick = { finish() }, enabled = !vm.saving) { // parity-allow: clipper-cancel
+                                                    Text(words.cancel)
+                                                }
                                                 TextButton(
                                                     onClick = { vm.save(title.text, clip) },
                                                     enabled = !vm.saving && title.text.isNotBlank(),
