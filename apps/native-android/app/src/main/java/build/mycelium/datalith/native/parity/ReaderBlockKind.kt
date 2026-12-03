@@ -28,6 +28,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
@@ -444,13 +445,25 @@ private fun ReaderImage(block: ReaderBlock, index: Int, span: ReaderSpan, contex
                     Picture.Missing
                 }
         }
+    val open = { context.dispatch(Action.ReaderTapped(block.id, index.toUInt(), span.sourceStart, 1u)) }
     val taps =
-        // One tap shows the image (the core opens its file), two edit at it.
+        // One tap shows the image (the core opens its file), two edit at it. TalkBack names the
+        // tap with the core's words, on an image of the vault only.
         Modifier.readerTaps(context.editable) { _, count ->
             context.dispatch(
                 Action.ReaderTapped(block.id, index.toUInt(), span.sourceStart, count.toUInt())
             )
         }
+            .then(
+                if (file == null) Modifier
+                else
+                    Modifier.semantics {
+                        onClick(label = context.reader.imageAction) {
+                            open()
+                            true
+                        }
+                    }
+            )
     when (val shown = picture) {
         Picture.Loading -> Spacer(Modifier.height(24.dp))
         Picture.Missing ->

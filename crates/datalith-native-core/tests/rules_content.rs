@@ -532,6 +532,8 @@ fn read_only_notes_never_edit(dir: &Path, fixture: &Path) -> TestResult {
     assert!(!reader(&docs)?.tasks_enabled);
     // No "Edit here" for VoiceOver and TalkBack (B7); a link's sheet still opens (B5).
     assert_eq!(reader(&docs)?.edit_action, None);
+    // An image still opens there: its action keeps its name.
+    assert_eq!(reader(&docs)?.image_action, "Open image");
     long_press(&mut docs, "Nowhere", true)?;
     assert!(link_sheet(&docs).is_some());
     docs.dispatch(Action::SheetDismissed);
@@ -1025,5 +1027,24 @@ fn the_reader_names_edit_here() -> TestResult {
     open(&mut shell, "Taps.md");
     assert_eq!(reader(&shell)?.edit_action.as_deref(), Some("Edit here"));
     // None in a read-only vault: `read_only_notes_never_edit`.
+    Ok(())
+}
+
+/// S2I: the reader names one tap on an image of the vault "Open image" for `VoiceOver` and
+/// `TalkBack` (it shows the file), in a read-only vault too, where the tap works the same.
+#[test]
+fn the_reader_names_open_image() -> TestResult {
+    let _vaults = vaults_lock();
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    std::fs::write(
+        fixture.join("Pictures.md"),
+        "![Deep work](examples/bases/notes/covers/deep-work.png)\n",
+    )
+    .map_err(error)?;
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
+    open(&mut shell, "Pictures.md");
+    assert_eq!(reader(&shell)?.image_action, "Open image");
+    // The same in a read-only vault: `read_only_notes_never_edit`.
     Ok(())
 }

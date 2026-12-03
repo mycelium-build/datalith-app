@@ -833,6 +833,7 @@ pub fn document_view(state: &State) -> DocumentView {
             reader.edit_action = vault
                 .writable
                 .then(|| strings::text(TextId::ReaderEditHere, locale).to_owned());
+            strings::text(TextId::ReaderOpenImage, locale).clone_into(&mut reader.image_action);
             reader.placeholder =
                 (reader.blocks.is_empty() && reader.properties.is_empty() && vault.writable)
                     .then(|| strings::text(TextId::NoteEmpty, locale).to_owned());

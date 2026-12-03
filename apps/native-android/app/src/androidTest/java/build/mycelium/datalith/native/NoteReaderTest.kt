@@ -188,6 +188,19 @@ class NoteReaderTest {
     }
 
     @Test
+    fun talkBackNamesOpenImage() {
+        open()
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Deep work"), 10000)
+        val node = ui.onNodeWithContentDescription("Deep work").performScrollTo()
+        val click = node.fetchSemanticsNode().config[SemanticsActions.OnClick]
+        assertEquals("Open image", click.label)
+        ui.runOnIdle { click.action?.invoke() }
+        Core.awaitShown(image)
+        ui.onNodeWithContentDescription("Back").performClick()
+        Core.awaitShown("Reader.md")
+    }
+
+    @Test
     fun talkBackOffersEditHere() {
         open()
         val (node, _) = at("Plain words", 0)

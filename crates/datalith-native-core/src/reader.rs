@@ -124,6 +124,9 @@ pub struct ReaderView {
     /// The name of two taps (editing there), for the `VoiceOver` and `TalkBack` action that does
     /// the same: `None` in a read-only vault, which never edits.
     pub edit_action: Option<String>,
+    /// The name of one tap on an image span whose `file` is set (the core shows that file), for
+    /// the `VoiceOver` and `TalkBack` action that does the same.
+    pub image_action: String,
 }
 
 /// A rendered note and what the core keeps beside it to act on taps.

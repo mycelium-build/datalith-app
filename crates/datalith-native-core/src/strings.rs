@@ -97,6 +97,7 @@ texts! {
     CommandLinkOpen => "command.link.open",
     CommandLinkCopy => "command.link.copy",
     ReaderEditHere => "reader.edit_here",
+    ReaderOpenImage => "reader.open_image",
 }
 
 /// The language every other one falls back to, key by key.
