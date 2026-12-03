@@ -226,9 +226,16 @@ fn links_open_from_anywhere_and_recover() -> TestResult {
         path: String::new(),
     });
     let toast = shell.state().toasts.last().cloned().ok_or("no toast")?;
+    // Pressed while a file sheet shows: the sheet goes first, so the picker can present (S1
+    // review: the iOS picker waited for a dismissal nobody asked for).
+    shell.dispatch(Action::RowLongPressed {
+        path: "Basics.md".to_owned(),
+    });
+    assert!(shell.state().sheet.is_some());
     shell.effects.clear();
     shell.dispatch(Action::ToastAction { id: toast.id });
     assert_eq!(shell.effects, [Effect::PickFolder]);
+    assert!(shell.state().sheet.is_none());
 
     // The documentation by its name, with a folder open: it opens on the link's file.
     shell.dispatch(Action::OpenLink {

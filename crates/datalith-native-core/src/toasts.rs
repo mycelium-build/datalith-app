@@ -222,6 +222,9 @@ pub fn act(state: &mut State, id: u64, out: &mut Outbox) {
         return;
     };
     if let Some((_, effect)) = toast.effect {
+        // What it asks for (the folder picker) presents over the content: an open sheet goes
+        // first, as Open folder… in the vault switcher does.
+        state.sheet = None;
         out.effects.push(effect);
         return;
     }
