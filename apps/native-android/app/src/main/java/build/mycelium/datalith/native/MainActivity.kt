@@ -25,6 +25,7 @@ import build.mycelium.datalith.native.data.SafProvider
 import build.mycelium.datalith.native.data.VaultRepository
 import build.mycelium.datalith.native.parity.EffectPresenter
 import build.mycelium.datalith.native.parity.perform
+import build.mycelium.datalith.native.parity.view
 import build.mycelium.datalith.native.shell.Shell
 import build.mycelium.datalith.native.shell.Shortcut
 import build.mycelium.datalith.native.theme.*
@@ -150,13 +151,13 @@ class MainActivity : ComponentActivity(), EffectPresenter {
 
     override fun openInApp(url: String) {
         // A Custom Tab when the browser offers one, without a library: the session extra asks for it.
-        val view =
+        val intent =
             Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 putExtras(
                     Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) }
                 )
             }
-        startActivity(view)
+        view(intent)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

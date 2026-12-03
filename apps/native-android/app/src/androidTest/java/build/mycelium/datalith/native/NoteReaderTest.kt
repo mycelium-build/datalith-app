@@ -1,7 +1,9 @@
 package build.mycelium.datalith.native
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Instrumentation
 import android.content.ClipboardManager
+import android.content.Intent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
@@ -11,11 +13,13 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.core.CommandId
 import build.mycelium.datalith.core.DocumentBody
+import build.mycelium.datalith.core.ReaderBlockKind
 import build.mycelium.datalith.native.workspace.*
 import java.io.File
 import org.junit.Assert.*
@@ -263,6 +267,90 @@ class NoteReaderTest {
         ui.onNode(hasText("loose text", substring = true), useUnmergedTree = true).assertExists()
         ui.onNode(hasText("Invalid YAML frontmatter", substring = true), useUnmergedTree = true)
             .assertExists()
+    }
+
+    /** S2I review, blocker on iOS: a table whose header has a blank cell keeps that cell. */
+    @Test
+    fun aTableWithABlankHeaderCellIsDrawn() {
+        open("Week.md", "# Week\n\n| | Planned | Actual |\n|---|---|---|\n| Mon | 3 | 4 |\n")
+        val table =
+            (Core.document.body as DocumentBody.NoteReading).reader.blocks.single {
+                it.kind == ReaderBlockKind.TABLE
+            }
+        assertEquals(
+            listOf("", "Planned", "Actual", "Mon", "3", "4"),
+            table.spans.map { it.text },
+        )
+        ui.onNode(hasText("Planned"), useUnmergedTree = true).assertIsDisplayed()
+        ui.onNode(hasText("Mon"), useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /**
+     * S2I review, blocker on iOS: a `mailto:` link goes to the system (no Custom Tab, which shows
+     * web pages only), which picks the app that sends mail.
+     */
+    @Test
+    fun aMailtoLinkGoesToTheSystem() {
+        open("Contact.md", "# Contact\n\nWrite: [Email Alice](mailto:alice@example.com)\n")
+        val started = java.util.concurrent.CopyOnWriteArrayList<Intent>()
+        val monitor =
+            object : Instrumentation.ActivityMonitor() {
+                override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                    if (intent.data?.scheme != "mailto") return null
+                    started += intent
+                    // Caught here: no mail app opens over the test.
+                    return Instrumentation.ActivityResult(0, null)
+                }
+            }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.addMonitor(monitor)
+        try {
+            val (link, point) = at("Email Alice", 2)
+            link.performTouchInput { click(point) }
+            settle()
+            ui.waitUntil(5000) { started.isNotEmpty() }
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
+        val intent = started.single()
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("mailto:alice@example.com", intent.dataString)
+        assertFalse(intent.hasExtra("android.support.customtabs.extra.SESSION"))
+        assertEquals("Contact.md", Core.document.path)
+    }
+
+    /** S2I review: an image that is no file of the vault shows the target its author wrote. */
+    @Test
+    fun aMissingImageShowsItsTarget() {
+        open("Gone.md", "# Gone\n\n![](gone.png)\n")
+        ui.waitUntilAtLeastOneExists(hasText("gone.png"), 10000)
+        ui.onNode(hasText("gone.png"), useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /**
+     * S2I review (found on iOS): an Undo made while the autosave writes is saved too. The write
+     * takes its text; the Undo brings back the text saved before; the next save writes it.
+     */
+    @Test
+    fun anUndoWhileTheAutosaveWritesIsSaved() {
+        val file = open("Meet.md", "Meet at 3")
+        Core.awaitDocument { Core.offers(CommandId.NOTE_EDIT) }
+        Core.dispatch(Action.Command(CommandId.NOTE_EDIT))
+        ui.waitUntil(10000) { vm.state.value.editor != null }
+        ui.runOnIdle {
+            vm.change(TextFieldValue("Meet at 4"))
+            // The save starts at once on the main thread, its text taken, and writes on IO...
+            vm.pause()
+            // ...while the edit is undone.
+            vm.change(TextFieldValue("Meet at 3"))
+        }
+        ui.waitUntil(10000) {
+            file.readText() == "Meet at 3" && ui.runOnIdle { vm.state.value.note?.saved } == "Meet at 3"
+        }
+        Thread.sleep(1500)
+        assertEquals("Meet at 3", file.readText())
+        ui.runOnIdle { vm.done() }
+        Core.awaitDocument { it.body is DocumentBody.NoteReading }
     }
 
     /** Copy in the system's text toolbar (a window of its own), found through accessibility. */

@@ -1,6 +1,7 @@
 package build.mycelium.datalith.native.parity
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -53,6 +54,16 @@ fun route(effect: Effect, presenter: EffectPresenter, system: EffectSystem) {
     }
 }
 
+/**
+ * Starts [intent], a URL to show: with no app that handles its scheme (no mail app for a
+ * `mailto:`), nothing happens, as on iOS.
+ */
+fun Activity.view(intent: Intent) {
+    try {
+        startActivity(intent)
+    } catch (_: ActivityNotFoundException) {}
+}
+
 fun Activity.perform(effect: Effect, presenter: EffectPresenter) =
     route(effect, presenter, ActivitySystem(this))
 
@@ -64,7 +75,7 @@ class ActivitySystem(private val activity: Activity) : EffectSystem {
     }
 
     override fun openExternal(url: String) {
-        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        activity.view(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 
     override fun dismissKeyboard() {
