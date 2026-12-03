@@ -13,14 +13,17 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.test.platform.app.InstrumentationRegistry
+import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.core.CommandId
 import build.mycelium.datalith.core.DocumentBody
 import build.mycelium.datalith.core.EditorStyle
 import build.mycelium.datalith.core.EditorStyleRole
 import build.mycelium.datalith.native.parity.EditorLink
 import build.mycelium.datalith.native.ui.note.Tint
+import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -217,6 +220,59 @@ class EditorTest {
         // A bar key applies over a composition: Compose commits it and restarts the input.
         key(CommandId.EDITOR_TASK).performClick()
         awaitText("- itemni\n- 你\n- [ ] hao")
+    }
+
+    /** The file of the note in editing, in the walk's writable copy. */
+    private fun noteFile(): File {
+        val session = requireNotNull(Core.app.store.shell.value.vaultSession)
+        return File(ui.activity.cacheDir, "parity-walk/$session/Datalith Documentation/${Core.document.path}")
+    }
+
+    /**
+     * S3A review: an action that leaves the editor in the UI turn right after an edit, before the
+     * frame in which the widget reports it, still saves the edit. Read, Ctrl+E, another note and
+     * Back, each right after ` and milk` is inserted, in the same turn, keyboard down.
+     */
+    @Test
+    fun anActionRightAfterAnEditSavesTheEdit() {
+        fun ctrlE() {
+            val now = SystemClock.uptimeMillis()
+            val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP))
+                ui.activity.dispatchKeyEvent(KeyEvent(now, now, action, KeyEvent.KEYCODE_E, 0, meta))
+        }
+        val leaves =
+            listOf<Pair<String, () -> Unit>>(
+                "Read" to { Core.dispatch(Action.Command(CommandId.NOTE_READ)) },
+                "Ctrl+E" to ::ctrlE,
+                "another note" to { Core.dispatch(Action.FileOpened("Basics.md")) },
+                "Back" to { ui.activity.onBackPressedDispatcher.onBackPressed() },
+            )
+        val lost = mutableListOf<String>()
+        for ((name, leave) in leaves) {
+            start("- eggs")
+            // The keyboard down, as the widget reports it: Read is on the content bar, and Back
+            // reaches the app.
+            ui.runOnUiThread { ui.activity.window.insetsController?.hide(android.view.WindowInsets.Type.ime()) }
+            Core.editor()?.keyboardChanged(false)
+            Core.awaitDocument { Core.offers(CommandId.NOTE_READ) }
+            val file = noteFile()
+            val insert = field().fetchSemanticsNode().config[SemanticsActions.InsertTextAtCursor]
+            ui.runOnUiThread {
+                insert.action?.invoke(AnnotatedString(" and milk"))
+                leave()
+                // The UI thread held until the core has left editing: the widget's own report,
+                // a frame later, comes too late for the save of the leave.
+                val left = SystemClock.elapsedRealtime() + 10000
+                while (Core.editing && SystemClock.elapsedRealtime() < left) SystemClock.sleep(5)
+            }
+            assertFalse("$name leaves editing", Core.editing)
+            val until = SystemClock.elapsedRealtime() + 10000
+            while (file.readText() != "- eggs and milk" && SystemClock.elapsedRealtime() < until)
+                SystemClock.sleep(50)
+            file.readText().takeIf { it != "- eggs and milk" }?.let { lost += "$name saved \"$it\"" }
+        }
+        assertEquals(emptyList<String>(), lost)
     }
 
     /**

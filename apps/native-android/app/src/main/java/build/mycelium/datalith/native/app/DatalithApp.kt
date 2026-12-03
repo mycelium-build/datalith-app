@@ -2,6 +2,7 @@ package build.mycelium.datalith.native.app
 
 import android.app.Application
 import android.content.res.Configuration
+import android.os.Looper
 import android.util.Log
 import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.core.App
@@ -12,6 +13,7 @@ import build.mycelium.datalith.core.PlatformKind
 import build.mycelium.datalith.core.ToastKind
 import build.mycelium.datalith.core.migratePrefs
 import build.mycelium.datalith.native.data.Prefs
+import build.mycelium.datalith.native.parity.EditorLink
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
@@ -80,8 +82,21 @@ class DatalithApp : Application() {
         }
     }
 
-    /** Sends [action] to the core, and runs a legacy toast's own action when it is used. */
+    /**
+     * The note editor's widget while it is on screen (set and read on Main): what it shows reaches
+     * its session before any action, see [dispatch].
+     */
+    var editor: EditorLink? = null
+
+    /**
+     * Sends [action] to the core, and runs a legacy toast's own action when it is used.
+     *
+     * From Main, the editor's widget reports what it shows first: its own report comes a frame
+     * after a change, and an action in between (Read, Ctrl+E, Back, another note, a vault switch,
+     * Share, a pause) would save, leave or replace the session without the last input.
+     */
     fun dispatch(action: Action) {
+        if (Looper.myLooper() == Looper.getMainLooper()) editor?.report()
         if (action is Action.ToastAction) legacyActions.remove(action.id)?.invoke()
         try {
             core.dispatch(action)

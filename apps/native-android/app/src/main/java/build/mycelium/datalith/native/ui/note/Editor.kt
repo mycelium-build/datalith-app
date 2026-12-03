@@ -94,9 +94,16 @@ fun NoteEditor(
         }
     DisposableEffect(link) {
         holder.link = link
-        onDispose { if (holder.link === link) holder.link = null }
+        app.editor = link
+        onDispose {
+            // The last input reaches the session before the widget goes (an activity recreated).
+            link.report()
+            if (holder.link === link) holder.link = null
+            if (app.editor === link) app.editor = null
+        }
     }
-    // Every change of the widget, in the frame it happens: text, selection, composition.
+    // Every change of the widget, in the frame after it happens: text, selection, composition.
+    // An action dispatched before that frame reports it first (DatalithApp.dispatch).
     LaunchedEffect(link) {
         snapshotFlow { Triple(link.state.text, link.state.selection, link.state.composition) }
             .collect { link.report() }
