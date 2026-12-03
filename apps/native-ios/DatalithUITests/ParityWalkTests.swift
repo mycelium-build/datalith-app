@@ -41,8 +41,17 @@ final class ParityWalkTests: XCTestCase {
 
   func testEveryStepShowsItsCatalogEntries() throws {
     let manifest = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "manifest", withExtension: "json"))
-    struct Manifest: Decodable { let walk: [Step] }
-    let walk = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: manifest)).walk
+    struct Screen: Decodable {
+      let id: String
+      let key: String
+    }
+    struct Manifest: Decodable {
+      let walk: [Step]
+      let screens: [Screen]
+    }
+    let decoded = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: manifest))
+    let walk = decoded.walk
+    let keys = Dictionary(uniqueKeysWithValues: decoded.screens.map { ($0.id, $0.key) })
     var report: [[String: Any]] = []
     var mismatches: [String] = []
     for step in walk {
@@ -55,6 +64,13 @@ final class ParityWalkTests: XCTestCase {
         let got = (shown["items"] as? [[String: Any]] ?? []).map { "\($0["key"]!) \($0["enabled"]!)" }
         let want = surface.items.map { "\($0.key) \($0.enabled)" }
         if got != want { mismatches.append("\(step.key) \(surface.surface): \(got), not \(want)") }
+      }
+      // The step's screen is the one presented (from S2: empty, a note in reading or editing, an
+      // image), by its catalog key.
+      let key = keys[step.screen] ?? step.screen
+      let screen = app.descendants(matching: .any).matching(identifier: key).firstMatch
+      if !screen.waitForExistence(timeout: 10) {
+        mismatches.append("\(step.key): screen \(key) not shown")
       }
       report.append(["key": step.key, "screen": step.screen, "surfaces": surfaces])
       app.terminate()

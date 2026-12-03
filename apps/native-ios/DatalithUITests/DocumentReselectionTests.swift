@@ -74,7 +74,7 @@ final class DocumentReselectionTests: XCTestCase {
 
   func testReselectNoteTodoAndImage() throws {
     for (path, view) in [
-      ("Basics.md", app.textViews["noteReader"]),
+      ("Basics.md", app.textViews["note.reading"]),
       ("Tour.todotxt", app.buttons["todo.row.0"]),
       ("examples/bases/notes/covers/thinking-in-systems.png", app.descendants(matching: .any)["imageViewer"]),
     ] {

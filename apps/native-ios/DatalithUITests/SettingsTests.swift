@@ -151,7 +151,7 @@ final class SettingsTests: XCTestCase {
 
   // Read a blank part of the already-mounted TextKit reader in sRGB.
   private func assertReaderColor(_ expectedRGB: [UInt8]) throws {
-    let reader = app.textViews["noteReader"]
+    let reader = app.textViews["note.reading"]
     XCTAssertTrue(reader.waitForExistence(timeout: 5))
     let image = try XCTUnwrap(reader.screenshot().image.cgImage)
     let rect = CGRect(x: image.width / 2, y: image.height * 2 / 3, width: 1, height: 1)

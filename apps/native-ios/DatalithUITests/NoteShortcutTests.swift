@@ -24,11 +24,18 @@ final class NoteShortcutTests: XCTestCase {
     ]
     app.launch()
     addTeardownBlock { @MainActor in app.terminate() }
-    let initialView = editing ? app.textViews["noteEditor"] : app.buttons["document.toggleEdit"]
+    let initialView = editing ? app.textViews["noteEditor"] : app.buttons["note.edit"]
     XCTAssertTrue(initialView.waitForExistence(timeout: 10))
+    // A note opened in editing by the setting keeps the keyboard down (the core's EditorStart):
+    // a tap focuses the editor.
+    if editing { initialView.tap() }
     // A synthesized key switches iPadOS to its hardware keyboard. Touch-only
     // tests need the software keyboard to stay in place for the first double tap.
-    if hardwareKeyboard { app.typeKey(.shift, modifierFlags: []) }
+    if hardwareKeyboard {
+      app.typeKey(.shift, modifierFlags: [])
+      // The tap put the caret where it landed: back to the start, as the tests expect.
+      if editing { initialView.typeKey(.upArrow, modifierFlags: .command) }
+    }
     return app
   }
 
@@ -71,7 +78,7 @@ final class NoteShortcutTests: XCTestCase {
     ]
     app.launch()
     addTeardownBlock { @MainActor in app.terminate() }
-    let reader = app.textViews["noteReader"]
+    let reader = app.textViews["note.reading"]
     XCTAssertTrue(reader.waitForExistence(timeout: 10))
     let point = reader.coordinate(withNormalizedOffset: CGVector(dx: 0.44, dy: 0.88))
     point.press(
@@ -138,7 +145,7 @@ final class NoteShortcutTests: XCTestCase {
 
   func testEditButtonAndKeyboardDismissalShowReadAndShare() throws {
     let app = try launchNote(editing: false, hardwareKeyboard: false)
-    let toggle = app.buttons["document.toggleEdit"]
+    let toggle = app.buttons["note.edit"]
     XCTAssertEqual(toggle.label, "Edit")
     toggle.tap()
     let editor = app.textViews["noteEditor"]
@@ -147,16 +154,18 @@ final class NoteShortcutTests: XCTestCase {
     let start = editor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
     let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
     start.press(forDuration: 0.05, thenDragTo: end)
-    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-    XCTAssertEqual(toggle.label, "Read")
-    XCTAssertTrue(app.buttons["document.share"].isHittable)
-    toggle.tap()
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 5))
+    // The keyboard is down: the core's bar is back, with Read in Edit's place.
+    let read = app.buttons["note.read"]
+    XCTAssertTrue(read.waitForExistence(timeout: 5))
+    XCTAssertEqual(read.label, "Read")
+    XCTAssertTrue(app.buttons["content.share"].isHittable)
+    read.tap()
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 5))
   }
 
   func testSingleTapReadsAndDoubleTapInsertsInsideMarkdownWord() throws {
     let app = try launchNote(editing: false, text: "**abcdefghij**", hardwareKeyboard: false)
-    let reader = app.textViews["noteReader"]
+    let reader = app.textViews["note.reading"]
     let word = reader.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 58, dy: 27))
     word.tap()
     XCTAssertTrue(reader.exists)
@@ -174,9 +183,9 @@ final class NoteShortcutTests: XCTestCase {
 
   func testSingleTapFollowsWikilink() throws {
     let app = try launchNote(editing: false, text: "[[North/Atlas|Open Atlas]]", hardwareKeyboard: false)
-    let reader = app.descendants(matching: .any)["noteReader"].firstMatch
+    let reader = app.descendants(matching: .any)["note.reading"].firstMatch
     reader.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 44, dy: 27)).tap()
-    XCTAssertTrue(app.buttons["back"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    XCTAssertTrue(app.buttons["nav.back"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
     XCTAssertEqual(app.staticTexts["documentTitle"].label, "Atlas")
     XCTAssertFalse(app.textViews["noteEditor"].exists)
   }
@@ -187,13 +196,13 @@ final class NoteShortcutTests: XCTestCase {
     let editor = app.textViews["noteEditor"]
     XCTAssertTrue(editor.waitForExistence(timeout: 5))
     editor.typeKey("e", modifierFlags: .command)
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 5))
   }
 
   func testEscapeReturnsToReading() throws {
     let app = try launchNote(editing: true)
     try pressHardwareKey(.keyboardEscape)
-    let reader = app.textViews["noteReader"]
+    let reader = app.textViews["note.reading"]
     XCTAssertTrue(reader.waitForExistence(timeout: 5))
     try pressHardwareKey(.keyboardEscape)
     XCTAssertTrue(reader.exists)
@@ -210,7 +219,7 @@ final class NoteShortcutTests: XCTestCase {
     field.typeKey("1", modifierFlags: [])
     XCTAssertEqual(field.value as? String, "1")
     try pressHardwareKey(.keyboardEscape)
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 5))
     XCTAssertFalse(field.exists)
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
 
@@ -229,11 +238,11 @@ final class NoteShortcutTests: XCTestCase {
     XCTAssertTrue(first.isSelected)
     let path = String(first.identifier.dropFirst("result.".count))
     try pressHardwareKey(.keyboardReturnOrEnter)
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 5))
-    XCTAssertTrue((app.textViews["noteReader"].value as? String)?.contains(path) == true)
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 5))
+    XCTAssertTrue((app.textViews["note.reading"].value as? String)?.contains(path) == true)
     XCTAssertEqual(app.staticTexts["documentTitle"].label, "Atlas")
-    XCTAssertFalse(app.buttons["back"].isEnabled)
-    XCTAssertFalse(app.buttons["forward"].isEnabled)
+    XCTAssertFalse(app.buttons["nav.back"].isEnabled)
+    XCTAssertFalse(app.buttons["nav.forward"].isEnabled)
   }
 
   func testReturnWithNoSelectionDismissesKeyboardOnly() throws {

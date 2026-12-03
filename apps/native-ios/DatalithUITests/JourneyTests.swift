@@ -63,10 +63,10 @@ final class JourneyTests: XCTestCase {
   func testBackFollowsARename() throws {
     let folder = try vault(["A.md": "[[B|Open B]]", "B.md": "Bee"])
     launch(folder, "A.md")
-    let reader = app.descendants(matching: .any)["noteReader"].firstMatch
+    let reader = app.descendants(matching: .any)["note.reading"].firstMatch
     XCTAssertTrue(reader.waitForExistence(timeout: 10))
     reader.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 30, dy: 27)).tap()
-    XCTAssertTrue(app.buttons["back"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    XCTAssertTrue(app.buttons["nav.back"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
     XCTAssertTrue(title.wait(for: \.label, toEqual: "B", timeout: 5))
     reveal()
     let row = app.buttons["A.md"]
@@ -80,8 +80,8 @@ final class JourneyTests: XCTestCase {
     name.typeText("Hello\n")
     XCTAssertTrue(name.waitForNonExistence(timeout: 5))
     if app.buttons["closeSidebar"].exists { app.buttons["closeSidebar"].tap() } else { app.swipeLeft() }
-    XCTAssertTrue(app.buttons["back"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
-    app.buttons["back"].tap()
+    XCTAssertTrue(app.buttons["nav.back"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    app.buttons["nav.back"].tap()
     XCTAssertTrue(title.wait(for: \.label, toEqual: "Hello", timeout: 5))
   }
 
@@ -90,7 +90,7 @@ final class JourneyTests: XCTestCase {
   func testLinksOpenFromAnyScreenAndRecover() throws {
     let folder = try vault(["A.md": "Alpha"])
     launch(folder, "A.md")
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 10))
     try open(link: "Lost", "Note.md")
     XCTAssertTrue(app.staticTexts["Vault Lost isn't open on this device"].waitForExistence(timeout: 5))
     let recover = app.buttons["Open folder…"]
@@ -110,7 +110,7 @@ final class JourneyTests: XCTestCase {
   func testOpenFolderFromAToastOverAFileSheetShowsThePicker() throws {
     let folder = try vault(["A.md": "Alpha"])
     launch(folder, "A.md")
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 10))
     reveal()
     let row = app.buttons["A.md"]
     XCTAssertTrue(row.waitForExistence(timeout: 4))
@@ -134,7 +134,7 @@ final class JourneyTests: XCTestCase {
   func testHoldingAToastKeepsItsUndo() throws {
     let folder = try vault(["A.md": "Alpha", "B.md": "Bee"])
     launch(folder, "A.md")
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 10))
     reveal()
     let row = app.buttons["B.md"]
     XCTAssertTrue(row.waitForExistence(timeout: 4))
@@ -157,7 +157,7 @@ final class JourneyTests: XCTestCase {
     for attempt in 0..<3 { for name in ["B", "C", "D"] { files["\(name)\(attempt).md"] = name } }
     let folder = try vault(files)
     launch(folder, "A.md")
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 10))
     reveal()
     let actions = app.descendants(matching: .any)["sheet.file_actions"]
     func flat(_ node: XCUIElementSnapshot) -> [XCUIElementSnapshot] { [node] + node.children.flatMap(flat) }
@@ -221,8 +221,10 @@ final class JourneyTests: XCTestCase {
     XCTAssertEqual(name.value as? String, "Atlas.md")
   }
 
-  /// Second review, bug 1 (blocker): switching vault after a failed save keeps the vault and the
-  /// unsaved text, and says why; the core asks the shell to save before it leaves.
+  /// Second review, bug 1 (blocker): leaving after a failed save keeps the unsaved text and says
+  /// why; the core asks the shell to save before it leaves. On a phone the drawer stays shut while
+  /// editing (the core's gesture gate), so the way out is ✓: the note stays in editing. With a
+  /// docked sidebar (iPad), switching vault keeps the vault too.
   func testAFailedSaveKeepsTheVaultAndTheText() throws {
     let folder = try vault(["Locked.md": "Locked"])
     let file = folder.appendingPathComponent("Locked.md")
@@ -232,11 +234,11 @@ final class JourneyTests: XCTestCase {
       try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
     }
     launch(folder, "Locked.md")
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 10))
     // The vault opened writable; its file and folder now refuse writes.
     try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: file.path)
     try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
-    app.buttons["document.toggleEdit"].tap()
+    app.buttons["note.edit"].tap()
     let editor = app.textViews["noteEditor"]
     XCTAssertTrue(editor.waitForExistence(timeout: 5))
     editor.typeText("Typed ")
@@ -244,7 +246,12 @@ final class JourneyTests: XCTestCase {
     XCTAssertTrue(typed.contains("Typed "))
     // The autosave fails.
     sleep(2)
-    reveal()
+    app.buttons["editor.done"].tap()
+    let stays = "Your changes couldn't be saved, so the note stays in editing"
+    XCTAssertTrue(app.staticTexts[stays].waitForExistence(timeout: 5))
+    XCTAssertEqual(title.label, "Locked")
+    XCTAssertEqual(app.textViews["noteEditor"].value as? String, typed)
+    guard app.buttons["settings.open"].isHittable else { return }
     app.buttons["vault.switch"].tap()
     let documentation = app.buttons["vault.documentation"]
     XCTAssertTrue(app.buttons["sheet.vaults.recent"].firstMatch.waitForExistence(timeout: 4))
@@ -252,27 +259,29 @@ final class JourneyTests: XCTestCase {
     documentation.tap()
     let kept = "Your changes couldn't be saved, so \(folder.lastPathComponent) stays open"
     XCTAssertTrue(app.staticTexts[kept].waitForExistence(timeout: 5))
-    if app.buttons["closeSidebar"].exists { app.buttons["closeSidebar"].tap() }
     XCTAssertEqual(title.label, "Locked")
     XCTAssertEqual(app.textViews["noteEditor"].value as? String, typed)
   }
 
-  /// Second review, bug 2: tapping the selected row shows its file again while the shell shows
-  /// another file the core did not open (a plain file opened from outside, here a relaunch on it
-  /// while the core still remembers A.md as the vault's current file).
+  /// Second review, bug 2: tapping the selected row shows its file again. A plain file named
+  /// at launch is not opened (§11, decision 14): it gives its actions and the file the core
+  /// remembers stays shown, its row selected; tapping that row shows it again.
   func testTheSelectedRowShowsItsFileAgain() throws {
     let folder = try vault(["A.md": "Alpha", "notes.txt": "plain words"])
     launch(folder, "A.md")
     XCTAssertTrue(title.wait(for: \.label, toEqual: "A", timeout: 10))
     app.terminate()
     launch(folder, "notes.txt")
-    XCTAssertTrue(title.wait(for: \.label, toEqual: "notes", timeout: 10))
+    XCTAssertTrue(app.descendants(matching: .any)["sheet.file_actions"].waitForExistence(timeout: 10))
+    app.swipeDown(velocity: .fast)
+    XCTAssertTrue(title.wait(for: \.label, toEqual: "A", timeout: 5))
     reveal()
     let row = app.buttons["A.md"]
     XCTAssertTrue(row.waitForExistence(timeout: 4))
     XCTAssertTrue(row.isSelected, "the core's current file is A.md")
     row.tap()
     XCTAssertTrue(title.wait(for: \.label, toEqual: "A", timeout: 5))
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 5))
   }
 
   /// Second review, bug 3: Share… in a file row's sheet, above Copy vault-relative path, opens the
@@ -280,7 +289,7 @@ final class JourneyTests: XCTestCase {
   func testFileActionsShareTheFile() throws {
     let folder = try vault(["A.md": "Alpha", "B.md": "Bee"])
     launch(folder, "A.md")
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 10))
     reveal()
     app.buttons["B.md"].press(forDuration: 0.8)
     let actions = app.descendants(matching: .any)["sheet.file_actions"]
@@ -313,7 +322,7 @@ final class JourneyTests: XCTestCase {
     ]
     app.launch()
     addTeardownBlock { @MainActor in self.app.terminate() }
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 10))
     app.typeKey("k", modifierFlags: .command)
     XCTAssertTrue(app.textFields["searchField"].waitForExistence(timeout: 5))
     let rows = ["A.md", "C.md", "B.md"].map { app.buttons["recent." + $0] }
@@ -326,7 +335,7 @@ final class JourneyTests: XCTestCase {
   func testVaultNameOpensTheSwitcher() throws {
     let folder = try vault(["A.md": "Alpha"])
     launch(folder, "A.md")
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 10))
     reveal()
     app.staticTexts[folder.lastPathComponent].firstMatch.tap()
     XCTAssertTrue(app.buttons["sheet.vaults.recent"].firstMatch.waitForExistence(timeout: 4))

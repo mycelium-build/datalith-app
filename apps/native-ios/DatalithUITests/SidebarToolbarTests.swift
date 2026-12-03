@@ -28,8 +28,8 @@ final class SidebarToolbarTests: XCTestCase {
 
   private func launch() {
     app.launch()
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
-    XCTAssertTrue(app.buttons["document.share"].isHittable)
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["content.share"].isHittable)
     reveal()
   }
 
@@ -132,14 +132,14 @@ final class SidebarToolbarTests: XCTestCase {
     XCUIDevice.shared.orientation = .portrait
     defer { XCUIDevice.shared.orientation = .portrait }
     launch()
-    let toggle = app.buttons["toggleSidebar"]
+    let toggle = app.buttons["sidebar.toggle"]
     XCTAssertTrue(toggle.exists)
-    let reader = app.textViews["noteReader"]
+    let reader = app.textViews["note.reading"]
     reader.swipeRight()
     XCTAssertFalse(app.buttons["closeSidebar"].exists)
     capture("ipad-portrait")
 
-    app.buttons["document.toggleEdit"].tap()
+    app.buttons["note.edit"].tap()
     let editor = app.textViews["noteEditor"]
     XCTAssertTrue(editor.waitForExistence(timeout: 5))
     editor.typeText("AB")
@@ -156,7 +156,7 @@ final class SidebarToolbarTests: XCTestCase {
     try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
     XCUIDevice.shared.orientation = .portrait
     launch()
-    app.buttons["document.share"].hover()
+    app.buttons["content.share"].hover()
     try XCTSkipUnless(!GCMouse.mice().isEmpty, "iPadOS reports no connected pointer.")
     let row = app.buttons["Ref.md"]
     let action = app.buttons["settings.open"]
@@ -168,7 +168,7 @@ final class SidebarToolbarTests: XCTestCase {
     action.hover()
     XCTAssertNotEqual(action.screenshot().pngRepresentation, actionBefore.pngRepresentation)
     capture("ipad-hover-settings")
-    XCTAssertTrue(app.textViews["noteReader"].exists)
+    XCTAssertTrue(app.textViews["note.reading"].exists)
   }
 
   private func capture(_ name: String) {
@@ -185,6 +185,9 @@ final class SidebarToolbarTests: XCTestCase {
     let documentation = app.buttons["vault.documentation"]
     for _ in 0..<6 where !documentation.isHittable { app.collectionViews.firstMatch.swipeUp() }
     documentation.tap()
+    // The documentation opens on its welcome note, which closes the drawer (the core's rule).
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 10))
+    reveal()
     let rename = app.buttons["file.rename"]
     XCTAssertTrue(rename.waitForExistence(timeout: 5))
     for id in ["file.new_note", "file.new_folder", "file.rename"] {
@@ -194,9 +197,9 @@ final class SidebarToolbarTests: XCTestCase {
     XCTAssertFalse(app.buttons["New todo list"].exists)
     XCTAssertTrue(app.otherElements["sidebar.toolbar"].buttons["settings.open"].isEnabled)
     app.buttons["Basics.md"].tap()
-    let reader = app.textViews["noteReader"]
+    let reader = app.textViews["note.reading"]
     XCTAssertTrue(reader.waitForExistence(timeout: 5))
-    XCTAssertFalse(app.buttons["document.toggleEdit"].exists)
+    XCTAssertFalse(app.buttons["note.edit"].exists)
     reader.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: 32)).doubleTap()
     XCTAssertTrue(reader.exists)
     XCTAssertFalse(app.textViews["noteEditor"].exists)
@@ -208,12 +211,12 @@ final class SidebarToolbarTests: XCTestCase {
     defer { XCUIDevice.shared.orientation = original }
     app.launchArguments += ["-theme.appearance", "light", "-theme.light", "Solarized Light"]
     launch()
-    let toggle = app.buttons["toggleSidebar"]
+    let toggle = app.buttons["sidebar.toggle"]
     if toggle.exists { toggle.tap() }
     else { app.buttons["closeSidebar"].tap() }
 
-    let share = app.buttons["document.share"]
-    let reader = app.textViews["noteReader"]
+    let share = app.buttons["content.share"]
+    let reader = app.textViews["note.reading"]
     XCTAssertTrue(share.isHittable)
     if share.frame.maxX <= reader.frame.minX || share.frame.minX >= reader.frame.maxX {
       // On the Duo the system can place Share in a side rail. A hidden drawer

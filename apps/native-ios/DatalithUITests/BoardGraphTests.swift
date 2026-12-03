@@ -149,8 +149,8 @@ final class BoardGraphTests: XCTestCase {
     let tab = app.buttons["kanban.tab.reading"]
     let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     if UIDevice.current.userInterfaceIdiom == .pad {
-      if app.buttons["toggleSidebar"].exists && !app.buttons["kanban.card.Birch.md"].isHittable {
-        app.buttons["toggleSidebar"].tap()
+      if app.buttons["sidebar.toggle"].exists && !app.buttons["kanban.card.Birch.md"].isHittable {
+        app.buttons["sidebar.toggle"].tap()
       }
       card.press(forDuration: 0.8, thenDragTo: app.buttons["kanban.card.Birch.md"])
     } else {
@@ -169,7 +169,7 @@ final class BoardGraphTests: XCTestCase {
     XCTAssertTrue(node.waitForExistence(timeout: 5))
     node.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.8)
     XCTAssertTrue(node.isSelected)
-    XCTAssertFalse(app.buttons["back"].isEnabled)
+    XCTAssertFalse(app.buttons["nav.back"].isEnabled)
   }
 
   func testGraphTapOpensNoteInHistory() throws {
@@ -178,9 +178,9 @@ final class BoardGraphTests: XCTestCase {
     XCTAssertTrue(node.waitForExistence(timeout: 5))
     node.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     XCTAssertTrue(app.staticTexts["documentTitle"].wait(for: \.label, toEqual: "Atlas", timeout: 5))
-    app.buttons["back"].tap()
+    app.buttons["nav.back"].tap()
     XCTAssertTrue(app.buttons["graph.find"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.buttons["forward"].isEnabled)
+    XCTAssertTrue(app.buttons["nav.forward"].isEnabled)
   }
 
   private func findAtlas(_ app: XCUIApplication) -> XCUIElement {
@@ -260,6 +260,6 @@ final class BoardGraphTests: XCTestCase {
     XCTAssertEqual(atlas.frame.midY - origin.midY, 26, accuracy: 6)
     XCTAssertEqual(birch.frame.midX, other.midX, accuracy: 2)
     XCTAssertEqual(birch.frame.midY, other.midY, accuracy: 2)
-    XCTAssertFalse(app.buttons["back"].isEnabled)
+    XCTAssertFalse(app.buttons["nav.back"].isEnabled)
   }
 }

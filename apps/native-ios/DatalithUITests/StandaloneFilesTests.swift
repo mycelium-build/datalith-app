@@ -34,7 +34,7 @@ final class StandaloneFilesTests: XCTestCase {
     let viewer = app.descendants(matching: .any)["imageViewer"]
     XCTAssertTrue(viewer.waitForExistence(timeout: 10))
     XCTAssertEqual(viewer.label, "Cover.png")
-    XCTAssertEqual(app.staticTexts["documentTitle"].label, "Cover.png")
+    XCTAssertEqual(app.staticTexts["documentTitle"].label, "Cover")
     func percent(_ scale: Double) -> String { scale.formatted(.percent.precision(.fractionLength(0))) }
     waitForValue(percent(1), on: viewer)
     viewer.pinch(withScale: 4, velocity: 3)
@@ -57,48 +57,42 @@ final class StandaloneFilesTests: XCTestCase {
     }
     XCTAssertNotEqual(top.pngRepresentation, bottom.pngRepresentation)
     viewer.swipeRight()
-    XCTAssertTrue(app.buttons["document.share"].isHittable)
+    XCTAssertTrue(app.buttons["content.share"].isHittable)
     viewer.doubleTap()
     waitForValue(percent(1), on: viewer)
     viewer.doubleTap()
     waitForValue(percent(2.5), on: viewer)
     viewer.doubleTap()
     waitForValue(percent(1), on: viewer)
-    if !app.buttons["toggleSidebar"].exists {
+    if !app.buttons["sidebar.toggle"].exists {
       viewer.swipeRight()
       XCTAssertTrue(app.buttons["closeSidebar"].waitForExistence(timeout: 5))
     }
   }
 
-  func testPlainTextPreservesUTF16ByteOrderMark() throws {
+  /// A plain text file is not opened (architecture §11, decision 14): its tap gives the file's
+  /// actions, the note shown stays, and the file is left as it was, byte order mark included.
+  func testPlainTextGivesItsActionsAndStaysUntouched() throws {
     let url = vault.appendingPathComponent("Draft.txt")
     let bom = Data([0xff, 0xfe])
-    try (bom + XCTUnwrap("café".data(using: .utf16LittleEndian))).write(to: url)
-    launch("Draft.txt")
-    let reader = app.textViews["noteReader"]
-    XCTAssertTrue(reader.waitForExistence(timeout: 5))
-    XCTAssertEqual(app.buttons["document.toggleEdit"].label, "Edit")
-    let word = reader.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 33, dy: 27))
-    word.tap()
-    XCTAssertTrue(reader.exists)
-    word.doubleTap()
-    let editor = app.textViews["noteEditor"]
-    XCTAssertTrue(editor.waitForExistence(timeout: 10))
-    XCTAssertEqual(editor.label, "Plain text source")
-    XCTAssertFalse(app.buttons["editor.bold"].exists)
-    editor.typeText("suite ")
-    let edited = try XCTUnwrap(editor.value as? String)
-    XCTAssertTrue(edited.contains("suite ") && edited.replacingOccurrences(of: "suite ", with: "") == "café")
-    app.buttons["editor.done"].tap()
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 5))
-    XCTAssertEqual(try Data(contentsOf: url), try bom + XCTUnwrap(edited.data(using: .utf16LittleEndian)))
+    let bytes = try bom + XCTUnwrap("café".data(using: .utf16LittleEndian))
+    try bytes.write(to: url)
+    launch("Alpha.md")
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 10))
+    let row = app.buttons["Draft.txt"]
+    if !row.isHittable { app.swipeRight() }
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
+    row.tap()
+    XCTAssertTrue(app.descendants(matching: .any)["sheet.file_actions"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.textViews["noteEditor"].exists)
+    XCTAssertEqual(try Data(contentsOf: url), bytes)
   }
 
   func testDeepLinkReplacesHistoryAndReportsMissingFile() throws {
     let file = "Second Note.md"
     try "Second".write(to: vault.appendingPathComponent(file), atomically: true, encoding: .utf8)
     launch("Alpha.md")
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 10))
     func open(_ destination: String, vaultID: String) throws {
       var link = try XCTUnwrap(URLComponents(string: "datalith://open"))
       link.queryItems = [URLQueryItem(name: "vault", value: vaultID), URLQueryItem(name: "path", value: destination)]
@@ -108,8 +102,8 @@ final class StandaloneFilesTests: XCTestCase {
     let title = app.staticTexts["documentTitle"]
     let check = expectation(for: NSPredicate(format: "label == %@", "Second Note"), evaluatedWith: title)
     XCTAssertEqual(XCTWaiter.wait(for: [check], timeout: 5), .completed)
-    XCTAssertFalse(app.buttons["back"].isEnabled)
-    XCTAssertFalse(app.buttons["forward"].isEnabled)
+    XCTAssertFalse(app.buttons["nav.back"].isEnabled)
+    XCTAssertFalse(app.buttons["nav.forward"].isEnabled)
     try open("Gone.md", vaultID: vault.path)
     XCTAssertTrue(
       app.staticTexts["Gone.md not found in " + vault.lastPathComponent].waitForExistence(timeout: 5))
@@ -120,7 +114,7 @@ final class StandaloneFilesTests: XCTestCase {
   /// A row's long press gives the core's file actions, Share… among them.
   func testLongPressShowsTheFileActions() {
     launch("Alpha.md")
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 10))
     let row = app.buttons["Alpha.md"]
     if !row.isHittable { app.swipeRight() }
     row.press(forDuration: 0.8)

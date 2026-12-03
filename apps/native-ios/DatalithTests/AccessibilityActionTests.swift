@@ -122,3 +122,103 @@ final class AccessibilityActionTests: XCTestCase {
     XCTAssertTrue(folder.accessibilityCustomActions?.isEmpty ?? true)
   }
 }
+
+/// What VoiceOver offers in reading (S2I): two taps as "Edit here", one tap on an image of the
+/// vault as "Open image", a task's checkbox as a toggle; names from the core's view.
+@MainActor
+final class ReaderAccessibilityTests: XCTestCase {
+  private var window: UIWindow?
+
+  override func tearDown() {
+    window?.isHidden = true
+    window = nil
+    super.tearDown()
+  }
+
+  private func reader(editAction: String?) -> ReaderView {
+    func span(_ text: String, _ role: SpanRole, _ start: UInt32, file: String? = nil) -> ReaderSpan {
+      ReaderSpan(
+        text: text, role: role, bold: false, italic: false, code: false, sourceStart: start,
+        sourceEnd: start + UInt32(text.utf16.count), row: 0, column: 0, file: file)
+    }
+    return ReaderView(
+      properties: [], propertiesError: nil,
+      blocks: [
+        ReaderBlock(
+          id: 0, kind: .paragraph, level: 0, quoteDepth: 0, number: nil, task: nil,
+          spans: [span("Plain words", .text, 0)], sourceStart: 0, sourceEnd: 11),
+        ReaderBlock(
+          id: 1, kind: .listItem, level: 0, quoteDepth: 0, number: nil, task: false,
+          spans: [span("First task", .text, 19)], sourceStart: 13, sourceEnd: 29),
+        ReaderBlock(
+          id: 2, kind: .image, level: 0, quoteDepth: 0, number: nil, task: nil,
+          spans: [span("Deep work", .image, 31, file: "cover.png")], sourceStart: 31,
+          sourceEnd: 56),
+      ],
+      placeholder: nil, tasksEnabled: editAction != nil, editAction: editAction,
+      imageAction: "Open image")
+  }
+
+  private func host(_ reader: ReaderView, dispatch: @escaping (Action) -> Void) -> ReaderTextView? {
+    let view = DocumentView(
+      visit: 1, path: "Reader.md", title: "Reader", caption: nil, readOnly: nil,
+      body: .noteReading(reader: reader), restore: nil)
+    let frame = DocumentFrame(
+      loadImage: { _ in nil }, position: { _ in nil }, report: { _, _ in }, anchor: { _ in },
+      editor: { AnyView(EmptyView()) }, todo: { AnyView(EmptyView()) },
+      base: { AnyView(EmptyView()) }, image: { AnyView(EmptyView()) })
+    let host = UIHostingController(
+      rootView: ReaderScreen(view: view, reader: reader, frame: frame, dispatch: dispatch))
+    let window = UIWindow(frame: UIScreen.main.bounds)
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    self.window = window
+    let until = Date().addingTimeInterval(5)
+    while Date() < until {
+      host.view.layoutIfNeeded()
+      if let text = find(host.view), text.attributedText.length > 0 { return text }
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    }
+    return nil
+  }
+
+  private func find(_ view: UIView) -> ReaderTextView? {
+    if let text = view as? ReaderTextView { return text }
+    return view.subviews.lazy.compactMap { self.find($0) }.first
+  }
+
+  func testReadingNamesEditHereOpenImageAndTheCheckbox() throws {
+    var sent: [Action] = []
+    let text = try XCTUnwrap(host(reader(editAction: "Edit here")) { sent.append($0) })
+    let edit = try XCTUnwrap(text.accessibilityCustomActions)
+    XCTAssertEqual(edit.map(\.name), ["Edit here"])
+    _ = edit[0].actionHandler?(edit[0])
+    XCTAssertEqual(sent, [.readerTapped(block: 0, span: 0, sourceOffset: 0, count: 2)])
+
+    sent = []
+    let image = try XCTUnwrap(text.subviews.first { $0.accessibilityLabel == "Deep work" })
+    XCTAssertTrue(image.accessibilityTraits.contains(.image))
+    let open = try XCTUnwrap(image.accessibilityCustomActions)
+    XCTAssertEqual(open.map(\.name), ["Open image"])
+    _ = open[0].actionHandler?(open[0])
+    XCTAssertEqual(sent, [.readerTapped(block: 2, span: 0, sourceOffset: 31, count: 1)])
+
+    sent = []
+    let box = try XCTUnwrap(text.subviews.first { $0.accessibilityLabel == "First task" })
+    XCTAssertTrue(box.accessibilityTraits.contains(.toggleButton))
+    XCTAssertEqual(box.accessibilityValue, "0")
+    XCTAssertTrue(box.accessibilityActivate())
+    XCTAssertEqual(sent, [.readerCheckboxTapped(block: 1)])
+  }
+
+  /// A read-only vault never edits: no "Edit here", and the checkbox is inert.
+  func testReadOnlyReadingOffersNoEditing() throws {
+    var sent: [Action] = []
+    let text = try XCTUnwrap(host(reader(editAction: nil)) { sent.append($0) })
+    XCTAssertTrue(text.accessibilityCustomActions?.isEmpty ?? true)
+    let box = try XCTUnwrap(text.subviews.first { $0.accessibilityLabel == "First task" })
+    XCTAssertTrue(box.accessibilityTraits.contains(.notEnabled))
+    XCTAssertFalse(box.accessibilityActivate())
+    XCTAssertEqual(sent, [])
+  }
+}
