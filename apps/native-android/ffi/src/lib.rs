@@ -53,14 +53,6 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for FfiError {
     }
 }
 type Result<T> = std::result::Result<T, FfiError>;
-#[derive(uniffi::Record)]
-pub struct Hit {
-    pub path: String,
-    pub name: String,
-    pub score: f32,
-    pub excerpt: String,
-    pub highlights: Vec<SourceRange>,
-}
 #[uniffi::export(callback_interface)]
 pub trait ChangeListener: Send + Sync {
     fn changed(&self, paths: Vec<String>, structure_changed: bool);
@@ -144,10 +136,6 @@ impl Vault {
         self.catalog
             .await_initial_sync()
             .map_err(FfiError::from_error)
-    }
-    pub fn search(&self, query: &str) -> Result<Vec<Hit>> {
-        self.await_index()?;
-        Ok(hits(&self.catalog, query))
     }
     pub fn resolve(&self, target: &str) -> Option<String> {
         self.catalog.resolve(target).map(|p| self.relative(&p))
@@ -238,26 +226,6 @@ impl Vault {
             .map_err(FfiError::from_error)?;
         Ok(())
     }
-}
-fn hits(catalog: &VaultCatalog, query: &str) -> Vec<Hit> {
-    let query = query.trim();
-    if query.len() < 3 {
-        return vec![];
-    }
-    catalog
-        .search(query)
-        .into_iter()
-        .map(|h| {
-            let offsets = markdown::Offsets::new(&h.snippet);
-            Hit {
-                name: path::display_name(&h.path).to_owned(),
-                path: name(h.path.strip_prefix(catalog.root()).unwrap_or(&h.path)),
-                score: h.score,
-                highlights: h.highlights.into_iter().map(|r| offsets.range(r)).collect(),
-                excerpt: h.snippet,
-            }
-        })
-        .collect()
 }
 #[cfg(test)]
 mod tests;

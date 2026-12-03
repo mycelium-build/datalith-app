@@ -87,6 +87,10 @@ class SidebarFlowTest {
             swipe(Offset(centerX, height * .16f), Offset(centerX, height * .65f), 400)
         }
         Core.await { shell, _ -> shell.searchOpen }
+        // The core's panel: its hint, then the desktop's results for a query (S4).
+        ui.waitUntilAtLeastOneExists(hasText("Start typing to search your vault") or hasTestTag("recent.Basics.md"), 10000)
+        ui.onNodeWithTag("search.field").performTextInput("search")
+        ui.waitUntilAtLeastOneExists(hasTestTag("result.Search.md"), 10000)
         back()
         Core.await { shell, _ -> !shell.searchOpen }
         await { !it.search && Core.document.path == "Basics.md" }

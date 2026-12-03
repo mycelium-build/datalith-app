@@ -61,16 +61,10 @@ data class WorkspaceState(
     val sheet: Sheet? = null,
     val settings: Boolean = false,
     val viewport: DocumentViewport = DocumentViewport(),
-    val query: String = "",
-    val hits: List<Hit> = emptyList(),
-    val searching: Boolean = false,
-    val indexing: Boolean = false,
-    val indexFailed: Boolean = false,
     val target: String = "",
     val cardGroup: String? = null,
     val todoQuery: TodoQuery = defaultTodoQuery(),
     val taskEditor: TaskEditor? = null,
-    val recentFiles: List<String> = emptyList(),
     val readOnly: Boolean = false,
 )
 
@@ -109,7 +103,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             notify("Theme imported", ToastKind.SUCCESS)
         }
 
-    private val prefs = Prefs(app)
     private var repo: VaultRepository? = null
     private val mutable = MutableStateFlow(WorkspaceState())
     val state = mutable.asStateFlow()
@@ -121,12 +114,10 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     private val baseViews = mutableMapOf<String, String>()
     private val basePositions = android.util.LruCache<Pair<String, String>, Place>(50)
     private val operations = Mutex()
-    private var searches: Job? = null
     private var baseQuery: Job? = null
 
     /** The core's vault session this state shows. */
     private var session: ULong? = null
-    private var searchOpen = false
 
     /** The session [repo] wraps: set and read only inside [action], so a write checks it there. */
     private var bound: ULong? = null
@@ -178,10 +169,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     /** Follows the core: its vault session, its drawer and search. */
     private fun follow(shell: ShellView) {
         update { it.copy(drawer = shell.drawerOpen, search = shell.searchOpen) }
-        if (shell.searchOpen != searchOpen) {
-            searchOpen = shell.searchOpen
-            searchChanged(shell.searchOpen)
-        }
         if (shell.vaultSession != session) {
             session = shell.vaultSession
             val generation = shell.vaultSession
@@ -281,7 +268,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     private suspend fun bind(generation: ULong?) {
         save()
         baseQuery?.cancel()
-        searches?.cancel()
         repo?.close()
         repo = null
         bound = null
@@ -291,7 +277,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         update {
             WorkspaceState(
                 vault = next?.let { vault -> Recent(vault.key, vault.name) },
-                indexing = next != null,
                 readOnly = next?.readOnly ?: false,
                 drawer = it.drawer,
                 search = it.search,
@@ -300,30 +285,12 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         if (next == null) return
         repo = next
         bound = generation
-        viewModelScope.launch {
-            val failed =
-                try {
-                    next.awaitIndex()
-                    false
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    android.util.Log.w("Datalith", "Vault indexing failed", e)
-                    true
-                }
-            if (repo === next) {
-                update { it.copy(indexing = false, indexFailed = failed) }
-                if (s.search) query(s.query)
-            }
-        }
-        refreshRecentFiles()
         next.events(
             object : ChangeListener {
                 override fun changed(paths: List<String>, structureChanged: Boolean) {
                     action {
                         if (repo !== next) return@action
                         refresh(next, paths, structureChanged)
-                        if (s.search) query(s.query)
                     }
                 }
             }
@@ -434,11 +401,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             )
         }
         if (document?.base?.loading == true) queryBase(vault, document)
-        if (path != null) {
-            prefs.opened(vault.key, path)
-            val recent = prefs.recentFiles(vault.key)
-            update { it.copy(recentFiles = recent) }
-        }
     }
 
     /** Where the visit [visit] is left now: the core keeps it for ← → and the next launch. */
@@ -449,13 +411,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         } catch (e: CoreException) {
             android.util.Log.e("Datalith", "core stopped", e)
         }
-    }
-
-    private suspend fun refreshRecentFiles(): Set<String> {
-        val vault = repo ?: return emptySet()
-        val files = prefs.checkedFiles(vault.key, vault::missingFiles)
-        update { it.copy(recentFiles = files.recents) }
-        return files.missing
     }
 
     /** Asks the core to open or close the drawer; its answer comes back in `ShellView`. */
@@ -485,32 +440,20 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         update { it.copy(settings = true) }
     }
 
-    /** A recent file or a search hit (until S4C): the core opens it in a new trail. */
-    fun open(path: String) {
-        dispatch(Action.FileOpened(path))
-        if (s.search) search(false)
-    }
-
     /**
-     * The core renamed or moved [from] to [to], or deleted it ([to] null): the recent files and
-     * the todo list or Base shown follow it, and what was under a folder goes with the folder.
-     * Comes before the core's update that shows the change.
+     * The core renamed or moved [from] to [to], or deleted it ([to] null): the todo list or Base
+     * shown follows it, and what was under a folder goes with the folder. Comes before the core's
+     * update that shows the change.
      */
     fun pathChanged(from: String, to: String?) = action {
-        val vault = repo ?: return@action
         fun map(path: String) =
             if (path == from || path.startsWith("$from/")) to?.plus(path.removePrefix(from))
             else path
-        prefs.rewrite(vault.key, ::map)
-        val recent = prefs.recentFiles(vault.key)
         update {
             val doc = it.document
             val moved = doc?.path?.let(::map)
-            it.copy(
-                recentFiles = recent,
-                // The core's next update names the same file: nothing to open again.
-                document = if (doc != null && moved != null) doc.copy(path = moved) else doc,
-            )
+            // The core's next update names the same file: nothing to open again.
+            it.copy(document = if (doc != null && moved != null) doc.copy(path = moved) else doc)
         }
     }
 
@@ -859,44 +802,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     /** Asks the core to open or close search; the panel follows its answer. */
     fun search(open: Boolean) = dispatch(Action.SearchSettled(open))
-
-    /** The core opened or closed search: the panel starts empty. */
-    private fun searchChanged(open: Boolean) {
-        searches?.cancel()
-        update {
-            it.copy(
-                search = open,
-                query = "",
-                hits = emptyList(),
-                recentFiles = emptyList(),
-                searching = false,
-            )
-        }
-        if (open) action { refreshRecentFiles() }
-    }
-
-    fun query(text: String) {
-        searches?.cancel()
-        val valid = text.trim().toByteArray().size >= 3
-        update { it.copy(query = text, hits = emptyList(), searching = valid) }
-        if (s.search && text.isBlank()) action { refreshRecentFiles() }
-        if (valid && !s.indexing && !s.indexFailed)
-            searches =
-                viewModelScope.launch {
-                    delay(120)
-                    val hits =
-                        try {
-                            repo?.search(text).orEmpty()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            showError(e)
-                            emptyList()
-                        }
-                    if (s.search && s.query == text)
-                        update { it.copy(hits = hits, searching = false) }
-                }
-    }
 
     override fun onCleared() {
         repo?.close()

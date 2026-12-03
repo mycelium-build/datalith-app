@@ -16,6 +16,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import build.mycelium.datalith.core.Action
+import build.mycelium.datalith.core.SearchBody
 import build.mycelium.datalith.native.data.*
 import build.mycelium.datalith.native.workspace.*
 import java.util.UUID
@@ -125,8 +126,8 @@ class NoteModeTest {
             Core.dispatch(Action.VaultPicked(grant, provider.vaultName()))
             Core.await { shell, sidebar -> shell.vaultSession != null && sidebar.readOnly == null }
             await { it.vault?.uri == grant }
-            ui.runOnIdle { vm.open(path) }
-            await { Core.document.path == path && !it.indexing }
+            Core.dispatch(Action.FileOpened(path))
+            await { Core.document.path == path && Core.app.store.search.value.body !is SearchBody.Indexing }
             val char = body.indexOf("rate")
             tap(body, char)
             // Wait past the double-tap timeout before checking a deferred single tap.
@@ -204,7 +205,7 @@ class NoteModeTest {
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             await { !Core.editing && Core.document.path == doc }
             runBlocking { settings.editing(true) }
-            ui.runOnIdle { vm.open("$folder/$target.md") }
+            Core.dispatch(Action.FileOpened("$folder/$target.md"))
             await { Core.document.path == "$folder/$target.md" && Core.editor() != null }
             waitForTool("Read")
             icon("Done").assertDoesNotExist()
@@ -214,9 +215,6 @@ class NoteModeTest {
             await { it.readOnly }
             DocumentsContract.deleteDocument(context.contentResolver, provider.documentUri(folder))
             provider.close()
-            runBlocking {
-                Prefs(context).rewrite(grant) { p -> p.takeUnless { it.startsWith("$folder/") } }
-            }
         }
     }
 }

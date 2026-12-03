@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -44,6 +46,7 @@ import build.mycelium.datalith.core.ReaderView
 import build.mycelium.datalith.core.FileRow
 import build.mycelium.datalith.core.FileRowKind
 import build.mycelium.datalith.core.ScreenId
+import build.mycelium.datalith.core.SearchView
 import build.mycelium.datalith.core.ShellRoute
 import build.mycelium.datalith.core.SidebarView
 import build.mycelium.datalith.core.drawable
@@ -65,6 +68,17 @@ sealed interface ScreenContent {
 
     /** The content of the file the core shows (`DocumentView`), with what the shell lends it. */
     class Document(val view: DocumentView, val frame: DocumentFrame) : ScreenContent
+
+    /**
+     * The search panel; [active] false is the field alone, the preview a pull draws. The shell
+     * lends the list's state and hears where the field is, for its pull gesture.
+     */
+    class Search(
+        val view: SearchView,
+        val active: Boolean,
+        val list: LazyListState,
+        val fieldBounds: (Rect) -> Unit,
+    ) : ScreenContent
 }
 
 @Composable
@@ -98,6 +112,17 @@ fun ScreenHost(
         // The image viewer is the old screen's until S9.
         ScreenId.IMAGE ->
             (content as? ScreenContent.Document)?.let { Box(tagged.fillMaxSize()) { it.frame.image() } }
+        ScreenId.SEARCH ->
+            (content as? ScreenContent.Search)?.let {
+                SearchPanel(
+                    it.view,
+                    it.active,
+                    dispatch,
+                    it.list,
+                    it.fieldBounds,
+                    if (it.active) tagged else modifier,
+                )
+            }
     }
 }
 

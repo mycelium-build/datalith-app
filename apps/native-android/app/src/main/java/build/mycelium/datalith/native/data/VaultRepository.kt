@@ -85,16 +85,6 @@ internal constructor(
 
     }
 
-    /** The paths that are no longer files of the vault. */
-    suspend fun missingFiles(paths: List<String>): Set<String> =
-        withContext(Dispatchers.IO) {
-            paths.filterTo(mutableSetOf()) { path ->
-                val saf = provider
-                if (saf != null) runCatching { saf.isDirectory(path) }.getOrDefault(true)
-                else runCatching { vault.readBytes(path) }.isFailure
-            }
-        }
-
     suspend fun document(
         path: String,
         query: TodoQuery = defaultTodoQuery(),
@@ -289,12 +279,8 @@ internal constructor(
     suspend fun save(path: String, expected: String, text: String) =
         withContext(Dispatchers.IO) { vault.write(path, expected, text) }
 
-    suspend fun awaitIndex() = withContext(Dispatchers.IO) { vault.awaitIndex() }
-
     suspend fun resolveImage(note: String, target: String) =
         withContext(Dispatchers.IO) { vault.resolveImage(note, target) }
-
-    suspend fun search(query: String) = withContext(Dispatchers.IO) { vault.search(query) }
 
     suspend fun resolve(target: String) = withContext(Dispatchers.IO) { vault.resolve(target) }
 

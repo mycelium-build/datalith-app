@@ -46,7 +46,6 @@ import build.mycelium.datalith.native.ui.base.*
 import build.mycelium.datalith.native.ui.files.*
 import build.mycelium.datalith.native.ui.graph.GraphControls
 import build.mycelium.datalith.native.ui.note.*
-import build.mycelium.datalith.native.ui.search.*
 import build.mycelium.datalith.native.ui.todo.Todo
 import build.mycelium.datalith.native.workspace.*
 import kotlin.math.roundToInt
@@ -162,7 +161,8 @@ private fun Content(
         ) {
             KanbanInteraction()
         }
-    val resultsList = key(s.search, s.query) { rememberLazyListState() }
+    val search by app.store.search.collectAsState()
+    val resultsList = key(s.search) { rememberLazyListState() }
     var fieldBounds by remember { mutableStateOf(Rect.Zero) }
     val ime = WindowInsets.ime.getBottom(density) > 0
     var cellEditor by remember { mutableStateOf<CellEditor?>(null) }
@@ -349,21 +349,15 @@ private fun Content(
                             )
                     ) {
                         if (s.search)
-                            Column(
+                            ScreenHost(
+                                ScreenId.SEARCH,
+                                ScreenContent.Search(search, true, resultsList) { fieldBounds = it },
+                                dispatch,
                                 Modifier.align(Alignment.TopCenter)
                                     .widthIn(max = 720.dp)
                                     .fillMaxSize()
-                                    .padding(bottom = barPadding)
-                            ) {
-                                Column(
-                                    Modifier.onGloballyPositioned {
-                                        fieldBounds = it.boundsInRoot()
-                                    }
-                                ) {
-                                    SearchField(s, vm, true)
-                                }
-                                Results(s, vm, resultsList)
-                            }
+                                    .padding(bottom = barPadding),
+                            )
                         else {
                             // The visit these screens were set up for (its view, a todo list or a
                             // Base read here): nothing for the frame before they are.
@@ -381,7 +375,11 @@ private fun Content(
                                         )
                                     }
                                 ) {
-                                    SearchField(s, vm, false)
+                                    ScreenHost(
+                                        ScreenId.SEARCH,
+                                        ScreenContent.Search(search, false, resultsList) {},
+                                        dispatch,
+                                    )
                                 }
                         }
                     }

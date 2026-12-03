@@ -45,22 +45,20 @@ class PrefsMigrationTest {
                     "content://a",
                     false,
                     listOf(
-                        LegacyVaultMemory("content://b", emptyList(), null),
-                        LegacyVaultMemory("content://a", listOf("x", "x/y"), "x/y/Note.md"),
-                        LegacyVaultMemory(null, emptyList(), "Welcome.md"),
+                        LegacyVaultMemory("content://b", emptyList(), null, emptyList()),
+                        LegacyVaultMemory("content://a", listOf("x", "x/y"), "x/y/Note.md", emptyList()),
+                        LegacyVaultMemory(null, emptyList(), "Welcome.md", emptyList()),
                     ),
                 ),
                 Prefs(store).legacyPrefs(),
             )
-            // Search's recent files stay in this store under the vault's grant, which the core
-            // keeps as its grant: the whole ordered list is the open vault's after the handover.
+            // Search's recent files are handed over too, the whole ordered list per vault.
             store.edit {
                 it[stringPreferencesKey("files/content://a")] = """["x/y/Note.md","b.md","c/d.md"]"""
             }
-            Prefs(store).legacyPrefs()
             assertEquals(
                 listOf("x/y/Note.md", "b.md", "c/d.md"),
-                Prefs(store).recentFiles(LegacyRecent("content://a", "Alpha").grant),
+                Prefs(store).legacyPrefs().vaults.single { it.grant == "content://a" }.recentFiles,
             )
             store.edit { it[stringPreferencesKey("current")] = DOCUMENTATION_KEY }
             val documentation = Prefs(store).legacyPrefs()

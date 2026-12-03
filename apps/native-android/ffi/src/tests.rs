@@ -103,6 +103,33 @@ impl DocumentProvider for Folder {
         source::rename(&self.0.join(from), &self.0.join(to)).map_err(FfiError::from_error)
     }
 }
+/// A search hit, as the core lists it (search moved to the core in S4C).
+struct Hit {
+    path: String,
+    score: f32,
+    excerpt: String,
+    highlights: Vec<std::ops::Range<usize>>,
+}
+
+/// The catalog's ranked hits for `query`, vault-relative, nothing under 3 bytes.
+fn search(vault: &Vault, query: &str) -> Result<Vec<Hit>> {
+    vault.await_index()?;
+    let Some(query) = datalith_vault::search::presentation::searchable(query) else {
+        return Ok(Vec::new());
+    };
+    Ok(vault
+        .catalog
+        .search(query)
+        .into_iter()
+        .map(|hit| Hit {
+            path: vault.relative(&hit.path),
+            score: hit.score,
+            excerpt: hit.snippet,
+            highlights: hit.highlights,
+        })
+        .collect())
+}
+
 struct Changes(mpsc::Sender<Vec<String>>);
 impl ChangeListener for Changes {
     fn changed(&self, paths: Vec<String>, _: bool) {
@@ -126,14 +153,14 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
     )
     .unwrap();
     vault.catalog.wait_until_ready(Duration::from_secs(30));
-    let found = vault.search("search").unwrap();
+    let found = search(&vault, "search").unwrap();
     assert!(found.windows(2).all(|p| p[0].score >= p[1].score));
     assert!(
         found
             .iter()
             .any(|h| h.path == "Search.md" && !h.excerpt.is_empty() && !h.highlights.is_empty())
     );
-    assert!(vault.search(" ab ").unwrap().is_empty());
+    assert!(search(&vault, " ab ").unwrap().is_empty());
     assert_eq!(vault.resolve("Search").as_deref(), Some("Search.md"));
     let welcome = vault.read("Welcome.md").unwrap();
     assert!(
@@ -152,7 +179,7 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
             .map(|h| (h.path, h.score))
             .collect::<Vec<_>>()
     };
-    assert_eq!(scores(vault.search("search").unwrap()), scores(found));
+    assert_eq!(scores(search(&vault, "search").unwrap()), scores(found));
     let (tx, rx) = mpsc::channel();
     vault.events(Box::new(Changes(tx))).unwrap();
     vault.create_folder("Notes").unwrap();
@@ -181,8 +208,7 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
     );
     assert!(source::is_file(&vault.path("Notes/New.md").unwrap()));
     assert!(
-        vault
-            .search("observatory")
+        search(&vault, "observatory")
             .unwrap()
             .iter()
             .any(|h| h.path == "Notes/New.md")
@@ -207,8 +233,7 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
         added.text
     );
     assert!(
-        vault
-            .search("androidtourfixture")
+        search(&vault, "androidtourfixture")
             .unwrap()
             .iter()
             .any(|h| h.path == "Tour.todotxt")
@@ -230,13 +255,13 @@ fn first_query_reconciles_provider_content_after_open_and_reopen() {
     std::fs::write(&path, "violet").unwrap();
     {
         let vault = open();
-        assert_eq!(vault.search("violet").unwrap()[0].path, "Neutral.md");
+        assert_eq!(search(&vault, "violet").unwrap()[0].path, "Neutral.md");
     }
     std::fs::write(&path, "orange").unwrap();
     std::fs::write(dir.path().join("Another.md"), "orange").unwrap();
     let reopened = open();
-    assert_eq!(reopened.search("orange").unwrap().len(), 2);
-    assert!(reopened.search("violet").unwrap().is_empty());
+    assert_eq!(search(&reopened, "orange").unwrap().len(), 2);
+    assert!(search(&reopened, "violet").unwrap().is_empty());
 }
 
 #[test]

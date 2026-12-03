@@ -83,6 +83,11 @@ fun SurfaceHost(
                         ItemView(item, surface.kind, dispatch, action, hold)
                 }
             }
+        SurfaceId.SEARCH_BAR ->
+            // Beside the search field, at its end.
+            Row(tag, verticalAlignment = Alignment.CenterVertically) {
+                for (item in surface.items) ItemView(item, surface.kind, dispatch, action, hold)
+            }
         SurfaceId.SIDEBAR_HEADER ->
             // Beside the vault name.
             Row(tag, verticalAlignment = Alignment.CenterVertically) {

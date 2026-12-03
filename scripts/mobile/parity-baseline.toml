@@ -46,7 +46,7 @@ glyph = 13
 text = 10
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Shell.kt"]
-control = 11
+control = 8
 text = 2
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Shortcuts.kt"]
@@ -100,11 +100,6 @@ text = 3
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/note/Note.kt"]
 control = 1
-
-["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/search/Search.kt"]
-control = 4
-glyph = 5
-text = 9
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/settings/Fonts.kt"]
 control = 5

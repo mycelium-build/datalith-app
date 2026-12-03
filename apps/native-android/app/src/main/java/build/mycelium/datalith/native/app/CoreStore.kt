@@ -5,6 +5,7 @@ import build.mycelium.datalith.core.DocumentView
 import build.mycelium.datalith.core.Effect
 import build.mycelium.datalith.core.KeyboardBarView
 import build.mycelium.datalith.core.LifecycleView
+import build.mycelium.datalith.core.SearchView
 import build.mycelium.datalith.core.ShellSink
 import build.mycelium.datalith.core.ShellView
 import build.mycelium.datalith.core.SidebarView
@@ -28,6 +29,7 @@ class CoreStore(initial: Update) : ShellSink {
     private val documentFlow = MutableStateFlow(checkNotNull(initial.document))
     private val barsFlow = MutableStateFlow(checkNotNull(initial.bars))
     private val keyboardFlow = MutableStateFlow(checkNotNull(initial.keyboard))
+    private val searchFlow = MutableStateFlow(checkNotNull(initial.search))
     private val themeFlow = MutableStateFlow(checkNotNull(initial.theme))
     private val lifecycleFlow = MutableStateFlow(checkNotNull(initial.lifecycle))
     private val queue = Channel<List<Effect>>(Channel.UNLIMITED)
@@ -37,6 +39,7 @@ class CoreStore(initial: Update) : ShellSink {
     val document: StateFlow<DocumentView> = documentFlow
     val bars: StateFlow<BarsView> = barsFlow
     val keyboard: StateFlow<KeyboardBarView> = keyboardFlow
+    val search: StateFlow<SearchView> = searchFlow
     val theme: StateFlow<ThemeView> = themeFlow
     val lifecycle: StateFlow<LifecycleView> = lifecycleFlow
 
@@ -55,6 +58,7 @@ class CoreStore(initial: Update) : ShellSink {
         update.document?.let { documentFlow.value = it }
         update.bars?.let { barsFlow.value = it }
         update.keyboard?.let { keyboardFlow.value = it }
+        update.search?.let { searchFlow.value = it }
         update.theme?.let { themeFlow.value = it }
         update.lifecycle?.let { lifecycleFlow.value = it }
     }
