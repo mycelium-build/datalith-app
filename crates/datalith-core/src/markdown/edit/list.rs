@@ -210,29 +210,37 @@ pub fn cycle_heading(text: &str, selection: Range<usize>) -> Option<EditPlan> {
 /// A list item that follows a sibling item at its level moves under that sibling (by the
 /// sibling's marker width, so `1. ` gives three spaces); any other line gets [`INDENT`]. The
 /// selected lines below a selected list item and indented more (its children) move with it, by
-/// the same width, so they keep their level under it.
+/// the same width, so they keep their level under it. An ordered item that moves continues the
+/// ordered list it joins, or starts it at `1.`: Markdown reads an indented `2.` under an item's
+/// text as that text, never as a nested list.
 #[must_use]
 pub fn indent(text: &str, selection: Range<usize>) -> Option<EditPlan> {
     text.get(selection.clone())?;
     let mut subtrees = Subtrees::default();
-    let edits = super::touched_lines(text, &selection)
-        .into_iter()
-        .map(|start| {
-            let line = text
-                .get(start..super::line_end(text, start))
-                .unwrap_or_default();
-            let width = subtrees.shift_of(line).unwrap_or_else(|| {
-                text.get(..start)
-                    .and_then(|above| sibling_content_offset(above, line))
-                    .unwrap_or(INDENT.len())
-            });
-            subtrees.enter(line, width);
-            TextEdit {
-                range: start..start,
-                replacement: " ".repeat(width),
-            }
-        })
-        .collect();
+    let mut moved = Moved::new(text, &selection);
+    let mut edits = Vec::new();
+    for start in super::touched_lines(text, &selection) {
+        let line = text
+            .get(start..super::line_end(text, start))
+            .unwrap_or_default();
+        let child = subtrees.shift_of(line);
+        let width = child.unwrap_or_else(|| {
+            text.get(..start)
+                .and_then(|above| sibling_content_offset(above, line))
+                .unwrap_or(INDENT.len())
+        });
+        subtrees.enter(line, width);
+        let number = child
+            .is_none()
+            .then(|| moved.number_at(line, indent_of(line).saturating_add(width), true))
+            .flatten();
+        moved.push(line, &" ".repeat(width), 0, number.clone());
+        edits.push(TextEdit {
+            range: start..start,
+            replacement: " ".repeat(width),
+        });
+        edits.extend(renumber(start, number));
+    }
     super::plan_keeping_selection(edits, &selection)
 }
 
@@ -240,45 +248,135 @@ pub fn indent(text: &str, selection: Range<usize>) -> Option<EditPlan> {
 ///
 /// A nested list item moves to its parent's level; any other line loses one tab or up to
 /// [`INDENT`]'s spaces. The selected lines below a selected list item and indented more (its
-/// children) move back as far as it does. `None` when no line is indented.
+/// children) move back as far as it does. An ordered item that moves out continues the ordered
+/// list it joins. `None` when no line is indented.
 #[must_use]
 pub fn outdent(text: &str, selection: Range<usize>) -> Option<EditPlan> {
     text.get(selection.clone())?;
     let mut subtrees = Subtrees::default();
-    let edits = super::touched_lines(text, &selection)
-        .into_iter()
-        .filter_map(|start| {
-            let line = text.get(start..super::line_end(text, start))?;
-            let indent = indent_of(line);
-            let remove = subtrees.shift_of(line).map_or_else(
-                || {
-                    let parent =
-                        list_prefix(line).and_then(|_| parent_indent(text.get(..start)?, indent));
-                    parent.map_or_else(
-                        || {
-                            if line.starts_with('\t') {
-                                1
-                            } else {
-                                line.bytes()
-                                    .take(INDENT.len())
-                                    .take_while(|&byte| byte == b' ')
-                                    .count()
-                            }
-                        },
-                        |parent| indent.saturating_sub(parent),
-                    )
-                },
-                // A child never loses more than its indent.
-                |shift| shift.min(indent),
-            );
-            subtrees.enter(line, remove);
-            (remove > 0).then(|| TextEdit {
+    let mut moved = Moved::new(text, &selection);
+    let mut edits = Vec::new();
+    for start in super::touched_lines(text, &selection) {
+        let Some(line) = text.get(start..super::line_end(text, start)) else {
+            continue;
+        };
+        let indent = indent_of(line);
+        let child = subtrees.shift_of(line);
+        let remove = child.map_or_else(
+            || {
+                let parent =
+                    list_prefix(line).and_then(|_| parent_indent(text.get(..start)?, indent));
+                parent.map_or_else(
+                    || {
+                        if line.starts_with('\t') {
+                            1
+                        } else {
+                            line.bytes()
+                                .take(INDENT.len())
+                                .take_while(|&byte| byte == b' ')
+                                .count()
+                        }
+                    },
+                    |parent| indent.saturating_sub(parent),
+                )
+            },
+            // A child never loses more than its indent.
+            |shift| shift.min(indent),
+        );
+        subtrees.enter(line, remove);
+        let number = (child.is_none() && remove > 0)
+            .then(|| moved.number_at(line, indent.saturating_sub(remove), false))
+            .flatten();
+        moved.push(line, "", remove, number.clone());
+        if remove > 0 {
+            edits.push(TextEdit {
                 range: start..start.saturating_add(remove),
                 replacement: String::new(),
-            })
-        })
-        .collect();
+            });
+        }
+        edits.extend(renumber(start, number));
+    }
     super::plan_keeping_selection(edits, &selection)
+}
+
+/// The edit that gives the line at `start` its new `number`, if it takes one.
+fn renumber(start: usize, number: Option<(Range<usize>, u32)>) -> Option<TextEdit> {
+    let (digits, number) = number?;
+    Some(TextEdit {
+        range: start.saturating_add(digits.start)..start.saturating_add(digits.end),
+        replacement: number.to_string(),
+    })
+}
+
+/// The touched lines as they read once moved: where an ordered item that moves finds its
+/// siblings.
+struct Moved<'a> {
+    /// The text above the first touched line, as it is.
+    above: &'a str,
+    /// The touched lines handled so far, as they read after the plan.
+    lines: Vec<String>,
+}
+
+impl<'a> Moved<'a> {
+    fn new(text: &'a str, selection: &Range<usize>) -> Self {
+        let first = super::line_start(text, selection.start);
+        Self {
+            above: text.get(..first).unwrap_or_default(),
+            lines: Vec::new(),
+        }
+    }
+
+    /// Records `line` as it reads after the plan: `prefix` added, `removed` bytes taken from its
+    /// start, its number replaced.
+    fn push(
+        &mut self,
+        line: &str,
+        prefix: &str,
+        removed: usize,
+        number: Option<(Range<usize>, u32)>,
+    ) {
+        let mut out = line.to_owned();
+        if let Some((digits, number)) = number
+            && out.get(digits.clone()).is_some()
+        {
+            out.replace_range(digits, &number.to_string());
+        }
+        let rest = out.get(removed.min(out.len())..).unwrap_or_default();
+        self.lines.push(format!("{prefix}{rest}"));
+    }
+
+    /// The number the ordered item `line` takes once at `indent`, with the range of its digits
+    /// in `line`: one more than an ordered sibling at that indent above; `1` as the first item
+    /// under its parent when it `nests` (an item above, shallower). `None` when it keeps its
+    /// number.
+    fn number_at(&self, line: &str, indent: usize, nests: bool) -> Option<(Range<usize>, u32)> {
+        let (digits, current) = ordinal(line)?;
+        let nearest = self
+            .lines
+            .iter()
+            .rev()
+            .map(String::as_str)
+            .chain(self.above.lines().rev())
+            .find(|above| indent_of(above) <= indent && list_prefix(above).is_some());
+        let number = match nearest {
+            Some(sibling) if indent_of(sibling) == indent => ordinal(sibling)?.1.saturating_add(1),
+            Some(_) if nests => 1,
+            _ => return None,
+        };
+        (number != current).then_some((digits, number))
+    }
+}
+
+/// An ordered item's number, and the range of its digits in `line`.
+fn ordinal(line: &str) -> Option<(Range<usize>, u32)> {
+    let indent = indent_of(line);
+    let body = line.get(indent..)?;
+    numbered(body)?;
+    let digits = body
+        .len()
+        .saturating_sub(body.trim_start_matches(|c: char| c.is_ascii_digit()).len());
+    let number = body.get(..digits)?.parse().ok()?;
+    Some((indent..indent.saturating_add(digits), number))
 }
 
 /// The selected list items whose children are still being read, outermost first: each item's
@@ -495,8 +593,37 @@ mod tests {
             ("indent", indent, "pl|ain", Some("  pl|ain")),
             ("indent", indent, "- a|", Some("  - a|")),
             ("indent", indent, "- a\n- b|", Some("- a\n  - b|")),
-            ("indent", indent, "1. a\n2. b|", Some("1. a\n   2. b|")),
-            ("indent", indent, "10. a\n11. b|", Some("10. a\n    11. b|")),
+            // An ordered item nested as the first under its parent is `1.`; one that joins an
+            // ordered list continues it; Outdent continues the list it moves back to.
+            ("indent", indent, "1. a\n2. b|", Some("1. a\n   1. b|")),
+            ("indent", indent, "10. a\n11. b|", Some("10. a\n    1. b|")),
+            ("indent", indent, "|2. b", Some("  |2. b")),
+            (
+                "indent",
+                indent,
+                "1. a\n   1. x\n2. b|",
+                Some("1. a\n   1. x\n   2. b|"),
+            ),
+            (
+                "indent",
+                indent,
+                "- a\n  - x\n- b|",
+                Some("- a\n  - x\n  - b|"),
+            ),
+            (
+                "indent",
+                indent,
+                "1. a\n[2. b\n3. c]",
+                Some("1. a\n   [1. b\n   2. c]"),
+            ),
+            ("outdent", outdent, "1. a\n   1. b|", Some("1. a\n2. b|")),
+            ("outdent", outdent, "- a\n  1. b|", Some("- a\n1. b|")),
+            (
+                "outdent",
+                outdent,
+                "1. a\n   1. x\n   2. b|",
+                Some("1. a\n   1. x\n2. b|"),
+            ),
             (
                 "indent",
                 indent,

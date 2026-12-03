@@ -33,7 +33,13 @@ impl WikiLink {
 }
 
 /// The wiki link being typed at byte `offset`: a `[[` earlier on the line, not closed, and
-/// without `|` or `#` after it. Its range ends after a `]]` that follows the caret.
+/// without `|` or `#` after it.
+///
+/// When the caret is inside an existing link (after `[[Bas` in `[[Basic]]`), the range runs to
+/// the end of that link's closer, so a suggestion replaces the whole target and keeps one `]]`;
+/// a link whose rest holds a `|` or `#` (a label, a heading) is not being typed. Without a closer
+/// later on the line, the range ends at the caret. The desktop passes the line up to the caret
+/// and two bytes after it, so it sees a closer right after the caret only, as before.
 #[must_use]
 pub fn wiki_link_at(text: &str, offset: usize) -> Option<WikiLink> {
     if offset > text.len() || !text.is_char_boundary(offset) {
@@ -51,11 +57,21 @@ pub fn wiki_link_at(text: &str, offset: usize) -> Option<WikiLink> {
     }
 
     let replace_start = line_start.checked_add(open_index)?;
-    let after_end = text.len().min(offset.saturating_add(2));
-    let replace_end = if text.get(offset..after_end) == Some("]]") {
-        offset.saturating_add(2)
-    } else {
-        offset
+    let after = text.get(offset..super::line_end(text, offset))?;
+    // The rest of the target up to its closer, when it is plain target text.
+    let replace_end = match after.find("]]") {
+        Some(close) => {
+            let rest = after.get(..close)?;
+            if rest.contains(['|', '#']) {
+                return None;
+            }
+            if rest.contains('[') {
+                offset
+            } else {
+                offset.saturating_add(close).saturating_add(2)
+            }
+        }
+        None => offset,
     };
 
     Some(WikiLink {
@@ -127,6 +143,24 @@ mod tests {
         assert_eq!(wiki_link_at("[[a#b", 5), None);
         assert_eq!(wiki_link_at("[[ab\ncd", 7), None);
         assert_eq!(wiki_link_at("[[é", 3), None);
+    }
+
+    #[test]
+    fn a_caret_inside_a_link_replaces_its_whole_target() {
+        let text = "See [[Basic]] today";
+        let link = wiki_link_at(text, 9).unwrap();
+        assert_eq!(link.query, "Bas");
+        assert_eq!(link.range, 4..13);
+        let after = accept(&link, "Basics").apply(text).unwrap();
+        assert_eq!(after, "See [[Basics]] today");
+        // A label or a heading after the caret: not a link being typed.
+        assert_eq!(wiki_link_at("[[Basic|label]]", 5), None);
+        assert_eq!(wiki_link_at("[[Basic#part]]", 5), None);
+        // Another link's closer later on the line is not this one's.
+        let link = wiki_link_at("[[Bas and [[x]]", 5).unwrap();
+        assert_eq!(link.range, 0..5);
+        // No closer: up to the caret, as before.
+        assert_eq!(wiki_link_at("[[Bas more", 5).unwrap().range, 0..5);
     }
 
     #[test]

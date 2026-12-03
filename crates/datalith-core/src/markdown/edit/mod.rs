@@ -502,6 +502,52 @@ mod regressions {
         }
     }
 
+    /// `text` with every ordered item's number replaced by `#`.
+    fn unnumbered(text: &str) -> String {
+        text.lines()
+            .map(|line| {
+                let body = line.trim_start_matches([' ', '\t']);
+                let indent = line.len().saturating_sub(body.len());
+                let rest = body.trim_start_matches(|c: char| c.is_ascii_digit());
+                if rest.len() < body.len() && (rest.starts_with(". ") || rest.starts_with(") ")) {
+                    format!("{}#{rest}", line.get(..indent).unwrap_or_default())
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// S3C review, finding 11: an ordered item indented under another one becomes `1.`, so the
+    /// parser reads it as a nested list and not as its parent's text; Outdent continues the
+    /// numbering of the list it moves back to.
+    #[test]
+    fn indent_renumbers_a_nested_ordered_item() {
+        let text = "1. Home\n2. Errands";
+        let caret = text.len();
+        let plan = command(text, caret..caret, Command::Indent).unwrap();
+        let out = plan.apply(text).unwrap();
+        assert_eq!(out, "1. Home\n   1. Errands");
+        assert_eq!(
+            list_depths(&out),
+            [("Home".to_owned(), 0), ("Errands".to_owned(), 1)]
+        );
+        let back = command(&out, plan.selection, Command::Outdent).unwrap();
+        let back = back.apply(&out).unwrap();
+        assert_eq!(back, text);
+        assert_eq!(depths(&back), [0, 0]);
+        // A second item nested after it continues the nested list.
+        let text = "1. Home\n   1. Errands\n2. Bank";
+        let caret = text.len();
+        let out = command(text, caret..caret, Command::Indent)
+            .unwrap()
+            .apply(text)
+            .unwrap();
+        assert_eq!(out, "1. Home\n   1. Errands\n   2. Bank");
+        assert_eq!(depths(&out), [0, 1, 1]);
+    }
+
     /// Indent moves a numbered item under its sibling with its children, which keep their level.
     #[test]
     fn indent_moves_a_numbered_item_with_its_children() {
@@ -519,9 +565,9 @@ mod regressions {
                 ("Milk".to_owned(), 2)
             ]
         );
-        // Outdent takes the item and its children back.
+        // Outdent takes the item and its children back; the item continues the list it joins.
         let back = command(&out, plan.selection, Command::Outdent).unwrap();
-        assert_eq!(back.apply(&out).unwrap(), text);
+        assert_eq!(back.apply(&out).unwrap(), "1. Home\n2. Errands\n   - Milk");
 
         // Outdent shifts the children by the item's own move, not by their parent's width.
         let nested = "- a\n  1. b\n     - c";
@@ -627,7 +673,8 @@ mod regressions {
                     .unwrap_or_else(|| panic!("outdent after indent of {text:?} at {start}"));
                 let back = outdent.apply(&indented).unwrap();
                 assert_eq!(depths(&back), before, "{text:?} from {start}: {indented:?}");
-                assert_eq!(back, text, "{text:?} from {start}");
+                // The same text, but for the numbers of the ordered items that moved.
+                assert_eq!(unnumbered(&back), unnumbered(text), "{text:?} from {start}");
             }
             assert!(nested > 0, "{text:?}: no selection nests");
         }
