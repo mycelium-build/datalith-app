@@ -152,8 +152,10 @@ final class TodoPresentation {
         if line < removed.line { return line }
         return line >= removed.line + count ? line - count : nil
       })
+    // The Undo restores into the vault the task was deleted in, never another one.
+    let session = model.bound
     model.showToast("Task deleted") { [weak self, weak model] in
-      guard let self, let model else { return }
+      guard let self, let model, model.bound == session else { return }
       guard model.todo === self, model.source == change.source else {
         model.showToast("Task list has changed")
         return

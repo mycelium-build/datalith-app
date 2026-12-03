@@ -17,8 +17,13 @@ final class AppModel: EffectPresenter {
   @ObservationIgnored var pickAfterSheet = false
   @ObservationIgnored private var session: UInt64?
   @ObservationIgnored private var observed: String?
-  /// A file to open once the core has opened the vault at this folder (a deep link, a debug
-  /// launch argument).
+  /// The session `service` wraps: a write of these screens checks it where it writes.
+  @ObservationIgnored private(set) var bound: UInt64?
+  /// The core's `editRequests` last seen, and the file it asked to open in editing (a new note):
+  /// shown once, in editing with the keyboard up.
+  @ObservationIgnored private var edits: UInt64?
+  @ObservationIgnored private var editFile: String?
+  /// A file to open once the core has opened the vault at this folder (a debug launch argument).
   @ObservationIgnored private var pending: (folder: URL?, path: String)?
   var nodes: [TreeNode] = [] {
     didSet {
@@ -204,6 +209,8 @@ final class AppModel: EffectPresenter {
 
   /// Follows the core: its vault session and its current file.
   func follow(_ shell: ShellView) {
+    if let edits, shell.editRequests != edits { editFile = shell.currentFile }
+    edits = shell.editRequests
     if shell.vaultSession != session {
       session = shell.vaultSession
       observed = shell.currentFile
@@ -225,6 +232,7 @@ final class AppModel: EffectPresenter {
     let next = generation.flatMap { core.legacyVault($0) }.map { VaultService(vault: $0) }
     baseViews.removeAll()
     service = next
+    bound = next == nil ? nil : generation
     nodes = []
     path = nil
     source = ""
@@ -298,30 +306,28 @@ final class AppModel: EffectPresenter {
     }
   }
 
+  /// An incoming link: this shell only resolves what needs its grants (the folder a link names);
+  /// the core opens it, from any screen, and recovers when it can't.
   private func openLink(vault: String, path: String) async {
     // Desktop settings::known_vault_paths considers the active disk vault first,
-    // followed by reachable recents. Embedded documentation is excluded.
+    // followed by reachable recents.
     let saved = SharedVaults.load().recent
     var known = saved.compactMap(\.availableURL)
     if let current = service?.url, current != VaultService.documentation,
       (try? current.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
       known.insert(current, at: 0)
     }
-    guard let target = resolveLinkVault(id: vault, paths: known.map(\.path)),
-      let url = known.first(where: { $0.path == target })
-    else { showToast("Vault not found: " + vault); return }
     guard let key = relativeLinkPath(path: path) else { showToast("File not found: " + path); return }
     settings = false
     picker = false
     safariURL = nil
-    guard service?.url != url else {
-      await navigate(key, via: .deepLink)
-      return
+    let folder = resolveLinkVault(id: vault, paths: known.map(\.path)).flatMap { target in
+      saved.first { $0.availableURL?.path == target }
     }
-    // The core opens it; the file follows once its session is here.
-    guard let grant = saved.first(where: { $0.availableURL == url })?.id else { return }
-    pending = (url, key)
-    core.dispatch(.vaultSelected(grant: grant))
+    core.dispatch(
+      .openLink(
+        vault: folder.map { .folder(grant: $0.id, name: $0.name) } ?? .named(name: vault),
+        path: key))
   }
 
   func changed(_ paths: [String], structure: Bool, session: VaultService) async {
@@ -408,10 +414,13 @@ final class AppModel: EffectPresenter {
       readerOffset = nil
       caret = 0
       dirty = false
+      // The core asked for this file in editing (a new note): once, keyboard up.
+      let edit = editFile == file
+      if edit { editFile = nil }
       editing =
         hasText && writable && kind != .todo && kind != .base
-        && DocumentOpenMode.current == .editing
-      focusEditorOnOpen = !searching || fromCore
+        && (edit || DocumentOpenMode.current == .editing)
+      focusEditorOnOpen = edit || !searching || fromCore
       editorAnchorY = nil
       if searching { searching = false }
     } catch { showToast(fileMessage(error)) }
@@ -499,10 +508,25 @@ final class AppModel: EffectPresenter {
     observed = observed.map(remap)
   }
 
-  /// A toast of these screens, on the core's stack (the legacy bridge, until they move).
+  /// The core renamed or moved `from` to `to`, or deleted it (`to` nil): history, recent files and
+  /// the open document follow, what was under a folder with it. Comes before the update that
+  /// shows the change, so the document is not opened again.
+  func pathChanged(from: String, to: String?) {
+    if let to {
+      remapPaths(from: from, to: to)
+      return
+    }
+    func gone(_ key: String) -> Bool { key == from || key.hasPrefix(from + "/") }
+    saveRecentFiles(recentFiles.filter { !gone($0) })
+    back.removeAll(where: gone)
+    forward.removeAll(where: gone)
+  }
+
+  /// A toast of these screens, on the core's stack (the legacy bridge, until they move). An undo
+  /// acts on the vault it was made in: it names that session.
   func showToast(_ message: String, undo: (() -> Void)? = nil) {
     if let undo {
-      core.legacyToast(.info, message, label: Self.undoLabel, run: undo)
+      core.legacyToast(.info, message, label: Self.undoLabel, session: bound, run: undo)
     } else {
       core.legacyToast(.error, message)
     }

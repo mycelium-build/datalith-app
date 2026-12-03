@@ -219,6 +219,14 @@ struct KanbanView: View {
               }
             }
           }
+          // The card file's own actions, from the core, as its row's long press gives them.
+          SurfaceHost(
+            surface: Core.shared.store.sidebar.fileActions,
+            dispatch: { action in
+              state.cardActions = nil
+              model.dispatch(action)
+            },
+            action: { .rowCommand(path: row.path, id: $0.command) })
         }.themedSheet().disabled(moving).presentationDetents([.medium, .large]).presentationDragIndicator(
           .visible)
       }
@@ -302,10 +310,8 @@ struct KanbanView: View {
               .accessibilityIdentifier("kanban.card." + row.path)
               .accessibilityFocused($focusedCard, equals: row.path)
               .accessibilityAction(.default) { open(row.path) }
-              .accessibilityActions {
-                if row.card?.movable == true && snapshot.groups.count > 1 {
-                  Button("Move to…") { state.cardActions = row.path }
-                }
+              .accessibilityAction(named: Text(Core.shared.store.sidebar.rowLongPress)) {
+                state.cardActions = row.path
               }
               .boardFrame(.card(row.path))
           }

@@ -111,9 +111,10 @@ final class StandaloneFilesTests: XCTestCase {
     XCTAssertFalse(app.buttons["back"].isEnabled)
     XCTAssertFalse(app.buttons["forward"].isEnabled)
     try open("Gone.md", vaultID: vault.path)
-    XCTAssertTrue(app.staticTexts["File not found: Gone.md"].waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      app.staticTexts["Gone.md not found in " + vault.lastPathComponent].waitForExistence(timeout: 5))
     try open(file, vaultID: "Lost")
-    XCTAssertTrue(app.staticTexts["Vault not found: Lost"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Vault Lost isn't open on this device"].waitForExistence(timeout: 5))
   }
 
   /// A row's long press gives the core's file actions (Share is the bar's until the core's

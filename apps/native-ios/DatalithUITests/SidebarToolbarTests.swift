@@ -46,8 +46,8 @@ final class SidebarToolbarTests: XCTestCase {
     app.buttons["file.new_note"].tap()
     XCTAssertTrue(name.waitForExistence(timeout: 4))
     name.typeText("Child\n")
-    // The core opens the new note; it opens in editing once the core drives the editor (S2/S3).
-    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 5))
+    // A new note opens in editing, keyboard up (spec §5.12).
+    XCTAssertTrue(app.textViews["noteEditor"].waitForExistence(timeout: 5))
     XCTAssertTrue(FileManager.default.fileExists(atPath: vault.appendingPathComponent("Work/Child.md").path))
   }
 

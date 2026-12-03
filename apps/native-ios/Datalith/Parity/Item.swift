@@ -11,7 +11,8 @@ struct ItemView: View {
   /// What a tap sends: the item's command, unless its surface carries a row (a vault's).
   var action: (Item) -> Action = { .command(id: $0.command) }
   /// A long press, only on the items the core gives one (`Item.longPress`), sends
-  /// `CommandLongPressed`; the tap that ends it is not a tap.
+  /// `CommandLongPressed`; the tap that ends it is not a tap. `VoiceOver` offers it as an action of
+  /// the core's name.
   @State private var held = false
 
   var body: some View {
@@ -43,8 +44,13 @@ struct ItemView: View {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         dispatch(.commandLongPressed(id: item.command))
       },
-      including: item.longPress && item.enabled ? .all : .subviews
+      including: item.longPress != nil && item.enabled ? .all : .subviews
     )
+    .accessibilityActions {
+      if let name = item.longPress, item.enabled {
+        Button(name) { dispatch(.commandLongPressed(id: item.command)) }
+      }
+    }
     .pointerHighlight()
     .accessibilityLabel(item.label)
     .accessibilityIdentifier(item.key)

@@ -79,9 +79,14 @@ import UIKit
 
   /// A toast of a screen not moved to the core yet (the legacy bridge, until X1): it joins the
   /// core's stack, which times and announces it. `run` is its action's code, labelled `label`.
-  func legacyToast(_ kind: ToastKind, _ text: String, label: String? = nil, run: (() -> Void)? = nil) {
+  /// An action that acts on a vault names its `session` (`ShellView.vaultSession`): the core ends the
+  /// toast when that vault goes, and `run` checks it again where it writes.
+  func legacyToast(
+    _ kind: ToastKind, _ text: String, label: String? = nil, session: UInt64? = nil,
+    run: (() -> Void)? = nil
+  ) {
     do {
-      let id = try app.legacyToast(kind: kind, text: text, action: label)
+      let id = try app.legacyToast(kind: kind, text: text, action: label, session: session)
       if label != nil, let run { legacyActions[id] = run }
     } catch {
       log.fault("core stopped: \(error.localizedDescription, privacy: .public)")

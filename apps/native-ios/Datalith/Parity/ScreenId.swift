@@ -68,6 +68,13 @@ private struct SidebarScreen: View {
           .foregroundStyle(Theme.sidebarInk).lineLimit(nil)
           .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
           .accessibilityAddTraits(.isHeader)
+          // The name does what the header's item beside it does (the vault switcher).
+          .contentShape(Rectangle())
+          .onTapGesture {
+            if let item = view.header.items.first, item.enabled {
+              dispatch(.command(id: item.command))
+            }
+          }
         if let readOnly = view.readOnly {
           Text(readOnly).font(.caption).foregroundStyle(Theme.muted)
             .padding(.horizontal, 8).padding(.vertical, 2)
@@ -83,7 +90,9 @@ private struct SidebarScreen: View {
       if let hint = view.emptyHint {
         Text(hint).foregroundStyle(Theme.muted).padding()
       }
-      TreeView(rows: view.rows, opening: opening, allowsTap: allowsTap, dispatch: dispatch)
+      TreeView(
+        rows: view.rows, longPress: view.rowLongPress, opening: opening, allowsTap: allowsTap,
+        dispatch: dispatch)
       Divider().overlay(Theme.border)
       SurfaceHost(surface: view.toolbar, dispatch: dispatch)
         .padding(.leading, cornerInsets.left).padding(.trailing, cornerInsets.right)
@@ -99,6 +108,8 @@ private struct SidebarScreen: View {
 
 private struct TreeView: View {
   let rows: [FileRow]
+  /// The name of a row's long press, for `VoiceOver`.
+  let longPress: String
   let opening: Bool
   let allowsTap: () -> Bool
   let dispatch: (Action) -> Void
@@ -110,7 +121,8 @@ private struct TreeView: View {
           VStack(alignment: .leading, spacing: 0) {
             LazyVStack(alignment: .leading, spacing: 0) {
               ForEach(rows, id: \.path) { row in
-                TreeRow(row: row, allowsTap: allowsTap, dispatch: dispatch).id(row.path)
+                TreeRow(row: row, longPress: longPress, allowsTap: allowsTap, dispatch: dispatch)
+                  .id(row.path)
               }
             }
             // The tree's empty space: a long press offers the new items at the root.
@@ -141,6 +153,7 @@ private struct TreeView: View {
 
 private struct TreeRow: View {
   let row: FileRow
+  let longPress: String
   let allowsTap: () -> Bool
   let dispatch: (Action) -> Void
 
@@ -180,6 +193,7 @@ private struct TreeRow: View {
     .accessibilityAddTraits(row.selected ? .isSelected : [])
     .accessibilityIdentifier(row.path)
     .accessibilityAction { open() }
+    .accessibilityAction(named: Text(longPress)) { hold() }
   }
 }
 
