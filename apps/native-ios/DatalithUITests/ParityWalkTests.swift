@@ -1,0 +1,70 @@
+import XCTest
+
+/// The parity walk (architecture §12.7): every walk state of the manifest, and per surface what the
+/// app shows (identifier, label, enabled), written to apps/native-ios/build/parity/ios.json.
+@MainActor
+final class ParityWalkTests: XCTestCase {
+  private struct Step: Decodable {
+    struct Entry: Decodable {
+      let key: String
+      let enabled: Bool
+    }
+    struct Surface: Decodable {
+      let surface: String
+      let items: [Entry]
+    }
+    let key: String
+    let screen: String
+    let surfaces: [Surface]
+  }
+
+  private let app = XCUIApplication()
+
+  private func items(_ surface: String) -> [[String: Any]] {
+    let container = app.descendants(matching: .any).matching(identifier: surface).firstMatch
+    var buttons = container.exists ? container.descendants(matching: .button).allElementsBoundByIndex : []
+    if surface == "sheet.vaults.row" {
+      // A recent vault's actions are its swipe actions: the buttons its cell reveals.
+      let row = app.buttons["sheet.vaults.recent"].firstMatch
+      if row.waitForExistence(timeout: 10) {
+        // The buttons the swipe reveals in the list: those that were not there before it.
+        let list = app.collectionViews.firstMatch.descendants(matching: .button)
+        let before = Set(list.allElementsBoundByIndex.map(\.identifier))
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: -120, dy: 0)))
+        _ = list.element(boundBy: before.count).waitForExistence(timeout: 3)
+        buttons = list.allElementsBoundByIndex.filter { !before.contains($0.identifier) }
+      }
+    }
+    return buttons.map { ["key": $0.identifier, "label": $0.label, "enabled": $0.isEnabled] }
+  }
+
+  func testEveryStepShowsItsCatalogEntries() throws {
+    let manifest = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "manifest", withExtension: "json"))
+    struct Manifest: Decodable { let walk: [Step] }
+    let walk = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: manifest)).walk
+    var report: [[String: Any]] = []
+    var mismatches: [String] = []
+    for step in walk {
+      app.launchArguments = ["-parityWalkStep", step.key]
+      app.launch()
+      let first = app.descendants(matching: .any).matching(identifier: step.surfaces[0].surface).firstMatch
+      XCTAssertTrue(first.waitForExistence(timeout: 15), step.key)
+      let surfaces = step.surfaces.map { ["surface": $0.surface, "items": items($0.surface)] }
+      for (surface, shown) in zip(step.surfaces, surfaces) {
+        let got = (shown["items"] as? [[String: Any]] ?? []).map { "\($0["key"]!) \($0["enabled"]!)" }
+        let want = surface.items.map { "\($0.key) \($0.enabled)" }
+        if got != want { mismatches.append("\(step.key) \(surface.surface): \(got), not \(want)") }
+      }
+      report.append(["key": step.key, "screen": step.screen, "surfaces": surfaces])
+      app.terminate()
+    }
+    let out = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .appendingPathComponent("../build/parity/ios.json").standardizedFileURL
+    try FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let json = try JSONSerialization.data(
+      withJSONObject: ["platform": "ios", "steps": report], options: [.prettyPrinted, .sortedKeys])
+    try json.write(to: out)
+    XCTAssertEqual(mismatches, [])
+  }
+}

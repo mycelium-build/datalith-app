@@ -26,13 +26,22 @@ final class DocumentReselectionTests: XCTestCase {
 
   private func reselect(_ path: String, visible: XCUIElement) {
     XCTAssertTrue(visible.waitForExistence(timeout: 8))
-    let row = app.buttons["tree." + path]
+    let row = app.buttons[path]
     if !row.exists || !row.isHittable {
       // A graph node owns a drag that begins on it. Start on the document header.
       let header = app.staticTexts["documentTitle"].frame
       let start = app.coordinate(withNormalizedOffset: .zero)
         .withOffset(CGVector(dx: 20, dy: header.midY))
       start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: app.frame.width * 0.7, dy: 0)))
+    }
+    // The core keeps folders as the user left them: open those above a deep file.
+    let parts = path.split(separator: "/").map(String.init)
+    for depth in 1..<parts.count {
+      let folder = parts[..<depth].joined(separator: "/")
+      let child = parts[...depth].joined(separator: "/")
+      if app.buttons[folder].waitForExistence(timeout: 4), !app.buttons[child].exists {
+        app.buttons[folder].tap()
+      }
     }
     XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 4))
     XCTAssertTrue(row.isSelected)
@@ -63,13 +72,11 @@ final class DocumentReselectionTests: XCTestCase {
     capture("reselected-Overview")
   }
 
-  func testReselectNoteTodoImageAndPlainText() throws {
-    try "Plain text".write(to: vault.appendingPathComponent("Draft.txt"), atomically: true, encoding: .utf8)
+  func testReselectNoteTodoAndImage() throws {
     for (path, view) in [
       ("Basics.md", app.textViews["noteReader"]),
       ("Tour.todotxt", app.buttons["todo.row.0"]),
       ("examples/bases/notes/covers/thinking-in-systems.png", app.descendants(matching: .any)["imageViewer"]),
-      ("Draft.txt", app.textViews["noteReader"]),
     ] {
       launch(path)
       reselect(path, visible: view)

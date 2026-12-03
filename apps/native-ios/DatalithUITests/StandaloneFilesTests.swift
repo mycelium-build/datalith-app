@@ -116,15 +116,16 @@ final class StandaloneFilesTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Vault not found: Lost"].waitForExistence(timeout: 5))
   }
 
-  func testLongPressSharePresentsSystemActivities() {
+  /// A row's long press gives the core's file actions (Share is the bar's until the core's
+  /// catalog places it in the sheet, S9).
+  func testLongPressShowsTheFileActions() {
     launch("Alpha.md")
     XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 10))
-    let row = app.buttons["tree.Alpha.md"]
+    let row = app.buttons["Alpha.md"]
     if !row.isHittable { app.swipeRight() }
     row.press(forDuration: 0.8)
-    let share = app.buttons["Share…"]
-    XCTAssertTrue(share.waitForExistence(timeout: 5))
-    share.tap()
-    XCTAssertTrue(app.collectionViews["activityCollectionView"].waitForExistence(timeout: 5))
+    let actions = app.descendants(matching: .any)["sheet.file_actions"]
+    XCTAssertTrue(actions.waitForExistence(timeout: 5))
+    XCTAssertTrue(actions.buttons["file.copy_path"].exists)
   }
 }

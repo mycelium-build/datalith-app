@@ -22,8 +22,8 @@ final class SidebarToolbarTests: XCTestCase {
   }
 
   private func reveal() {
-    if !app.buttons["settings"].isHittable { app.swipeRight() }
-    XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 4))
+    if !app.buttons["settings.open"].isHittable { app.swipeRight() }
+    XCTAssertTrue(app.buttons["settings.open"].waitForExistence(timeout: 4))
   }
 
   private func launch() {
@@ -35,25 +35,26 @@ final class SidebarToolbarTests: XCTestCase {
 
   func testCreateInSelectedFolderThenRenameAndRewriteLink() throws {
     launch()
-    app.buttons["rename"].tap()
-    let name = app.textFields["entryName"]
+    app.buttons["file.rename"].tap()
+    let name = app.textFields["sheet.name.field"]
     XCTAssertTrue(name.waitForExistence(timeout: 4))
     name.typeText("Renamed\n")
     XCTAssertTrue(name.waitForNonExistence(timeout: 5))
     XCTAssertTrue(FileManager.default.fileExists(atPath: vault.appendingPathComponent("Work/Renamed.md").path))
     XCTAssertTrue(try String(contentsOf: vault.appendingPathComponent("Ref.md"), encoding: .utf8).contains("Renamed"))
     reveal()
-    app.buttons["sidebarNewNote"].tap()
+    app.buttons["file.new_note"].tap()
     XCTAssertTrue(name.waitForExistence(timeout: 4))
     name.typeText("Child\n")
-    XCTAssertTrue(app.textViews["noteEditor"].waitForExistence(timeout: 5))
+    // The core opens the new note; it opens in editing once the core drives the editor (S2/S3).
+    XCTAssertTrue(app.textViews["noteReader"].waitForExistence(timeout: 5))
     XCTAssertTrue(FileManager.default.fileExists(atPath: vault.appendingPathComponent("Work/Child.md").path))
   }
 
   func testLargestTypeToolbarAndLongPress() {
     app.launchArguments += ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue]
     launch()
-    let buttons = ["sidebarNewNote", "newFolder", "rename", "settings"].map { app.buttons[$0] }
+    let buttons = ["file.new_note", "file.new_folder", "file.rename", "settings.open"].map { app.buttons[$0] }
     for item in buttons {
       XCTAssertTrue(item.isHittable)
       // Accessibility converts window coordinates through floating-point transforms.
@@ -73,9 +74,9 @@ final class SidebarToolbarTests: XCTestCase {
       try "Row".write(to: vault.appendingPathComponent(String(format: "Row%02d.md", number)), atomically: true, encoding: .utf8)
     }
     launch()
-    let bar = app.toolbars["sidebarToolbar"]
-    let last = app.buttons["tree.Row40.md"]
-    let scroll = app.scrollViews["sidebarTree"]
+    let bar = app.otherElements["sidebar.toolbar"]
+    let last = app.buttons["Row40.md"]
+    let scroll = app.scrollViews["sidebar.tree"]
     for _ in 0..<12 {
       if last.exists && last.isHittable && last.frame.maxY <= bar.frame.minY { break }
       scroll.swipeUp()
@@ -90,9 +91,9 @@ final class SidebarToolbarTests: XCTestCase {
     app.launchArguments = ["-DatalithVault", vault.path]
     app.launch()
     reveal()
-    XCTAssertFalse(app.buttons["rename"].isEnabled)
-    app.buttons["newFolder"].tap()
-    let name = app.textFields["entryName"]
+    XCTAssertFalse(app.buttons["file.rename"].isEnabled)
+    app.buttons["file.new_folder"].tap()
+    let name = app.textFields["sheet.name.field"]
     XCTAssertTrue(name.waitForExistence(timeout: 5))
     name.typeText("Inventory\n")
     XCTAssertTrue(name.waitForNonExistence(timeout: 5))
@@ -131,8 +132,8 @@ final class SidebarToolbarTests: XCTestCase {
     launch()
     app.buttons["document.share"].hover()
     try XCTSkipUnless(!GCMouse.mice().isEmpty, "iPadOS reports no connected pointer.")
-    let row = app.buttons["tree.Ref.md"]
-    let action = app.buttons["settings"]
+    let row = app.buttons["Ref.md"]
+    let action = app.buttons["settings.open"]
     let rowBefore = row.screenshot()
     row.hover()
     XCTAssertNotEqual(row.screenshot().pngRepresentation, rowBefore.pngRepresentation)
@@ -153,17 +154,20 @@ final class SidebarToolbarTests: XCTestCase {
 
   func testDocumentationDisablesWriteActions() {
     launch()
-    app.buttons["vaultMenu"].tap()
-    app.buttons["Datalith Documentation, read only"].tap()
-    let rename = app.buttons["rename"]
+    app.buttons["vault.switch"].tap()
+    // The recent vaults come first; earlier tests leave many.
+    let documentation = app.buttons["vault.documentation"]
+    for _ in 0..<6 where !documentation.isHittable { app.collectionViews.firstMatch.swipeUp() }
+    documentation.tap()
+    let rename = app.buttons["file.rename"]
     XCTAssertTrue(rename.waitForExistence(timeout: 5))
-    for id in ["sidebarNewNote", "newFolder", "rename"] {
+    for id in ["file.new_note", "file.new_folder", "file.rename"] {
       XCTAssertFalse(app.buttons[id].isEnabled)
     }
-    app.buttons["sidebarNewNote"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.8)
+    app.buttons["file.new_note"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.8)
     XCTAssertFalse(app.buttons["New todo list"].exists)
-    XCTAssertTrue(app.toolbars["sidebarToolbar"].buttons["settings"].isEnabled)
-    app.buttons["tree.Basics.md"].tap()
+    XCTAssertTrue(app.otherElements["sidebar.toolbar"].buttons["settings.open"].isEnabled)
+    app.buttons["Basics.md"].tap()
     let reader = app.textViews["noteReader"]
     XCTAssertTrue(reader.waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["document.toggleEdit"].exists)
