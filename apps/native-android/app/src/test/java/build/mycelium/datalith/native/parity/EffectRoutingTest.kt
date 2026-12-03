@@ -17,7 +17,6 @@ class EffectRoutingTest {
         override fun focusEditor(keyboard: Boolean) { calls += "focusEditor($keyboard)" }
         override fun openInApp(url: String) { calls += "openInApp($url)" }
         override fun pathChanged(from: String, to: String?) { calls += "pathChanged($from,$to)" }
-        override fun flushDocument() { calls += "flushDocument" }
         override fun copyText(text: String) { calls += "copyText($text)" }
         override fun openExternal(url: String) { calls += "openExternal($url)" }
         override fun dismissKeyboard() { calls += "dismissKeyboard" }
@@ -38,7 +37,6 @@ class EffectRoutingTest {
         Effect.Announce("a") to "announce(a)",
         Effect.LeaveApp to "leaveApp",
         Effect.PathChanged("a", "b") to "pathChanged(a,b)",
-        Effect.FlushDocument to "flushDocument",
     )
 
     @Test

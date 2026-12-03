@@ -23,8 +23,6 @@ interface EffectPresenter {
     fun openInApp(url: String)
     /** The screens not moved to the core yet follow a rename, a move or a delete ([to] null). */
     fun pathChanged(from: String, to: String?)
-    /** Saves the document's text and answers `Action.DocumentFlushed`. */
-    fun flushDocument()
 }
 
 /** The effects the system carries out: [ActivitySystem] in the app, a recorder in the tests. */
@@ -50,7 +48,6 @@ fun route(effect: Effect, presenter: EffectPresenter, system: EffectSystem) {
         is Effect.Announce -> system.announce(effect.text)
         Effect.LeaveApp -> system.leaveApp()
         is Effect.PathChanged -> presenter.pathChanged(effect.from, effect.to)
-        Effect.FlushDocument -> presenter.flushDocument()
     }
 }
 

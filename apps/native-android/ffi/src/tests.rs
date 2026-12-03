@@ -143,12 +143,6 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
             .flat_map(|b| &b.spans)
             .any(|s| s.wiki_target.as_deref() == Some("Search") && s.resolved)
     );
-    assert!(
-        vault
-            .suggest_wiki_links("Sear", "Welcome.md")
-            .iter()
-            .any(|s| s == "Search")
-    );
     // Restoring a note must also restore its rank, even with an existing SAF index.
     let modified = format!("{welcome}\nsearch search search");
     vault.write("Welcome.md", &welcome, &modified).unwrap();

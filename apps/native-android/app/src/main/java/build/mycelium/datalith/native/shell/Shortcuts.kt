@@ -16,7 +16,7 @@ internal enum class Shortcut(val label: String, val key: Int, val modifiers: Int
     Recents("Recent files", KEYCODE_P, META_CTRL_ON),
     Bold("Bold", KEYCODE_B, META_CTRL_ON),
     Italic("Italic", KEYCODE_I, META_CTRL_ON),
-    Link("Insert link", KEYCODE_K, META_CTRL_ON),
+    Link("Wiki link", KEYCODE_K, META_CTRL_ON),
     Edit("Toggle editing", KEYCODE_E, META_CTRL_ON),
     Dismiss("Close", KEYCODE_ESCAPE, 0),
     Back("Back", KEYCODE_DPAD_LEFT, META_ALT_ON),
@@ -41,23 +41,18 @@ internal enum class Shortcut(val label: String, val key: Int, val modifiers: Int
             VaultSearch,
             Recents -> {
                 if (s.drawer) vm.drawer(false)
-                if (s.editor != null) vm.done()
+                if (s.editor != null || vm.document.value.body is DocumentBody.NoteEditing) vm.done()
                 vm.search(true)
             }
+            // The note editor's own keys (its field catches Ctrl+B, I, K, Z): listed here for the
+            // shortcut overlay only.
             Bold,
             Italic,
-            Link -> {
-                if (s.editor == null || s.document?.base != null) return false
-                when (this) {
-                    Bold -> vm.format("**", "**")
-                    Italic -> vm.format("*", "*")
-                    else -> vm.format("[", "]()")
-                }
-            }
+            Link -> return false
             Edit ->
                 when {
                     // A note: the core's Edit and Read, which decide when they apply.
-                    s.note != null -> vm.done()
+                    vm.document.value.body is DocumentBody.NoteEditing -> vm.done()
                     vm.document.value.body is DocumentBody.NoteReading ->
                         vm.dispatch(Action.Command(CommandId.NOTE_EDIT))
                     s.document?.base == null || s.readOnly -> return false

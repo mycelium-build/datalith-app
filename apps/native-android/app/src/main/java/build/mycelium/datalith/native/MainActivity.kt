@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity(), EffectPresenter {
             val sidebar by app.store.sidebar.collectAsStateWithLifecycle(context = Dispatchers.Main)
             val document by app.store.document.collectAsStateWithLifecycle(context = Dispatchers.Main)
             val bars by app.store.bars.collectAsStateWithLifecycle(context = Dispatchers.Main)
+            val keyboard by app.store.keyboard.collectAsStateWithLifecycle(context = Dispatchers.Main)
             val appearance by vm.appearance.collectAsStateWithLifecycle()
             appearance?.let { settings ->
                 build.mycelium.datalith.native.shell.AdaptiveWindow(this@MainActivity) {
@@ -100,7 +101,7 @@ class MainActivity : ComponentActivity(), EffectPresenter {
                                 isAppearanceLightNavigationBars = lightBackground
                             }
                         }
-                        Shell(state, vm, shell, sidebar, document, bars, vm::dispatch)
+                        Shell(state, vm, shell, sidebar, document, bars, keyboard, vm::dispatch)
                     }
                 }
             }
@@ -143,10 +144,6 @@ class MainActivity : ComponentActivity(), EffectPresenter {
 
     override fun pathChanged(from: String, to: String?) {
         vm.pathChanged(from, to)
-    }
-
-    override fun flushDocument() {
-        vm.flushDocument()
     }
 
     override fun openInApp(url: String) {

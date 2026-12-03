@@ -41,12 +41,12 @@ storage = 2
 control = 2
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Bars.kt"]
-control = 14
-glyph = 15
-text = 14
+control = 11
+glyph = 13
+text = 10
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Shell.kt"]
-control = 12
+control = 11
 text = 2
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Shortcuts.kt"]
@@ -99,8 +99,7 @@ text = 1
 text = 3
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/note/Note.kt"]
-control = 2
-text = 1
+control = 1
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/search/Search.kt"]
 control = 4

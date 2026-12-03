@@ -92,7 +92,7 @@ fun ScreenHost(
                 val reader = (it.view.body as? DocumentBody.NoteReading)?.reader
                 if (reader != null) Reader(it.view, reader, it.frame, dispatch, tagged)
             }
-        // The editor is the old screen's until S3, under the same caption.
+        // The note editor, under the same caption (S3): its widget is the shell.s, its text the core.s.
         ScreenId.NOTE_EDITING ->
             (content as? ScreenContent.Document)?.let { Box(tagged.fillMaxSize()) { it.frame.editor() } }
         // The image viewer is the old screen's until S9.

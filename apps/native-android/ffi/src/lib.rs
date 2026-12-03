@@ -4,7 +4,6 @@ mod base;
 pub use base::*;
 mod graph;
 pub use graph::*;
-mod edit;
 mod intents;
 pub use intents::*;
 mod kanban;
@@ -18,7 +17,6 @@ use datalith_vault::{
     VaultCatalog, path,
     source::{self, provider::Mount},
 };
-pub use edit::{Edit, continue_list};
 pub use markdown::{Block, BlockKind, SourceRange, Span};
 use provider::name;
 pub use provider::{DocumentProvider, Metadata};
@@ -202,13 +200,6 @@ impl Vault {
             return Ok(self.resolve(&decoded));
         }
         Ok(None)
-    }
-    pub fn suggest_wiki_links(&self, prefix: &str, current: &str) -> Vec<String> {
-        self.catalog
-            .suggest_wiki_links(prefix, self.path(current).ok().as_deref(), 12)
-            .into_iter()
-            .map(|s| self.catalog.wiki_link_target(&s.path, &s.label))
-            .collect()
     }
     pub fn render_markdown(&self, text: &str) -> Vec<Block> {
         let mut blocks = markdown::render(text);

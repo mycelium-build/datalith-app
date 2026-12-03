@@ -206,57 +206,26 @@ private fun TodoTool(id: Int, label: String, active: Boolean, click: () -> Unit)
     }
 }
 
+/** The keyboard bar of a Base's definition in editing (YAML), until S6; a note's is the core's. */
 @Composable
-fun KeyboardBar(s: WorkspaceState, vm: Workspace) {
+fun KeyboardBar(vm: Workspace) {
     BarSurface {
-        if (s.suggestions.isNotEmpty())
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                s.suggestions.forEach {
-                    Text(
-                        it,
-                        Modifier.padding(4.dp)
-                            .background(
-                                colors.hairline,
-                                androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-                            )
-                            .clickable { vm.suggest(it) }
-                            .padding(10.dp),
-                        color = colors.accent,
-                        fontSize = 14.sp,
-                    )
-                }
-            }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val yaml = s.document?.base != null
-                if (yaml) {
-                    Tool(R.drawable.arrow_right, "Indent") { vm.indent(false) }
-                    Tool(R.drawable.arrow_left, "Outdent") { vm.indent(true) }
-                }
-                for (command in
-                    if (yaml) listOf("- ", ": ") else listOf("B", "I", "Link", "[[", "- [ ]")) {
+                Tool(R.drawable.arrow_right, "Indent") { vm.indent(false) }
+                Tool(R.drawable.arrow_left, "Outdent") { vm.indent(true) }
+                for (command in listOf("- ", ": ")) {
                     Box(
                         Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clickable {
-                            when (command) {
-                                "B" -> vm.format("**", "**")
-                                "I" -> vm.format("*", "*")
-                                "Link" -> vm.format("[", "]()")
-                                "[[" -> vm.insert("[[")
-                                "- [ ]" -> vm.insert("- [ ] ")
-                                else -> vm.insert(command)
-                            }
+                            vm.insert(command)
                         },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(command, fontSize = 15.sp, color = colors.muted)
                     }
-                }
-                if (!yaml) {
-                    Tool(R.drawable.arrow_right, "Indent") { vm.indent(false) }
-                    Tool(R.drawable.arrow_left, "Outdent") { vm.indent(true) }
                 }
             }
             Tool(R.drawable.check, "Done") { vm.done() }

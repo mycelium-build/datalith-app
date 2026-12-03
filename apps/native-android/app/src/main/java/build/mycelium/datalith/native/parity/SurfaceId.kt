@@ -1,6 +1,17 @@
 package build.mycelium.datalith.native.parity
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -10,6 +21,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.core.Item
+import build.mycelium.datalith.core.Suggestion
 import build.mycelium.datalith.core.SurfaceId
 import build.mycelium.datalith.core.SurfaceView
 import build.mycelium.datalith.core.catalog
@@ -31,6 +43,8 @@ fun SurfaceHost(
     dispatch: (Action) -> Unit,
     action: (Item) -> Action = Item::command,
     hold: ((Item) -> Action)? = { Action.CommandLongPressed(it.command) },
+    suggestions: List<Suggestion> = emptyList(),
+    accept: (Suggestion) -> Unit = {},
     extra: @Composable RowScope.() -> Unit = {},
 ) {
     val tag = Modifier.testTag(surface.surface.key)
@@ -49,6 +63,24 @@ fun SurfaceHost(
                 ActionBar(if (LocalWindowLayout.current.wide) 560.dp else Dp.Infinity) {
                     for (item in surface.items) ItemView(item, surface.kind, dispatch, action, hold)
                     extra()
+                }
+            }
+        SurfaceId.KEYBOARD_BAR ->
+            // Over the keyboard: the editing keys scroll, or the suggestions for the wiki link being
+            // typed are drawn where they were; the last group (✓) stays pinned at the end.
+            Box(tag) {
+                val pinned = surface.items.lastOrNull()?.group
+                ActionBar {
+                    Row(
+                        Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        for (item in surface.items.filter { it.group != pinned })
+                            ItemView(item, surface.kind, dispatch, action, hold)
+                        for (suggestion in suggestions) SuggestionChip(suggestion, accept)
+                    }
+                    for (item in surface.items.filter { it.group == pinned })
+                        ItemView(item, surface.kind, dispatch, action, hold)
                 }
             }
         SurfaceId.SIDEBAR_HEADER ->
@@ -82,3 +114,32 @@ private val surfaceKeys: Map<SurfaceId, String> by lazy {
 
 val SurfaceId.key: String
     get() = surfaceKeys.getValue(this)
+
+/**
+ * A note suggested for the wiki link being typed: its name, the part matching the query in the
+ * accent, and its folder when it is not at the root. A tap puts `[[target]]` in place.
+ */
+@Composable
+private fun SuggestionChip(suggestion: Suggestion, accept: (Suggestion) -> Unit) {
+    val name =
+        buildAnnotatedString {
+            append(suggestion.label)
+            suggestion.highlight?.let { range ->
+                val start = range.start.toInt().coerceIn(0, suggestion.label.length)
+                val end = range.end.toInt().coerceIn(start, suggestion.label.length)
+                addStyle(SpanStyle(color = colors.accent, fontWeight = FontWeight.SemiBold), start, end)
+            }
+        }
+    Row(
+        Modifier.padding(horizontal = 4.dp)
+            .defaultMinSize(minHeight = 48.dp)
+            .semantics(mergeDescendants = true) { role = Role.Button }
+            .clickable { accept(suggestion) }
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(name, color = colors.fg, maxLines = 1)
+        suggestion.detail?.let { Text(it, color = colors.muted, fontSize = 12.sp, maxLines = 1) }
+    }
+}

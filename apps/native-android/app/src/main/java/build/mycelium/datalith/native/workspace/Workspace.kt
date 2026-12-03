@@ -45,25 +45,17 @@ data class TaskUndo(
 )
 
 /**
- * A note in editing: the core started it (`EditorStart.generation`); the legacy editor saves it
- * until S3, against [saved], the text last written.
- */
-data class NoteEdit(val path: String, val generation: ULong, val saved: String)
-
-/**
  * The state of the screens not moved to the core yet. What is shown, and how it got there, is the
  * core's (`DocumentView`): [visit] is the visit these screens show, [document] the todo list or
- * Base they read themselves until S5 and S6, [note] the note the core put in editing. The vault,
- * the drawer and search come from the core (`ShellView`).
+ * Base they read themselves until S5 and S6, [editor] a Base's definition in editing (a note's
+ * editing is the core's, S3). The vault, the drawer and search come from the core (`ShellView`).
  */
 data class WorkspaceState(
     val vault: Recent? = null,
     val visit: ULong = 0u,
     val document: Document? = null,
-    val note: NoteEdit? = null,
     val editor: TextFieldValue? = null,
     val focusEditorOnOpen: Boolean = false,
-    val suggestions: List<String> = emptyList(),
     val drawer: Boolean = false,
     val search: Boolean = false,
     val sheet: Sheet? = null,
@@ -129,9 +121,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     private val baseViews = mutableMapOf<String, String>()
     private val basePositions = android.util.LruCache<Pair<String, String>, Place>(50)
     private val operations = Mutex()
-    private var autosave: Job? = null
     private var searches: Job? = null
-    private var suggestions: Job? = null
     private var baseQuery: Job? = null
 
     /** The core's vault session this state shows. */
@@ -141,9 +131,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     /** The session [repo] wraps: set and read only inside [action], so a write checks it there. */
     private var bound: ULong? = null
 
-    /** The core's visit and editing generation last followed (on Main). */
+    /** The core's visit last followed (on Main). */
     private var followedVisit: ULong? = null
-    private var followedGeneration: ULong? = null
 
     /** The core's sidebar: the file actions of a kanban card come from it. */
     val sidebar = core.store.sidebar
@@ -154,14 +143,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch { core.store.shell.collect(::follow) }
         viewModelScope.launch { core.store.document.collect(::followDocument) }
-        // Text not saved yet: the core knows, so leaving the document or the vault waits for a
-        // save (Effect.FlushDocument).
-        viewModelScope.launch {
-            state
-                .map { it.editor != null && it.editor.text != (it.note?.saved ?: it.document?.source) }
-                .distinctUntilChanged()
-                .collect { core.dispatch(Action.DocumentUnsaved(it)) }
-        }
         viewModelScope.launch {
             core.store.sidebar.collect { sidebar ->
                 update {
@@ -208,17 +189,11 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Follows the core's content: a new visit, or a new editing session of the note shown. */
+    /** Follows the core's content: a new visit. */
     private fun followDocument(view: DocumentView) {
-        val generation = (view.body as? DocumentBody.NoteEditing)?.editor?.generation
-        if (view.visit == followedVisit && generation == followedGeneration) return
-        val visitChanged = view.visit != followedVisit
+        if (view.visit == followedVisit) return
         followedVisit = view.visit
-        followedGeneration = generation
-        action {
-            if (visitChanged) show(view)
-            edit(view)
-        }
+        action { show(view) }
     }
 
     private fun action(
@@ -307,7 +282,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         save()
         baseQuery?.cancel()
         searches?.cancel()
-        suggestions?.cancel()
         repo?.close()
         repo = null
         bound = null
@@ -357,7 +331,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         // What the core shows in this vault, which may have come before the vault was bound.
         val shown = core.store.document.value
         show(shown)
-        edit(shown)
     }
 
     /**
@@ -452,10 +425,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             it.copy(
                 visit = view.visit,
                 document = document,
-                note = null,
                 editor = null,
                 focusEditorOnOpen = false,
-                suggestions = emptyList(),
                 todoQuery = defaultTodoQuery(),
                 taskEditor = null,
                 sheet = null,
@@ -467,30 +438,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             prefs.opened(vault.key, path)
             val recent = prefs.recentFiles(vault.key)
             update { it.copy(recentFiles = recent) }
-        }
-    }
-
-    /**
-     * The core's editing of the note shown: a new generation loads its text once, with the caret
-     * where it says and the keyboard up when it asks; leaving editing drops the editor.
-     */
-    private fun edit(view: DocumentView) {
-        val start = (view.body as? DocumentBody.NoteEditing)?.editor
-        val path = view.path
-        if (start == null || path == null) {
-            if (s.note != null)
-                update { it.copy(note = null, editor = null, suggestions = emptyList()) }
-            return
-        }
-        if (s.note?.generation == start.generation) return
-        val caret = start.caret?.toInt()?.coerceIn(0, start.text.length) ?: 0
-        update {
-            it.copy(
-                note = NoteEdit(path, start.generation, start.text),
-                editor = TextFieldValue(start.text, TextRange(caret)),
-                focusEditorOnOpen = start.focus,
-                suggestions = emptyList(),
-            )
         }
     }
 
@@ -516,8 +463,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     fun sheet(sheet: Sheet?) = update { it.copy(sheet = sheet) }
 
-    suspend fun render(text: String) = repo?.render(text).orEmpty()
-
     fun coverPreview(path: String, width: Int) = repo?.coverPreview(path, width)
 
     suspend fun cover(path: String, width: Int) = repo?.cover(path, width)
@@ -532,21 +477,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         repo?.share(getApplication(), path)?.let {
             launch(android.content.Intent.createChooser(it, null))
         }
-    }
-
-    /** The user leaves the document or the vault: save, and tell the core whether it is safe. */
-    fun flushDocument() = action {
-        val saved =
-            try {
-                save()
-                true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                showError(e)
-                false
-            }
-        core.dispatch(Action.DocumentFlushed(saved))
     }
 
     fun settings() {
@@ -576,13 +506,10 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         update {
             val doc = it.document
             val moved = doc?.path?.let(::map)
-            val note = it.note
-            val noteMoved = note?.path?.let(::map)
             it.copy(
                 recentFiles = recent,
                 // The core's next update names the same file: nothing to open again.
                 document = if (doc != null && moved != null) doc.copy(path = moved) else doc,
-                note = if (note != null && noteMoved != null) note.copy(path = noteMoved) else note,
             )
         }
     }
@@ -720,54 +647,10 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     fun editorFocused() = update { it.copy(focusEditorOnOpen = false) }
 
+    /** The Base definition's text changed (a note's editing is the core's). */
     fun change(value: TextFieldValue) {
-        val old = s.editor ?: return
+        if (s.editor == null) return
         update { it.copy(editor = value) }
-        if (s.document?.base != null) return
-        if (value.text != old.text) {
-            autosave?.cancel()
-            autosave =
-                viewModelScope.launch {
-                    delay(600)
-                    action { save() }
-                }
-            val cursor = old.selection.min
-            if (value.text == old.text.replaceRange(cursor, old.selection.max, "\n")) {
-                val path = s.note?.path ?: s.document?.path
-                viewModelScope.launch {
-                    val edit =
-                        withContext(Dispatchers.IO) { continueList(old.text, cursor) }
-                            ?: return@launch
-                    val live = s.editor ?: return@launch
-                    if (
-                        (s.note?.path ?: s.document?.path) != path ||
-                            !live.text.startsWith(value.text.take(cursor + 1))
-                    )
-                        return@launch
-                    val next =
-                        live.text.replaceRange(edit.range.start, cursor + 1, edit.replacement)
-                    val shift = next.length - live.text.length
-                    val caret = (live.selection.end + shift).coerceIn(0, next.length)
-                    change(TextFieldValue(next, TextRange(caret)))
-                }
-            }
-        }
-        val prefix = wikiPrefix(value)
-        suggestions?.cancel()
-        if (prefix == null) update { it.copy(suggestions = emptyList()) }
-        else {
-            suggestions =
-                viewModelScope.launch {
-                    val items = repo?.suggest(prefix, (s.note?.path ?: s.document?.path).orEmpty()).orEmpty()
-                    if (s.editor == value) update { it.copy(suggestions = items) }
-                }
-        }
-    }
-
-    private fun wikiPrefix(value: TextFieldValue): String? {
-        val line = value.text.substring(0, value.selection.min).substringAfterLast('\n')
-        val start = line.lastIndexOf("[[")
-        return if (start >= 0) line.substring(start + 2).takeUnless { ']' in it } else null
     }
 
     fun insert(text: String) {
@@ -776,33 +659,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             TextFieldValue(
                 field.text.replaceRange(field.selection.min, field.selection.max, text),
                 TextRange(field.selection.min + text.length),
-            )
-        )
-    }
-
-    fun format(left: String, right: String) {
-        val field = s.editor ?: return
-        val start = field.selection.min
-        val end = field.selection.max
-        val replacement = left + field.text.substring(start, end) + right
-        val caret =
-            when {
-                right == "]()" -> start + replacement.length - 1
-                start == end -> start + left.length
-                else -> start + replacement.length
-            }
-        change(TextFieldValue(field.text.replaceRange(start, end, replacement), TextRange(caret)))
-    }
-
-    fun suggest(target: String) {
-        val field = s.editor ?: return
-        val prefix = wikiPrefix(field) ?: return
-        val start = field.selection.min - prefix.length
-        val end = field.selection.max.let { if (field.text.startsWith("]]", it)) it + 2 else it }
-        change(
-            TextFieldValue(
-                field.text.replaceRange(start, end, "$target]]"),
-                TextRange(start + target.length + 2),
             )
         )
     }
@@ -817,23 +673,9 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         change(TextFieldValue(text, TextRange(caret)))
     }
 
-    /** Writes the editor's text: a note's against the text last saved, or a Base's definition. */
+    /** Writes a Base's definition (a note's text is the core's to save). */
     private suspend fun save() {
         val editor = s.editor ?: return
-        val note = s.note
-        if (note != null) {
-            if (editor.text == note.saved) return
-            repo?.save(note.path, note.saved, editor.text)
-            update {
-                it.copy(
-                    note =
-                        it.note
-                            ?.takeIf { live -> live.generation == note.generation }
-                            ?.copy(saved = editor.text)
-                )
-            }
-            return
-        }
         val doc = s.document ?: return
         if (editor.text == doc.source) return
         repo?.save(doc.path, doc.source, editor.text)
@@ -846,7 +688,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     /** ✓ and Read: a note goes back to reading through the core; a Base's definition here. */
     fun done() {
-        if (s.note != null) {
+        if (document.value.body is DocumentBody.NoteEditing) {
             dispatch(Action.EditorKeyboardDone)
             return
         }
@@ -866,7 +708,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 ) ?: doc
             refreshed.base?.selected?.let { baseViews[doc.path] = it.name }
             if (s.editor?.text == doc.source) {
-                update { it.copy(editor = null, document = refreshed, suggestions = emptyList()) }
+                update { it.copy(editor = null, document = refreshed) }
                 if (refreshed.base?.loading == true) repo?.let { queryBase(it, refreshed) }
             }
         }
@@ -1074,7 +916,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
             s.settings -> update { it.copy(settings = false) }
             coreHasSomething -> core()
             // A Base's definition in the editor (a note's editing is the core's).
-            s.editor != null && s.note == null -> done()
+            s.editor != null -> done()
             else -> core()
         }
     }

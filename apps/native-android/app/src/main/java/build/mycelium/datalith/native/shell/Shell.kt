@@ -26,6 +26,7 @@ import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.core.BarsView
 import build.mycelium.datalith.core.DocumentBody
 import build.mycelium.datalith.core.DocumentView
+import build.mycelium.datalith.core.KeyboardBarView
 import build.mycelium.datalith.core.LayoutClass
 import build.mycelium.datalith.core.ScreenId
 import build.mycelium.datalith.core.ShellView
@@ -64,6 +65,7 @@ fun Shell(
     sidebar: SidebarView,
     document: DocumentView,
     bars: BarsView,
+    keyboard: KeyboardBarView,
     dispatch: (Action) -> Unit,
 ) {
     val workspacePages = rememberSaveableStateHolder()
@@ -98,7 +100,7 @@ fun Shell(
                 if (s.settings) build.mycelium.datalith.native.ui.settings.Settings(vm)
                 else
                     workspacePages.SaveableStateProvider(s.vault?.uri.orEmpty()) {
-                        Content(s, vm, shell, sidebar, document, bars, reported, dispatch)
+                        Content(s, vm, shell, sidebar, document, bars, keyboard, reported, dispatch)
                     }
             }
         }
@@ -129,11 +131,17 @@ private fun Content(
     sidebar: SidebarView,
     document: DocumentView,
     bars: BarsView,
+    keyboard: KeyboardBarView,
     reported: MutableState<LayoutClass?>,
     dispatch: (Action) -> Unit,
 ) {
     val density = LocalDensity.current
     val image = document.body == DocumentBody.Image
+    val app = LocalContext.current.applicationContext as build.mycelium.datalith.native.app.DatalithApp
+    // A note in editing is the core's (S3); a Base's definition is still this shell's (S6).
+    val noteEditing = document.body is DocumentBody.NoteEditing
+    val editing = s.editor != null || noteEditing
+    val editor = remember { EditorHolder() }
     val pan = remember(s.vault, document.visit) { build.mycelium.datalith.native.ui.ImagePan() }
     val scroll = s.viewport.scroll
     val documentList = s.viewport.list("todo")
@@ -211,7 +219,11 @@ private fun Content(
             loadImage = vm::image,
             tableBounds = { id, rect -> if (rect == null) tables.remove(id) else tables[id] = rect },
             anchor = anchor,
-            editor = { NoteEditor(s, vm, scroll, anchor) { DocumentCaption(view) } },
+            editor = {
+                (view.body as? DocumentBody.NoteEditing)?.let {
+                    NoteEditor(it.editor, editor, scroll, anchor) { DocumentCaption(view) }
+                }
+            },
             todo = {
                 if (s.document?.todo != null)
                     Box(Modifier.fillMaxSize().padding(bottom = barPadding)) {
@@ -278,7 +290,7 @@ private fun Content(
                     .workspaceGestures(
                         s.drawer,
                         s.search,
-                        s.editor == null &&
+                        !editing &&
                             cellEditor == null &&
                             s.sheet == null &&
                             shell.sheet == null &&
@@ -332,7 +344,7 @@ private fun Content(
                         Modifier.weight(1f)
                             .fillMaxHeight()
                             .then(
-                                if (s.editor == null) Modifier
+                                if (!editing) Modifier
                                 else Modifier.padding(bottom = barPadding)
                             )
                     ) {
@@ -405,7 +417,18 @@ private fun Content(
                         .padding(start = if (layout.book) hingeEnd else sidebarWidth)
                         .onGloballyPositioned { barHeight = it.size.height }
                 ) {
-                    if (s.editor != null && (ime || s.document?.base != null)) KeyboardBar(s, vm)
+                    if (noteEditing && keyboard.visible)
+                        SurfaceHost(
+                            keyboard.bar,
+                            { action ->
+                                if (action is Action.Command)
+                                    editor.command(app, keyboard.generation, action.id)
+                            },
+                            hold = null,
+                            suggestions = keyboard.suggestions,
+                            accept = { editor.accept(keyboard.generation, it.target) },
+                        )
+                    else if (s.editor != null && (ime || s.document?.base != null)) KeyboardBar(vm)
                     else if (bars.visible && (!s.search || !ime))
                         SurfaceHost(bars.bar, dispatch) {
                             LegacyContentTools(
@@ -421,14 +444,9 @@ private fun Content(
         }
     }
     var sawIme by
-        remember(s.search, s.editor != null, LocalConfiguration.current.orientation, maxWidth) {
+        remember(s.search, editing, LocalConfiguration.current.orientation, maxWidth) {
             mutableStateOf(false)
         }
-    // The keyboard while a note is in editing: the core shows the content bar only while it is down.
-    val editingNote = s.note != null
-    LaunchedEffect(ime, editingNote) {
-        if (editingNote) dispatch(Action.EditorKeyboardChanged(ime))
-    }
     // Where the visit is left, once scrolling settles: the core hands it back on ← → and relaunch.
     val baseView by rememberUpdatedState(s.document?.base?.selected?.name)
     LaunchedEffect(s.visit, s.viewport) {

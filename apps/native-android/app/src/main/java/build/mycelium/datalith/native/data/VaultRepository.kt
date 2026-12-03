@@ -286,8 +286,6 @@ internal constructor(
             }
         }
 
-    suspend fun render(text: String) = withContext(Dispatchers.IO) { vault.renderMarkdown(text) }
-
     suspend fun save(path: String, expected: String, text: String) =
         withContext(Dispatchers.IO) { vault.write(path, expected, text) }
 
@@ -302,9 +300,6 @@ internal constructor(
 
     suspend fun href(current: String, target: String) =
         withContext(Dispatchers.IO) { vault.resolveHref(current, target) }
-
-    suspend fun suggest(prefix: String, path: String) =
-        withContext(Dispatchers.IO) { vault.suggestWikiLinks(prefix, path) }
 
     suspend fun events(listener: ChangeListener) =
         withContext(Dispatchers.IO) { vault.events(listener) }

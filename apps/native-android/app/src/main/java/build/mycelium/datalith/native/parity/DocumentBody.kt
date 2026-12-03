@@ -32,9 +32,9 @@ class TapAnchor {
 
 /**
  * What the content area needs from the shell around it: the visit's scroll, the old image loader
- * (until S9C), where wide tables are (the drawer gesture leaves
- * them alone), and the screens not moved to the core yet (the editor until S3, todo lists until
- * S5, Bases until S6, the image viewer until S9).
+ * (until S9C), where wide tables are (the drawer gesture leaves them alone), the note editor's
+ * native widget (its text and commands are the core's, S3), and the screens not moved to the core
+ * yet (todo lists until S5, Bases until S6, the image viewer until S9).
  */
 class DocumentFrame(
     val scroll: ScrollState,
