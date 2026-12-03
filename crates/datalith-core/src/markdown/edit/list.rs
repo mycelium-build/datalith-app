@@ -122,10 +122,11 @@ pub fn toggle_line_prefix(text: &str, selection: Range<usize>, prefix: &str) -> 
     super::plan_keeping_selection(vec![edit], &selection)
 }
 
-/// The Task key: a plain line becomes a task (`- [ ] `, after its indent), a list item gains a
-/// checkbox after its marker (`- item` becomes `- [ ] item`, never `- [ ] - item`), and a task
-/// loses its checkbox and stays a list item (`- [x] item` becomes `- item`). The selection keeps
-/// its characters.
+/// The Task key: turns the line into a task, or a task back into what it was.
+///
+/// A plain line becomes a task (`- [ ] `, after its indent), a list item gains a checkbox after
+/// its marker (`- item` becomes `- [ ] item`, never `- [ ] - item`), and a task loses its checkbox
+/// and stays a list item (`- [x] item` becomes `- item`). The selection keeps its characters.
 #[must_use]
 pub fn toggle_task(text: &str, selection: Range<usize>) -> Option<EditPlan> {
     text.get(selection.clone())?;
@@ -152,16 +153,16 @@ pub fn toggle_task(text: &str, selection: Range<usize>) -> Option<EditPlan> {
                     .is_some_and(|after| checkbox.ends_with(' ') || after.is_empty())
             })
             .map(|checkbox| checkbox.len());
-        match checkbox {
-            Some(width) => TextEdit {
-                range: at..at.saturating_add(width),
-                replacement: String::new(),
-            },
-            None => TextEdit {
+        checkbox.map_or_else(
+            || TextEdit {
                 range: at..at,
                 replacement: "[ ] ".to_owned(),
             },
-        }
+            |width| TextEdit {
+                range: at..at.saturating_add(width),
+                replacement: String::new(),
+            },
+        )
     } else {
         let at = start.saturating_add(indent);
         TextEdit {
