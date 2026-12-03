@@ -325,6 +325,7 @@ fn file_action_rules() -> TestResult {
             "file.rename",
             "file.move",
             "file.duplicate",
+            "file.share",
             "file.copy_path",
             "file.delete"
         ]
@@ -722,7 +723,7 @@ fn read_only_has_no_write_path() -> TestResult {
     shell.dispatch(Action::RowLongPressed {
         path: "Welcome.md".to_owned(),
     });
-    assert_eq!(sheet_keys(&shell), ["file.copy_path"]);
+    assert_eq!(sheet_keys(&shell), ["file.share", "file.copy_path"]);
     shell.dispatch(Action::SheetDismissed);
     shell.dispatch(Action::EmptyTreeLongPressed);
     assert_eq!(sheet(&shell), None);
@@ -784,7 +785,7 @@ fn read_only_has_no_write_path() -> TestResult {
                 actions
                     .items
                     .iter()
-                    .all(|item| item.key == "file.copy_path"),
+                    .all(|item| item.key == "file.copy_path" || item.key == "file.share"),
                 "{action:?} offered {:?}",
                 keys(&actions.items)
             );

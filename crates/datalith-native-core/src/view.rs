@@ -110,9 +110,26 @@ pub enum Action {
     FolderToggled {
         path: String,
     },
-    /// A tap on a tree row: opens the file, with no history (§11, decision 1).
+    /// A tap on a tree row: opens the file, with no history (§11, decision 1). The shell shows it
+    /// when `ShellView::open_requests` rises, even if it was the current file already.
     FileOpened {
         path: String,
+    },
+    /// The shell showed `path` on its own (a followed link, ← →, a search hit): the core makes it
+    /// the current file without asking the shell to open it again. A file the core does not open
+    /// (a folder, a plain file) changes nothing.
+    FileShown {
+        path: String,
+    },
+    /// Whether the shell holds document text it has not saved yet (an edit before its autosave,
+    /// or one whose save failed). While it does, leaving the vault waits for the shell to save.
+    DocumentUnsaved {
+        unsaved: bool,
+    },
+    /// The answer to `Effect::FlushDocument`: the shell saved its text (`saved`), or could not
+    /// and keeps it. Only then does the vault switch that asked go on; a failure cancels it.
+    DocumentFlushed {
+        saved: bool,
     },
     /// A long press on a tree row: its action sheet.
     RowLongPressed {
@@ -212,6 +229,11 @@ pub struct ShellView {
     /// created, spec §5.12): a shell that sees it rise starts editing `current_file` once it shows
     /// it, once. Its value at launch or after an Activity is recreated asks for nothing.
     pub edit_requests: u64,
+    /// Rises each time the core asks the shell to show `current_file` (a tree row tapped, a link's
+    /// file), whether or not it changed: a shell that sees it rise shows `current_file` again, as
+    /// a sidebar open does (no history). Its value at launch or after an Activity is recreated
+    /// asks for nothing.
+    pub open_requests: u64,
 }
 
 listed_enum! {
@@ -432,7 +454,8 @@ pub enum Effect {
     PickFolder,
     /// The system file picker for a theme file; answered with its bytes.
     PickThemeFile,
-    /// The system share sheet.
+    /// The system share sheet. `file` is vault-relative: the shell shares that file of the open
+    /// vault (a note as its text too); `title` names it.
     Share {
         title: String,
         text: String,
@@ -462,5 +485,8 @@ pub enum Effect {
     },
     /// Android `moveTaskToBack(true)`; unused on iOS.
     LeaveApp,
+    /// Save the document text now, then answer `Action::DocumentFlushed`: the user is leaving the
+    /// vault while the shell reported unsaved text (`Action::DocumentUnsaved`).
+    FlushDocument,
 }
 }

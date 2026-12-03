@@ -53,6 +53,7 @@ texts! {
     CommandFileRename => "command.file.rename",
     CommandFileMove => "command.file.move",
     CommandFileDuplicate => "command.file.duplicate",
+    CommandFileShare => "command.file.share",
     CommandFileCopyPath => "command.file.copy_path",
     CommandFileDelete => "command.file.delete",
     CommandVaultSwitch => "command.vault.switch",
@@ -78,6 +79,8 @@ texts! {
     ToastLinkFileMissing => "toast.link.file_missing",
     ToastLinkVaultMissing => "toast.link.vault_missing",
     ToastLinkOutsideVaults => "toast.link.outside_vaults",
+    ToastVaultKept => "toast.vault_kept",
+    ClipCancel => "clip.cancel",
     LongPressNewItems => "long_press.new_items",
     LongPressRowActions => "long_press.row_actions",
 }

@@ -268,6 +268,7 @@ fn toolbar_enabled(state: &State, command: CommandId) -> bool {
         | CommandId::FileNewBase
         | CommandId::FileMove
         | CommandId::FileDuplicate
+        | CommandId::FileShare
         | CommandId::FileCopyPath
         | CommandId::FileDelete
         | CommandId::VaultSwitch
@@ -404,12 +405,24 @@ pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) {
         CommandId::FileRename
         | CommandId::FileMove
         | CommandId::FileDuplicate
+        | CommandId::FileShare
         | CommandId::FileCopyPath
         | CommandId::FileDelete => {
             let Some(path) = target_path(state, &origin) else {
                 return;
             };
             if path.is_empty() || ready(state).and_then(|vault| vault.entry(&path)).is_none() {
+                return;
+            }
+            if id == CommandId::FileShare {
+                // The system share sheet, with the pressed row's file (iOS §4.11).
+                state.sheet = None;
+                let title = file_name(&path).to_owned();
+                out.effects.push(Effect::Share {
+                    title,
+                    text: String::new(),
+                    file: Some(path),
+                });
                 return;
             }
             if id == CommandId::FileCopyPath {
@@ -490,6 +503,8 @@ pub fn command_long_pressed(state: &mut State, id: CommandId) {
 /// Opens `target`, replacing the open vault.
 pub fn open_vault(state: &mut State, target: VaultRef, out: &mut Outbox) {
     toasts::end_undoable(state, out);
+    // The shell's document belonged to the vault being left.
+    state.document_unsaved = false;
     // A sheet acts on the vault it was opened over.
     state.sheet = None;
     state.sessions = state.sessions.saturating_add(1);
@@ -547,6 +562,7 @@ pub fn open_vault(state: &mut State, target: VaultRef, out: &mut Outbox) {
 /// Closes the open vault: the first-run screen.
 pub fn close_vault(state: &mut State, out: &mut Outbox) {
     toasts::end_undoable(state, out);
+    state.document_unsaved = false;
     if let Some(vault) = state.vault.take() {
         out.jobs.push(Job::CloseVault {
             session: vault.session,
@@ -824,6 +840,10 @@ pub fn folder_toggled(state: &mut State, path: &str, out: &mut Outbox) {
     remember(state, out);
 }
 
+/// A tree row tapped, or a link's file: the shell is asked to show it (`open_requests`).
+///
+/// It is asked even when the file is current already: the shell may show another (a followed link
+/// to a plain file, a navigation that failed).
 pub fn file_opened(state: &mut State, path: &str, out: &mut Outbox) {
     let Some(entry) = ready(state).and_then(|vault| vault.entry(path)).cloned() else {
         return;
@@ -836,17 +856,33 @@ pub fn file_opened(state: &mut State, path: &str, out: &mut Outbox) {
             });
         }
         FileRowKind::Note | FileRowKind::Todo | FileRowKind::Base | FileRowKind::Image => {
-            // A file opened from elsewhere (a link, a search hit) shows its row in the tree.
-            if let Some(vault) = state.vault.as_mut() {
-                vault.show(path);
-            }
-            state.sheet = None;
-            if state.layout == LayoutClass::Compact {
-                state.drawer_open = false;
-            }
-            remember(state, out);
+            make_current(state, path, out);
+            state.open_requests = state.open_requests.saturating_add(1);
         }
     }
+}
+
+/// The shell showed `path` itself: it becomes the current file, and the shell is not asked again.
+pub fn file_shown(state: &mut State, path: &str, out: &mut Outbox) {
+    if ready(state)
+        .and_then(|vault| vault.entry(path))
+        .is_some_and(|entry| openable(entry.kind))
+    {
+        make_current(state, path, out);
+    }
+}
+
+/// `path` becomes the current file, its row shown in the tree; the drawer and the sheet go.
+fn make_current(state: &mut State, path: &str, out: &mut Outbox) {
+    // A file opened from elsewhere (a link, a search hit) shows its row in the tree.
+    if let Some(vault) = state.vault.as_mut() {
+        vault.show(path);
+    }
+    state.sheet = None;
+    if state.layout == LayoutClass::Compact {
+        state.drawer_open = false;
+    }
+    remember(state, out);
 }
 
 pub fn row_long_pressed(state: &mut State, path: &str) {

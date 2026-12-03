@@ -77,6 +77,14 @@ pub struct State {
     pub next_op: u64,
     /// How many times the current file was asked to open in editing (`ShellView::edit_requests`).
     pub edit_requests: u64,
+    /// How many times the shell was asked to show the current file (`ShellView::open_requests`).
+    pub open_requests: u64,
+    /// The shell holds document text it has not saved (`Action::DocumentUnsaved`), in the open
+    /// vault: leaving it waits for the shell to save.
+    pub document_unsaved: bool,
+    /// An action that would leave the open vault, held until the shell answers
+    /// `Effect::FlushDocument`: it goes on once the text is saved and is dropped otherwise.
+    pub held: Option<Action>,
     /// A link that came before the preferences were read: handled once they are.
     pub pending_link: Option<(LinkVault, String)>,
     pub theme: ThemeView,
@@ -110,6 +118,9 @@ impl State {
             next_token: 0,
             next_op: 0,
             edit_requests: 0,
+            open_requests: 0,
+            document_unsaved: false,
+            held: None,
             pending_link: None,
             config,
             prefs: None,
@@ -156,6 +167,7 @@ impl State {
             vault_session: files::ready(self).map(|vault| vault.session),
             current_file: self.vault.as_ref().and_then(|vault| vault.current.clone()),
             edit_requests: self.edit_requests,
+            open_requests: self.open_requests,
         }
     }
 
@@ -376,8 +388,74 @@ pub fn update(state: &mut State, event: Event, out: &mut Outbox) {
     state.lifecycle.prefs = prefs_status(state);
 }
 
+/// Leaving the vault never drops text the shell could not save (architecture §9.1): while the shell
+/// reports unsaved text, an action that would close or replace the open vault is held, and the
+/// shell is asked to save first. It goes on once the shell saved; a failed save keeps the vault,
+/// the text with it, and says so.
 fn action_event(state: &mut State, action: &Action, out: &mut Outbox) {
     match *action {
+        Action::DocumentUnsaved { unsaved } => {
+            state.document_unsaved = unsaved && state.vault.is_some();
+            return;
+        }
+        Action::DocumentFlushed { saved } => {
+            document_flushed(state, saved, out);
+            return;
+        }
+        _ => {}
+    }
+    if state.document_unsaved && leaves_vault(state, action) {
+        if state.held.replace(action.clone()).is_none() {
+            out.effects.push(Effect::FlushDocument);
+        }
+        return;
+    }
+    apply_action(state, action, out);
+}
+
+/// Whether `action` would close or replace the open vault: it is tried on a copy of the state.
+fn leaves_vault(state: &State, action: &Action) -> bool {
+    let mut trial = state.clone();
+    apply_action(&mut trial, action, &mut Outbox::default());
+    let session = |state: &State| state.vault.as_ref().map(|vault| vault.session);
+    session(&trial) != session(state)
+}
+
+/// The shell answered `Effect::FlushDocument`.
+fn document_flushed(state: &mut State, saved: bool, out: &mut Outbox) {
+    let Some(held) = state.held.take() else {
+        return;
+    };
+    if saved {
+        state.document_unsaved = false;
+        action_event(state, &held, out);
+        return;
+    }
+    // The sheet that asked (the switcher) goes, so the text and the save error show.
+    state.sheet = None;
+    let name = state
+        .vault
+        .as_ref()
+        .map_or_default(|vault| vault.name.clone());
+    let text = crate::strings::format(
+        crate::strings::TextId::ToastVaultKept,
+        &state.config.locale,
+        &[("name", &name)],
+    );
+    toasts::push(
+        state,
+        ToastKind::Warning,
+        crate::IconId::TriangleAlert,
+        text,
+        None,
+        out,
+    );
+}
+
+fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
+    match *action {
+        // Handled by `action_event`.
+        Action::DocumentUnsaved { .. } | Action::DocumentFlushed { .. } => {}
         Action::AppStarted => {
             if !state.started() {
                 state.prefs_load = PrefsLoad::Loading;
@@ -441,6 +519,7 @@ fn action_event(state: &mut State, action: &Action, out: &mut Outbox) {
         }
         Action::FolderToggled { ref path } => files::folder_toggled(state, path, out),
         Action::FileOpened { ref path } => files::file_opened(state, path, out),
+        Action::FileShown { ref path } => files::file_shown(state, path, out),
         Action::RowLongPressed { ref path } => files::row_long_pressed(state, path),
         Action::EmptyTreeLongPressed => files::empty_tree_long_pressed(state),
         Action::RowDropped {

@@ -35,7 +35,8 @@
       "DismissKeyboard",
       "Announce",
       "PathChanged",
-      "LeaveApp"
+      "LeaveApp",
+      "FlushDocument"
     ],
     "ScreenId": [
       "Sidebar",
@@ -146,6 +147,15 @@
       "id": "FileDuplicate",
       "key": "file.duplicate",
       "label": "Duplicate",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Share",
+      "id": "FileShare",
+      "key": "file.share",
+      "label": "Share…",
       "shortcut": null
     },
     {
@@ -474,6 +484,7 @@
     }
   ],
   "strings": {
+    "clip.cancel": "Cancel",
     "command.file.copy_path": "Copy vault-relative path",
     "command.file.delete": "Delete",
     "command.file.duplicate": "Duplicate",
@@ -483,6 +494,7 @@
     "command.file.new_note": "New note",
     "command.file.new_todo": "New todo list",
     "command.file.rename": "Rename",
+    "command.file.share": "Share…",
     "command.settings.open": "Settings",
     "command.vault.documentation": "Datalith Documentation",
     "command.vault.open_folder": "Open folder…",
@@ -513,6 +525,7 @@
     "toast.path_copied": "Path copied",
     "toast.renamed": "Renamed · {count} links updated",
     "toast.undo": "Undo",
+    "toast.vault_kept": "Your changes couldn't be saved, so {name} stays open",
     "toast.vault_unavailable": "Can't open {name}"
   },
   "surfaces": [
@@ -585,9 +598,15 @@
         },
         {
           "availability": "Always",
-          "command": "FileCopyPath",
+          "command": "FileShare",
           "group": 1,
           "order": 0
+        },
+        {
+          "availability": "Always",
+          "command": "FileCopyPath",
+          "group": 1,
+          "order": 1
         },
         {
           "availability": "Writable",
@@ -1149,11 +1168,20 @@
             {
               "enabled": true,
               "group": 1,
+              "icon": "Share",
+              "key": "file.share",
+              "label": "command.file.share",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 1,
               "icon": "Link",
               "key": "file.copy_path",
               "label": "command.file.copy_path",
               "marked": false,
-              "order": 0
+              "order": 1
             },
             {
               "enabled": true,
@@ -1240,11 +1268,20 @@
             {
               "enabled": true,
               "group": 1,
+              "icon": "Share",
+              "key": "file.share",
+              "label": "command.file.share",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 1,
               "icon": "Link",
               "key": "file.copy_path",
               "label": "command.file.copy_path",
               "marked": false,
-              "order": 0
+              "order": 1
             }
           ],
           "surface": "sheet.file_actions"

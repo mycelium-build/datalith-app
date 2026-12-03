@@ -214,12 +214,17 @@ fn screen_name(name: &str) -> String {
 }
 
 fn read_report(path: &std::path::Path) -> Result<Report, String> {
-    use serde_json::Value;
     let text =
         std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let json: Value =
-        serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))?;
-    let bad = |what: &str, value: &Value| format!("{}: no {what} in {value}", path.display());
+    parse_report(&text, &path.display().to_string())
+}
+
+/// A report's text, `origin` naming it in errors. Every entry must say whether it is enabled, as a
+/// boolean: an incomplete report fails instead of reading as disabled.
+fn parse_report(text: &str, origin: &str) -> Result<Report, String> {
+    use serde_json::Value;
+    let json: Value = serde_json::from_str(text).map_err(|error| format!("{origin}: {error}"))?;
+    let bad = |what: &str, value: &Value| format!("{origin}: no {what} in {value}");
     let text_of = |value: &Value, name: &str| -> Result<String, String> {
         value
             .get(name)
@@ -248,7 +253,7 @@ fn read_report(path: &std::path::Path) -> Result<Report, String> {
                                 text_of(item, "label").unwrap_or_default(),
                                 item.get("enabled")
                                     .and_then(Value::as_bool)
-                                    .unwrap_or(false),
+                                    .ok_or_else(|| bad("boolean enabled", item))?,
                             ))
                         })
                         .collect::<Result<Vec<_>, String>>()?;
@@ -353,4 +358,36 @@ fn parity_walk_reports_match() {
         "the walk reports differ:\n{}",
         problems.join("\n")
     );
+}
+
+/// An entry that does not say whether it is enabled makes the report fail, rather than read as a
+/// disabled entry that may happen to match the manifest.
+#[test]
+fn a_report_entry_without_enabled_fails() {
+    let entry = |enabled: &str| {
+        format!(
+            r#"{{"steps":[{{"key":"sidebar","screen":"Sidebar","surfaces":[{{"surface":"sidebar.toolbar","items":[{{"key":"file.rename","label":"Rename"{enabled}}}]}}]}}]}}"#
+        )
+    };
+    let complete = parse_report(&entry(r#","enabled":false"#), "complete");
+    assert_eq!(
+        complete.map(|report| report
+            .first()
+            .and_then(|step| step.2.first())
+            .map(|surface| surface.1.clone())),
+        Ok(Some(vec![(
+            "file.rename".to_owned(),
+            "Rename".to_owned(),
+            false
+        )]))
+    );
+    for broken in ["", r#","enabled":null"#, r#","enabled":"false""#] {
+        let parsed = parse_report(&entry(broken), "broken");
+        assert!(
+            parsed
+                .as_ref()
+                .is_err_and(|error| error.contains("enabled")),
+            "{broken:?} gives {parsed:?}"
+        );
+    }
 }

@@ -11,6 +11,7 @@
 "command.file.rename" = "Rename"
 "command.file.move" = "Move to…"
 "command.file.duplicate" = "Duplicate"
+"command.file.share" = "Share…"
 "command.file.copy_path" = "Copy vault-relative path"
 "command.file.delete" = "Delete"
 "command.vault.switch" = "Switch vault"
@@ -37,8 +38,10 @@
 "toast.link.file_missing" = "{path} not found in {vault}"
 "toast.link.vault_missing" = "Vault {name} isn't open on this device"
 "toast.link.outside_vaults" = "Open its folder as a vault first"
+"toast.vault_kept" = "Your changes couldn't be saved, so {name} stays open"
 "long_press.new_items" = "Other new items"
 "long_press.row_actions" = "Actions"
+"clip.cancel" = "Cancel"
 
 "settings.root.title" = "Settings"
 "setting.group.general" = "General"

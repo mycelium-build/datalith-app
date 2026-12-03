@@ -76,10 +76,18 @@ pub const COMMAND_PLACEMENTS: &[Placement] = &[
         command: CommandId::FileDuplicate,
         availability: Availability::Writable,
     },
+    // Share… sits above Copy vault-relative path, in a read-only vault too (iOS §4.11).
     Placement {
         surface: SurfaceId::FileActions,
         group: 1,
         order: 0,
+        command: CommandId::FileShare,
+        availability: Availability::Always,
+    },
+    Placement {
+        surface: SurfaceId::FileActions,
+        group: 1,
+        order: 1,
         command: CommandId::FileCopyPath,
         availability: Availability::Always,
     },

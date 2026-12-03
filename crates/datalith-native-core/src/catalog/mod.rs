@@ -41,6 +41,8 @@ flat_enum! {
         FileRename,
         FileMove,
         FileDuplicate,
+        /// The system share sheet with a file (iOS §4.11): its row's, never a folder's.
+        FileShare,
         FileCopyPath,
         FileDelete,
         VaultSwitch,
@@ -308,6 +310,9 @@ impl CommandId {
             }
             Self::FileDuplicate => {
                 CommandSpec::new("file.duplicate", TextId::CommandFileDuplicate, IconId::Copy)
+            }
+            Self::FileShare => {
+                CommandSpec::new("file.share", TextId::CommandFileShare, IconId::Share)
             }
             Self::FileCopyPath => {
                 CommandSpec::new("file.copy_path", TextId::CommandFileCopyPath, IconId::Link)

@@ -90,6 +90,25 @@ pub fn catalog(locale: &str) -> Catalog {
     catalog::build(locale)
 }
 
+/// The words of the share-in surfaces (the iOS share extension, Android `ClipActivity`).
+///
+/// They run outside the app's core and draw their own controls (a documented exception,
+/// `scripts/mobile/parity-allow.toml`), but their words are the core's.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ClipView {
+    /// The button that leaves without saving.
+    pub cancel: String,
+}
+
+/// The share-in surfaces' words (see [`ClipView`]).
+#[uniffi::export]
+#[must_use]
+pub fn clip_view(locale: &str) -> ClipView {
+    ClipView {
+        cancel: strings::text(strings::TextId::ClipCancel, locale).to_owned(),
+    }
+}
+
 /// Hands the preferences an app kept before the core over to `prefs.json` in `data_dir`.
 ///
 /// Once: nothing is written when `prefs.json` exists. Returns whether it wrote. Call it before

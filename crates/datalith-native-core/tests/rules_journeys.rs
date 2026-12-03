@@ -343,6 +343,7 @@ fn a_card_gets_its_file_actions() -> TestResult {
             "file.rename",
             "file.move",
             "file.duplicate",
+            "file.share",
             "file.copy_path",
             "file.delete"
         ]
@@ -377,7 +378,7 @@ fn a_card_gets_its_file_actions() -> TestResult {
     });
     assert!(!fixture.join(&card).exists());
 
-    // Read-only: only the copy remains, and no write runs.
+    // Read-only: only Share and the copy remain, and no write runs.
     shell.dispatch(Action::Command {
         id: CommandId::VaultSwitch,
     });
@@ -391,7 +392,7 @@ fn a_card_gets_its_file_actions() -> TestResult {
             .iter()
             .map(|item| item.key.as_str())
             .collect::<Vec<_>>(),
-        ["file.copy_path"]
+        ["file.share", "file.copy_path"]
     );
     shell.jobs.clear();
     for id in [
@@ -526,4 +527,236 @@ fn one_folder_is_one_recent_vault() -> TestResult {
     assert_eq!(rows.len(), 2);
     assert!(matches!(shell.state().sheet, Some(Sheet::Vaults)));
     Ok(())
+}
+
+fn open_requests(shell: &TestShell) -> u64 {
+    shell.snapshot().shell.map_or(0, |view| view.open_requests)
+}
+
+fn toasts_say(shell: &TestShell, text: &str) -> bool {
+    toast_texts(shell).iter().any(|toast| toast == text)
+}
+
+/// Second review, bug 1 (blocker): leaving a vault while the shell holds text it could not save
+/// first asks the shell to save; a failed save keeps the vault, and with it the text. Every way out
+/// of the vault waits: a recent row, a pick, the documentation, a link into another vault, removing
+/// the open vault.
+#[test]
+fn leaving_the_vault_waits_for_unsaved_text() -> TestResult {
+    let _documentation = documentation_lock();
+    let dir = tempfile::tempdir().map_err(error)?;
+    let a = vault(dir.path(), "A")?;
+    let b = vault(dir.path(), "B")?;
+    let mut shell = started(dir.path());
+    pick(&mut shell, &b, "B");
+    pick(&mut shell, &a, "A");
+    let first = session(&shell).ok_or("A has no session")?;
+    shell.dispatch(Action::DocumentUnsaved { unsaved: true });
+    let leaving = [
+        Action::VaultSelected { grant: grant(&b) },
+        Action::VaultPicked {
+            grant: grant(&b),
+            name: "B".to_owned(),
+        },
+        Action::Command {
+            id: CommandId::VaultOpenDocumentation,
+        },
+        Action::OpenLink {
+            vault: LinkVault::Documentation,
+            path: "Welcome.md".to_owned(),
+        },
+        Action::VaultRowCommand {
+            grant: grant(&a),
+            id: CommandId::VaultRemove,
+        },
+    ];
+    for action in leaving {
+        shell.dispatch(Action::Command {
+            id: CommandId::VaultSwitch,
+        });
+        shell.effects.clear();
+        shell.dispatch(action.clone());
+        assert_eq!(shell.effects, [Effect::FlushDocument], "{action:?}");
+        assert_eq!(session(&shell), Some(first), "{action:?} left A unsaved");
+        // The save failed: A stays open, with its text; the switcher goes and a toast says why.
+        shell.dispatch(Action::DocumentFlushed { saved: false });
+        assert_eq!(
+            session(&shell),
+            Some(first),
+            "{action:?} left A after a failed save"
+        );
+        assert_eq!(sheet(&shell), None);
+        assert!(toasts_say(
+            &shell,
+            "Your changes couldn't be saved, so A stays open"
+        ));
+        assert_eq!(target(&shell), Some(VaultRef::Folder { grant: grant(&a) }));
+    }
+    // Saved: the switch goes on.
+    shell.effects.clear();
+    shell.dispatch(Action::VaultSelected { grant: grant(&b) });
+    assert_eq!(shell.effects, [Effect::FlushDocument]);
+    shell.dispatch(Action::DocumentFlushed { saved: true });
+    assert_eq!(target(&shell), Some(VaultRef::Folder { grant: grant(&b) }));
+    assert!(!shell.state().document_unsaved);
+    // A late answer, or one nobody asked for, changes nothing.
+    shell.dispatch(Action::DocumentFlushed { saved: true });
+    assert_eq!(target(&shell), Some(VaultRef::Folder { grant: grant(&b) }));
+    // With nothing unsaved, the switch is immediate and the shell is not asked.
+    shell.effects.clear();
+    shell.dispatch(Action::VaultSelected { grant: grant(&a) });
+    assert!(!shell.effects.contains(&Effect::FlushDocument));
+    assert_eq!(target(&shell), Some(VaultRef::Folder { grant: grant(&a) }));
+    // Unsaved text does not hold what stays in the vault.
+    shell.dispatch(Action::DocumentUnsaved { unsaved: true });
+    shell.effects.clear();
+    shell.dispatch(Action::FileOpened {
+        path: "Basics.md".to_owned(),
+    });
+    shell.dispatch(Action::FolderToggled {
+        path: "formats".to_owned(),
+    });
+    assert!(shell.effects.is_empty(), "{:?}", shell.effects);
+    assert_eq!(current(&shell).as_deref(), Some("Basics.md"));
+    Ok(())
+}
+
+/// Second review, bug 2: a tapped row asks the shell to show it even when it is the current file
+/// already (the shell may show another: a followed link to a plain file, a navigation that
+/// failed). What the shell showed by itself becomes current without asking it again.
+#[test]
+fn a_tapped_row_is_shown_again_even_when_current() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path(), "Fixture")?;
+    std::fs::write(fixture.join("notes.txt"), "plain").map_err(error)?;
+    let mut shell = started(dir.path());
+    pick(&mut shell, &fixture, "Fixture");
+    let start = open_requests(&shell);
+    shell.dispatch(Action::FileOpened {
+        path: "Basics.md".to_owned(),
+    });
+    assert_eq!(open_requests(&shell), start + 1);
+    // The shell followed a link elsewhere, but the core was not told (a plain file): the same row
+    // again is a new request.
+    shell.dispatch(Action::FileOpened {
+        path: "Basics.md".to_owned(),
+    });
+    assert_eq!(open_requests(&shell), start + 2);
+    assert_eq!(current(&shell).as_deref(), Some("Basics.md"));
+    // A file the shell showed itself: current, no request.
+    shell.dispatch(Action::FileShown {
+        path: "Search.md".to_owned(),
+    });
+    assert_eq!(current(&shell).as_deref(), Some("Search.md"));
+    assert_eq!(open_requests(&shell), start + 2);
+    // A plain file or a folder it showed changes nothing.
+    for path in ["notes.txt", "formats"] {
+        shell.dispatch(Action::FileShown {
+            path: path.to_owned(),
+        });
+        assert_eq!(current(&shell).as_deref(), Some("Search.md"), "{path}");
+        assert_eq!(sheet(&shell), None, "{path}");
+    }
+    // A link's file is a request too.
+    shell.dispatch(Action::OpenLink {
+        vault: LinkVault::Folder {
+            grant: grant(&fixture),
+            name: "Fixture".to_owned(),
+        },
+        path: "Search.md".to_owned(),
+    });
+    assert_eq!(open_requests(&shell), start + 3);
+    Ok(())
+}
+
+/// Second review, bug 3: Share… is back in a file's action sheet, above Copy vault-relative path,
+/// read-only vaults included, and on a kanban card's file actions; it asks for the system share
+/// sheet with the pressed row's file. A folder has none.
+#[test]
+fn share_sends_the_pressed_file_to_the_share_sheet() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path(), "Fixture")?;
+    let mut shell = started(dir.path());
+    pick(&mut shell, &fixture, "Fixture");
+    shell.dispatch(Action::FileOpened {
+        path: "Search.md".to_owned(),
+    });
+    shell.dispatch(Action::RowLongPressed {
+        path: "Basics.md".to_owned(),
+    });
+    let Some(SheetView::Actions { actions, .. }) = sheet(&shell) else {
+        return Err("no file actions".to_owned());
+    };
+    let keys: Vec<&str> = actions.items.iter().map(|item| item.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            "file.rename",
+            "file.move",
+            "file.duplicate",
+            "file.share",
+            "file.copy_path",
+            "file.delete"
+        ]
+    );
+    assert_eq!(
+        actions.items.get(3).map(|item| item.label.as_str()),
+        Some("Share…")
+    );
+    shell.effects.clear();
+    shell.dispatch(Action::Command {
+        id: CommandId::FileShare,
+    });
+    assert_eq!(
+        shell.effects,
+        [Effect::Share {
+            title: "Basics.md".to_owned(),
+            text: String::new(),
+            file: Some("Basics.md".to_owned()),
+        }]
+    );
+    assert_eq!(sheet(&shell), None);
+    // A folder's sheet has no Share, and a folder is never shared.
+    shell.dispatch(Action::RowLongPressed {
+        path: "formats".to_owned(),
+    });
+    let Some(SheetView::Actions { actions, .. }) = sheet(&shell) else {
+        return Err("no folder actions".to_owned());
+    };
+    assert!(actions.items.iter().all(|item| item.key != "file.share"));
+    shell.effects.clear();
+    shell.dispatch(Action::Command {
+        id: CommandId::FileShare,
+    });
+    shell.dispatch(Action::SheetDismissed);
+    shell.dispatch(Action::RowCommand {
+        path: "formats".to_owned(),
+        id: CommandId::FileShare,
+    });
+    assert!(shell.effects.is_empty(), "{:?}", shell.effects);
+    // A kanban card's file actions carry it, for the card's file.
+    let sidebar = shell.snapshot().sidebar.ok_or("no sidebar")?;
+    assert!(
+        sidebar
+            .file_actions
+            .items
+            .iter()
+            .any(|item| item.key == "file.share")
+    );
+    shell.dispatch(Action::RowCommand {
+        path: "Basics.md".to_owned(),
+        id: CommandId::FileShare,
+    });
+    assert!(matches!(
+        shell.effects.as_slice(),
+        [Effect::Share { file: Some(file), .. }] if file == "Basics.md"
+    ));
+    Ok(())
+}
+
+/// Second review, item 6: the share-in surfaces' Cancel is the core's word.
+#[test]
+fn the_clipper_cancel_is_the_cores_word() {
+    assert_eq!(datalith_native_core::clip_view("en").cancel, "Cancel");
+    assert_eq!(datalith_native_core::clip_view("fr-FR").cancel, "Cancel");
 }
