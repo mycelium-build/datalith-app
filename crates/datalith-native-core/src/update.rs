@@ -89,10 +89,10 @@ pub struct State {
     /// The shell holds document text it has not saved (`Action::DocumentUnsaved`), in the open
     /// vault: leaving the document waits for the shell to save.
     pub document_unsaved: bool,
-    /// An action that would leave the shown document (another file, reading, another vault),
-    /// held until the shell answers `Effect::FlushDocument`: it goes on once the text is saved
-    /// and is dropped otherwise.
-    pub held: Option<Action>,
+    /// What would leave the shown document (another file, reading, another vault), held until
+    /// the shell answers `Effect::FlushDocument`: it goes on once the text is saved and is dropped
+    /// otherwise.
+    pub held: Option<Held>,
     /// A link that came before the preferences were read: handled once they are.
     pub pending_link: Option<(LinkVault, String)>,
     pub theme: ThemeView,
@@ -308,12 +308,13 @@ pub enum Job {
         visit: u64,
         path: String,
     },
-    /// Toggles task `index` of `path`, if the file still holds `expected`.
+    /// Toggles the task of `path` whose mark sits at byte `mark`, if the file still holds
+    /// `expected`.
     ToggleTask {
         session: u64,
         visit: u64,
         path: String,
-        index: usize,
+        mark: usize,
         checked: bool,
         expected: String,
     },
@@ -450,6 +451,15 @@ pub fn update(state: &mut State, event: Event, out: &mut Outbox) {
     state.lifecycle.prefs = prefs_status(state);
 }
 
+/// A change of the shown document that waits for the shell to save its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// An action of the user.
+    Action(Action),
+    /// A file a write reported done (a note just created, a delete undone), to show.
+    Show { path: String, how: document::How },
+}
+
 /// Leaving the vault never drops text the shell could not save (architecture §9.1): while the shell
 /// reports unsaved text, an action that would close or replace the open vault is held, and the
 /// shell is asked to save first. It goes on once the shell saved; a failed save keeps the vault,
@@ -466,13 +476,40 @@ fn action_event(state: &mut State, action: &Action, out: &mut Outbox) {
         }
         _ => {}
     }
-    if state.document_unsaved && leaves_document(state, action) {
-        if state.held.replace(action.clone()).is_none() {
-            out.effects.push(Effect::FlushDocument);
-        }
+    let held = Held::Action(action.clone());
+    if state.document_unsaved && leaves_document(state, &held) {
+        hold(state, held, out);
         return;
     }
     apply_action(state, action, out);
+}
+
+/// Shows `path`, a file a write reported done, once the shell saved the text it holds: the same
+/// rule as an action that leaves the document.
+pub fn show_or_hold(state: &mut State, path: &str, how: document::How, out: &mut Outbox) {
+    let held = Held::Show {
+        path: path.to_owned(),
+        how,
+    };
+    if state.document_unsaved && leaves_document(state, &held) {
+        hold(state, held, out);
+        return;
+    }
+    apply_held(state, held, out);
+}
+
+/// Keeps `held` until the shell saved; the shell is asked once.
+fn hold(state: &mut State, held: Held, out: &mut Outbox) {
+    if state.held.replace(held).is_none() {
+        out.effects.push(Effect::FlushDocument);
+    }
+}
+
+fn apply_held(state: &mut State, held: Held, out: &mut Outbox) {
+    match held {
+        Held::Action(action) => apply_action(state, &action, out),
+        Held::Show { path, how } => document::show(state, &path, how, out),
+    }
 }
 
 /// What the shell's unsaved text belongs to: the vault, the visit, and editing.
@@ -484,11 +521,11 @@ fn document_key(state: &State) -> (Option<u64>, Option<u64>, bool) {
     )
 }
 
-/// Whether `action` would leave the shown document (another vault, another visit, reading): it
-/// is tried on a copy of the state.
-fn leaves_document(state: &State, action: &Action) -> bool {
+/// Whether `held` would leave the shown document (another vault, another visit, reading): it is
+/// tried on a copy of the state.
+fn leaves_document(state: &State, held: &Held) -> bool {
     let mut trial = state.clone();
-    apply_action(&mut trial, action, &mut Outbox::default());
+    apply_held(&mut trial, held.clone(), &mut Outbox::default());
     document_key(&trial) != document_key(state)
 }
 
@@ -499,12 +536,15 @@ fn document_flushed(state: &mut State, saved: bool, out: &mut Outbox) {
     };
     if saved {
         state.document_unsaved = false;
-        action_event(state, &held, out);
+        match held {
+            Held::Action(action) => action_event(state, &action, out),
+            Held::Show { path, how } => show_or_hold(state, &path, how, out),
+        }
         return;
     }
     // The sheet that asked (the switcher) goes, so the text and the save error show.
     let mut trial = state.clone();
-    apply_action(&mut trial, &held, &mut Outbox::default());
+    apply_held(&mut trial, held, &mut Outbox::default());
     let session = |state: &State| state.vault.as_ref().map(|vault| vault.session);
     let left_vault = session(&trial) != session(state);
     state.sheet = None;

@@ -418,15 +418,16 @@ impl VaultSession {
         Ok(self.render(&path, text))
     }
 
-    /// Checks task `index` of the note at `key` off, or back on when it is `checked`, if the
-    /// file still holds `expected`: the text it was rendered from. Returns the note as written.
+    /// Checks the task of the note at `key` whose mark sits at byte `mark` off, or back on when
+    /// it is `checked`, if the file still holds `expected`: the text it was rendered from.
+    /// Returns the note as written.
     ///
     /// # Errors
     /// The vault is read-only, the file changed since, or it cannot be written.
     pub fn toggle_task(
         &self,
         key: &str,
-        index: usize,
+        mark: usize,
         checked: bool,
         expected: &str,
     ) -> Result<NoteContent, String> {
@@ -440,10 +441,11 @@ impl VaultSession {
         if current.as_ref() != expected.as_bytes() {
             return Err("the note changed on disk".to_owned());
         }
-        let (range, mark) = datalith_core::markdown::source::toggle_task(expected, index, checked)
-            .ok_or_else(|| "the task is no longer there".to_owned())?;
+        let (range, replacement) =
+            datalith_core::markdown::source::toggle_task_at(expected, mark, checked)
+                .ok_or_else(|| "the task is no longer there".to_owned())?;
         let mut text = expected.to_owned();
-        text.replace_range(range, mark);
+        text.replace_range(range, replacement);
         source::save_version(&path, Some(expected.as_bytes()), text.as_bytes())
             .map_err(|error| error.to_string())?;
         self.catalog.refresh_paths(vec![path.clone()]);

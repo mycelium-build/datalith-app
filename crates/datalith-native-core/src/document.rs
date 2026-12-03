@@ -233,7 +233,8 @@ pub fn show(state: &mut State, path: &str, how: How, out: &mut Outbox) {
         .zip(vault.visit.as_ref())
         .map(|(path, visit)| HistoryEntry {
             path,
-            position: visit.position.clone(),
+            // Left without scrolling: where it was put back.
+            position: visit.position.clone().or_else(|| visit.restore.clone()),
         });
     let created = how == How::Created;
     // Its row shows in the tree; a vault reopened keeps the folders as they were left.
@@ -518,7 +519,7 @@ pub fn checkbox_tapped(state: &mut State, block: u32, out: &mut Outbox) {
     let Some(note) = reading(state) else {
         return;
     };
-    let Some((index, checked)) = note.rendered.task(block) else {
+    let Some((mark, checked)) = note.rendered.task(block) else {
         return;
     };
     let expected = note.source.clone();
@@ -530,7 +531,7 @@ pub fn checkbox_tapped(state: &mut State, block: u32, out: &mut Outbox) {
             session: vault.session,
             visit: visit.id,
             path: path.clone(),
-            index,
+            mark,
             checked,
             expected,
         });

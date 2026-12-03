@@ -194,7 +194,7 @@ impl JobContext {
                 session,
                 visit,
                 path,
-                index,
+                mark,
                 checked,
                 expected,
             } => JobResult::TaskToggled {
@@ -202,7 +202,7 @@ impl JobContext {
                 visit,
                 result: vault::current(&self.session, session)
                     .ok_or_else(|| "the vault was closed".to_owned())
-                    .and_then(|current| current.toggle_task(&path, index, checked, &expected)),
+                    .and_then(|current| current.toggle_task(&path, mark, checked, &expected)),
             },
             Job::FollowLink {
                 session,

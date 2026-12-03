@@ -1320,9 +1320,9 @@ pub fn file_done(
                 Some(Ok(entries)) => set_entries(state, entries),
                 Some(Err(_)) | None => read_tree(state, out),
             }
-            // Shown once the tree lists it.
+            // Shown once the tree lists it, and once the shell saved the text it holds.
             if let Some((path, how)) = shown {
-                document::show(state, &path, how, out);
+                crate::update::show_or_hold(state, &path, how, out);
             }
             // A rename rewrites links, maybe in the note shown.
             if matches!(op, FileOp::Rename { .. }) {

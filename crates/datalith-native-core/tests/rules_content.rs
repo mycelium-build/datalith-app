@@ -725,3 +725,128 @@ fn base_rows_open_as_links() -> TestResult {
     assert_eq!(path(&shell).as_deref(), Some("Overview.base"));
     Ok(())
 }
+
+/// S2C review, bug A1 (blocker): a note created from the docked sidebar while the editor holds
+/// unsaved text waits for the save before it replaces the editor; a failed save keeps the editor.
+#[test]
+fn creating_a_note_waits_for_unsaved_text() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Wide);
+    let create = |shell: &mut TestShell, name: &str| {
+        command(shell, CommandId::FileNewNote);
+        shell.effects.clear();
+        shell.dispatch(Action::SheetSubmit {
+            text: name.to_owned(),
+        });
+    };
+    open(&mut shell, "Basics.md");
+    command(&mut shell, CommandId::NoteEdit);
+    let editor = editing(&shell)?.ok_or("not editing")?;
+    shell.dispatch(Action::DocumentUnsaved { unsaved: true });
+    create(&mut shell, "Meeting");
+    assert!(fixture.join("Meeting.md").exists(), "the note is created");
+    assert_eq!(shell.effects, [Effect::FlushDocument]);
+    assert_eq!(path(&shell).as_deref(), Some("Basics.md"));
+    assert_eq!(
+        editing(&shell)?.map(|start| start.generation),
+        Some(editor.generation),
+        "the editor is not replaced before the save"
+    );
+    // The save failed: the editor stays, with its text, and a toast says so.
+    shell.dispatch(Action::DocumentFlushed { saved: false });
+    assert_eq!(path(&shell).as_deref(), Some("Basics.md"));
+    assert_eq!(
+        editing(&shell)?.map(|start| start.generation),
+        Some(editor.generation)
+    );
+    assert!(shell.state().document_unsaved);
+    assert!(
+        toasts(&shell)
+            .iter()
+            .any(|text| text.contains("stays in editing"))
+    );
+    // Saved: the new note opens in editing.
+    create(&mut shell, "Agenda");
+    assert_eq!(shell.effects, [Effect::FlushDocument]);
+    shell.dispatch(Action::DocumentFlushed { saved: true });
+    assert_eq!(path(&shell).as_deref(), Some("Agenda.md"));
+    assert!(editing(&shell)?.is_some_and(|start| start.focus));
+    Ok(())
+}
+
+/// S2C review, bug A2 (blocker): a checkbox toggles the task it is drawn for, even when the source
+/// holds markers the reader shows no checkbox for (a loose list's items).
+#[test]
+fn a_checkbox_toggles_its_own_task() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let text =
+        "# Tasks\n\n- [ ] Call the shop\n\n- [ ] Pay rent\n\n## Work\n\n- [ ] Send invoice\n";
+    std::fs::write(fixture.join("Tasks.md"), text).map_err(error)?;
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
+    open(&mut shell, "Tasks.md");
+    let (block, _, _) = span_of(&shell, "Send invoice")?;
+    shell.dispatch(Action::ReaderCheckboxTapped { block });
+    let written = std::fs::read_to_string(fixture.join("Tasks.md")).map_err(error)?;
+    assert_eq!(
+        written,
+        "# Tasks\n\n- [ ] Call the shop\n\n- [ ] Pay rent\n\n## Work\n\n- [x] Send invoice\n"
+    );
+    let reader = reader(&shell)?;
+    let task = reader
+        .blocks
+        .iter()
+        .find(|block| block.spans.iter().any(|span| span.text == "Send invoice"))
+        .and_then(|block| block.task);
+    assert_eq!(task, Some(true));
+    Ok(())
+}
+
+/// S2C review, bug A3: a visit shown at a restored position keeps it when left without scrolling,
+/// so a second ← restores it again.
+#[test]
+fn a_restored_position_survives_a_second_back() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
+    open(&mut shell, "Welcome.md");
+    viewport(&mut shell, "welcome-scrolled")?;
+    tap(&mut shell, "Basics", 1)?;
+    command(&mut shell, CommandId::NavBack);
+    command(&mut shell, CommandId::NavForward);
+    command(&mut shell, CommandId::NavBack);
+    let back = document(&shell)?;
+    assert_eq!(back.path.as_deref(), Some("Welcome.md"));
+    assert_eq!(
+        back.restore.map(|position| position.encoded).as_deref(),
+        Some("welcome-scrolled")
+    );
+    Ok(())
+}
+
+/// The UTF-16 offset of `needle` in `text`, after byte `from`.
+fn offset_of(text: &str, needle: &str, from: usize) -> Result<u32, String> {
+    let at = text
+        .get(from..)
+        .and_then(|rest| rest.find(needle))
+        .ok_or_else(|| format!("no {needle:?}"))?
+        .saturating_add(from);
+    u32::try_from(text.get(..at).unwrap_or_default().encode_utf16().count()).map_err(error)
+}
+
+/// S2C review, bug A4: two taps on the paragraph after an indented code block edit there, not on
+/// the code's last line.
+#[test]
+fn a_double_tap_after_indented_code_edits_where_it_lands() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let fixture = vault(dir.path())?;
+    let text = "Intro line.\n\n    let a = 1;\n    let b = 2;\n\nAfter the code.\n";
+    std::fs::write(fixture.join("Code.md"), text).map_err(error)?;
+    let mut shell = opened(dir.path(), &fixture, LayoutClass::Compact);
+    open(&mut shell, "Code.md");
+    tap(&mut shell, "After the code.", 2)?;
+    let caret = editing(&shell)?.and_then(|start| start.caret);
+    assert_eq!(caret, Some(offset_of(text, "After the code.", 0)?));
+    Ok(())
+}

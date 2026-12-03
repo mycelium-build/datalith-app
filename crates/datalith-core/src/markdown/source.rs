@@ -103,6 +103,24 @@ pub fn toggle_task(
     (marker.checked == checked).then_some((marker.mark, if checked { " " } else { "x" }))
 }
 
+/// The edit that checks the task whose mark (the character between the brackets) starts at
+/// byte `mark` off, or back on, when it is still `checked` as rendered.
+///
+/// A reader that names a task
+/// by where its marker sits never toggles another one, even when it shows fewer checkboxes than
+/// the source holds (a loose list's items).
+#[must_use]
+pub fn toggle_task_at(
+    text: &str,
+    mark: usize,
+    checked: bool,
+) -> Option<(Range<usize>, &'static str)> {
+    let marker = task_markers(text)
+        .into_iter()
+        .find(|marker| marker.mark.start == mark)?;
+    (marker.checked == checked).then_some((marker.mark, if checked { " " } else { "x" }))
+}
+
 /// The edit that flips the boolean property `key`, written on one line of
 /// the frontmatter as `key: true` or `key: false`.
 #[must_use]
@@ -181,6 +199,17 @@ mod tests {
         // A task changed since it was rendered is left alone.
         assert_eq!(toggle_task(text, 0, true), None);
         assert_eq!(toggle_task(text, 5, false), None);
+    }
+
+    #[test]
+    fn a_task_is_toggled_by_where_its_marker_sits() {
+        let text = "- [ ] one\n\n- [ ] two\n\n## Work\n\n- [ ] three\n";
+        let three = text.find("[ ] three").expect("three").saturating_add(1);
+        let once = apply(text, toggle_task_at(text, three, false).expect("three"));
+        assert!(once.contains("- [x] three") && once.contains("- [ ] one"));
+        // Not a marker, or no longer as rendered: left alone.
+        assert_eq!(toggle_task_at(text, three.saturating_add(1), false), None);
+        assert_eq!(toggle_task_at(text, three, true), None);
     }
 
     #[test]

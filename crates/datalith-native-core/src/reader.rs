@@ -121,6 +121,9 @@ pub struct ReaderView {
     pub placeholder: Option<String>,
     /// A task checkbox toggles on a tap: false in a read-only vault, where they are inert.
     pub tasks_enabled: bool,
+    /// The name of two taps (editing there), for the `VoiceOver` and `TalkBack` action that does
+    /// the same: `None` in a read-only vault, which never edits.
+    pub edit_action: Option<String>,
 }
 
 /// A rendered note and what the core keeps beside it to act on taps.
@@ -129,7 +132,10 @@ pub struct Rendered {
     pub view: ReaderView,
     /// Per block, per span: the link it follows (a URL as the parser gives it).
     pub links: Vec<Vec<Option<String>>>,
-    /// Per block: its task's index among the note's tasks, in source order.
+    /// Per block: where its task's mark (the character between the brackets) sits in the
+    /// source, in bytes. The writer finds the task by the same offset
+    /// (`datalith_core::markdown::source::toggle_task_at`), so a tap never toggles another task,
+    /// whatever markers the reader shows no checkbox for.
     pub tasks: Vec<Option<usize>>,
     /// Per property, per value: the link a value follows.
     pub property_links: Vec<Vec<Option<String>>>,
@@ -145,13 +151,41 @@ impl Rendered {
             .as_deref()
     }
 
-    /// The task index of `block`, and whether it is checked as shown.
+    /// Where the task mark of `block` sits in the source (bytes), and whether it is checked as
+    /// shown.
     #[must_use]
     pub fn task(&self, block: u32) -> Option<(usize, bool)> {
         let at = usize::try_from(block).ok()?;
-        let index = (*self.tasks.get(at)?)?;
+        let mark = (*self.tasks.get(at)?)?;
         let checked = self.view.blocks.get(at)?.task?;
-        Some((index, checked))
+        Some((mark, checked))
+    }
+
+    /// The vault file an image span shows, if it is one.
+    #[must_use]
+    pub fn image(&self, block: u32, span: u32) -> Option<&str> {
+        self.view
+            .blocks
+            .get(usize::try_from(block).ok()?)?
+            .spans
+            .get(usize::try_from(span).ok()?)
+            .filter(|span| span.role == SpanRole::Image)?
+            .file
+            .as_deref()
+    }
+
+    /// The span of `block` a press reported: `span` when given, else the one holding
+    /// `source_offset` (UTF-16).
+    #[must_use]
+    pub fn span_at(&self, block: u32, span: Option<u32>, source_offset: u32) -> Option<u32> {
+        if span.is_some() {
+            return span;
+        }
+        let spans = &self.view.blocks.get(usize::try_from(block).ok()?)?.spans;
+        let at = spans
+            .iter()
+            .position(|span| (span.source_start..span.source_end).contains(&source_offset))?;
+        u32::try_from(at).ok()
     }
 
     /// The link of a property's value, if it is one.
@@ -320,6 +354,22 @@ impl<'a> Positions<'a> {
         (self.range(&bytes), leaf.wiki)
     }
 
+    /// The source range of a code block's content: every leaf of the block, which an indented
+    /// block splits into one per line (its indentation between them), so none is left for the
+    /// next block.
+    fn take_code(&mut self) -> (u32, u32) {
+        let Some(first) = self.leaves.pop_front() else {
+            return self.range(&(self.end..self.end));
+        };
+        let mut bytes = first.bytes;
+        while let Some(next) = self.leaves.front().filter(|next| next.block == first.block) {
+            bytes.end = next.bytes.end.max(bytes.end);
+            self.leaves.pop_front();
+        }
+        self.end = first.block.end;
+        self.range(&bytes)
+    }
+
     fn inlines(&mut self, values: &[MarkdownInline], style: &Draft, spans: &mut Vec<Draft>) {
         for inline in values {
             let mut span = style.clone();
@@ -442,7 +492,7 @@ impl<'a> Positions<'a> {
                 }
                 MarkdownBlock::Code { content, .. } => {
                     row.kind = ReaderBlockKind::Code;
-                    let ((source_start, source_end), _) = self.take(content);
+                    let (source_start, source_end) = self.take_code();
                     let mut code = style;
                     code.span.text.clone_from(content);
                     code.span.code = true;
@@ -539,14 +589,28 @@ pub fn render(text: &str, resolve: &mut dyn FnMut(&str) -> Option<String>) -> Re
     );
     let mut drafts = Vec::new();
     Positions::new(body).blocks(&document.blocks, 0, 0, &mut drafts);
-    let mut tasks = 0_usize;
+    // Every task marker of the source, as the writer finds them, with its UTF-16 offset.
+    let markers: Vec<(usize, u32)> = datalith_core::markdown::source::task_markers(text)
+        .into_iter()
+        .map(|marker| {
+            let start = marker.mark.start;
+            (start, units(text.get(..start).unwrap_or_default()))
+        })
+        .collect();
     for (index, (mut block, spans)) in drafts.into_iter().enumerate() {
         block.id = u32::try_from(index).unwrap_or(u32::MAX);
         block.source_start = block.source_start.saturating_add(base);
         block.source_end = block.source_end.saturating_add(base);
-        rendered.tasks.push(block.task.map(|_| {
-            tasks = tasks.saturating_add(1);
-            tasks.saturating_sub(1)
+        // A task's marker is the last one before its text.
+        let text_start = spans.first().map_or(block.source_end, |draft| {
+            draft.span.source_start.saturating_add(base)
+        });
+        rendered.tasks.push(block.task.and_then(|_| {
+            markers
+                .iter()
+                .rev()
+                .find(|(_, at)| *at < text_start)
+                .map(|(mark, _)| *mark)
         }));
         let mut links = Vec::with_capacity(spans.len());
         for draft in spans {
@@ -564,7 +628,7 @@ pub fn render(text: &str, resolve: &mut dyn FnMut(&str) -> Option<String>) -> Re
             if draft.image {
                 span.file = file;
             }
-            // An image is not followed: a tap on it is the image viewer's (S9C).
+            // An image is not followed as a link: a tap shows its file (`Rendered::image`).
             links.push(draft.link.filter(|_| !draft.image));
             block.spans.push(span);
         }
@@ -635,9 +699,16 @@ mod tests {
             view.blocks[7].spans[0].file.as_deref(),
             Some("img/cover.png")
         );
-        // Tasks count in source order; the nested item is numbered and deeper.
-        assert_eq!(rendered.task(2), Some((0, false)));
-        assert_eq!(rendered.task(3), Some((1, true)));
+        // Tasks are named by where their mark sits; the nested item is numbered and deeper.
+        let mark = |task: &str| text.find(task).map(|at| at.saturating_add(1));
+        assert_eq!(
+            rendered.task(2).map(|(at, c)| (Some(at), c)),
+            Some((mark("[ ] one"), false))
+        );
+        assert_eq!(
+            rendered.task(3).map(|(at, c)| (Some(at), c)),
+            Some((mark("[x] two"), true))
+        );
         assert_eq!(rendered.task(4), None);
         assert_eq!((view.blocks[4].level, view.blocks[4].number), (1, Some(1)));
         // Links are kept per span, images are not followed.
@@ -663,6 +734,52 @@ mod tests {
             utf16(text, view.blocks[0].source_start, view.blocks[0].source_end).trim_end(),
             "# Hé 😀"
         );
+    }
+
+    /// S2C review, bug A4: over every kind of block, each span reads back exactly its own text
+    /// in the source, so two taps k units into a span put the caret k units into its source, not
+    /// one before or after; and the spans run forward, none reaching back into an earlier block.
+    #[test]
+    fn carets_land_exactly_over_every_kind_of_block() {
+        let text = "---\ntitle: T\ntags: [a]\n---\n# Heading é\n\nPara *one* and `code`.\n\n```rust\nfn main() {}\n```\n\n    indented a\n    indented b\n\nAfter indented.\n\n- tight one\n- tight two\n\nBetween.\n\n- loose one\n\n- loose two\n\n1. first\n\n   second para\n2. next 😀\n\n> quoted\n> more\n\n> > deep\n\n| A | B |\n|---|---|\n| x | 😀 |\n\n- [ ] task\n\n      code in a list\n\n***\n\n## Tail\n\nLast words.\n";
+        let rendered = render(text, &mut |_| None);
+        let mut last_end = 0_u32;
+        let mut seen = Vec::new();
+        for block in &rendered.view.blocks {
+            for span in block.spans.iter().filter(|span| !span.text.is_empty()) {
+                let source = utf16(text, span.source_start, span.source_end);
+                if block.kind == ReaderBlockKind::Code {
+                    // An indented block's source holds its indentation; the text does not.
+                    let unindented: String = source
+                        .split_inclusive('\n')
+                        .map(|line| line.strip_prefix("    ").unwrap_or(line))
+                        .collect();
+                    assert_eq!(unindented.trim_end(), span.text.trim_end(), "{block:?}");
+                } else {
+                    assert_eq!(source, span.text, "{block:?}");
+                }
+                assert!(span.source_start >= last_end, "{span:?} reaches back");
+                last_end = span.source_end;
+                seen.push(span.text.clone());
+            }
+        }
+        for expected in [
+            "Heading é",
+            "fn main() {}\n",
+            "After indented.",
+            "loose two",
+            "second para",
+            "deep",
+            "😀",
+            "code in a list\n",
+            "Last words.",
+        ] {
+            assert!(
+                seen.iter()
+                    .any(|text| text.trim_end() == expected.trim_end()),
+                "{expected:?} not in {seen:?}"
+            );
+        }
     }
 
     #[test]
