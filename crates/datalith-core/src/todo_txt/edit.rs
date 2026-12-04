@@ -85,13 +85,14 @@ pub fn update(todo: &mut TodoTxt, index: usize, patch: TaskPatch) -> Result<(), 
 
 #[must_use]
 pub fn description_patch(value: &str) -> TaskPatch {
-    let parsed = TodoTxtParser::new().parse_line(value).ok();
+    let value = value.trim();
+    // The description is kept as typed: a leading date, priority or `x ` is part of it. Its tags
+    // are read behind a creation date, which the parser takes instead.
+    let parsed = TodoTxtParser::new()
+        .parse_line(&format!("2000-01-01 {value}"))
+        .ok();
     TaskPatch {
-        description: Some(
-            parsed
-                .as_ref()
-                .map_or_else(|| value.to_string(), |t| t.description.clone()),
-        ),
+        description: Some(value.to_owned()),
         projects: parsed.as_ref().map(|t| t.projects.clone()),
         contexts: parsed.as_ref().map(|t| t.contexts.clone()),
         extensions: parsed.map(|t| t.extensions),

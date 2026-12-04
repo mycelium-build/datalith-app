@@ -766,6 +766,21 @@ mod tests {
     }
 
     #[test]
+    fn a_description_is_kept_as_typed_even_when_it_starts_like_a_task_line() {
+        let mut workspace = source("2026-12-01 Old\n(B) 2026-12-02 Other\n");
+        workspace.update_description(0, "2026-12-31 invoice deadline +work @desk");
+        workspace.update_description(1, "(A) not a priority");
+        assert_eq!(
+            workspace.source().unwrap(),
+            "2026-12-01 2026-12-31 invoice deadline +work @desk\n(B) 2026-12-02 (A) not a priority\n"
+        );
+        let task = workspace.task(0).unwrap();
+        assert_eq!(task.description, "2026-12-31 invoice deadline +work @desk");
+        assert_eq!(task.projects, ["work"]);
+        assert_eq!(task.contexts, ["desk"]);
+    }
+
+    #[test]
     fn a_new_subtask_takes_its_siblings_indentation() {
         let text = "(C) Try the search @guide\n    Or use Overview.base\n(D) Discover\n";
         let mut workspace = source(text);

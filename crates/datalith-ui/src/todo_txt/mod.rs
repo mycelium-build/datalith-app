@@ -126,6 +126,20 @@ mod tests {
     }
 
     #[test]
+    fn a_description_starting_with_a_date_keeps_it() {
+        let (mut workspace, path) = workspace("2026-12-01 Old\n");
+        workspace.update_description(0, "2026-12-31 invoice deadline +work");
+        let task = workspace.task(0).unwrap();
+        assert_eq!(task.description, "2026-12-31 invoice deadline +work");
+        assert_eq!(task.projects, ["work"]);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap().trim_end(),
+            "2026-12-01 2026-12-31 invoice deadline +work"
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
     fn deleting_parent_repairs_expansion_and_focus() {
         let (mut workspace, path) = workspace("Parent\n    Child\nNext\n");
         let outcome = workspace.delete_task(0).unwrap();
