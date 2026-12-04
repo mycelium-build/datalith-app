@@ -14,6 +14,14 @@ pub enum CatalogState {
     Failed,
 }
 
+/// How far the initial sync went: `done` of the `total` tracked files were catalogued. `total`
+/// is zero until the vault's files are listed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SyncProgress {
+    pub done: usize,
+    pub total: usize,
+}
+
 #[derive(Clone, Debug)]
 pub struct CatalogEvent {
     pub paths: Vec<PathBuf>,

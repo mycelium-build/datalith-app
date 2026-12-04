@@ -2,6 +2,7 @@ use std::collections::{BTreeSet, HashMap};
 #[cfg(test)]
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Result;
 use rayon::prelude::*;
@@ -127,6 +128,18 @@ impl CatalogDatabase {
         changed: &[PathBuf],
         file_types: &RegisteredFileTypes,
     ) -> Result<SynchronizedFiles> {
+        self.synchronize_counting(removed, changed, file_types, &AtomicUsize::new(0))
+            .await
+    }
+
+    /// [`Self::synchronize`], adding one to `counted` for each file of `changed` it has handled.
+    pub(crate) async fn synchronize_counting(
+        &self,
+        removed: &[PathBuf],
+        changed: &[PathBuf],
+        file_types: &RegisteredFileTypes,
+        counted: &AtomicUsize,
+    ) -> Result<SynchronizedFiles> {
         let root = &self.root;
         let connection = self.connection().await?;
         connection.execute("BEGIN IMMEDIATE", ()).await?;
@@ -137,11 +150,19 @@ impl CatalogDatabase {
             // compare stored metadata with actual file metadata
             let (truly_changed, unchanged) =
                 partition_changed(changed, root, &stored_meta, file_types);
+            counted.fetch_add(
+                changed.len().saturating_sub(truly_changed.len()),
+                Ordering::Relaxed,
+            );
 
             // read full content for truly changed files
             let mut documents: Vec<TrackedDocument> = truly_changed
                 .par_iter()
-                .filter_map(|path| TrackedDocument::read(root, path, file_types))
+                .filter_map(|path| {
+                    let document = TrackedDocument::read(root, path, file_types);
+                    counted.fetch_add(1, Ordering::Relaxed);
+                    document
+                })
                 .collect();
             let changed_document_count = documents.len();
 

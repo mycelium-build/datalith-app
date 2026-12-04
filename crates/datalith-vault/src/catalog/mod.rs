@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 
 use anyhow::{Context, Result, anyhow};
@@ -31,6 +32,9 @@ struct CatalogInner {
     watcher: Mutex<Option<RecommendedWatcher>>,
     state: Mutex<CatalogState>,
     initialized: Condvar,
+    /// The initial sync's progress ([`VaultCatalog::progress`]).
+    synced: AtomicUsize,
+    tracked: AtomicUsize,
 }
 
 #[derive(Clone)]
@@ -66,6 +70,8 @@ impl VaultCatalog {
             watcher: Mutex::new(None),
             state: Mutex::new(CatalogState::Syncing),
             initialized: Condvar::new(),
+            synced: AtomicUsize::new(0),
+            tracked: AtomicUsize::new(0),
         });
         let catalog = Self {
             inner: inner.clone(),
@@ -92,8 +98,13 @@ impl VaultCatalog {
                 .filter(|path| !initial.contains(path))
                 .collect::<Vec<_>>();
             let initial = initial.into_iter().collect::<Vec<_>>();
-            let sync_result =
-                pollster::block_on(inner.database.synchronize(&removed, &initial, file_types))?;
+            inner.tracked.store(initial.len(), Ordering::Relaxed);
+            let sync_result = pollster::block_on(inner.database.synchronize_counting(
+                &removed,
+                &initial,
+                file_types,
+                &inner.synced,
+            ))?;
 
             let search = inner
                 .search
@@ -176,6 +187,16 @@ impl VaultCatalog {
                 "VaultCatalog sync did not complete within {timeout:?}"
             );
             std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    /// How far the initial sync went: files catalogued of those tracked. Once `done` reaches
+    /// `total`, the content index is still written before the state becomes `Ready`.
+    #[must_use]
+    pub fn progress(&self) -> SyncProgress {
+        SyncProgress {
+            done: self.inner.synced.load(Ordering::Relaxed),
+            total: self.inner.tracked.load(Ordering::Relaxed),
         }
     }
 
@@ -567,6 +588,32 @@ mod tests {
 
     fn searched_paths(hits: Vec<SearchHit>) -> Vec<PathBuf> {
         hits.into_iter().map(|hit| hit.path).collect()
+    }
+
+    #[test]
+    fn initial_sync_progress_counts_tracked_files() {
+        let root =
+            std::env::temp_dir().join(format!("datalith-catalog-progress-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        for name in ["A.md", "B.md", "C.md", "skipped.bin"] {
+            std::fs::write(root.join(name), "text").unwrap();
+        }
+        let file_types = RegisteredFileTypes::new([(
+            "md".into(),
+            FileTypeCapabilities {
+                text_search: true,
+                wiki_links: true,
+                yaml_frontmatter: true,
+            },
+        )]);
+        // The first sync reads every file; the second finds them unchanged: both count all three.
+        for _ in 0..2 {
+            let catalog = VaultCatalog::open(&root, file_types.clone()).unwrap();
+            catalog.await_initial_sync().unwrap();
+            assert_eq!(catalog.progress(), SyncProgress { done: 3, total: 3 });
+        }
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

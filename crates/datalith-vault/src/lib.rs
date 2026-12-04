@@ -33,4 +33,6 @@ pub mod testing;
 /// Name of the folder at the root of a directory vault that holds Datalith's own state.
 pub const DATALITH_DIR_NAME: &str = ".datalith";
 
-pub use catalog::{BaseDocument, BaseQuery, CatalogEvent, CatalogState, SummaryRef, VaultCatalog};
+pub use catalog::{
+    BaseDocument, BaseQuery, CatalogEvent, CatalogState, SummaryRef, SyncProgress, VaultCatalog,
+};
