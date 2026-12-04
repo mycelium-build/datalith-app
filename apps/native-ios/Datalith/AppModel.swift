@@ -3,8 +3,8 @@ import SwiftUI
 /// The state of the screens not moved to the core yet. The vault, the tree, the drawer, search,
 /// the file sheets and what the content shows are the core's (`ShellView`, `SidebarView`,
 /// `DocumentView`): `service` wraps the session the core opened, by its `vault_session`, and these
-/// screens follow the core's visit: todo lists until S5, Bases (and their definition's editor) until
-/// S6, the image viewer until S9.
+/// screens follow the core's visit: Bases (and their definition's editor) until S6, the image viewer
+/// until S9.
 @Observable @MainActor
 final class AppModel: EffectPresenter {
   var service: VaultService?
@@ -36,9 +36,9 @@ final class AppModel: EffectPresenter {
   var base = BasePresentation()
   var definitionWritable = false
   private var baseViews: [String: String] = [:]
-  var todo = TodoPresentation()
-  var todoWritable = false
-  /// `source` holds the file's text: a todo list, a Base's definition.
+  /// ⌘F and ⌘N on the core's todo list, and whether one of its fields is typed in.
+  let todoFocus = TodoFocus()
+  /// `source` holds the file's text: a Base's definition.
   var hasText = false
   var safariURL: URL?
   var source = ""
@@ -304,7 +304,7 @@ final class AppModel: EffectPresenter {
     editingDefinition = false
   }
 
-  /// A new visit: a todo list or a Base is read here until its slice, the old editor is dropped.
+  /// A new visit: a Base is read here until its slice, the old editor is dropped.
   private func show(_ view: DocumentView) async {
     await flush()
     if documentKind == .base, let path { baseViews[path] = base.selected }
@@ -322,15 +322,13 @@ final class AppModel: EffectPresenter {
     }
     base = BasePresentation()
     base.selected = view.restore.flatMap(Self.baseView) ?? file.flatMap { baseViews[$0] }
-    todo = TodoPresentation(key: (currentVaultID ?? "") + "/" + (file ?? ""))
     documentKind = kind
     path = file
     guard let file else { return }
     let writableFile =
       writable && FileManager.default.isWritableFile(atPath: service.url.appendingPathComponent(file).path)
     definitionWritable = kind == .base && writableFile
-    todoWritable = kind == .todo && writableFile
-    guard kind == .todo || kind == .base else { return }
+    guard kind == .base else { return }
     do {
       let text = try await service.text(file)
       guard self.service === service, path == file, visit == view.visit else { return }
@@ -418,10 +416,10 @@ final class AppModel: EffectPresenter {
   func changed(_ paths: [String], structure: Bool, session: VaultService) async {
     catalogRevision += 1
     do {
-      // A todo list or a Base's definition changed on disk: read again, when nothing is unsaved.
+      // A Base's definition changed on disk: read again, when nothing is unsaved.
       // A note is the core's.
       guard service === session, !loading, !dirty, hasText, !editingDefinition,
-        documentKind == .todo || documentKind == .base,
+        documentKind == .base,
         let file = path, paths.contains(file)
       else { return }
       let original = source
@@ -503,7 +501,7 @@ final class AppModel: EffectPresenter {
     editingDefinition = false
   }
 
-  /// The core renamed or moved `from` to `to`, or deleted it (`to` nil): the todo list or Base
+  /// The core renamed or moved `from` to `to`, or deleted it (`to` nil): the Base
   /// these screens show follows it, what was under a folder with it. Comes before the update that
   /// shows the change.
   func pathChanged(from: String, to: String?) {

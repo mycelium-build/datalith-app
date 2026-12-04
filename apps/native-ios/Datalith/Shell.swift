@@ -63,15 +63,15 @@ struct Shell: View {
       .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
       .disabled(layout.presentationPane != nil && (
         model.coreSheet || model.paneSharedFile != nil || model.safariURL != nil
-          || model.todo.sheet != nil || model.base.hasSheet))
+          || model.base.hasSheet))
       .paneSheetHost(frame: layout.presentationPane)
       .background {
         ShellPan(
-          blocked: model.settings || model.coreSheet || model.paneSharedFile != nil || model.picker || model.todo.sheet != nil
+          blocked: model.settings || model.coreSheet || model.paneSharedFile != nil || model.picker
             || model.base.hasSheet,
           wide: wide, drawer: model.drawer,
           sidebarFrame: layout.sidebar, foldChanged: { fold = $0 },
-          drawerWidth: width, editing: model.editing || model.todo.addFocused || model.base.cell != nil,
+          drawerWidth: width, editing: model.editing || model.todoFocus.typing || model.base.cell != nil,
           searching: model.searching,
           rowTouchMoved: { model.rowTouchMoved = $0 },
           moved: { axis, delta in
@@ -206,13 +206,8 @@ struct Shell: View {
       report: { model.report($0, $1) },
       anchor: { model.editorAnchorY = $0 },
       anchorY: model.editorAnchorY,
-      todo: {
-        AnyView(Group {
-          if model.visit == visit, model.documentKind == .todo, model.hasText, model.path != nil {
-            TodoListView(model: model, state: model.todo).id(model.path)
-          }
-        })
-      },
+      todoFocus: model.todoFocus,
+      touchMoved: { model.rowTouchMoved },
       base: {
         AnyView(Group {
           if model.visit == visit, model.documentKind == .base, let path = model.path {
@@ -233,19 +228,12 @@ struct Shell: View {
       })
   }
 
-  /// The old screens' tools after the core's items (todo lists until S5, Bases until S6).
+  /// The old screens' tools after the core's items (Bases until S6).
   private var legacyTools: AnyView? {
-    guard model.path != nil, model.documentKind == .todo || model.documentKind == .base else {
+    guard model.path != nil, model.documentKind == .base else {
       return nil
     }
     return AnyView(HStack(spacing: 0) {
-      if model.documentKind == .todo {
-        IconAction(icon: "funnel", label: "Filter & sort", id: "todoFilter") {
-          model.todo.showFilters(search: false)
-        }.overlay(alignment: .topTrailing) {
-          if model.todo.active { Circle().fill(Theme.accent).frame(width: 7, height: 7).padding(5).allowsHitTesting(false) }
-        }
-      }
       if model.documentKind == .base, !model.editing {
         if model.base.canCreateCard {
           IconAction(icon: "note-plus", label: "New card", id: "kanban.new") {

@@ -8,9 +8,7 @@ pub use deeplink::*;
 mod file_actions;
 mod theme;
 pub use theme::*;
-mod todo;
 mod tree;
-pub use todo::*;
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};

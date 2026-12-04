@@ -41,12 +41,12 @@ storage = 2
 control = 2
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Bars.kt"]
-control = 11
-glyph = 13
-text = 10
+control = 10
+glyph = 10
+text = 7
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Shell.kt"]
-control = 8
+control = 7
 text = 2
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Shortcuts.kt"]
@@ -82,7 +82,7 @@ glyph = 1
 text = 6
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/files/Drawer.kt"]
-control = 4
+control = 3
 glyph = 15
 text = 5
 
@@ -119,18 +119,8 @@ control = 18
 glyph = 7
 text = 16
 
-["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/todo/Todo.kt"]
-control = 13
-glyph = 5
-text = 12
-
-["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/todo/TodoSheets.kt"]
-control = 17
-glyph = 4
-text = 19
-
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/workspace/Workspace.kt"]
-text = 6
+text = 3
 
 ["apps/native-ios/Datalith/AppModel.swift"]
 glyph = 1
@@ -194,9 +184,9 @@ text = 18
 storage = 3
 
 ["apps/native-ios/Datalith/Shell.swift"]
-control = 19
+control = 17
 glyph = 1
-text = 13
+text = 12
 
 ["apps/native-ios/Datalith/Theme.swift"]
 control = 4
@@ -215,20 +205,6 @@ text = 16
 
 ["apps/native-ios/Datalith/ThemeLibrary.swift"]
 text = 5
-
-["apps/native-ios/Datalith/TodoListView.swift"]
-control = 11
-glyph = 4
-text = 12
-
-["apps/native-ios/Datalith/TodoPresentation.swift"]
-text = 14
-storage = 2
-
-["apps/native-ios/Datalith/TodoSheets.swift"]
-control = 15
-glyph = 1
-text = 22
 
 ["apps/native-ios/Datalith/VaultService.swift"]
 glyph = 5

@@ -4,8 +4,8 @@ import SwiftUI
 // core describes. A new body fails this build until it is shown here.
 
 /// What the content area needs from the shell around it: the old image loader (until S9C), where
-/// each visit was left, and the screens not moved to the core yet (todo lists until S5, Bases until
-/// S6, the image viewer until S9).
+/// each visit was left, a todo list's keyboard requests, and the screens not moved to the core yet
+/// (Bases until S6, the image viewer until S9).
 struct DocumentFrame {
   let loadImage: (String) async -> UIImage?
   /// Where `visit` was last left on screen, or where the core restores it.
@@ -16,7 +16,10 @@ struct DocumentFrame {
   let anchor: (CGFloat) -> Void
   /// Where the last two taps in reading landed, for the editor they opened.
   let anchorY: CGFloat?
-  let todo: () -> AnyView
+  /// ⌘F and ⌘N on a todo list, and whether one of its fields has the keyboard.
+  let todoFocus: TodoFocus
+  /// A pan of the shell moved the finger off the row it started on: the tap is not one.
+  let touchMoved: () -> Bool
   let base: () -> AnyView
   let image: () -> AnyView
 }
@@ -40,7 +43,7 @@ struct DocumentHost: View {
     case .noteEditing:
       ScreenHost(screen: .noteEditing, content: content, dispatch: dispatch)
     case .todo:
-      frame.todo()
+      ScreenHost(screen: .todo, content: content, dispatch: dispatch)
     case .base:
       frame.base()
     case .image:
@@ -49,6 +52,267 @@ struct DocumentHost: View {
       Text(text).themeFont(.headings, .footnote, size: 13).foregroundStyle(Theme.muted)
         .multilineTextAlignment(.center).padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+  }
+}
+
+/// The keyboard requests of a todo list (⌘F, ⌘N) and whether one of its fields is typed in.
+@Observable @MainActor
+final class TodoFocus {
+  var search = 0
+  var add = 0
+  var typing = false
+}
+
+/// A todo list (§11, decision 8): the progress, the "Search tasks…" field, the chips of the active
+/// filters, the tasks, and the add field under the list in a writable vault. Everything the user
+/// can trigger goes to the core; the fields' text stays here as typed.
+struct TodoScreen: View {
+  let view: DocumentView
+  let todo: TodoView
+  let frame: DocumentFrame
+  let dispatch: (Action) -> Void
+  @State private var query = ""
+  @State private var top: UInt32?
+  @FocusState private var searching: Bool
+  @Environment(\.dynamicTypeSize) private var size
+  @ScaledMetric private var checkboxSize: CGFloat = 17
+
+  var body: some View {
+    GeometryReader { geometry in
+      VStack(alignment: .leading, spacing: 0) {
+        let fraction = CGFloat(todo.done) / CGFloat(max(1, todo.total))
+        Theme.border.frame(height: 6).overlay(alignment: .leading) {
+          Color(uiColor: Theme.success).frame(width: geometry.size.width * fraction)
+        }.accessibilityElement().accessibilityLabel(todo.progress)
+        if let error = todo.error {
+          Text(error).padding(8).frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(Color(uiColor: Theme.ui("warning.foreground", fallback: .white)))
+            .background(Color(uiColor: Theme.warning))
+        }
+        searchField
+        if !todo.chips.isEmpty { chips }
+        ScrollViewReader { proxy in
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: 0) {
+            if let empty = todo.empty {
+              VStack(spacing: 8) {
+                Pixel(IconId.inbox.assetName, points: 32)
+                Text(empty).multilineTextAlignment(.center)
+              }.foregroundStyle(Theme.muted).padding().frame(maxWidth: .infinity)
+            }
+            ForEach(todo.rows, id: \.id) { row in
+              VStack(alignment: .leading, spacing: 0) {
+                task(row, width: geometry.size.width)
+                Theme.border.opacity(0.3).frame(height: 1)
+              }
+            }
+          }
+          .scrollTargetLayout()
+        }
+        .scrollPosition(id: $top, anchor: .top)
+        .onScrollPhaseChange { _, phase in
+          guard phase == .idle, let top else { return }
+          frame.report(view.visit, ViewPosition(encoded: Self.encode(top)))
+        }
+        .onAppear {
+          // Where the visit was left, once the rows are laid out.
+          guard let restored = frame.position(view.visit).flatMap(Self.decode) else { return }
+          top = restored
+          DispatchQueue.main.async { proxy.scrollTo(restored, anchor: .top) }
+        }
+        .scrollDismissesKeyboard(.immediately)
+        }
+        if todo.canAdd {
+          AddTodoField(placeholder: todo.labels.add, focus: frame.todoFocus) { text in
+            dispatch(.todoAdded(text: text))
+          }
+          .frame(height: max(44, ThemeFonts.ui(.interface).lineHeight + 14))
+          .padding(.horizontal, 12).padding(.bottom, 4)
+        }
+      }
+    }
+    .onAppear { query = todo.query }
+    .onChange(of: frame.todoFocus.search) { searching = true }
+    .onChange(of: searching) { frame.todoFocus.typing = searching }
+  }
+
+  /// This shell's encoding of where a todo list is left: the task at the top.
+  static func encode(_ id: UInt32) -> String { "todo:\(id)" }
+
+  static func decode(_ position: ViewPosition) -> UInt32? {
+    position.encoded.hasPrefix("todo:") ? UInt32(position.encoded.dropFirst(5)) : nil
+  }
+
+  private var searchField: some View {
+    HStack(spacing: 8) {
+      Pixel(IconId.search.assetName).foregroundStyle(Theme.muted)
+      TextField(todo.labels.search, text: $query).focused($searching)
+        .autocorrectionDisabled().textInputAutocapitalization(.never)
+        .accessibilityIdentifier("todo.search")
+        .onChange(of: query) { dispatch(.todoQueryChanged(query: query)) }
+      if !query.isEmpty {
+        Button {
+          query = String()
+        } label: {
+          Pixel(IconId.close.assetName).foregroundStyle(Theme.muted)
+            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(todo.labels.clearSearch)
+      }
+    }
+    .padding(.horizontal, 12).frame(minHeight: 44)
+  }
+
+  private var chips: some View {
+    ScrollView(.horizontal) {
+      HStack {
+        ForEach(todo.chips, id: \.key) { chip in
+          Button {
+            dispatch(.todoChipCleared(key: chip.key))
+          } label: {
+            HStack(spacing: 4) {
+              Text(chip.label)
+              Pixel(IconId.close.assetName)
+            }.padding(.horizontal, 8).padding(.vertical, 4)
+              .background(Theme.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+              .frame(minHeight: 44)
+          }.buttonStyle(.plain).accessibilityLabel(chip.clearLabel)
+            .accessibilityIdentifier("todo.chip." + chip.key)
+        }
+      }.padding(.horizontal, 12)
+    }.scrollIndicators(.hidden)
+  }
+
+  private func tint(_ rgb: UInt32?) -> Color {
+    guard let rgb else { return Theme.muted }
+    return Color(
+      red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255,
+      blue: Double(rgb & 255) / 255)
+  }
+
+  private func pill(_ text: String, priority: Color? = nil) -> some View {
+    let color = priority ?? Theme.muted
+    return Text(text).themeFont(.interface, .caption1).fontWeight(priority == nil ? .regular : .bold)
+      .foregroundStyle(color)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, 6).padding(.vertical, 3)
+      .background(color.opacity(priority == nil ? 0.1 : 0.15), in: RoundedRectangle(cornerRadius: 4))
+  }
+
+  private func task(_ row: TodoRow, width: CGFloat) -> some View {
+    let wide = width >= 480 && !size.isAccessibilitySize
+    let indent = min(CGFloat(row.depth) * 20, max(0, width - 260))
+    let layout =
+      wide
+      ? AnyLayout(HStackLayout(alignment: .top))
+      : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+    let open = {
+      if !frame.touchMoved() { dispatch(.todoOpened(id: row.id)) }
+    }
+    return HStack(alignment: .top, spacing: 0) {
+      if row.hasChildren {
+        Button {
+          guard !frame.touchMoved() else { return }
+          dispatch(.todoCollapsed(id: row.id))
+        } label: {
+          Pixel((row.collapsed ? IconId.chevronRight : IconId.chevronDown).assetName)
+            .frame(width: 44, height: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(todo.labels.subtasks)
+          .accessibilityValue(row.collapsed ? todo.labels.collapsed : todo.labels.expanded)
+      } else {
+        Color.clear.frame(width: 44, height: 1).accessibilityHidden(true)
+      }
+      Button {
+        guard !frame.touchMoved() else { return }
+        dispatch(.todoToggled(id: row.id))
+      } label: {
+        TaskCheckbox(checked: row.done, size: checkboxSize)
+          .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+      }.buttonStyle(.plain).disabled(!todo.canToggle)
+        .accessibilityLabel(row.done ? todo.labels.incomplete : todo.labels.complete)
+        .accessibilityValue(row.description).accessibilityIdentifier("todo.check.\(row.id)")
+      layout {
+        Button(action: open) {
+          let heading =
+            size.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
+          heading {
+            if let p = row.priority {
+              pill("(\(p))", priority: row.done ? Theme.muted : tint(row.tint))
+            }
+            Text(row.description).foregroundStyle(row.done ? Theme.muted : Theme.ink)
+              .strikethrough(row.done)
+              .fixedSize(horizontal: false, vertical: true)
+          }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+        }.buttonStyle(.plain).pointerHighlight().accessibilityIdentifier("todo.row.\(row.id)")
+        if row.date != nil || !row.tags.isEmpty {
+          TodoWrap {
+            if let date = row.date {
+              Text(date).themeFont(.interface, .caption1).foregroundStyle(Theme.muted)
+                .onTapGesture(perform: open)
+            }
+            ForEach(row.tags, id: \.self) { tag in
+              Button {
+                guard !frame.touchMoved() else { return }
+                dispatch(.todoTagTapped(tag: tag))
+              } label: {
+                pill(tag).frame(minHeight: 44).contentShape(Rectangle())
+              }.buttonStyle(.plain)
+            }
+          }.frame(maxWidth: wide ? 180 : .infinity, alignment: wide ? .trailing : .leading)
+        }
+      }
+    }.padding(.leading, 6 + indent).padding(.trailing, 12)
+      .padding(.vertical, 3).multilineTextAlignment(.leading)
+      .background {
+        Color.clear.contentShape(Rectangle()).onTapGesture(perform: open)
+          .accessibilityHidden(true)
+      }
+  }
+}
+
+/// The add field: Return adds the task and keeps the keyboard for the next one; ⌘N focuses it.
+private struct AddTodoField: UIViewRepresentable {
+  let placeholder: String
+  let focus: TodoFocus
+  let submit: (String) -> Void
+  final class Coordinator: NSObject, UITextFieldDelegate {
+    var owner: AddTodoField
+    var request: Int
+    init(_ owner: AddTodoField) {
+      self.owner = owner
+      request = owner.focus.add
+    }
+    func textFieldShouldReturn(_ field: UITextField) -> Bool {
+      if let text = field.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        owner.submit(text)
+        field.text = nil
+      }
+      return false
+    }
+    func textFieldDidBeginEditing(_ textField: UITextField) { owner.focus.typing = true }
+    func textFieldDidEndEditing(_ textField: UITextField) { owner.focus.typing = false }
+  }
+  func makeCoordinator() -> Coordinator { Coordinator(self) }
+  func makeUIView(context: Context) -> UITextField {
+    let field = UITextField()
+    field.borderStyle = .roundedRect
+    field.accessibilityIdentifier = "todo.add"
+    field.adjustsFontForContentSizeCategory = true
+    field.returnKeyType = .next
+    field.delegate = context.coordinator
+    return field
+  }
+  func updateUIView(_ field: UITextField, context: Context) {
+    field.placeholder = placeholder
+    field.font = ThemeFonts.ui(.interface, traits: field.traitCollection)
+    field.backgroundColor = UIColor(Theme.mutedSurface)
+    field.textColor = UIColor(Theme.ink)
+    context.coordinator.owner = self
+    if context.coordinator.request != focus.add {
+      context.coordinator.request = focus.add
+      field.becomeFirstResponder()
     }
   }
 }

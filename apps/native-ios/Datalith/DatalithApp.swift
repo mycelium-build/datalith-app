@@ -172,9 +172,9 @@ private final class DocumentController: UIHostingController<Shell>, DocumentShor
       }
       return commands
     }
-    if model.documentKind == .todo && model.hasText {
-      commands.append(command("f", .command, #selector(filterTasks), "Filter tasks"))
-      if model.todoWritable { commands.append(command("n", .command, #selector(addTask), "Add task")) }
+    if case .todo(let todo) = Core.shared.store.document.body {
+      commands.append(command("f", .command, #selector(searchTasks), "Search tasks"))
+      if todo.canAdd { commands.append(command("n", .command, #selector(addTask), "Add task")) }
       return commands
     }
     // The core's content bar offers Edit: the same command.
@@ -197,8 +197,8 @@ private final class DocumentController: UIHostingController<Shell>, DocumentShor
     view.endEditing(true)
     Task { await rootView.model.done() }
   }
-  @objc private func filterTasks() { rootView.model.todo.showFilters(search: true) }
-  @objc private func addTask() { rootView.model.todo.focusAdd += 1 }
+  @objc private func searchTasks() { rootView.model.todoFocus.search += 1 }
+  @objc private func addTask() { rootView.model.todoFocus.add += 1 }
   @objc private func edit() {
     let model = rootView.model
     if model.documentKind == .base { model.editDefinition() } else { model.dispatch(.command(id: .noteEdit)) }

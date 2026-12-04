@@ -89,6 +89,17 @@ struct SheetHost: View {
           }
         }
       }
+    case .todoFilter(let title, let actions), .todoSort(let title, let actions):
+      ScrollView {
+        VStack(alignment: .leading, spacing: 8) {
+          Text(title).themeFont(.headings, .headline, size: 20).foregroundStyle(Theme.ink)
+            .accessibilityAddTraits(.isHeader).padding(.horizontal, 20)
+          SurfaceHost(surface: actions, dispatch: dispatch)
+        }
+        .padding(.top, 28).padding(.bottom, 12)
+      }
+    case .todoTask(let task):
+      TaskForm(task: task, dispatch: dispatch).id(task.id)
     case .vaults(let rows, let rowActions, let actions):
       List {
         if !rows.isEmpty {
@@ -132,6 +143,7 @@ struct SheetHost: View {
     case .name: [.medium]
     case .moveTo: [.large]
     case .vaults: [.medium, .large]
+    case .todoFilter, .todoSort, .todoTask: [.medium, .large]
     }
   }
 }
@@ -228,5 +240,94 @@ private struct NameField: UIViewRepresentable {
     field.textColor = UIColor(Theme.ink)
     let dispatch = dispatch
     field.submit = { dispatch(.sheetSubmit(text: $0)) }
+  }
+}
+
+/// A task's sheet: its description (as typed, kept by the core until the sheet closes), its
+/// priority (⌥↑ ⌥↓ step it, as on the desktop), its creation date, then the core's actions.
+private struct TaskForm: View {
+  let task: TodoTaskView
+  let dispatch: (Action) -> Void
+  @State private var text = String()
+  @FocusState private var focused: Bool
+  private static let formatter: DateFormatter = {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.calendar = Calendar(identifier: .gregorian)
+    f.dateFormat = "yyyy-MM-dd"
+    return f
+  }()
+
+  private func edit(_ change: TodoEdit) { dispatch(.todoTaskEdited(edit: change)) }
+
+  var body: some View {
+    ThemedForm {
+      themedSection(task.descriptionLabel) {
+        TextField(task.descriptionLabel, text: $text, axis: .vertical)
+          .focused($focused).accessibilityIdentifier("todo.description")
+          .onChange(of: text) { if text != task.description { edit(.text(text: text)) } }
+      }
+      themedSection(task.priorityLabel) {
+        TodoWrap {
+          ForEach(task.priorities, id: \.label) { choice in
+            let color = choice.tint.map(Self.color) ?? Theme.muted
+            Button {
+              edit(.priority(priority: choice.priority))
+            } label: {
+              Text(choice.label).foregroundStyle(color).padding(.horizontal, 8).padding(.vertical, 4)
+                .background(
+                  color.opacity(choice.selected ? 0.25 : 0.1), in: RoundedRectangle(cornerRadius: 4)
+                )
+                .overlay {
+                  if choice.selected { RoundedRectangle(cornerRadius: 4).stroke(color, lineWidth: 2) }
+                }
+                .frame(minWidth: 44, minHeight: 44)
+            }.buttonStyle(.plain).accessibilityAddTraits(choice.selected ? .isSelected : [])
+              .accessibilityIdentifier("todo.priority." + (choice.priority ?? "none"))
+          }
+        }
+        .background {
+          // ⌥↑ ⌥↓: the keyboard's priority steps, as on the desktop.
+          HStack {
+            Button(task.priorityUp) { edit(.priorityStep(up: true)) }
+              .keyboardShortcut(.upArrow, modifiers: .option)
+            Button(task.priorityDown) { edit(.priorityStep(up: false)) }
+              .keyboardShortcut(.downArrow, modifiers: .option)
+          }.opacity(0).accessibilityHidden(true).allowsHitTesting(false)
+        }
+      }
+      themedSection(task.dateLabel) {
+        if let date = task.date {
+          DatePicker(
+            task.dateLabel,
+            selection: Binding(
+              get: { Self.formatter.date(from: date) ?? Date() },
+              set: { edit(.date(date: Self.formatter.string(from: $0))) }),
+            displayedComponents: .date
+          )
+          .datePickerStyle(.compact).labelsHidden()
+          Button(task.clearDate) { edit(.date(date: nil)) }
+        } else {
+          Button(task.setDate) { edit(.date(date: Self.formatter.string(from: Date()))) }
+        }
+      }
+      if !task.actions.items.isEmpty {
+        Section {
+          SurfaceHost(surface: task.actions, dispatch: dispatch).listRowInsets(EdgeInsets())
+        }
+      }
+    }
+    .accessibilityIdentifier("todo.taskForm").scrollDismissesKeyboard(.immediately)
+    .disabled(!task.editable).tint(Theme.accent)
+    .onAppear {
+      text = task.description
+      focused = task.focus
+    }
+  }
+
+  private static func color(_ rgb: UInt32) -> Color {
+    Color(
+      red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255,
+      blue: Double(rgb & 255) / 255)
   }
 }

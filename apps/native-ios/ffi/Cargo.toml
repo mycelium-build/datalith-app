@@ -22,8 +22,6 @@ datalith-vault.workspace = true
 uniffi = "0.33"
 thiserror = "2"
 tempfile = "3"
-txtodo.workspace = true
-time.workspace = true
 
 [lints]
 workspace = true

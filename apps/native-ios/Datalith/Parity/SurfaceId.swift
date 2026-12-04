@@ -9,8 +9,7 @@ struct SurfaceHost: View {
   let dispatch: (Action) -> Void
   /// What a tap on an item sends: its command, unless the surface carries a row (a vault's).
   var action: (Item) -> Action = { .command(id: $0.command) }
-  /// The old screens' own tools, after the core's items on the content bar (todo lists until S5,
-  /// Bases until S6).
+  /// The old screens' own tools, after the core's items on the content bar (Bases until S6).
   var extra: AnyView?
   /// The keyboard bar's suggestions for the wiki link being typed, drawn where its keys were; a tap
   /// sends `accept`.
@@ -81,7 +80,7 @@ struct SurfaceHost: View {
         }
         .frame(maxWidth: .infinity)
       case .fileActions, .folderActions, .treeActions, .newItem, .vaultSwitcher, .vaultRow,
-        .noVault, .linkActions:
+        .noVault, .linkActions, .todoFilter, .todoSort, .todoTask:
         // Rows of a sheet, a hairline between groups.
         VStack(alignment: .leading, spacing: 0) {
           ForEach(Array(surface.items.enumerated()), id: \.element.key) { index, item in

@@ -52,6 +52,11 @@ struct ScreenHost: View {
         frame.image()
           .accessibilityElement(children: .contain).accessibilityIdentifier(screen.key)
       }
+    case .todo:
+      if case .document(let view, let frame) = content, case .todo(let todo) = view.body {
+        TodoScreen(view: view, todo: todo, frame: frame, dispatch: dispatch)
+          .accessibilityElement(children: .contain).accessibilityIdentifier(screen.key)
+      }
     case .search:
       if case .search(let view, let allowsTap) = content {
         SearchPanel(view: view, dispatch: dispatch, allowsTap: allowsTap)

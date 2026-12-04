@@ -38,9 +38,9 @@ final class TodoShortcutTests: XCTestCase {
     XCTAssertTrue(text.contains("(B) "))
     XCTAssertTrue(text.contains(" Second +project"))
     app.typeKey("f", modifierFlags: .command)
-    XCTAssertTrue(app.textFields["todoSearch"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.textFields["todo.search"].waitForExistence(timeout: 5))
     app.typeText("Second")
-    XCTAssertEqual(app.textFields["todoSearch"].value as? String, "Second")
+    XCTAssertEqual(app.textFields["todo.search"].value as? String, "Second")
   }
 
   func testOptionArrowsInTaskSheetAndSaveOnDismiss() throws {
@@ -70,7 +70,7 @@ final class TodoShortcutTests: XCTestCase {
     app.buttons["todo.row.0"].tap()
     app.buttons["Add subtask"].tap()
     onDisk(file, contains: " New subtask")
-    let field = app.descendants(matching: .any)["todoDescription"].firstMatch
+    let field = app.descendants(matching: .any)["todo.description"].firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 5))
     app.typeText(" example")
     dismissSheet(app)
@@ -97,9 +97,10 @@ final class TodoShortcutTests: XCTestCase {
     onDisk(file, contains: " New subtask")
     let inserted = try String(contentsOf: file, encoding: .utf8)
     let lines = inserted.components(separatedBy: "\n")
-    XCTAssertEqual(lines[1], "    Or use Overview.base")
-    XCTAssertTrue(lines[2].hasPrefix("    "))
-    XCTAssertFalse(lines[2].hasPrefix("     "))
+    // The new subtask goes first under its parent, at its sibling's indentation.
+    XCTAssertTrue(lines[1].hasPrefix("    ") && lines[1].hasSuffix(" New subtask"))
+    XCTAssertFalse(lines[1].hasPrefix("     "))
+    XCTAssertEqual(lines[2], "    Or use Overview.base")
     let sheet = XCTAttachment(screenshot: app.screenshot())
     sheet.name = "New Tour subtask before scrolling"
     sheet.lifetime = .keepAlways
@@ -127,19 +128,15 @@ final class TodoShortcutTests: XCTestCase {
     app.buttons["Clear @office"].tap()
 
     app.buttons["Subtasks"].tap()
-    XCTAssertFalse(app.buttons["todo.row.1"].exists)
-    app.terminate()
-    app.launch()
-    XCTAssertTrue(app.buttons["todo.row.0"].waitForExistence(timeout: 10))
-    XCTAssertFalse(app.buttons["todo.row.1"].exists)
+    XCTAssertTrue(app.buttons["todo.row.1"].waitForNonExistence(timeout: 5))
     app.buttons["Subtasks"].tap()
-    XCTAssertTrue(app.buttons["todo.row.1"].exists)
+    XCTAssertTrue(app.buttons["todo.row.1"].waitForExistence(timeout: 5))
 
-    app.buttons["todoFilter"].tap()
+    app.buttons["todo.filter"].tap()
     app.buttons["Completed"].tap()
     dismissSheet(app)
-    XCTAssertTrue(app.staticTexts["No tasks to display"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.textFields["todoAdd"].exists)
+    XCTAssertTrue(app.staticTexts["No tasks match"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.textFields["todo.add"].exists)
     app.buttons["Clear Completed"].tap()
     app.buttons["todo.row.0"].tap()
     XCTAssertTrue(app.buttons["todo.priority.F"].isSelected)
@@ -187,10 +184,11 @@ final class TodoShortcutTests: XCTestCase {
 
   func testReadOnlyFileHasNoWritePath() throws {
     let (app, file) = try launch("Read only", readOnly: true)
-    XCTAssertFalse(app.textFields["todoAdd"].exists)
+    XCTAssertFalse(app.textFields["todo.add"].exists)
     XCTAssertFalse(app.buttons["todo.check.0"].isEnabled)
     app.buttons["todo.row.0"].tap()
-    XCTAssertFalse(app.buttons["Delete"].exists)
+    XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Delete"].isEnabled)
     XCTAssertFalse(app.buttons["Add subtask"].isEnabled)
     XCTAssertFalse(app.buttons["todo.priority.A"].isEnabled)
     app.typeKey(.downArrow, modifierFlags: .option)
