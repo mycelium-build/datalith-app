@@ -11,6 +11,23 @@ import subprocess
 import tomllib
 
 
+# Puts the install folder, and so datalith-cli, on the user's PATH.
+# The entry stays after an uninstall: cargo-packager has no uninstall hook.
+NSIS_CLI_PATH = r'''Section AddCliToPath
+  ReadRegStr $0 HKCU "Environment" "Path"
+  ${StrLoc} $1 ";$0;" ";$INSTDIR;" ">"
+  ${If} $1 == ""
+    ${If} $0 == ""
+      WriteRegExpandStr HKCU "Environment" "Path" "$INSTDIR"
+    ${Else}
+      WriteRegExpandStr HKCU "Environment" "Path" "$0;$INSTDIR"
+    ${EndIf}
+    SendMessage 0xFFFF 0x1A 0 "STR:Environment" /TIMEOUT=5000
+  ${EndIf}
+SectionEnd
+'''
+
+
 def channel_for_tag(tag):
     if re.fullmatch(r"v\d+\.\d+\.\d+", tag):
         return "stable"
@@ -50,6 +67,9 @@ def prepare(tag, target):
         # (CFBundleIconName); macOS before 26 keeps using the .icns from `icons`.
         config["resources"].append({"src": f"assets/logo/{channel}/Assets.car", "target": "Assets.car"})
         config.setdefault("macos", {})["info-plist-path"] = str(Path("packaging/macos/Info.plist").resolve())
+    # The CLI ships next to the app: Contents/MacOS, the AppImage's usr/bin, the Windows install folder.
+    config["binaries"].append({"path": "datalith-cli", "main": False})
+    config["nsis"]["preinstall-section"] = NSIS_CLI_PATH
     for resource in config["resources"]:
         resource["src"] = str(Path(resource["src"]).resolve())
     # cargo-packager reads the certificate and notarization credentials from
