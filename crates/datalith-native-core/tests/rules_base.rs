@@ -493,6 +493,40 @@ fn a_boolean_board_writes_booleans() {
     assert!(fresh.contains("read: true"), "{fresh}");
 }
 
+/// A board grouped by `note.read` writes `read`, on a move and on a new card alike.
+#[test]
+fn a_qualified_board_writes_its_property() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let (mut shell, vault) = board(
+        dir.path(),
+        "filters: 'file.ext == \"md\"'\nviews:\n  - type: kanban\n    name: Board\n    groupBy:\n      property: note.read\n    order: [file.name, note.read]\n",
+    );
+    let columns = grid(&shell).groups;
+    let to = columns
+        .iter()
+        .find(|group| group.rows.iter().any(|row| row.path == "Done.md"))
+        .map_or_default(|group| group.key.clone());
+    shell.dispatch(Action::KanbanCardMoved {
+        row: "Todo.md".to_owned(),
+        column: to.clone(),
+    });
+    let todo = disk(&vault.join("Todo.md"));
+    assert!(
+        todo.contains("read: true") && !todo.contains("note.read"),
+        "{todo}"
+    );
+    shell.dispatch(Action::KanbanColumnShown { column: to });
+    command(&mut shell, CommandId::KanbanNewCard);
+    shell.dispatch(Action::SheetSubmit {
+        text: "Fresh".to_owned(),
+    });
+    let fresh = disk(&vault.join("Fresh.md"));
+    assert!(
+        fresh.contains("read: true") && !fresh.contains("note.read"),
+        "{fresh}"
+    );
+}
+
 /// `note.rating` writes `rating`; a nested path cannot be written in place, so it is not offered.
 #[test]
 fn a_qualified_column_writes_its_property() {

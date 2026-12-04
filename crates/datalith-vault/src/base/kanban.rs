@@ -88,13 +88,17 @@ pub fn is_folder_group(view: &BaseView) -> bool {
         .is_some_and(|config| config.group.property.source == "file.folder")
 }
 
-/// The board groups by a property a note can hold: a drop writes it.
+/// The board groups by a property a note can hold: a drop writes it. A nested path
+/// (`note.review.owner`) has no front matter key to write, so its board refuses drops.
 #[must_use]
 pub fn is_property_group(view: &BaseView) -> bool {
-    view.as_kanban().is_some_and(|config| {
-        let source = &config.group.property.source;
-        !source.starts_with("file.") && !source.starts_with("formula.")
-    })
+    group_key(view).is_some()
+}
+
+/// The front matter key a property board writes: `status` for `status` and `note.status` alike.
+fn group_key(view: &BaseView) -> Option<String> {
+    let config = view.as_kanban()?;
+    super::frontmatter_key(&config.group.property).map(str::to_owned)
 }
 
 /// Whether a card can be dragged to another column: a writable file, on a folder board, or on a
@@ -125,10 +129,7 @@ pub fn drop_action(view: &BaseView, raw: &Value) -> Option<KanbanDrop> {
             folder: raw.as_str().unwrap_or_default().to_owned(),
         });
     }
-    if !is_property_group(view) {
-        return None;
-    }
-    let key = view.as_kanban()?.group.property.source.clone();
+    let key = group_key(view)?;
     Some(KanbanDrop::SetProperty {
         key,
         value: (!raw.is_null()).then(|| raw.clone()),
@@ -154,10 +155,7 @@ pub fn card_target(view: &BaseView, raw: &Value) -> Option<CardTarget> {
             property: None,
         });
     }
-    if !is_property_group(view) {
-        return None;
-    }
-    let key = view.as_kanban()?.group.property.source.clone();
+    let key = group_key(view)?;
     Some(CardTarget {
         folder: None,
         property: (!raw.is_null()).then(|| (key, raw.clone())),
