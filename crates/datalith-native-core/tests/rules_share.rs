@@ -86,6 +86,14 @@ fn deep_links_resolve_like_desktop() -> TestResult {
     // Routes and decoding: the desktop's cases, and the mobile apps' path checks.
     assert_eq!(deeplink::parse("datalith://launch"), Link::Launch);
     assert_eq!(deeplink::parse("datalith://launch?ignored"), Link::Launch);
+    assert_eq!(deeplink::parse("datalith-core://launch"), Link::Launch);
+    assert_eq!(
+        deeplink::parse("datalith-core://open?vault=Notes&path=A.md"),
+        Link::Open {
+            vault: "Notes".to_owned(),
+            path: "A.md".to_owned()
+        }
+    );
     assert_eq!(
         deeplink::parse("datalith://open?vault=Notes&path=Clips%2FMy%20Note.md"),
         Link::Open {

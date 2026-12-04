@@ -1,6 +1,9 @@
 //! `datalith://` links (capability `DeepLink`): the desktop's routes and parsing
 //! (`datalith_core::deeplink`), and its vault rule where a vault has a path (§11).
 //!
+//! The Datalith Core apps also register `datalith-core://`, so they install beside Datalith
+//! Native, which keeps `datalith://` too; both schemes carry the same routes.
+//!
 //! `launch` only brings the app forward. `open?vault=…&path=…` opens `path` in the vault `vault`
 //! names: the recent vault whose folder is that path, else the one of that name (the
 //! documentation's included), as the desktop's `resolve_vault_id`; mobile vaults are grants, so
@@ -43,10 +46,16 @@ pub enum Link {
     Invalid,
 }
 
-/// Reads a `datalith://` URL.
+/// The apps' own scheme, read as `datalith://`.
+const APP_SCHEME_PREFIX: &str = "datalith-core://";
+
+/// Reads a `datalith://` or `datalith-core://` URL.
 #[must_use]
 pub fn parse(url: &str) -> Link {
-    match deeplink::parse(url) {
+    let url = url
+        .strip_prefix(APP_SCHEME_PREFIX)
+        .map_or_else(|| url.to_owned(), |rest| format!("datalith://{rest}"));
+    match deeplink::parse(&url) {
         Some(DeepLink::Launch) => Link::Launch,
         Some(DeepLink::OpenNote { vault, path }) => match relative_path(&path) {
             Some(path) if !vault.trim().is_empty() => Link::Open { vault, path },

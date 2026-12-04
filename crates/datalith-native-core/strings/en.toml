@@ -240,5 +240,5 @@
 # The two names a platform file must hold (Info.plist through project.yml, AndroidManifest.xml).
 # The static check compares those files with these values; they are not `TextId`s.
 [platform]
-app_name = "Datalith Native"
-share_name = "Datalith Native"
+app_name = "Datalith Core"
+share_name = "Datalith Core"

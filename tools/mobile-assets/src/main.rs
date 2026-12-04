@@ -6,20 +6,20 @@
 //!
 //! iOS, under `<out-dir>`:
 //! - `Icons.xcassets/<stem>.imageset/`: the SVG unchanged, template rendering, vector preserved;
-//! - `Icons.xcassets/datalith-logo.imageset/`: the logo of `assets/logo/stable/datalith.svg` in
+//! - `Icons.xcassets/datalith-logo.imageset/`: the logo of `assets/logo/core/datalith.svg` in
 //!   the app, in its own colours;
 //! - `IconAssets.swift`: `IconId.assetName`, the image set of every icon, and `Logo.assetName`.
 //!
 //! Android, under `<out-dir>`:
 //! - `res/drawable/<stem_with_underscores>.xml`: a 7×7 `VectorDrawable`, one path per opacity;
 //! - `res/drawable/datalith.xml`, `launcher_foreground.xml`, `launcher_monochrome.xml`: the logo
-//!   of `assets/logo/stable/datalith.svg` in the app and as the adaptive launcher icon's layers
+//!   of `assets/logo/core/datalith.svg` in the app and as the adaptive launcher icon's layers
 //!   (the themed layer masks the outline, right side and glyphs of `assets/logo/datalith.txt`);
 //! - `res/font/pixeloid.ttf`, `pixeloid_bold.ttf`: both Pixeloid files of `assets/fonts`;
 //! - `kotlin/build/mycelium/datalith/core/IconAssets.kt`: `IconId.drawable`, the drawable of every
 //!   icon.
 //!
-//! The app icon of iOS is `assets/logo/stable/datalith.icon`, referenced in place by `project.yml`,
+//! The app icon of iOS is `assets/logo/core/datalith.icon`, referenced in place by `project.yml`,
 //! and so are the iOS fonts. Files are written only when their content changes.
 
 mod svg;
@@ -40,8 +40,9 @@ const USAGE: &str = "usage: mobile-assets <ios|android> <out-dir>";
 const ANDROID_R_PACKAGE: &str = "build.mycelium.datalith.android";
 /// The package of the core's Kotlin bindings (`crates/datalith-native-core/uniffi.toml`).
 const CORE_KOTLIN_PACKAGE: &str = "build.mycelium.datalith.core";
-/// The logo the apps show, the Stable channel's (architecture §12.8).
-const LOGO: &str = "assets/logo/stable/datalith.svg";
+/// The logo the apps show, Datalith Core's orange variant of the desktop monolith (architecture
+/// §12.8), so they stand apart from Datalith Native on a home screen.
+const LOGO: &str = "assets/logo/core/datalith.svg";
 /// The logo's drawing, which `scripts/app_icon.py` colours: `M` outline, `1` right side, `2` left
 /// side, `0` top, `I` glyphs.
 const LOGO_DRAWING: &str = "assets/logo/datalith.txt";
@@ -241,7 +242,7 @@ fn ios(root: &Path, icons: &[Icon]) -> Result<Outputs> {
         }))?,
     );
     swift.push_str(
-        "\n/// The Datalith logo of `assets/logo/stable/datalith.svg`: `Image(Logo.assetName)`.\n\
+        "\n/// The Datalith logo of `assets/logo/core/datalith.svg`: `Image(Logo.assetName)`.\n\
          enum Logo {\n    static let assetName = \"datalith-logo\"\n}\n",
     );
     outputs.add("IconAssets.swift", swift);
