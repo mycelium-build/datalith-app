@@ -19,7 +19,10 @@ use serde_json::{Value, json};
 pub use capabilities::{ASYMMETRIC, Capabilities, Capability, UndoOwner};
 #[cfg(any(feature = "parity-walk", feature = "test-support"))]
 pub use table::WALK;
-pub use table::{COMMAND_PLACEMENTS, LONG_PRESSES, SETTINGS};
+pub use table::{
+    COMMAND_PLACEMENTS, LONG_PRESSES, PRIVACY_POLICY_URL, RELEASE_SOURCE_URL, SETTINGS,
+    TERMS_OF_SERVICE_URL,
+};
 #[cfg(any(feature = "parity-walk", feature = "test-support"))]
 pub use walk::{WalkItem, WalkSpec, WalkStep, WalkSurface, WalkVault};
 
@@ -121,6 +124,10 @@ flat_enum! {
         GraphFit,
         /// A graph: the sheet that finds a node by name, then centres and selects it.
         GraphFind,
+        /// Settings, Theme: a theme file from the system picker joins the Custom themes.
+        ThemeImport,
+        /// Settings, Fonts: the variant being edited takes its theme's families again.
+        FontsReset,
     }
 }
 
@@ -165,6 +172,14 @@ flat_enum! {
         TodoTask,
         /// The header of a Base: its views.
         BaseHeader,
+        /// The rows of the Settings page.
+        SettingsRoot,
+        /// The rows of the Theme page, above and between its galleries.
+        SettingsTheme,
+        /// The rows of the Fonts page.
+        SettingsFonts,
+        /// The Licences page: its list is content, not entries.
+        SettingsLicences,
     }
 }
 
@@ -210,6 +225,11 @@ flat_enum! {
         BaseGraph,
         /// A Base's YAML definition in editing.
         BaseDefinition,
+        /// Settings: its pages, one screen each.
+        SettingsRoot,
+        SettingsTheme,
+        SettingsFonts,
+        SettingsLicences,
     }
 }
 
@@ -218,14 +238,35 @@ flat_enum! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, uniffi::Enum)]
     pub enum SettingId {
         GeneralOpenMode,
+        AppearanceTheme,
+        AppearanceFonts,
+        AboutVersion,
+        AboutLicences,
+        AboutPrivacy,
+        AboutTerms,
+        AboutSource,
+        ThemeMode,
+        ThemeImport,
+        ThemeCustom,
+        ThemeBuiltIn,
+        FontsVariant,
+        FontsInterface,
+        FontsReading,
+        FontsHeadings,
+        FontsCode,
+        FontsReset,
+        LicencesList,
     }
 }
 
 flat_enum! {
     /// A page of Settings.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, uniffi::Enum)]
     pub enum SettingsPageId {
         Root,
+        Theme,
+        Fonts,
+        Licences,
     }
 }
 
@@ -261,6 +302,7 @@ pub const CLOSED_KINDS: &[ClosedKind] = &[
     ClosedKind::of::<crate::editor::EditorStyleRole>(),
     ClosedKind::of::<crate::search::SearchBody>(),
     ClosedKind::of::<crate::base::BaseBody>(),
+    ClosedKind::of::<crate::settings::SettingControl>(),
 ];
 
 /// The generic renderers each registry folder also holds, besides one file per closed kind.
@@ -625,6 +667,14 @@ impl CommandId {
             Self::GraphFind => {
                 CommandSpec::new("graph.find", TextId::CommandGraphFind, IconId::Target)
             }
+            Self::ThemeImport => CommandSpec::new(
+                "theme.import_file",
+                TextId::CommandThemeImport,
+                IconId::Download,
+            ),
+            Self::FontsReset => {
+                CommandSpec::new("fonts.reset_all", TextId::CommandFontsReset, IconId::Undo)
+            }
         }
     }
 }
@@ -650,6 +700,10 @@ impl SurfaceId {
             Self::TodoSort => "sheet.todo_sort",
             Self::TodoTask => "sheet.todo_task",
             Self::BaseHeader => "base.header",
+            Self::SettingsRoot => "settings.root",
+            Self::SettingsTheme => "settings.theme",
+            Self::SettingsFonts => "settings.fonts",
+            Self::SettingsLicences => "settings.licences",
         }
     }
 
@@ -673,7 +727,11 @@ impl SurfaceId {
             | Self::TodoFilter
             | Self::TodoSort
             | Self::TodoTask
-            | Self::BaseHeader => &[],
+            | Self::BaseHeader
+            | Self::SettingsRoot
+            | Self::SettingsTheme
+            | Self::SettingsFonts
+            | Self::SettingsLicences => &[],
         }
     }
 
@@ -697,6 +755,10 @@ impl SurfaceId {
             | Self::TodoFilter
             | Self::TodoSort
             | Self::TodoTask => SurfaceKind::ActionList,
+            Self::SettingsRoot
+            | Self::SettingsTheme
+            | Self::SettingsFonts
+            | Self::SettingsLicences => SurfaceKind::SettingsPage,
         }
     }
 
@@ -756,6 +818,10 @@ impl ScreenId {
             Self::BaseKanban => "base.kanban",
             Self::BaseGraph => "base.graph",
             Self::BaseDefinition => "base.definition",
+            Self::SettingsRoot => "settings.page.root",
+            Self::SettingsTheme => "settings.page.theme",
+            Self::SettingsFonts => "settings.page.fonts",
+            Self::SettingsLicences => "settings.page.licences",
         }
     }
 
@@ -775,6 +841,10 @@ impl ScreenId {
             | Self::BaseGraph
             | Self::BaseDefinition => TitleRule::DocumentTitle,
             Self::Search => TitleRule::Text(TextId::ScreenSearchTitle),
+            Self::SettingsRoot => TitleRule::Text(TextId::SettingsRootTitle),
+            Self::SettingsTheme => TitleRule::Text(TextId::SettingsThemeTitle),
+            Self::SettingsFonts => TitleRule::Text(TextId::SettingsFontsTitle),
+            Self::SettingsLicences => TitleRule::Text(TextId::SettingsLicencesTitle),
         }
     }
 
@@ -794,6 +864,10 @@ impl ScreenId {
             | Self::BaseCards
             | Self::BaseKanban
             | Self::BaseGraph => &[SurfaceId::BaseHeader, SurfaceId::ContentBar],
+            Self::SettingsRoot => &[SurfaceId::SettingsRoot],
+            Self::SettingsTheme => &[SurfaceId::SettingsTheme],
+            Self::SettingsFonts => &[SurfaceId::SettingsFonts],
+            Self::SettingsLicences => &[SurfaceId::SettingsLicences],
         }
     }
 
@@ -826,7 +900,11 @@ impl ScreenId {
             | Self::BaseCards
             | Self::BaseKanban
             | Self::BaseGraph
-            | Self::BaseDefinition => &[],
+            | Self::BaseDefinition
+            | Self::SettingsRoot
+            | Self::SettingsTheme
+            | Self::SettingsFonts
+            | Self::SettingsLicences => &[],
         }
     }
 
@@ -850,6 +928,9 @@ impl SettingsPageId {
     pub const fn key(self) -> &'static str {
         match self {
             Self::Root => "root",
+            Self::Theme => "theme",
+            Self::Fonts => "fonts",
+            Self::Licences => "licences",
         }
     }
 
@@ -857,6 +938,9 @@ impl SettingsPageId {
     pub const fn title(self) -> TextId {
         match self {
             Self::Root => TextId::SettingsRootTitle,
+            Self::Theme => TextId::SettingsThemeTitle,
+            Self::Fonts => TextId::SettingsFontsTitle,
+            Self::Licences => TextId::SettingsLicencesTitle,
         }
     }
 }

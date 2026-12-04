@@ -51,6 +51,9 @@ pub struct EditorStyle {
     pub italic: bool,
     /// Inline code or a code block's content: drawn on the code background.
     pub code: bool,
+    /// The level of the heading the run is in, 1 to 6, its marks included; 0 outside headings.
+    /// The shells size it with `ThemeView::heading_scale`.
+    pub heading: u8,
 }
 
 const MARKUP: u8 = 1;
@@ -66,6 +69,7 @@ const PROPERTY: u8 = 1 << 7;
 #[must_use]
 pub fn styles(text: &str) -> Vec<EditorStyle> {
     let mut flags = vec![0_u8; text.len()];
+    let mut levels = vec![0_u8; text.len()];
     let body = body_start(text);
     front_matter(text.get(..body).unwrap_or_default(), &mut flags);
     let source = text.get(body..).unwrap_or_default();
@@ -97,7 +101,16 @@ pub fn styles(text: &str) -> Vec<EditorStyle> {
                 match tag {
                     Tag::Strong => strong = strong.saturating_add(1),
                     Tag::Emphasis => emphasis = emphasis.saturating_add(1),
-                    Tag::Heading { .. } => heading = heading.saturating_add(1),
+                    Tag::Heading { level, .. } => {
+                        heading = heading.saturating_add(1);
+                        let end = range.end.min(levels.len());
+                        for byte in levels
+                            .get_mut(range.start.min(end)..end)
+                            .unwrap_or_default()
+                        {
+                            *byte = heading_level(level);
+                        }
+                    }
                     Tag::Link { .. } | Tag::Image { .. } => link = link.saturating_add(1),
                     Tag::CodeBlock(_) => code = code.saturating_add(1),
                     _ => {}
@@ -132,7 +145,19 @@ pub fn styles(text: &str) -> Vec<EditorStyle> {
             _ => {}
         }
     }
-    runs(text, &flags)
+    runs(text, &flags, &levels)
+}
+
+/// A heading's level as a number, 1 to 6.
+const fn heading_level(level: pulldown_cmark::HeadingLevel) -> u8 {
+    match level {
+        pulldown_cmark::HeadingLevel::H1 => 1,
+        pulldown_cmark::HeadingLevel::H2 => 2,
+        pulldown_cmark::HeadingLevel::H3 => 3,
+        pulldown_cmark::HeadingLevel::H4 => 4,
+        pulldown_cmark::HeadingLevel::H5 => 5,
+        pulldown_cmark::HeadingLevel::H6 => 6,
+    }
 }
 
 fn mark(flags: &mut [u8], range: &Range<usize>, flag: u8) {
@@ -215,18 +240,19 @@ fn style_of(flag: u8) -> Option<(EditorStyleRole, bool, bool, bool)> {
 }
 
 /// The flags as runs of one style, in UTF-16.
-fn runs(text: &str, flags: &[u8]) -> Vec<EditorStyle> {
+fn runs(text: &str, flags: &[u8], levels: &[u8]) -> Vec<EditorStyle> {
     let mut out: Vec<EditorStyle> = Vec::new();
     let mut offset = 0_u32;
     for (byte, ch) in text.char_indices() {
         let width = u32::try_from(ch.len_utf16()).unwrap_or(1);
         let end = offset.saturating_add(width);
+        let heading = levels.get(byte).copied().unwrap_or_default();
         if let Some((role, bold, italic, code)) = flags.get(byte).copied().and_then(style_of) {
             match out.last_mut() {
                 Some(last)
                     if last.end == offset
-                        && (last.role, last.bold, last.italic, last.code)
-                            == (role, bold, italic, code) =>
+                        && (last.role, last.bold, last.italic, last.code, last.heading)
+                            == (role, bold, italic, code, heading) =>
                 {
                     last.end = end;
                 }
@@ -237,6 +263,7 @@ fn runs(text: &str, flags: &[u8]) -> Vec<EditorStyle> {
                     bold,
                     italic,
                     code,
+                    heading,
                 }),
             }
         }
@@ -328,5 +355,30 @@ mod tests {
     fn nothing_to_style_gives_no_runs() {
         assert_eq!(styles(""), Vec::new());
         assert_eq!(styles("Just words.\nMore words."), Vec::new());
+    }
+}
+
+#[cfg(test)]
+mod heading_tests {
+    use super::*;
+
+    /// A heading's runs, its marks included, carry its level; the theme's scale sizes them.
+    #[test]
+    fn heading_runs_carry_their_level() {
+        let runs = styles("# Title\n\n### Small\n\nBody **bold**\n");
+        let level_at = |offset: u32| {
+            runs.iter()
+                .find(|run| run.start <= offset && offset < run.end)
+                .map(|run| run.heading)
+        };
+        assert_eq!(level_at(0), Some(1));
+        assert_eq!(level_at(3), Some(1));
+        assert_eq!(level_at(9), Some(3));
+        assert_eq!(level_at(14), Some(3));
+        assert!(
+            runs.iter()
+                .filter(|run| run.start >= 19)
+                .all(|run| run.heading == 0)
+        );
     }
 }

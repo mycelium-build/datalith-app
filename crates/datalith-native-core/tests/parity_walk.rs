@@ -117,20 +117,21 @@ fn walk_steps_keep_surface_boundaries() {
         assert_eq!(keys, spec.keys(), "{}", spec.key);
         // The report carries each item whole: what the device walk reads back (identifier,
         // accessibility label, enabled state) and what the host compares.
+        // Settings rows are settings, not commands: they are checked against the schema below.
         let reported: Vec<(String, String, bool, bool, IconId, u8, u16)> = step
             .surfaces
             .iter()
             .flat_map(|surface| {
-                surface.items.iter().map(|item| {
-                    (
+                surface.items.iter().filter_map(|item| {
+                    Some((
                         item.key.clone(),
                         item.label.clone(),
                         item.enabled,
                         item.marked,
-                        item.icon,
+                        item.icon?,
                         item.group,
                         item.order,
-                    )
+                    ))
                 })
             })
             .collect();
@@ -152,8 +153,20 @@ fn walk_steps_keep_surface_boundaries() {
             })
             .collect();
         assert_eq!(reported, expected, "{}", spec.key);
-        for item in step.surfaces.iter().flat_map(|surface| &surface.items) {
-            assert_eq!(item.label_key, item.command.spec().label.key());
+        for surface in &step.surfaces {
+            let rows = catalog::walk::setting_rows(surface.surface);
+            for item in &surface.items {
+                match item.command {
+                    Some(command) => assert_eq!(item.label_key, command.spec().label.key()),
+                    None => assert!(
+                        rows.iter()
+                            .any(|row| row.key == item.key && row.label.key() == item.label_key),
+                        "{}: {} is not a row of its page",
+                        spec.key,
+                        item.key
+                    ),
+                }
+            }
         }
     }
 }

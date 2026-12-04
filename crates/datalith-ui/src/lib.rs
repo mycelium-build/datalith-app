@@ -21,6 +21,7 @@ pub mod notifications;
 pub mod registry;
 pub mod scroll;
 pub mod theme_scope;
+pub mod theme_tokens;
 pub mod todo_txt;
 pub mod viewers;
 

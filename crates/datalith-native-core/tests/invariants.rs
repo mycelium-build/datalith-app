@@ -367,7 +367,9 @@ fn check_s2(shell: &TestShell, held: &Update, context: &str) {
         assert!(
             matches!(
                 document.body,
-                DocumentBody::NoteEditing { .. } | DocumentBody::Loading
+                DocumentBody::NoteEditing { .. }
+                    | DocumentBody::BaseDefinition { .. }
+                    | DocumentBody::Loading
             ),
             "{context}: editing shows {:?}",
             document.body

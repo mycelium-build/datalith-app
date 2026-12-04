@@ -8,8 +8,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    Capabilities, CommandId, Context, ItemModel, Placement, ScreenId, SurfaceId, layout_name,
-    placements,
+    Capabilities, CommandId, Context, ItemModel, Placement, ScreenId, SettingKind, SettingSpec,
+    SettingsPageId, SurfaceId, layout_name, placements,
 };
 use crate::IconId;
 use crate::strings::{self, FALLBACK};
@@ -136,10 +136,40 @@ impl WalkSpec {
     pub fn keys(&self) -> Vec<&'static str> {
         self.surfaces()
             .into_iter()
-            .flat_map(|(_, shown)| shown)
-            .map(|placement| placement.command.spec().key)
+            .flat_map(|(surface, shown)| {
+                let commands = shown
+                    .into_iter()
+                    .map(|placement| placement.command.spec().key);
+                let settings = setting_rows(surface).into_iter().map(|spec| spec.key);
+                commands.chain(settings).collect::<Vec<_>>()
+            })
             .collect()
     }
+}
+
+/// The entry rows of a settings page's surface, in order: every setting of the page but its lists
+/// (the theme gallery, the licences), which are the page's content.
+#[must_use]
+pub fn setting_rows(surface: SurfaceId) -> Vec<&'static SettingSpec> {
+    let Some(page) = SettingsPageId::ALL
+        .iter()
+        .copied()
+        .find(|page| page.screen().surfaces().contains(&surface))
+    else {
+        return Vec::new();
+    };
+    let mut rows: Vec<&'static SettingSpec> = super::SETTINGS
+        .iter()
+        .filter(|spec| {
+            spec.page == page
+                && !matches!(
+                    spec.kind,
+                    SettingKind::ThemeGallery | SettingKind::LicenceList
+                )
+        })
+        .collect();
+    rows.sort_by_key(|spec| spec.order);
+    rows
 }
 
 /// An entry a walk step must show, whole: what the shell's walk test reads back from the screen.
@@ -150,12 +180,14 @@ impl WalkSpec {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
 pub struct WalkItem {
     pub key: String,
-    pub command: CommandId,
+    /// The command it runs; `None` for a settings row, which is a setting, not a command.
+    pub command: Option<CommandId>,
     /// The label's key in `strings/<language>.toml`, for the report.
     pub label_key: String,
     /// The label, resolved: the entry's accessibility label.
     pub label: String,
-    pub icon: IconId,
+    /// `None` for a settings row.
+    pub icon: Option<IconId>,
     pub enabled: bool,
     pub marked: bool,
     pub group: u8,
@@ -166,14 +198,29 @@ impl WalkItem {
     fn of(model: ItemModel) -> Self {
         Self {
             key: model.command.spec().key.to_owned(),
-            command: model.command,
+            command: Some(model.command),
             label_key: model.label.key().to_owned(),
             label: strings::text(model.label, FALLBACK).to_owned(),
-            icon: model.icon,
+            icon: Some(model.icon),
             enabled: model.enabled,
             marked: model.marked,
             group: model.group,
             order: model.order,
+        }
+    }
+
+    /// A settings row: enabled, never marked; its group is its place on the page.
+    fn setting(spec: &SettingSpec) -> Self {
+        Self {
+            key: spec.key.to_owned(),
+            command: None,
+            label_key: spec.label.key().to_owned(),
+            label: strings::text(spec.label, FALLBACK).to_owned(),
+            icon: None,
+            enabled: true,
+            marked: false,
+            group: 0,
+            order: spec.order,
         }
     }
 }
@@ -210,7 +257,11 @@ impl From<&WalkSpec> for WalkStep {
                 .map(|(surface, models)| WalkSurface {
                     surface,
                     key: surface.key().to_owned(),
-                    items: models.into_iter().map(WalkItem::of).collect(),
+                    items: models
+                        .into_iter()
+                        .map(WalkItem::of)
+                        .chain(setting_rows(surface).into_iter().map(WalkItem::setting))
+                        .collect(),
                 })
                 .collect(),
         }
@@ -239,7 +290,7 @@ pub(super) fn manifest() -> Vec<Value> {
                             json!({
                                 "key": item.key,
                                 "label": item.label_key,
-                                "icon": item.icon.name(),
+                                "icon": item.icon.map(IconId::name),
                                 "enabled": item.enabled,
                                 "marked": item.marked,
                                 "group": item.group,

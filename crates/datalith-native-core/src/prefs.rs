@@ -31,6 +31,14 @@ pub struct Prefs {
     pub vaults: BTreeMap<String, VaultMemory>,
     /// The settings of the schema (§12.4) that differ from their default, by their key.
     pub settings: BTreeMap<String, String>,
+    /// The variant in the light slot, by name; the default when `None` (`theme::slots`).
+    pub theme_light: Option<String>,
+    /// The variant in the dark slot, by name.
+    pub theme_dark: Option<String>,
+    /// The imported theme families, each its normalized file.
+    pub themes: Vec<String>,
+    /// The font family chosen per variant (by name) and role (`interface`…), by its key.
+    pub fonts: BTreeMap<String, BTreeMap<String, String>>,
     /// Keys this build does not know, kept as they are so nothing is lost on a rewrite.
     #[serde(flatten)]
     pub unknown: Map<String, Value>,

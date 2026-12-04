@@ -4,8 +4,8 @@
 //! datalith-native-core --test parity_catalog` then writes them into the manifest.
 
 use super::{
-    Availability, Capability, ChoiceSpec, CommandId, Placement, ScreenId, SettingId, SettingKind,
-    SettingSpec, SettingValue, SettingsPageId, SurfaceId,
+    Availability, Capability, ChoiceSpec, CommandId, FontRole, Placement, ScreenId, SettingId,
+    SettingKind, SettingSpec, SettingValue, SettingsPageId, SurfaceId,
 };
 #[cfg(any(feature = "parity-walk", feature = "test-support"))]
 use super::{WalkSpec, WalkVault};
@@ -587,29 +587,279 @@ pub const LONG_PRESSES: &[(SurfaceId, CommandId, TextId)] = &[(
     TextId::LongPressNewItems,
 )];
 
-/// The settings schema (§12.4). S8C completes it from the table there.
-pub const SETTINGS: &[SettingSpec] = &[SettingSpec {
-    id: SettingId::GeneralOpenMode,
-    key: "general.open_mode",
-    page: SettingsPageId::Root,
-    group: Some(TextId::SettingGroupGeneral),
-    order: 0,
-    label: TextId::SettingGeneralOpenMode,
-    kind: SettingKind::Choice {
-        options: &[
-            ChoiceSpec {
-                key: "reading",
-                label: TextId::SettingGeneralOpenModeReading,
+/// Where the About page's links lead (the desktop's `about.rs`, `licenses.rs`).
+pub const PRIVACY_POLICY_URL: &str = "https://datalith.work/privacy/";
+pub const TERMS_OF_SERVICE_URL: &str = "https://datalith.work/terms/";
+/// The release's source: the core adds the release tag.
+pub const RELEASE_SOURCE_URL: &str = "https://github.com/mycelium-build/datalith-app/releases/tag/";
+
+const fn setting(
+    id: SettingId,
+    key: &'static str,
+    page: SettingsPageId,
+    group: Option<TextId>,
+    order: u16,
+    label: TextId,
+    kind: SettingKind,
+) -> SettingSpec {
+    SettingSpec {
+        id,
+        key,
+        page,
+        group,
+        order,
+        label,
+        kind,
+        default: SettingValue::None,
+        availability: Availability::Always,
+    }
+}
+
+/// The settings schema (§12.4, decision 16): Settings, then the Theme, Fonts and Licences pages.
+pub const SETTINGS: &[SettingSpec] = &[
+    SettingSpec {
+        default: SettingValue::Choice("reading"),
+        ..setting(
+            SettingId::GeneralOpenMode,
+            "general.open_mode",
+            SettingsPageId::Root,
+            Some(TextId::SettingGroupGeneral),
+            0,
+            TextId::SettingGeneralOpenMode,
+            SettingKind::Choice {
+                options: &[
+                    ChoiceSpec {
+                        key: "reading",
+                        label: TextId::SettingGeneralOpenModeReading,
+                    },
+                    ChoiceSpec {
+                        key: "editing",
+                        label: TextId::SettingGeneralOpenModeEditing,
+                    },
+                ],
             },
-            ChoiceSpec {
-                key: "editing",
-                label: TextId::SettingGeneralOpenModeEditing,
-            },
-        ],
+        )
     },
-    default: SettingValue::Choice("reading"),
-    availability: Availability::Always,
-}];
+    setting(
+        SettingId::AppearanceTheme,
+        "appearance.theme",
+        SettingsPageId::Root,
+        Some(TextId::SettingGroupAppearance),
+        10,
+        TextId::SettingAppearanceTheme,
+        SettingKind::Navigate {
+            page: SettingsPageId::Theme,
+        },
+    ),
+    setting(
+        SettingId::AppearanceFonts,
+        "appearance.fonts",
+        SettingsPageId::Root,
+        Some(TextId::SettingGroupAppearance),
+        11,
+        TextId::SettingAppearanceFonts,
+        SettingKind::Navigate {
+            page: SettingsPageId::Fonts,
+        },
+    ),
+    setting(
+        SettingId::AboutVersion,
+        "about.version",
+        SettingsPageId::Root,
+        Some(TextId::SettingGroupAbout),
+        20,
+        TextId::SettingAboutVersion,
+        SettingKind::Info { copyable: true },
+    ),
+    setting(
+        SettingId::AboutLicences,
+        "about.licences",
+        SettingsPageId::Root,
+        Some(TextId::SettingGroupAbout),
+        21,
+        TextId::SettingAboutLicences,
+        SettingKind::Navigate {
+            page: SettingsPageId::Licences,
+        },
+    ),
+    setting(
+        SettingId::AboutPrivacy,
+        "about.privacy",
+        SettingsPageId::Root,
+        Some(TextId::SettingGroupAbout),
+        22,
+        TextId::SettingAboutPrivacy,
+        SettingKind::Link {
+            url: PRIVACY_POLICY_URL,
+        },
+    ),
+    setting(
+        SettingId::AboutTerms,
+        "about.terms",
+        SettingsPageId::Root,
+        Some(TextId::SettingGroupAbout),
+        23,
+        TextId::SettingAboutTerms,
+        SettingKind::Link {
+            url: TERMS_OF_SERVICE_URL,
+        },
+    ),
+    setting(
+        SettingId::AboutSource,
+        "about.source",
+        SettingsPageId::Root,
+        Some(TextId::SettingGroupAbout),
+        24,
+        TextId::SettingAboutSource,
+        SettingKind::Link {
+            url: RELEASE_SOURCE_URL,
+        },
+    ),
+    SettingSpec {
+        default: SettingValue::Choice("system"),
+        ..setting(
+            SettingId::ThemeMode,
+            "theme.mode",
+            SettingsPageId::Theme,
+            None,
+            0,
+            TextId::SettingThemeMode,
+            SettingKind::Choice {
+                options: &[
+                    ChoiceSpec {
+                        key: "system",
+                        label: TextId::SettingThemeModeSystem,
+                    },
+                    ChoiceSpec {
+                        key: "light",
+                        label: TextId::SettingThemeModeLight,
+                    },
+                    ChoiceSpec {
+                        key: "dark",
+                        label: TextId::SettingThemeModeDark,
+                    },
+                ],
+            },
+        )
+    },
+    setting(
+        SettingId::ThemeImport,
+        "theme.import",
+        SettingsPageId::Theme,
+        Some(TextId::SettingGroupCustom),
+        10,
+        TextId::CommandThemeImport,
+        SettingKind::Run {
+            command: CommandId::ThemeImport,
+        },
+    ),
+    setting(
+        SettingId::ThemeCustom,
+        "theme.custom",
+        SettingsPageId::Theme,
+        Some(TextId::SettingGroupCustom),
+        11,
+        TextId::SettingThemeCustom,
+        SettingKind::ThemeGallery,
+    ),
+    setting(
+        SettingId::ThemeBuiltIn,
+        "theme.built_in",
+        SettingsPageId::Theme,
+        Some(TextId::SettingGroupBuiltIn),
+        20,
+        TextId::SettingThemeBuiltIn,
+        SettingKind::ThemeGallery,
+    ),
+    // Not stored: the page opens on the variant in use (§12.4); the default is never read.
+    SettingSpec {
+        default: SettingValue::Choice("light"),
+        ..setting(
+            SettingId::FontsVariant,
+            "fonts.variant",
+            SettingsPageId::Fonts,
+            None,
+            0,
+            TextId::SettingFontsVariant,
+            SettingKind::Choice {
+                options: &[
+                    ChoiceSpec {
+                        key: "light",
+                        label: TextId::SettingThemeModeLight,
+                    },
+                    ChoiceSpec {
+                        key: "dark",
+                        label: TextId::SettingThemeModeDark,
+                    },
+                ],
+            },
+        )
+    },
+    setting(
+        SettingId::FontsInterface,
+        "fonts.interface",
+        SettingsPageId::Fonts,
+        None,
+        1,
+        TextId::SettingFontsInterface,
+        SettingKind::FontFamily {
+            role: FontRole::Interface,
+        },
+    ),
+    setting(
+        SettingId::FontsReading,
+        "fonts.reading",
+        SettingsPageId::Fonts,
+        None,
+        2,
+        TextId::SettingFontsReading,
+        SettingKind::FontFamily {
+            role: FontRole::Reading,
+        },
+    ),
+    setting(
+        SettingId::FontsHeadings,
+        "fonts.headings",
+        SettingsPageId::Fonts,
+        None,
+        3,
+        TextId::SettingFontsHeadings,
+        SettingKind::FontFamily {
+            role: FontRole::Headings,
+        },
+    ),
+    setting(
+        SettingId::FontsCode,
+        "fonts.code",
+        SettingsPageId::Fonts,
+        None,
+        4,
+        TextId::SettingFontsCode,
+        SettingKind::FontFamily {
+            role: FontRole::Code,
+        },
+    ),
+    setting(
+        SettingId::FontsReset,
+        "fonts.reset",
+        SettingsPageId::Fonts,
+        None,
+        10,
+        TextId::CommandFontsReset,
+        SettingKind::Run {
+            command: CommandId::FontsReset,
+        },
+    ),
+    setting(
+        SettingId::LicencesList,
+        "licences.list",
+        SettingsPageId::Licences,
+        None,
+        0,
+        TextId::SettingLicencesList,
+        SettingKind::LicenceList,
+    ),
+];
 
 /// The parity walk's states, one per screen and surface at least (§12.7).
 ///
@@ -1122,6 +1372,63 @@ pub const WALK: &[WalkSpec] = &[
         sheet: None,
         target: Some("Library by status"),
         disabled: &[CommandId::NavBack, CommandId::NavForward],
+        marked: &[],
+        typed: None,
+    },
+    // Settings (S8): each page's entry rows, from the schema (its lists are content).
+    WalkSpec {
+        key: "settings.root",
+        screen: ScreenId::SettingsRoot,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: None,
+        sheet: None,
+        target: None,
+        disabled: &[],
+        marked: &[],
+        typed: None,
+    },
+    WalkSpec {
+        key: "settings.theme",
+        screen: ScreenId::SettingsTheme,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: None,
+        sheet: None,
+        target: None,
+        disabled: &[],
+        marked: &[],
+        typed: None,
+    },
+    WalkSpec {
+        key: "settings.fonts",
+        screen: ScreenId::SettingsFonts,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: None,
+        sheet: None,
+        target: None,
+        disabled: &[],
+        marked: &[],
+        typed: None,
+    },
+    WalkSpec {
+        key: "settings.licences",
+        screen: ScreenId::SettingsLicences,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: None,
+        sheet: None,
+        target: None,
+        disabled: &[],
         marked: &[],
         typed: None,
     },

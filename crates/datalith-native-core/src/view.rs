@@ -282,6 +282,25 @@ pub enum Action {
         id: SettingId,
         value: String,
     },
+    /// A settings row opened its page.
+    SettingsPagePushed {
+        page: crate::catalog::SettingsPageId,
+    },
+    /// The top settings page closed (the back button, an edge swipe).
+    SettingsPopped,
+    /// A gallery card: the variant takes its slot (light or dark).
+    ThemeVariantApplied {
+        variant: String,
+    },
+    /// The theme file the system picker gave (`Effect::PickThemeFile`).
+    ThemeFilePicked {
+        name: String,
+        bytes: Vec<u8>,
+    },
+    /// An imported family is removed.
+    ThemeRemoved {
+        family: String,
+    },
     /// Puts the core in a state of the parity walk (§12.7), by its key in `parity_walk()`. Debug
     /// builds only: the walk tests dispatch it, never the app.
     #[cfg(feature = "parity-walk")]
@@ -350,6 +369,9 @@ pub struct ShellView {
     pub vault_session: Option<u64>,
     /// Wide layouts: the docked sidebar is hidden (the content bar's sidebar toggle).
     pub sidebar_hidden: bool,
+    /// The pages of Settings open, the root first; empty when Settings is closed. The shell
+    /// reports a page it pushes (`SettingsPagePushed`) or pops (`SettingsPopped`).
+    pub settings: Vec<crate::catalog::SettingsPageId>,
 }
 
 listed_enum! {
@@ -532,11 +554,7 @@ pub struct SidebarView {
     pub file_actions: SurfaceView,
 }
 
-/// Resolved appearance (§2.3). S8C adds the colour tokens, fonts and tints.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, uniffi::Record)]
-pub struct ThemeView {
-    pub dark: bool,
-}
+pub use crate::settings::{SettingsView, ThemeView};
 
 /// The health of `prefs.json`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, uniffi::Enum)]
@@ -572,6 +590,7 @@ pub struct Update {
     pub bars: Option<BarsView>,
     pub keyboard: Option<KeyboardBarView>,
     pub search: Option<SearchView>,
+    pub settings: Option<SettingsView>,
     pub theme: Option<ThemeView>,
     pub lifecycle: Option<LifecycleView>,
 }
@@ -586,6 +605,7 @@ impl Update {
             && self.bars.is_none()
             && self.keyboard.is_none()
             && self.search.is_none()
+            && self.settings.is_none()
             && self.theme.is_none()
             && self.lifecycle.is_none()
     }
@@ -599,6 +619,7 @@ impl Update {
             bars,
             keyboard,
             search,
+            settings,
             theme,
             lifecycle,
         } = newer;
@@ -619,6 +640,9 @@ impl Update {
         }
         if search.is_some() {
             self.search = search;
+        }
+        if settings.is_some() {
+            self.settings = settings;
         }
         if theme.is_some() {
             self.theme = theme;

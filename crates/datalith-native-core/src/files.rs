@@ -344,6 +344,8 @@ fn toolbar_enabled(state: &State, command: CommandId) -> bool {
             writable(state) && ready(state).is_some_and(|vault| vault.current.is_some())
         }
         CommandId::SettingsOpen
+        | CommandId::ThemeImport
+        | CommandId::FontsReset
         | CommandId::FileNewTodo
         | CommandId::FileNewBase
         | CommandId::FileMove
@@ -493,9 +495,11 @@ pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) {
         _ => None,
     };
     match id {
-        // S8C opens Settings. Remove is a row's action: `Action::VaultRowCommand` carries the row.
+        // Settings answers its own (`settings::command`). Remove is a row's action: `Action::VaultRowCommand` carries the row.
         // The content bar's are `document::command`'s; the keyboard bar's go to `EditorSession`.
         CommandId::SettingsOpen
+        | CommandId::ThemeImport
+        | CommandId::FontsReset
         | CommandId::VaultRemove
         | CommandId::NavBack
         | CommandId::NavForward

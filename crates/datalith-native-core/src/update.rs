@@ -18,7 +18,7 @@ use crate::vault::{
 };
 use crate::view::{
     Action, AppConfig, Effect, LayoutClass, LifecycleView, LinkVault, PrefsStatus, ShellView,
-    ThemeView, ToastKind, Update, ViewPosition,
+    ToastKind, Update, ViewPosition,
 };
 
 /// How long preference changes wait before they are written, so a burst is one write.
@@ -100,16 +100,21 @@ pub struct State {
     pub held: Option<Held>,
     /// A link that came before the preferences were read: handled once they are.
     pub pending_link: Option<(LinkVault, String)>,
-    pub theme: ThemeView,
+    /// The OS appearance, as the shell last reported it.
+    pub system_dark: bool,
+    /// The pages of Settings open, the root first.
+    pub settings: Vec<crate::catalog::SettingsPageId>,
+    /// The variant the Fonts page edits, when one was chosen there.
+    pub fonts_variant: Option<datalith_core::theme::slots::ThemeKind>,
+    /// The imported theme families of `prefs.json`, resolved.
+    pub themes: Vec<crate::settings::Family>,
     pub lifecycle: LifecycleView,
 }
 
 impl State {
     #[must_use]
     pub fn new(config: AppConfig) -> Self {
-        let theme = ThemeView {
-            dark: config.system_dark,
-        };
+        let system_dark = config.system_dark;
         Self {
             capabilities: Capabilities::of(&config),
             #[cfg(feature = "parity-walk")]
@@ -149,7 +154,10 @@ impl State {
             prefs_saving: 0,
             pauses: 0,
             stopping: false,
-            theme,
+            system_dark,
+            settings: Vec::new(),
+            fonts_variant: None,
+            themes: Vec::new(),
             lifecycle: LifecycleView::default(),
         }
     }
@@ -164,7 +172,8 @@ impl State {
             bars: Some(document::bars_view(self)),
             keyboard: Some(editor::keyboard_view(self)),
             search: Some(crate::search::view(self)),
-            theme: Some(self.theme.clone()),
+            settings: Some(crate::settings::view(self)),
+            theme: Some(crate::settings::theme_view(self)),
             lifecycle: Some(self.lifecycle.clone()),
         }
     }
@@ -188,6 +197,7 @@ impl State {
             search_pull: self.search_pull(),
             vault_session: files::ready(self).map(|vault| vault.session),
             sidebar_hidden: self.layout == LayoutClass::Wide && self.sidebar_hidden,
+            settings: self.settings.clone(),
         }
     }
 
@@ -843,7 +853,7 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
                 state.drawer_open = false;
             }
         }
-        Action::SystemAppearanceChanged { dark } => state.theme.dark = dark,
+        Action::SystemAppearanceChanged { dark } => state.system_dark = dark,
         Action::SystemBack => {
             if state.capabilities.has(Capability::SystemBack)
                 && !dismiss(state, out)
@@ -857,7 +867,8 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         }
         Action::ProviderChanged => files::provider_changed(state, out),
         Action::Command { id } => {
-            if !crate::search::command(state, id, out)
+            if !crate::settings::command(state, id, out)
+                && !crate::search::command(state, id, out)
                 && !crate::todo::command(state, id, out)
                 && !crate::base::command(state, id, out)
                 && !document::command(state, id, out)
@@ -916,6 +927,17 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         | Action::PropertyTapped { .. }
         | Action::EditorKeyboardDone
         | Action::SettingSet { .. } => content_action(state, action, out),
+        Action::SettingsPagePushed { page } => crate::settings::page_pushed(state, page),
+        Action::SettingsPopped => {
+            crate::settings::pop(state);
+        }
+        Action::ThemeVariantApplied { ref variant } => {
+            crate::settings::variant_applied(state, variant, out);
+        }
+        Action::ThemeFilePicked { ref bytes, .. } => {
+            crate::settings::file_picked(state, bytes, out);
+        }
+        Action::ThemeRemoved { ref family } => crate::settings::theme_removed(state, family, out),
         Action::TodoAdded { .. }
         | Action::TodoToggled { .. }
         | Action::TodoOpened { .. }
@@ -974,7 +996,7 @@ fn content_action(state: &mut State, action: &Action, out: &mut Outbox) {
         Action::EditorKeyboardDone => {
             document::leave_editing(state, out);
         }
-        Action::SettingSet { id, ref value } => document::setting_set(state, id, value, out),
+        Action::SettingSet { id, ref value } => crate::settings::setting_set(state, id, value, out),
         _ => {}
     }
 }
@@ -985,6 +1007,9 @@ fn content_action(state: &mut State, action: &Action, out: &mut Outbox) {
 fn dismiss(state: &mut State, out: &mut Outbox) -> bool {
     crate::todo::sheet_closing(state, out);
     if state.sheet.take().is_some() {
+        return true;
+    }
+    if crate::settings::pop(state) {
         return true;
     }
     if crate::base::cancel_cell(state) {
@@ -1018,6 +1043,7 @@ fn show_walk_step(state: &mut State, step: &str, out: &mut Outbox) {
         spec.screen == crate::catalog::ScreenId::Sidebar && spec.layout == LayoutClass::Compact;
     state.search_open = false;
     state.walk_pending = None;
+    state.settings = Vec::new();
     let target = match spec.vault {
         WalkVault::None => {
             files::close_vault(state, out);
@@ -1115,10 +1141,15 @@ pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec, out: &mut 
         | SurfaceId::ContentBar
         | SurfaceId::KeyboardBar
         | SurfaceId::SearchBar
-        | SurfaceId::BaseHeader => Sheet::Vaults,
+        | SurfaceId::BaseHeader
+        | SurfaceId::SettingsRoot
+        | SurfaceId::SettingsTheme
+        | SurfaceId::SettingsFonts
+        | SurfaceId::SettingsLicences => Sheet::Vaults,
     });
     state.search_open = spec.screen == ScreenId::Search;
     crate::search::reset(state, out);
+    state.settings = crate::settings::stack_for(spec.screen);
 }
 
 #[expect(clippy::too_many_lines, reason = "one arm per job")]
@@ -1138,6 +1169,7 @@ fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
             prefs.launches = prefs.launches.saturating_add(1);
             let reopen = prefs.open_vault.clone();
             state.prefs = Some(prefs);
+            crate::settings::prefs_loaded(state);
             state.loading = false;
             mark_prefs_dirty(state, out);
             // A link that came while the preferences were read opens its vault instead.

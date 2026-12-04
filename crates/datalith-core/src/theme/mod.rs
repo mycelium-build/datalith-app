@@ -2,6 +2,8 @@
 use anyhow::{Context as _, Result};
 use serde_json::Value;
 
+pub mod color;
+pub mod document;
 pub mod slots;
 
 // From https://github.com/longbridge/gpui-component/tree/main/themes

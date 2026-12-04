@@ -99,7 +99,11 @@
       "BaseCards",
       "BaseKanban",
       "BaseGraph",
-      "BaseDefinition"
+      "BaseDefinition",
+      "SettingsRoot",
+      "SettingsTheme",
+      "SettingsFonts",
+      "SettingsLicences"
     ],
     "SearchBody": [
       "Hint",
@@ -107,6 +111,16 @@
       "Searching",
       "Recents",
       "Results"
+    ],
+    "SettingControl": [
+      "Choice",
+      "Navigate",
+      "Link",
+      "Info",
+      "Run",
+      "ThemeGallery",
+      "FontFamily",
+      "LicenceList"
     ],
     "SheetView": [
       "Actions",
@@ -149,7 +163,11 @@
       "TodoFilter",
       "TodoSort",
       "TodoTask",
-      "BaseHeader"
+      "BaseHeader",
+      "SettingsRoot",
+      "SettingsTheme",
+      "SettingsFonts",
+      "SettingsLicences"
     ],
     "SurfaceKind": [
       "Bar",
@@ -668,6 +686,24 @@
       "key": "graph.find",
       "label": "Find",
       "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Download",
+      "id": "ThemeImport",
+      "key": "theme.import_file",
+      "label": "Import theme…",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Undo",
+      "id": "FontsReset",
+      "key": "fonts.reset_all",
+      "label": "Reset to theme defaults",
+      "shortcut": null
     }
   ],
   "icons": [
@@ -1035,6 +1071,50 @@
         "KeyboardBar"
       ],
       "title": "DocumentTitle"
+    },
+    {
+      "id": "SettingsRoot",
+      "key": "settings.page.root",
+      "sheets": [],
+      "surfaces": [
+        "SettingsRoot"
+      ],
+      "title": {
+        "Text": "settings.root.title"
+      }
+    },
+    {
+      "id": "SettingsTheme",
+      "key": "settings.page.theme",
+      "sheets": [],
+      "surfaces": [
+        "SettingsTheme"
+      ],
+      "title": {
+        "Text": "settings.theme.title"
+      }
+    },
+    {
+      "id": "SettingsFonts",
+      "key": "settings.page.fonts",
+      "sheets": [],
+      "surfaces": [
+        "SettingsFonts"
+      ],
+      "title": {
+        "Text": "settings.fonts.title"
+      }
+    },
+    {
+      "id": "SettingsLicences",
+      "key": "settings.page.licences",
+      "sheets": [],
+      "surfaces": [
+        "SettingsLicences"
+      ],
+      "title": {
+        "Text": "settings.licences.title"
+      }
     }
   ],
   "settings": [
@@ -1059,12 +1139,276 @@
       "label": "setting.general.open_mode",
       "order": 0,
       "page": "root"
+    },
+    {
+      "availability": "Always",
+      "default": null,
+      "group": "setting.group.appearance",
+      "id": "AppearanceTheme",
+      "key": "appearance.theme",
+      "kind": {
+        "Navigate": "theme"
+      },
+      "label": "setting.appearance.theme",
+      "order": 10,
+      "page": "root"
+    },
+    {
+      "availability": "Always",
+      "default": null,
+      "group": "setting.group.appearance",
+      "id": "AppearanceFonts",
+      "key": "appearance.fonts",
+      "kind": {
+        "Navigate": "fonts"
+      },
+      "label": "setting.appearance.fonts",
+      "order": 11,
+      "page": "root"
+    },
+    {
+      "availability": "Always",
+      "default": null,
+      "group": "setting.group.about",
+      "id": "AboutVersion",
+      "key": "about.version",
+      "kind": {
+        "Info": {
+          "copyable": true
+        }
+      },
+      "label": "setting.about.version",
+      "order": 20,
+      "page": "root"
+    },
+    {
+      "availability": "Always",
+      "default": null,
+      "group": "setting.group.about",
+      "id": "AboutLicences",
+      "key": "about.licences",
+      "kind": {
+        "Navigate": "licences"
+      },
+      "label": "setting.about.licences",
+      "order": 21,
+      "page": "root"
+    },
+    {
+      "availability": "Always",
+      "default": null,
+      "group": "setting.group.about",
+      "id": "AboutPrivacy",
+      "key": "about.privacy",
+      "kind": {
+        "Link": "https://datalith.work/privacy/"
+      },
+      "label": "setting.about.privacy",
+      "order": 22,
+      "page": "root"
+    },
+    {
+      "availability": "Always",
+      "default": null,
+      "group": "setting.group.about",
+      "id": "AboutTerms",
+      "key": "about.terms",
+      "kind": {
+        "Link": "https://datalith.work/terms/"
+      },
+      "label": "setting.about.terms",
+      "order": 23,
+      "page": "root"
+    },
+    {
+      "availability": "Always",
+      "default": null,
+      "group": "setting.group.about",
+      "id": "AboutSource",
+      "key": "about.source",
+      "kind": {
+        "Link": "https://github.com/mycelium-build/datalith-app/releases/tag/"
+      },
+      "label": "setting.about.source",
+      "order": 24,
+      "page": "root"
+    },
+    {
+      "availability": "Always",
+      "default": "system",
+      "group": null,
+      "id": "ThemeMode",
+      "key": "theme.mode",
+      "kind": {
+        "Choice": [
+          {
+            "key": "system",
+            "label": "setting.theme.mode.system"
+          },
+          {
+            "key": "light",
+            "label": "setting.theme.mode.light"
+          },
+          {
+            "key": "dark",
+            "label": "setting.theme.mode.dark"
+          }
+        ]
+      },
+      "label": "setting.theme.mode",
+      "order": 0,
+      "page": "theme"
+    },
+    {
+      "availability": "Always",
+      "default": null,
+      "group": "setting.group.custom",
+      "id": "ThemeImport",
+      "key": "theme.import",
+      "kind": {
+        "Run": "theme.import_file"
+      },
+      "label": "command.theme.import",
+      "order": 10,
+      "page": "theme"
+    },
+    {
+      "availability": "Always",
+      "default": null,
+      "group": "setting.group.custom",
+      "id": "ThemeCustom",
+      "key": "theme.custom",
+      "kind": "ThemeGallery",
+      "label": "setting.theme.custom",
+      "order": 11,
+      "page": "theme"
+    },
+    {
+      "availability": "Always",
+      "default": null,
+      "group": "setting.group.built_in",
+      "id": "ThemeBuiltIn",
+      "key": "theme.built_in",
+      "kind": "ThemeGallery",
+      "label": "setting.theme.built_in",
+      "order": 20,
+      "page": "theme"
+    },
+    {
+      "availability": "Always",
+      "default": "light",
+      "group": null,
+      "id": "FontsVariant",
+      "key": "fonts.variant",
+      "kind": {
+        "Choice": [
+          {
+            "key": "light",
+            "label": "setting.theme.mode.light"
+          },
+          {
+            "key": "dark",
+            "label": "setting.theme.mode.dark"
+          }
+        ]
+      },
+      "label": "setting.fonts.variant",
+      "order": 0,
+      "page": "fonts"
+    },
+    {
+      "availability": "Always",
+      "default": null,
+      "group": null,
+      "id": "FontsInterface",
+      "key": "fonts.interface",
+      "kind": {
+        "FontFamily": "Interface"
+      },
+      "label": "setting.fonts.interface",
+      "order": 1,
+      "page": "fonts"
+    },
+    {
+      "availability": "Always",
+      "default": null,
+      "group": null,
+      "id": "FontsReading",
+      "key": "fonts.reading",
+      "kind": {
+        "FontFamily": "Reading"
+      },
+      "label": "setting.fonts.reading",
+      "order": 2,
+      "page": "fonts"
+    },
+    {
+      "availability": "Always",
+      "default": null,
+      "group": null,
+      "id": "FontsHeadings",
+      "key": "fonts.headings",
+      "kind": {
+        "FontFamily": "Headings"
+      },
+      "label": "setting.fonts.headings",
+      "order": 3,
+      "page": "fonts"
+    },
+    {
+      "availability": "Always",
+      "default": null,
+      "group": null,
+      "id": "FontsCode",
+      "key": "fonts.code",
+      "kind": {
+        "FontFamily": "Code"
+      },
+      "label": "setting.fonts.code",
+      "order": 4,
+      "page": "fonts"
+    },
+    {
+      "availability": "Always",
+      "default": null,
+      "group": null,
+      "id": "FontsReset",
+      "key": "fonts.reset",
+      "kind": {
+        "Run": "fonts.reset_all"
+      },
+      "label": "command.fonts.reset",
+      "order": 10,
+      "page": "fonts"
+    },
+    {
+      "availability": "Always",
+      "default": null,
+      "group": null,
+      "id": "LicencesList",
+      "key": "licences.list",
+      "kind": "LicenceList",
+      "label": "setting.licences.list",
+      "order": 0,
+      "page": "licences"
     }
   ],
   "settings_pages": [
     {
       "key": "root",
       "title": "settings.root.title"
+    },
+    {
+      "key": "theme",
+      "title": "settings.theme.title"
+    },
+    {
+      "key": "fonts",
+      "title": "settings.fonts.title"
+    },
+    {
+      "key": "licences",
+      "title": "settings.licences.title"
     }
   ],
   "strings": {
@@ -1101,6 +1445,7 @@
     "command.file.new_todo": "New todo list",
     "command.file.rename": "Rename",
     "command.file.share": "Share…",
+    "command.fonts.reset": "Reset to theme defaults",
     "command.graph.find": "Find",
     "command.graph.fit": "Fit",
     "command.kanban.new_card": "New card",
@@ -1113,6 +1458,7 @@
     "command.search.close": "Cancel",
     "command.settings.open": "Settings",
     "command.sidebar.toggle": "Sidebar",
+    "command.theme.import": "Import theme…",
     "command.todo.add_subtask": "Add subtask",
     "command.todo.delete": "Delete",
     "command.todo.filter": "Filter",
@@ -1165,13 +1511,49 @@
     "search.placeholder": "Search",
     "search.recent": "Recent",
     "search.searching": "Searching…",
+    "setting.about.licences": "Licences",
+    "setting.about.privacy": "Privacy policy",
+    "setting.about.source": "Release source",
+    "setting.about.terms": "Terms of service",
+    "setting.about.version": "Datalith",
+    "setting.appearance.fonts": "Fonts",
+    "setting.appearance.theme": "Theme",
+    "setting.font.default": "Default",
+    "setting.font.default.value": "Default · {face}",
+    "setting.font.mono": "System monospace",
+    "setting.font.pixeloid": "Pixeloid Sans",
+    "setting.font.sans": "System sans",
+    "setting.font.serif": "System serif",
+    "setting.fonts.code": "Code",
+    "setting.fonts.headings": "Headings",
+    "setting.fonts.interface": "Interface",
+    "setting.fonts.reading": "Reading",
+    "setting.fonts.variant": "Variant",
     "setting.general.open_mode": "Open notes in",
     "setting.general.open_mode.editing": "Editing",
     "setting.general.open_mode.reading": "Reading",
+    "setting.group.about": "About",
+    "setting.group.appearance": "Appearance",
+    "setting.group.built_in": "Built-in",
+    "setting.group.custom": "Custom",
     "setting.group.general": "General",
+    "setting.licences.list": "Licences",
+    "setting.theme.built_in": "Built-in themes",
+    "setting.theme.custom": "Custom themes",
+    "setting.theme.mode": "Appearance",
+    "setting.theme.mode.dark": "Dark",
+    "setting.theme.mode.light": "Light",
+    "setting.theme.mode.system": "System",
+    "setting.theme.value": "{family} · {mode}",
+    "settings.fonts.title": "Fonts",
+    "settings.licences.title": "Licences",
     "settings.root.title": "Settings",
+    "settings.theme.title": "Theme",
     "sidebar.empty": "No files yet",
     "sidebar.read_only": "Read only",
+    "theme.family.remove": "Remove {family}",
+    "theme.variant.preview": "Preview {variant}",
+    "theme.variant.use": "Use {variant}",
     "toast.deleted": "Deleted {name}",
     "toast.document_kept": "Your changes couldn't be saved, so the note stays in editing",
     "toast.draft_restored": "Restored unsaved changes to {name}",
@@ -1190,6 +1572,7 @@
     "toast.path_copied": "Path copied",
     "toast.renamed": "Renamed · {count} links updated",
     "toast.task_deleted": "Task deleted",
+    "toast.theme_import_failed": "Couldn’t import theme. {reason}",
     "toast.todo_changed": "Task list has changed",
     "toast.undo": "Undo",
     "toast.vault_kept": "Your changes couldn't be saved, so {name} stays open",
@@ -1940,6 +2323,30 @@
           "order": 0
         }
       ]
+    },
+    {
+      "id": "SettingsRoot",
+      "key": "settings.root",
+      "kind": "SettingsPage",
+      "placements": []
+    },
+    {
+      "id": "SettingsTheme",
+      "key": "settings.theme",
+      "kind": "SettingsPage",
+      "placements": []
+    },
+    {
+      "id": "SettingsFonts",
+      "key": "settings.fonts",
+      "kind": "SettingsPage",
+      "placements": []
+    },
+    {
+      "id": "SettingsLicences",
+      "key": "settings.licences",
+      "kind": "SettingsPage",
+      "placements": []
     }
   ],
   "walk": [
@@ -4489,6 +4896,225 @@
       "typed": null,
       "vault": "Documentation",
       "writable": false
+    },
+    {
+      "current": null,
+      "key": "settings.root",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "SettingsRoot",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": null,
+              "key": "general.open_mode",
+              "label": "setting.general.open_mode",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": null,
+              "key": "appearance.theme",
+              "label": "setting.appearance.theme",
+              "marked": false,
+              "order": 10
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": null,
+              "key": "appearance.fonts",
+              "label": "setting.appearance.fonts",
+              "marked": false,
+              "order": 11
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": null,
+              "key": "about.version",
+              "label": "setting.about.version",
+              "marked": false,
+              "order": 20
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": null,
+              "key": "about.licences",
+              "label": "setting.about.licences",
+              "marked": false,
+              "order": 21
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": null,
+              "key": "about.privacy",
+              "label": "setting.about.privacy",
+              "marked": false,
+              "order": 22
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": null,
+              "key": "about.terms",
+              "label": "setting.about.terms",
+              "marked": false,
+              "order": 23
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": null,
+              "key": "about.source",
+              "label": "setting.about.source",
+              "marked": false,
+              "order": 24
+            }
+          ],
+          "surface": "settings.root"
+        }
+      ],
+      "target": null,
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": null,
+      "key": "settings.theme",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "SettingsTheme",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": null,
+              "key": "theme.mode",
+              "label": "setting.theme.mode",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": null,
+              "key": "theme.import",
+              "label": "command.theme.import",
+              "marked": false,
+              "order": 10
+            }
+          ],
+          "surface": "settings.theme"
+        }
+      ],
+      "target": null,
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": null,
+      "key": "settings.fonts",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "SettingsFonts",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": null,
+              "key": "fonts.variant",
+              "label": "setting.fonts.variant",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": null,
+              "key": "fonts.interface",
+              "label": "setting.fonts.interface",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": null,
+              "key": "fonts.reading",
+              "label": "setting.fonts.reading",
+              "marked": false,
+              "order": 2
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": null,
+              "key": "fonts.headings",
+              "label": "setting.fonts.headings",
+              "marked": false,
+              "order": 3
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": null,
+              "key": "fonts.code",
+              "label": "setting.fonts.code",
+              "marked": false,
+              "order": 4
+            },
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": null,
+              "key": "fonts.reset",
+              "label": "command.fonts.reset",
+              "marked": false,
+              "order": 10
+            }
+          ],
+          "surface": "settings.fonts"
+        }
+      ],
+      "target": null,
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": null,
+      "key": "settings.licences",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "SettingsLicences",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [],
+          "surface": "settings.licences"
+        }
+      ],
+      "target": null,
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
     }
   ]
 }

@@ -24,6 +24,7 @@ pub mod prefs;
 pub mod reader;
 pub mod runtime;
 pub mod search;
+pub mod settings;
 pub mod strings;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
@@ -66,6 +67,10 @@ pub use reader::{
     ReaderBlock, ReaderBlockKind, ReaderProperty, ReaderSpan, ReaderValue, ReaderView, SpanRole,
 };
 pub use search::{RecentRow, ScoreTier, SearchBody, SearchHit, SearchView};
+pub use settings::{
+    FontChoice, FontFace, LicenceRow, SettingChoice, SettingControl, SettingRow, SettingsGroup,
+    SettingsPage, SettingsView, ThemeColors, ThemeFamilyView, ThemeFonts, ThemeVariantView,
+};
 pub use todo::{TodoChip, TodoChoice, TodoEdit, TodoLabels, TodoRow, TodoTaskView, TodoView};
 pub use view::{
     Action, AppConfig, BarsView, DocumentBody, DocumentView, EditorStart, Effect, FileRow,
@@ -235,6 +240,16 @@ impl App {
     #[must_use]
     pub fn version(&self) -> String {
         env!("CARGO_PKG_VERSION").to_owned()
+    }
+
+    /// A licence's full text, by its `LicenceRow::key` (data plane): empty for an unknown key.
+    #[must_use]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "UniFFI passes an owned string"
+    )]
+    pub fn licence_text(&self, key: String) -> String {
+        settings::licence_text(&key).unwrap_or_default()
     }
 }
 

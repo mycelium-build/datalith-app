@@ -351,14 +351,18 @@ fn parity_catalog_is_closed() {
         SettingsPageId::ALL.iter().map(|id| id.key()),
     );
 
-    // Every command is placed on a surface or bound to a shortcut.
+    // Every command is placed on a surface, run by a settings row or bound to a shortcut.
     for id in CommandId::ALL {
         assert!(
             COMMAND_PLACEMENTS
                 .iter()
                 .any(|placement| placement.command == *id)
+                || SETTINGS.iter().any(|setting| matches!(
+                    setting.kind,
+                    catalog::SettingKind::Run { command } if command == *id
+                ))
                 || id.spec().shortcut.is_some(),
-            "{} has no placement and no shortcut: add a Placement to catalog/table.rs",
+            "{} has no placement, no settings row and no shortcut: add a Placement to catalog/table.rs",
             id.name()
         );
     }

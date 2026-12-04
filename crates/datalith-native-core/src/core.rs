@@ -76,6 +76,9 @@ impl Core {
         if current.search != self.delivered.search {
             changed.search.clone_from(&current.search);
         }
+        if current.settings != self.delivered.settings {
+            changed.settings.clone_from(&current.settings);
+        }
         if current.theme != self.delivered.theme {
             changed.theme.clone_from(&current.theme);
         }
