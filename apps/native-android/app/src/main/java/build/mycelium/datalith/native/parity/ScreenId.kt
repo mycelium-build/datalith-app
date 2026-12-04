@@ -117,6 +117,18 @@ fun ScreenHost(
                 val todo = (it.view.body as? DocumentBody.Todo)?.todo
                 if (todo != null) TodoList(it.view, todo, it.frame, dispatch, tagged)
             }
+        ScreenId.BASE_TABLE,
+        ScreenId.BASE_LIST,
+        ScreenId.BASE_CARDS,
+        ScreenId.BASE_KANBAN,
+        ScreenId.BASE_GRAPH ->
+            (content as? ScreenContent.Document)?.let {
+                val base = (it.view.body as? DocumentBody.Base)?.base
+                if (base != null) BaseScreen(it.view, base, it.frame, dispatch, tagged)
+            }
+        // A Base's definition in the note editor (S6): its text is the core's.
+        ScreenId.BASE_DEFINITION ->
+            (content as? ScreenContent.Document)?.let { Box(tagged.fillMaxSize()) { it.frame.editor() } }
         ScreenId.SEARCH ->
             (content as? ScreenContent.Search)?.let {
                 SearchPanel(

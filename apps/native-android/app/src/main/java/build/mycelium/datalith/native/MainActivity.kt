@@ -202,7 +202,6 @@ class MainActivity : ComponentActivity(), EffectPresenter {
     }
 
     override fun onPause() {
-        vm.pause()
         app.dispatch(Action.AppPaused)
         super.onPause()
     }

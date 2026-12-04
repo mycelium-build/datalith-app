@@ -10,23 +10,6 @@ import kotlinx.coroutines.withContext
 import uniffi.datalith_android_ffi.*
 
 
-data class Document(
-    val path: String,
-    val source: String,
-    val blocks: List<Block>,
-    val base: BaseDocument? = null,
-)
-
-data class BaseDocument(
-    val views: List<BaseViewInfo> = emptyList(),
-    val selected: BaseViewInfo? = null,
-    val page: BasePage? = null,
-    val error: String? = null,
-    val loading: Boolean = false,
-    val graph: GraphSession? = null,
-    val widthSamples: List<String> = emptyList(),
-)
-
 /** Layout coordinates survive navigation with their native simulation. */
 class GraphSession(private val page: GraphPage) {
     val model = page.model
@@ -81,121 +64,28 @@ internal constructor(
 
     }
 
-    suspend fun document(
-        path: String,
-        view: String? = null,
-        viewIndex: Int = 0,
-        metadataOnly: Boolean = false,
-        previous: BaseDocument? = null,
-    ) =
-        withContext(Dispatchers.IO) {
-            if (isImagePath(path)) return@withContext Document(path, "", emptyList())
-            val text = vault.read(path)
-            Document(
-                path,
-                text,
-                if (path.endsWith(".md", true)) vault.renderMarkdown(text) else emptyList(),
-                if (path.endsWith(".base", true))
-                    baseDefinition(path, view, viewIndex).let {
-                        if (metadataOnly) it else evaluateBase(path, it, previous)
-                    }
-                else null,
-            )
-        }
-
     // Keep the live force layout when history returns to the same evaluated graph.
     private val graphs = android.util.LruCache<Pair<String, String>, GraphSession>(4)
 
-    private suspend fun loadGraph(path: String, view: String): GraphSession {
+    /** The graph of [path]'s view [view], with the live layout kept when nothing changed. */
+    suspend fun graph(path: String, view: String): GraphSession = withContext(Dispatchers.IO) {
         val fresh = vault.graph(path, view)
         val key = path to view
         val previous = graphs.get(key)
         if (previous != null && previous.model == fresh.model) {
             fresh.layout.close()
-            return previous
+            return@withContext previous
         }
-        return GraphSession(fresh).also { graphs.put(key, it) }
+        GraphSession(fresh).also { graphs.put(key, it) }
     }
 
-    private fun baseDefinition(path: String, name: String?, index: Int): BaseDocument {
-        val views =
-            try {
-                vault.openBase(path)
-            } catch (e: FfiException.Failure) {
-                return BaseDocument(error = e.reason)
-            }
-        val selected =
-            views.firstOrNull { it.name == name } ?: views.getOrNull(index) ?: views.firstOrNull()
-        return BaseDocument(views, selected, loading = selected != null)
+    /** Drops the layouts of [path], renamed, moved or deleted. */
+    fun forgetGraphs(path: String) {
+        for (key in graphs.snapshot().keys) if (key.first == path) graphs.remove(key)
     }
 
-    suspend fun evaluateBase(path: String, definition: BaseDocument, previous: BaseDocument?) =
-        withContext(Dispatchers.IO) {
-            val base =
-                BaseDocument(
-                    definition.views,
-                    definition.selected,
-                    error = if (definition.selected == null) definition.error else null,
-                )
-            val selected = base.selected ?: return@withContext base
-            try {
-                if (selected.layout == BaseLayout.GRAPH)
-                    return@withContext base.copy(graph = loadGraph(path, selected.name))
-                val page = vault.queryView(path, selected.name)
-                val samples =
-                    if (selected.layout == BaseLayout.TABLE) {
-                        val longest = page.columns.map { it.label }.toMutableList()
-                        for (group in page.groups) for (row in group.rows) {
-                            row.cells.forEachIndexed { index, cell ->
-                                if (cell.text.length > longest[index].length)
-                                    longest[index] = cell.text
-                            }
-                        }
-                        for (summary in page.footer) {
-                            val index = page.columns.indexOfFirst { it.key == summary.key }
-                            val sample = "${summary.label} · ${summary.operation}"
-                            if (index >= 0 && sample.length > longest[index].length)
-                                longest[index] = sample
-                        }
-                        longest.map { it.take(80) }
-                    } else emptyList()
-                val retained =
-                    if (
-                        selected.layout == BaseLayout.KANBAN &&
-                            previous?.selected == selected &&
-                            previous.page?.groupProperty == page.groupProperty
-                    ) {
-                        retainEmptyColumns(page.groups, previous.page?.groups.orEmpty())
-                    } else page.groups
-                base.copy(page = page.copy(groups = retained), widthSamples = samples)
-            } catch (e: FfiException.Failure) {
-                base.copy(error = e.reason)
-            }
-        }
-
-    suspend fun setCell(
-        note: String,
-        key: String,
-        kind: CellType,
-        value: String,
-        items: List<BaseListItem>,
-    ) =
-        withContext(Dispatchers.IO) {
-            check(!readOnly)
-            vault.setCell(note, key, kind, value, items)
-        }
-
-    suspend fun createCard(
-        path: String,
-        view: String,
-        property: String,
-        value: String,
-        title: String,
-    ) =
-        withContext(Dispatchers.IO) {
-            check(!readOnly)
-            vault.createCard(path, view, property, value, title)
-        }
+    /** The text of [path], as the file holds it. */
+    suspend fun text(path: String) = withContext(Dispatchers.IO) { vault.read(path) }
 
     suspend fun media(path: String) =
         withContext(Dispatchers.IO) {
@@ -288,31 +178,3 @@ internal constructor(
     fun close() = handle.close()
 }
 
-// Keep absent destinations next to their former neighbours while respecting the engine's sort
-// order.
-internal fun retainEmptyColumns(
-    fresh: List<BaseGroup>,
-    previous: List<BaseGroup>,
-): List<BaseGroup> {
-    val live = fresh.mapTo(mutableSetOf()) { it.valueJson }
-    if (previous.all { it.valueJson in live }) return fresh
-    val before = mutableMapOf<String?, MutableList<BaseGroup>>()
-    var next: String? = null
-    for (group in previous.asReversed()) {
-        if (group.valueJson in live) next = group.valueJson
-        else
-            before
-                .getOrPut(next) { mutableListOf() }
-                .add(group.copy(count = 0uL, rows = emptyList(), aggregates = emptyList()))
-    }
-    val tail = before[null].orEmpty().asReversed()
-    val lastSurvivor = previous.lastOrNull { it.valueJson in live }?.valueJson
-    return buildList {
-        if (lastSurvivor == null) addAll(tail)
-        for (group in fresh) {
-            before[group.valueJson]?.let { addAll(it.asReversed()) }
-            add(group)
-            if (group.valueJson == lastSurvivor) addAll(tail)
-        }
-    }
-}

@@ -17,10 +17,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
 import build.mycelium.datalith.core.iconPixels
-import build.mycelium.datalith.native.data.Document
 import build.mycelium.datalith.native.theme.*
-import build.mycelium.datalith.native.workspace.*
-import uniffi.datalith_android_ffi.BaseLayout
 
 /**
  * The side of a 7×7 pixel icon drawn at about [points] dp at the default text size: the core's
@@ -122,82 +119,15 @@ internal fun ActionBar(maxWidth: Dp = Dp.Infinity, content: @Composable RowScope
     }
 }
 
-/** The tools of the screens not moved to the core yet (Bases until S6). */
-internal enum class LegacyTool {
-    NewCard,
-    EditDefinition,
-    Fit,
-    Find,
-}
-
-/** A Base's Fit and Find (graph) or New card and Edit definition. */
-internal fun Document?.legacyTools(readOnly: Boolean): List<LegacyTool> {
-    val base = this?.base
-    return when {
-        this == null -> emptyList()
-        base == null -> emptyList()
-        base.selected?.layout == BaseLayout.GRAPH -> listOf(LegacyTool.Fit, LegacyTool.Find)
-        readOnly -> emptyList()
-        else ->
-            buildList {
-                if (base.selected?.layout == BaseLayout.KANBAN) add(LegacyTool.NewCard)
-                if (base.error == null) add(LegacyTool.EditDefinition)
-            }
-    }
-}
-
-/** The [legacyTools], after the core's content bar. */
+/** The graph's Fit and Find (its screen is the old one until S7), after the core's content bar. */
 @Composable
 fun RowScope.LegacyContentTools(
-    s: WorkspaceState,
-    vm: Workspace,
+    graphShown: Boolean,
+    graphReady: Boolean,
     fitGraph: () -> Unit,
     findNode: () -> Unit,
-    canAddCard: Boolean,
-    addCard: () -> Unit,
 ) {
-    val doc = s.document
-    val graphReady = !s.search && doc?.base?.graph?.model?.nodes?.isNotEmpty() == true
-    for (tool in doc.legacyTools(s.readOnly)) {
-        when (tool) {
-            LegacyTool.NewCard ->
-                Tool(
-                    R.drawable.note_plus,
-                    "New card",
-                    canAddCard && doc?.base?.page?.groupProperty != null,
-                    click = addCard,
-                )
-            LegacyTool.EditDefinition ->
-                Tool(R.drawable.pen, "Edit definition") { vm.startEdit(0) }
-            LegacyTool.Fit -> Tool(R.drawable.maximize, "Fit", graphReady, click = fitGraph)
-            LegacyTool.Find -> Tool(R.drawable.search, "Find", graphReady, click = findNode)
-        }
-    }
-}
-
-/** The keyboard bar of a Base's definition in editing (YAML), until S6; a note's is the core's. */
-@Composable
-fun KeyboardBar(vm: Workspace) {
-    BarSurface {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Tool(R.drawable.arrow_right, "Indent") { vm.indent(false) }
-                Tool(R.drawable.arrow_left, "Outdent") { vm.indent(true) }
-                for (command in listOf("- ", ": ")) {
-                    Box(
-                        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clickable {
-                            vm.insert(command)
-                        },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(command, fontSize = 15.sp, color = colors.muted)
-                    }
-                }
-            }
-            Tool(R.drawable.check, "Done") { vm.done() }
-        }
-    }
+    if (!graphShown) return
+    Tool(R.drawable.maximize, "Fit", graphReady, click = fitGraph)
+    Tool(R.drawable.search, "Find", graphReady, click = findNode)
 }

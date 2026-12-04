@@ -88,8 +88,9 @@ fun SurfaceHost(
             Row(tag, verticalAlignment = Alignment.CenterVertically) {
                 for (item in surface.items) ItemView(item, surface.kind, dispatch, action, hold)
             }
-        SurfaceId.SIDEBAR_HEADER ->
-            // Beside the vault name.
+        SurfaceId.SIDEBAR_HEADER,
+        SurfaceId.BASE_HEADER ->
+            // Beside the vault name, or the Base view's.
             Row(tag, verticalAlignment = Alignment.CenterVertically) {
                 for (item in surface.items) ItemView(item, surface.kind, dispatch, action, hold)
             }

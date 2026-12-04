@@ -982,6 +982,9 @@ fn dismiss(state: &mut State, out: &mut Outbox) -> bool {
     if state.sheet.take().is_some() {
         return true;
     }
+    if crate::base::cancel_cell(state) {
+        return true;
+    }
     if crate::search::close(state, out) {
         return true;
     }

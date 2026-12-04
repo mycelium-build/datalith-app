@@ -26,7 +26,7 @@ internal enum class Shortcut(val label: String, val key: Int, val modifiers: Int
     /** Runs the shortcut; file actions are the core's commands, which decide when they apply. */
     fun invoke(vm: Workspace, shell: ShellView): Boolean {
         val s = vm.state.value
-        if (s.settings || s.sheet != null || shell.sheet != null || s.vault == null) return false
+        if (s.settings || shell.sheet != null || s.vault == null) return false
         when (this) {
             Note,
             Folder -> {
@@ -41,7 +41,11 @@ internal enum class Shortcut(val label: String, val key: Int, val modifiers: Int
             VaultSearch,
             Recents -> {
                 if (s.drawer) vm.drawer(false)
-                if (s.editor != null || vm.document.value.body is DocumentBody.NoteEditing) vm.done()
+                if (
+                    vm.document.value.body is DocumentBody.NoteEditing ||
+                        vm.document.value.body is DocumentBody.BaseDefinition
+                )
+                    vm.done()
                 vm.search(true)
             }
             // The note editor's own keys (its field catches Ctrl+B, I, K, Z): listed here for the
@@ -55,9 +59,10 @@ internal enum class Shortcut(val label: String, val key: Int, val modifiers: Int
                     vm.document.value.body is DocumentBody.NoteEditing -> vm.done()
                     vm.document.value.body is DocumentBody.NoteReading ->
                         vm.dispatch(Action.Command(CommandId.NOTE_EDIT))
-                    s.document?.base == null || s.readOnly -> return false
-                    s.editor != null -> vm.done()
-                    else -> vm.startEdit(0)
+                    vm.document.value.body is DocumentBody.BaseDefinition -> vm.done()
+                    vm.document.value.body is DocumentBody.Base ->
+                        vm.dispatch(Action.Command(CommandId.BASE_EDIT_DEFINITION))
+                    else -> return false
                 }
             Dismiss -> if (s.search || s.drawer) vm.dispatch(Action.Dismiss) else return false
             Back,

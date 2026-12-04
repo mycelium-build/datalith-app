@@ -169,6 +169,8 @@ pub struct BaseLabels {
 /// A Base (§2.3).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
 pub struct BaseView {
+    /// The screen of the view shown: its kind (a table while the Base is read or broken).
+    pub screen: ScreenId,
     /// The view shown, by name: the header's text.
     pub view: Option<String>,
     /// Views: the header's item.
@@ -903,6 +905,7 @@ pub fn view(state: &State, doc: &BaseDoc) -> BaseView {
     });
     let context = files::context(state, screen(state));
     BaseView {
+        screen: screen(state),
         view: doc.selected.clone(),
         header: SurfaceView {
             surface: SurfaceId::BaseHeader,
@@ -1236,6 +1239,10 @@ fn moved(state: &mut State, row: &str, column: &str, out: &mut Outbox) {
         return;
     };
     let path = card.path.clone();
+    // The board shows the column the card went to.
+    if let Some(doc) = shown_mut(state) {
+        doc.column = Some(column.to_owned());
+    }
     match drop {
         KanbanDrop::Move { folder } => files::row_dropped(state, &path, &folder, out),
         KanbanDrop::SetProperty { key, value } => write(
@@ -1503,4 +1510,16 @@ pub fn is_base(path: &str) -> bool {
     Path::new(path)
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("base"))
+}
+
+/// Back or Escape with a cell in editing: the editor closes, nothing written. False when no cell
+/// is in editing.
+pub fn cancel_cell(state: &mut State) -> bool {
+    match shown_mut(state) {
+        Some(doc) if doc.cell.as_ref().is_some_and(|cell| !cell.pending) => {
+            doc.cell = None;
+            true
+        }
+        _ => false,
+    }
 }

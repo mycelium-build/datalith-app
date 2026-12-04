@@ -12,7 +12,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import build.mycelium.datalith.core.Action
+import build.mycelium.datalith.core.BaseBody
 import build.mycelium.datalith.core.CommandId
+import build.mycelium.datalith.core.DocumentBody
 import build.mycelium.datalith.core.SheetView
 import build.mycelium.datalith.core.SurfaceId
 import build.mycelium.datalith.native.workspace.*
@@ -154,20 +156,18 @@ class JourneyTest {
         await { it.readOnly && Core.document.path == "formats/Markdown.md" }
     }
 
-    /** Bug 5: a kanban card's long press offers the board's actions and the card file's own. */
+    /** Bug 5: a kanban card's long press offers the columns it moves to and the card file's actions. */
     @Test
     fun kanbanCardOffersItsFileActions() {
         copy("examples/bases/Library.base")
-        ui.runOnIdle { vm.selectBaseView("Reading board") }
-        await { it.document?.base?.selected?.name == "Reading board" && it.document?.base?.loading == false }
-        val card =
-            requireNotNull(
-                vm.state.value.document?.base?.page?.groups?.flatMap { it.rows }?.firstOrNull()?.path
-            ) {
-                "no card"
-            }
-        ui.runOnIdle { vm.cardActions(card, null) }
-        await { it.sheet == Sheet.BaseRow }
+        Core.dispatch(Action.BaseViewSelected("Reading board"))
+        fun board() =
+            ((Core.document.body as? DocumentBody.Base)?.base?.body as? BaseBody.Kanban)?.grid
+        Core.awaitDocument { board()?.groups?.isNotEmpty() == true }
+        val card = requireNotNull(board()?.groups?.flatMap { it.rows }?.firstOrNull()?.path) { "no card" }
+        ui.waitUntilAtLeastOneExists(hasTestTag("kanban.card.$card"), 10000)
+        tag("kanban.card.$card").performTouchInput { longClick() }
+        Core.await { shell, _ -> shell.sheet is SheetView.KanbanMove }
         fun row(key: String) =
             ui.onNode(
                 hasTestTag(key) and hasAnyAncestor(hasTestTag("sheet.file_actions")),
@@ -184,9 +184,10 @@ class JourneyTest {
                 "file.delete",
             ))
             row(key).assertExists()
+        val columns = (shell().sheet as SheetView.KanbanMove).columns
+        assertEquals(board()?.groups?.size, columns.size)
         row("file.rename").performClick()
         Core.await { shell, _ -> shell.sheet is SheetView.Name }
-        await { it.sheet == null }
         val name = (shell().sheet as SheetView.Name).text
         assertEquals(card.substringAfterLast('/'), name)
     }

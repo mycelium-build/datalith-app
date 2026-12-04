@@ -100,16 +100,17 @@ class IntentAccessibilityTest {
                 CoverCache(java.io.File(context.cacheDir, "cover-thumbnails")),
             )
         try {
-            val doc = repo.document("Basics.md")
-            val intent = repo.share(context, doc.path)
+            val path = "Basics.md"
+            val source = repo.text(path)
+            val intent = repo.share(context, path)
             assertEquals(Intent.ACTION_SEND, intent.action)
-            assertEquals(doc.path, intent.getStringExtra(Intent.EXTRA_SUBJECT))
-            assertEquals(doc.source, intent.getStringExtra(Intent.EXTRA_TEXT))
+            assertEquals(path, intent.getStringExtra(Intent.EXTRA_SUBJECT))
+            assertEquals(source, intent.getStringExtra(Intent.EXTRA_TEXT))
             val uri = requireNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
             assertEquals(uri, intent.clipData?.getItemAt(0)?.uri)
             assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
             assertEquals(
-                doc.source,
+                source,
                 context.contentResolver.openInputStream(uri)!!.bufferedReader().use {
                     it.readText()
                 },

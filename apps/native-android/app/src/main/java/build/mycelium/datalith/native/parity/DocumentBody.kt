@@ -65,8 +65,8 @@ class TapAnchor {
  * What the content area needs from the shell around it: the visit's scroll, the old image loader
  * (until S9C), where wide tables are (the drawer gesture leaves them alone), the note editor's
  * native widget (its text and commands are the core's, S3), a todo list's scroll and whether one of
- * its fields has the keyboard, and the screens not moved to the core yet (Bases until S6, the image
- * viewer until S9).
+ * its fields has the keyboard, a Base's list and covers, and the screens not moved to the core yet
+ * (the graph until S7, the image viewer until S9).
  */
 class DocumentFrame(
     val scroll: ScrollState,
@@ -79,7 +79,14 @@ class DocumentFrame(
     val todoTyping: (Boolean) -> Unit,
     /** The bottom bar's height over the content, which a todo list's add field stays above. */
     val bottom: androidx.compose.ui.unit.Dp,
-    val base: @Composable () -> Unit,
+    /** The visit's place: a board's page. */
+    val viewport: build.mycelium.datalith.native.workspace.DocumentViewport,
+    /** A Base's rows. */
+    val baseList: LazyListState,
+    /** A card's cover, about [Int] pixels wide. */
+    val cover: suspend (String, Int) -> Bitmap?,
+    /** A Base's graph view, by its name: the old screen until S7. */
+    val graph: @Composable (String) -> Unit,
     val image: @Composable () -> Unit,
 )
 
@@ -99,7 +106,9 @@ fun DocumentHost(
         is DocumentBody.NoteReading -> ScreenHost(ScreenId.NOTE_READING, content, dispatch, modifier)
         is DocumentBody.NoteEditing -> ScreenHost(ScreenId.NOTE_EDITING, content, dispatch, modifier)
         is DocumentBody.Todo -> ScreenHost(ScreenId.TODO, content, dispatch, modifier)
-        DocumentBody.Base -> frame.base()
+        is DocumentBody.Base -> ScreenHost(body.base.screen, content, dispatch, modifier)
+        is DocumentBody.BaseDefinition ->
+            ScreenHost(ScreenId.BASE_DEFINITION, content, dispatch, modifier)
         DocumentBody.Image -> ScreenHost(ScreenId.IMAGE, content, dispatch, modifier)
         is DocumentBody.Unavailable ->
             Box(modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {

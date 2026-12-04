@@ -54,16 +54,15 @@ class ToolbarTest {
 
     /**
      * The content bar is the core's surface (S2A): its items in catalog order, greyed and never
-     * hidden, then the old Base screens' tools (until S6).
+     * hidden; a Base's graph adds the old graph screen's Fit and Find (until S7).
      */
     @Test
     fun contentBarHasExactActionsInDisplayOrder() {
-        var doc by mutableStateOf<Document?>(null)
         screen {
             val bars by Core.app.store.bars.collectAsState(context = Dispatchers.Main)
             Box(Modifier.fillMaxSize()) {
                 SurfaceHost(bars.bar, {}) {
-                    LegacyContentTools(WorkspaceState(document = doc), vm, {}, {}, false, {})
+                    LegacyContentTools(false, false, {}, {})
                 }
             }
         }
@@ -94,24 +93,9 @@ class ToolbarTest {
         core("image", listOf("Back", "Forward", "Share"))
         core("note.reading.wide", listOf("Back", "Forward", "Sidebar", "Edit", "Share"))
         core("todo", listOf("Back", "Forward", "Filter", "Sort"))
+        core("base.table", listOf("Back", "Forward", "Edit definition"))
+        core("base.kanban", listOf("Back", "Forward", "New card", "Edit definition"))
         core("content.empty", listOf("Back", "Forward"))
-
-        val note = Document("Note.md", "", emptyList())
-        val cases = mutableListOf<Pair<Document?, List<String>>>()
-        for (layout in BaseLayout.entries) {
-            val actions =
-                when (layout) {
-                    BaseLayout.GRAPH -> listOf("Fit", "Find")
-                    BaseLayout.KANBAN -> listOf("New card", "Edit definition")
-                    else -> listOf("Edit definition")
-                }
-            cases +=
-                note.copy(base = BaseDocument(selected = BaseViewInfo("View", layout))) to actions
-        }
-        for ((document, actions) in cases) {
-            ui.runOnIdle { doc = document }
-            shows(listOf("Back", "Forward") + actions)
-        }
     }
 
 

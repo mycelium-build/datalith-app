@@ -214,6 +214,9 @@ mod cell_editing {
     use super::{editable_source, edited_value};
     use serde_json::{Value, json};
 
+    /// An original value, the text typed over it, and the value written or the error shown.
+    type Case<'a> = (Value, &'a str, Result<Option<Value>, &'a str>);
+
     #[test]
     fn cell_editing_matches_desktop() {
         // Eligibility: a note's own property, in a note with front matter.
@@ -232,7 +235,7 @@ mod cell_editing {
             );
         }
         // Validation: the original value's type is kept, empty text removes the property.
-        let cases: [(Value, &str, Result<Option<Value>, &str>); 9] = [
+        let cases: [Case<'_>; 9] = [
             (json!(3), "8", Ok(Some(json!(8)))),
             (json!(3), " 2.5 ", Ok(Some(json!(2.5)))),
             (json!(3), "x", Err("Enter a valid number")),

@@ -109,6 +109,49 @@ fun SheetHost(sheet: SheetView, dispatch: (Action) -> Unit, toasts: @Composable 
                     SurfaceHost(sheet.actions, dispatch, hold = null)
                 }
                 is SheetView.TodoTask -> TaskForm(sheet.task, dispatch)
+                is SheetView.BaseViews -> {
+                    SheetTitle(sheet.title)
+                    for (view in sheet.views)
+                        Choice(
+                            if (view.selected) IconId.CHECK else view.icon,
+                            view.name,
+                            0,
+                            true,
+                            Modifier.testTag("sheet.base_views.row").semantics {
+                                if (view.selected) selected = true
+                            },
+                        ) {
+                            dispatch(Action.BaseViewSelected(view.name))
+                        }
+                }
+                is SheetView.KanbanMove -> {
+                    SheetTitle(sheet.title)
+                    if (sheet.columns.isNotEmpty()) {
+                        Text(
+                            sheet.moveTitle,
+                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            color = colors.muted,
+                            fontSize = 13.sp,
+                        )
+                        for (column in sheet.columns)
+                            Choice(
+                                IconId.ARROW_RIGHT,
+                                column.label,
+                                0,
+                                column.enabled,
+                                Modifier.testTag("kanban.move.${column.label}"),
+                            ) {
+                                dispatch(Action.KanbanCardMoved(sheet.path, column.key))
+                            }
+                        HorizontalDivider(color = colors.hairline)
+                    }
+                    SurfaceHost(
+                        sheet.actions,
+                        dispatch,
+                        action = { Action.RowCommand(sheet.path, it.command) },
+                        hold = null,
+                    )
+                }
                 is SheetView.Vaults -> {
                     for (row in sheet.rows) VaultRow(row, sheet, dispatch)
                     if (sheet.rows.isNotEmpty()) HorizontalDivider(color = colors.hairline)

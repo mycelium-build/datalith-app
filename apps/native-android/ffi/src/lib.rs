@@ -1,12 +1,9 @@
 mod theme;
 pub use theme::*;
-mod base;
-pub use base::*;
 mod graph;
 pub use graph::*;
 mod intents;
 pub use intents::*;
-mod kanban;
 mod markdown;
 mod provider;
 

@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.core.BarsView
+import build.mycelium.datalith.core.BaseBody
 import build.mycelium.datalith.core.DocumentBody
 import build.mycelium.datalith.core.DocumentView
 import build.mycelium.datalith.core.KeyboardBarView
@@ -42,8 +43,9 @@ import build.mycelium.datalith.native.parity.SurfaceHost
 import build.mycelium.datalith.native.parity.TapAnchor
 import build.mycelium.datalith.native.parity.ToastHost
 import build.mycelium.datalith.native.theme.*
-import build.mycelium.datalith.native.ui.base.*
+import build.mycelium.datalith.native.data.GraphSession
 import build.mycelium.datalith.native.ui.files.*
+import build.mycelium.datalith.native.ui.graph.BaseGraph
 import build.mycelium.datalith.native.ui.graph.GraphControls
 import build.mycelium.datalith.native.ui.note.*
 import build.mycelium.datalith.native.workspace.*
@@ -105,7 +107,6 @@ fun Shell(
         val sheet = shell.sheet
         when {
             sheet != null -> SheetHost(sheet, dispatch, toasts)
-            s.sheet != null -> build.mycelium.datalith.native.ui.files.LegacySheet(s, vm, toasts)
             else ->
                 Box(pane.fillMaxSize()) {
                     Box(
@@ -136,35 +137,24 @@ private fun Content(
     val density = LocalDensity.current
     val image = document.body == DocumentBody.Image
     val app = LocalContext.current.applicationContext as build.mycelium.datalith.native.app.DatalithApp
-    // A note in editing is the core's (S3); a Base's definition is still this shell's (S6).
-    val noteEditing = document.body is DocumentBody.NoteEditing
-    val editing = s.editor != null || noteEditing
+    // A note or a Base's definition in editing: the core's editor (S3, S6).
+    val noteEditing =
+        document.body is DocumentBody.NoteEditing || document.body is DocumentBody.BaseDefinition
+    val editing = noteEditing
     val editor = remember { EditorHolder() }
     val pan = remember(s.vault, document.visit) { build.mycelium.datalith.native.ui.ImagePan() }
     val scroll = s.viewport.scroll
     val documentList = s.viewport.list("todo")
-    val baseStates = rememberSaveableStateHolder()
-    var baseAtTop by remember { mutableStateOf({ true }) }
     val graphCameras = rememberSaveableStateHolder()
+    val baseView = (document.body as? DocumentBody.Base)?.base?.view
+    val graphShown =
+        (document.body as? DocumentBody.Base)?.base?.body == BaseBody.Graph && !s.search
     val graph =
-        remember(s.vault?.uri, s.document?.path, s.document?.base?.selected?.name, s.search) {
-            GraphControls(graphCameras)
-        }
-    val board =
-        remember(
-            s.vault?.uri,
-            s.document?.path,
-            s.document?.base?.selected?.name,
-            s.editor != null,
-            s.search,
-        ) {
-            KanbanInteraction()
-        }
+        remember(s.vault?.uri, document.path, baseView, s.search) { GraphControls(graphCameras) }
     val search by app.store.search.collectAsState()
     val resultsList = key(s.search) { rememberLazyListState() }
     var fieldBounds by remember { mutableStateOf(Rect.Zero) }
     val ime = WindowInsets.ime.getBottom(density) > 0
-    var cellEditor by remember { mutableStateOf<CellEditor?>(null) }
     var todoEditing by remember { mutableStateOf(false) }
     val horizontal = remember { mutableStateOf<Float?>(null) }
     val vertical = remember { mutableStateOf<Float?>(null) }
@@ -219,43 +209,38 @@ private fun Content(
             tableBounds = { id, rect -> if (rect == null) tables.remove(id) else tables[id] = rect },
             anchor = anchor,
             editor = {
-                (view.body as? DocumentBody.NoteEditing)?.let {
-                    NoteEditor(it.editor, editor, scroll, anchor) { DocumentCaption(view) }
-                }
+                val start =
+                    (view.body as? DocumentBody.NoteEditing)?.editor
+                        ?: (view.body as? DocumentBody.BaseDefinition)?.editor
+                start?.let { NoteEditor(it, editor, scroll, anchor) { DocumentCaption(view) } }
             },
             todoList = documentList,
             todoTyping = { todoEditing = it },
             bottom = barPadding,
-            base = {
-                val doc = s.document
-                if (doc?.base != null)
-                    baseStates.SaveableStateProvider(
-                        arrayListOf(
-                            s.vault?.uri.orEmpty(),
-                            doc.path,
-                            doc.base.selected?.name.orEmpty(),
-                        )
+            viewport = s.viewport,
+            baseList = s.viewport.list("rows"),
+            cover = { path, width -> vm.cover(path, width) },
+            graph = { name ->
+                val path = view.path
+                val page by
+                    produceState<GraphSession?>(null, path, name, s.visit) {
+                        value = path?.let { runCatching { vm.graph(it, name) }.getOrNull() }
+                    }
+                page?.let {
+                    graph.savedViews.SaveableStateProvider(
+                        arrayListOf(s.vault?.uri.orEmpty(), path.orEmpty(), name)
                     ) {
-                        Box(
-                            Modifier.fillMaxSize()
-                                .then(
-                                    if (s.editor == null) Modifier.padding(bottom = barPadding)
-                                    else Modifier
-                                )
-                        ) {
-                            Base(
-                                s,
-                                vm,
-                                { baseAtTop = it },
-                                { rect -> if (rect == null) tables.remove(-1) else tables[-1] = rect },
-                                { cellEditor = it },
-                                board,
-                                graph,
-                                wide,
-                                overlay && drawerVisible,
-                            )
+                        BaseGraph(
+                            it,
+                            s.viewport.camera,
+                            graph,
+                            overlay && drawerVisible,
+                            vm::openBaseRow,
+                        ) { error ->
+                            vm.showError(error)
                         }
                     }
+                }
             },
             image = {
                 view.path?.let { path ->
@@ -271,7 +256,6 @@ private fun Content(
                 shellOrigin = it.positionInWindow()
                 maxWidth = with(density) { it.size.width.toDp() }
             }
-            .commitOutsideCell(cellEditor)
     ) {
         val width = minOf(maxWidth * .85f, 360.dp)
         Box(Modifier.fillMaxSize()) {
@@ -287,21 +271,13 @@ private fun Content(
                         s.drawer,
                         s.search,
                         !editing &&
-                            cellEditor == null &&
-                            s.sheet == null &&
                             shell.sheet == null &&
                             (s.search || !todoEditing || !ime),
                         with(density) { width.toPx() },
                         docked,
-                        {
-                            graph.holding ||
-                                graph.finding ||
-                                board.holding ||
-                                board.editingKey != null
-                        },
+                        { graph.holding || graph.finding },
                         { point ->
                             (image && pan.zoom > 1f) ||
-                                board.canPanBack(point + origin) ||
                                 tables.values.any { it.contains(point + origin) }
                         },
                         { point -> docked && point.x < with(density) { dockWidth.toPx() } },
@@ -309,8 +285,8 @@ private fun Content(
                             if (s.search)
                                 fieldBounds.contains(point + origin) &&
                                     !resultsList.canScrollBackward
-                            else if (!board.atTop(point + origin)) false
-                            else if (s.document?.base != null) baseAtTop()
+                            else if (document.body is DocumentBody.Base)
+                                !s.viewport.list("rows").canScrollBackward
                             else if (document.body is DocumentBody.Todo)
                                 !documentList.canScrollBackward
                             else if (image) pan.zoom == 1f && pan.offset.y >= 0f
@@ -423,16 +399,13 @@ private fun Content(
                             suggestions = keyboard.suggestions,
                             accept = { editor.accept(keyboard.generation, it.target) },
                         )
-                    else if (s.editor != null && (ime || s.document?.base != null)) KeyboardBar(vm)
                     else if (bars.visible && (!s.search || !ime))
                         SurfaceHost(bars.bar, dispatch) {
                             LegacyContentTools(
-                                s,
-                                vm,
+                                graphShown,
+                                graphShown,
                                 { graph.fit() },
                                 { graph.finding = true },
-                                board.currentKey != null,
-                                { board.editingKey = board.currentKey },
                             )
                         }
                 }
@@ -443,19 +416,14 @@ private fun Content(
             mutableStateOf(false)
         }
     // Where the visit is left, once scrolling settles: the core hands it back on ← → and relaunch.
-    val baseView by rememberUpdatedState(s.document?.base?.selected?.name)
     LaunchedEffect(s.visit, s.viewport) {
         val visit = s.visit
         val viewport = s.viewport
-        snapshotFlow { viewport.snapshot(baseView) }
+        snapshotFlow { viewport.snapshot() }
             .debounce(300)
             .collect { vm.reportViewport(visit, it) }
     }
-    LaunchedEffect(ime, s.search, s.editor != null) {
-        if (ime) sawIme = true
-        else if (sawIme) {
-            sawIme = false
-            if (s.editor != null && s.document?.base != null) vm.done()
-        }
+    LaunchedEffect(ime, s.search) {
+        if (ime) sawIme = true else if (sawIme) sawIme = false
     }
 }
