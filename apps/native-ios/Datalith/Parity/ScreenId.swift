@@ -12,6 +12,8 @@ enum ScreenContent {
   case document(DocumentView, DocumentFrame)
   /// The search panel; `allowsTap` false while a pan moves the content.
   case search(SearchView, allowsTap: () -> Bool)
+  /// A page of Settings, from the core's `SettingsView`.
+  case settings(SettingsPage)
 }
 
 struct ScreenHost: View {
@@ -73,6 +75,9 @@ struct ScreenHost: View {
         SearchPanel(view: view, dispatch: dispatch, allowsTap: allowsTap)
           .accessibilityElement(children: .contain).accessibilityIdentifier(screen.key)
       }
+    case .settingsRoot, .settingsTheme, .settingsFonts, .settingsLicences:
+      // The page carries its screen's key itself.
+      if case .settings(let page) = content { SettingsPageView(page: page, dispatch: dispatch) }
     }
   }
 }

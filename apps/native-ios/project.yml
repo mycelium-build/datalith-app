@@ -45,16 +45,7 @@ targets:
         buildPhase: resources
       - path: ../../assets/fonts/Pixeloid/PixeloidSans-Bold.ttf
         buildPhase: resources
-      - path: ../../assets/themes
-        type: folder
-        buildPhase: resources
       - path: Generated/BuildIdentity.plist
-        buildPhase: resources
-      - path: ../../LICENSE
-        buildPhase: resources
-      - path: ../../LICENSING.md
-        buildPhase: resources
-      - path: ../../THIRD-PARTY-NOTICES.md
         buildPhase: resources
     dependencies:
       - target: DatalithShare
@@ -139,7 +130,6 @@ targets:
       - path: ../../fixtures/parity/manifest.json
         buildPhase: resources
       - Datalith/PaneLayout.swift
-      - Datalith/ThemeDocument.swift
       - path: ../../docs/vault
         type: folder
         buildPhase: resources

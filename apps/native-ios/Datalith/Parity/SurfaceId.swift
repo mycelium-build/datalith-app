@@ -80,7 +80,9 @@ struct SurfaceHost: View {
         }
         .frame(maxWidth: .infinity)
       case .fileActions, .folderActions, .treeActions, .newItem, .vaultSwitcher, .vaultRow,
-        .noVault, .linkActions, .todoFilter, .todoSort, .todoTask:
+        .noVault, .linkActions, .todoFilter, .todoSort, .todoTask,
+        // A settings page's rows are setting rows (SettingControl); it holds no item.
+        .settingsRoot, .settingsTheme, .settingsFonts, .settingsLicences:
         // Rows of a sheet, a hairline between groups.
         VStack(alignment: .leading, spacing: 0) {
           ForEach(Array(surface.items.enumerated()), id: \.element.key) { index, item in

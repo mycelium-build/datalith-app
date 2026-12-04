@@ -23,7 +23,7 @@ extension SpanRole {
   /// link to no file muted with a dashed underline.
   @MainActor func attributes() -> [NSAttributedString.Key: Any] {
     let link = Theme.link
-    let muted = Theme.ui("muted.foreground", fallback: .secondaryLabel)
+    let muted = Theme.mutedUI
     switch self {
     case .text:
       return [:]
@@ -40,7 +40,7 @@ extension SpanRole {
       // An image's alternative text, shown when the image cannot be.
       return [
         .foregroundColor: muted,
-        .backgroundColor: Theme.ui("muted.background", fallback: .secondarySystemFill),
+        .backgroundColor: Theme.mutedSurfaceUI,
       ]
     case .tag:
       // A #tag: the accent, as the old Android reader drew it.
@@ -64,7 +64,7 @@ extension ReaderSpan {
       attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
     }
     if code, attributes[.backgroundColor] == nil {
-      attributes[.backgroundColor] = Theme.ui("muted.background", fallback: .secondarySystemFill)
+      attributes[.backgroundColor] = Theme.mutedSurfaceUI
     }
     return attributes
   }

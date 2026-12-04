@@ -1911,7 +1911,6 @@ name = "datalith-native-ios-ffi"
 version = "1.1.2"
 dependencies = [
  "anyhow",
- "conv",
  "datalith-core",
  "datalith-vault",
  "percent-encoding",

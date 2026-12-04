@@ -1,92 +1,50 @@
 import SwiftUI
 
-extension ThemeVariant {
-  // GPUI Component 0.9.1 theme/schema.rs::apply_config and default-theme.json.
-  private static let defaults: [String: (UInt32, UInt32)] = [
-    "background": (0xffffffff, 0x0a0a0aff),
-    "foreground": (0x0a0a0aff, 0xfafafaff),
-    "border": (0xe5e5e5ff, 0x262626ff),
-    "muted.background": (0xf5f5f5ff, 0x262626ff),
-    "primary.background": (0x171717ff, 0xfafafaff),
-    "secondary.background": (0xe5e5e5ff, 0x262626ff),
-    "base.red": (0xdc2626ff, 0xf87171ff),
-    "base.green": (0x16a34aff, 0x4ade80ff),
-    "base.yellow": (0xca8a04ff, 0xfacc15ff),
-    "base.cyan": (0x0891b2ff, 0x22d3eeff),
-    "base.blue": (0x2563ebff, 0x60a5faff),
-    "overlay": (0x0000000d, 0x00000033),
-  ]
-
-  func pigment(_ key: String) -> UIColor? {
-    if let value = colors[key] { return UIColor(rgba: value) }
-    if let pair = Self.defaults[key] {
-      return UIColor(rgba: mode == .dark ? pair.1 : pair.0)
-    }
-    switch key {
-    case "link", "selection.background", "caret", "button.primary.background": return pigment("primary.background")
-    case "accent.background": return pigment("secondary.background")
-    case "success.background": return pigment("base.green")
-    case "danger.background": return pigment("base.red")
-    case "warning.background": return pigment("base.yellow")
-    case "info.background": return pigment("base.cyan")
-    case "sidebar.accent.background": return pigment("accent.background")
-    case "sidebar.border", "input.border": return pigment("border")
-    case "primary.foreground", "sidebar.foreground", "popover.foreground": return pigment("foreground")
-    case "warning.foreground": return pigment("primary.foreground")
-    case "popover.background", "title_bar.background": return pigment("background")
-    case "drop_target.background": return pigment("primary.background")?.withAlphaComponent(0.2)
-    case "sidebar.background": return blend("background", "border", fraction: 0.15)
-    case "muted.foreground": return blend("muted.background", "foreground", fraction: 0.7)
-    default: return nil
-    }
-  }
-
-  private func blend(_ first: String, _ second: String, fraction: CGFloat) -> UIColor? {
-    guard let base = pigment(first), let over = pigment(second) else { return nil }
-    let a = CIColor(color: base), b = CIColor(color: over)
-    let mix = fraction * b.alpha
-    func channel(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x * (1 - mix) + y * mix }
-    return UIColor(red: channel(a.red, b.red), green: channel(a.green, b.green),
-                   blue: channel(a.blue, b.blue), alpha: a.alpha)
-  }
-
-  func color(_ key: String) -> Color { Color(uiColor: pigment(key) ?? .clear) }
+extension ThemeColors {
+  /// A core colour, `0xRRGGBBAA` (`UIColor(rgba:)` is the share extension's too).
+  func color(_ rgba: UInt32) -> Color { Color(uiColor: UIColor(rgba: rgba)) }
 }
 
+/// The appearance the core resolved (`ThemeView`): its colour tokens, fonts and heading scale. The
+/// app forces the core's light or dark appearance, or lets the device's through when the core
+/// follows it (System), and reports the device's changes.
 enum Theme {
-  static func ui(_ key: String, fallback: UIColor) -> UIColor {
-    let library = ThemeLibrary.shared
-    let light = library.current(.light).pigment(key) ?? fallback
-    let dark = library.current(.dark).pigment(key) ?? fallback
-    switch library.preference {
-    case .dark: return dark
-    case .light: return light
-    case .system: return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
-    }
-  }
+  /// Read on the main thread, by views and UIKit drawing: SwiftUI tracks it as it tracks the store.
+  static var view: ThemeView { MainActor.assumeIsolated { Core.shared.store.theme } }
+  static var tokens: ThemeColors { view.colors }
+  private static func ui(_ rgba: UInt32) -> UIColor { UIColor(rgba: rgba) }
 
-  static var success: UIColor { ui("success.background", fallback: .systemGreen) }
-  static var warning: UIColor { ui("warning.background", fallback: .systemYellow) }
-  static var info: UIColor { ui("info.background", fallback: .systemBlue) }
-  static var primary: UIColor { ui("primary.background", fallback: .systemBlue) }
-  static var link: UIColor { ui("link", fallback: primary) }
-  static var canvas: Color { Color(uiColor: ui("background", fallback: .systemBackground)) }
-  static var ink: Color { Color(uiColor: ui("foreground", fallback: .label)) }
-  static var mutedSurface: Color { Color(uiColor: ui("muted.background", fallback: .secondarySystemFill)) }
-  static var muted: Color { Color(uiColor: ui("muted.foreground", fallback: .secondaryLabel)) }
-  static var accent: Color { Color(uiColor: ui("accent.background", fallback: .tintColor)) }
-  static var danger: Color { Color(uiColor: ui("danger.background", fallback: .systemRed)) }
-  static var sidebarInk: Color { Color(uiColor: ui("sidebar.foreground", fallback: .label)) }
-  static var selected: Color {
-    let selected = ui("selection.background", fallback: primary)
-    return Color(uiColor: UIColor { traits in
-      let color = selected.resolvedColor(with: traits)
-      return color.withAlphaComponent(min(0.3, color.cgColor.alpha))
-    })
+  static var success: UIColor { ui(tokens.success) }
+  static var warning: UIColor { ui(tokens.warning) }
+  static var info: UIColor { ui(tokens.info) }
+  static var primary: UIColor { ui(tokens.primary) }
+  static var primaryForeground: UIColor { ui(tokens.primaryForeground) }
+  static var link: UIColor { ui(tokens.link) }
+  static var caret: UIColor { ui(tokens.caret) }
+  static var overlay: UIColor { ui(tokens.overlay) }
+  static var inkUI: UIColor { ui(tokens.foreground) }
+  static var mutedUI: UIColor { ui(tokens.mutedForeground) }
+  static var accentUI: UIColor { ui(tokens.accent) }
+  static var borderUI: UIColor { ui(tokens.border) }
+  static var inputBorder: UIColor { ui(tokens.input) }
+  static var mutedSurfaceUI: UIColor { ui(tokens.muted) }
+  static var canvasUI: UIColor { ui(tokens.background) }
+  static var canvas: Color { Color(uiColor: canvasUI) }
+  static var ink: Color { Color(uiColor: inkUI) }
+  static var mutedSurface: Color { Color(uiColor: mutedSurfaceUI) }
+  static var muted: Color { Color(uiColor: mutedUI) }
+  static var accent: Color { Color(uiColor: accentUI) }
+  static var danger: Color { Color(uiColor: ui(tokens.danger)) }
+  static var sidebarInk: Color { Color(uiColor: ui(tokens.sidebarForeground)) }
+  /// The selection surface: the core clamps its alpha to 0.3, as the desktop does.
+  static var selected: Color { Color(uiColor: ui(tokens.selection)) }
+  static var sidebar: Color { Color(uiColor: ui(tokens.sidebar)) }
+  static var border: Color { Color(uiColor: borderUI) }
+  static var panel: Color { Color(uiColor: ui(tokens.popover)) }
+  /// The scheme the app forces, or `nil` to let the device's through.
+  static var colorScheme: ColorScheme? {
+    view.followsSystem ? nil : view.dark ? .dark : .light
   }
-  static var sidebar: Color { Color(uiColor: ui("sidebar.background", fallback: .secondarySystemBackground)) }
-  static var border: Color { Color(uiColor: ui("border", fallback: .separator)) }
-  static var panel: Color { Color(uiColor: ui("popover.background", fallback: .secondarySystemBackground)) }
   /// The side, in points, of a 7×7 pixel icon drawn at about `points` on a screen of `scale`
   /// pixels per point, with text at `textScale` times its default size: the core's `icon_pixels`,
   /// shared with Android's `pixelIconSide`. Bar glyphs pass 1; content icons Dynamic Type's factor.
@@ -152,14 +110,14 @@ enum Theme {
         primary.resolvedColor(with: traits).setFill()
         box.fill()
         let mark = UIImage(named: "check")?.withTintColor(
-          ui("primary.foreground", fallback: .white).resolvedColor(with: traits),
+          primaryForeground.resolvedColor(with: traits),
           renderingMode: .alwaysOriginal)
         let side = iconSide(size - 6, scale: scale)
         let origin = snapped((size - side) / 2, scale: scale)
         context.cgContext.interpolationQuality = .none
         mark?.draw(in: CGRect(x: origin, y: origin, width: side, height: side))
       } else {
-        ui("input.border", fallback: ui("border", fallback: .separator)).resolvedColor(with: traits)
+        inputBorder.resolvedColor(with: traits)
           .setStroke()
         box.stroke()
       }

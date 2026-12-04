@@ -4,8 +4,6 @@ mod deeplink;
 pub use clip::*;
 pub use deeplink::*;
 mod file_actions;
-mod theme;
-pub use theme::*;
 mod tree;
 
 use std::io::Write as _;

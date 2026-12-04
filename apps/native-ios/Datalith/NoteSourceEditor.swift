@@ -182,9 +182,8 @@ private struct SourceView: UIViewRepresentable {
 
   /// The theme or the text size changed: everything is painted again.
   func restyle(_ view: UITextView, session: EditorSession) {
-    view.backgroundColor = Theme.ui(
-      "highlight:editor.background", fallback: UIColor(Theme.canvas))
-    view.tintColor = Theme.ui("caret", fallback: Theme.primary)
+    view.backgroundColor = Theme.canvasUI
+    view.tintColor = Theme.caret
     let base = Self.base(view)
     view.typingAttributes = base
     if view.markedTextRange == nil {
@@ -197,7 +196,7 @@ private struct SourceView: UIViewRepresentable {
   private static func base(_ view: UITextView) -> [NSAttributedString.Key: Any] {
     [
       .font: ThemeFonts.ui(.code, traits: view.traitCollection),
-      .foregroundColor: Theme.ui("highlight:editor.foreground", fallback: UIColor(Theme.ink)),
+      .foregroundColor: Theme.inkUI,
     ]
   }
 
@@ -207,7 +206,7 @@ private struct SourceView: UIViewRepresentable {
     let base = base(view)
     let body = base[.font] as? UIFont ?? .preferredFont(forTextStyle: .body)
     let ink = base[.foregroundColor] as? UIColor ?? .label
-    let code = Theme.ui("muted.background", fallback: .secondarySystemFill)
+    let code = Theme.mutedSurfaceUI
     var faces: [Int: UIFont] = [:]
     storage.beginEditing()
     storage.setAttributes(base, range: NSRange(location: 0, length: length))
@@ -216,12 +215,17 @@ private struct SourceView: UIViewRepresentable {
       let range = NSRange(location: start, length: min(Int(run.end), length) - start)
       guard range.length > 0 else { continue }
       var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: run.role.color(text: ink)]
-      let face = (run.bold ? 1 : 0) | (run.italic ? 2 : 0)
+      // A heading's run, its marks included, at the theme's heading scale (`EditorStyle.heading`).
+      let face = (run.bold ? 1 : 0) | (run.italic ? 2 : 0) | (Int(run.heading) << 2)
       if face != 0 {
         var traits: UIFontDescriptor.SymbolicTraits = []
         if run.bold { traits.insert(.traitBold) }
         if run.italic { traits.insert(.traitItalic) }
-        let font = faces[face] ?? body.withTraits(traits)
+        let font = faces[face] ?? {
+          let sized = run.heading == 0 ? body : body.withSize(
+            body.pointSize * CGFloat(ThemeFonts.headingPercent(Int(run.heading))) / 100)
+          return traits.isEmpty ? sized : sized.withTraits(traits)
+        }()
         faces[face] = font
         attributes[.font] = font
       }

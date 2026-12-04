@@ -18,12 +18,7 @@ glyph = 1
 text = 14
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/MainActivity.kt"]
-control = 1
 text = 1
-
-["apps/native-android/app/src/main/java/build/mycelium/datalith/native/data/AppearanceStore.kt"]
-text = 9
-storage = 2
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/data/Clip.kt"]
 text = 1
@@ -45,11 +40,10 @@ control = 1
 glyph = 3
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Shell.kt"]
-control = 3
+control = 2
 text = 2
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Shortcuts.kt"]
-control = 1
 text = 13
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/TaskCheckbox.kt"]
@@ -69,26 +63,8 @@ text = 1
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/note/Note.kt"]
 control = 1
 
-["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/settings/Fonts.kt"]
-control = 5
-text = 2
-
-["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/settings/Gallery.kt"]
-control = 7
-glyph = 7
-text = 17
-
-["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/settings/Notices.kt"]
-control = 1
-text = 5
-
-["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/settings/Settings.kt"]
-control = 18
-glyph = 7
-text = 16
-
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/workspace/Workspace.kt"]
-text = 2
+text = 1
 
 ["apps/native-ios/Datalith/AppModel.swift"]
 glyph = 1
@@ -103,53 +79,25 @@ control = 4
 glyph = 1
 text = 12
 
-["apps/native-ios/Datalith/FontSettings.swift"]
-control = 5
-text = 7
-
 ["apps/native-ios/Datalith/ImageViewer.swift"]
 control = 3
 text = 1
-
-["apps/native-ios/Datalith/LicenseNotice.swift"]
-text = 6
-
-["apps/native-ios/Datalith/LicensesView.swift"]
-control = 1
-text = 2
 
 ["apps/native-ios/Datalith/PaneSheet.swift"]
 control = 2
 text = 1
 
-["apps/native-ios/Datalith/SettingsView.swift"]
-control = 11
-glyph = 3
-text = 18
-storage = 3
-
 ["apps/native-ios/Datalith/Shell.swift"]
-control = 11
+control = 7
 glyph = 1
-text = 7
+text = 5
 
 ["apps/native-ios/Datalith/Theme.swift"]
 control = 4
 glyph = 7
 
-["apps/native-ios/Datalith/ThemeDocument.swift"]
-text = 3
-
 ["apps/native-ios/Datalith/ThemeFonts.swift"]
-text = 14
-
-["apps/native-ios/Datalith/ThemeGallery.swift"]
-control = 5
-glyph = 2
-text = 16
-
-["apps/native-ios/Datalith/ThemeLibrary.swift"]
-text = 5
+text = 1
 
 ["apps/native-ios/Datalith/VaultService.swift"]
 glyph = 5

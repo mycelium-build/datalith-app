@@ -1,70 +1,67 @@
 import SwiftUI
 
+/// The text a font family applies to: `ThemeView.fonts`.
+enum FontRole {
+  case interface, reading, headings, code
+}
+
+/// The core's families (`ThemeView.fonts`, §11: the same five on both platforms) as UIKit draws
+/// them, at the system text size.
 enum ThemeFonts {
-  static let available = Set(UIFont.familyNames + ["SF Pro", "New York", "SF Mono", "Pixeloid Sans"])
-    .filter { !$0.hasPrefix(".") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-
-  private static func installed(_ name: String?) -> String? {
-    guard let name else { return nil }
-    if name == ".SystemUIFont" { return "SF Pro" }
-    return available.first { $0.caseInsensitiveCompare(name) == .orderedSame }
-      ?? UIFont(name: name, size: 17)?.familyName
-  }
-
-  static func themeDefault(_ role: FontRole, in variant: ThemeVariant) -> String {
-    if let family = installed(variant.fonts[role.rawValue]) { return family }
+  static func face(_ role: FontRole) -> FontFace {
+    let fonts = Theme.view.fonts
     switch role {
-    case .reading: return themeDefault(.interface, in: variant)
-    case .headings: return "Pixeloid Sans"
-    case .code: return "Menlo"
-    case .interface: return "SF Pro"
+    case .interface: return fonts.interface
+    case .reading: return fonts.reading
+    case .headings: return fonts.headings
+    case .code: return fonts.code
     }
   }
 
-  static func font(_ family: String, size: CGFloat) -> UIFont {
+  static func font(_ face: FontFace, size: CGFloat) -> UIFont {
     let system = UIFont.systemFont(ofSize: size)
-    switch family {
-    case "SF Pro": return system
-    case "SF Mono": return .monospacedSystemFont(ofSize: size, weight: .regular)
-    case "New York":
+    switch face {
+    case .sans: return system
+    case .mono: return .monospacedSystemFont(ofSize: size, weight: .regular)
+    case .serif:
       return UIFont(descriptor: system.fontDescriptor.withDesign(.serif) ?? system.fontDescriptor, size: size)
-    case "Pixeloid Sans": return UIFont(name: "PixeloidSans", size: size) ?? system
-    default:
-      return UIFont(name: family, size: size)
-        ?? UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: family]), size: size)
+    case .pixeloid: return UIFont(name: "PixeloidSans", size: size) ?? system
     }
   }
 
-  static func scaled(_ family: String, style: UIFont.TextStyle, size: CGFloat? = nil,
+  static func scaled(_ face: FontFace, style: UIFont.TextStyle, size: CGFloat? = nil,
                      traits: UITraitCollection? = nil) -> UIFont {
     let base = size ?? UIFont.preferredFont(forTextStyle: style,
       compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
-    return UIFontMetrics(forTextStyle: style).scaledFont(for: font(family, size: base), compatibleWith: traits)
+    return UIFontMetrics(forTextStyle: style).scaledFont(for: font(face, size: base), compatibleWith: traits)
   }
 
-  static func ui(_ role: FontRole, _ style: UIFont.TextStyle = .body,
-                 traits: UITraitCollection = .current) -> UIFont {
-    let library = ThemeLibrary.shared
-    let mode = library.preference.resolve(system: traits.userInterfaceStyle == .dark ? .dark : .light)
-    return scaled(library.family(role, in: library.current(mode)), style: style, traits: traits)
+  /// The font of `role` at `style`; `percent` scales its default size (a heading's level, from
+  /// `ThemeView.headingScale`).
+  static func ui(_ role: FontRole, _ style: UIFont.TextStyle = .body, percent: UInt16 = 100,
+                            traits: UITraitCollection = .current) -> UIFont {
+    let base = UIFont.preferredFont(forTextStyle: style,
+      compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
+    return scaled(face(role), style: style, size: base * CGFloat(percent) / 100, traits: traits)
+  }
+
+  /// A heading of `level` (1 to 6): the theme's scale over the body size, in per cent.
+  static func headingPercent(_ level: Int) -> UInt16 {
+    let scale = Theme.view.headingScale
+    return scale.indices.contains(level - 1) ? scale[level - 1] : 100
   }
 }
 
 private struct RoleFont: ViewModifier {
-  @Environment(\.colorScheme) var scheme
   @Environment(\.dynamicTypeSize) var size
   let role: FontRole
   let style: UIFont.TextStyle
   let baseSize: CGFloat?
-  let variant: ThemeVariant?
-  let family: String?
+  let face: FontFace?
 
   func body(content: Content) -> some View {
-    let library = ThemeLibrary.shared
-    let selected = variant ?? library.current(library.preference.resolve(system: ThemeMode(scheme)))
-    let face = family ?? library.family(role, in: selected)
     let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
-    content.font(Font(ThemeFonts.scaled(face, style: style, size: baseSize, traits: traits)))
+    content.font(Font(ThemeFonts.scaled(face ?? ThemeFonts.face(role), style: style, size: baseSize, traits: traits)))
   }
 }
 
@@ -74,8 +71,8 @@ extension EnvironmentValues {
 
 extension View {
   func themeFont(_ role: FontRole = .interface, _ style: UIFont.TextStyle = .body,
-                 size: CGFloat? = nil, variant: ThemeVariant? = nil, family: String? = nil) -> some View {
-    modifier(RoleFont(role: role, style: style, baseSize: size, variant: variant, family: family))
+                 size: CGFloat? = nil, face: FontFace? = nil) -> some View {
+    modifier(RoleFont(role: role, style: style, baseSize: size, face: face))
   }
 
   func themedSheet() -> some View {
@@ -87,10 +84,11 @@ extension View {
       .toolbarBackgroundVisibility(.visible, for: .navigationBar, .bottomBar)
   }
 
+  /// The core's appearance: its fonts and colours, and the scheme it forces (none under System).
   func appAppearance() -> some View {
     themeFont().foregroundStyle(Theme.ink).tint(Theme.accent)
-      .environment(\.themeRevision, ThemeLibrary.shared.revision)
-      .background(Theme.canvas.ignoresSafeArea()).preferredColorScheme(ThemeLibrary.shared.colorScheme)
+      .environment(\.themeRevision, Theme.view.hashValue)
+      .background(Theme.canvas.ignoresSafeArea()).preferredColorScheme(Theme.colorScheme)
   }
 }
 

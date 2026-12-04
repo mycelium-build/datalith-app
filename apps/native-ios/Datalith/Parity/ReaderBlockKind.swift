@@ -107,8 +107,8 @@ extension NSAttributedString.Key {
   let traits: UITraitCollection
   let taps: ReaderTaps
 
-  private var ink: UIColor { Theme.ui("foreground", fallback: .label) }
-  private var muted: UIColor { Theme.ui("muted.foreground", fallback: .secondaryLabel) }
+  private var ink: UIColor { Theme.inkUI }
+  private var muted: UIColor { Theme.mutedUI }
 
   func build() -> NSAttributedString {
     let result = NSMutableAttributedString()
@@ -162,7 +162,7 @@ extension NSAttributedString.Key {
     if let chip = view.readOnly {
       if crumbs != nil { result.append(NSAttributedString(string: "   ", attributes: attributes)) }
       var chipped = attributes
-      chipped[.backgroundColor] = Theme.ui("border", fallback: .separator)
+      chipped[.backgroundColor] = Theme.borderUI
       result.append(NSAttributedString(string: "\u{2002}\(chip)\u{2002}", attributes: chipped))
     }
     result.append(NSAttributedString(string: "\n", attributes: attributes))
@@ -172,10 +172,12 @@ extension NSAttributedString.Key {
   private func style(_ block: ReaderBlock) -> (UIFont, UIFont.TextStyle) {
     let style: UIFont.TextStyle
     let role: FontRole
+    var percent: UInt16 = 100
     switch block.kind {
     case .heading:
-      style = block.level == 1 ? .title1 : block.level == 2 ? .title2 : .headline
-      role = .headings
+      // The body size scaled by the theme's heading scale (`ThemeView.headingScale`).
+      (style, role) = (.body, .headings)
+      percent = ThemeFonts.headingPercent(Int(block.level))
     case .paragraph:
       (style, role) = (.body, .reading)
     case .listItem:
@@ -189,7 +191,7 @@ extension NSAttributedString.Key {
     case .image:
       (style, role) = (.body, .reading)
     }
-    return (ThemeFonts.ui(role, style, traits: traits), style)
+    return (ThemeFonts.ui(role, style, percent: percent, traits: traits), style)
   }
 
   /// What every run of `block` carries: its font, colour, paragraph and where it sits.
@@ -242,7 +244,7 @@ extension NSAttributedString.Key {
       result.append(runs(block, base))
     case .code:
       var code = base
-      code[.backgroundColor] = Theme.ui("muted.background", fallback: .secondarySystemFill)
+      code[.backgroundColor] = Theme.mutedSurfaceUI
       for (at, span) in block.spans.enumerated() {
         let line = NSMutableAttributedString(attributedString: run(block, at, span))
         line.addAttributes(
@@ -253,7 +255,7 @@ extension NSAttributedString.Key {
     case .rule:
       let side = max(1, width - 46)
       let line = NSTextAttachment()
-      let color = Theme.ui("border", fallback: .separator).resolvedColor(with: traits)
+      let color = Theme.borderUI.resolvedColor(with: traits)
       line.image = UIGraphicsImageRenderer(size: CGSize(width: side, height: 1)).image { context in
         color.setFill()
         context.fill(CGRect(x: 0, y: 0, width: side, height: 1))
@@ -719,7 +721,7 @@ final class ReaderTable: NSTextAttachment {
           cell.installAccessibility()
         }
         cell.layer.borderWidth = 0.5
-        cell.layer.borderColor = Theme.ui("border", fallback: .separator)
+        cell.layer.borderColor = Theme.borderUI
           .resolvedColor(with: scroll.traitCollection).cgColor
         scroll.addSubview(cell)
         x += width

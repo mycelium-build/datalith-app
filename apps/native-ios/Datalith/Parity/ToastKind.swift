@@ -5,7 +5,7 @@ import SwiftUI
 // action, and a finger or VoiceOver's focus on it (which holds a toast's clock).
 
 extension ToastKind {
-  var tint: Color {
+  @MainActor var tint: Color {
     switch self {
     case .info: Color(uiColor: Theme.info)
     case .success: Color(uiColor: Theme.success)

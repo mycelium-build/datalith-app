@@ -38,7 +38,7 @@ extension View {
       if let frame, let presentation = presentations.last {
         ZStack(alignment: .bottom) {
           Button(action: presentation.dismiss) {
-            Color(uiColor: Theme.ui("overlay", fallback: .black)).contentShape(Rectangle())
+            Color(uiColor: Theme.overlay).contentShape(Rectangle())
           }.buttonStyle(.plain).accessibilityLabel("Dismiss")
           VStack(spacing: 0) {
             Capsule().fill(Theme.muted).frame(width: 32, height: 4)

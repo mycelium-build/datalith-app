@@ -24,7 +24,16 @@ final class ParityWalkTests: XCTestCase {
 
   private func items(_ surface: String) -> [[String: Any]] {
     let container = app.descendants(matching: .any).matching(identifier: surface).firstMatch
-    var buttons = container.exists ? container.descendants(matching: .button).allElementsBoundByIndex : []
+    // A settings page's lists (theme cards, licences) are its content: left out before XCUITest
+    // reads each element.
+    let entries = NSPredicate(format: "NOT (identifier BEGINSWITH %@) AND NOT (identifier BEGINSWITH %@)",
+                              Self.content[0], Self.content[1])
+    // A settings page is a list: its cells are unnamed buttons around the rows.
+    let rows = surface.hasPrefix("settings.")
+      ? NSCompoundPredicate(andPredicateWithSubpredicates: [entries, NSPredicate(format: "identifier != %@", "")])
+      : entries
+    var buttons = container.exists
+      ? container.descendants(matching: .button).matching(rows).allElementsBoundByIndex : []
     if surface == "sheet.vaults.row" {
       // A recent vault's actions are its swipe actions: the buttons its cell reveals.
       let row = app.buttons["sheet.vaults.recent"].firstMatch
@@ -48,12 +57,17 @@ final class ParityWalkTests: XCTestCase {
       let scrolling = Set(keys.map(\.identifier))
       buttons = keys + buttons.filter { !scrolling.contains($0.identifier) }
     }
-    return buttons.filter { !$0.identifier.hasPrefix(Self.chip) }
+    // A settings page's lists (theme cards, licences) are its content, not entries.
+    return buttons.filter { button in
+      !([Self.chip] + Self.content).contains { button.identifier.hasPrefix($0) }
+    }
       .map { ["key": $0.identifier, "label": $0.label, "enabled": $0.isEnabled] }
   }
 
   /// The identifier prefix of a suggestion chip in the keyboard bar.
   private static let chip = "suggestion."
+  /// The identifier prefixes of settings content inside a surface (`SettingControl`).
+  private static let content = ["theme.variant.", "licence."]
 
   /// The suggestion chips drawn in the keyboard bar.
   private func chips() -> [XCUIElement] {

@@ -36,7 +36,10 @@ final class AppModel: EffectPresenter {
   let todoFocus = TodoFocus()
   var safariURL: URL?
   @ObservationIgnored var rowTouchMoved = false
-  var settings = false
+  /// Settings are open (`ShellView.settings`, the core's page stack).
+  var settings: Bool { !core.store.shell.settings.isEmpty }
+  /// The theme file picker of Settings is shown (`Effect.pickThemeFile`).
+  var themePicking = false
   /// A note or a Base's definition in editing (the core's).
   var editing: Bool {
     switch core.store.document.body {
@@ -116,11 +119,12 @@ final class AppModel: EffectPresenter {
     for _ in 0..<100 where core.store.shell.loading {
       try? await Task.sleep(for: .milliseconds(50))
     }
-    // "Open notes in" is the core's setting; the old Settings screen still keeps it until S8, so
-    // its value is handed over once the core's preferences are read, and on every change there.
-    if !Self.walking { openModeChanged(DocumentOpenMode.current) }
     #if DEBUG
       let args = ProcessInfo.processInfo.arguments
+      // A test's "Open notes in", set in the core before its note opens.
+      if let i = args.firstIndex(of: "-defaultOpenMode"), args.indices.contains(i + 1) {
+        core.dispatch(.settingSet(id: .generalOpenMode, value: args[i + 1]))
+      }
       if let i = args.firstIndex(of: Self.vaultArgument), args.indices.contains(i + 1) {
         let url = URL(fileURLWithPath: args[i + 1])
         if let j = args.firstIndex(of: "-DatalithDocument"), args.indices.contains(j + 1) {
@@ -198,11 +202,6 @@ final class AppModel: EffectPresenter {
     } catch {
       showToast(fileMessage(error))
     }
-  }
-
-  /// "Open notes in", as the old Settings screen keeps it, handed to the core (until S8).
-  func openModeChanged(_ mode: DocumentOpenMode) {
-    core.dispatch(.settingSet(id: .generalOpenMode, value: mode.rawValue))
   }
 
   /// Follows the core's vault session.
@@ -336,7 +335,6 @@ final class AppModel: EffectPresenter {
       known.insert(current, at: 0)
     }
     guard let key = relativeLinkPath(path: path) else { showToast("File not found: " + path); return }
-    settings = false
     picker = false
     safariURL = nil
     let folder = resolveLinkVault(id: vault, paths: known.map(\.path)).flatMap { target in
@@ -377,10 +375,8 @@ final class AppModel: EffectPresenter {
   /// The label of an undoable toast's action: the core's toasts use the same word.
   private static let undoLabel = "Undo"
 
-  /// Sends `action` to the core. Settings are not the core's yet (S8C): its command also opens
-  /// the screen these legacy views draw.
+  /// Sends `action` to the core.
   func dispatch(_ action: Action) {
-    if case .command(.settingsOpen) = action { settings = true }
     core.dispatch(action)
   }
 
@@ -398,8 +394,7 @@ final class AppModel: EffectPresenter {
   /// The core's sheet is on screen (until its dismissal ends).
   @ObservationIgnored var sheetShown = false
 
-  /// The theme file picker of Settings (S8) is still its own.
-  func pickThemeFile() {}
+  func pickThemeFile() { themePicking = true }
 
   /// The system share sheet with `file` of the open vault, once its text is saved; after the core's
   /// sheet it was pressed in has gone.

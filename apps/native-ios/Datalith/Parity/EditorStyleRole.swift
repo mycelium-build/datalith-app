@@ -11,11 +11,11 @@ extension EditorStyleRole {
       return text
     // Syntax: heading and emphasis marks, list markers, brackets, addresses, fences.
     case .markup:
-      return Theme.ui("muted.foreground", fallback: .secondaryLabel)
+      return Theme.mutedUI
     case .link:
-      return Theme.ui("accent.background", fallback: .tintColor)
+      return Theme.accentUI
     case .tag:
-      return Theme.ui("accent.background", fallback: .tintColor)
+      return Theme.accentUI
     // A front matter value, as the reader's properties.
     case .property:
       return Theme.success

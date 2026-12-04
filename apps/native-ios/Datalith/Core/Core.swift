@@ -123,6 +123,12 @@ import UIKit
   private func deliver(_ update: Update) {
     store.apply(update)
     if let shell = update.shell { toastsChanged(shell.toasts) }
+    if let theme = update.theme {
+      // The share extension draws its bar in the app's colours, even while the app is suspended.
+      let background = theme.colors.background
+      ShareBarTheme(light: background, dark: background,
+                    preference: theme.followsSystem ? "system" : theme.dark ? "dark" : "light").publish()
+    }
   }
 
   /// Drops the actions of legacy toasts that have shown and gone.

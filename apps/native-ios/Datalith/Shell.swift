@@ -11,6 +11,8 @@ struct Shell: View {
   @State private var fold: FoldState = .unavailable
   @State private var pull: CGFloat = 0
   @Environment(\.colorScheme) private var scheme
+  /// The pages of Settings shown: the core's (`ShellView.settings`), and the user's pops first.
+  @State private var settingsPath: [SettingsPageId] = []
   private let core = Core.shared
 
   var body: some View {
@@ -38,7 +40,7 @@ struct Shell: View {
         }
         if !wide {
           if reveal > 0 {
-            Color(uiColor: Theme.ui("overlay", fallback: .black))
+            Color(uiColor: Theme.overlay)
               .opacity(reveal / width)
               .ignoresSafeArea(.container)
               .allowsHitTesting(false)
@@ -105,7 +107,16 @@ struct Shell: View {
         if !AppModel.walking { core.dispatch(.layoutChanged(class: wide ? .wide : .compact)) }
       }
       .onChange(of: scheme, initial: true) { _, scheme in
-        core.dispatch(.systemAppearanceChanged(dark: scheme == .dark))
+        // Under System the device's appearance shows through (`ThemeView.followsSystem`); a
+        // forced one hides it, and the core ignores it then.
+        if Theme.view.followsSystem { core.dispatch(.systemAppearanceChanged(dark: scheme == .dark)) }
+      }
+      .onChange(of: core.store.shell.settings, initial: true) { _, pages in settingsPath = pages }
+      .onChange(of: settingsPath) { _, path in
+        // The back button or an edge swipe closed pages: the core's stack follows.
+        for _ in path.count..<max(path.count, core.store.shell.settings.count) {
+          core.dispatch(.settingsPopped)
+        }
       }
     }.appAppearance().environment(model)
   }
@@ -124,12 +135,11 @@ struct Shell: View {
         ActivitySheet(file: file) { model.paneSharedFile = nil }
       }
       .paneSheet(isPresented: settingsPresentation(onPad: true)) {
-        NavigationStack {
-          SettingsView(vault: model.service?.url).toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-              Button("Done") { model.settings = false }
-            }.withoutSystemBarMaterial()
-          }
+        NavigationStack(path: Binding(
+          get: { Array(settingsPath.dropFirst()) }, set: { settingsPath = [.root] + $0 })
+        ) {
+          settingsScreen(.root)
+            .navigationDestination(for: SettingsPageId.self) { settingsScreen($0) }
         }.appAppearance().presentationSizing(.form)
       }
       .paneSheet(
@@ -168,9 +178,46 @@ struct Shell: View {
 
   }
 
+  /// Settings in a pane sheet on iPad; on iPhone they are pushed over the content.
   private func settingsPresentation(onPad: Bool) -> Binding<Bool> {
-    Binding(get: { (UIDevice.current.userInterfaceIdiom == .pad) == onPad && model.settings },
-            set: { if (UIDevice.current.userInterfaceIdiom == .pad) == onPad { model.settings = $0 } })
+    Binding(get: { (UIDevice.current.userInterfaceIdiom == .pad) == onPad && !settingsPath.isEmpty },
+            set: { if !$0, (UIDevice.current.userInterfaceIdiom == .pad) == onPad { settingsPath = [] } })
+  }
+
+  /// A page of Settings, from the core's `SettingsView`.
+  @ViewBuilder private func settingsScreen(_ page: SettingsPageId) -> some View {
+    if let shown = core.store.settings.pages.first(where: { $0.page == page }) {
+      let screen: ScreenId =
+        switch page {
+        case .root: .settingsRoot
+        case .theme: .settingsTheme
+        case .fonts: .settingsFonts
+        case .licences: .settingsLicences
+        }
+      ScreenHost(screen: screen, content: .settings(shown), dispatch: model.dispatch)
+        .fileImporter(isPresented: $model.themePicking, allowedContentTypes: [.json]) { result in
+          if case .success(let url) = result { themePicked(url) }
+        }
+        .fileDialogDefaultDirectory(model.service?.url == VaultService.documentation ? nil : model.service?.url)
+    }
+  }
+
+  /// The theme file the picker gave, read (a provider may need to download it) and handed to the
+  /// core (`Effect.pickThemeFile`).
+  private func themePicked(_ url: URL) {
+    Task {
+      let bytes = await Task.detached(priority: .userInitiated) { () -> Data in
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        var data = Data()
+        var error: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { local in
+          data = (try? Data(contentsOf: local)) ?? Data()
+        }
+        return data
+      }.value
+      core.dispatch(.themeFilePicked(name: url.lastPathComponent, bytes: bytes))
+    }
   }
 
   private func settle(_ change: () -> Void) { withAnimation(.easeOut(duration: 0.2), change) }
@@ -187,7 +234,7 @@ struct Shell: View {
 
   private var documentTitle: some View {
     Text(model.searching ? "Search" : core.store.document.title)
-      .themeFont(.headings, .headline, size: 20, family: !model.searching && model.documentKind == .image ? "Pixeloid Sans" : nil)
+      .themeFont(.headings, .headline, size: 20, face: !model.searching && model.documentKind == .image ? .pixeloid : nil)
       .accessibilityAddTraits(.isHeader).accessibilityIdentifier("documentTitle")
   }
 
@@ -229,7 +276,10 @@ struct Shell: View {
   }
 
   private func content(wide: Bool) -> some View {
-    NavigationStack {
+    NavigationStack(path: Binding(
+      get: { UIDevice.current.userInterfaceIdiom == .pad ? [] : settingsPath },
+      set: { if UIDevice.current.userInterfaceIdiom != .pad { settingsPath = $0 } })
+    ) {
       ZStack(alignment: .top) {
         Theme.canvas.ignoresSafeArea()
         if model.searching {
@@ -258,7 +308,7 @@ struct Shell: View {
         }
       }
       .toolbarVisibility(size.isAccessibilitySize ? .hidden : .automatic, for: .navigationBar)
-      .navigationDestination(isPresented: settingsPresentation(onPad: false)) { SettingsView(vault: model.service?.url) }
+      .navigationDestination(for: SettingsPageId.self) { settingsScreen($0) }
       .themedBars()
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

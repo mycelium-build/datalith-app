@@ -92,7 +92,7 @@ struct TodoScreen: View {
         }.accessibilityElement().accessibilityLabel(todo.progress)
         if let error = todo.error {
           Text(error).padding(8).frame(maxWidth: .infinity, alignment: .leading)
-            .foregroundStyle(Color(uiColor: Theme.ui("warning.foreground", fallback: .white)))
+            .foregroundStyle(Color(uiColor: Theme.primaryForeground))
             .background(Color(uiColor: Theme.warning))
         }
         searchField
