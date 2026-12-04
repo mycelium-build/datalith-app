@@ -16,6 +16,7 @@ pub mod core;
 pub mod document;
 pub mod editor;
 pub mod files;
+pub mod graph;
 mod icons;
 pub mod legacy;
 pub mod platform;
@@ -53,6 +54,10 @@ pub use editor::{
 // `Action::ParityShow` or the walk states. build-core.sh turns the feature on for debug only.
 #[cfg(all(feature = "parity-walk", not(debug_assertions)))]
 compile_error!("the parity-walk feature is for debug builds only: never build a release with it");
+pub use graph::{
+    GraphEdgePaint, GraphEdgeView, GraphFrame, GraphLabelPlace, GraphLabels, GraphLegendRow,
+    GraphModel, GraphNodeView, GraphSession, GraphTint,
+};
 pub use icons::{ICON_CELLS, IconId, icon_pixels};
 pub use platform::{
     DocumentAttributes, DocumentProvider, Platform, PlatformError, ShellSink, VaultAccess,
@@ -64,9 +69,9 @@ pub use search::{RecentRow, ScoreTier, SearchBody, SearchHit, SearchView};
 pub use todo::{TodoChip, TodoChoice, TodoEdit, TodoLabels, TodoRow, TodoTaskView, TodoView};
 pub use view::{
     Action, AppConfig, BarsView, DocumentBody, DocumentView, EditorStart, Effect, FileRow,
-    FileRowKind, FolderChoice, LayoutClass, LifecycleView, LinkVault, PlatformKind, PrefsStatus,
-    SheetView, ShellRoute, ShellView, SidebarView, ThemeView, Toast, ToastKind, Update, VaultRow,
-    ViewPosition,
+    FileRowKind, FolderChoice, GraphFindRow, LayoutClass, LifecycleView, LinkVault, PlatformKind,
+    PrefsStatus, SheetView, ShellRoute, ShellView, SidebarView, ThemeView, Toast, ToastKind,
+    Update, VaultRow, ViewPosition,
 };
 
 uniffi::setup_scaffolding!();
@@ -216,6 +221,14 @@ impl App {
     #[must_use]
     pub fn editor(&self) -> Option<Arc<EditorSession>> {
         self.runtime.editor()
+    }
+
+    /// The session of the graph shown (architecture §2.1, data plane), for the UI thread and the
+    /// render loop: `None` when no graph is shown. A new one comes with a new
+    /// `BaseBody::Graph::session`.
+    #[must_use]
+    pub fn graph(&self) -> Option<Arc<GraphSession>> {
+        self.runtime.graph()
     }
 
     /// The Datalith version this core was built from.

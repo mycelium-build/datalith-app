@@ -150,6 +150,16 @@
 "base.new_card_default" = "New Note"
 "kanban.move_to" = "Move to…"
 "kanban.new_card_in" = "New card in {column}"
+"command.graph.fit" = "Fit"
+"command.graph.find" = "Find"
+"graph.find_title" = "Find node"
+"graph.canvas" = "Graph, {count} notes"
+"graph.open" = "Open note"
+"graph.neighbours" = "Find neighbors"
+"graph.node_description" = "{name}, {class}"
+"graph.legend" = "Legend"
+"graph.legend_expand" = "Expand legend"
+"graph.legend_collapse" = "Collapse legend"
 
 # The two names a platform file must hold (Info.plist through project.yml, AndroidManifest.xml).
 # The static check compares those files with these values; they are not `TextId`s.

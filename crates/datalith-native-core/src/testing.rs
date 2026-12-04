@@ -108,7 +108,8 @@ impl TestShell {
     #[must_use]
     pub fn with_host(config: AppConfig, host: Arc<dyn Platform>) -> Self {
         let platform = Arc::new(FolderPlatform::default());
-        let context = JobContext::new(&config, Some(host));
+        let mut context = JobContext::new(&config, Some(host));
+        context.graph_physics = false;
         let reported: Arc<std::sync::Mutex<Vec<Event>>> = Arc::default();
         let millis: Arc<std::sync::atomic::AtomicU64> = Arc::default();
         let queue = Arc::clone(&reported);
@@ -281,6 +282,12 @@ impl TestShell {
             u64::try_from(self.now.as_millis()).unwrap_or(u64::MAX),
             std::sync::atomic::Ordering::SeqCst,
         );
+    }
+
+    /// The graph session the shell would get from `App::graph`.
+    #[must_use]
+    pub fn graph(&self) -> Option<Arc<crate::graph::GraphSession>> {
+        crate::base::graph(self.core.state())
     }
 
     /// The editing session the shell would get from `App::editor`.

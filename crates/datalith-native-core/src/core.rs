@@ -115,6 +115,8 @@ pub struct JobContext {
     pub retiring: Retiring,
     /// Where catalog events go; `None` in the `TestShell`, which reads the tree after each write.
     pub notify: Option<Notify>,
+    /// A graph's physics runs on its own thread; off in the `TestShell`, whose tests step it.
+    pub graph_physics: bool,
 }
 
 impl std::fmt::Debug for JobContext {
@@ -141,6 +143,7 @@ impl JobContext {
             undo: Arc::default(),
             retiring: Retiring::default(),
             notify: None,
+            graph_physics: true,
         }
     }
 
@@ -344,6 +347,7 @@ impl JobContext {
                 path,
                 view,
                 seq,
+                locale,
             } => JobResult::BaseQueried {
                 session,
                 visit,
@@ -356,7 +360,17 @@ impl JobContext {
                         selected: None,
                         data: Err("the vault was closed".to_owned()),
                     },
-                    |current| crate::base::query(&current, &path, view.as_deref()),
+                    |current| {
+                        crate::base::query(
+                            &current,
+                            &path,
+                            view.as_deref(),
+                            &crate::base::GraphOptions {
+                                locale: &locale,
+                                physics: self.graph_physics,
+                            },
+                        )
+                    },
                 ),
             },
             Job::WriteBase {

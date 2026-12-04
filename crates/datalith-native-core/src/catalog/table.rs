@@ -526,8 +526,8 @@ pub const COMMAND_PLACEMENTS: &[Placement] = &[
         command: CommandId::TodoDelete,
         availability: Availability::Writable,
     },
-    // A Base (decisions 9, 11, 12): Views in its header; ← → · New card (a board) · Edit
-    // definition in its bar. The graph's Fit and Find come with its slice (S7).
+    // A Base (decisions 9, 11, 12): Views in its header; ← → · New card (a board) · Fit · Find
+    // (a graph) · Edit definition in its bar.
     Placement {
         surface: SurfaceId::BaseHeader,
         group: 0,
@@ -548,7 +548,21 @@ pub const COMMAND_PLACEMENTS: &[Placement] = &[
     Placement {
         surface: SurfaceId::ContentBar,
         group: 2,
-        order: 6,
+        order: 7,
+        command: CommandId::GraphFit,
+        availability: Availability::On(ScreenId::BaseGraph),
+    },
+    Placement {
+        surface: SurfaceId::ContentBar,
+        group: 2,
+        order: 8,
+        command: CommandId::GraphFind,
+        availability: Availability::On(ScreenId::BaseGraph),
+    },
+    Placement {
+        surface: SurfaceId::ContentBar,
+        group: 2,
+        order: 9,
         command: CommandId::BaseEditDefinition,
         availability: Availability::All(&[BASE, Availability::Writable]),
     },

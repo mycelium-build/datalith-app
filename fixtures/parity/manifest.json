@@ -116,6 +116,7 @@
       "TodoFilter",
       "TodoSort",
       "TodoTask",
+      "GraphFind",
       "BaseViews",
       "KanbanMove"
     ],
@@ -649,6 +650,24 @@
       "key": "kanban.new_card",
       "label": "New card",
       "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Maximize",
+      "id": "GraphFit",
+      "key": "graph.fit",
+      "label": "Fit",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Target",
+      "id": "GraphFind",
+      "key": "graph.find",
+      "label": "Find",
+      "shortcut": null
     }
   ],
   "icons": [
@@ -1082,6 +1101,8 @@
     "command.file.new_todo": "New todo list",
     "command.file.rename": "Rename",
     "command.file.share": "Share…",
+    "command.graph.find": "Find",
+    "command.graph.fit": "Fit",
     "command.kanban.new_card": "New card",
     "command.link.copy": "Copy link",
     "command.link.open": "Open",
@@ -1118,6 +1139,14 @@
     "error.name_empty": "Enter a name",
     "error.name_invalid": "Enter a valid name",
     "error.name_taken": "That name is already in use",
+    "graph.canvas": "Graph, {count} notes",
+    "graph.find_title": "Find node",
+    "graph.legend": "Legend",
+    "graph.legend_collapse": "Collapse legend",
+    "graph.legend_expand": "Expand legend",
+    "graph.neighbours": "Find neighbors",
+    "graph.node_description": "{name}, {class}",
+    "graph.open": "Open note",
     "hint.empty": "Open a file from the sidebar",
     "kanban.move_to": "Move to…",
     "kanban.new_card_in": "New card in {column}",
@@ -1537,6 +1566,22 @@
         },
         {
           "availability": {
+            "On": "BaseGraph"
+          },
+          "command": "GraphFit",
+          "group": 2,
+          "order": 7
+        },
+        {
+          "availability": {
+            "On": "BaseGraph"
+          },
+          "command": "GraphFind",
+          "group": 2,
+          "order": 8
+        },
+        {
+          "availability": {
             "All": [
               {
                 "Any": [
@@ -1562,7 +1607,7 @@
           },
           "command": "BaseEditDefinition",
           "group": 2,
-          "order": 6
+          "order": 9
         }
       ]
     },
@@ -4073,7 +4118,7 @@
               "key": "base.edit_definition",
               "label": "command.base.edit_definition",
               "marked": false,
-              "order": 6
+              "order": 9
             }
           ],
           "surface": "content.bar"
@@ -4133,7 +4178,7 @@
               "key": "base.edit_definition",
               "label": "command.base.edit_definition",
               "marked": false,
-              "order": 6
+              "order": 9
             }
           ],
           "surface": "content.bar"
@@ -4193,7 +4238,7 @@
               "key": "base.edit_definition",
               "label": "command.base.edit_definition",
               "marked": false,
-              "order": 6
+              "order": 9
             }
           ],
           "surface": "content.bar"
@@ -4262,7 +4307,7 @@
               "key": "base.edit_definition",
               "label": "command.base.edit_definition",
               "marked": false,
-              "order": 6
+              "order": 9
             }
           ],
           "surface": "content.bar"
@@ -4318,11 +4363,29 @@
             {
               "enabled": true,
               "group": 2,
+              "icon": "Maximize",
+              "key": "graph.fit",
+              "label": "command.graph.fit",
+              "marked": false,
+              "order": 7
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Target",
+              "key": "graph.find",
+              "label": "command.graph.find",
+              "marked": false,
+              "order": 8
+            },
+            {
+              "enabled": true,
+              "group": 2,
               "icon": "Pen",
               "key": "base.edit_definition",
               "label": "command.base.edit_definition",
               "marked": false,
-              "order": 6
+              "order": 9
             }
           ],
           "surface": "content.bar"

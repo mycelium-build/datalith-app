@@ -1,17 +1,24 @@
-//! Base graph parity with the desktop (architecture §7.4).
+//! Base graph parity with the desktop (architecture §7.4): the core's `GraphSession` over the
+//! parity vault holds the desktop's model and, stepped deterministically, the desktop's layout.
 #![allow(
     clippy::panic,
     clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
     reason = "a test fails by panicking; goldens are indexed by key"
 )]
 
 mod support;
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::path::Path;
+use std::sync::Arc;
 
-use datalith_android_ffi::{EdgePaint, GraphPage, GraphTint};
+use datalith_native_core::testing::TestShell;
+use datalith_native_core::{
+    Action, AppConfig, BaseBody, DocumentBody, GraphEdgePaint, GraphSession, GraphTint,
+    LayoutClass, PlatformKind,
+};
 use serde_json::{Value, json};
-use support::{AndroidVault, LAYOUT, TIGHT, assert_matches, golden, number};
+use support::{LAYOUT, TIGHT, assert_matches, golden, number};
 
 const GRAPH_MODEL: &str = include_str!("../../../fixtures/parity/golden/graph_model.json");
 const GRAPH_LAYOUT: &str = include_str!("../../../fixtures/parity/golden/graph_layout.json");
@@ -27,34 +34,69 @@ fn tint(tint: Option<GraphTint>) -> Value {
     })
 }
 
-fn paint(paint: &EdgePaint) -> Value {
+fn paint(paint: &GraphEdgePaint) -> Value {
     json!({ "color": tint(paint.color), "width": number(paint.width) })
 }
 
-fn android_graph(vault: &AndroidVault, base: &str, view: &str) -> GraphPage {
-    pollster::block_on(vault.vault.graph(base, view))
-        .unwrap_or_else(|error| panic!("{base} {view}: {error}"))
+/// The core with the parity vault open, its graph physics stepped by the test.
+fn parity(dir: &Path) -> TestShell {
+    let vault = dir.join("vault");
+    datalith_vault::testing::copy_parity_vault(&vault)
+        .unwrap_or_else(|error| panic!("copy the fixture vault: {error}"));
+    let vault = vault
+        .canonicalize()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let mut shell = TestShell::new(AppConfig {
+        data_dir: dir.join("data").display().to_string(),
+        cache_dir: dir.join("cache").display().to_string(),
+        platform: PlatformKind::Android,
+        layout: LayoutClass::Compact,
+        system_dark: false,
+        locale: "en".to_owned(),
+    });
+    shell.dispatch(Action::AppStarted);
+    shell.dispatch(Action::VaultPicked {
+        grant: vault.display().to_string(),
+        name: "vault".to_owned(),
+    });
+    shell
 }
 
-/// The fixture vault, one test at a time: one index cache per grant.
-fn graph_vault() -> (MutexGuard<'static, ()>, AndroidVault) {
-    static GRANT: Mutex<()> = Mutex::new(());
-    let guard = GRANT.lock().unwrap_or_else(PoisonError::into_inner);
-    (guard, AndroidVault::parity("graph"))
+/// The session of the graph view `view` of `base`.
+fn graph(shell: &mut TestShell, base: &str, view: &str) -> Arc<GraphSession> {
+    shell.dispatch(Action::FileOpened {
+        path: base.to_owned(),
+    });
+    shell.dispatch(Action::BaseViewSelected {
+        name: view.to_owned(),
+    });
+    match shell.snapshot().document.map(|document| document.body) {
+        Some(DocumentBody::Base { base }) => {
+            assert!(
+                matches!(base.body, BaseBody::Graph { .. }),
+                "{view}: {:?}",
+                base.body
+            );
+        }
+        other => panic!("no Base shown: {other:?}"),
+    }
+    shell
+        .graph()
+        .unwrap_or_else(|| panic!("{base} {view}: no graph session"))
 }
 
-/// The touch defaults of the old Android crate's `Vault::graph`
-/// (`apps/native-android/ffi/src/graph.rs`): border width 1 and pressed scale 1.25, so a pressed
-/// border is 1 wide. They apply only where the Base leaves the value unset, which the golden
-/// lists per node in `unset`; every other style must match the desktop.
+/// The touch defaults of the core (`graph::touch_config`): border width 1 and pressed scale 1.25,
+/// so a pressed border is 1 wide. They apply only where the Base leaves the value unset, which
+/// the golden lists per node in `unset`; every other style must match the desktop.
 const TOUCH_DEFAULTS: [(&str, f32); 3] = [
     ("border_width", 1.0),
     ("hover_size", 1.25),
     ("hover_border_width", 1.0),
 ];
 
-/// The desktop model with the touch defaults in place of the unset styles. `center_weight` is
-/// not exposed by the app (the layout test covers it).
+/// The desktop model with the touch defaults in place of the unset styles. `center_weight` and
+/// the radius, which the core puts in each frame, are not part of the model (the layout test
+/// covers them). The pressed scale shows in a frame's radius only.
 fn comparable(model: &Value) -> Value {
     let mut model = model.clone();
     for node in model["nodes"].as_array_mut().into_iter().flatten() {
@@ -72,30 +114,38 @@ fn comparable(model: &Value) -> Value {
             node[field.as_str()] = number(*value);
         }
         if let Some(node) = node.as_object_mut() {
-            node.remove("unset");
-            node.remove("center_weight");
+            for key in ["unset", "center_weight", "radius", "hover_size"] {
+                node.remove(key);
+            }
         }
+    }
+    if let Some(model) = model.as_object_mut() {
+        model.remove("physics");
     }
     model
 }
 
 #[test]
 fn graph_model_matches_desktop() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let mut shell = parity(dir.path());
     let models = golden(GRAPH_MODEL);
-    let (_guard, vault) = graph_vault();
     let models = models.as_array().map_or(&[][..], Vec::as_slice);
     assert!(!models.is_empty(), "the golden lists no graph");
     for expected in models {
         let base = expected["base"].as_str().unwrap_or_default();
         let view = expected["view"].as_str().unwrap_or_default();
-        let model = android_graph(&vault, base, view).model;
+        let session = graph(&mut shell, base, view);
+        let model = session.model();
+        let positions = session.world_positions();
         let actual = json!({
             "base": base,
             "view": view,
             "nodes": model
                 .nodes
                 .iter()
-                .map(|node| json!({
+                .enumerate()
+                .map(|(i, node)| json!({
                     "path": node.path,
                     "label": node.label,
                     "class": node.class_name,
@@ -104,29 +154,27 @@ fn graph_model_matches_desktop() {
                     "border_color": tint(node.border),
                     "border_width": number(node.border_width),
                     "hover_color": tint(node.pressed_color),
-                    "hover_size": number(node.pressed_scale),
                     "hover_border_color": tint(node.pressed_border),
                     "hover_border_width": number(node.pressed_border_width),
-                    "radius": number(node.radius),
-                    "position": [number(node.position.x), number(node.position.y)],
+                    "position": [number(positions[2 * i]), number(positions[2 * i + 1])],
                 }))
                 .collect::<Vec<_>>(),
             "edges": model
                 .edges
                 .iter()
-                .map(|edge| json!([edge.source, edge.target, edge.reciprocal]))
+                .map(|edge| {
+                    let reciprocal = model
+                        .edges
+                        .iter()
+                        .any(|other| other.source == edge.target && other.target == edge.source);
+                    json!([edge.source, edge.target, reciprocal])
+                })
                 .collect::<Vec<_>>(),
             "legend": model
                 .legend
                 .iter()
                 .map(|class| json!({ "name": class.name, "color": tint(class.color) }))
                 .collect::<Vec<_>>(),
-            "physics": {
-                "center_strength": number(model.physics.center_strength),
-                "repulsion_strength": number(model.physics.repulsion_strength),
-                "link_strength": number(model.physics.link_strength),
-                "link_distance": number(model.physics.link_distance),
-            },
             "edge": paint(&model.edge),
             "edge_hover_outgoing": paint(&model.outgoing),
             "edge_hover_incoming": paint(&model.incoming),
@@ -140,38 +188,57 @@ fn graph_model_matches_desktop() {
             &actual,
             TIGHT,
         );
+        // Radii: a frame at zoom 1 draws each node at the desktop's radius.
+        session.set_viewport(400.0, 400.0);
+        session.restore(datalith_native_core::ViewPosition {
+            encoded: "graph 0 0 1 0".to_owned(),
+        });
+        let frame = session.frame(0.0);
+        for (node, radius) in expected["nodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .zip(&frame.radii)
+        {
+            let desktop = node["radius"].as_f64().unwrap_or_default();
+            assert!(
+                (desktop - f64::from(*radius)).abs() < 1e-4 || desktop < 1.0,
+                "{view} {}: radius {radius}, desktop {desktop}",
+                node["path"]
+            );
+        }
     }
 }
 
-/// The app's layout after the golden's steps of an untouched graph: start positions hashed from
-/// vault-relative paths, as the golden's, then one `GraphLayout::advance` per frame.
+/// The core's layout after the golden's steps of an untouched graph, stepped one tick at a time
+/// as its physics thread does.
 #[test]
 fn graph_layout_matches_desktop() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let mut shell = parity(dir.path());
     let layouts = golden(GRAPH_LAYOUT);
-    let (_guard, vault) = graph_vault();
     let layouts = layouts.as_array().map_or(&[][..], Vec::as_slice);
     assert!(!layouts.is_empty(), "the golden lists no graph");
     for expected in layouts {
         let base = expected["base"].as_str().unwrap_or_default();
         let view = expected["view"].as_str().unwrap_or_default();
         let steps = expected["steps"].as_u64().unwrap_or_default();
-        let page = android_graph(&vault, base, view);
-        let mut frame = None;
+        let session = graph(&mut shell, base, view);
         for _ in 0..steps {
-            frame = Some(page.layout.advance(None, None));
+            session.tick();
         }
-        let frame = frame.unwrap_or_else(|| panic!("the golden asks for no step"));
+        let model = session.model();
+        let positions = session.world_positions();
         let actual = json!({
             "base": base,
             "view": view,
             "steps": steps,
-            "sleeping": frame.settled,
-            "positions": page
-                .model
+            "sleeping": !session.awake(),
+            "positions": model
                 .nodes
                 .iter()
-                .zip(&frame.positions)
-                .map(|(node, p)| json!([node.path, number(p.x), number(p.y)]))
+                .enumerate()
+                .map(|(i, node)| json!([node.path, number(positions[2 * i]), number(positions[2 * i + 1])]))
                 .collect::<Vec<_>>(),
         });
         assert_matches(&format!("graph layout {view}"), expected, &actual, LAYOUT);

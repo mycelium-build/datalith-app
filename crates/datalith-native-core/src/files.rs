@@ -238,6 +238,12 @@ pub enum Sheet {
         error: Option<String>,
         pending: bool,
     },
+    /// The graph's Find: the nodes whose label holds `query`. With `around`, a node's
+    /// neighbours only, and a row opens its note (a screen reader's Find neighbors).
+    GraphFind {
+        query: String,
+        around: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -260,9 +266,11 @@ impl Sheet {
             Self::TodoFilter => Some(SurfaceId::TodoFilter),
             Self::TodoSort => Some(SurfaceId::TodoSort),
             Self::TodoTask { .. } => Some(SurfaceId::TodoTask),
-            Self::Name { .. } | Self::MoveTo { .. } | Self::BaseViews | Self::NewCard { .. } => {
-                None
-            }
+            Self::Name { .. }
+            | Self::MoveTo { .. }
+            | Self::BaseViews
+            | Self::NewCard { .. }
+            | Self::GraphFind { .. } => None,
         }
     }
 }
@@ -385,7 +393,9 @@ fn toolbar_enabled(state: &State, command: CommandId) -> bool {
         | CommandId::TodoDelete
         | CommandId::BaseViews
         | CommandId::BaseEditDefinition
-        | CommandId::KanbanNewCard => true,
+        | CommandId::KanbanNewCard
+        | CommandId::GraphFit
+        | CommandId::GraphFind => true,
     }
 }
 
@@ -525,7 +535,9 @@ pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) {
         | CommandId::TodoDelete
         | CommandId::BaseViews
         | CommandId::BaseEditDefinition
-        | CommandId::KanbanNewCard => {}
+        | CommandId::KanbanNewCard
+        | CommandId::GraphFit
+        | CommandId::GraphFind => {}
         CommandId::VaultSwitch => state.sheet = Some(Sheet::Vaults),
         CommandId::VaultOpenFolder => {
             state.sheet = None;
@@ -1422,7 +1434,8 @@ fn sheet_target_gone(state: &mut State) {
             | Sheet::TodoSort
             | Sheet::TodoTask { .. }
             | Sheet::BaseViews
-            | Sheet::NewCard { .. },
+            | Sheet::NewCard { .. }
+            | Sheet::GraphFind { .. },
         )
         | None => None,
     };
@@ -1757,7 +1770,10 @@ pub fn sheet_view(state: &State) -> Option<SheetView> {
         Sheet::TodoFilter | Sheet::TodoSort | Sheet::TodoTask { .. } => {
             return crate::todo::sheet_view(state, sheet);
         }
-        Sheet::BaseViews | Sheet::KanbanMove { .. } | Sheet::NewCard { .. } => {
+        Sheet::BaseViews
+        | Sheet::KanbanMove { .. }
+        | Sheet::NewCard { .. }
+        | Sheet::GraphFind { .. } => {
             return crate::base::sheet_view(state, sheet);
         }
         Sheet::Vaults => {

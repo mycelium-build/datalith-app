@@ -40,7 +40,7 @@ use crate::strings::{self, TextId};
 use crate::toasts;
 use crate::update::{Job, Outbox, State};
 use crate::vault::VaultSession;
-use crate::view::{FileRowKind, SheetView, ToastKind};
+use crate::view::{FileRowKind, GraphFindRow, SheetView, ToastKind};
 
 // ---------------------------------------------------------------------------------------------
 // What the shells receive.
@@ -63,8 +63,8 @@ pub enum BaseBody {
     Cards { grid: BaseGrid },
     /// A board: one column per group, cards as in Cards. `can_create`: New card is offered.
     Kanban { grid: BaseGrid },
-    /// The shells' own graph screen draws it until S7.
-    Graph,
+    /// A graph: `App::graph()` is its session, a new one when `session` changes.
+    Graph { session: u64 },
 }
 }
 
@@ -326,6 +326,14 @@ pub struct BaseData {
     pub indent: bool,
     /// Where a new card goes when its column names no folder (decision 12).
     pub create_folder: String,
+    /// A graph view's session.
+    pub graph: Option<crate::graph::GraphHandle>,
+}
+
+/// What a graph view needs besides the vault: its words, and whether its physics gets a thread.
+pub struct GraphOptions<'a> {
+    pub locale: &'a str,
+    pub physics: bool,
 }
 
 /// A view of the definition, by name.
@@ -377,7 +385,12 @@ pub enum WriteFor {
 
 /// Reads the Base `path` and its view `view` (else its first), on the query lane.
 #[must_use]
-pub fn query(session: &VaultSession, path: &str, view: Option<&str>) -> BaseQueried {
+pub fn query(
+    session: &VaultSession,
+    path: &str,
+    view: Option<&str>,
+    graph: &GraphOptions<'_>,
+) -> BaseQueried {
     let failed = |reason: String| BaseQueried {
         source: String::new(),
         writable: false,
@@ -413,7 +426,7 @@ pub fn query(session: &VaultSession, path: &str, view: Option<&str>) -> BaseQuer
         .filter(|name| views.iter().any(|view| view.name == *name))
         .or_else(|| views.first().map(|view| view.name.as_str()))
         .map(str::to_owned);
-    let data = read_view(session, path, definition, selected.as_deref());
+    let data = read_view(session, path, definition, selected.as_deref(), graph);
     BaseQueried {
         source,
         writable,
@@ -428,6 +441,7 @@ fn read_view(
     path: &str,
     definition: BaseDefinition,
     selected: Option<&str>,
+    graph: &GraphOptions<'_>,
 ) -> Result<BaseData, String> {
     let view = definition
         .views
@@ -435,18 +449,6 @@ fn read_view(
         .find(|view| Some(view.name.as_str()) == selected)
         .ok_or_else(|| "This Base has no view".to_owned())?;
     let layout = Layout::from(view.view_type);
-    if layout == Layout::Graph {
-        return Ok(BaseData {
-            layout,
-            columns: Vec::new(),
-            title: None,
-            groups: Vec::new(),
-            footer: Vec::new(),
-            separator: String::new(),
-            indent: false,
-            create_folder: String::new(),
-        });
-    }
     let catalog = session.catalog();
     let _ = catalog.await_initial_sync();
     let snapshot = pollster::block_on(vault_base::load_snapshot(
@@ -461,6 +463,27 @@ fn read_view(
         .views
         .get(snapshot.view_index)
         .ok_or_else(|| "This Base has no view".to_owned())?;
+    if let Some(config) = view.as_graph() {
+        let (model, built) = crate::graph::build(config, session.root(), &snapshot, graph.locale);
+        let empty = model.nodes.is_empty();
+        return Ok(BaseData {
+            layout,
+            columns: Vec::new(),
+            title: None,
+            groups: Vec::new(),
+            footer: Vec::new(),
+            separator: String::new(),
+            indent: false,
+            create_folder: String::new(),
+            graph: (!empty).then(|| {
+                crate::graph::GraphHandle(crate::graph::GraphSession::start(
+                    model,
+                    built,
+                    graph.physics,
+                ))
+            }),
+        });
+    }
     Ok(view_data(session, path, &snapshot, view))
 }
 
@@ -610,6 +633,7 @@ fn view_data(
             .map_or_default(|list| list.separators.clone()),
         indent: view.as_list().is_some_and(|list| list.indent_properties),
         create_folder: kanban::creation_folder(&snapshot.definition, view, &folder),
+        graph: None,
     }
 }
 
@@ -741,6 +765,7 @@ pub fn read(state: &mut State, out: &mut Outbox) {
         path,
         view: selected,
         seq,
+        locale: state.config.locale.clone(),
     });
 }
 
@@ -762,12 +787,25 @@ pub fn queried(state: &mut State, session: u64, visit: u64, seq: u64, queried: B
         selected,
         data,
     } = queried;
+    // A graph starts where the visit was left (decision 3), or where the graph it replaces was.
+    let restore = shown.position.clone().or_else(|| shown.restore.clone());
+    let graph = data.as_ref().ok().and_then(|data| data.graph.clone());
     match &mut shown.content {
         Content::Base(doc) => {
             if seq != doc.seq {
                 return;
             }
             let left = doc.selected != selected;
+            if let Some(graph) = &graph {
+                match doc.data().and_then(|data| data.graph.as_ref()) {
+                    Some(old) if !left => graph.0.adopt(&old.0),
+                    _ => {
+                        if let Some(restore) = restore {
+                            graph.0.restore(restore);
+                        }
+                    }
+                }
+            }
             doc.source = source;
             doc.writable = writable;
             doc.views = views;
@@ -789,6 +827,9 @@ pub fn queried(state: &mut State, session: u64, visit: u64, seq: u64, queried: B
             }
         }
         content => {
+            if let (Some(graph), Some(restore)) = (&graph, restore) {
+                graph.0.restore(restore);
+            }
             let mut doc = BaseDoc {
                 source,
                 writable,
@@ -873,7 +914,14 @@ pub fn view(state: &State, doc: &BaseDoc) -> BaseView {
             title: text(TextId::BaseError),
             message: message.clone(),
         },
-        Some(Ok(data)) if data.layout == Layout::Graph => BaseBody::Graph,
+        Some(Ok(data)) if data.layout == Layout::Graph => data.graph.as_ref().map_or_else(
+            || BaseBody::Empty {
+                text: text(TextId::BaseEmpty),
+            },
+            |graph| BaseBody::Graph {
+                session: graph.0.id(),
+            },
+        ),
         Some(Ok(data)) if data.groups.is_empty() => BaseBody::Empty {
             text: text(TextId::BaseEmpty),
         },
@@ -888,7 +936,9 @@ pub fn view(state: &State, doc: &BaseDoc) -> BaseView {
                 },
                 Layout::Cards => BaseBody::Cards { grid },
                 Layout::Kanban => BaseBody::Kanban { grid },
-                Layout::Graph => BaseBody::Graph,
+                Layout::Graph => BaseBody::Empty {
+                    text: text(TextId::BaseEmpty),
+                },
             }
         }
     };
@@ -1030,6 +1080,7 @@ pub fn bar_enabled(state: &State, command: CommandId) -> Option<bool> {
         CommandId::BaseEditDefinition => {
             Some(files::writable(state) && doc.is_some_and(|doc| doc.writable))
         }
+        CommandId::GraphFit | CommandId::GraphFind => Some(graph(state).is_some()),
         CommandId::KanbanNewCard => Some(
             files::writable(state)
                 && doc
@@ -1038,6 +1089,16 @@ pub fn bar_enabled(state: &State, command: CommandId) -> Option<bool> {
         ),
         _ => None,
     }
+}
+
+/// The graph shown, if any: the core thread's handle on `App::graph()`.
+#[must_use]
+pub fn graph(state: &State) -> Option<Arc<crate::graph::GraphSession>> {
+    shown(state)?
+        .data()?
+        .graph
+        .as_ref()
+        .map(|graph| Arc::clone(&graph.0))
 }
 
 /// Nothing covers the Base: no sheet, no search, no drawer, not in definition editing.
@@ -1079,6 +1140,31 @@ pub fn action(state: &mut State, action: &crate::view::Action, out: &mut Outbox)
             };
             if let Some(name) = doc.views.get(next).map(|view| view.name.clone()) {
                 select(state, &name, out);
+            }
+        }
+        Action::GraphFindQueryChanged { query } => {
+            if let Some(Sheet::GraphFind { query: shown, .. }) = state.sheet.as_mut() {
+                shown.clone_from(query);
+            }
+        }
+        Action::GraphFindChosen { path } => {
+            let Some(Sheet::GraphFind { around, .. }) = state.sheet.take() else {
+                return;
+            };
+            if around.is_some() {
+                document::base_row_opened(state, path, out);
+            } else if let Some(graph) = graph(state)
+                && let Some(index) = graph.node(path).and_then(|i| u32::try_from(i).ok())
+            {
+                graph.find(index, true);
+            }
+        }
+        Action::GraphNeighboursShown { path } if on_base(state) => {
+            if graph(state).is_some_and(|graph| graph.node(path).is_some()) {
+                state.sheet = Some(Sheet::GraphFind {
+                    query: String::new(),
+                    around: Some(path.clone()),
+                });
             }
         }
         Action::BaseRowLongPressed { path } if on_base(state) => {
@@ -1365,6 +1451,23 @@ pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) -> bool {
             }
             true
         }
+        CommandId::GraphFit => {
+            if on_base(state)
+                && let Some(graph) = graph(state)
+            {
+                graph.fit();
+            }
+            true
+        }
+        CommandId::GraphFind => {
+            if on_base(state) && graph(state).is_some() {
+                state.sheet = Some(Sheet::GraphFind {
+                    query: String::new(),
+                    around: None,
+                });
+            }
+            true
+        }
         _ => false,
     }
 }
@@ -1478,6 +1581,30 @@ pub fn sheet_view(state: &State, sheet: &Sheet) -> Option<SheetView> {
                 move_title: strings::text(TextId::KanbanMoveTo, locale).to_owned(),
                 columns,
                 actions: files::file_actions(state),
+            })
+        }
+        Sheet::GraphFind { query, around } => {
+            let graph = doc.data()?.graph.as_ref()?;
+            let model = graph.0.model();
+            let among = around
+                .as_ref()
+                .and_then(|path| graph.0.node(path))
+                .map(|index| crate::graph::neighbours(&model, index));
+            let rows: Vec<GraphFindRow> = crate::graph::find(&model, query, among.as_deref())
+                .into_iter()
+                .filter_map(|index| model.nodes.get(index))
+                .map(|node| GraphFindRow {
+                    path: node.path.clone(),
+                    label: node.label.clone(),
+                })
+                .collect();
+            Some(SheetView::GraphFind {
+                title: strings::text(TextId::GraphFindTitle, locale).to_owned(),
+                query: query.clone(),
+                empty: rows
+                    .is_empty()
+                    .then(|| strings::text(TextId::BaseEmpty, locale).to_owned()),
+                rows,
             })
         }
         Sheet::NewCard { column, error, .. } => {

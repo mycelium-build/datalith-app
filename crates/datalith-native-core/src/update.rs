@@ -428,6 +428,8 @@ pub enum Job {
         path: String,
         view: Option<String>,
         seq: u64,
+        /// The words of a graph view.
+        locale: String,
     },
     /// A write of the Base shown: a cell, a card's column, a new card.
     WriteBase {
@@ -929,7 +931,10 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         | Action::BaseCellCommitted { .. }
         | Action::BaseCellCancelled
         | Action::KanbanCardMoved { .. }
-        | Action::KanbanColumnShown { .. } => crate::base::action(state, action, out),
+        | Action::KanbanColumnShown { .. }
+        | Action::GraphFindQueryChanged { .. }
+        | Action::GraphFindChosen { .. }
+        | Action::GraphNeighboursShown { .. } => crate::base::action(state, action, out),
         Action::RowLongPressed { ref path } => files::row_long_pressed(state, path),
         Action::EmptyTreeLongPressed => files::empty_tree_long_pressed(state),
         Action::RowDropped {

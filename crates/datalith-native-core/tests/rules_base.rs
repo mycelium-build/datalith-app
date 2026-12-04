@@ -121,11 +121,11 @@ fn disk(file: &Path) -> String {
 fn views_show_as_the_desktop_lays_them_out() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let (mut shell, _) = sample(dir.path());
-    // Overview.base opens on its first view, a graph its shells still draw.
+    // Overview.base opens on its first view, a graph.
     open(&mut shell, "Overview.base");
     let overview = base(&shell);
     assert_eq!(overview.view.as_deref(), Some("Wiki"));
-    assert_eq!(overview.body, BaseBody::Graph);
+    assert!(matches!(overview.body, BaseBody::Graph { .. }));
     assert_eq!(overview.header.items[0].key, "base.views");
     command(&mut shell, CommandId::BaseViews);
     let Some(SheetView::BaseViews { views, .. }) = sheet(&shell) else {

@@ -49,7 +49,11 @@ pub struct Runtime {
     failure: Failure,
     session: SessionSlot,
     editor: EditorSlot,
+    graph: GraphSlot,
 }
+
+/// The graph shown, as the shell gets it from `App::graph`.
+type GraphSlot = Arc<Mutex<Option<Arc<crate::graph::GraphSession>>>>;
 
 impl Runtime {
     /// Starts the core thread and the lanes. Returns at once.
@@ -83,6 +87,7 @@ impl Runtime {
         });
         context.notify = Some(Arc::clone(&notify));
         let editor = EditorSlot::default();
+        let graph = GraphSlot::default();
         let origin = Instant::now();
         let clock: Clock =
             Arc::new(move || u64::try_from(origin.elapsed().as_millis()).unwrap_or(u64::MAX));
@@ -103,6 +108,7 @@ impl Runtime {
             snapshot: Arc::clone(&snapshot),
             failure: Arc::clone(&failure),
             editor: Arc::clone(&editor),
+            graph: Arc::clone(&graph),
             notify,
             clock,
         };
@@ -115,6 +121,7 @@ impl Runtime {
             failure,
             session,
             editor,
+            graph,
         })
     }
 
@@ -167,6 +174,15 @@ impl Runtime {
             .clone()
     }
 
+    /// The session of the graph shown, if any.
+    #[must_use]
+    pub fn graph(&self) -> Option<Arc<crate::graph::GraphSession>> {
+        self.graph
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     /// Every slice, as the shell last received it.
     #[must_use]
     pub fn snapshot(&self) -> Update {
@@ -199,6 +215,8 @@ struct CoreThread {
     failure: Failure,
     /// The shell's editing session, kept in line with the core's editor after every event.
     editor: EditorSlot,
+    /// The graph shown, kept in line with the core's after every event.
+    graph: GraphSlot,
     notify: Notify,
     clock: Clock,
 }
@@ -300,6 +318,8 @@ impl CoreThread {
             timers,
         } = self.core.handle(event);
         editor::sync_slot(&self.editor, self.core.state(), &self.notify, &self.clock);
+        *self.graph.lock().unwrap_or_else(PoisonError::into_inner) =
+            crate::base::graph(self.core.state());
         for op in timers {
             match op {
                 TimerOp::Arm { id, after } => {

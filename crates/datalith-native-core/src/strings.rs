@@ -181,6 +181,16 @@ texts! {
     BaseNewCardDefault => "base.new_card_default",
     KanbanMoveTo => "kanban.move_to",
     KanbanNewCardIn => "kanban.new_card_in",
+    CommandGraphFit => "command.graph.fit",
+    CommandGraphFind => "command.graph.find",
+    GraphFindTitle => "graph.find_title",
+    GraphCanvas => "graph.canvas",
+    GraphOpen => "graph.open",
+    GraphNeighbours => "graph.neighbours",
+    GraphNodeDescription => "graph.node_description",
+    GraphLegend => "graph.legend",
+    GraphLegendExpand => "graph.legend_expand",
+    GraphLegendCollapse => "graph.legend_collapse",
 }
 
 /// The language every other one falls back to, key by key.

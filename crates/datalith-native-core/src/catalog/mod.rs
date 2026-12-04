@@ -117,6 +117,10 @@ flat_enum! {
         BaseEditDefinition,
         /// A board: a new note in the column shown, asked for its title (decision 12).
         KanbanNewCard,
+        /// A graph: the camera flies back to every node (decision 9).
+        GraphFit,
+        /// A graph: the sheet that finds a node by name, then centres and selects it.
+        GraphFind,
     }
 }
 
@@ -202,7 +206,7 @@ flat_enum! {
         BaseList,
         BaseCards,
         BaseKanban,
-        /// A Base's graph view: the shells' own graph screen until S7.
+        /// A Base's graph view, drawn from `App::graph()`.
         BaseGraph,
         /// A Base's YAML definition in editing.
         BaseDefinition,
@@ -615,6 +619,12 @@ impl CommandId {
                 TextId::CommandKanbanNewCard,
                 IconId::NotePlus,
             ),
+            Self::GraphFit => {
+                CommandSpec::new("graph.fit", TextId::CommandGraphFit, IconId::Maximize)
+            }
+            Self::GraphFind => {
+                CommandSpec::new("graph.find", TextId::CommandGraphFind, IconId::Target)
+            }
         }
     }
 }

@@ -198,6 +198,19 @@ pub enum Action {
     KanbanColumnShown {
         column: String,
     },
+    /// The graph's Find field changed.
+    GraphFindQueryChanged {
+        query: String,
+    },
+    /// A row of the graph's Find: the graph selects the node and flies to it (or, for a node's
+    /// neighbours, its note opens).
+    GraphFindChosen {
+        path: String,
+    },
+    /// A screen reader's Find neighbors on a graph node: the Find sheet with its neighbours.
+    GraphNeighboursShown {
+        path: String,
+    },
     /// A tap on the note in reading (spec §5.13), where the shell's text layout put it: `block` and
     /// `span` are the row ids of `ReaderView`, `source_offset` the UTF-16 offset in the note's
     /// source under the finger, `count` 1 or 2. One tap follows a link and does nothing else; two
@@ -389,6 +402,14 @@ pub enum SheetView {
     TodoTask {
         task: crate::todo::TodoTaskView,
     },
+    /// The graph's Find: a field (`query`, sent as typed with `GraphFindQueryChanged`) over
+    /// the nodes that match. A tap sends `GraphFindChosen`. `empty` when none does.
+    GraphFind {
+        title: String,
+        query: String,
+        rows: Vec<GraphFindRow>,
+        empty: Option<String>,
+    },
     /// The views of the Base shown: a tap sends `BaseViewSelected`.
     BaseViews {
         title: String,
@@ -404,6 +425,14 @@ pub enum SheetView {
         actions: SurfaceView,
     },
 }
+}
+
+/// A row of the graph's Find.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct GraphFindRow {
+    /// Vault-relative: the row id.
+    pub path: String,
+    pub label: String,
 }
 
 /// A destination of the Move to… sheet.
