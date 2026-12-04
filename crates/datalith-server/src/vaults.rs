@@ -94,6 +94,44 @@ mod tests {
         assert!(!path.exists());
     }
 
+    /// The Clipper's note, as the mobile share-in flows must write it too
+    /// (`fixtures/parity/golden/clip_note.md`, read by `datalith-native-core`'s
+    /// `clip_format_matches_desktop`).
+    #[test]
+    fn clipper_note_matches_the_golden() {
+        let root = tempfile::tempdir().unwrap();
+        let vaults = [Vault {
+            name: "Clips".into(),
+            path: root.path().to_path_buf(),
+        }];
+        let properties: BTreeMap<String, String> = [
+            ("author", ""),
+            ("created", "2026-01-02T03:04:05.000Z"),
+            ("description", ""),
+            ("image", ""),
+            ("source", "https://example.com/article"),
+            ("tags", "clips"),
+            ("title", "Hello: World?"),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+        .collect();
+        let path = write_note(
+            &vaults,
+            &root.path().to_string_lossy(),
+            "Hello: World?",
+            None,
+            &properties,
+            "Body text.",
+        )
+        .unwrap();
+        assert_eq!(path, "Hello  World.md");
+        assert_eq!(
+            std::fs::read_to_string(root.path().join(path)).unwrap(),
+            include_str!("../../../fixtures/parity/golden/clip_note.md")
+        );
+    }
+
     #[test]
     fn names_reject_separators_and_traversal() {
         for bad in ["", "   ", "..", ".", "a/b", "a\\b", " ./x "] {

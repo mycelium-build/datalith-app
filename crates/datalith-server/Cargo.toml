@@ -18,6 +18,7 @@ serde_json.workspace = true
 [dev-dependencies]
 datalith-vault = { workspace = true, features = ["test-support"] }
 poem = { workspace = true, features = ["test"] }
+tempfile = "3"
 
 [lints]
 workspace = true

@@ -34,7 +34,6 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 arboard.workspace = true
-percent-encoding.workspace = true
 time.workspace = true
 rand.workspace = true
 conv.workspace = true
