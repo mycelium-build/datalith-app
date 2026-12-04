@@ -354,6 +354,10 @@ pub fn server_start_failed(port: u16, error: &str) -> Notification {
     .autohide(false)
 }
 
+pub fn copy_command_failed(error: &anyhow::Error) -> Notification {
+    Notification::error(format!("Failed to copy the command: {error}"))
+}
+
 pub fn copy_token_failed(error: &anyhow::Error) -> Notification {
     Notification::error(format!("Failed to copy the server token: {error}"))
 }

@@ -22,7 +22,33 @@ mod server;
 mod ui;
 use datalith_vault as vault;
 
+/// Inside an `AppImage`, a link named `*-cli` to the `AppImage` runs the bundled CLI.
+#[cfg(target_os = "linux")]
+fn run_appimage_cli() {
+    use std::os::unix::process::CommandExt as _;
+    use std::path::Path;
+
+    let (Some(appdir), Some(argv0)) = (std::env::var_os("APPDIR"), std::env::var_os("ARGV0"))
+    else {
+        return;
+    };
+    let linked_as_cli = Path::new(&argv0)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.ends_with("-cli"));
+    if !linked_as_cli {
+        return;
+    }
+    let error = std::process::Command::new(Path::new(&appdir).join("usr/bin/datalith-cli"))
+        .args(std::env::args_os().skip(1))
+        .exec();
+    eprintln!("datalith: failed to run the bundled CLI: {error}");
+    std::process::exit(1);
+}
+
 fn main() {
+    #[cfg(target_os = "linux")]
+    run_appimage_cli();
     let channel = channel::Channel::current();
     if std::env::args().any(|arg| arg == "--print-build-identity") {
         println!("{}", app::version::build_identity());

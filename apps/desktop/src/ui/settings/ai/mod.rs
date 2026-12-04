@@ -66,12 +66,16 @@ impl SettingsView {
             SettingGroup::new()
                 .title("Models")
                 .items(vec![Self::models_item(cx)]),
-            SettingGroup::new().title("Sorting").items(vec![
-                Self::sorting_model_item(),
-                Self::min_confidence_item(),
-                Self::max_depth_item(),
-                Self::config_file_item(),
-            ]),
+            SettingGroup::new().title("Sorting").items(
+                [
+                    Self::sorting_model_item(),
+                    Self::min_confidence_item(),
+                    Self::max_depth_item(),
+                    Self::config_file_item(),
+                ]
+                .into_iter()
+                .chain(items::cli_install_command().map(Self::cli_install_item)),
+            ),
         ]
     }
 

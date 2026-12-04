@@ -89,6 +89,8 @@ class ReleaseIdentityTests(unittest.TestCase):
                 config = json.loads((directory / "packager.json").read_text())
                 cars = [r for r in config["resources"] if r["target"] == "Assets.car"]
                 plist = config.get("macos", {}).get("info-plist-path")
+                self.assertIn({"path": "datalith-cli", "main": False}, config["binaries"])
+                self.assertIn("AddCliToPath", config["nsis"]["preinstall-section"])
                 if apple:
                     self.assertEqual(len(cars), 1)
                     self.assertTrue(Path(cars[0]["src"]).is_file())
