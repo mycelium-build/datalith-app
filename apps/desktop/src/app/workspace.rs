@@ -8,6 +8,8 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use datalith_ui::handler::ViewMode;
+
+use crate::channel::ChannelPaths as _;
 use datalith_vault::path::{path_from_vault_relative, path_to_vault_relative};
 
 const CURRENT_WORKSPACE_SCHEMA_VERSION: u32 = 1;

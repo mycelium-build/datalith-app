@@ -2,71 +2,37 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, ensure};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Channel {
-    Stable,
-    Preview,
-    Dev,
-}
+pub use datalith_core::channel::Channel;
 
-impl Channel {
-    pub fn current() -> Self {
-        match include_str!("../../../CHANNEL").trim() {
-            "stable" => Self::Stable,
-            "preview" => Self::Preview,
-            _ => Self::Dev,
-        }
-    }
-
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Stable => "stable",
-            Self::Preview => "preview",
-            Self::Dev => "dev",
-        }
-    }
-
-    pub const fn product_name(self) -> &'static str {
-        match self {
-            Self::Stable => "Datalith",
-            Self::Preview => "Datalith Preview",
-            Self::Dev => "Datalith Dev",
-        }
-    }
-
-    pub const fn identifier(self) -> &'static str {
-        match self {
-            Self::Stable => "build.mycelium.datalith",
-            Self::Preview => "build.mycelium.datalith-preview",
-            Self::Dev => "build.mycelium.datalith-dev",
-        }
-    }
-
-    pub const fn stem(self) -> &'static str {
-        match self {
-            Self::Stable => "datalith",
-            Self::Preview => "datalith-preview",
-            Self::Dev => "datalith-dev",
-        }
-    }
-
+/// The app's channel-local paths: application data and the vault's state folder.
+pub trait ChannelPaths {
     /// Channel-local vault root: `.datalith[/{preview|dev}]`.
     /// Immutable vaults route to `app_data_dir()/immutable-vault-caches/{vault_id}`.
-    pub fn vault_dir(self, root: &Path) -> Result<PathBuf> {
+    fn vault_dir(self, root: &Path) -> Result<PathBuf>;
+    /// Directory holding per-machine workspace JSON for `root`.
+    fn workspace_dir(self, root: &Path) -> Result<PathBuf>;
+    /// Per-machine workspace JSON file for `root`.
+    fn workspace_file(self, root: &Path, machine_id: &str) -> Result<PathBuf>;
+    /// Directory holding machine-independent workspace JSON for immutable vaults.
+    fn immutable_workspace_dir(self) -> PathBuf;
+    /// OS application-data root for this channel.
+    fn app_data_dir(self) -> PathBuf;
+}
+
+impl ChannelPaths for Channel {
+    fn vault_dir(self, root: &Path) -> Result<PathBuf> {
         datalith_vault::environment::vault_dir_with(
             root,
-            (self != Self::Stable).then(|| self.name()),
+            self.vault_directory(),
             &self.app_data_dir(),
         )
     }
 
-    /// Directory holding per-machine workspace JSON for `root`.
-    pub fn workspace_dir(self, root: &Path) -> Result<PathBuf> {
+    fn workspace_dir(self, root: &Path) -> Result<PathBuf> {
         Ok(self.vault_dir(root)?.join("workspace"))
     }
 
-    /// Per-machine workspace JSON file for `root`.
-    pub fn workspace_file(self, root: &Path, machine_id: &str) -> Result<PathBuf> {
+    fn workspace_file(self, root: &Path, machine_id: &str) -> Result<PathBuf> {
         ensure!(
             !machine_id.is_empty()
                 && machine_id
@@ -77,13 +43,11 @@ impl Channel {
         Ok(self.workspace_dir(root)?.join(format!("{machine_id}.json")))
     }
 
-    /// Directory holding machine-independent workspace JSON for immutable vaults.
-    pub fn immutable_workspace_dir(self) -> PathBuf {
+    fn immutable_workspace_dir(self) -> PathBuf {
         self.app_data_dir().join("immutable-vaults-workspaces")
     }
 
-    /// OS application-data root for this channel.
-    pub fn app_data_dir(self) -> PathBuf {
+    fn app_data_dir(self) -> PathBuf {
         #[cfg(test)]
         {
             let test_name = std::thread::current()
@@ -99,14 +63,6 @@ impl Channel {
         #[cfg(not(test))]
         {
             dirs::data_dir().unwrap_or_default().join(self.stem())
-        }
-    }
-
-    pub const fn update_endpoint(self) -> Option<&'static str> {
-        match self {
-            Self::Stable => Some("https://updates.datalith.work/stable"),
-            Self::Preview => Some("https://updates.datalith.work/preview"),
-            Self::Dev => None,
         }
     }
 }
