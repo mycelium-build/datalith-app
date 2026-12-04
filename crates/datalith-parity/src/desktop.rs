@@ -5,9 +5,7 @@
 //! desktop draws it. The few lines of glue still private to `apps/desktop` or `datalith-ui` are
 //! named with the file they come from.
 
-use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use datalith_core::base::{BaseDefinition, BaseView, DisplayProperty, GraphColor, ViewType};
@@ -18,7 +16,6 @@ use datalith_vault::base::{
     list_marker, load_snapshot, summary_columns,
 };
 use datalith_vault::search::presentation::{self, Hint, ScoreTier};
-use datalith_vault::source::provider::{Attributes, DocumentProvider, Mount};
 use serde_json::{Value, json};
 
 use crate::FixtureVault;
@@ -353,53 +350,6 @@ pub fn base_views(vault: &FixtureVault, views: &[(&str, &str)]) -> Result<Value>
         .map(Value::Array)
 }
 
-/// The grant the native apps open the fixture vault under for the graph goldens.
-///
-/// `graph::build` seeds each node's start position with a hash of its path under the vault root.
-/// The desktop's root is the folder the vault lives in; a native app's is the logical mount root
-/// of its grant (`datalith_vault::source::provider::Mount`), which depends on the grant only. The
-/// goldens are built under that mount root, so the desktop simulation and the app's start from
-/// the same positions on every machine, and node paths are written relative to it.
-pub const GRAPH_GRANT: &str = "content://parity/graph";
-
-/// A provider that serves nothing: only the mount root of a grant is needed.
-struct NoDocuments;
-
-impl DocumentProvider for NoDocuments {
-    fn list(&self, _: &Path) -> io::Result<Vec<String>> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-    fn is_directory(&self, _: &Path) -> io::Result<bool> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-    fn read(&self, _: &Path) -> io::Result<Vec<u8>> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-    fn attributes(&self, _: &Path) -> io::Result<Attributes> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-    fn save(&self, _: &Path, _: Option<&[u8]>, _: &[u8]) -> io::Result<()> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-    fn mkdir(&self, _: &Path) -> io::Result<()> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-    fn rename(&self, _: &Path, _: &Path) -> io::Result<()> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-}
-
-/// The logical root a native app mounts `grant` at: `Mount::new` over the grant's storage key, as
-/// `Vault::open` of the native bridges does.
-///
-/// # Errors
-/// Returns an error when the mount refuses the key.
-pub fn mount_root(grant: &str) -> Result<PathBuf> {
-    let key = datalith_vault::draft::storage_key(grant.as_bytes());
-    let mount = Mount::new(&key, Arc::new(NoDocuments))?;
-    Ok(mount.root().to_owned())
-}
-
 /// A built graph, the class of each node, and the root its node paths are under.
 pub struct BuiltGraph {
     pub graph: GraphSnapshot,
@@ -416,9 +366,9 @@ impl BuiltGraph {
 /// The graph of a Base view, with the class of each node.
 ///
 /// It is built as `BaseViewState::update_graph` builds it
-/// (`crates/datalith-ui/src/viewers/base/mod.rs`): `graph::build` over the view's snapshot,
-/// under the mount root of [`GRAPH_GRANT`]. A node's class is the first class whose filter it
-/// matches.
+/// (`crates/datalith-ui/src/viewers/base/mod.rs`): `graph::build` over the view's snapshot, under
+/// the vault root. Start positions are seeded from vault-relative paths, so they do not depend on
+/// where the vault is. A node's class is the first class whose filter it matches.
 ///
 /// # Errors
 /// Returns an error when the Base cannot be loaded or the view is not a graph.
@@ -427,7 +377,7 @@ pub fn graph(vault: &FixtureVault, base: &str, view: &str) -> Result<BuiltGraph>
     let config = current_view(&snapshot)?
         .as_graph()
         .context("the view is not a graph")?;
-    let root = mount_root(GRAPH_GRANT)?;
+    let root = vault.root.clone();
     let built = graph::build(config, &root, &snapshot);
     let classes = built
         .nodes
@@ -557,7 +507,6 @@ pub fn graph_model(vault: &FixtureVault, base: &str, view: &str) -> Result<Value
     Ok(json!({
         "base": base,
         "view": view,
-        "grant": GRAPH_GRANT,
         "nodes": nodes,
         "edges": graph
             .edges
@@ -604,7 +553,6 @@ pub fn graph_layout(vault: &FixtureVault, base: &str, view: &str) -> Result<Valu
     Ok(json!({
         "base": base,
         "view": view,
-        "grant": GRAPH_GRANT,
         "steps": LAYOUT_STEPS,
         "sleeping": simulation.is_sleeping(),
         "positions": built

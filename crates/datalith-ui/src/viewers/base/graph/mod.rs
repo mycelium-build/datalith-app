@@ -1,6 +1,5 @@
 //! The graph rendering arm of the Base viewer.
 
-mod camera;
 pub(super) mod model;
 mod paint;
 
@@ -16,9 +15,9 @@ use gpui_kit::{
 use crate::handler::{FileHandler, FileHandlerEvent};
 use crate::notifications;
 
-use self::camera::Camera;
 use self::model::{
-    GraphFocus, GraphSnapshot, LegendEntry, NODE_LABEL_WIDTH, hit_test_nodes, label_node_indices,
+    Camera, GraphFocus, GraphSnapshot, LegendEntry, NODE_LABEL_WIDTH, graph_point, hit_test_nodes,
+    label_node_indices, ui_point,
 };
 
 use paint::HOVER_DIM_OPACITY;
@@ -102,14 +101,18 @@ impl GraphState {
             return;
         };
         let center = point(viewport.x / 2.0, viewport.y / 2.0);
-        self.camera
-            .zoom_at(self.camera.zoom * factor, center, viewport);
+        self.camera.zoom_at(
+            self.camera.zoom * factor,
+            graph_point(center),
+            graph_point(viewport),
+        );
         cx.notify();
     }
 
     /// Moves the view by `x` and `y` pixels.
     pub(super) fn pan_by(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
-        self.camera.pan = point(self.camera.pan.x + x, self.camera.pan.y + y);
+        self.camera.pan.x += x;
+        self.camera.pan.y += y;
         cx.notify();
     }
 
@@ -143,7 +146,7 @@ impl GraphState {
             && let Some(snapshot) = &self.snapshot
         {
             let viewport = point(f32::from(bounds.size.width), f32::from(bounds.size.height));
-            self.camera.fit(&snapshot.nodes, viewport);
+            self.camera.fit(&snapshot.nodes, graph_point(viewport));
             self.camera_fitted = true;
             cx.notify();
         } else if changed {
@@ -165,7 +168,9 @@ impl GraphState {
         };
         self.focus_handle.focus(window, cx);
         self.pointer_position = Some(local);
-        let world = self.camera.screen_to_world(local, viewport);
+        let world = self
+            .camera
+            .screen_to_world(graph_point(local), graph_point(viewport));
         let node = match &mut self.snapshot {
             Some(snapshot) => {
                 let node = hit_test_nodes(&snapshot.nodes, world);
@@ -214,14 +219,13 @@ impl GraphState {
                 > 16.0;
             if interaction.moved {
                 if let Some(index) = interaction.node {
-                    let world = self.camera.screen_to_world(local, viewport);
+                    let world = self
+                        .camera
+                        .screen_to_world(graph_point(local), graph_point(viewport));
                     if let Some(snapshot) = &mut self.snapshot
                         && let Some(node) = snapshot.nodes.get_mut(index)
                     {
-                        node.position = GraphPoint {
-                            x: world.x,
-                            y: world.y,
-                        };
+                        node.position = world;
                         node.velocity = GraphPoint::default();
                         self.simulation.reheat();
                     }
@@ -240,7 +244,9 @@ impl GraphState {
             return;
         }
 
-        let world = self.camera.screen_to_world(local, viewport);
+        let world = self
+            .camera
+            .screen_to_world(graph_point(local), graph_point(viewport));
         let hovered = self
             .snapshot
             .as_ref()
@@ -301,8 +307,11 @@ impl GraphState {
             ScrollDelta::Pixels(delta) => f32::from(delta.y) * 0.002,
             ScrollDelta::Lines(delta) => delta.y * 0.12,
         };
-        self.camera
-            .zoom_at(self.camera.zoom * delta.exp(), local, viewport);
+        self.camera.zoom_at(
+            self.camera.zoom * delta.exp(),
+            graph_point(local),
+            graph_point(viewport),
+        );
         cx.notify();
     }
 
@@ -319,7 +328,9 @@ impl GraphState {
         };
         self.simulation.step(snapshot, pinned);
         if let Some((pointer, viewport)) = hover_query {
-            let world = self.camera.screen_to_world(pointer, viewport);
+            let world = self
+                .camera
+                .screen_to_world(graph_point(pointer), graph_point(viewport));
             self.hovered_node = hit_test_nodes(&snapshot.nodes, world);
         }
         if !self.simulation.is_sleeping() {
@@ -367,14 +378,17 @@ impl GraphState {
             );
 
         if let Some(bounds) = self.canvas_bounds {
-            let viewport = point(f32::from(bounds.size.width), f32::from(bounds.size.height));
+            let viewport = datalith_vault::base::graph::point(
+                f32::from(bounds.size.width),
+                f32::from(bounds.size.height),
+            );
             let focus = active_hover.map(|source| GraphFocus::new(snapshot, source));
             for index in label_node_indices(&snapshot.nodes, self.camera, viewport, active_hover) {
                 let Some(node) = snapshot.nodes.get(index) else {
                     continue;
                 };
                 let hovered = active_hover == Some(index);
-                let screen = self.camera.world_to_screen(node.position, viewport);
+                let screen = ui_point(self.camera.world_to_screen(node.position, viewport));
                 let radius =
                     (node.radius * if hovered { node.hover_size } else { 1.0 } * self.camera.zoom)
                         .max(1.0);

@@ -29,6 +29,7 @@ pub(super) fn build(
         }
         nodes.push(GraphCandidate {
             path: source,
+            key: relative.to_string_lossy().replace('\\', "/"),
             class_index: class_hits.iter().position(|hit| *hit),
         });
     }
@@ -115,6 +116,8 @@ pub(super) fn build(
 struct GraphCandidate {
     /// Absolute path under the vault root.
     path: PathBuf,
+    /// Vault-relative, with `/`: the layout seed.
+    key: String,
     /// Index of the first matching class, or `None` for the default style.
     class_index: Option<usize>,
 }
@@ -174,7 +177,6 @@ fn view_node(
         1.0
     };
     let radius = BASE_NODE_RADIUS * style.size.unwrap_or(1.0) * degree_scale;
-    let path_string = node.path.to_string_lossy().replace('\\', "/");
     let label = node
         .path
         .file_stem()
@@ -184,6 +186,7 @@ fn view_node(
     ViewNode {
         label,
         path: node.path.clone(),
+        key: node.key.clone(),
         orphan,
         color: style.color,
         border_color: style.border.color,
@@ -194,7 +197,7 @@ fn view_node(
         hover_border_width: hover_border_width(&style.border, &style.hover.border),
         radius,
         center_weight: radius / BASE_NODE_RADIUS,
-        position: deterministic_position(&path_string, node_count),
+        position: deterministic_position(&node.key, node_count),
         velocity: Point::default(),
     }
 }

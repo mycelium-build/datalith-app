@@ -5,8 +5,7 @@ use gpui_kit::{
 
 use datalith_core::base::GraphColor;
 
-use super::camera::Camera;
-use super::model::{GraphFocus, GraphSnapshot, IncidentDirection};
+use super::model::{Camera, GraphFocus, GraphSnapshot, IncidentDirection, graph_point};
 
 pub(super) const HOVER_DIM_OPACITY: f32 = 0.16;
 
@@ -26,7 +25,7 @@ fn screen_point(
     viewport: Point<f32>,
     origin: Point<Pixels>,
 ) -> Point<Pixels> {
-    let local = camera.world_to_screen(world, viewport);
+    let local = camera.world_to_screen(world, graph_point(viewport));
     point(
         px(f32::from(origin.x) + local.x),
         px(f32::from(origin.y) + local.y),

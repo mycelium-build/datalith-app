@@ -126,7 +126,7 @@ impl Simulation {
             node.position.x += node.velocity.x;
             node.position.y += node.velocity.y;
             if !node.position.x.is_finite() || !node.position.y.is_finite() {
-                node.position = deterministic_position(&node.path.to_string_lossy(), node_count);
+                node.position = deterministic_position(&node.key, node_count);
                 node.velocity = Point::default();
             }
         }

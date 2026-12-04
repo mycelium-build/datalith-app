@@ -12,7 +12,7 @@ What the goldens leave out or pin:
 - Creation times (`file.ctime`) read `<time>`: they are the machine's. Modification times are pinned by the copy and compared as the desktop writes them (UTC).
 - Search hits keep the engine's order; only a run of consecutive hits with equal scores is listed by path, since the engine breaks ties by index order.
 - Table summaries follow the columns: one entry per displayed column, `null` where it has none, and none at all when the view has no summary.
-- Graph goldens name the grant a native app opens the fixture vault under (`grant`). The desktop seeds start positions from each node's path under the vault root; the goldens are built under that grant's logical mount root, so the desktop's simulation and the app's start alike, and node paths are written relative to it. Each node lists in `unset` the style fields that hold a default because the Base leaves them unset: a touch shell may default those differently.
+- Graph start positions are seeded from each node's vault-relative path (S7M), so the desktop's simulation and the app's start alike wherever the vault is. Each node lists in `unset` the style fields that hold a default because the Base leaves them unset: a touch shell may default those differently.
 - Numbers match within a tolerance (`datalith_parity::golden::Tolerance`). Layout positions allow 0.05 world units: a `libm` that rounds differently moves a chaotic layout far more than any tolerance.
 
 `UPDATE_GOLDEN=1` is refused when `CI` is set.

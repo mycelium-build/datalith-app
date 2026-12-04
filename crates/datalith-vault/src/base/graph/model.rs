@@ -51,6 +51,9 @@ pub fn incoming_link_scale(incoming: usize) -> f32 {
 #[derive(Clone, Debug)]
 pub struct ViewNode {
     pub path: PathBuf,
+    /// The vault-relative path, with `/`: the seed of the start position, so a layout is the
+    /// same wherever the vault is.
+    pub key: String,
     pub label: String,
     pub orphan: bool,
     pub color: Option<GraphColor>,

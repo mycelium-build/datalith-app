@@ -36,17 +36,11 @@ fn android_graph(vault: &AndroidVault, base: &str, view: &str) -> GraphPage {
         .unwrap_or_else(|error| panic!("{base} {view}: {error}"))
 }
 
-/// The graph goldens hold their grant: start positions hash node paths under its mount root.
-/// Both tests open that grant, one at a time: one mount and one index cache per grant.
-fn graph_vault(golden: &Value) -> (MutexGuard<'static, ()>, AndroidVault) {
+/// The fixture vault, one test at a time: one index cache per grant.
+fn graph_vault() -> (MutexGuard<'static, ()>, AndroidVault) {
     static GRANT: Mutex<()> = Mutex::new(());
     let guard = GRANT.lock().unwrap_or_else(PoisonError::into_inner);
-    let grant = golden
-        .as_array()
-        .and_then(|entries| entries.first())
-        .and_then(|entry| entry["grant"].as_str())
-        .unwrap_or_else(|| panic!("the graph golden names no grant"));
-    (guard, AndroidVault::parity_grant(grant))
+    (guard, AndroidVault::parity("graph"))
 }
 
 /// The touch defaults of the old Android crate's `Vault::graph`
@@ -88,7 +82,7 @@ fn comparable(model: &Value) -> Value {
 #[test]
 fn graph_model_matches_desktop() {
     let models = golden(GRAPH_MODEL);
-    let (_guard, vault) = graph_vault(&models);
+    let (_guard, vault) = graph_vault();
     let models = models.as_array().map_or(&[][..], Vec::as_slice);
     assert!(!models.is_empty(), "the golden lists no graph");
     for expected in models {
@@ -98,7 +92,6 @@ fn graph_model_matches_desktop() {
         let actual = json!({
             "base": base,
             "view": view,
-            "grant": expected["grant"],
             "nodes": model
                 .nodes
                 .iter()
@@ -150,12 +143,12 @@ fn graph_model_matches_desktop() {
     }
 }
 
-/// The app's layout after the golden's steps of an untouched graph: start positions hashed under
-/// the grant's mount root, as the golden's, then one `GraphLayout::advance` per frame.
+/// The app's layout after the golden's steps of an untouched graph: start positions hashed from
+/// vault-relative paths, as the golden's, then one `GraphLayout::advance` per frame.
 #[test]
 fn graph_layout_matches_desktop() {
     let layouts = golden(GRAPH_LAYOUT);
-    let (_guard, vault) = graph_vault(&layouts);
+    let (_guard, vault) = graph_vault();
     let layouts = layouts.as_array().map_or(&[][..], Vec::as_slice);
     assert!(!layouts.is_empty(), "the golden lists no graph");
     for expected in layouts {
@@ -171,7 +164,6 @@ fn graph_layout_matches_desktop() {
         let actual = json!({
             "base": base,
             "view": view,
-            "grant": expected["grant"],
             "steps": steps,
             "sleeping": frame.settled,
             "positions": page
