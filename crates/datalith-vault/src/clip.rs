@@ -239,9 +239,23 @@ pub fn save(root: &Path, folder: &str, title: &str, clip: &Clip) -> io::Result<S
     let invalid = |reason: &str| io::Error::new(ErrorKind::InvalidInput, reason.to_owned());
     source::ensure_writable(root)?;
     let name = note_file_name(&sanitize_name(title).map_err(invalid)?);
-    let folder = sanitize_folder(Some(folder)).map_err(invalid)?;
+    // Refuses what no folder of the vault may be ('..', hidden, absolute).
+    sanitize_folder(Some(folder)).map_err(invalid)?;
     let mut directory = root.to_path_buf();
-    for part in folder.iter().flat_map(|folder| folder.iter()) {
+    // A folder the vault already has is kept as it is named (`What's next?`, picked from the
+    // list); only a folder to create is named as every file system takes it.
+    for segment in folder.split(['/', '\\']).map(str::trim) {
+        if segment.is_empty() {
+            continue;
+        }
+        let part = if source::is_dir(&directory.join(segment)) {
+            segment.to_owned()
+        } else {
+            munge_name_characters(segment).trim().to_owned()
+        };
+        if part.is_empty() {
+            continue;
+        }
         directory.push(part);
         if !source::is_dir(&directory)
             && let Err(error) = source::create_dir(&directory)
@@ -429,5 +443,39 @@ mod tests {
         assert_eq!(folders(root.path()), ["", "Clips", "Clips/Web"]);
         assert!(save(root.path(), "../out", "x", &clip).is_err());
         assert!(save(root.path(), "", "a/b", &clip).is_err());
+    }
+}
+
+#[cfg(test)]
+mod save_tests {
+    use super::{Clip, save};
+
+    fn clip() -> Clip {
+        Clip {
+            title: "Page".to_owned(),
+            body: "Body".to_owned(),
+            source: None,
+            author: String::new(),
+            description: String::new(),
+            image: String::new(),
+            created: "2026-01-02T03:04:05.000Z".to_owned(),
+        }
+    }
+
+    #[test]
+    fn an_existing_folder_is_kept_as_it_is_named() {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("What's next?/Ideas: new"))
+            .unwrap_or_else(|error| panic!("{error}"));
+        let saved = save(root, "What's next?/Ideas: new", "Page", &clip())
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(saved, "What's next?/Ideas: new/Page.md");
+        assert!(!root.join("What's next").exists());
+        // A new folder under it is named as the file system takes it.
+        let saved = save(root, "What's next?/Later?", "Page", &clip())
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(saved, "What's next?/Later/Page.md");
+        assert!(save(root, "What's next?/../x", "Page", &clip()).is_err());
     }
 }
