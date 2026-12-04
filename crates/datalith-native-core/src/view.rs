@@ -62,8 +62,7 @@ pub enum Action {
     /// leaves the app.
     Dismiss,
     /// The open vault's document provider reported a change made outside the app (Android SAF
-    /// content observers; iOS on return to the app, as its share extension may have written a
-    /// clip; a provider vault has no file watcher). The core reconciles the index and
+    /// content observers; a provider vault has no file watcher). The core reconciles the index and
     /// reads the tree again; changes reported while that runs are coalesced into one more pass.
     ProviderChanged,
     /// Any catalog `Item` the user triggered: a bar, a toolbar, a sheet row (§12.2).

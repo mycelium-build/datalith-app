@@ -46,11 +46,8 @@ struct DatalithApp: SwiftUI.App {
           background = .invalid
         }
       }
-      .onChange(of: phase) { old, value in
+      .onChange(of: phase) { _, value in
         if value == .active { core.dispatch(.appResumed) }
-        // Back from another app: the share extension may have written a clip into the vault,
-        // which has no observer on iOS. The core reads the folder again.
-        if value == .active, old == .background { core.dispatch(.providerChanged) }
         if value == .background {
           // The core writes what is pending; the task lasts until it reports the pause settled.
           if background == .invalid {
