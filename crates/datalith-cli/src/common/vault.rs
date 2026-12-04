@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail, ensure};
 
 use datalith_ai::SortPlan;
 use datalith_ai::apply as apply_in_vault;
+use datalith_core::channel::Channel;
 
 /// How long to wait for the vault catalog before applying a movement.
 const CATALOG_READY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -34,8 +35,12 @@ pub fn apply_through_catalog(
 ) -> Result<datalith_vault::file_ops::RenameResult> {
     datalith_vault::environment::init(datalith_vault::environment::VaultEnvironment {
         embedded_vaults: &[],
-        channel_directory: None,
-        app_data_dir: || dirs::data_dir().unwrap_or_default(),
+        channel_directory: Channel::current().vault_directory(),
+        app_data_dir: || {
+            dirs::data_dir()
+                .unwrap_or_default()
+                .join(Channel::current().stem())
+        },
     });
     let catalog = datalith_vault::VaultCatalog::open(
         vault_root,
