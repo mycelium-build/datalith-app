@@ -29,8 +29,6 @@ import build.mycelium.datalith.core.IconId
 import build.mycelium.datalith.core.ReaderProperty
 import build.mycelium.datalith.core.ReaderValue
 import build.mycelium.datalith.core.drawable
-import build.mycelium.datalith.native.shell.Glyph
-import build.mycelium.datalith.native.shell.pixelIconSide
 import build.mycelium.datalith.native.theme.colors
 import build.mycelium.datalith.native.theme.fonts
 

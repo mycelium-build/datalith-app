@@ -18,11 +18,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import build.mycelium.datalith.android.R
+import build.mycelium.datalith.core.IconId
+import build.mycelium.datalith.core.drawable
 import build.mycelium.datalith.native.data.MediaSource
-import build.mycelium.datalith.native.shell.Glyph
+import build.mycelium.datalith.native.parity.Glyph
 import build.mycelium.datalith.native.theme.colors
 import build.mycelium.datalith.native.ui.note.DocumentCaption
-import build.mycelium.datalith.native.workspace.Workspace
+import build.mycelium.datalith.native.workspace.ShellModel
 import kotlin.math.*
 import kotlinx.coroutines.*
 
@@ -32,7 +34,7 @@ class ImagePan {
 }
 
 @Composable
-fun ImageViewer(path: String, unavailable: String, readOnly: Boolean, vm: Workspace, pan: ImagePan) {
+fun ImageViewer(path: String, unavailable: String, readOnly: Boolean, vm: ShellModel, pan: ImagePan) {
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var media by remember { mutableStateOf<MediaSource?>(null) }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
@@ -59,7 +61,7 @@ fun ImageViewer(path: String, unavailable: String, readOnly: Boolean, vm: Worksp
             val bitmap = preview
             if (failed) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Glyph(R.drawable.image, tint = colors.muted, points = 24f)
+                    Glyph(IconId.IMAGE.drawable, tint = colors.muted, points = 24f)
                     Text(unavailable, color = colors.muted)
                 }
             } else if (source != null && bitmap != null && viewport.width > 0) {
@@ -109,6 +111,7 @@ fun ImageViewer(path: String, unavailable: String, readOnly: Boolean, vm: Worksp
                 fun toggleZoom(point: Offset) {
                     transform(point, Offset.Zero, if (pan.zoom > 1f) 1f / pan.zoom else 2.5f)
                 }
+                val percent = remember { java.text.NumberFormat.getPercentInstance() }
                 val paint = remember {
                     android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
                 }
@@ -117,15 +120,18 @@ fun ImageViewer(path: String, unavailable: String, readOnly: Boolean, vm: Worksp
                         .semantics {
                             contentDescription = path
                             role = Role.Image
-                            stateDescription = "${(pan.zoom * 100).roundToInt()}%"
-                            onClick(if (pan.zoom > 1f) "Fit image" else "Zoom in") {
-                                toggleZoom(Offset(viewport.width / 2f, viewport.height / 2f))
+                            // Adjustable, as on iOS: TalkBack's volume keys or swipes zoom.
+                            stateDescription = percent.format(pan.zoom)
+                            progressBarRangeInfo = ProgressBarRangeInfo(pan.zoom, 1f..8f)
+                            setProgress { target ->
+                                val center = Offset(viewport.width / 2f, viewport.height / 2f)
+                                transform(center, Offset.Zero, target.coerceIn(1f, 8f) / pan.zoom)
                                 true
                             }
                         }
                         .nestedScroll(connection, dispatch)
                         .pointerInput(source, viewport) {
-                            detectTapGestures(onDoubleTap = ::toggleZoom)
+                            detectTapGestures(onDoubleTap = ::toggleZoom) // parity-allow: image-double-tap-zoom
                         }
                         .pointerInput(source, viewport) {
                             detectTransformGestures { point, move, zoom, _ ->

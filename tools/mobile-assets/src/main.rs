@@ -255,10 +255,9 @@ fn android(root: &Path, icons: &[Icon]) -> Result<Outputs> {
     // build-core.sh wrote under kotlin/ are retired, nothing else there is touched.
     let mut outputs = Outputs {
         owned_dirs: vec![drawable.clone(), font.clone()],
-        retired: vec![
-            PathBuf::from("kotlin/build/mycelium/datalith/core/datalith_native_core.kt"),
-            PathBuf::from("kotlin/uniffi/datalith_android_ffi/datalith_android_ffi.kt"),
-        ],
+        retired: vec![PathBuf::from(
+            "kotlin/build/mycelium/datalith/core/datalith_native_core.kt",
+        )],
         ..Outputs::default()
     };
     let mut kotlin = format!(

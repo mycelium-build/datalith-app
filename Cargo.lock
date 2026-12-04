@@ -1817,23 +1817,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
-name = "datalith-android-ffi"
-version = "1.1.2"
-dependencies = [
- "anyhow",
- "datalith-core",
- "datalith-vault",
- "percent-encoding",
- "pollster 1.0.1",
- "pulldown-cmark",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "uniffi",
- "yaml_serde",
-]
-
-[[package]]
 name = "datalith-core"
 version = "1.1.2"
 dependencies = [
@@ -1888,10 +1871,8 @@ name = "datalith-native-core"
 version = "1.1.2"
 dependencies = [
  "anyhow",
- "datalith-android-ffi",
  "datalith-core",
  "datalith-native-core",
- "datalith-native-ios-ffi",
  "datalith-vault",
  "pollster 1.0.1",
  "pulldown-cmark",
@@ -1903,20 +1884,6 @@ dependencies = [
  "toml 1.2.1+spec-1.1.0",
  "txtodo",
  "uniffi",
-]
-
-[[package]]
-name = "datalith-native-ios-ffi"
-version = "1.1.2"
-dependencies = [
- "anyhow",
- "datalith-core",
- "datalith-vault",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "uniffi",
- "yaml_serde",
 ]
 
 [[package]]

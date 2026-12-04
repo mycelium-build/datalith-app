@@ -18,15 +18,49 @@
 # the marker's comment; an unused, misplaced or repeated marker fails, as does a
 # marker with no exception.
 #
-# Legacy files (not yet moved onto the core) are not listed here: they are the ratchet of
-# scripts/mobile/parity-baseline.toml; an exception may sit in one, and its finding then leaves the
-# file's count.
+
+# There are no legacy files any more (X1): every shell file passes the private-UI scan, with only
+# the exceptions below. The share-in forms, which run outside the app's core, are drawn by each
+# registry's `Clip` renderer.
 
 [[exception]]
-id = "clipper-cancel"
+id = "drawer-scrim"
 rule = "control"
-reason = """The share-in surfaces (the iOS share extension, Android ClipActivity) run outside the \
-app's core and are not walkable, so their Cancel cannot be a catalog item; its label is the core's \
-(`clip_view`, TextId::ClipCancel). Android spec §5.10 and the iOS share sheet both show it."""
-ios = { file = "apps/native-ios/ShareExtension/ShareViewController.swift", snippet = "Button(" }
-android = { file = "apps/native-android/app/src/main/java/build/mycelium/datalith/native/ClipActivity.kt", snippet = "TextButton(" }
+reason = """The scrim beside the open drawer closes it on a tap, as each platform's navigation drawer does. \
+It is part of the drawer's presentation, not a function: the catalog's sidebar toggle is the \
+function, and its label comes from the core (`shell_words`)."""
+ios = { file = "apps/native-ios/Datalith/Shell.swift", snippet = "Button {" }
+android = { file = "apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Shell.kt", snippet = ".clickable(" }
+
+[[exception]]
+id = "sheet-outside-tap"
+rule = "control"
+reason = """A tap outside a sheet dismisses it, the platform's sheet behaviour (iOS's pane sheet, Android's \
+centred dialog); it sends nothing to the core but the sheet's own dismissal."""
+ios = { file = "apps/native-ios/Datalith/PaneSheet.swift", snippet = "Button(" }
+android = { file = "apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Adaptive.kt", snippet = "detectTapGestures" }
+
+[[exception]]
+id = "sheet-escape"
+rule = "control"
+reason = """Escape dismisses a sheet: VoiceOver's escape gesture on iOS, the Escape key on Android, where \
+the sheet's window takes keys before the activity's shortcut table sees them."""
+ios = { file = "apps/native-ios/Datalith/PaneSheet.swift", snippet = ".accessibilityAction(" }
+android = { file = "apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Adaptive.kt", snippet = "onPreviewKeyEvent" }
+
+[[exception]]
+id = "image-double-tap-zoom"
+rule = "control"
+reason = """A double tap zooms the image viewer in and back out, the system photo viewers' gesture on both \
+platforms (§12.9: gestures are the platform's). Accessibility zooms through the adjustable \
+value instead."""
+ios = { file = "apps/native-ios/Datalith/ImageViewer.swift", snippet = "UITapGestureRecognizer(" }
+android = { file = "apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/ImageViewer.kt", snippet = "detectTapGestures(" }
+
+[[exception]]
+id = "prefs-migration"
+rule = "storage"
+reason = """The store of the builds before the core, read once to hand the preferences over to prefs.json \
+(architecture §9.3) and never written; the app keeps no setting of its own."""
+ios = { file = "apps/native-ios/Datalith/ShellModel.swift", snippet = "UserDefaults" }
+android = { file = "apps/native-android/app/src/main/java/build/mycelium/datalith/native/data/Prefs.kt", snippet = "preferencesDataStore" }

@@ -45,7 +45,7 @@ final class ImageScrollView: UIScrollView, UIScrollViewDelegate {
     showsHorizontalScrollIndicator = false
     showsVerticalScrollIndicator = false
     addSubview(picture)
-    let tap = UITapGestureRecognizer(target: self, action: #selector(doubleTap(_:)))
+    let tap = UITapGestureRecognizer(target: self, action: #selector(doubleTap(_:))) // parity-allow: image-double-tap-zoom
     tap.numberOfTapsRequired = 2
     addGestureRecognizer(tap)
     isAccessibilityElement = true

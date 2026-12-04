@@ -51,7 +51,6 @@ import build.mycelium.datalith.core.SearchView
 import build.mycelium.datalith.core.ShellRoute
 import build.mycelium.datalith.core.SidebarView
 import build.mycelium.datalith.core.drawable
-import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.theme.colors
 import build.mycelium.datalith.native.theme.fonts
 import build.mycelium.datalith.native.theme.pixel

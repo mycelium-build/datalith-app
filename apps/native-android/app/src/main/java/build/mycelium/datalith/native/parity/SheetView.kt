@@ -1,7 +1,6 @@
 package build.mycelium.datalith.native.parity
 
 import build.mycelium.datalith.core.ShortcutId
-import build.mycelium.datalith.native.shell.matches
 import android.app.DatePickerDialog
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -49,7 +48,6 @@ import build.mycelium.datalith.core.TodoEdit
 import build.mycelium.datalith.core.TodoTaskView
 import build.mycelium.datalith.core.drawable
 import build.mycelium.datalith.native.shell.AdaptiveSheet
-import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.theme.colors
 import build.mycelium.datalith.native.theme.fonts
 import build.mycelium.datalith.native.theme.pixel
@@ -489,4 +487,4 @@ private fun DateButton(label: String, enabled: Boolean, tag: String, click: () -
 
 /** The task sheet's keys, from the core's table. */
 private val priorityKeys =
-    build.mycelium.datalith.native.shell.Keys.scope(build.mycelium.datalith.core.ShortcutScope.TODO_TASK)
+    Keys.scope(build.mycelium.datalith.core.ShortcutScope.TODO_TASK)

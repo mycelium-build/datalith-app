@@ -1,15 +1,11 @@
 import SwiftUI
 
-/// The state of the screens not moved to the core yet. The vault, the tree, the drawer, search,
-/// the file sheets and what the content shows are the core's (`ShellView`, `SidebarView`,
-/// `DocumentView`): `service` wraps the session the core opened, by its `vault_session`, and these
-/// screens follow the core's visit: the image viewer until S9.
+/// What the shell's own chrome keeps besides the core's slices: the system pickers and sheets the
+/// core's effects ask for, where the visit shown was left on screen, and the debug launch
+/// arguments. The vault, the tree, the drawer, search, the sheets and what the content shows are
+/// the core's (`ShellView`, `SidebarView`, `DocumentView`).
 @Observable @MainActor
-final class AppModel: EffectPresenter {
-  var service: VaultService?
-  /// The open vault's key for the per-vault memory of these screens: its grant, or the
-  /// documentation's.
-  private(set) var currentVaultID: String?
+final class ShellModel: EffectPresenter {
   var paneSharedFile: SharedFile?
   /// The folder picker (Effect.pickFolder); it waits for the core's sheet to go first.
   var picker = false
@@ -17,21 +13,11 @@ final class AppModel: EffectPresenter {
   /// A file to share (Effect.share) once the core's sheet it was pressed in has gone.
   @ObservationIgnored var shareAfterSheet: SharedFile?
   @ObservationIgnored private var session: UInt64?
-  /// The session `service` wraps: a write of these screens checks it where it writes.
-  @ObservationIgnored private(set) var bound: UInt64?
-  /// A file to open once the core has opened the vault at this folder (a debug launch argument).
-  @ObservationIgnored private var pending: (folder: URL, path: String)?
-  /// The core's visit these screens are set up for, and the core's view still to set them up for.
-  @ObservationIgnored private var shown: UInt64?
-  @ObservationIgnored private var latest: DocumentView?
-  @ObservationIgnored private var syncing = false
+  /// A file to open once the core has opened the vault a debug launch argument named.
+  @ObservationIgnored private var pending: String?
   /// Where the visit shown was last left on screen (this shell's encoding): a reader shown again
   /// after editing starts there.
   @ObservationIgnored private var left: (visit: UInt64, position: ViewPosition)?
-  /// The core's visit these screens show (`DocumentView.visit`), and its file.
-  private(set) var visit: UInt64 = 0
-  var path: String?
-  var documentKind: NodeKind = .note
   /// ⌘F and ⌘N on the core's todo list, and whether one of its fields is typed in.
   let todoFocus = TodoFocus()
   var safariURL: URL?
@@ -57,7 +43,8 @@ final class AppModel: EffectPresenter {
   private var didRestore = false
 
   private var core: Core { Core.shared }
-  var writable: Bool { service != nil && core.store.sidebar.readOnly == nil }
+  /// A vault is open.
+  var hasVault: Bool { core.store.shell.vaultSession != nil }
   /// The core's drawer: opening asks the core, which refuses when its gate is shut.
   var drawer: Bool {
     get { core.store.shell.drawerOpen }
@@ -73,8 +60,14 @@ final class AppModel: EffectPresenter {
   /// Wide layouts: the sidebar is docked unless the content bar's toggle hid it.
   var docked: Bool { !core.store.shell.sidebarHidden }
 
-  /// The debug launch argument naming a folder to open (reviewers, UI tests).
-  private static let vaultArgument = "-DatalithVault"
+  /// The value after a debug launch argument (reviewers, UI tests), whatever its case:
+  /// `-DatalithVault <folder>`, `-DatalithDocument <path>`, `-defaultOpenMode <mode>`.
+  private static func argument(_ name: String) -> String? {
+    let args = ProcessInfo.processInfo.arguments
+    guard let i = args.firstIndex(where: { $0.lowercased() == name }), args.indices.contains(i + 1)
+    else { return nil }
+    return args[i + 1]
+  }
 
   /// The parity walk's test drives this run (debug builds): the core's state, layout included, is
   /// the walk step's.
@@ -102,7 +95,7 @@ final class AppModel: EffectPresenter {
       }
       // A debug launch names its vault: the core must not first reopen the last one (which a
       // previous test run may have deleted), as the app before the core did not.
-      if ProcessInfo.processInfo.arguments.contains(Self.vaultArgument) {
+      if Self.argument("-datalithvault") != nil {
         let file = SharedVaults.dataDirectory.appendingPathComponent("prefs.json")
         if let data = try? Data(contentsOf: file),
           var prefs = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -118,23 +111,22 @@ final class AppModel: EffectPresenter {
       try? await Task.sleep(for: .milliseconds(50))
     }
     #if DEBUG
-      let args = ProcessInfo.processInfo.arguments
       // A test's "Open notes in", set in the core before its note opens.
-      if let i = args.firstIndex(of: "-defaultOpenMode"), args.indices.contains(i + 1) {
-        core.dispatch(.settingSet(id: .generalOpenMode, value: args[i + 1]))
+      if let mode = Self.argument("-defaultopenmode") {
+        core.dispatch(.settingSet(id: .generalOpenMode, value: mode))
       }
-      if let i = args.firstIndex(of: Self.vaultArgument), args.indices.contains(i + 1) {
-        let url = URL(fileURLWithPath: args[i + 1])
-        if let j = args.firstIndex(of: "-DatalithDocument"), args.indices.contains(j + 1) {
-          pending = (url, args[j + 1])
-        }
-        picked(url)
+      if let folder = Self.argument("-datalithvault") {
+        pending = Self.argument("-datalithdocument")
+        picked(URL(fileURLWithPath: folder))
       }
-      if let i = args.firstIndex(of: "-parityWalkStep"), args.indices.contains(i + 1) {
-        core.dispatch(.parityShow(step: args[i + 1]))
+      if let step = Self.argument("-paritywalkstep") {
+        core.dispatch(.parityShow(step: step))
       }
     #endif
   }
+
+  /// The store of the builds before the core, read once by the migration (architecture §9.3).
+  private static var oldStore: UserDefaults { .standard } // parity-allow: prefs-migration
 
   /// The preferences of the builds before the core, handed over once (architecture §9.3): the
   /// recent vaults with their bookmarks, the open vault, and per vault its expanded folders and
@@ -145,7 +137,7 @@ final class AppModel: EffectPresenter {
       let name: String
       let bookmark: Data
     }
-    let defaults = UserDefaults.standard
+    let defaults = oldStore
     let saved = defaults.data(forKey: "recentVaults")
       .flatMap { try? JSONDecoder().decode([Saved].self, from: $0) } ?? []
     let documentation = defaults.bool(forKey: "documentationSelected")
@@ -174,7 +166,7 @@ final class AppModel: EffectPresenter {
       let name: String
       let bookmark: Data
     }
-    guard let data = UserDefaults.standard.data(forKey: "recentVaults"),
+    guard let data = oldStore.data(forKey: "recentVaults"),
       let saved = try? JSONDecoder().decode([Saved].self, from: data)
     else { return nil }
     let folder = url.standardizedFileURL.resolvingSymlinksInPath()
@@ -198,92 +190,30 @@ final class AppModel: EffectPresenter {
       core.dispatch(
         .vaultPicked(grant: grant, name: known?.name ?? legacy?.name ?? url.lastPathComponent))
     } catch {
-      showToast(fileMessage(error))
+      failed(error)
     }
   }
 
-  /// Follows the core's vault session.
+  /// A platform call failed: the core shows it as an error toast.
+  func failed(_ error: Error) {
+    core.dispatch(.platformFailed(reason: error.localizedDescription))
+  }
+
+  /// Follows the core's vault session: a debug launch's document opens once its vault has.
   func follow(_ shell: ShellView) {
     guard shell.vaultSession != session else { return }
     session = shell.vaultSession
-    let generation = shell.vaultSession
-    Task { await bind(generation) }
-  }
-
-  /// Follows the core's content: a new visit, or a new editing of the note shown.
-  func follow(_ view: DocumentView) {
-    latest = view
-    Task { await sync() }
-  }
-
-  /// Sets these screens up for the core's latest view, in order, once they are bound to the
-  /// vault it shows.
-  private func sync() async {
-    guard !syncing else { return }
-    syncing = true
-    defer { syncing = false }
-    while let view = latest, bound == session {
-      latest = nil
-      if shown != view.visit {
-        await show(view)
-      } else if let file = view.path, file != path {
-        // Renamed or moved while shown: the same visit.
-        path = file
-      }
-      // The editor keeps the tapped line where it was only when a tap placed its caret.
-      if case .noteEditing(let start) = view.body, start.caret == nil { editorAnchorY = nil }
-      shown = view.visit
-    }
-  }
-
-  /// Binds these screens to the core's session `generation` (none: no vault is open), with the
-  /// old namespace's `Vault` over the core's catalog. Never opens a vault itself.
-  private func bind(_ generation: UInt64?) async {
-    guard generation == session else { return }
-    let next = generation.flatMap { core.legacyVault($0) }.map { VaultService(vault: $0) }
-    service = next
-    bound = next == nil ? nil : generation
-    clear()
-    shown = nil
     left = nil
-    latest = core.store.document
-    guard let next else {
-      currentVaultID = nil
-      await sync()
-      return
-    }
-    currentVaultID = next.url == VaultService.documentation ? "documentation" : next.url.path
-    await sync()
-    if let pending,
-      pending.folder.standardizedFileURL.resolvingSymlinksInPath()
-        == next.url.standardizedFileURL.resolvingSymlinksInPath()
-    {
+    if shell.vaultSession != nil, let pending {
       self.pending = nil
-      core.dispatch(.fileOpened(path: pending.path))
+      core.dispatch(.fileOpened(path: pending))
     }
   }
 
-  /// Nothing shown.
-  private func clear() {
-    path = nil
-  }
-
-  /// A new visit.
-  private func show(_ view: DocumentView) async {
-    clear()
-    left = nil
-    visit = view.visit
-    guard service != nil else { return }
-    let file = view.path
-    let kind: NodeKind
-    switch view.body {
-    case .todo: kind = .todo
-    case .base, .baseDefinition: kind = .base
-    case .image: kind = .image
-    case .empty, .loading, .noteReading, .noteEditing, .unavailable: kind = .note
-    }
-    documentKind = kind
-    path = file
+  /// Follows the core's content: the editor keeps the tapped line where it was only when a tap
+  /// placed its caret.
+  func follow(_ view: DocumentView) {
+    if case .noteEditing(let start) = view.body, start.caret == nil { editorAnchorY = nil }
   }
 
   /// Where the visit shown was last left (a reader shown again after editing), or where the
@@ -324,37 +254,13 @@ final class AppModel: EffectPresenter {
     if editing { core.dispatch(.editorKeyboardDone) }
   }
 
-  /// The core renamed or moved `from` to `to`, or deleted it (`to` nil): the file
-  /// these screens show follows it, what was under a folder with it. Comes before the update that
-  /// shows the change.
-  func pathChanged(from: String, to: String?) {
-    guard let to else { return }
-    func remap(_ key: String) -> String {
-      key == from || key.hasPrefix(from + "/") ? to + String(key.dropFirst(from.count)) : key
-    }
-    path = path.map(remap)
-  }
-
-  /// A toast of these screens, on the core's stack (the legacy bridge, until they move). An undo
-  /// acts on the vault it was made in: it names that session.
-  func showToast(_ message: String, undo: (() -> Void)? = nil) {
-    if let undo {
-      core.legacyToast(.info, message, label: Self.undoLabel, session: bound, run: undo)
-    } else {
-      core.legacyToast(.error, message)
-    }
-  }
-
-  /// The label of an undoable toast's action: the core's toasts use the same word.
-  private static let undoLabel = "Undo"
-
   /// Sends `action` to the core.
   func dispatch(_ action: Action) {
     core.dispatch(action)
   }
 
   func showSearch() {
-    guard service != nil, !editing else { return }
+    guard hasVault, !editing else { return }
     searching = true
   }
 
@@ -379,7 +285,7 @@ final class AppModel: EffectPresenter {
         let shared = try await Task.detached { try SharedFile.copy(of: app.sharePayload(file: file)) }.value
         guard let shared else { return }
         if coreSheet || sheetShown { shareAfterSheet = shared } else { paneSharedFile = shared }
-      } catch { showToast(fileMessage(error)) }
+      } catch { failed(error) }
     }
   }
 

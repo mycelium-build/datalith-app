@@ -307,6 +307,11 @@ pub enum Action {
         name: String,
         bytes: Vec<u8>,
     },
+    /// A platform call of the shell failed (the folder picker, a grant): the core shows it as an
+    /// error toast, as it does its own failures.
+    PlatformFailed {
+        reason: String,
+    },
     /// An imported family is removed.
     ThemeRemoved {
         family: String,
@@ -373,8 +378,7 @@ pub struct ShellView {
     pub drawer_swipe: bool,
     /// A pull down at the top of the content may reveal search now.
     pub search_pull: bool,
-    /// The open vault's session, once it is open: the generation `App::legacy_ios_vault` and
-    /// `App::legacy_android_vault` take, so an old screen only ever gets the vault this view shows.
+    /// The open vault's session, once it is open: a shell knows a vault changed when it changes.
     /// A new number each time a vault opens, the same vault again included.
     pub vault_session: Option<u64>,
     /// Wide layouts: the docked sidebar is hidden (the content bar's sidebar toggle).
@@ -696,13 +700,6 @@ pub enum Effect {
     /// A `VoiceOver` or `TalkBack` announcement.
     Announce {
         text: String,
-    },
-    /// An item was renamed or moved from `from` to `to`, or deleted (`to` is `None`); what was
-    /// under a folder went with it. The core rewrites ← → and the recent files itself. Sent before the update that
-    /// shows it.
-    PathChanged {
-        from: String,
-        to: Option<String>,
     },
     /// Android `moveTaskToBack(true)`; unused on iOS.
     LeaveApp,

@@ -31,12 +31,12 @@ import org.junit.Test
 class JourneyTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     private val vm by lazy {
-        ui.runOnUiThread { ViewModelProvider(ui.activity)[Workspace::class.java] }
+        ui.runOnUiThread { ViewModelProvider(ui.activity)[ShellModel::class.java] }
     }
 
     private fun tag(key: String) = ui.onNodeWithTag(key, useUnmergedTree = true)
 
-    private fun await(condition: (WorkspaceState) -> Boolean) {
+    private fun await(condition: (ShellState) -> Boolean) {
         ui.waitUntil(15000) { condition(vm.state.value) }
         ui.waitForIdle()
     }

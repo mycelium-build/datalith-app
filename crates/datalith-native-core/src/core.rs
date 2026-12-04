@@ -112,7 +112,7 @@ pub struct JobContext {
     pub data_dir: PathBuf,
     pub cache_dir: PathBuf,
     pub host: Option<Arc<dyn Platform>>,
-    /// The open vault session, shared with the `App` for the legacy bridge.
+    /// The open vault session, shared with the `App` (its data plane).
     pub session: SessionSlot,
     pub undo: Arc<UndoStore>,
     pub retiring: Retiring,

@@ -4,8 +4,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
-// scripts/mobile/build-core.sh builds the one Rust library (the core and, until X1, the old FFI
-// crate) and writes its Kotlin bindings, the stripped jniLibs/arm64-v8a .so, and the icon, logo and
+// scripts/mobile/build-core.sh builds the one Rust library, the core, and writes its Kotlin bindings, the stripped jniLibs/arm64-v8a .so, and the icon, logo and
 // font resources with IconAssets.kt, from the desktop's assets/ (architecture §4.2, §12.8).
 val workspace = rootDir.resolve("../..")
 fun coreOutput(profile: String) = layout.buildDirectory.dir("generated/datalith/$profile")

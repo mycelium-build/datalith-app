@@ -25,7 +25,7 @@ enum ThemeFonts {
     case .mono: return .monospacedSystemFont(ofSize: size, weight: .regular)
     case .serif:
       return UIFont(descriptor: system.fontDescriptor.withDesign(.serif) ?? system.fontDescriptor, size: size)
-    case .pixeloid: return UIFont(name: "PixeloidSans", size: size) ?? system
+    case .pixeloid: return UIFont(name: pixelFontName(), size: size) ?? system
     }
   }
 

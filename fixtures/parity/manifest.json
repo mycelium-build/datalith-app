@@ -68,7 +68,6 @@
       "FocusEditor",
       "DismissKeyboard",
       "Announce",
-      "PathChanged",
       "LeaveApp"
     ],
     "ReaderBlockKind": [
@@ -1435,6 +1434,7 @@
     "clip.title": "New note",
     "clip.use_folder": "Use folder",
     "clip.vault_label": "Vault",
+    "clip.vault_menu": "{vault} ⌄",
     "command.base.edit_definition": "Edit definition",
     "command.base.views": "Views",
     "command.content.share": "Share",
@@ -1563,6 +1563,10 @@
     "settings.licences.title": "Licences",
     "settings.root.title": "Settings",
     "settings.theme.title": "Theme",
+    "shell.close_sidebar": "Close sidebar",
+    "shell.dismiss": "Dismiss",
+    "shell.open_sidebar": "Open sidebar",
+    "shell.shortcuts_title": "Datalith",
     "shortcut.base_view_next": "Next base view",
     "shortcut.base_view_previous": "Previous base view",
     "shortcut.cell_cancel": "Cancel cell edit",

@@ -30,7 +30,7 @@ import org.junit.Test
 class NoteModeTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     private val vm by lazy {
-        ui.runOnUiThread { ViewModelProvider(ui.activity)[Workspace::class.java] }
+        ui.runOnUiThread { ViewModelProvider(ui.activity)[ShellModel::class.java] }
     }
 
     private fun icon(label: String) = ui.onNodeWithContentDescription(label)
@@ -38,7 +38,7 @@ class NoteModeTest {
     /** The note editor's text field. */
     private fun editorField() = ui.onNode(hasSetTextAction())
 
-    private fun await(condition: (WorkspaceState) -> Boolean) {
+    private fun await(condition: (ShellState) -> Boolean) {
         ui.waitUntil(15000) { condition(vm.state.value) }
         ui.waitForIdle()
     }
@@ -124,7 +124,7 @@ class NoteModeTest {
             Core.dispatch(Action.SettingSet(SettingId.GENERAL_OPEN_MODE, "reading"))
             Core.dispatch(Action.VaultPicked(grant, provider.vaultName()))
             Core.await { shell, sidebar -> shell.vaultSession != null && sidebar.readOnly == null }
-            await { it.vault?.uri == grant }
+            await { it.vault == grant }
             Core.dispatch(Action.FileOpened(path))
             await { Core.document.path == path && Core.app.store.search.value.body !is SearchBody.Indexing }
             val char = body.indexOf("rate")

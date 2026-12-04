@@ -1,7 +1,6 @@
 package build.mycelium.datalith.native.data
 
 import android.content.Context
-import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import build.mycelium.datalith.core.LegacyPrefs
@@ -10,15 +9,16 @@ import build.mycelium.datalith.core.LegacyVaultMemory
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 
-private val Context.store by preferencesDataStore("workspace")
+// The store of the builds before the core, read once by the migration (architecture §9.3).
+private val Context.store by preferencesDataStore("workspace") // parity-allow: prefs-migration
 
 data class Recent(val uri: String, val name: String)
 
 /** The documentation's key in this store's per-vault entries. */
 const val DOCUMENTATION_KEY = "datalith:documentation"
 
-class Prefs(private val store: DataStore<Preferences>) {
-    constructor(context: Context) : this(context.store)
+class Prefs(private val read: suspend () -> Preferences) {
+    constructor(context: Context) : this({ context.store.data.first() })
 
     private val recentKey = stringPreferencesKey("recents")
     private val currentKey = stringPreferencesKey("current")
@@ -36,7 +36,7 @@ class Prefs(private val store: DataStore<Preferences>) {
      * migration; the store itself is left as it is, so an earlier build still runs (§9.3).
      */
     suspend fun legacyPrefs(): LegacyPrefs {
-        val data = store.data.first()
+        val data = read()
         val recents = decode(data[recentKey])
         val current = data[currentKey]
         val vaults =

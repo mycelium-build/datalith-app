@@ -60,30 +60,6 @@ enum Theme {
     return (value * scale).rounded() / scale
   }
 
-  // UIKit bar buttons keep their size at every text size, as the system's own do.
-  @MainActor static func barGlyph(_ icon: String, flipped: Bool = false) -> UIImage {
-    let format = UIGraphicsImageRendererFormat.preferred()
-    let side = iconSide(21, scale: format.scale)
-    let size = CGSize(width: side, height: side)
-    let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
-      context.cgContext.interpolationQuality = .none
-      UIImage(named: icon)?.draw(in: CGRect(origin: .zero, size: size))
-    }
-    let glyph = flipped ? image.withHorizontallyFlippedOrientation() : image
-    return glyph.withRenderingMode(.alwaysTemplate)
-  }
-
-  @MainActor static func barItem(_ icon: String, label: String, id: String,
-                                 flipped: Bool = false, action: @escaping () -> Void) -> UIBarButtonItem {
-    let item = UIBarButtonItem(image: barGlyph(icon, flipped: flipped),
-                               primaryAction: UIAction { _ in action() })
-    item.width = 44
-    item.accessibilityLabel = label
-    item.accessibilityIdentifier = id
-    if #available(iOS 26, *) { item.hidesSharedBackground = true }
-    return item
-  }
-
   @MainActor static func style(_ bar: UIToolbar, surface: UIColor) {
     let appearance = UIToolbarAppearance()
     appearance.configureWithOpaqueBackground()
@@ -94,34 +70,6 @@ enum Theme {
     bar.scrollEdgeAppearance = appearance
     bar.compactScrollEdgeAppearance = appearance
     bar.tintColor = UIColor(ink)
-  }
-
-  /// A task's box, `size` points on each side (already at the text size). The check mark is a
-  /// pixel icon: snapped to whole pixels per cell and centred on the pixel grid.
-  static func checkbox(_ checked: Bool, size: CGFloat, traits: UITraitCollection) -> UIImage {
-    let format = UIGraphicsImageRendererFormat.preferred()
-    let scale = format.scale
-    let size = max(snapped(size, scale: scale), 4)
-    return UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format).image {
-      context in
-      let rect = CGRect(x: 1, y: 1, width: size - 2, height: size - 2)
-      let box = UIBezierPath(roundedRect: rect, cornerRadius: 3)
-      if checked {
-        primary.resolvedColor(with: traits).setFill()
-        box.fill()
-        let mark = UIImage(named: "check")?.withTintColor(
-          primaryForeground.resolvedColor(with: traits),
-          renderingMode: .alwaysOriginal)
-        let side = iconSide(size - 6, scale: scale)
-        let origin = snapped((size - side) / 2, scale: scale)
-        context.cgContext.interpolationQuality = .none
-        mark?.draw(in: CGRect(x: origin, y: origin, width: side, height: side))
-      } else {
-        inputBorder.resolvedColor(with: traits)
-          .setStroke()
-        box.stroke()
-      }
-    }
   }
 }
 
@@ -138,65 +86,6 @@ extension View {
   func pointerHighlight() -> some View { modifier(PointerHighlight()) }
 }
 
-/// A pixel icon of Icons.xcassets at about `points` (16 by default), snapped to whole pixels per
-/// cell (Theme.iconSide). A content icon follows the text size; a bar glyph passes
-/// `followsText: false` and keeps its size, as UIKit bar buttons and Android's bars do.
-struct Pixel: View {
-  let name: String
-  var flip = false
-  let points: CGFloat
-  let followsText: Bool
-  @ScaledMetric private var size: CGFloat
-  @Environment(\.displayScale) private var scale
-  init(_ name: String, points: CGFloat = 16, flip: Bool = false, followsText: Bool = true) {
-    self.name = name
-    self.flip = flip
-    self.points = points
-    self.followsText = followsText
-    _size = ScaledMetric(wrappedValue: points, relativeTo: .body)
-  }
-  var body: some View {
-    // Dynamic Type's factor for this nominal size; the core snaps the product (icon_pixels).
-    let textScale = followsText && points > 0 ? size / points : 1
-    let side = Theme.iconSide(points, scale: scale, textScale: textScale)
-    Image(name).renderingMode(.template).resizable().interpolation(.none)
-      .frame(width: side, height: side).scaleEffect(x: flip ? -1 : 1)
-      .accessibilityHidden(true)
-  }
-}
-
-/// A bar button (bottom bar, title bar): its glyph keeps a fixed size, as system bar buttons do.
-struct IconAction: View {
-  @Environment(\.isEnabled) private var enabled
-  let icon: String
-  let label: String
-  let id: String
-  let action: () -> Void
-  var body: some View {
-    Button(action: action) {
-      Pixel(icon, followsText: false).foregroundStyle(enabled ? Theme.ink : Color(uiColor: .tertiaryLabel)).frame(
-        minWidth: 44, minHeight: 44
-      ).contentShape(Rectangle())
-    }
-    .tint(Theme.ink)
-    .pointerHighlight()
-    .accessibilityLabel(label).accessibilityIdentifier(id)
-  }
-}
-
-struct TaskCheckbox: View {
-  let checked: Bool
-  let size: CGFloat
-  @Environment(\.colorScheme) private var scheme
-  var body: some View {
-    Image(
-      uiImage: Theme.checkbox(
-        checked, size: size,
-        traits: UITraitCollection(
-          userInterfaceStyle: scheme == .dark ? .dark : .light))
-    ).renderingMode(.original)
-  }
-}
 
 struct ThemedList<Rows: View>: View {
   @ViewBuilder let rows: Rows

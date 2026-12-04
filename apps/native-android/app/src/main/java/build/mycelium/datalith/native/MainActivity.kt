@@ -21,24 +21,24 @@ import androidx.lifecycle.repeatOnLifecycle
 import build.mycelium.datalith.android.BuildConfig
 import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.native.app.DatalithApp
+import build.mycelium.datalith.native.app.Words
 import build.mycelium.datalith.native.data.SafProvider
-import build.mycelium.datalith.native.data.VaultRepository
 import build.mycelium.datalith.native.parity.EffectPresenter
 import build.mycelium.datalith.native.parity.perform
 import build.mycelium.datalith.native.parity.view
 import build.mycelium.datalith.native.shell.Shell
 import build.mycelium.datalith.core.ShortcutId
-import build.mycelium.datalith.native.shell.keyCodes
-import build.mycelium.datalith.native.shell.matches
-import build.mycelium.datalith.native.shell.metaState
+import build.mycelium.datalith.native.parity.keyCodes
+import build.mycelium.datalith.native.parity.matches
+import build.mycelium.datalith.native.parity.metaState
 import build.mycelium.datalith.native.theme.*
-import build.mycelium.datalith.native.workspace.Workspace
+import build.mycelium.datalith.native.workspace.ShellModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity(), EffectPresenter {
-    private val vm: Workspace by viewModels()
+    private val vm: ShellModel by viewModels()
     private val app
         get() = application as DatalithApp
 
@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity(), EffectPresenter {
 
     /** The folder picker's grant: kept across launches, then handed to the core. */
     private suspend fun picked(uri: Uri) {
-        VaultRepository.persistGrant(this, uri)
+        ShellModel.persistGrant(this, uri)
         val name =
             withContext(Dispatchers.IO) {
                 runCatching { SafProvider(contentResolver, uri).vaultName() }.getOrNull()
@@ -163,10 +163,6 @@ class MainActivity : ComponentActivity(), EffectPresenter {
                 .show(WindowInsetsCompat.Type.ime())
     }
 
-    override fun pathChanged(from: String, to: String?) {
-        vm.pathChanged(from, to)
-    }
-
     override fun openInApp(url: String) {
         // A Custom Tab when the browser offers one, without a library: the session extra asks for it.
         val intent =
@@ -205,7 +201,7 @@ class MainActivity : ComponentActivity(), EffectPresenter {
         super.onProvideKeyboardShortcuts(groups, menu, deviceId)
         groups.add(
             KeyboardShortcutGroup(
-                "Datalith",
+                Words.shell.shortcutsTitle,
                 app.store.shell.value.shortcuts.mapNotNull { shortcut ->
                     shortcut.keyCodes().firstOrNull()?.let {
                         KeyboardShortcutInfo(shortcut.label, it, shortcut.metaState())

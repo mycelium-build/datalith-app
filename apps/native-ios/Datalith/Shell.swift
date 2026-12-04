@@ -2,7 +2,7 @@ import SafariServices
 import SwiftUI
 
 struct Shell: View {
-  @Bindable var model: AppModel
+  @Bindable var model: ShellModel
   @Environment(\.horizontalSizeClass) private var horizontalSize
   @Environment(\.displayScale) private var displayScale
   @State private var translation: CGFloat = 0
@@ -21,7 +21,7 @@ struct Shell: View {
                               accessible: size.isAccessibilitySize, docked: model.docked,
                               editing: model.editing, fold: fold, division: division(in: geo),
                               // The parity walk sets the layout class, whatever the window.
-                              columns: AppModel.walking && core.store.shell.layout == .wide)
+                              columns: ShellModel.walking && core.store.shell.layout == .wide)
       let wide = layout.wide
       let width = layout.sidebar.width
       let reveal = model.settings ? 0 : min(width, max(0, (model.drawer ? width : 0) + translation))
@@ -44,7 +44,7 @@ struct Shell: View {
               .opacity(reveal / width)
               .ignoresSafeArea(.container)
               .allowsHitTesting(false)
-            Button {
+            Button { // parity-allow: drawer-scrim
               settle { model.drawer = false }
             } label: {
               Color.clear.contentShape(Rectangle())
@@ -53,12 +53,10 @@ struct Shell: View {
             .ignoresSafeArea(.container, edges: .vertical)
             .offset(x: reveal)
             .buttonStyle(.plain)
-            .accessibilityLabel("Close sidebar").accessibilityIdentifier("closeSidebar")
-            .accessibilityAction(.escape) { settle { model.drawer = false } }
+            .accessibilityLabel(Words.shell.closeSidebar).accessibilityIdentifier("closeSidebar")
             sidebar(docked: false, viewportWidth: geo.size.width).frame(width: width)
               .offset(x: reveal - width)
               .transition(.move(edge: .leading))
-              .accessibilityAction(.escape) { settle { model.drawer = false } }
           }
         }
       }
@@ -104,7 +102,7 @@ struct Shell: View {
         translation = 0
         pull = 0
         // Wide layouts dock the sidebar; the core closes the drawer.
-        if !AppModel.walking { core.dispatch(.layoutChanged(class: wide ? .wide : .compact)) }
+        if !ShellModel.walking { core.dispatch(.layoutChanged(class: wide ? .wide : .compact)) }
       }
       .onChange(of: scheme, initial: true) { _, scheme in
         // Under System the device's appearance shows through (`ThemeView.followsSystem`); a
@@ -198,7 +196,7 @@ struct Shell: View {
         .fileImporter(isPresented: $model.themePicking, allowedContentTypes: [.json]) { result in
           if case .success(let url) = result { themePicked(url) }
         }
-        .fileDialogDefaultDirectory(model.service?.url == VaultService.documentation ? nil : model.service?.url)
+        .fileDialogDefaultDirectory(core.platform.openFolder)
     }
   }
 
@@ -233,9 +231,15 @@ struct Shell: View {
   }
 
   private var documentTitle: some View {
-    Text(model.searching ? "Search" : core.store.document.title)
-      .themeFont(.headings, .headline, size: 20, face: !model.searching && model.documentKind == .image ? .pixeloid : nil)
+    Text(model.searching ? Words.shell.searchTitle : core.store.document.title)
+      .themeFont(.headings, .headline, size: 20, face: !model.searching && showsImage ? .pixeloid : nil)
       .accessibilityAddTraits(.isHeader).accessibilityIdentifier("documentTitle")
+  }
+
+  /// The content is an image.
+  private var showsImage: Bool {
+    if case .image = core.store.document.body { return true }
+    return false
   }
 
   /// What the core's content screens borrow from these screens until their slices.
@@ -256,7 +260,7 @@ struct Shell: View {
       },
       image: {
         AnyView(Group {
-          if model.visit == visit, let path = model.path,
+          if core.store.document.visit == visit, let path = core.store.document.path,
             case .image(let unavailable) = core.store.document.body
           {
             ImageViewer(path: path, unavailable: unavailable).id(visit)
@@ -289,7 +293,7 @@ struct Shell: View {
         if pull > 0 && !model.searching {
           HStack {
             Pixel("search")
-            Text("Search")
+            Text(Words.shell.searchTitle)
             Spacer()
           }
           .padding().background(Theme.panel).frame(height: pull, alignment: .bottom).clipped()
@@ -307,29 +311,24 @@ struct Shell: View {
       .navigationDestination(for: SettingsPageId.self) { settingsScreen($0) }
       .themedBars()
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        if !size.isAccessibilitySize, core.store.document.path != nil || model.searching {
-          ToolbarItem(placement: .principal) {
-            documentTitle
-          }.withoutSystemBarMaterial()
-        }
-        if core.store.bars.visible, !model.searching, wide || !model.drawer {
-          ToolbarItem(placement: .bottomBar) {
-            SurfaceHost(surface: core.store.bars.bar, dispatch: model.dispatch)
-          }.withoutSystemBarMaterial()
-        }
-      }
+      .contentBars(
+        title: !size.isAccessibilitySize && (core.store.document.path != nil || model.searching)
+          ? documentTitle : nil,
+        bar: core.store.bars.visible && !model.searching && (wide || !model.drawer)
+          ? core.store.bars.bar : nil,
+        dispatch: model.dispatch)
     }
     .disabled(model.loading)
     .accessibilityHidden(!wide && model.drawer && !model.settings)
-    .accessibilityAction(named: "Open sidebar") {
-      if wide {
-        if !model.docked { model.dispatch(.command(id: .sidebarToggle)) }
-      } else {
-        model.drawer = true
-      }
-    }
-    .accessibilityAction(named: "Search vault") { model.showSearch() }
+    .contentAccessibilityActions(
+      openSidebar: {
+        if wide {
+          if !model.docked { model.dispatch(.command(id: .sidebarToggle)) }
+        } else {
+          model.drawer = true
+        }
+      },
+      search: { model.showSearch() })
     .onChange(of: core.store.document, initial: true) { _, view in model.follow(view) }
   }
 }

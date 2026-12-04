@@ -276,16 +276,6 @@ pub enum Event {
     /// The app object is going away: write what is pending, and what the jobs still running make
     /// pending.
     Stopping,
-    /// A toast of a screen not moved to the core yet (`App::legacy_toast`, the strangler bridge,
-    /// until X1): it joins the core's stack.
-    LegacyToast {
-        id: u64,
-        kind: ToastKind,
-        text: String,
-        action: Option<String>,
-        /// The vault session its action acts on, if it acts on one.
-        session: Option<u64>,
-    },
 }
 
 /// Which worker runs a job (§6).
@@ -692,13 +682,6 @@ pub fn update(state: &mut State, event: Event, out: &mut Outbox) {
                 editor::changed(state, generation, change, out);
             }
         }
-        Event::LegacyToast {
-            id,
-            kind,
-            text,
-            action,
-            session,
-        } => toasts::push_legacy(state, id, kind, text, action, session, out),
     }
     editor::reconcile(state, out);
     settle_pause(state);
@@ -939,6 +922,21 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
             crate::settings::file_picked(state, bytes, out);
         }
         Action::ThemeRemoved { ref family } => crate::settings::theme_removed(state, family, out),
+        Action::PlatformFailed { ref reason } => {
+            let text = crate::strings::format(
+                crate::strings::TextId::ToastFailed,
+                &state.config.locale,
+                &[("reason", reason)],
+            );
+            toasts::push(
+                state,
+                ToastKind::Error,
+                crate::IconId::TriangleAlert,
+                text,
+                None,
+                out,
+            );
+        }
         Action::TodoAdded { .. }
         | Action::TodoToggled { .. }
         | Action::TodoOpened { .. }

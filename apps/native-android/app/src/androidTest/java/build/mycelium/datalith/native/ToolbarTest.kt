@@ -35,13 +35,12 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import uniffi.datalith_android_ffi.*
 
 @OptIn(ExperimentalTestApi::class)
 class ToolbarTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
     private val vm by lazy {
-        ui.runOnUiThread { ViewModelProvider(ui.activity)[Workspace::class.java] }
+        ui.runOnUiThread { ViewModelProvider(ui.activity)[ShellModel::class.java] }
     }
 
     private fun icon(label: String) = ui.onNodeWithContentDescription(label)

@@ -35,7 +35,7 @@ import org.junit.Test
 class NoteReaderTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     private val vm by lazy {
-        ui.runOnUiThread { ViewModelProvider(ui.activity)[Workspace::class.java] }
+        ui.runOnUiThread { ViewModelProvider(ui.activity)[ShellModel::class.java] }
     }
 
     private val body = "An 🦀 accurate offset"

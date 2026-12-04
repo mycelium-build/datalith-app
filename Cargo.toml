@@ -2,8 +2,6 @@
 resolver = "3"
 members = [
   "apps/desktop",
-  "apps/native-android/ffi",
-  "apps/native-ios/ffi",
   "crates/datalith-core",
   "crates/datalith-native-core",
   "crates/datalith-parity",

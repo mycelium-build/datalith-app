@@ -16,7 +16,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import build.mycelium.datalith.native.shell.matches
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextLayoutResult
@@ -194,7 +193,7 @@ private class ReturnTransformation(private val link: EditorLink) : InputTransfor
 
 /** The editor's hardware shortcuts, from the core's table (`Editor` scope). */
 private val shortcuts =
-    build.mycelium.datalith.native.shell.Keys.scope(build.mycelium.datalith.core.ShortcutScope.EDITOR)
+    Keys.scope(build.mycelium.datalith.core.ShortcutScope.EDITOR)
 
 /**
  * The note's text field. The table's editor keys run the keyboard bar's commands: Ctrl+Z and

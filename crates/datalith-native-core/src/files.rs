@@ -1535,10 +1535,6 @@ fn file_succeeded(
             }
         }
         (FileOp::Rename { path, to }, FileDone::Renamed { links, complete }) => {
-            out.effects.push(Effect::PathChanged {
-                from: path.clone(),
-                to: Some(to.clone()),
-            });
             crate::editor::renamed(state, path, to);
             if let Some(vault) = state.vault.as_mut() {
                 vault.rewrite(path, to);
@@ -1569,10 +1565,6 @@ fn file_succeeded(
             }
         }
         (FileOp::Delete { path, token }, FileDone::Deleted) => {
-            out.effects.push(Effect::PathChanged {
-                from: path.clone(),
-                to: None,
-            });
             // The current file, the item or one inside it, is current again after Undo.
             let current = match state.vault.as_mut() {
                 Some(vault)

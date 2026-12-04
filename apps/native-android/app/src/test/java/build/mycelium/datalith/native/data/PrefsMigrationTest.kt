@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -50,7 +51,7 @@ class PrefsMigrationTest {
                         LegacyVaultMemory(null, emptyList(), "Welcome.md", emptyList()),
                     ),
                 ),
-                Prefs(store).legacyPrefs(),
+                Prefs { store.data.first() }.legacyPrefs(),
             )
             // Search's recent files are handed over too, the whole ordered list per vault.
             store.edit {
@@ -58,10 +59,10 @@ class PrefsMigrationTest {
             }
             assertEquals(
                 listOf("x/y/Note.md", "b.md", "c/d.md"),
-                Prefs(store).legacyPrefs().vaults.single { it.grant == "content://a" }.recentFiles,
+                Prefs { store.data.first() }.legacyPrefs().vaults.single { it.grant == "content://a" }.recentFiles,
             )
             store.edit { it[stringPreferencesKey("current")] = DOCUMENTATION_KEY }
-            val documentation = Prefs(store).legacyPrefs()
+            val documentation = Prefs { store.data.first() }.legacyPrefs()
             assertEquals(null to true, documentation.openGrant to documentation.openDocumentation)
         } finally {
             scope.coroutineContext.job.cancelAndJoin()

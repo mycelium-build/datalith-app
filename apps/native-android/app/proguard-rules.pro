@@ -1,7 +1,6 @@
 # JNI dispatch and UniFFI's JNA structures, callbacks, and Rust symbol names are
 # discovered at runtime. Preserve their ABI while R8 optimizes the Compose app.
 -keep class com.sun.jna.** { *; }
--keep class uniffi.datalith_android_ffi.** { *; }
 -keep class build.mycelium.datalith.core.** { *; }
 -keepattributes *Annotation*,InnerClasses,EnclosingMethod,Signature
 

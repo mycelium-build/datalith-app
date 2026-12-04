@@ -149,3 +149,22 @@ private struct SuggestionChip: View {
     return name
   }
 }
+
+extension View {
+  /// The content's navigation bar: the title in its middle (`nil`: none), and the content bar
+  /// (`bar`, the core's `BarsView.bar`; `nil`: hidden) in the system's bottom bar.
+  func contentBars<Title: View>(title: Title?, bar: SurfaceView?, dispatch: @escaping (Action) -> Void)
+    -> some View
+  {
+    toolbar {
+      if let title {
+        ToolbarItem(placement: .principal) { title }.withoutSystemBarMaterial()
+      }
+      if let bar {
+        ToolbarItem(placement: .bottomBar) {
+          SurfaceHost(surface: bar, dispatch: dispatch)
+        }.withoutSystemBarMaterial()
+      }
+    }
+  }
+}

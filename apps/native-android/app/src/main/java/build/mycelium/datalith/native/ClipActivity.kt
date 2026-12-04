@@ -35,7 +35,7 @@ import build.mycelium.datalith.core.clipView
 import build.mycelium.datalith.native.app.DatalithApp
 import build.mycelium.datalith.native.data.*
 import build.mycelium.datalith.native.theme.*
-import build.mycelium.datalith.native.ui.files.FolderChoices
+import build.mycelium.datalith.native.parity.ClipScreen
 import kotlinx.coroutines.*
 
 /**
@@ -80,7 +80,7 @@ class ClipModel(app: Application) : AndroidViewModel(app) {
                 vaults = choices
             } catch (e: Exception) {
                 vaults = emptyList()
-                error(e)
+                fail(e)
             }
         }
     }
@@ -98,7 +98,7 @@ class ClipModel(app: Application) : AndroidViewModel(app) {
         folder = path
     }
 
-    fun error(e: Exception) {
+    fun fail(e: Exception) {
         failure = e.localizedMessage ?: e.toString()
     }
 
@@ -119,7 +119,7 @@ class ClipModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error(e)
+                fail(e)
             } finally {
                 saving = false
             }
@@ -158,228 +158,38 @@ class ClipActivity : ComponentActivity() {
             val settings = theme
             build.mycelium.datalith.native.shell.AdaptiveWindow(this@ClipActivity) {
                 DatalithTheme(settings) {
-                    // The core's words for this surface: it draws its own controls
-                    // (parity-allow.toml).
-                    val words =
-                        remember(vm.vault, vm.folder, vm.saved) {
-                            clipView(locale, (vm.saved?.first ?: vm.vault)?.name.orEmpty(), vm.folder)
-                        }
-                    val saved = vm.saved
-                    if (saved != null) {
-                        SideEffect {
-                            window.setGravity(android.view.Gravity.BOTTOM)
-                            window.setLayout(
-                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ClipScreen(
+                        vm,
+                        clip,
+                        locale,
+                        window,
+                        open = { vault, path ->
+                            val uri =
+                                Uri.Builder()
+                                    .scheme("datalith")
+                                    .authority("open")
+                                    .appendQueryParameter("vault", vault.name)
+                                    .appendQueryParameter("path", path)
+                                    .build()
+                            startActivity(
+                                Intent(Intent.ACTION_VIEW, uri, this@ClipActivity, MainActivity::class.java)
+                                    .addFlags(
+                                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                    )
                             )
-                            window.addFlags(
-                                android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                            )
-                        }
-                        val (vault, path) = saved
-                        // A confirmation like a toast: 8 s with its action, then the clip closes.
-                        LaunchedEffect(saved) {
-                            delay(8000)
                             finish()
-                        }
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                                .background(colors.bg)
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(words.saved, Modifier.weight(1f), color = colors.fg)
-                            TextButton(
-                                onClick = {
-                                    val uri =
-                                        Uri.Builder()
-                                            .scheme("datalith")
-                                            .authority("open")
-                                            .appendQueryParameter("vault", vault.name)
-                                            .appendQueryParameter("path", path)
-                                            .build()
-                                    startActivity(
-                                        Intent(
-                                                Intent.ACTION_VIEW,
-                                                uri,
-                                                this@ClipActivity,
-                                                MainActivity::class.java,
-                                            )
-                                            .addFlags(
-                                                Intent.FLAG_ACTIVITY_NEW_TASK or
-                                                    Intent.FLAG_ACTIVITY_CLEAR_TOP
-                                            )
-                                    )
-                                    finish()
-                                }
-                            ) {
-                                Text(words.open)
-                            }
-                        }
-                    } else {
-                        var picking by rememberSaveable { mutableStateOf(false) }
-                        var title by
-                            rememberSaveable(stateSaver = TextFieldValue.Saver) {
-                                mutableStateOf(
-                                    TextFieldValue(clip.title, TextRange(0, clip.title.length))
-                                )
-                            }
-                        build.mycelium.datalith.native.shell.AdaptiveSheet(
-                            onDismissRequest = { if (!vm.saving) finish() },
-                            sheetState =
-                                rememberModalBottomSheetState(
-                                    skipPartiallyExpanded = true,
-                                    confirmValueChange = { !vm.saving || it != SheetValue.Hidden },
-                                ),
-                        ) {
-                            Column(
-                                Modifier.fillMaxWidth()
-                                    .verticalScroll(rememberScrollState())
-                                    .imePadding()
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                if (picking) {
-                                    ClipDestination(vm, locale) { picking = false }
-                                    BackHandler { picking = false }
-                                } else {
-                                    Text(words.title, fontFamily = pixel, fontSize = 20.sp)
-                                    when {
-                                        vm.vaults == null -> LinearProgressIndicator()
-                                        vm.vault == null -> {
-                                            Text(words.noVault)
-                                            TextButton(
-                                                onClick = {
-                                                    startActivity(
-                                                        Intent(
-                                                                this@ClipActivity,
-                                                                MainActivity::class.java,
-                                                            )
-                                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    )
-                                                    finish()
-                                                }
-                                            ) {
-                                                Text(words.openApp)
-                                            }
-                                        }
-                                        else -> {
-                                            OutlinedTextField(
-                                                title,
-                                                { title = it },
-                                                Modifier.fillMaxWidth(),
-                                                singleLine = true,
-                                                label = { Text(words.nameLabel) },
-                                                enabled = !vm.saving,
-                                                keyboardOptions =
-                                                    KeyboardOptions(imeAction = ImeAction.Done),
-                                                keyboardActions =
-                                                    KeyboardActions(
-                                                        onDone = { vm.save(title.text, clip) }
-                                                    ),
-                                            )
-                                            Text(
-                                                clip.body,
-                                                maxLines = 4,
-                                                overflow = TextOverflow.Ellipsis,
-                                                color = colors.muted,
-                                            )
-                                            TextButton(
-                                                onClick = { picking = true },
-                                                enabled = !vm.saving,
-                                            ) {
-                                                Text(words.destination)
-                                            }
-                                            // Back, a swipe or the scrim cancel too (spec §5.10).
-                                            Row(Modifier.align(Alignment.End)) {
-                                                TextButton(onClick = { finish() }, enabled = !vm.saving) { // parity-allow: clipper-cancel
-                                                    Text(words.cancel)
-                                                }
-                                                TextButton(
-                                                    onClick = { vm.save(title.text, clip) },
-                                                    enabled = !vm.saving && title.text.isNotBlank(),
-                                                ) {
-                                                    Text(words.save)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                vm.failure?.let {
-                                    Text(
-                                        it,
-                                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                                        color = colors.danger,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                        },
+                        openApp = {
+                            startActivity(
+                                Intent(this@ClipActivity, MainActivity::class.java)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                            finish()
+                        },
+                        close = { finish() },
+                    )
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ClipDestination(vm: ClipModel, locale: String, done: () -> Unit) {
-    val initial = vm.vault ?: return
-    var selected by remember { mutableStateOf(initial) }
-    var expanded by remember { mutableStateOf(false) }
-    val words = remember(selected) { clipView(locale, selected.name, "") }
-    var folders by remember(selected) { mutableStateOf(emptyList<String>()) }
-    LaunchedEffect(selected) {
-        try {
-            folders = vm.folders(selected)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            vm.error(e)
-        }
-    }
-    Box {
-        TextButton(onClick = { expanded = true }) { Text("${selected.name} ⌄") }
-        DropdownMenu(expanded, { expanded = false }) {
-            vm.vaults.orEmpty().forEach { v ->
-                DropdownMenuItem(
-                    text = { Text(v.name) },
-                    onClick = {
-                        selected = v
-                        expanded = false
-                    },
-                )
-            }
-        }
-    }
-    var creating by rememberSaveable(selected.grant) { mutableStateOf(false) }
-    var folderPath by rememberSaveable(selected.grant) { mutableStateOf("") }
-    if (creating) {
-        OutlinedTextField(
-            folderPath,
-            { folderPath = it },
-            Modifier.fillMaxWidth(),
-            label = { Text(words.folderLabel) },
-            singleLine = true,
-        )
-        val valid =
-            folderPath.split('/').all { it.isNotBlank() && !it.startsWith('.') && '\\' !in it }
-        TextButton(
-            onClick = {
-                vm.select(selected, folderPath.trim())
-                done()
-            },
-            enabled = valid,
-        ) {
-            Text(words.useFolder)
-        }
-    } else {
-        TextButton(onClick = { creating = true }) { Text(words.newFolder) }
-    }
-    FolderChoices(selected.name, folders) {
-        vm.select(selected, it)
-        done()
     }
 }

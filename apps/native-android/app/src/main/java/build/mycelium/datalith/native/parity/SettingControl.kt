@@ -39,7 +39,6 @@ import build.mycelium.datalith.core.ThemeVariantView
 import build.mycelium.datalith.core.drawable
 import build.mycelium.datalith.native.app.DatalithApp
 import build.mycelium.datalith.native.shell.AdaptiveSheet
-import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.theme.color
 import build.mycelium.datalith.native.theme.colors
 import build.mycelium.datalith.native.theme.family

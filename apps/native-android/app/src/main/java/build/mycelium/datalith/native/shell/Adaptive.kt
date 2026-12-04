@@ -141,7 +141,10 @@ internal fun AdaptiveSheet(
                 true
             }
         }
-        Column(Modifier.onPreInterceptKeyBeforeSoftKeyboard(escape).onPreviewKeyEvent(escape)) {
+        Column(
+            Modifier.onPreInterceptKeyBeforeSoftKeyboard(escape)
+                .onPreviewKeyEvent(escape) // parity-allow: sheet-escape
+        ) {
             CompositionLocalProvider(LocalSaveableStateRegistry provides registry) { form() }
         }
     }
@@ -165,7 +168,7 @@ internal fun AdaptiveSheet(
                 // Outside dismissal is explicit for this full-window dialog.
                 Box(
                     Modifier.fillMaxSize().pointerInput(onDismissRequest) {
-                        detectTapGestures { onDismissRequest() }
+                        detectTapGestures { onDismissRequest() } // parity-allow: sheet-outside-tap
                     }
                 )
                 Box(

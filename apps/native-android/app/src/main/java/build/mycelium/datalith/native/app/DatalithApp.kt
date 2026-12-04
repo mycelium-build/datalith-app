@@ -10,12 +10,10 @@ import build.mycelium.datalith.core.AppConfig
 import build.mycelium.datalith.core.CoreException
 import build.mycelium.datalith.core.LayoutClass
 import build.mycelium.datalith.core.PlatformKind
-import build.mycelium.datalith.core.ToastKind
 import build.mycelium.datalith.core.migratePrefs
 import build.mycelium.datalith.native.data.Prefs
 import build.mycelium.datalith.native.parity.EditorLink
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,10 +35,6 @@ class DatalithApp : Application() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** The actions of legacy screens' toasts, by toast id, run when the toast's action is used. */
-    private val legacyActions = ConcurrentHashMap<ULong, () -> Unit>()
-    private val seenToasts = ConcurrentHashMap.newKeySet<ULong>()
-
     override fun onCreate() {
         super.onCreate()
         val dataDir = File(filesDir, "core")
@@ -61,15 +55,6 @@ class DatalithApp : Application() {
         core = App(config, platform, sink)
         store = CoreStore(core.snapshot())
         sink.store = store
-        store.onShell = { shell ->
-            // A legacy toast's action is dropped once its toast has shown and gone.
-            val live = shell.toasts.mapTo(HashSet()) { it.id }
-            seenToasts.addAll(live)
-            for (id in seenToasts.toList()) if (id !in live) {
-                seenToasts.remove(id)
-                legacyActions.remove(id)
-            }
-        }
         scope.launch {
             // Once: the core's prefs.json takes over from the DataStore of earlier builds, which
             // stays as it was (architecture §9.3).
@@ -89,7 +74,7 @@ class DatalithApp : Application() {
     var editor: EditorLink? = null
 
     /**
-     * Sends [action] to the core, and runs a legacy toast's own action when it is used.
+     * Sends [action] to the core.
      *
      * From Main, the editor's widget reports what it shows first: its own report comes a frame
      * after a change, and an action in between (Read, Ctrl+E, Back, another note, a vault switch,
@@ -97,30 +82,8 @@ class DatalithApp : Application() {
      */
     fun dispatch(action: Action) {
         if (Looper.myLooper() == Looper.getMainLooper()) editor?.report()
-        if (action is Action.ToastAction) legacyActions.remove(action.id)?.invoke()
         try {
             core.dispatch(action)
-        } catch (e: CoreException) {
-            Log.e("Datalith", "core stopped", e)
-        }
-    }
-
-    /**
-     * A toast of a screen not moved to the core yet (the legacy bridge, until X1): it joins the
-     * core's stack, which times and announces it. [run] is its action's code, labelled [label].
-     * An action that acts on a vault names its [session] (`ShellView.vaultSession`): the core ends
-     * the toast when that vault goes, and [run] checks it again where it writes.
-     */
-    fun legacyToast(
-        kind: ToastKind,
-        text: String,
-        label: String? = null,
-        session: ULong? = null,
-        run: () -> Unit = {},
-    ) {
-        try {
-            val id = core.legacyToast(kind, text, label, session)
-            if (label != null) legacyActions[id] = run
         } catch (e: CoreException) {
             Log.e("Datalith", "core stopped", e)
         }

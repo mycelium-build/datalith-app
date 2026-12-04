@@ -29,7 +29,6 @@ import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.core.Toast
 import build.mycelium.datalith.core.ToastKind
 import build.mycelium.datalith.core.drawable
-import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.theme.colors
 
 // The registry of ToastKind (architecture §12.7): the tint of each tone, and the toast stack. The

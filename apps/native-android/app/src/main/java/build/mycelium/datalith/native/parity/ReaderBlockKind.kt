@@ -52,7 +52,6 @@ import build.mycelium.datalith.core.ReaderBlockKind
 import build.mycelium.datalith.core.ReaderSpan
 import build.mycelium.datalith.core.ReaderView
 import build.mycelium.datalith.core.SpanRole
-import build.mycelium.datalith.native.shell.TaskCheckbox
 import build.mycelium.datalith.native.shell.taskLabelAlignment
 import build.mycelium.datalith.native.theme.colors
 import build.mycelium.datalith.native.theme.fonts

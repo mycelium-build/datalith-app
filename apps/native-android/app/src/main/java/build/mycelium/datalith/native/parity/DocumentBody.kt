@@ -43,8 +43,6 @@ import build.mycelium.datalith.core.ScreenId
 import build.mycelium.datalith.core.TodoRow
 import build.mycelium.datalith.core.TodoView
 import build.mycelium.datalith.core.drawable
-import build.mycelium.datalith.native.shell.Glyph
-import build.mycelium.datalith.native.shell.TaskCheckbox
 import build.mycelium.datalith.native.shell.taskLabelAlignment
 import build.mycelium.datalith.native.theme.colors
 import build.mycelium.datalith.native.theme.fonts
@@ -62,11 +60,10 @@ class TapAnchor {
 }
 
 /**
- * What the content area needs from the shell around it: the visit's scroll, the old image loader
- * (until S9C), where wide tables are (the drawer gesture leaves them alone), the note editor's
- * native widget (its text and commands are the core's, S3), a todo list's scroll and whether one of
- * its fields has the keyboard, a Base's list and covers, a graph's canvas over its core session, and
- * the screen not moved to the core yet (the image viewer until S9).
+ * What the content area needs from the shell around it: the visit's scroll, the image loader, where
+ * wide tables are (the drawer gesture leaves them alone), the note editor's native widget (its text
+ * and commands are the core's), a todo list's scroll and whether one of its fields has the
+ * keyboard, a Base's list and covers, a graph's canvas over its core session, and the image viewer.
  */
 class DocumentFrame(
     val scroll: ScrollState,

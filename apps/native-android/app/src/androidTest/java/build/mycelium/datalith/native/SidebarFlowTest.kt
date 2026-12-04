@@ -24,14 +24,14 @@ private const val CAPTURES = "/data/local/tmp/datalith-captures"
 class SidebarFlowTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     private val vm by lazy {
-        ui.runOnUiThread { ViewModelProvider(ui.activity)[Workspace::class.java] }
+        ui.runOnUiThread { ViewModelProvider(ui.activity)[ShellModel::class.java] }
     }
 
     private fun tag(key: String) = ui.onNodeWithTag(key, useUnmergedTree = true)
 
     private fun icon(label: String) = ui.onNodeWithContentDescription(label)
 
-    private fun await(condition: (WorkspaceState) -> Boolean) {
+    private fun await(condition: (ShellState) -> Boolean) {
         ui.waitUntil(15000) { condition(vm.state.value) }
         ui.waitForIdle()
     }

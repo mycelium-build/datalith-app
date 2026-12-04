@@ -10,11 +10,11 @@ use std::path::{Path, PathBuf};
 
 use datalith_native_core::files::Sheet;
 use datalith_native_core::testing::TestShell;
-use datalith_native_core::update::{Event, Job};
+use datalith_native_core::update::Job;
 use datalith_native_core::vault::VaultRef;
 use datalith_native_core::{
     Action, AppConfig, CommandId, DocumentBody, EditorInput, Effect, LayoutClass, LinkVault,
-    PlatformKind, SheetView, TextRange, ToastKind,
+    PlatformKind, SheetView, TextRange,
 };
 
 type TestResult = Result<(), String>;
@@ -98,97 +98,6 @@ fn toast_texts(shell: &TestShell) -> Vec<String> {
 
 fn sheet(shell: &TestShell) -> Option<SheetView> {
     shell.snapshot().shell.and_then(|view| view.sheet)
-}
-
-/// Bug 1 (blocker): a legacy screen's Undo, bound to its vault session, ends when another vault
-/// opens, and one sent for a session that is not the open one never shows.
-#[test]
-fn a_legacy_undo_dies_with_its_vault() -> TestResult {
-    let dir = tempfile::tempdir().map_err(error)?;
-    let a = vault(dir.path(), "A")?;
-    let b = vault(dir.path(), "B")?;
-    let mut shell = started(dir.path());
-    pick(&mut shell, &a, "A");
-    let first = session(&shell).ok_or("A has no session")?;
-    let undo = 1_u64 << 53;
-    shell.send(Event::LegacyToast {
-        id: undo,
-        kind: ToastKind::Info,
-        text: "Task deleted".to_owned(),
-        action: Some("Undo".to_owned()),
-        session: Some(first),
-    });
-    assert_eq!(toast_texts(&shell), ["Task deleted"]);
-    pick(&mut shell, &b, "B");
-    assert!(
-        toast_texts(&shell).is_empty(),
-        "the Undo of A's todo outlived A"
-    );
-    // A toast for A arriving after the switch (the write raced it) is dropped too.
-    shell.send(Event::LegacyToast {
-        id: undo + 1,
-        kind: ToastKind::Info,
-        text: "Task deleted".to_owned(),
-        action: Some("Undo".to_owned()),
-        session: Some(first),
-    });
-    assert_eq!(toast_texts(&shell), Vec::<String>::new());
-    // A toast that acts on no vault stays across a switch.
-    shell.send(Event::LegacyToast {
-        id: undo + 2,
-        kind: ToastKind::Error,
-        text: "Theme imported".to_owned(),
-        action: None,
-        session: None,
-    });
-    pick(&mut shell, &a, "A");
-    assert_eq!(toast_texts(&shell), ["Theme imported"]);
-    Ok(())
-}
-
-/// Bug 2: a rename or a move tells the legacy history where the item went, a folder's descendants
-/// included (they follow `from/` → `to/`), and a delete that it is gone; before the update shows it.
-#[test]
-fn renames_moves_and_deletes_reach_the_history() -> TestResult {
-    let dir = tempfile::tempdir().map_err(error)?;
-    let fixture = vault(dir.path(), "Fixture")?;
-    let mut shell = started(dir.path());
-    pick(&mut shell, &fixture, "Fixture");
-    shell.effects.clear();
-    shell.dispatch(Action::RowLongPressed {
-        path: "Basics.md".to_owned(),
-    });
-    shell.dispatch(Action::Command {
-        id: CommandId::FileRename,
-    });
-    shell.dispatch(Action::SheetSubmit {
-        text: "Renamed.md".to_owned(),
-    });
-    assert!(shell.effects.contains(&Effect::PathChanged {
-        from: "Basics.md".to_owned(),
-        to: Some("Renamed.md".to_owned()),
-    }));
-    shell.effects.clear();
-    shell.dispatch(Action::RowDropped {
-        path: "formats".to_owned(),
-        folder: "examples".to_owned(),
-    });
-    assert!(shell.effects.contains(&Effect::PathChanged {
-        from: "formats".to_owned(),
-        to: Some("examples/formats".to_owned()),
-    }));
-    shell.effects.clear();
-    shell.dispatch(Action::RowLongPressed {
-        path: "Search.md".to_owned(),
-    });
-    shell.dispatch(Action::Command {
-        id: CommandId::FileDelete,
-    });
-    assert!(shell.effects.contains(&Effect::PathChanged {
-        from: "Search.md".to_owned(),
-        to: None,
-    }));
-    Ok(())
 }
 
 /// Bug 3: a link to a vault that is not on the device gives a toast whose action asks for the

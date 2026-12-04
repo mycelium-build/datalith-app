@@ -30,7 +30,12 @@ fun resolveView(context: Context, target: Uri, recent: Recent): String? {
                         .getExternalFilesDirs(null)
                         .filterNotNull()
                         .firstOrNull { volumes.getStorageVolume(it)?.uuid.equals(volumeId, true) }
-                        ?.let { File(it.path.substringBefore("/Android/")) }
+                        ?.let { appFiles ->
+                            // The volume's root: the folder above its top `Android` folder.
+                            generateSequence(appFiles) { it.parentFile }
+                                .lastOrNull { it.name.equals("android", ignoreCase = true) }
+                                ?.parentFile
+                        }
             } ?: return null
         val directory = File(volumeRoot, root.substringAfter(':')).canonicalFile.toPath()
         val file = File(target.path ?: return null).canonicalFile.toPath()

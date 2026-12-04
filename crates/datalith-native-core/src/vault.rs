@@ -4,8 +4,7 @@
 //! touches it: it sends [`crate::update::Job`]s and gets plain values back.
 //!
 //! The session owns the vault's one `VaultCatalog` (and, on Android, the provider mount behind
-//! it). During the migration the old FFI namespaces wrap that same catalog (`Vault::from_catalog`),
-//! never a second one (§9.1): see `App::legacy_ios_vault` and `App::legacy_android_vault`.
+//! it): one catalog per vault (§6).
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -33,7 +32,7 @@ pub const DOCUMENTATION: EmbeddedVault =
 static ENVIRONMENT_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 /// Declares the embedded documentation and where vault caches live, once per process. The first
-/// caller wins: an old FFI namespace that declared the same documentation first is equivalent.
+/// caller wins.
 ///
 /// Drafts are not kept there: they are user data, and the cache folder is purgeable (iOS
 /// `Library/Caches`). They live in [`drafts_dir`] under `AppConfig::data_dir`.
@@ -273,13 +272,12 @@ impl Drop for Grant {
 
 /// A vault the core opened. One at a time; dropping it releases its grant.
 ///
-/// Fields drop in order: the old namespaces' wrappers and the catalog, then the provider mount
+/// Fields drop in order: the catalog, then the provider mount
 /// that backs them, then the grant that backs the mount.
 pub struct VaultSession {
     pub id: u64,
     pub target: VaultRef,
     root: PathBuf,
-    legacy: crate::legacy::LegacyVaults,
     catalog: VaultCatalog,
     writable: bool,
     /// The root is a folder of the filesystem: paths are checked against links.
@@ -304,7 +302,7 @@ impl std::fmt::Debug for VaultSession {
 }
 
 impl VaultSession {
-    /// The session's one catalog. The old FFI namespaces wrap this one, never a second.
+    /// The session's one catalog.
     #[must_use]
     pub const fn catalog(&self) -> &VaultCatalog {
         &self.catalog
@@ -318,12 +316,6 @@ impl VaultSession {
     #[must_use]
     pub const fn writable(&self) -> bool {
         self.writable
-    }
-
-    /// The old namespaces' wrappers of this session's catalog (the legacy bridge, until X1).
-    #[must_use]
-    pub const fn legacy(&self) -> &crate::legacy::LegacyVaults {
-        &self.legacy
     }
 
     /// The path of a vault-relative key, checked lexically: no hidden part, nothing that climbs.
@@ -1210,7 +1202,6 @@ pub fn open(
         id,
         target: target.clone(),
         root,
-        legacy: crate::legacy::LegacyVaults::default(),
         catalog,
         writable,
         local,
@@ -1322,7 +1313,7 @@ impl Backend for Provider {
     }
 }
 
-/// The slot holding the open session, shared by the lanes and the `App` (for the legacy bridge).
+/// The slot holding the open session, shared by the lanes and the `App` (its data plane).
 pub type SessionSlot = Arc<Mutex<Option<Arc<VaultSession>>>>;
 
 /// What a write did, and the tree read after it.

@@ -7,6 +7,9 @@ import kotlin.math.*
 private val imageExtensions =
     setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "tif", "avif")
 
+fun isTodoPath(path: String) =
+    path.endsWith(".todotxt", true) || path.substringAfterLast('/').equals("todo.txt", true)
+
 fun isImagePath(path: String) = path.substringAfterLast('.', "").lowercase() in imageExtensions
 
 fun isReadablePath(path: String) =
@@ -24,7 +27,7 @@ class MediaSource(private val open: () -> InputStream) {
         open().use { BitmapFactory.decodeStream(it, null, bounds) }
         width = bounds.outWidth
         height = bounds.outHeight
-        require(width > 0 && height > 0) { "Can't display this image" }
+        require(width > 0 && height > 0)
     }
 
     private fun sample(w: Int, h: Int, targetWidth: Int): BitmapFactory.Options {

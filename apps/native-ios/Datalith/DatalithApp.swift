@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 @main
 struct DatalithApp: SwiftUI.App {
   @UIApplicationDelegateAdaptor(MenuDelegate.self) private var menus
-  @State private var model = AppModel()
+  @State private var model = ShellModel()
   @Environment(\.scenePhase) private var phase
   private let core = Core.shared
   /// `AppPaused` dispatched so far: the background task ends once the core has settled them.
@@ -20,7 +20,7 @@ struct DatalithApp: SwiftUI.App {
         // The core's toasts; a sheet shows them itself, as it covers the screen.
         if core.store.shell.sheet == nil {
           ToastHost(toasts: core.store.shell.toasts, dispatch: model.dispatch)
-            .padding(.bottom, model.service == nil || model.settings ? 8 : 58)
+            .padding(.bottom, !model.hasVault || model.settings ? 8 : 58)
         }
       }
       .appAppearance()
@@ -29,7 +29,7 @@ struct DatalithApp: SwiftUI.App {
         case .success(let url): model.picked(url)
         case .failure(let error):
           if (error as NSError).code != NSUserCancelledError {
-            model.showToast(error.localizedDescription)
+            model.failed(error)
           }
         }
       }
@@ -125,14 +125,14 @@ private final class MenuDelegate: UIResponder, UIApplicationDelegate {
       }
       completion(commands)
     }
-    builder.insertSibling(UIMenu(title: "Document", children: [shortcuts]), afterMenu: .edit)
+    builder.insertSibling(.shortcuts([shortcuts]), afterMenu: .edit)
   }
 }
 
 /// Keep document shortcuts on an ancestor of both UIKit text responders and the SwiftUI
 /// reader. Reading and an empty vault have no focused text field to publish commands.
 private struct ShellHost: UIViewControllerRepresentable {
-  let model: AppModel
+  let model: ShellModel
   func makeUIViewController(context: Context) -> DocumentController {
     DocumentController(rootView: Shell(model: model))
   }
@@ -150,14 +150,7 @@ private final class DocumentController: UIHostingController<Shell>, DocumentShor
   override var keyCommands: [UIKeyCommand]? {
     let model = rootView.model
     guard !model.picker, model.safariURL == nil, presentedViewController == nil else { return nil }
-    return Core.shared.store.shell.shortcuts.map { shortcut in
-      let command = UIKeyCommand(
-        action: #selector(run(_:)), input: shortcut.input, modifierFlags: shortcut.flags,
-        propertyList: Keys.table.firstIndex(of: shortcut) ?? -1)
-      command.discoverabilityTitle = shortcut.label
-      command.wantsPriorityOverSystemBehavior = true
-      return command
-    }
+    return Core.shared.store.shell.shortcuts.map { $0.keyCommand(action: #selector(run(_:))) }
   }
 
   @objc private func run(_ sender: UIKeyCommand) {

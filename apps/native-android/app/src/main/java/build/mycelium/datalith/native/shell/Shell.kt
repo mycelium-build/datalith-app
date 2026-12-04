@@ -33,6 +33,7 @@ import build.mycelium.datalith.core.ScreenId
 import build.mycelium.datalith.core.SettingsPageId
 import build.mycelium.datalith.core.ShellView
 import build.mycelium.datalith.core.SidebarView
+import build.mycelium.datalith.native.app.Words
 import build.mycelium.datalith.native.parity.DocumentCaption
 import build.mycelium.datalith.native.parity.DocumentFrame
 import build.mycelium.datalith.native.parity.DocumentHost
@@ -59,8 +60,8 @@ import kotlinx.coroutines.flow.debounce
  */
 @Composable
 fun Shell(
-    s: WorkspaceState,
-    vm: Workspace,
+    s: ShellState,
+    vm: ShellModel,
     shell: ShellView,
     sidebar: SidebarView,
     document: DocumentView,
@@ -100,7 +101,7 @@ fun Shell(
             if (!shell.loading) RouteHost(shell.route, dispatch, Modifier.background(colors.drawer)) {
                 if (settings != null) SettingsScreen(settings, dispatch)
                 else
-                    workspacePages.SaveableStateProvider(s.vault?.uri.orEmpty()) {
+                    workspacePages.SaveableStateProvider(s.vault.orEmpty()) {
                         Content(s, vm, shell, sidebar, document, bars, keyboard, reported, dispatch)
                     }
             }
@@ -125,8 +126,8 @@ fun Shell(
 @OptIn(FlowPreview::class)
 @Composable
 private fun Content(
-    s: WorkspaceState,
-    vm: Workspace,
+    s: ShellState,
+    vm: ShellModel,
     shell: ShellView,
     sidebar: SidebarView,
     document: DocumentView,
@@ -194,7 +195,7 @@ private fun Content(
     }
     val docked = shell.layout == LayoutClass.WIDE && !shell.sidebarHidden
     val overlay = !docked
-    val sidebarWidth by animateDpAsState(if (docked) dockWidth else 0.dp, label = "Sidebar width")
+    val sidebarWidth by animateDpAsState(if (docked) dockWidth else 0.dp)
     val barPadding = if (layout.tabletop) 0.dp else with(density) { barHeight.toDp() }
     val anchor = remember(document.visit) { TapAnchor() }
     fun frame(view: DocumentView) =
@@ -350,10 +351,10 @@ private fun Content(
                             .drawBehind {
                                 drawRect(Color.Black, alpha = .32f * drawerProgress.value)
                             }
-                            .clickable(interactionSource = null, indication = null) {
+                            .clickable(interactionSource = null, indication = null) { // parity-allow: drawer-scrim
                                 vm.drawer(false)
                             }
-                            .semantics { contentDescription = "Close sidebar" }
+                            .semantics { contentDescription = Words.shell.closeSidebar }
                     )
                     ScreenHost(
                         ScreenId.SIDEBAR,

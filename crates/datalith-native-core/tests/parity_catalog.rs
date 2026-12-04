@@ -142,58 +142,6 @@ const PLATFORM_READERS: &[&str] = &[
     "src/testing.rs",
 ];
 
-/// The legacy bridge's hand-over of the core's vault session to the old screens: the one file
-/// whose code a legacy feature may gate, deleted in X1 (architecture §9.1).
-const LEGACY_HAND_OVER: &str = "src/legacy.rs";
-
-/// The legacy bridge's items, the only code a platform feature may gate: the crate root
-/// re-exports the old FFI crates until X1 (architecture §9.1). File, feature, crate, alias.
-const LEGACY_BRIDGE: &[(&str, &str, &str, &str)] = &[
-    (
-        "src/lib.rs",
-        "legacy-android",
-        "datalith_android_ffi",
-        "legacy_android",
-    ),
-    (
-        "src/lib.rs",
-        "legacy-ios",
-        "datalith_native_ios_ffi",
-        "legacy_ios",
-    ),
-];
-
-/// Whether the feature gate at `at` (the feature's name) gates a bridge re-export: the attribute
-/// closes, then `pub use <crate> as <alias>;` follows, as [`LEGACY_BRIDGE`] lists it.
-fn gates_bridge(name: &str, tokens: &[scan::Token], at: usize) -> bool {
-    let Some(feature) = tokens.get(at) else {
-        return false;
-    };
-    let Some(close) = (at..tokens.len())
-        .find(|index| tokens.get(*index).is_some_and(|token| token.is_punct(']')))
-    else {
-        return false;
-    };
-    let item: Vec<&str> = tokens
-        .iter()
-        .skip(close.saturating_add(1))
-        .take(6)
-        .map(|token| token.text.as_str())
-        .collect();
-    let attribute: Vec<&str> = tokens
-        .get(at.saturating_sub(5)..=close)
-        .unwrap_or_default()
-        .iter()
-        .map(|token| token.text.as_str())
-        .collect();
-    LEGACY_BRIDGE.iter().any(|(file, gate, krate, alias)| {
-        *file == name
-            && feature.text == *gate
-            && attribute == ["[", "cfg", "(", "feature", "=", gate, ")", "]"]
-            && item == ["pub", "use", krate, "as", alias, ";"]
-    })
-}
-
 /// Where a core source reads the platform or the target: `PlatformKind::`, `.platform`, a
 /// `target_os`-like cfg, `std::env::consts`, a mobile feature gate.
 fn platform_reads(name: &str, source: &str) -> Vec<(usize, String)> {
@@ -240,8 +188,6 @@ fn platform_reads(name: &str, source: &str) -> Vec<(usize, String)> {
                 .checked_sub(2)
                 .and_then(|before| tokens.get(before))
                 .is_some_and(|before| before.is_ident("feature"))
-            && !gates_bridge(name, &tokens, at)
-            && name != LEGACY_HAND_OVER
         {
             "a platform feature gate"
         } else {
@@ -260,20 +206,17 @@ fn checks_read_tokens_not_text() {
     );
     let reads = platform_reads(
         "src/catalog/mod.rs",
-        "// target_os\nif cfg!(target_os = \"android\") {}\n#[cfg(feature = \"legacy-ios\")]\n\
+        "// target_os\nif cfg!(target_os = \"android\") {}\n#[cfg(feature = \"ios-only\")]\n\
          let p = config.platform;",
     );
     let lines: Vec<usize> = reads.iter().map(|(line, _)| *line).collect();
     assert_eq!(lines, [2, 3, 4]);
-    let bridge = "#[cfg(feature = \"legacy-ios\")]\npub use datalith_native_ios_ffi as legacy_ios;";
-    assert_eq!(platform_reads("src/lib.rs", bridge), []);
-    // The exemption is the bridge item's, not the file's.
-    assert_eq!(platform_reads("src/catalog/mod.rs", bridge).len(), 1);
+    // A mobile feature gate, anywhere.
     assert_eq!(
         platform_reads(
             "src/lib.rs",
-            "#[cfg(feature = \"legacy-ios\")]\nfn ios_only() {}\n\
-             #[cfg(feature = \"legacy-android\")]\npub use datalith_native_ios_ffi as legacy_ios;"
+            "#[cfg(feature = \"ios-only\")]\nfn ios_only() {}\n\
+             #[cfg(feature = \"android-only\")]\npub use old as ios_alias;"
         )
         .len(),
         2

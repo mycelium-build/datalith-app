@@ -306,7 +306,10 @@ pub const CLOSED_KINDS: &[ClosedKind] = &[
 ];
 
 /// The generic renderers each registry folder also holds, besides one file per closed kind.
-pub const GENERIC_RENDERERS: &[&str] = &["Item", "SettingsPage"];
+///
+/// A catalog `Item`, a settings page, the share-in form (`Clip`, outside the app's core) and the
+/// shortcut table (`Shortcut`, as key commands).
+pub const GENERIC_RENDERERS: &[&str] = &["Item", "SettingsPage", "Clip", "Shortcut"];
 
 /// A closed kind as the parity checks see it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

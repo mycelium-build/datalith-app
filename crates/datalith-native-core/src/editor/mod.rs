@@ -822,10 +822,6 @@ pub fn found(
             vault.rewrite(path, to);
             vault.reveal(to);
         }
-        out.effects.push(crate::view::Effect::PathChanged {
-            from: path.to_owned(),
-            to: Some(to.to_owned()),
-        });
         strings::format(
             TextId::ToastNoteRenamedOutside,
             &locale,

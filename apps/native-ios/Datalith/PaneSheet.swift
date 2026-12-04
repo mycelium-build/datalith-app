@@ -37,9 +37,9 @@ extension View {
     overlayPreferenceValue(PanePresentations.self) { presentations in
       if let frame, let presentation = presentations.last {
         ZStack(alignment: .bottom) {
-          Button(action: presentation.dismiss) {
+          Button(action: presentation.dismiss) { // parity-allow: sheet-outside-tap
             Color(uiColor: Theme.overlay).contentShape(Rectangle())
-          }.buttonStyle(.plain).accessibilityLabel("Dismiss")
+          }.buttonStyle(.plain).accessibilityLabel(Words.shell.dismiss)
           VStack(spacing: 0) {
             Capsule().fill(Theme.muted).frame(width: 32, height: 4)
               .frame(height: 32).frame(maxWidth: .infinity).contentShape(Rectangle())
@@ -51,7 +51,7 @@ extension View {
           .background(Theme.canvas, in: RoundedRectangle(cornerRadius: 16))
           .clipShape(RoundedRectangle(cornerRadius: 16))
           .accessibilityAddTraits(.isModal)
-          .accessibilityAction(.escape, presentation.dismiss)
+          .accessibilityAction(.escape, presentation.dismiss) // parity-allow: sheet-escape
         }
         .frame(width: frame.width, height: frame.height)
         .position(x: frame.midX, y: frame.midY)

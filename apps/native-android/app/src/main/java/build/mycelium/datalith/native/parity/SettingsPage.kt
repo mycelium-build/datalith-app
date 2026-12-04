@@ -23,7 +23,6 @@ import build.mycelium.datalith.core.IconId
 import build.mycelium.datalith.core.SettingsPage
 import build.mycelium.datalith.core.catalog
 import build.mycelium.datalith.core.drawable
-import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.theme.colors
 import build.mycelium.datalith.native.theme.pixel
 

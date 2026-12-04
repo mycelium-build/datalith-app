@@ -158,13 +158,6 @@ impl Runtime {
             .clone()
     }
 
-    /// The open session when it is `generation` (`ShellView::vault_session`): `None` once
-    /// another vault replaced it, or before it is open.
-    #[must_use]
-    pub fn session_for(&self, generation: u64) -> Option<Arc<VaultSession>> {
-        crate::vault::current(&self.session, generation)
-    }
-
     /// The editing session of the note in editing, if any.
     #[must_use]
     pub fn editor(&self) -> Option<Arc<EditorSession>> {
@@ -364,6 +357,9 @@ impl CoreThread {
             return false;
         }
         if let Some(update) = self.core.take_update() {
+            if let Some(theme) = &update.theme {
+                crate::clip::remember_theme(&self.context.data_dir, theme);
+            }
             *self.snapshot.lock().unwrap_or_else(PoisonError::into_inner) = self.core.snapshot();
             let sink = Arc::clone(&self.sink);
             self.call_sink("update", move || sink.update(update));

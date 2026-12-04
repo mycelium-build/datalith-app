@@ -1,7 +1,6 @@
 package build.mycelium.datalith.native.parity
 
 import build.mycelium.datalith.core.ShortcutId
-import build.mycelium.datalith.native.shell.matches
 import android.graphics.Bitmap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -544,4 +543,4 @@ private fun Board(grid: BaseGrid, base: BaseView, frame: DocumentFrame, dispatch
 
 /** A cell field's keys, from the core's table. */
 private val cellKeys =
-    build.mycelium.datalith.native.shell.Keys.scope(build.mycelium.datalith.core.ShortcutScope.CELL)
+    Keys.scope(build.mycelium.datalith.core.ShortcutScope.CELL)

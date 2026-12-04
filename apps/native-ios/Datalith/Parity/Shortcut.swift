@@ -1,9 +1,11 @@
 import SwiftUI
 import UIKit
 
-/// The core's shortcut table (capability `Shortcuts`) in UIKit's and SwiftUI's terms: ⌘ is the
-/// core's primary modifier. The window's live shortcuts come in `ShellView.shortcuts`; a focused
-/// control takes its scope's keys from `Keys.scope`.
+// The generic renderer of the core's shortcut table (capability `Shortcuts`): its keys in UIKit's
+// and SwiftUI's terms, the window's key commands and the menu that lists them. ⌘ is the core's
+// primary modifier. The window's live shortcuts come in `ShellView.shortcuts`; a focused control
+// takes its scope's keys from `Keys.scope`.
+
 enum Keys {
   static let table: [Shortcut] = shortcuts(locale: Locale.current.identifier(.bcp47))
 
@@ -51,5 +53,24 @@ extension Shortcut {
     if shift { modifiers.insert(.shift) }
     if alt { modifiers.insert(.option) }
     return modifiers
+  }
+}
+
+extension Shortcut {
+  /// The window's key command for this shortcut: `action` gets it with its index in `Keys.table`.
+  func keyCommand(action: Selector) -> UIKeyCommand {
+    let command = UIKeyCommand(
+      action: action, input: input, modifierFlags: flags,
+      propertyList: Keys.table.firstIndex(of: self) ?? -1)
+    command.discoverabilityTitle = label
+    command.wantsPriorityOverSystemBehavior = true
+    return command
+  }
+}
+
+extension UIMenu {
+  /// The menu the system lists the shortcuts in, after Edit.
+  static func shortcuts(_ children: [UIMenuElement]) -> UIMenu {
+    UIMenu(title: Words.shell.shortcutsTitle, children: children)
   }
 }

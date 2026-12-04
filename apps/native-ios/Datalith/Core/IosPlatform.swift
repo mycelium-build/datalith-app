@@ -33,6 +33,13 @@ final class IosPlatform: Platform, @unchecked Sendable {
     return live[grant]?.url
   }
 
+  /// The folder of the vault the core holds open (one at a time, §6), if it is a folder.
+  var openFolder: URL? {
+    lock.lock()
+    defer { lock.unlock() }
+    return live.values.first?.url
+  }
+
   func resolveVault(grant: String) throws -> VaultAccess {
     guard let url = Self.folder(of: grant) else {
       throw PlatformError.Failed(reason: grant)

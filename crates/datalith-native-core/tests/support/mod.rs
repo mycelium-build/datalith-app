@@ -1,19 +1,8 @@
-//! Shared by the `parity_*` tests: the parity fixture vault opened through the old Android FFI
-//! crate, and the golden comparison of `datalith-parity` (architecture §7.2, step 3).
-//!
-//! Until the legacy bridge of F4 and the slices that move each screen into this crate, the view
-//! models these tests check are the old Android crate's. S4C, S6C and S7C point them at the
-//! core's own view models.
+//! Shared by the `parity_*` tests: the golden comparison of `datalith-parity` (architecture §7.2,
+//! step 3). The view models these tests check are the core's own.
 
 #![allow(dead_code, reason = "each parity test binary uses part of the support")]
 
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
-
-use datalith_android_ffi::Vault;
-use datalith_native_core::Platform;
-use datalith_native_core::testing::{DirProvider, ProviderPlatform};
-use datalith_native_core::vault::{self, VaultRef, VaultSession};
 use serde_json::Value;
 
 /// A golden of `fixtures/parity/golden`, parsed.
@@ -109,84 +98,4 @@ pub fn number(value: f32) -> Value {
         .ok()
         .and_then(serde_json::Number::from_f64)
         .map_or(Value::Null, Value::Number)
-}
-
-/// The Android app keeps one cache folder per process; each test binary gets a fresh one under
-/// Cargo's target temporary directory, so no index survives from an earlier run.
-fn cache_dir() -> &'static Path {
-    static CACHE: OnceLock<PathBuf> = OnceLock::new();
-    CACHE.get_or_init(|| {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join("parity-android-cache")
-            .join(env!("CARGO_CRATE_NAME"));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir)
-            .unwrap_or_else(|error| panic!("create {}: {error}", dir.display()));
-        dir
-    })
-}
-
-/// A fixture vault copied to a temporary folder and opened as the Android app opens a grant: the
-/// core resolves it through a document provider and the old namespace wraps the core's catalog
-/// (the legacy bridge, architecture §9.1).
-pub struct AndroidVault {
-    pub vault: Arc<Vault>,
-    /// Holds the provider mount for as long as the catalog.
-    _session: VaultSession,
-    _dir: tempfile::TempDir,
-}
-
-impl AndroidVault {
-    /// The parity fixture vault: `docs/vault` plus `fixtures/parity/vault-extra`, under the grant
-    /// `content://parity/<name>`.
-    #[must_use]
-    pub fn parity(name: &str) -> Self {
-        Self::parity_grant(&format!("content://parity/{name}"))
-    }
-
-    /// The parity fixture vault under `grant`, a golden's grant when its values depend on the
-    /// mount root.
-    #[must_use]
-    pub fn parity_grant(grant: &str) -> Self {
-        Self::open(grant, datalith_vault::testing::copy_parity_vault)
-    }
-
-    /// The sample vault alone, as the desktop captures saw it.
-    #[must_use]
-    pub fn docs(name: &str) -> Self {
-        Self::open(
-            &format!("content://parity/{name}"),
-            datalith_vault::testing::copy_docs_vault,
-        )
-    }
-
-    fn open(grant: &str, copy: fn(&Path) -> std::io::Result<()>) -> Self {
-        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("temporary folder: {error}"));
-        copy(dir.path()).unwrap_or_else(|error| panic!("copy the fixture vault: {error}"));
-        vault::init_environment(cache_dir());
-        let platform = ProviderPlatform::default();
-        platform.add(grant, &DirProvider::new(dir.path()), true);
-        let platform: Arc<dyn Platform> = Arc::new(platform);
-        let target = VaultRef::Folder {
-            grant: grant.to_owned(),
-        };
-        let session = vault::open(
-            1,
-            &target,
-            Some(&platform),
-            cache_dir(),
-            cache_dir(),
-            &|_| {},
-        )
-        .unwrap_or_else(|error| panic!("open the fixture vault: {error}"));
-        let vault = Vault::from_catalog(session.catalog().clone());
-        vault
-            .await_index()
-            .unwrap_or_else(|error| panic!("index the fixture vault: {error}"));
-        Self {
-            vault,
-            _session: session,
-            _dir: dir,
-        }
-    }
 }

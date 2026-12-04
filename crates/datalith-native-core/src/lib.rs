@@ -20,7 +20,6 @@ pub mod editor;
 pub mod files;
 pub mod graph;
 mod icons;
-pub mod legacy;
 pub mod platform;
 pub mod prefs;
 pub mod reader;
@@ -58,7 +57,7 @@ pub use editor::{
 // `Action::ParityShow` or the walk states. build-core.sh turns the feature on for debug only.
 #[cfg(all(feature = "parity-walk", not(debug_assertions)))]
 compile_error!("the parity-walk feature is for debug builds only: never build a release with it");
-pub use clip::{ClipDraft, ClipError, ClipStart, ClipVault, ClipView, SharedInput};
+pub use clip::{ClipDraft, ClipError, ClipStart, ClipTheme, ClipVault, ClipView, SharedInput};
 pub use graph::{
     GraphEdgePaint, GraphEdgeView, GraphFrame, GraphLabelPlace, GraphLabels, GraphLegendRow,
     GraphModel, GraphNodeView, GraphSession, GraphTint,
@@ -85,14 +84,6 @@ pub use view::{
 };
 
 uniffi::setup_scaffolding!();
-
-// The strangler bridge (architecture §9.1): naming the old FFI crate links its scaffolding and
-// exports into this library, so each app loads one library carrying both namespaces. The old
-// crates' `Vault::from_catalog` wraps a catalog the core opened, so both share it. Removed in X1.
-#[cfg(feature = "legacy-android")]
-pub use datalith_android_ffi as legacy_android;
-#[cfg(feature = "legacy-ios")]
-pub use datalith_native_ios_ffi as legacy_ios;
 
 /// A failure of the core itself.
 #[derive(Debug, PartialEq, Eq, uniffi::Error)]
@@ -133,6 +124,48 @@ pub fn catalog(locale: &str) -> Catalog {
 #[must_use]
 pub fn shortcuts(locale: &str) -> Vec<Shortcut> {
     shortcuts::table(locale)
+}
+
+/// The few words the shells' own chrome needs.
+///
+/// The keyboard shortcuts' group, the drawer's scrim, a sheet's scrim, the content's accessibility
+/// actions and the read-only chip. Everything else comes inside the view models.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ShellWords {
+    /// The title of the group the system lists the keyboard shortcuts under.
+    pub shortcuts_title: String,
+    pub close_sidebar: String,
+    pub open_sidebar: String,
+    pub search_vault: String,
+    /// The content's title while search is open.
+    pub search_title: String,
+    /// A sheet's scrim.
+    pub dismiss: String,
+    pub read_only: String,
+}
+
+/// The shells' own words (see [`ShellWords`]), in the language of `locale`.
+#[uniffi::export]
+#[must_use]
+pub fn shell_words(locale: &str) -> ShellWords {
+    use strings::TextId;
+    let text = |id: TextId| strings::text(id, locale).to_owned();
+    ShellWords {
+        shortcuts_title: text(TextId::ShellShortcutsTitle),
+        close_sidebar: text(TextId::ShellCloseSidebar),
+        open_sidebar: text(TextId::ShellOpenSidebar),
+        search_vault: text(TextId::SearchLabel),
+        search_title: text(TextId::ScreenSearchTitle),
+        dismiss: text(TextId::ShellDismiss),
+        read_only: text(TextId::SidebarReadOnly),
+    }
+}
+
+/// The name a shell loads the bundled Pixeloid Sans by (`assets/fonts/Pixeloid`).
+#[uniffi::export]
+#[must_use]
+pub fn pixel_font_name() -> String {
+    "PixeloidSans".to_owned()
 }
 
 /// A file of the open vault to hand to the system share sheet (capability `ShareOut`).
@@ -290,13 +323,6 @@ impl App {
     #[must_use]
     pub fn session(&self) -> Option<Arc<vault::VaultSession>> {
         self.runtime.session()
-    }
-
-    /// The open session when it is `generation`, the `ShellView::vault_session` a shell read:
-    /// the legacy bridge hands over only the session the shell's view describes.
-    #[must_use]
-    pub fn session_for(&self, generation: u64) -> Option<Arc<vault::VaultSession>> {
-        self.runtime.session_for(generation)
     }
 }
 

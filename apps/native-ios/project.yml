@@ -9,8 +9,8 @@ settings:
   base:
     # One library, libdatalith_native_core.a, linked in place from the worktree's target directory
     # (architecture §4.2): no xcframework and no copy of the archive in debug. It carries the core's
-    # namespace and, until X1, the old one (DatalithBindings). Override CARGO_TARGET_DIR on the
-    # xcodebuild command line to build from another target directory.
+    # one namespace. Override CARGO_TARGET_DIR on the xcodebuild command line to build from another
+    # target directory.
     CARGO_TARGET_DIR: $(SRCROOT)/../../target
     # The directory of cargo and rustc for the core's build phase, which clears PATH: empty means
     # ~/.cargo/bin (rustup's default). CI passes it on the xcodebuild command line.
@@ -31,10 +31,12 @@ targets:
       Debug: Generated/Version.xcconfig
       Release: Generated/Version.xcconfig
     sources:
-      - Datalith
+      # The registry's share-in renderer (Parity/Clip.swift) is the share extension's.
+      - path: Datalith
+        excludes:
+          - Parity/Clip.swift
       - Shared/SharedVaults.swift
-      - Shared/ShareBarTheme.swift
-      - Generated/core/DatalithBindings.swift
+      - Shared/SharedUI.swift
       - Generated/core/DatalithCore.swift
       - Generated/IconAssets.swift
       - Generated/Icons.xcassets
@@ -86,9 +88,9 @@ targets:
       Release: Generated/Version.xcconfig
     sources:
       - ShareExtension
+      - Datalith/Parity/Clip.swift
       - Shared/SharedVaults.swift
-      - Shared/ShareBarTheme.swift
-      - Generated/core/DatalithBindings.swift
+      - Shared/SharedUI.swift
       - Generated/core/DatalithCore.swift
     dependencies:
       - target: DatalithBridge
@@ -183,7 +185,6 @@ aggregateTargets:
         basedOnDependencyAnalysis: false
         outputFiles:
           - "$(SRCROOT)/Generated/core/DatalithCore.swift"
-          - "$(SRCROOT)/Generated/core/DatalithBindings.swift"
           - "$(SRCROOT)/Generated/IconAssets.swift"
           - "$(SRCROOT)/Generated/Icons.xcassets"
           - "$(SRCROOT)/Generated/core/include/module.modulemap"

@@ -19,6 +19,46 @@ use crate::strings::{self, TextId};
 /// The file beside `prefs.json` that keeps the last clip destination.
 const DESTINATION_FILE: &str = "clip.json";
 
+/// The file beside `prefs.json` that keeps the app's appearance for the share-in surface: the
+/// core writes it when its theme changes, so the iOS extension draws in the app's colours even
+/// while the app is suspended.
+const THEME_FILE: &str = "clip-theme.json";
+
+/// The app's appearance, as the share-in surface needs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct ClipTheme {
+    /// The background colour, RGBA.
+    pub background: u32,
+    pub dark: bool,
+    /// The appearance follows the system's; otherwise `dark` is forced.
+    pub follows_system: bool,
+}
+
+/// Writes `theme`'s colours for the share-in surface (the core thread, on a theme change).
+pub fn remember_theme(data_dir: &Path, theme: &crate::settings::ThemeView) {
+    let theme = ClipTheme {
+        background: theme.colors.background,
+        dark: theme.dark,
+        follows_system: theme.follows_system,
+    };
+    if let Ok(bytes) = serde_json::to_vec(&theme) {
+        write_atomic(data_dir, THEME_FILE, &bytes);
+    }
+}
+
+/// Writes `name` in `data_dir` at once: a share and the app never read half a file.
+fn write_atomic(data_dir: &Path, name: &str, bytes: &[u8]) {
+    if std::fs::create_dir_all(data_dir).is_err() {
+        return;
+    }
+    if let Ok(mut file) = tempfile::NamedTempFile::new_in(data_dir) {
+        use std::io::Write as _;
+        if file.write_all(bytes).is_ok() {
+            let _ = file.persist(data_dir.join(name));
+        }
+    }
+}
+
 /// What another app shared.
 #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct SharedInput {
@@ -59,6 +99,8 @@ pub struct ClipStart {
     pub vaults: Vec<ClipVault>,
     pub grant: Option<String>,
     pub folder: String,
+    /// The app's appearance when it last ran.
+    pub theme: Option<ClipTheme>,
 }
 
 /// A clip that could not be saved: `reason` is shown in the sheet.
@@ -109,6 +151,8 @@ pub struct ClipView {
     /// After a save: "Saved to Vault", and the button that opens the note.
     pub saved: String,
     pub open: String,
+    /// The vault menu's button: the chosen vault and a chevron.
+    pub vault_menu: String,
 }
 
 /// The share-in surfaces' words (see [`ClipView`]).
@@ -141,6 +185,7 @@ pub fn clip_view(locale: &str, vault: &str, folder: &str) -> ClipView {
         open_app: text(TextId::ClipOpenApp),
         saved: strings::format(TextId::ClipSaved, locale, &[("vault", vault)]),
         open: text(TextId::ClipOpen),
+        vault_menu: strings::format(TextId::ClipVaultMenu, locale, &[("vault", vault)]),
     }
 }
 
@@ -241,11 +286,15 @@ pub fn clip_start(data_dir: &str) -> ClipStart {
         .as_ref()
         .and_then(|prefs| prefs.open_vault.as_ref())
         .and_then(|open| open.grant().map(str::to_owned));
+    let theme: Option<ClipTheme> = std::fs::read(data_dir.join(THEME_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
     match last.filter(|last| vaults.iter().any(|vault| vault.grant == last.grant)) {
         Some(last) => ClipStart {
             vaults,
             grant: Some(last.grant),
             folder: last.folder,
+            theme,
         },
         None => ClipStart {
             grant: open
@@ -253,6 +302,7 @@ pub fn clip_start(data_dir: &str) -> ClipStart {
                 .or_else(|| vaults.first().map(|vault| vault.grant.clone())),
             vaults,
             folder: String::new(),
+            theme,
         },
     }
 }
@@ -267,15 +317,6 @@ pub fn clip_remember(data_dir: &str, grant: &str, folder: &str) {
     let Ok(bytes) = serde_json::to_vec(&destination) else {
         return;
     };
-    let data_dir = Path::new(data_dir);
-    if std::fs::create_dir_all(data_dir).is_err() {
-        return;
-    }
     // Atomic, as prefs.json: a share and the next one never read half a file.
-    if let Ok(mut file) = tempfile::NamedTempFile::new_in(data_dir) {
-        use std::io::Write as _;
-        if file.write_all(&bytes).is_ok() {
-            let _ = file.persist(data_dir.join(DESTINATION_FILE));
-        }
-    }
+    write_atomic(Path::new(data_dir), DESTINATION_FILE, &bytes);
 }
