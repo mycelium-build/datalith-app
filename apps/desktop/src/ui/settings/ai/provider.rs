@@ -93,76 +93,38 @@ impl SettingsView {
         let name = edit.name.read(cx).value().trim().to_string();
         let base_url = edit.base_url.read(cx).value().trim().to_string();
         let key = edit.key.read(cx).value().trim().to_string();
-        if name.is_empty() {
-            window.push_notification(
-                notifications::ai_settings_change_rejected("the provider needs a name"),
-                cx,
-            );
-            return;
-        }
-        if base_url.is_empty() {
-            window.push_notification(
-                notifications::ai_settings_change_rejected("the provider needs a base URL"),
-                cx,
-            );
-            return;
-        }
         let Some(mut config) = load_config(window, cx) else {
             return;
         };
-        if config.providers.contains_key(&name) && edit.original.as_deref() != Some(name.as_str()) {
+        let original = edit.original.clone();
+        let provider = Provider {
+            kind: edit.kind,
+            base_url,
+        };
+        if let Err(error) = config.put_provider(original.as_deref(), &name, provider) {
             window.push_notification(
-                notifications::ai_settings_change_rejected(&format!(
-                    "a provider named {name} already exists"
-                )),
+                notifications::ai_settings_change_rejected(&error.to_string()),
                 cx,
             );
             return;
         }
-        // The new kind must serve every model that points at this provider.
-        if let Some(original) = &edit.original
-            && let Some((alias, _)) = config.models.iter().find(|(_, model)| {
-                &model.provider == original && !model.capability.served_by(edit.kind)
-            })
-        {
-            window.push_notification(
-                notifications::ai_settings_change_rejected(&format!(
-                    "provider {name} cannot serve model {alias}"
-                )),
-                cx,
-            );
-            return;
-        }
-        if let Some(original) = &edit.original
-            && original != &name
-        {
-            config.providers.remove(original);
-            for model in config.models.values_mut() {
-                if &model.provider == original {
-                    model.provider.clone_from(&name);
-                }
-            }
-            if let Err(error) = keys::rename(original, &name) {
-                window.push_notification(notifications::ai_config_keychain_failed(&error), cx);
-                return;
-            }
-        }
-        if !key.is_empty()
-            && let Err(error) = keys::set(&name, &key)
-        {
-            window.push_notification(notifications::ai_config_keychain_failed(&error), cx);
-            return;
-        }
-        config.providers.insert(
-            name,
-            Provider {
-                kind: edit.kind,
-                base_url,
-            },
-        );
         if let Err(error) = ai::save_config(&config) {
             window.push_notification(notifications::ai_config_save_failed(&error), cx);
             return;
+        }
+        // The keychain follows the saved file, never the other way around.
+        let renamed = original.filter(|original| original != &name);
+        let keychain = renamed
+            .map_or(Ok(()), |original| keys::rename(&original, &name))
+            .and_then(|()| {
+                if key.is_empty() {
+                    Ok(())
+                } else {
+                    keys::set(&name, &key)
+                }
+            });
+        if let Err(error) = keychain {
+            window.push_notification(notifications::ai_config_keychain_failed(&error), cx);
         }
         self.provider_edit = None;
         self.provider_edit_target = None;
@@ -201,24 +163,13 @@ impl SettingsView {
         let Some(mut config) = load_config(window, cx) else {
             return;
         };
-        if let Some(alias) = config
-            .models
-            .iter()
-            .find(|(_, model)| model.provider == name)
-            .map(|(alias, _)| alias.clone())
-        {
+        if let Err(error) = config.remove_provider(name) {
             window.push_notification(
-                notifications::ai_settings_change_rejected(&format!(
-                    "provider {name} is used by model {alias}"
-                )),
+                notifications::ai_settings_change_rejected(&error.to_string()),
                 cx,
             );
             return;
         }
-        let Some(provider) = config.providers.remove(name) else {
-            return;
-        };
-        drop(provider);
         if let Err(error) = ai::save_config(&config) {
             window.push_notification(notifications::ai_config_save_failed(&error), cx);
             return;

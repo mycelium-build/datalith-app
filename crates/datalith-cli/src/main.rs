@@ -31,12 +31,14 @@ struct Cli {
 /// Every subcommand of the Datalith command line, one variant per command.
 #[derive(Subcommand)]
 enum Command {
-    /// Sort one note into the vault's folder tree with a decision model.
+    /// Sort one note into the vault's folder tree, or set the sorting defaults.
     Sort(commands::SortArgs),
-    /// Set, print, or remove a folder's purpose for the sorter.
+    /// Print, set, or remove a folder's purpose for the sorter.
     Purpose(commands::PurposeArgs),
-    /// Store or remove a provider's API key in the OS keychain.
-    Key(commands::KeyArgs),
+    /// The AI services models run on, and their API keys.
+    Provider(commands::ProviderArgs),
+    /// The models of the providers.
+    Model(commands::ModelArgs),
 }
 
 fn main() -> ExitCode {
@@ -57,6 +59,7 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Command::Sort(args) => commands::sort::run(args),
         Command::Purpose(args) => commands::purpose::run(args),
-        Command::Key(args) => commands::key::run(args),
+        Command::Provider(args) => commands::provider::run(args),
+        Command::Model(args) => commands::model::run(args),
     }
 }
