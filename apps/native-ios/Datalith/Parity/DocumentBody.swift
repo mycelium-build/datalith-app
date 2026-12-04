@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 
 // The registry of DocumentBody (architecture §12.7): what the content area shows for each body the
@@ -319,5 +320,35 @@ private struct AddTodoField: UIViewRepresentable {
       context.coordinator.request = focus.add
       field.becomeFirstResponder()
     }
+  }
+}
+
+/// Images of the open vault, their bytes through the core's data plane (`App.fileBytes`).
+enum Pictures {
+  /// The bytes of `path`, read off the main thread.
+  @MainActor static func bytes(_ path: String) async -> Data? {
+    let app = Core.shared.app
+    return await Task.detached { app.fileBytes(path: path) }.value
+  }
+
+  @MainActor static func image(_ path: String) async -> UIImage? {
+    guard let bytes = await bytes(path) else { return nil }
+    return await Task.detached { UIImage(data: bytes) }.value
+  }
+
+  /// At most `side` pixels on its longer side: the reader's images (1400), a card's cover (720).
+  @MainActor static func thumbnail(_ path: String, side: Int) async -> UIImage? {
+    guard let bytes = await bytes(path) else { return nil }
+    return await Task.detached {
+      guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: side,
+      ]
+      return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map {
+        UIImage(cgImage: $0)
+      }
+    }.value
   }
 }

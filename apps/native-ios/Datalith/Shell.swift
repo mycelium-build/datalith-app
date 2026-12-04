@@ -243,27 +243,23 @@ struct Shell: View {
     let model = model
     let visit = core.store.document.visit
     return DocumentFrame(
-      loadImage: { file in
-        guard let service = model.service else { return nil }
-        return await service.picture(file)
-      },
+      loadImage: { file in await Pictures.thumbnail(file, side: 1400) },
       position: { model.position(of: $0) },
       report: { model.report($0, $1) },
       anchor: { model.editorAnchorY = $0 },
       anchorY: model.editorAnchorY,
       todoFocus: model.todoFocus,
       touchMoved: { model.rowTouchMoved },
-      cover: { file in
-        guard let service = model.service else { return nil }
-        return await service.cover(file)
-      },
+      cover: { file in await Pictures.thumbnail(file, side: 720) },
       graph: { session in
         AnyView(GraphHost(session: session, dispatch: model.dispatch) { model.report(visit, $0) })
       },
       image: {
         AnyView(Group {
-          if model.visit == visit, let session = model.service, let path = model.path {
-            ImageViewer(session: session, path: path).id(session.url.appendingPathComponent(path))
+          if model.visit == visit, let path = model.path,
+            case .image(let unavailable) = core.store.document.body
+          {
+            ImageViewer(path: path, unavailable: unavailable).id(visit)
           }
         })
       })

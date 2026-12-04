@@ -158,10 +158,13 @@ private struct CellField: UIViewRepresentable {
       save()
       return false
     }
+    /// Escape, from the core's table (`Cell` scope); Return is the field's own.
     override var keyCommands: [UIKeyCommand]? {
-      let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(discard))
-      escape.wantsPriorityOverSystemBehavior = true
-      return [escape]
+      Keys.scope(.cell).filter { $0.id == .cellCancel }.map { shortcut in
+        let escape = UIKeyCommand(input: shortcut.input, modifierFlags: shortcut.flags, action: #selector(discard))
+        escape.wantsPriorityOverSystemBehavior = true
+        return escape
+      }
     }
     @objc func save() { submit(text ?? "") }
     @objc func discard() { cancel() }

@@ -1912,7 +1912,6 @@ dependencies = [
  "anyhow",
  "datalith-core",
  "datalith-vault",
- "percent-encoding",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",

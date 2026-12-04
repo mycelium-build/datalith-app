@@ -61,7 +61,7 @@ fn relocate_updates_links_and_keeps_bytes() -> Result<()> {
     ensure!(vault.read("Source.md")? == "[[Target#Heading|label]]");
     let moved = vault.relocate("Target.md", "Folder", "Target.md")?;
     ensure!(moved == "Folder/Target.md");
-    ensure!(vault.read_bytes(&moved)? == "é\r\n".as_bytes());
+    ensure!(std::fs::read(dir.path().join(&moved))? == "é\r\n".as_bytes());
     ensure!(vault.relocate("Folder/Target.md", "", "Source.md").is_err());
     Ok(())
 }

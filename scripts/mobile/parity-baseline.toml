@@ -15,12 +15,9 @@ format = 2
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ClipActivity.kt"]
 control = 12
 glyph = 1
-text = 14
-
-["apps/native-android/app/src/main/java/build/mycelium/datalith/native/MainActivity.kt"]
 text = 1
 
-["apps/native-android/app/src/main/java/build/mycelium/datalith/native/data/Clip.kt"]
+["apps/native-android/app/src/main/java/build/mycelium/datalith/native/MainActivity.kt"]
 text = 1
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/data/IntentRoutes.kt"]
@@ -43,9 +40,6 @@ glyph = 3
 control = 2
 text = 2
 
-["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/Shortcuts.kt"]
-text = 13
-
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/shell/TaskCheckbox.kt"]
 control = 2
 glyph = 2
@@ -53,7 +47,7 @@ glyph = 2
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/ImageViewer.kt"]
 control = 2
 glyph = 2
-text = 4
+text = 3
 
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/files/Drawer.kt"]
 control = 1
@@ -63,25 +57,19 @@ text = 1
 ["apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/note/Note.kt"]
 control = 1
 
-["apps/native-android/app/src/main/java/build/mycelium/datalith/native/workspace/Workspace.kt"]
-text = 1
-
 ["apps/native-ios/Datalith/AppModel.swift"]
-glyph = 1
-text = 4
+text = 3
 storage = 2
 
 ["apps/native-ios/Datalith/BrowserActions.swift"]
 text = 1
 
 ["apps/native-ios/Datalith/DatalithApp.swift"]
-control = 4
-glyph = 1
-text = 12
+control = 3
+text = 1
 
 ["apps/native-ios/Datalith/ImageViewer.swift"]
 control = 3
-text = 1
 
 ["apps/native-ios/Datalith/PaneSheet.swift"]
 control = 2
@@ -99,12 +87,8 @@ glyph = 7
 ["apps/native-ios/Datalith/ThemeFonts.swift"]
 text = 1
 
-["apps/native-ios/Datalith/VaultService.swift"]
-glyph = 5
-
 ["apps/native-ios/ShareExtension/ShareViewController.swift"]
 control = 4
-text = 5
 storage = 1
 
 ["apps/native-ios/Shared/ShareBarTheme.swift"]

@@ -12,6 +12,16 @@ final class SharedFile: Identifiable {
     self.temporaryDirectory = temporaryDirectory
   }
   deinit { if let temporaryDirectory { try? FileManager.default.removeItem(at: temporaryDirectory) } }
+
+  /// The core's share payload (capability `ShareOut`) as a temporary copy the sheet can read.
+  nonisolated static func copy(of payload: SharePayload?) throws -> SharedFile? {
+    guard let payload else { return nil }
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    let export = directory.appendingPathComponent(payload.name)
+    try payload.bytes.write(to: export, options: .atomic)
+    return SharedFile(url: export, text: payload.text, temporaryDirectory: directory)
+  }
 }
 
 struct ActivitySheet: UIViewControllerRepresentable {

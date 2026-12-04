@@ -91,69 +91,129 @@ private extension NSItemProvider {
 
 private struct ClipSheet: View {
   let context: NSExtensionContext
-  /// The core's words for this surface: it runs outside the app, with no core of its own.
-  private let words = clipView(locale: Locale.current.identifier(.bcp47))
+  private let locale = Locale.current.identifier(.bcp47)
   @AppStorage(ShareBarTheme.key, store: ShareBarTheme.store) private var themeData = Data()
   @Environment(\.colorScheme) private var scheme
-  @State private var content: SharedContent?
+  /// The core's clip of what was shared (§11, decision 15), and the title being typed.
+  @State private var draft: ClipDraft?
   @State private var title = ""
-  @State private var vaults: [SavedVault] = []
+  @State private var vaults: [ClipVault] = []
   @State private var selection = ""
+  @State private var folders: [String] = [""]
+  @State private var folder = ""
   @State private var saving = false
   @State private var error: String?
 
   var body: some View {
     let theme = (try? JSONDecoder().decode(ShareBarTheme.self, from: themeData)) ?? .defaults
     let color = Color(uiColor: UIColor(rgba: (theme.scheme ?? scheme) == .dark ? theme.dark : theme.light))
+    // The core's words for this surface: it runs outside the app, with no core of its own.
+    let vaultName = vaults.first { $0.grant == selection }?.name ?? ""
+    let words = clipView(locale: locale, vault: vaultName, folder: folder)
     return NavigationStack {
       Form {
-        TextField("Note title", text: $title).disabled(content == nil)
-        Picker("Vault", selection: $selection) {
-          ForEach(vaults) { item in Text(item.name).tag(item.id) }
+        TextField(words.nameLabel, text: $title).disabled(draft == nil)
+        if let draft { Text(draft.body).lineLimit(4).foregroundStyle(.secondary) }
+        // The destination row: the chosen vault's folders, then the other vaults.
+        Picker(words.destination, selection: destination) {
+          ForEach(destinations(root: words.root), id: \.tag) { place in Text(place.label).tag(place.tag) }
         }
         if let error { Text(error).foregroundStyle(.red).accessibilityAddTraits(.isStaticText) }
       }
       .scrollContentBackground(.hidden).background(color.ignoresSafeArea())
       .toolbarBackground(color, for: .navigationBar)
       .toolbarBackgroundVisibility(.visible, for: .navigationBar)
-      .navigationTitle("Save to Datalith Native").navigationBarTitleDisplayMode(.inline)
+      .navigationTitle(words.title).navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button(words.cancel) { context.cancelRequest(withError: CocoaError(.userCancelled)) } // parity-allow: clipper-cancel
             .disabled(saving)
         }.withoutSystemBarMaterial()
         ToolbarItem(placement: .confirmationAction) {
-          Button("Save") { Task { await save() } }
-            .disabled(saving || content == nil || selection.isEmpty || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          Button(words.save) { Task { await save() } }
+            .disabled(saving || draft == nil || selection.isEmpty || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }.withoutSystemBarMaterial()
       }
       .disabled(saving)
       .task {
-        let saved = SharedVaults.load()
-        vaults = saved.recent.filter { $0.canReceiveClip }
-        selection = vaults.first { $0.id == saved.current }?.id ?? vaults.first?.id ?? ""
-        if vaults.isEmpty { error = "Open a writable vault in Datalith Native to save a note." }
+        let start = clipStart(dataDir: SharedVaults.dataDirectory.path)
+        vaults = start.vaults.filter { SavedVault(id: $0.grant, name: $0.name).canReceiveClip }
+        if vaults.isEmpty { error = words.noVault }
+        let chosen = vaults.first { $0.grant == start.grant }?.grant ?? vaults.first?.grant ?? ""
+        choose(chosen, folder: chosen == start.grant ? start.folder : "")
         do {
           let input = try await SharedContent.read(context.inputItems.compactMap { $0 as? NSExtensionItem })
-          title = input.title
-          content = input
+          let shared = SharedInput(
+            text: input.text, subject: input.title.isEmpty ? nil : input.title,
+            url: input.url?.absoluteString, author: input.author, description: input.description,
+            image: input.image)
+          let made = clipDraft(
+            shared: shared, unixMs: Int64(Date().timeIntervalSince1970 * 1000),
+            utcOffsetMinutes: Int32(TimeZone.current.secondsFromGMT() / 60))
+          title = made.title
+          draft = made
         } catch { self.error = error.localizedDescription }
       }
     }.preferredColorScheme(theme.scheme)
   }
 
+  private struct Place {
+    let tag: String
+    let label: String
+  }
+
+  /// The chosen vault's folders (its root named `root`), then every other vault's root.
+  private func destinations(root: String) -> [Place] {
+    let name = vaults.first { $0.grant == selection }?.name ?? ""
+    let own = folders.map { path in
+      Place(tag: selection + "\n" + path, label: name + " › " + (path.isEmpty ? root : path))
+    }
+    let others = vaults.filter { $0.grant != selection }.map { vault in
+      Place(tag: vault.grant + "\n", label: vault.name)
+    }
+    return own + others
+  }
+
+  private var destination: Binding<String> {
+    Binding(
+      get: { selection + "\n" + folder },
+      set: { tag in
+        let parts = tag.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+        let grant = String(parts.first ?? "")
+        let path = parts.count > 1 ? String(parts[1]) : ""
+        if grant == selection { folder = path } else { choose(grant, folder: path) }
+      })
+  }
+
+  /// A vault and folder: the folders of that vault come from the core.
+  private func choose(_ grant: String, folder: String) {
+    selection = grant
+    self.folder = folder
+    guard let vault = vaults.first(where: { $0.grant == grant }) else { return }
+    let saved = SavedVault(id: vault.grant, name: vault.name)
+    Task.detached {
+      let listed = (try? saved.withFolder { try clipFolders(access: .folder(path: $0.path)) }) ?? [""]
+      await MainActor.run {
+        folders = listed.contains(folder) ? listed : listed + [folder]
+      }
+    }
+  }
+
   private func save() async {
-    guard !saving, let content, let vault = vaults.first(where: { $0.id == selection }) else { return }
+    guard !saving, let draft, let vault = vaults.first(where: { $0.grant == selection }) else { return }
     saving = true
     defer { saving = false }
-    let clip = Clip(title: title, source: content.url?.absoluteString ?? "", author: content.author,
-                    created: Date().ISO8601Format(Date.ISO8601FormatStyle(includingFractionalSeconds: true)),
-                    description: content.description, image: content.image,
-                    content: content.text.isEmpty ? content.url?.absoluteString ?? "" : content.text)
+    let saved = SavedVault(id: vault.grant, name: vault.name)
+    let (title, folder, data) = (title, folder, SharedVaults.dataDirectory.path)
     do {
-      try await Task.detached { try vault.write(clip) }.value
+      try await Task.detached {
+        _ = try saved.coordinatedWrite { root in
+          try clipSave(access: .folder(path: root.path), folder: folder, title: title, draft: draft)
+        }
+        clipRemember(dataDir: data, grant: saved.id, folder: folder)
+      }.value
       context.completeRequest(returningItems: nil)
-    } catch VaultError.File(let message) { self.error = message }
+    } catch ClipError.Failed(let reason) { self.error = reason }
     catch { self.error = error.localizedDescription }
   }
 }
@@ -166,17 +226,25 @@ private extension SavedVault {
     return FileManager.default.isWritableFile(atPath: url.path)
   }
 
-  func write(_ clip: Clip) throws {
+  /// Runs `body` on the vault's folder, inside its security scope.
+  func withFolder<T>(_ body: (URL) throws -> T) throws -> T {
     let url = try resolve()
     let access = url.startAccessingSecurityScopedResource()
     defer { if access { url.stopAccessingSecurityScopedResource() } }
-    var coordinationError: NSError?
-    var result: Result<String, Error>?
-    NSFileCoordinator().coordinate(writingItemAt: url, options: .forMerging, error: &coordinationError) { directory in
-      result = Result { try saveClip(root: directory.path, clip: clip) }
+    return try body(url)
+  }
+
+  /// Runs `body` on the vault's folder under file coordination: the app may be writing too.
+  func coordinatedWrite<T>(_ body: (URL) throws -> T) throws -> T {
+    try withFolder { url in
+      var coordinationError: NSError?
+      var result: Result<T, Error>?
+      NSFileCoordinator().coordinate(writingItemAt: url, options: .forMerging, error: &coordinationError) { directory in
+        result = Result { try body(directory) }
+      }
+      if let coordinationError { throw coordinationError }
+      guard let result else { throw CocoaError(.fileWriteUnknown) }
+      return try result.get()
     }
-    if let coordinationError { throw coordinationError }
-    guard let result else { throw CocoaError(.fileWriteUnknown) }
-    _ = try result.get()
   }
 }

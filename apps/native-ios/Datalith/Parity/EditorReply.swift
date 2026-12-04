@@ -198,37 +198,22 @@ final class EditorTextView: UITextView, DocumentShortcutSource {
   var textReported: (String, _ composing: Bool) -> Void = { _, _ in }
   private var lastViewport = CGSize.zero
 
-  /// The keyboard bar's keys that have a shortcut, and ✓, from the catalog.
-  private static let commands: [CommandEntry] = catalog(locale: "en").commands
-  /// The editing commands whose catalog shortcut the text view takes (Undo and Redo are the undo
-  /// manager's own ⌘Z and ⇧⌘Z).
-  private static let shortcuts: Set<CommandId> = [
-    .editorBold, .editorItalic, .editorWikilink, .editorHeading, .editorTask, .editorIndent,
-    .editorOutdent,
-  ]
+  /// The editor's keys, from the core's table (`Editor` scope). Undo and Redo are the undo
+  /// manager's own ⌘Z and ⇧⌘Z (capability `EditorUndo`).
+  private static let shortcuts: [Shortcut] = Keys.scope(.editor).filter {
+    $0.command != .editorUndo && $0.command != .editorRedo
+  }
 
   override var keyCommands: [UIKeyCommand]? {
     guard link != nil else { return nil }
-    var keys: [UIKeyCommand] = []
-    for entry in Self.commands where Self.shortcuts.contains(entry.id) {
-      guard let input = entry.shortcut else { continue }
-      keys.append(key(input, .command, #selector(runShortcut(_:)), entry))
+    return Self.shortcuts.enumerated().map { index, shortcut in
+      let command = UIKeyCommand(
+        action: #selector(runShortcut(_:)), input: shortcut.input,
+        modifierFlags: shortcut.flags, propertyList: index)
+      command.discoverabilityTitle = shortcut.label
+      command.wantsPriorityOverSystemBehavior = true
+      return command
     }
-    if let done = Self.commands.first(where: { $0.id == .editorDone }) {
-      keys.append(key("e", .command, #selector(finish(_:)), done))
-      keys.append(key(UIKeyCommand.inputEscape, [], #selector(finish(_:)), done))
-    }
-    return keys
-  }
-
-  private func key(
-    _ input: String, _ flags: UIKeyModifierFlags, _ action: Selector, _ entry: CommandEntry
-  ) -> UIKeyCommand {
-    let command = UIKeyCommand(
-      action: action, input: input, modifierFlags: flags, propertyList: entry.key)
-    command.discoverabilityTitle = entry.label
-    command.wantsPriorityOverSystemBehavior = true
-    return command
   }
 
   override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
@@ -241,10 +226,10 @@ final class EditorTextView: UITextView, DocumentShortcutSource {
   }
 
   @objc private func runShortcut(_ sender: UIKeyCommand) {
-    guard let key = sender.propertyList as? String,
-      let entry = Self.commands.first(where: { $0.key == key })
+    guard let index = sender.propertyList as? Int, Self.shortcuts.indices.contains(index),
+      let command = Self.shortcuts[index].command
     else { return }
-    link?.command(entry.id)
+    link?.command(command)
   }
 
   @objc private func finish(_ sender: Any?) { link?.command(.editorDone) }

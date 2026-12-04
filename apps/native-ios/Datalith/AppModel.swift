@@ -50,11 +50,9 @@ final class AppModel: EffectPresenter {
   var focusEditorOnOpen = true
   /// Where on screen the double tap that opened the note editor landed.
   var editorAnchorY: CGFloat?
-  var loading = false {
-    didSet { if !loading { dispatchPendingLinks() } }
-  }
-  private var pendingLinks: [DeepLink] = []
-  private var handlingLinks = false
+  var loading = false
+  /// `datalith://` links that came before the core started.
+  private var pendingLinks: [URL] = []
   private var restored = false
   private var didRestore = false
 
@@ -304,46 +302,21 @@ final class AppModel: EffectPresenter {
     } catch {}
   }
 
+  /// A `datalith://` link: the core reads it, as the desktop does, once it has started.
   func receive(_ url: URL) {
-    guard let link = parseDeepLink(url: url.absoluteString), case .open = link else { return }
-    pendingLinks.append(link)
+    pendingLinks.append(url)
     dispatchPendingLinks()
   }
 
   private func dispatchPendingLinks() {
-    guard restored, !loading, !handlingLinks, !pendingLinks.isEmpty else { return }
-    handlingLinks = true
-    Task {
-      defer { handlingLinks = false }
-      while !loading, !pendingLinks.isEmpty {
-        if case .open(let vault, let path) = pendingLinks.removeFirst() {
-          await openLink(vault: vault, path: path)
-        }
-      }
+    guard restored else { return }
+    let links = pendingLinks
+    pendingLinks = []
+    if !links.isEmpty {
+      picker = false
+      safariURL = nil
     }
-  }
-
-  /// An incoming link: this shell only resolves what needs its grants (the folder a link names);
-  /// the core opens it, from any screen, and recovers when it can't.
-  private func openLink(vault: String, path: String) async {
-    // Desktop settings::known_vault_paths considers the active disk vault first,
-    // followed by reachable recents.
-    let saved = SharedVaults.load().recent
-    var known = saved.compactMap(\.availableURL)
-    if let current = service?.url, current != VaultService.documentation,
-      (try? current.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-      known.insert(current, at: 0)
-    }
-    guard let key = relativeLinkPath(path: path) else { showToast("File not found: " + path); return }
-    picker = false
-    safariURL = nil
-    let folder = resolveLinkVault(id: vault, paths: known.map(\.path)).flatMap { target in
-      saved.first { $0.availableURL?.path == target }
-    }
-    core.dispatch(
-      .openLink(
-        vault: folder.map { .folder(grant: $0.id, name: $0.name) } ?? .named(name: vault),
-        path: key))
+    for url in links { core.dispatch(.deepLink(url: url.absoluteString)) }
   }
 
   /// ✓ and Read: a note or a Base's definition goes back through the core, which saves it.
@@ -399,11 +372,12 @@ final class AppModel: EffectPresenter {
   /// The system share sheet with `file` of the open vault, once its text is saved; after the core's
   /// sheet it was pressed in has gone.
   func share(title: String, text: String, file: String?) {
+    guard let file else { return }
+    let app = core.app
     Task {
-      guard let service, let file else { return }
       do {
-        let shared = try await service.shareFile(file)
-        guard self.service === service else { return }
+        let shared = try await Task.detached { try SharedFile.copy(of: app.sharePayload(file: file)) }.value
+        guard let shared else { return }
         if coreSheet || sheetShown { shareAfterSheet = shared } else { paneSharedFile = shared }
       } catch { showToast(fileMessage(error)) }
     }

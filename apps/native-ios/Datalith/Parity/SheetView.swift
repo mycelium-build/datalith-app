@@ -394,12 +394,13 @@ private struct TaskForm: View {
           }
         }
         .background {
-          // ⌥↑ ⌥↓: the keyboard's priority steps, as on the desktop.
+          // ⌥↑ ⌥↓: the core's priority steps (`TodoTask` scope), as on the desktop.
           HStack {
-            Button(task.priorityUp) { edit(.priorityStep(up: true)) }
-              .keyboardShortcut(.upArrow, modifiers: .option)
-            Button(task.priorityDown) { edit(.priorityStep(up: false)) }
-              .keyboardShortcut(.downArrow, modifiers: .option)
+            ForEach(Keys.scope(.todoTask), id: \.self) { shortcut in
+              let up = shortcut.id == .priorityUp
+              Button(up ? task.priorityUp : task.priorityDown) { edit(.priorityStep(up: up)) }
+                .keyboardShortcut(shortcut.keyEquivalent, modifiers: shortcut.modifiers)
+            }
           }.opacity(0).accessibilityHidden(true).allowsHitTesting(false)
         }
       }

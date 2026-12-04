@@ -1,8 +1,4 @@
 //! Native vault sessions. Paths crossing this boundary are relative to the selected folder.
-mod clip;
-mod deeplink;
-pub use clip::*;
-pub use deeplink::*;
 mod file_actions;
 mod tree;
 
@@ -173,12 +169,6 @@ impl Vault {
     /// Returns an error for inaccessible paths or non-UTF-8 documents.
     pub fn read(&self, path: &str) -> Result<String, VaultError> {
         Ok(source::read_to_string(&self.file(path)?)?)
-    }
-
-    /// # Errors
-    /// The resource must be a readable file inside this vault.
-    pub fn read_bytes(&self, path: &str) -> Result<Vec<u8>, VaultError> {
-        Ok(source::read(&self.file(path)?)?.into_owned())
     }
 
     /// Reconciles an open document after a native file presenter observes its replacement.

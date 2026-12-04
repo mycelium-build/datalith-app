@@ -196,10 +196,23 @@ private struct SearchField: UIViewRepresentable {
       super.didMoveToWindow()
       if window != nil { DispatchQueue.main.async { [weak self] in self?.becomeFirstResponder() } }
     }
+    /// The search field's keys, from the core's table (`Search` scope).
     override var keyCommands: [UIKeyCommand]? {
-      [(UIKeyCommand.inputUpArrow, #selector(up)), (UIKeyCommand.inputDownArrow, #selector(down)),
-       (UIKeyCommand.inputEscape, #selector(escape)), ("\r", #selector(enter))].map { input, action in
-        let key = UIKeyCommand(input: input, modifierFlags: [], action: action)
+      Keys.scope(.search).map { shortcut in
+        let action: Selector =
+          switch shortcut.id {
+          case .searchUp: #selector(up)
+          case .searchDown: #selector(down)
+          case .searchClose: #selector(escape)
+          case .searchOpen: #selector(enter)
+          case .noteNew, .folderNew, .search, .editToggle, .navBack, .navForward, .settingsOpen,
+            .dismiss, .baseViewPrevious, .baseViewNext, .todoSearch, .todoAdd, .editorBold,
+            .editorItalic, .editorWikilink, .editorUndo, .editorRedo, .editorDone, .priorityUp,
+            .priorityDown, .cellCommit, .cellCancel:
+            #selector(escape)
+          }
+        let key = UIKeyCommand(input: shortcut.input, modifierFlags: shortcut.flags, action: action)
+        key.discoverabilityTitle = shortcut.label
         key.wantsPriorityOverSystemBehavior = true
         return key
       }

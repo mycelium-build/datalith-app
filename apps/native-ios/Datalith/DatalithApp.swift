@@ -145,69 +145,30 @@ private struct ShellHost: UIViewControllerRepresentable {
 }
 
 private final class DocumentController: UIHostingController<Shell>, DocumentShortcutSource {
+  /// The window's shortcuts the core lists now (`ShellView.shortcuts`); the todo list's two
+  /// field keys focus its fields, every other one goes back to the core.
   override var keyCommands: [UIKeyCommand]? {
     let model = rootView.model
-    guard !model.settings, !model.coreSheet, !model.picker, model.safariURL == nil,
-      presentedViewController == nil
-    else { return nil }
-    if model.editing {
-      return [
-        command(UIKeyCommand.inputEscape, [], #selector(finish), "Finish editing"),
-        command("e", .command, #selector(finish), "Finish editing"),
-      ]
+    guard !model.picker, model.safariURL == nil, presentedViewController == nil else { return nil }
+    return Core.shared.store.shell.shortcuts.map { shortcut in
+      let command = UIKeyCommand(
+        action: #selector(run(_:)), input: shortcut.input, modifierFlags: shortcut.flags,
+        propertyList: Keys.table.firstIndex(of: shortcut) ?? -1)
+      command.discoverabilityTitle = shortcut.label
+      command.wantsPriorityOverSystemBehavior = true
+      return command
     }
-    if model.searching {
-      return [command(UIKeyCommand.inputEscape, [], #selector(closeSearch), "Close search")]
-    }
-    var commands = [
-      command("k", .command, #selector(search), "Search vault"),
-      command("f", [.command, .shift], #selector(search), "Search vault"),
-    ]
-    if case .base(let base) = Core.shared.store.document.body {
-      if base.cell == nil {
-        commands.append(command(UIKeyCommand.inputLeftArrow, [.command, .alternate], #selector(previousView), "Previous base view"))
-        commands.append(command(UIKeyCommand.inputRightArrow, [.command, .alternate], #selector(nextView), "Next base view"))
-        if Core.shared.store.bars.bar.items.contains(where: { $0.command == .baseEditDefinition && $0.enabled }) {
-          commands.append(command("e", .command, #selector(edit), "Edit document"))
-        }
-      }
-      return commands
-    }
-    if case .todo(let todo) = Core.shared.store.document.body {
-      commands.append(command("f", .command, #selector(searchTasks), "Search tasks"))
-      if todo.canAdd { commands.append(command("n", .command, #selector(addTask), "Add task")) }
-      return commands
-    }
-    // The core's content bar offers Edit: the same command.
-    let editable = Core.shared.store.bars.bar.items.contains { $0.command == .noteEdit && $0.enabled }
-    if editable, traitCollection.horizontalSizeClass == .regular || !model.drawer {
-      commands.append(command("e", .command, #selector(edit), "Edit document"))
-    }
-    return commands
   }
 
-  private func command(_ input: String, _ flags: UIKeyModifierFlags, _ action: Selector, _ title: String) -> UIKeyCommand {
-    let command = UIKeyCommand(input: input, modifierFlags: flags, action: action)
-    command.discoverabilityTitle = title
-    command.wantsPriorityOverSystemBehavior = true
-    return command
-  }
-  @objc private func previousView() { rootView.model.dispatch(.baseViewStep(forward: false)) }
-  @objc private func nextView() { rootView.model.dispatch(.baseViewStep(forward: true)) }
-  @objc private func finish() {
-    view.endEditing(true)
-    Task { await rootView.model.done() }
-  }
-  @objc private func searchTasks() { rootView.model.todoFocus.search += 1 }
-  @objc private func addTask() { rootView.model.todoFocus.add += 1 }
-  @objc private func edit() {
+  @objc private func run(_ sender: UIKeyCommand) {
+    guard let index = sender.propertyList as? Int, Keys.table.indices.contains(index) else { return }
     let model = rootView.model
-    if case .base = Core.shared.store.document.body {
-      model.dispatch(.command(id: .baseEditDefinition))
-    } else {
-      model.dispatch(.command(id: .noteEdit))
+    switch Keys.table[index].id {
+    case .todoSearch: model.todoFocus.search += 1
+    case .todoAdd: model.todoFocus.add += 1
+    case let id:
+      if id == .editToggle, model.editing { view.endEditing(true) }
+      model.dispatch(.shortcut(id: id))
     }
   }
-  @objc private func search() { rootView.model.showSearch() }
-  @objc private func closeSearch() { rootView.model.searching = false }
 }

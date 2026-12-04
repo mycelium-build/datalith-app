@@ -1,20 +1,21 @@
 import SwiftUI
 
 struct ImageViewer: View {
-  let session: VaultService
   let path: String
+  /// The core's words when the bytes are no image.
+  let unavailable: String
   @State private var bitmap: UIImage?
   @State private var failed = false
 
   var body: some View {
     Group {
       if let bitmap { ImageViewport(bitmap: bitmap, filename: path.filename) }
-      else if failed { Text("Preview unavailable").foregroundStyle(Theme.muted) }
+      else if failed { Text(unavailable).foregroundStyle(Theme.muted) }
       else { ProgressView() }
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
       .task {
-        do { bitmap = try await session.image(path) }
-        catch { failed = true }
+        bitmap = await Pictures.image(path)
+        failed = bitmap == nil
       }
   }
 }

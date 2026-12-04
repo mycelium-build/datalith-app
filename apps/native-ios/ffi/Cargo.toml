@@ -13,7 +13,6 @@ crate-type = ["lib"]
 [dependencies]
 serde_json.workspace = true
 yaml_serde.workspace = true
-percent-encoding.workspace = true
 anyhow.workspace = true
 datalith-core.workspace = true
 datalith-vault.workspace = true
