@@ -10,6 +10,8 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::channel::ChannelPaths as _;
+
 const MACHINE_ID_SCHEMA_VERSION: u32 = 1;
 const MACHINE_ID_FILE: &str = "machine-id.json";
 
