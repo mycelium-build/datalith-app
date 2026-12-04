@@ -279,7 +279,7 @@ fn wanted(state: &State) -> Option<Wanted> {
     };
     let (markdown, source, draft) = match &visit.content {
         Content::Note(note) => (true, note.source.clone(), note.draft.clone()),
-        Content::Base(doc) => (false, doc.source.clone(), None),
+        Content::Base(doc) => (false, doc.source.clone(), doc.draft.clone()),
         _ => return None,
     };
     Some(Wanted {
@@ -595,6 +595,7 @@ pub fn saved(
     };
     editor.saving = None;
     let name = file_name(&editor.path);
+    let (session, visit) = (editor.session, editor.visit);
     match result {
         Ok(overwrote) => {
             editor.base = Arc::clone(text);
@@ -603,6 +604,20 @@ pub fn saved(
             editor.draft = editor.draft_after_save;
             // A note written again after another app deleted it already said so.
             let recreated = std::mem::take(&mut editor.recreating);
+            // A Base keeps its definition while it is read again: Edit definition opened before
+            // that read comes back starts from what was saved, not from the text before it.
+            if let Some(Content::Base(doc)) = state
+                .vault
+                .as_mut()
+                .filter(|vault| vault.session == session)
+                .and_then(|vault| vault.visit.as_mut())
+                .filter(|shown| shown.id == visit)
+                .map(|shown| &mut shown.content)
+            {
+                text.as_ref().clone_into(&mut doc.source);
+                doc.draft = None;
+                doc.draft_conflict = None;
+            }
             if recreated {
                 // The note written again shows in the tree once it is read after the save.
                 crate::files::read_tree(state, out);
@@ -927,9 +942,11 @@ pub fn restore_draft(state: &mut State, out: &mut Outbox) -> bool {
     };
     let conflict = match &visit.content {
         Content::Note(note) if note.draft.is_some() => note.draft_conflict.clone(),
+        Content::Base(doc) if doc.draft.is_some() => doc.draft_conflict.clone(),
         _ => return false,
     };
-    if !writable || visit.kind != FileRowKind::Note || visit.editing() {
+    if !writable || !matches!(visit.kind, FileRowKind::Note | FileRowKind::Base) || visit.editing()
+    {
         return false;
     }
     state.next_generation = generation;

@@ -462,9 +462,26 @@ impl VaultSession {
         let text = String::from_utf8(bytes.into_owned())
             .map_err(|_| "the file is not UTF-8 text".to_owned())?;
         self.note_identity(&path);
+        let (draft, draft_conflict) = self.pending_draft(&path, &text);
+        Ok(NoteContent {
+            draft,
+            draft_conflict,
+            ..self.render(&path, text)
+        })
+    }
+
+    /// The text the editor staged for the file at `key` (a note or a Base definition) and never
+    /// wrote, when it differs from `text`, the file's: [`Self::read_note`]'s rule.
+    #[must_use]
+    pub fn read_draft(&self, key: &str, text: &str) -> (Option<String>, Option<DraftConflict>) {
+        self.resolve(key)
+            .map_or((None, None), |path| self.pending_draft(&path, text))
+    }
+
+    fn pending_draft(&self, path: &Path, text: &str) -> (Option<String>, Option<DraftConflict>) {
         let mut edit = self
             .writable
-            .then(|| draft::Edit::open_in(&self.drafts, &path, text.clone()).ok())
+            .then(|| draft::Edit::open_in(&self.drafts, path, text.to_owned()).ok())
             .flatten()
             .filter(|edit| {
                 edit.pending
@@ -472,16 +489,12 @@ impl VaultSession {
                     .is_some_and(|pending| *pending != text)
             });
         // The file changed since the draft was typed over it (a sync while the app was closed):
-        // the draft wins, as in editing, and the other version is kept beside the note.
+        // the draft wins, as in editing, and the other version is kept beside the file.
         let draft_conflict = edit
             .as_mut()
             .filter(|edit| edit.base() != text)
-            .map(|edit| self.keep_conflict(&path, &text, edit));
-        Ok(NoteContent {
-            draft: edit.and_then(|edit| edit.pending),
-            draft_conflict,
-            ..self.render(&path, text)
-        })
+            .map(|edit| self.keep_conflict(path, text, edit));
+        (edit.and_then(|edit| edit.pending), draft_conflict)
     }
 
     /// Writes `theirs`, the version of `path` a restored draft replaces, to `Name (conflict).md`

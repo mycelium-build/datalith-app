@@ -39,7 +39,7 @@ use crate::files::{self, Sheet};
 use crate::strings::{self, TextId};
 use crate::toasts;
 use crate::update::{Job, Outbox, State};
-use crate::vault::VaultSession;
+use crate::vault::{DraftConflict, VaultSession};
 use crate::view::{FileRowKind, GraphFindRow, SheetView, ToastKind};
 
 // ---------------------------------------------------------------------------------------------
@@ -365,6 +365,9 @@ pub struct BaseQueried {
     pub selected: Option<String>,
     /// The view's rows, or why the definition or its query failed.
     pub data: Result<Arc<BaseData>, String>,
+    /// A definition the editor staged and never wrote (a failed save), as a note's draft.
+    pub draft: Option<String>,
+    pub draft_conflict: Option<DraftConflict>,
 }
 
 /// A write a Base asks for, on io-serial.
@@ -407,11 +410,14 @@ pub fn query(
         views: Vec::new(),
         selected: None,
         data: Err(reason),
+        draft: None,
+        draft_conflict: None,
     };
     let (source, writable) = match session.read_todo(path) {
         Ok(read) => read,
         Err(reason) => return failed(reason),
     };
+    let (draft, draft_conflict) = session.read_draft(path, &source);
     let definition = match BaseDefinition::parse(&source) {
         Ok(definition) => definition,
         Err(error) => {
@@ -421,6 +427,8 @@ pub fn query(
                 views: Vec::new(),
                 selected: None,
                 data: Err(error.to_string()),
+                draft,
+                draft_conflict,
             };
         }
     };
@@ -443,6 +451,8 @@ pub fn query(
         views,
         selected,
         data: data.map(Arc::new),
+        draft,
+        draft_conflict,
     }
 }
 
@@ -684,6 +694,9 @@ pub struct BaseDoc {
     pub column: Option<String>,
     /// The latest query asked: an older result is dropped.
     pub seq: u64,
+    /// The definition's draft, as read: Edit definition starts from it (`editor::restore_draft`).
+    pub draft: Option<String>,
+    pub draft_conflict: Option<DraftConflict>,
 }
 
 impl BaseDoc {
@@ -802,6 +815,8 @@ pub fn queried(state: &mut State, session: u64, visit: u64, seq: u64, queried: B
         views,
         selected,
         data,
+        draft,
+        draft_conflict,
     } = queried;
     // A graph starts where the visit was left (decision 3), or where the graph it replaces was.
     let restore = shown.position.clone().or_else(|| shown.restore.clone());
@@ -824,6 +839,8 @@ pub fn queried(state: &mut State, session: u64, visit: u64, seq: u64, queried: B
             }
             doc.source = source;
             doc.writable = writable;
+            doc.draft = draft;
+            doc.draft_conflict = draft_conflict;
             doc.views = views;
             doc.selected = selected;
             if left {
@@ -856,6 +873,8 @@ pub fn queried(state: &mut State, session: u64, visit: u64, seq: u64, queried: B
                 kept: Vec::new(),
                 column: None,
                 seq: 0,
+                draft,
+                draft_conflict,
             };
             doc.data = Some(data.map(|data| keep_columns(&mut doc.kept, data)));
             *content = Content::Base(Box::new(doc));

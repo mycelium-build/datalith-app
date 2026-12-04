@@ -362,6 +362,8 @@ impl JobContext {
                         views: Vec::new(),
                         selected: None,
                         data: Err("the vault was closed".to_owned()),
+                        draft: None,
+                        draft_conflict: None,
                     },
                     |current| {
                         crate::base::query(

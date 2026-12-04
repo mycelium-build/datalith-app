@@ -535,3 +535,105 @@ fn a_qualified_column_writes_its_property() {
         "{todo}"
     );
 }
+
+fn definition_text(shell: &TestShell) -> Option<String> {
+    match shell.snapshot().document?.body {
+        DocumentBody::BaseDefinition { editor } => Some(editor.text),
+        _ => None,
+    }
+}
+
+fn type_definition(shell: &mut TestShell, text: &str) {
+    let at = u32::try_from(text.encode_utf16().count()).unwrap_or_default();
+    shell.edit(|session| {
+        session.text_changed(EditorInput {
+            text: text.to_owned(),
+            selection: TextRange { start: at, end: at },
+            composing: false,
+            platform_undo: None,
+            paste: false,
+        });
+    });
+}
+
+/// Edit definition again right after a save, before the Base is read again, starts from what
+/// was saved: a second save keeps the first edit.
+#[test]
+fn the_definition_edited_again_starts_from_what_was_saved() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let vault = dir.path().join("books");
+    std::fs::create_dir_all(&vault).unwrap_or_else(|error| panic!("{error}"));
+    let file = vault.join("Library.base");
+    std::fs::write(
+        &file,
+        "views:\n  - type: table\n    name: Books\n    order: [file.name]\n",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    let vault = vault
+        .canonicalize()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let mut shell = TestShell::new(config(dir.path())).deferring_jobs();
+    shell.dispatch(Action::AppStarted);
+    shell.complete_jobs();
+    shell.dispatch(Action::VaultPicked {
+        grant: vault.display().to_string(),
+        name: "books".to_owned(),
+    });
+    shell.complete_jobs();
+    open(&mut shell, "Library.base");
+    shell.complete_jobs();
+    command(&mut shell, CommandId::BaseEditDefinition);
+    shell.complete_jobs();
+    let first = definition_text(&shell)
+        .unwrap_or_else(|| panic!("not editing"))
+        .replace("name: Books", "name: Shelf");
+    type_definition(&mut shell, &first);
+    shell.dispatch(Action::EditorKeyboardDone);
+    // The save runs; the Base's read after it has not come back yet.
+    while let Some(job) = shell.pending_jobs().front() {
+        let saving = matches!(job, datalith_native_core::update::Job::SaveNote { .. });
+        shell.complete_job();
+        if saving {
+            break;
+        }
+    }
+    assert!(disk(&file).contains("name: Shelf"));
+    command(&mut shell, CommandId::BaseEditDefinition);
+    let again = definition_text(&shell).unwrap_or_else(|| panic!("not editing again"));
+    assert!(again.contains("name: Shelf"), "{again}");
+    type_definition(&mut shell, &format!("{again}# kept\n"));
+    shell.dispatch(Action::EditorKeyboardDone);
+    shell.complete_jobs();
+    let saved = disk(&file);
+    assert!(
+        saved.contains("name: Shelf") && saved.contains("# kept"),
+        "{saved}"
+    );
+}
+
+/// A definition whose save failed is in a draft: the Base opens in definition editing with it,
+/// as a note does, and saves it.
+#[test]
+fn a_definition_draft_is_restored_when_the_base_opens() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let vault = dir.path().join("books");
+    std::fs::create_dir_all(&vault).unwrap_or_else(|error| panic!("{error}"));
+    let vault = vault
+        .canonicalize()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let file = vault.join("Library.base");
+    let saved = "views:\n  - type: table\n    name: Books\n    order: [file.name]\n";
+    std::fs::write(&file, saved).unwrap_or_else(|error| panic!("{error}"));
+    let typed = saved.replace("name: Books", "name: Shelf");
+    let mut edit = datalith_vault::draft::Edit::open_in(
+        &dir.path().join("data/drafts"),
+        &file,
+        saved.to_owned(),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    edit.stage(&typed).unwrap_or_else(|error| panic!("{error}"));
+    let (mut shell, _) = open_folder(dir.path(), &vault);
+    open(&mut shell, "Library.base");
+    assert_eq!(definition_text(&shell).as_deref(), Some(typed.as_str()));
+    assert_eq!(disk(&file), typed, "the draft saves at once");
+}

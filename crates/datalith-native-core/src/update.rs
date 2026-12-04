@@ -1282,7 +1282,11 @@ fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
             visit,
             seq,
             queried,
-        } => crate::base::queried(state, session, visit, seq, queried),
+        } => {
+            crate::base::queried(state, session, visit, seq, queried);
+            // A definition left in a draft opens in editing with it, as a note's does.
+            crate::editor::restore_draft(state, out);
+        }
         JobResult::BaseWritten {
             session,
             visit,
