@@ -875,9 +875,7 @@ fn task_edited(state: &mut State, change: TodoEdit, out: &mut Outbox) {
     };
     let at = index(*id);
     edit(state, out, |workspace| {
-        if workspace.task(at).is_none() {
-            return None;
-        }
+        workspace.task(at)?;
         match change {
             TodoEdit::Priority { priority } => {
                 let token = priority.map_or_default(|letter| format!("({letter})"));

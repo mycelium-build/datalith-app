@@ -116,9 +116,11 @@ pub fn editable_source(source: &str, has_frontmatter: bool) -> bool {
     has_frontmatter
 }
 
-/// The front matter key a cell of `property` writes: the note property's own name, `rating` for
-/// `rating` and `note.rating` alike. `None` for a file or formula value, and for a nested path
-/// (`note.review.owner`), which a top-level key cannot hold.
+/// The front matter key a cell of `property` writes.
+///
+/// The note property's own name, `rating` for `rating` and `note.rating` alike. `None` for a file
+/// or formula value, and for a nested path (`note.review.owner`), which a top-level key cannot
+/// hold.
 #[must_use]
 pub fn frontmatter_key(property: &DisplayProperty) -> Option<&str> {
     match &property.path {
