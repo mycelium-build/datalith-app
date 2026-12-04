@@ -179,6 +179,10 @@
       "Success",
       "Warning",
       "Error"
+    ],
+    "VaultLoadStep": [
+      "Downloading",
+      "Indexing"
     ]
   },
   "commands": [
@@ -1637,7 +1641,10 @@
     "todo.task.priority_none": "None",
     "todo.task.priority_up": "Increase priority",
     "todo.task.set_date": "Set date",
-    "todo.task.title": "Task"
+    "todo.task.title": "Task",
+    "vault.downloading": "Downloading from iCloud Drive…",
+    "vault.downloading.count": "Downloading from iCloud Drive… {done}/{total}",
+    "vault.indexing.count": "Indexing your vault… {done}/{total}"
   },
   "surfaces": [
     {

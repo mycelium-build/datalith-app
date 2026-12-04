@@ -199,6 +199,12 @@ impl State {
             sidebar_hidden: self.layout == LayoutClass::Wide && self.sidebar_hidden,
             settings: self.settings.clone(),
             shortcuts: crate::shortcuts::active(self),
+            vault_loading: self
+                .vault
+                .as_ref()
+                .filter(|vault| vault.index == crate::search::Index::Building)
+                .and_then(|vault| vault.loading)
+                .map(|progress| progress.view(&self.config.locale)),
         }
     }
 
@@ -563,6 +569,8 @@ pub enum JobResult {
     Indexed {
         session: u64,
         state: Option<bool>,
+        /// The step it is at while `state` is `None`: downloading while it opens, then indexing.
+        progress: Option<crate::loading::LoadProgress>,
     },
     Searched {
         session: u64,
@@ -1266,7 +1274,8 @@ fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
         JobResult::Indexed {
             session,
             state: index,
-        } => crate::search::indexed(state, session, index, out),
+            progress,
+        } => crate::search::indexed(state, session, index, progress, out),
         JobResult::Searched {
             session,
             seq,

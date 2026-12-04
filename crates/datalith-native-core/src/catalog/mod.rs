@@ -303,6 +303,7 @@ pub const CLOSED_KINDS: &[ClosedKind] = &[
     ClosedKind::of::<crate::search::SearchBody>(),
     ClosedKind::of::<crate::base::BaseBody>(),
     ClosedKind::of::<crate::settings::SettingControl>(),
+    ClosedKind::of::<crate::loading::VaultLoadStep>(),
 ];
 
 /// The generic renderers each registry folder also holds, besides one file per closed kind.

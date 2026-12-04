@@ -21,6 +21,10 @@ impl Platform for NoPlatform {
     fn today(&self) -> String {
         "2026-12-02".to_owned()
     }
+    fn download(&self, _paths: Vec<String>) -> Vec<String> {
+        Vec::new()
+    }
+    fn log(&self, _message: String) {}
 }
 
 struct Sink(Mutex<mpsc::Sender<Update>>);
@@ -243,4 +247,178 @@ fn a_throwing_sink_stops_the_core_and_dispatch_reports_it() -> Result<(), String
         }
     }
     Err("dispatch kept succeeding after the sink failed".to_owned())
+}
+
+/// iCloud Drive as the core sees it: `.Name.md.icloud` placeholders. Each `download` call waits
+/// for the test, then brings the first placeholder still there down as its file.
+struct Cloud {
+    calls: Mutex<mpsc::Sender<()>>,
+    gate: Mutex<mpsc::Receiver<()>>,
+    logs: Mutex<Vec<String>>,
+}
+
+impl Platform for Cloud {
+    fn resolve_vault(&self, grant: String) -> Result<VaultAccess, PlatformError> {
+        Ok(VaultAccess::Folder { path: grant })
+    }
+    fn release_vault(&self, _grant: String) {}
+    fn today(&self) -> String {
+        "2026-12-04".to_owned()
+    }
+    fn download(&self, paths: Vec<String>) -> Vec<String> {
+        if let Ok(calls) = self.calls.lock() {
+            let _ = calls.send(());
+        }
+        if let Ok(gate) = self.gate.lock() {
+            let _ = gate.recv_timeout(Duration::from_secs(10));
+        }
+        let placeholder = |path: &str| {
+            let path = std::path::Path::new(path);
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            path.with_file_name(format!(".{name}.icloud"))
+        };
+        let mut pending: Vec<String> = paths
+            .into_iter()
+            .filter(|path| placeholder(path).exists())
+            .collect();
+        pending.sort();
+        if let Some(first) = pending.first() {
+            let _ = std::fs::rename(placeholder(first), first);
+        }
+        pending
+    }
+    fn log(&self, message: String) {
+        if let Ok(mut logs) = self.logs.lock() {
+            logs.push(message);
+        }
+    }
+}
+
+/// Opening a vault whose files are partly in the cloud shows "Downloading from iCloud Drive… n/N"
+/// as they arrive, then "Indexing your vault…", then nothing once it is ready; every note,
+/// downloaded ones included, is in the tree.
+#[test]
+#[expect(clippy::too_many_lines, reason = "one opening, step by step")]
+fn opening_a_cloud_vault_shows_downloading_then_indexing() -> Result<(), String> {
+    let error = |error: std::io::Error| error.to_string();
+    let dir = tempfile::tempdir().map_err(error)?;
+    let vault = dir.path().join("Cloud");
+    std::fs::create_dir_all(vault.join("Folder")).map_err(error)?;
+    std::fs::write(vault.join("Local.md"), "# Local").map_err(error)?;
+    std::fs::write(vault.join(".A.md.icloud"), "").map_err(error)?;
+    std::fs::write(vault.join("Folder/.B.md.icloud"), "").map_err(error)?;
+
+    let (calls, called) = mpsc::channel();
+    let (release, gate) = mpsc::channel();
+    let cloud = Arc::new(Cloud {
+        calls: Mutex::new(calls),
+        gate: Mutex::new(gate),
+        logs: Mutex::default(),
+    });
+    let (sender, updates) = mpsc::channel();
+    let app = App::new(
+        config(&dir.path().join("data")),
+        cloud.clone(),
+        Arc::new(Sink(Mutex::new(sender))),
+    )
+    .map_err(|error| error.to_string())?;
+    dispatch(&app, Action::AppStarted)?;
+    while next(&updates)?.shell.is_none_or(|shell| shell.loading) {}
+    dispatch(
+        &app,
+        Action::VaultPicked {
+            grant: vault.display().to_string(),
+            name: "Cloud".to_owned(),
+        },
+    )?;
+
+    // The status line as the shell reads it, each new one once.
+    let mut lines: Vec<Option<String>> = Vec::new();
+    let mut read = |until: &dyn Fn(&Option<String>) -> bool| -> Result<(), String> {
+        loop {
+            if let Some(shell) = next(&updates)?.shell {
+                let line = shell.vault_loading.map(|loading| loading.text);
+                if lines.last() != Some(&line) {
+                    lines.push(line.clone());
+                }
+                if until(&line) {
+                    return Ok(());
+                }
+            }
+        }
+    };
+    let wait_call = || {
+        called
+            .recv_timeout(Duration::from_secs(10))
+            .map_err(|error| format!("no download call: {error}"))
+    };
+    let downloading = |done: u32| Some(format!("Downloading from iCloud Drive… {done}/2"));
+    // Each call brings one file down; the core reports before it asks again.
+    wait_call()?;
+    let _ = release.send(());
+    read(&|line| *line == downloading(0))?;
+    wait_call()?;
+    let _ = release.send(());
+    read(&|line| *line == downloading(1))?;
+    wait_call()?;
+    let _ = release.send(());
+    read(&Option::is_none)?;
+
+    let indexing = |line: &Option<String>| {
+        line.as_deref()
+            .is_some_and(|text| text.starts_with("Indexing your vault…"))
+    };
+    let first_index = lines.iter().position(indexing);
+    assert!(first_index.is_some(), "never indexing: {lines:?}");
+    // In order: downloading, indexing, nothing.
+    assert_eq!(lines.first(), Some(&None));
+    assert_eq!(lines.get(1), Some(&downloading(0)), "{lines:?}");
+    assert_eq!(lines.get(2), Some(&downloading(1)), "{lines:?}");
+    let after = lines.iter().skip(3);
+    assert!(
+        after
+            .clone()
+            .take_while(|line| !indexing(line))
+            .all(|line| *line == downloading(2)),
+        "{lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .skip(first_index.unwrap_or_default())
+            .all(|line| line.is_none() || indexing(line)),
+        "{lines:?}"
+    );
+    assert_eq!(lines.last(), Some(&None));
+    for line in lines.iter().flatten().filter(|line| line.contains('/')) {
+        if line.starts_with("Indexing") {
+            assert!(line.ends_with("/3"), "{line}");
+        }
+    }
+
+    let sidebar = app.snapshot().sidebar.ok_or("no sidebar")?;
+    let names: Vec<&str> = sidebar.rows.iter().map(|row| row.name.as_str()).collect();
+    assert!(
+        names.contains(&"A.md") && names.contains(&"Local.md"),
+        "{names:?}"
+    );
+    let logs = cloud
+        .logs
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone();
+    for step in [
+        "open: grant",
+        "download: 2 of 3",
+        "download: 2 files local",
+        "open: catalog",
+        "tree: ",
+        "indexing: 3 of 3 files indexed",
+    ] {
+        assert!(
+            logs.iter().any(|log| log.starts_with(step)),
+            "{step} missing: {logs:?}"
+        );
+    }
+    Ok(())
 }

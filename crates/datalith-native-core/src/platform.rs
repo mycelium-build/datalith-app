@@ -108,6 +108,13 @@ pub trait Platform: Send + Sync {
     fn release_vault(&self, grant: String);
     /// The local date, ISO 8601: Rust cannot read the local offset safely on mobile.
     fn today(&self) -> String;
+    /// Of `paths`, absolute paths of a `Folder` vault's files, those not local yet (kept only in
+    /// the cloud), whose download it starts. Called again with the rest until none is left; a host
+    /// whose files are always local returns nothing.
+    fn download(&self, paths: Vec<String>) -> Vec<String>;
+    /// A line for the system log (subsystem `build.mycelium.datalith.core`, category `vault`):
+    /// how long each step of opening a vault took.
+    fn log(&self, message: String);
 }
 
 /// Where the core delivers state and effects. Called on the core thread, in order.

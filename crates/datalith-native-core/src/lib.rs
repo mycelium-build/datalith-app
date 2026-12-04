@@ -20,6 +20,7 @@ pub mod editor;
 pub mod files;
 pub mod graph;
 mod icons;
+pub mod loading;
 pub mod platform;
 pub mod prefs;
 pub mod reader;

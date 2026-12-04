@@ -2,6 +2,7 @@ package build.mycelium.datalith.native.app
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import build.mycelium.datalith.core.Platform
 import build.mycelium.datalith.core.PlatformException
 import build.mycelium.datalith.core.VaultAccess
@@ -41,4 +42,15 @@ class AndroidPlatform(private val context: Context, private val changed: () -> U
     }
 
     override fun today(): String = LocalDate.now().toString()
+
+    /**
+     * Asked only for a folder vault, which Android never opens: a SAF provider reads a document
+     * through its own stream, downloading it if it must, and reports no "not local" state.
+     */
+    override fun download(paths: List<String>): List<String> = emptyList()
+
+    /** The core's lines on opening a vault, in logcat: `adb logcat -s DatalithVault`. */
+    override fun log(message: String) {
+        Log.i("DatalithVault", message)
+    }
 }

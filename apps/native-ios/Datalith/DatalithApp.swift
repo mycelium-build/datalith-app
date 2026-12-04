@@ -19,8 +19,12 @@ struct DatalithApp: SwiftUI.App {
       .overlay(alignment: .bottom) {
         // The core's toasts; a sheet shows them itself, as it covers the screen.
         if core.store.shell.sheet == nil {
-          ToastHost(toasts: core.store.shell.toasts, dispatch: model.dispatch)
-            .padding(.bottom, !model.hasVault || model.settings ? 8 : 58)
+          VStack(spacing: 8) {
+            // The step a vault being opened is at, until it is ready.
+            if let loading = core.store.shell.vaultLoading { VaultLoadingLine(loading: loading) }
+            ToastHost(toasts: core.store.shell.toasts, dispatch: model.dispatch)
+          }
+          .padding(.bottom, !model.hasVault || model.settings ? 8 : 58)
         }
       }
       .appAppearance()

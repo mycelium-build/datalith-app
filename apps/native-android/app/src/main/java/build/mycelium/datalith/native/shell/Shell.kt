@@ -44,6 +44,7 @@ import build.mycelium.datalith.native.parity.SheetHost
 import build.mycelium.datalith.native.parity.SurfaceHost
 import build.mycelium.datalith.native.parity.TapAnchor
 import build.mycelium.datalith.native.parity.ToastHost
+import build.mycelium.datalith.native.parity.VaultLoadingLine
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.ui.files.*
 import build.mycelium.datalith.native.ui.graph.BaseGraph
@@ -116,7 +117,14 @@ fun Shell(
                             .navigationBarsPadding()
                             .padding(bottom = if (!vault || settings != null) 8.dp else 56.dp)
                     ) {
-                        toasts()
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            // The step a vault being opened is at, until it is ready.
+                            shell.vaultLoading?.let { VaultLoadingLine(it) }
+                            toasts()
+                        }
                     }
                 }
         }

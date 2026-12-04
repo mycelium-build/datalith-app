@@ -128,6 +128,9 @@
 "search.indexing" = "Indexing your vault…"
 "search.index_failed" = "Couldn’t index your vault"
 "search.searching" = "Searching…"
+"vault.downloading" = "Downloading from iCloud Drive…"
+"vault.downloading.count" = "Downloading from iCloud Drive… {done}/{total}"
+"vault.indexing.count" = "Indexing your vault… {done}/{total}"
 
 "settings.root.title" = "Settings"
 "setting.group.general" = "General"

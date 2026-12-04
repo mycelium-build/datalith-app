@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use datalith_vault::{CatalogState, VaultCatalog};
 
+use crate::loading;
 use crate::platform::Platform;
 use crate::prefs;
 use crate::update::{Event, Job, JobResult, Outbox, State, update};
@@ -116,6 +117,8 @@ pub struct JobContext {
     pub session: SessionSlot,
     pub undo: Arc<UndoStore>,
     pub retiring: Retiring,
+    /// What the open job tells the index checks (the download's progress).
+    pub loading: crate::loading::Loading,
     /// Where catalog events go; `None` in the `TestShell`, which reads the tree after each write.
     pub notify: Option<Notify>,
     /// A graph's physics runs on its own thread; off in the `TestShell`, whose tests step it.
@@ -145,6 +148,7 @@ impl JobContext {
             session: SessionSlot::default(),
             undo: Arc::default(),
             retiring: Retiring::default(),
+            loading: crate::loading::Loading::default(),
             notify: None,
             graph_physics: true,
         }
@@ -323,16 +327,7 @@ impl JobContext {
                     .map_or_default(|current| current.suggest(&query, &path)),
                 query,
             },
-            Job::CheckIndex { session } => JobResult::Indexed {
-                session,
-                state: vault::current(&self.session, session).map_or(Some(false), |current| {
-                    match current.catalog().state() {
-                        CatalogState::Syncing => None,
-                        CatalogState::Ready => Some(true),
-                        CatalogState::Failed => Some(false),
-                    }
-                }),
-            },
+            Job::CheckIndex { session } => self.check_index(session),
             Job::Search {
                 session,
                 seq,
@@ -450,6 +445,53 @@ impl JobContext {
         }
     }
 
+    /// Where opening `session` stands: downloading while its open job runs, then indexing until
+    /// its catalog's first sync ends (`state`, logged once with its duration).
+    fn check_index(&self, session: u64) -> JobResult {
+        let Some(current) = vault::current(&self.session, session) else {
+            // Still opening (a closed or failed session's result is dropped by `update`).
+            return JobResult::Indexed {
+                session,
+                state: None,
+                progress: loading::download_progress(&self.loading, session),
+            };
+        };
+        let catalog = current.catalog();
+        let state = match catalog.state() {
+            CatalogState::Syncing => None,
+            CatalogState::Ready => Some(true),
+            CatalogState::Failed => Some(false),
+        };
+        let synced = catalog.progress();
+        if state.is_some()
+            && let (Some(host), Some(took)) = (
+                self.host.as_ref(),
+                loading::indexed_after(&self.loading, session),
+            )
+        {
+            host.log(format!(
+                "indexing: {} of {} files {} in {} ms",
+                synced.done,
+                synced.total,
+                if state == Some(true) {
+                    "indexed"
+                } else {
+                    "failed"
+                },
+                took.as_millis()
+            ));
+        }
+        JobResult::Indexed {
+            session,
+            state,
+            progress: state.is_none().then(|| loading::LoadProgress {
+                step: loading::VaultLoadStep::Indexing,
+                done: u32::try_from(synced.done).unwrap_or(u32::MAX),
+                total: u32::try_from(synced.total).unwrap_or(u32::MAX),
+            }),
+        }
+    }
+
     fn open(&self, session: u64, target: &VaultRef) -> Result<Opened, String> {
         // The old session goes first: one catalog per vault, and its grant is released.
         self.replace(None);
@@ -460,12 +502,24 @@ impl JobContext {
             &self.cache_dir,
             &self.data_dir,
             &|root| self.settle(root),
+            &mut |done, total| loading::downloading(&self.loading, session, done, total),
         )?;
+        loading::indexing(&self.loading, session);
+        let listing = std::time::Instant::now();
         // Subscribed before the first listing: a change while it runs is reported, and `update`
         // reads the tree again once the vault is open.
         self.subscribe(session, &opened);
         let entries = match opened.entries() {
-            Ok(entries) => entries,
+            Ok(entries) => {
+                if let Some(host) = &self.host {
+                    host.log(format!(
+                        "tree: {} entries listed in {} ms",
+                        entries.len(),
+                        listing.elapsed().as_millis()
+                    ));
+                }
+                entries
+            }
             Err(error) => {
                 // The catalog started: it retires like a replaced session's.
                 self.retire(opened.root(), opened.catalog());

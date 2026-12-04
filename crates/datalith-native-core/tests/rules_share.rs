@@ -493,6 +493,7 @@ fn share_payloads_and_file_bytes() -> TestResult {
         &dir.path().join("cache"),
         &dir.path().join("data"),
         &|_| {},
+        &mut |_, _| {},
     )?;
     let bytes = session.read_bytes("Basics.md")?;
     assert_eq!(

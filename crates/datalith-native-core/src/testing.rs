@@ -42,6 +42,10 @@ impl Platform for FolderPlatform {
     fn today(&self) -> String {
         "2026-12-02".to_owned()
     }
+    fn download(&self, _paths: Vec<String>) -> Vec<String> {
+        Vec::new()
+    }
+    fn log(&self, _message: String) {}
 }
 
 pub struct TestShell {
@@ -645,4 +649,8 @@ impl Platform for ProviderPlatform {
     fn today(&self) -> String {
         "2026-12-02".to_owned()
     }
+    fn download(&self, _paths: Vec<String>) -> Vec<String> {
+        Vec::new()
+    }
+    fn log(&self, _message: String) {}
 }

@@ -389,6 +389,9 @@ pub struct ShellView {
     /// The window's shortcuts that do something now (`Action::Shortcut`); a key not listed goes
     /// on to the focused control.
     pub shortcuts: Vec<crate::shortcuts::Shortcut>,
+    /// The step a vault being opened is at, with its counts: shown where the user waits, until
+    /// the vault is ready.
+    pub vault_loading: Option<crate::loading::VaultLoading>,
 }
 
 listed_enum! {

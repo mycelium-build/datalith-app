@@ -234,6 +234,7 @@ fn nothing_is_searched_while_the_index_builds() -> TestResult {
     shell.send(Event::Job(JobResult::Indexed {
         session,
         state: None,
+        progress: None,
     }));
     assert!(
         shell.timers().contains_key(&TimerId::Index),
@@ -256,6 +257,7 @@ fn nothing_is_searched_while_the_index_builds() -> TestResult {
     shell.send(Event::Job(JobResult::Indexed {
         session,
         state: Some(false),
+        progress: None,
     }));
     assert_eq!(hint(&shell)?, "Couldn’t index your vault");
     Ok(())

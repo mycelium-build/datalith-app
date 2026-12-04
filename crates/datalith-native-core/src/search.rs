@@ -308,7 +308,13 @@ pub fn searched(state: &mut State, seq: u64, query: String, hits: Vec<Found>) {
 
 /// Where the vault's index stands: still built, it is checked again later; built or failed, a
 /// query typed meanwhile is searched now.
-pub fn indexed(state: &mut State, session: u64, index: Option<bool>, out: &mut Outbox) {
+pub fn indexed(
+    state: &mut State,
+    session: u64,
+    index: Option<bool>,
+    progress: Option<crate::loading::LoadProgress>,
+    out: &mut Outbox,
+) {
     let Some(vault) = state
         .vault
         .as_mut()
@@ -316,6 +322,7 @@ pub fn indexed(state: &mut State, session: u64, index: Option<bool>, out: &mut O
     else {
         return;
     };
+    vault.loading = progress;
     let Some(ok) = index else {
         out.timers.push(TimerOp::Arm {
             id: TimerId::Index,
@@ -329,9 +336,13 @@ pub fn indexed(state: &mut State, session: u64, index: Option<bool>, out: &mut O
     }
 }
 
-/// Checks the open vault's index again, while it is built.
+/// Checks the open vault's index again, while it is built (or the vault still opens).
 pub fn check_index(state: &mut State, out: &mut Outbox) {
-    if let Some(vault) = files::ready(state).filter(|vault| vault.index == Index::Building) {
+    if let Some(vault) = state
+        .vault
+        .as_ref()
+        .filter(|vault| vault.index == Index::Building)
+    {
         out.jobs.push(Job::CheckIndex {
             session: vault.session,
         });

@@ -1146,9 +1146,12 @@ pub fn valid_name(name: &str) -> bool {
         || name.chars().any(char::is_control))
 }
 
-/// Opens a vault on io-serial, its drafts in [`drafts_dir`] of `data_dir`. `settle` runs with the
-/// resolved root before the catalog opens: it waits for catalogs of the same storage still
-/// syncing.
+/// Opens a vault on io-serial, its drafts in [`drafts_dir`] of `data_dir`.
+///
+/// A folder's files not
+/// local yet are downloaded first (`loading::await_local`), `downloading` hearing `done` of
+/// `total`. `settle` runs with the resolved root before the catalog opens: it waits for catalogs
+/// of the same storage still syncing.
 ///
 /// # Errors
 /// The grant cannot be resolved, or the folder or its catalog cannot be opened.
@@ -1159,7 +1162,9 @@ pub fn open(
     cache_dir: &Path,
     data_dir: &Path,
     settle: &dyn Fn(&Path),
+    downloading: &mut dyn FnMut(u32, u32),
 ) -> Result<VaultSession, String> {
+    let started = std::time::Instant::now();
     // `grant` is released when this returns an error, or with the session.
     let mut grant = None;
     let (root, mount, provider_writable) = match target {
@@ -1178,6 +1183,19 @@ pub fn open(
                     let root = Path::new(&path)
                         .canonicalize()
                         .map_err(|error| format!("{path}: {error}"))?;
+                    platform.log(format!(
+                        "open: grant resolved in {} ms",
+                        started.elapsed().as_millis()
+                    ));
+                    if source::is_dir(&root) {
+                        crate::loading::await_local(
+                            platform.as_ref(),
+                            &root,
+                            &registered_file_types(),
+                            crate::loading::DOWNLOAD_POLL,
+                            downloading,
+                        );
+                    }
                     (root, None, None)
                 }
                 VaultAccess::Provider { provider, writable } => {
@@ -1203,6 +1221,12 @@ pub fn open(
     settle(&root);
     let catalog =
         VaultCatalog::open(&root, registered_file_types()).map_err(|error| format!("{error:#}"))?;
+    if let Some(platform) = platform {
+        platform.log(format!(
+            "open: catalog opened, {} ms after the open started",
+            started.elapsed().as_millis()
+        ));
+    }
     let local = !source::is_read_only(&root) && !source::is_provider(&root);
     // A provider says what its grant allows; a folder, what its permissions do.
     let writable = provider_writable.unwrap_or_else(|| {

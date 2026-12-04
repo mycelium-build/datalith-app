@@ -24,7 +24,7 @@ use crate::catalog::{self, CommandId, Context, ScreenId, SurfaceId, SurfaceView}
 use crate::document::{self, History, How, Visit};
 use crate::strings::{self, TextId};
 use crate::toasts::{self, UndoRef};
-use crate::update::{Job, Outbox, State, mark_prefs_dirty};
+use crate::update::{Job, Outbox, State, TimerId, TimerOp, mark_prefs_dirty};
 use crate::vault::{
     FileDone, FileError, FileOp, NewKind, Opened, TreeEntry, VaultRef, kind_of, valid_name,
 };
@@ -111,6 +111,8 @@ pub struct OpenVault {
     pub recent_files: Vec<String>,
     /// Where building the search index stands.
     pub index: crate::search::Index,
+    /// The step opening it is at, while `index` is building: last reported by an index check.
+    pub loading: Option<crate::loading::LoadProgress>,
     /// The view each Base showed last, by the Base's path.
     pub base_views: std::collections::BTreeMap<String, String>,
 }
@@ -729,7 +731,13 @@ pub fn open_vault(state: &mut State, target: VaultRef, out: &mut Outbox) {
         link_retry: None,
         recent_files: memory.recent_files,
         index: crate::search::Index::Building,
+        loading: None,
         base_views: memory.base_views,
+    });
+    // Checked from the start: a download before the vault opens shows its progress.
+    out.timers.push(TimerOp::Arm {
+        id: TimerId::Index,
+        after: crate::search::INDEX_POLL,
     });
     // Search belongs to the vault it was opened over.
     crate::search::close(state, out);
@@ -809,6 +817,12 @@ pub fn vault_opened(
         return;
     };
     vault.ready = true;
+    // Its files are local now: the catalog indexes them.
+    vault.loading = Some(crate::loading::LoadProgress {
+        step: crate::loading::VaultLoadStep::Indexing,
+        done: 0,
+        total: 0,
+    });
     out.jobs.push(Job::CheckIndex { session });
     // A change reported while it opened: the listing may predate it.
     let changed = std::mem::take(&mut vault.tree_dirty);
