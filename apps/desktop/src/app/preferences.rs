@@ -1,7 +1,7 @@
 use gpui_kit::App;
 use gpui_kit::component::Theme;
 
-use crate::app::settings::ThemePreference;
+use crate::app::settings::{ThemePreference, ThemePreferenceExt as _};
 
 /// Applies a [`ThemePreference`] to the current session:
 /// pins or clears the native window appearance,

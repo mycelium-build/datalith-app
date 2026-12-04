@@ -53,11 +53,11 @@ impl ThemeDocument {
     }
 
     pub fn font(&self, role: FontRole) -> Option<&str> {
-        self.fonts.family(role).or(match role {
-            FontRole::Interface => self.config.font_family.as_deref(),
-            FontRole::Code => self.config.mono_font_family.as_deref(),
-            FontRole::Reading | FontRole::Headings => None,
-        })
+        self.fonts.role(
+            role,
+            self.config.font_family.as_deref(),
+            self.config.mono_font_family.as_deref(),
+        )
     }
 
     pub fn set_font(&mut self, role: FontRole, family: Option<String>) {

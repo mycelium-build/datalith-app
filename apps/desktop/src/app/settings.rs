@@ -24,43 +24,34 @@ pub enum ThemeMode {
     Dark,
 }
 
-/// The user's theme preference. `System` follows the OS light/dark setting.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum ThemePreference {
-    #[default]
-    System,
-    Light,
-    Dark,
+use datalith_core::theme::slots::ThemeKind as SlotKind;
+pub use datalith_core::theme::slots::{FontRole, FontSettings, ThemePreference};
+
+/// The desktop's reading of the shared [`ThemePreference`]: against a window appearance.
+pub trait ThemePreferenceExt {
+    /// The theme mode that `self` resolves to given the OS appearance.
+    fn resolve(self, appearance: WindowAppearance) -> ThemeMode;
+    /// The window appearance to force for explicit preferences, or `None` for `System` (follow the OS appearance).
+    fn to_window_appearance(self) -> Option<WindowAppearance>;
 }
 
-impl ThemePreference {
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::System => "system",
-            Self::Light => "light",
-            Self::Dark => "dark",
+impl ThemePreferenceExt for ThemePreference {
+    fn resolve(self, appearance: WindowAppearance) -> ThemeMode {
+        let dark = matches!(
+            appearance,
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        );
+        match self.kind(dark) {
+            SlotKind::Light => ThemeMode::Light,
+            SlotKind::Dark => ThemeMode::Dark,
         }
     }
 
-    /// The theme mode that `self` resolves to given the OS appearance.
-    pub const fn resolve(self, appearance: WindowAppearance) -> ThemeMode {
-        match self {
-            Self::Light => ThemeMode::Light,
-            Self::Dark => ThemeMode::Dark,
-            Self::System => match appearance {
-                WindowAppearance::Dark | WindowAppearance::VibrantDark => ThemeMode::Dark,
-                WindowAppearance::Light | WindowAppearance::VibrantLight => ThemeMode::Light,
-            },
-        }
-    }
-
-    /// The window appearance to force for explicit preferences, or `None` for `System` (follow the OS appearance).
-    pub const fn to_window_appearance(self) -> Option<WindowAppearance> {
-        match self {
-            Self::System => None,
-            Self::Light => Some(WindowAppearance::Light),
-            Self::Dark => Some(WindowAppearance::Dark),
-        }
+    fn to_window_appearance(self) -> Option<WindowAppearance> {
+        self.forced().map(|kind| match kind {
+            SlotKind::Light => WindowAppearance::Light,
+            SlotKind::Dark => WindowAppearance::Dark,
+        })
     }
 }
 
@@ -81,11 +72,41 @@ impl From<ThemeMode> for gpui_kit::component::ThemeMode {
         }
     }
 }
-
+/// A slot, as gpui-component names its mode: the desktop's side of the shared
+/// [`datalith_core::theme::slots::ThemeKind`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ThemeKind {
     Light,
     Dark,
+}
+
+impl ThemeKind {
+    pub const ALL: [Self; 2] = [Self::Light, Self::Dark];
+
+    pub const fn mode(self) -> gpui_kit::component::ThemeMode {
+        match self {
+            Self::Light => gpui_kit::component::ThemeMode::Light,
+            Self::Dark => gpui_kit::component::ThemeMode::Dark,
+        }
+    }
+}
+
+impl From<gpui_kit::component::ThemeMode> for ThemeKind {
+    fn from(value: gpui_kit::component::ThemeMode) -> Self {
+        match value {
+            gpui_kit::component::ThemeMode::Light => Self::Light,
+            gpui_kit::component::ThemeMode::Dark => Self::Dark,
+        }
+    }
+}
+
+impl From<ThemeKind> for SlotKind {
+    fn from(kind: ThemeKind) -> Self {
+        match kind {
+            ThemeKind::Light => Self::Light,
+            ThemeKind::Dark => Self::Dark,
+        }
+    }
 }
 
 /// Settings for the embedded local server.
@@ -124,84 +145,6 @@ impl ServerSettings {
 impl Default for ServerSettings {
     fn default() -> Self {
         Self::normalized(true, DEFAULT_SERVER_PORT, None)
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum FontRole {
-    Interface,
-    Reading,
-    Headings,
-    Code,
-}
-
-impl FontRole {
-    pub const ALL: [Self; 4] = [Self::Interface, Self::Reading, Self::Headings, Self::Code];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Interface => "Interface",
-            Self::Reading => "Reading",
-            Self::Headings => "Headings",
-            Self::Code => "Code and editing",
-        }
-    }
-}
-impl ThemeKind {
-    pub const ALL: [Self; 2] = [Self::Light, Self::Dark];
-
-    pub const fn mode(self) -> gpui_kit::component::ThemeMode {
-        match self {
-            Self::Light => gpui_kit::component::ThemeMode::Light,
-            Self::Dark => gpui_kit::component::ThemeMode::Dark,
-        }
-    }
-}
-impl From<gpui_kit::component::ThemeMode> for ThemeKind {
-    fn from(value: gpui_kit::component::ThemeMode) -> Self {
-        match value {
-            gpui_kit::component::ThemeMode::Light => Self::Light,
-            gpui_kit::component::ThemeMode::Dark => Self::Dark,
-        }
-    }
-}
-
-/// Optional families stored on an individual theme variant.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
-#[serde(default)]
-pub struct FontSettings {
-    interface: Option<String>,
-    reading: Option<String>,
-    headings: Option<String>,
-    code: Option<String>,
-}
-
-impl FontSettings {
-    pub fn is_empty(&self) -> bool {
-        FontRole::ALL
-            .into_iter()
-            .all(|role| self.family(role).is_none())
-    }
-
-    pub fn family(&self, role: FontRole) -> Option<&str> {
-        match role {
-            FontRole::Interface => self.interface.as_deref(),
-            FontRole::Reading => self.reading.as_deref(),
-            FontRole::Headings => self.headings.as_deref(),
-            FontRole::Code => self.code.as_deref(),
-        }
-    }
-
-    pub fn set_family(&mut self, role: FontRole, family: Option<String>) {
-        let value = match role {
-            FontRole::Interface => &mut self.interface,
-            FontRole::Reading => &mut self.reading,
-            FontRole::Headings => &mut self.headings,
-            FontRole::Code => &mut self.code,
-        };
-        *value = family
-            .map(|name| name.trim().to_owned())
-            .filter(|name| !name.is_empty());
     }
 }
 
@@ -339,11 +282,7 @@ impl StoredSettings {
                 .filter(|path| datalith_vault::source::is_dir(path)),
             recent_vaults,
             onboarding_complete,
-            theme_preference: match self.theme_preference.as_deref() {
-                Some("light") => ThemePreference::Light,
-                Some("dark") => ThemePreference::Dark,
-                _ => ThemePreference::System,
-            },
+            theme_preference: ThemePreference::from_name(self.theme_preference.as_deref()),
             light_theme_name: normalize_theme_name(self.light_theme_name),
             dark_theme_name: normalize_theme_name(self.dark_theme_name),
             font_scale: normalize_font_scale(self.font_size_multiplier.unwrap_or_default()),

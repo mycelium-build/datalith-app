@@ -24,8 +24,7 @@ use crate::app::{
     settings::{self, FontRole, ThemeKind},
 };
 
-pub(super) const DEFAULT_LIGHT: &str = "Datalith Light";
-pub(super) const DEFAULT_DARK: &str = "Datalith Dark";
+pub(super) use datalith_core::theme::slots::{DEFAULT_DARK, DEFAULT_LIGHT};
 
 fn rename_slot(slots: &mut ThemeModes<String>, from: &str, to: &str) {
     for kind in ThemeKind::ALL {
@@ -75,11 +74,16 @@ impl ThemeLibrary {
         let saved = ThemeModes::new(prefs.light_theme_name, prefs.dark_theme_name);
         for kind in ThemeKind::ALL {
             if let Some(name) = saved.get(kind) {
-                if library
-                    .variant(name)
-                    .is_some_and(|v| v.mode() == kind.mode())
-                {
-                    library.slots.get_mut(kind).clone_from(name);
+                if let Some(accepted) = datalith_core::theme::slots::accept_saved_slot(
+                    Some(name),
+                    kind.into(),
+                    |name| {
+                        library
+                            .variant(name)
+                            .map(|v| ThemeKind::from(v.mode()).into())
+                    },
+                ) {
+                    *library.slots.get_mut(kind) = accepted;
                 } else {
                     pending.push(crate::ui::notifications::theme_fallback(
                         name,

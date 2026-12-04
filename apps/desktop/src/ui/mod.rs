@@ -33,6 +33,7 @@ use gpui_kit::{
 };
 
 use crate::app::settings as app_settings;
+use crate::app::settings::ThemePreferenceExt as _;
 use crate::ui::startup::{StartupAnimation, StartupType};
 use datalith_ui::registry::{self, FileRegistry};
 use datalith_vault::{CatalogEvent, CatalogState, VaultCatalog};

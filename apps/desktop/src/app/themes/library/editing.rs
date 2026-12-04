@@ -212,17 +212,11 @@ impl ThemeLibrary {
 
     /// The first free "{name} - Copy" name, then "{name} - Copy 2", and so on.
     pub fn suggested_copy_name(&self, name: &str) -> String {
-        let mut candidate = format!("{name} - Copy");
-        let mut n = 2u64;
-        while self
-            .families
-            .iter()
-            .any(|family| family.name.eq_ignore_ascii_case(&candidate))
-        {
-            candidate = format!("{name} - Copy {n}");
-            n = n.saturating_add(1);
-        }
-        candidate
+        datalith_core::theme::slots::copy_name(name, |candidate| {
+            self.families
+                .iter()
+                .any(|family| family.name.eq_ignore_ascii_case(candidate))
+        })
     }
 
     pub(in crate::app::themes) fn new_path(&self) -> PathBuf {
