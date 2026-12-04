@@ -3,7 +3,8 @@
 A thin SwiftUI shell over the shared Rust core, `crates/datalith-native-core` (see its README).
 The core owns state, rules, strings, settings and the catalog of what the app offers; this app
 draws it and provides the platform services (security-scoped folders, share, keyboard). The share
-extension uses the core's clip functions with no running app.
+extension uses the core's clip functions with no running app. It has no Open after Save, unlike
+Android's: iOS does not let a share extension open its containing app.
 
 ## Build
 
