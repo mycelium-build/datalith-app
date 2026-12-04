@@ -93,65 +93,21 @@ impl SettingsView {
         };
         let alias = edit.alias.read(cx).value().trim().to_string();
         let model_id = edit.model_id.read(cx).value().trim().to_string();
-        if alias.is_empty() {
-            window.push_notification(
-                notifications::ai_settings_change_rejected("the model needs an alias"),
-                cx,
-            );
-            return;
-        }
-        if model_id.is_empty() {
-            window.push_notification(
-                notifications::ai_settings_change_rejected("the model needs a model id"),
-                cx,
-            );
-            return;
-        }
         let Some(mut config) = load_config(window, cx) else {
             return;
         };
-        if config.models.contains_key(&alias) && edit.original.as_deref() != Some(alias.as_str()) {
-            window.push_notification(
-                notifications::ai_settings_change_rejected(&format!(
-                    "a model named {alias} already exists"
-                )),
-                cx,
-            );
-            return;
-        }
-        let Some(provider) = config.providers.get(&edit.provider).cloned() else {
-            window.push_notification(
-                notifications::ai_settings_change_rejected("the model needs a provider"),
-                cx,
-            );
-            return;
+        let model = Model {
+            provider: edit.provider.clone(),
+            model_id,
+            capability: edit.capability,
         };
-        if !edit.capability.served_by(provider.kind) {
+        if let Err(error) = config.put_model(edit.original.as_deref(), &alias, model) {
             window.push_notification(
-                notifications::ai_settings_change_rejected(&format!(
-                    "provider {} cannot serve that capability",
-                    edit.provider
-                )),
+                notifications::ai_settings_change_rejected(&error.to_string()),
                 cx,
             );
             return;
         }
-        if let Some(original) = &edit.original
-            && original != &alias
-        {
-            config.models.remove(original);
-            if config.sorting.model.as_deref() == Some(original.as_str()) {
-                config.sorting.model = Some(alias.clone());
-            }
-        }
-        config.models.insert(
-            alias,
-            Model {
-                provider: edit.provider.clone(),
-                model_id,
-                capability: edit.capability,
-            },
-        );
         if let Err(error) = ai::save_config(&config) {
             window.push_notification(notifications::ai_config_save_failed(&error), cx);
             return;
@@ -177,19 +133,13 @@ impl SettingsView {
         let Some(mut config) = load_config(window, cx) else {
             return;
         };
-        if config.sorting.model.as_deref() == Some(alias) {
+        if let Err(error) = config.remove_model(alias) {
             window.push_notification(
-                notifications::ai_settings_change_rejected(&format!(
-                    "model {alias} is used by sorting"
-                )),
+                notifications::ai_settings_change_rejected(&error.to_string()),
                 cx,
             );
             return;
         }
-        let Some(model) = config.models.remove(alias) else {
-            return;
-        };
-        drop(model);
         if let Err(error) = ai::save_config(&config) {
             window.push_notification(notifications::ai_config_save_failed(&error), cx);
             return;
