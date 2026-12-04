@@ -20,6 +20,8 @@ pub mod workspace;
 
 use std::path::PathBuf;
 
+use crate::channel::ChannelPaths as _;
+
 pub use state::AppState;
 
 pub fn init(cx: &mut gpui_kit::App) {
