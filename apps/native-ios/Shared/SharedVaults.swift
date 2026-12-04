@@ -33,7 +33,7 @@ struct SharedVaults {
   let recent: [SavedVault]
   let current: String?
 
-  static let group = "group.build.mycelium.datalith.native"
+  static let group = "group.build.mycelium.datalith.core"
 
   /// The core's `AppConfig.data_dir`: the App Group container, so the extension reads the same
   /// `prefs.json` (architecture §2.5).

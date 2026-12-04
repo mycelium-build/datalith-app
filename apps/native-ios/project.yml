@@ -40,7 +40,7 @@ targets:
       - Generated/core/DatalithCore.swift
       - Generated/IconAssets.swift
       - Generated/Icons.xcassets
-      - path: ../../assets/logo/stable/datalith.icon
+      - path: ../../assets/logo/core/datalith.icon
         buildPhase: resources
         type: file
       - path: ../../assets/fonts/Pixeloid/PixeloidSans.ttf
@@ -57,9 +57,9 @@ targets:
       path: Info.plist
       properties:
         CFBundleURLTypes:
-          - CFBundleURLName: build.mycelium.datalith.native
-            CFBundleURLSchemes: [datalith]
-        CFBundleDisplayName: Datalith Native
+          - CFBundleURLName: build.mycelium.datalith.core
+            CFBundleURLSchemes: [datalith-core, datalith]
+        CFBundleDisplayName: Datalith Core
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen: {}
@@ -70,7 +70,7 @@ targets:
     settings:
       base:
         CODE_SIGN_ENTITLEMENTS: Shared/Vaults.entitlements
-        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.native
+        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.core
         TARGETED_DEVICE_FAMILY: "1,2"
         ARCHS: arm64
         SWIFT_VERSION: "5.0"
@@ -97,7 +97,7 @@ targets:
     info:
       path: Generated/ShareInfo.plist
       properties:
-        CFBundleDisplayName: Datalith Native
+        CFBundleDisplayName: Datalith Core
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
@@ -110,7 +110,7 @@ targets:
               NSExtensionActivationSupportsWebPageWithMaxCount: 1
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.native.share
+        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.core.share
         CODE_SIGN_ENTITLEMENTS: Shared/Vaults.entitlements
         DEVELOPMENT_TEAM: RJF38225T9
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -139,7 +139,7 @@ targets:
       - target: Datalith
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.native.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.core.uitests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: Datalith
         SWIFT_OBJC_BRIDGING_HEADER: DatalithUITests/KeyboardTestInput.h
@@ -155,7 +155,7 @@ targets:
       - target: Datalith
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.native.tests
+        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.core.tests
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Datalith.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Datalith"
         BUNDLE_LOADER: "$(TEST_HOST)"

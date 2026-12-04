@@ -41,7 +41,7 @@ This runs `DatalithTests` (hosted) and `DatalithUITests`, whose `ParityWalkTests
 `-DatalithDocument <path>`, `-defaultOpenMode reading|editing`, `-freshPrefs`.
 
 ```sh
-BUNDLE=build.mycelium.datalith.native
+BUNDLE=build.mycelium.datalith.core
 xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/Datalith.app
 vault=$(scripts/seed-sim-vault.sh "$UDID")
 xcrun simctl launch "$UDID" "$BUNDLE" -DatalithVault "$vault"

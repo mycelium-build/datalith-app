@@ -18,7 +18,7 @@ import UIKit
 
   private var waiting: [Effect] = []
   private var started = false
-  private let log = Logger(subsystem: "build.mycelium.datalith.native", category: "core")
+  private let log = Logger(subsystem: "build.mycelium.datalith.core", category: "core")
 
   /// Where `prefs.json` lives: the App Group's, or for a parity walk run (debug builds) a fresh
   /// folder, so each walk step starts from no preferences whatever ran before.
