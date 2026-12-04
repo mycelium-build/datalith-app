@@ -24,7 +24,7 @@ resources, and packages a stripped copy. It uses the workspace's `target/`, or `
 To rebuild only the core and bindings: `../../scripts/mobile/build-core.sh android debug app/build/generated/datalith/debug`.
 
 Release temporarily signs with the local debug keystore. When switching variants, uninstall first
-with `adb -s DEVICE uninstall build.mycelium.datalith.native` (this clears preferences and folder
+with `adb -s DEVICE uninstall build.mycelium.datalith.core` (this clears preferences and folder
 grants), then install `app/build/outputs/apk/<variant>/app-<variant>.apk`.
 
 ## Test

@@ -217,11 +217,11 @@ class MainActivity : ComponentActivity(), EffectPresenter {
         receive(intent)
     }
 
-    /** A `datalith://` link goes to the core as it came; a file another app shows, to its vault. */
+    /** A `datalith://` or `datalith-core://` link goes to the core as it came; a file another app shows, to its vault. */
     internal fun receive(intent: Intent) {
         if (intent.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
-        if (uri.scheme == "datalith") app.dispatch(Action.DeepLink(uri.toString()))
+        if (uri.scheme == "datalith" || uri.scheme == "datalith-core") app.dispatch(Action.DeepLink(uri.toString()))
         else vm.viewUri(uri)
     }
 

@@ -16,7 +16,7 @@ fun buildCore(profile: String) = tasks.register<Exec>("buildCore${profile.replac
         fileTree(workspace.resolve("scripts/mobile")), workspace.resolve("scripts/bundle_docs.rs"),
         fileTree(workspace.resolve("docs/vault")), fileTree(workspace.resolve("assets/themes")) { include("*.json") },
         fileTree(workspace.resolve("assets/icons")), fileTree(workspace.resolve("assets/fonts/Pixeloid")),
-        workspace.resolve("assets/logo/stable/datalith.svg"), workspace.resolve("assets/logo/datalith.txt"),
+        workspace.resolve("assets/logo/core/datalith.svg"), workspace.resolve("assets/logo/datalith.txt"),
         workspace.resolve("fixtures/parity/manifest.json"), workspace.resolve("Cargo.lock"),
         workspace.resolve("LICENSE"), workspace.resolve("LICENSING.md"),
         workspace.resolve("THIRD-PARTY-NOTICES.md"),
@@ -34,7 +34,7 @@ android {
     namespace = "build.mycelium.datalith.android"
     compileSdk = 35
     defaultConfig {
-        applicationId = "build.mycelium.datalith.native"
+        applicationId = "build.mycelium.datalith.core"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 29
         targetSdk = 35

@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
-    <application android:name="build.mycelium.datalith.native.app.DatalithApp" android:label="Datalith Native" android:icon="@mipmap/ic_launcher" android:theme="@style/AppTheme" android:allowBackup="false" android:enableOnBackInvokedCallback="true">
+    <application android:name="build.mycelium.datalith.native.app.DatalithApp" android:label="Datalith Core" android:icon="@mipmap/ic_launcher" android:theme="@style/AppTheme" android:allowBackup="false" android:enableOnBackInvokedCallback="true">
         <activity android:name="build.mycelium.datalith.native.MainActivity" android:launchMode="singleTop" android:exported="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|density|fontScale" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -10,6 +10,7 @@
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="datalith-core" android:host="open"/>
                 <data android:scheme="datalith" android:host="open"/>
             </intent-filter>
             <intent-filter>
@@ -41,7 +42,7 @@
             </intent-filter>
         </activity>
         <activity android:name="build.mycelium.datalith.native.ClipActivity" android:exported="true"
-            android:theme="@style/ClipTheme" android:excludeFromRecents="true" android:taskAffinity="build.mycelium.datalith.native.clip" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|density|fontScale" android:windowSoftInputMode="adjustResize">
+            android:theme="@style/ClipTheme" android:excludeFromRecents="true" android:taskAffinity="build.mycelium.datalith.core.clip" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|density|fontScale" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>
                 <category android:name="android.intent.category.DEFAULT"/>
