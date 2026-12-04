@@ -352,3 +352,104 @@ fn a_locked_file_in_a_writable_vault_is_read_only() {
     });
     assert_eq!(disk(&file), "Read only");
 }
+
+fn changed_outside(shell: &mut TestShell, file: &Path, text: &str) {
+    std::fs::write(file, text).unwrap_or_else(|error| panic!("{error}"));
+    shell.send(datalith_native_core::update::Event::FilesChanged {
+        session: shell
+            .state()
+            .vault
+            .as_ref()
+            .map_or_default(|vault| vault.session),
+        paths: vec!["List.todotxt".to_owned()],
+    });
+}
+
+#[test]
+fn the_task_sheet_follows_its_task_across_a_change_from_outside() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let (mut shell, file) = shell(dir.path(), "Pay rent\nCall Sam\n");
+    shell.dispatch(Action::TodoOpened { id: 1 });
+    shell.dispatch(Action::TodoTaskEdited {
+        edit: TodoEdit::Text {
+            text: "Call Sam at 5".to_owned(),
+        },
+    });
+    changed_outside(&mut shell, &file, "Buy milk\nPay rent\nCall Sam\n");
+    assert_eq!(todo(&shell).total, 3);
+    let view = task(&shell);
+    assert_eq!((view.id, view.description.as_str()), (2, "Call Sam at 5"));
+    // A priority set now goes to the same task.
+    shell.dispatch(Action::TodoTaskEdited {
+        edit: TodoEdit::Priority {
+            priority: Some("B".to_owned()),
+        },
+    });
+    assert_eq!(disk(&file), "Buy milk\nPay rent\n(B) Call Sam at 5\n");
+    shell.dispatch(Action::SheetDismissed);
+    assert_eq!(disk(&file), "Buy milk\nPay rent\n(B) Call Sam at 5\n");
+}
+
+#[test]
+fn a_task_gone_from_outside_keeps_the_text_typed_as_a_new_task() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let (mut shell, file) = shell(dir.path(), "Pay rent\nCall Sam\n");
+    shell.dispatch(Action::TodoOpened { id: 1 });
+    shell.dispatch(Action::TodoTaskEdited {
+        edit: TodoEdit::Text {
+            text: "Call Sam at 5".to_owned(),
+        },
+    });
+    changed_outside(&mut shell, &file, "Pay rent\nCall Samuel\n");
+    assert_eq!(task(&shell).description, "Call Sam at 5");
+    // Nothing else is overwritten: the text typed comes back as a task of its own, which the
+    // sheet then edits.
+    shell.dispatch(Action::TodoTaskEdited {
+        edit: TodoEdit::Priority {
+            priority: Some("B".to_owned()),
+        },
+    });
+    let added = format!("Pay rent\nCall Samuel\n(B) {} Call Sam at 5\n", today());
+    assert_eq!(disk(&file), added);
+    assert_eq!(task(&shell).id, 2);
+    shell.dispatch(Action::SheetDismissed);
+    assert_eq!(disk(&file), added);
+    // With nothing typed, the sheet of a task gone closes.
+    shell.dispatch(Action::TodoOpened { id: 2 });
+    changed_outside(&mut shell, &file, "Pay rent\n");
+    assert_eq!(sheet(&shell), None);
+}
+
+#[test]
+fn the_description_typed_is_written_before_a_link_opens_another_file() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    std::fs::create_dir_all(dir.path().join("vault")).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(dir.path().join("vault/Note.md"), "# Note\n")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let (mut shell, file) = shell(dir.path(), "Pay rent\nCall Sam\n");
+    shell.dispatch(Action::TodoOpened { id: 1 });
+    shell.dispatch(Action::TodoTaskEdited {
+        edit: TodoEdit::Text {
+            text: "Call Sam at 5".to_owned(),
+        },
+    });
+    // The open vault's link, then a file of the list's own vault by its row.
+    shell.dispatch(Action::DeepLink {
+        url: "datalith://open?vault=vault&path=Note.md".to_owned(),
+    });
+    assert_eq!(sheet(&shell), None);
+    assert_eq!(disk(&file), "Pay rent\nCall Sam at 5\n");
+    shell.dispatch(Action::FileOpened {
+        path: "List.todotxt".to_owned(),
+    });
+    shell.dispatch(Action::TodoOpened { id: 0 });
+    shell.dispatch(Action::TodoTaskEdited {
+        edit: TodoEdit::Text {
+            text: "Pay rent today".to_owned(),
+        },
+    });
+    shell.dispatch(Action::FileOpened {
+        path: "Note.md".to_owned(),
+    });
+    assert_eq!(disk(&file), "Pay rent today\nCall Sam at 5\n");
+}

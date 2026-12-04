@@ -709,6 +709,7 @@ pub(crate) fn action_event(state: &mut State, action: &Action, out: &mut Outbox)
         return;
     }
     let held = Held::Action(action.clone());
+    write_task_draft(state, &held, out);
     let shares = matches!(
         action,
         Action::Command {
@@ -729,11 +730,27 @@ pub fn show_or_hold(state: &mut State, path: &str, how: document::How, out: &mut
         path: path.to_owned(),
         how,
     };
+    write_task_draft(state, &held, out);
     if editor::unsaved(state) && leaves_document(state, &held) {
         hold(state, held, out);
         return;
     }
     apply_held(state, held, out);
+}
+
+/// The task description typed in the task sheet is written before anything that would take the
+/// sheet away (another file, a link, another vault), tried on a copy of the state.
+fn write_task_draft(state: &mut State, held: &Held, out: &mut Outbox) {
+    if !matches!(state.sheet, Some(Sheet::TodoTask { draft: Some(_), .. })) {
+        return;
+    }
+    let mut trial = state.clone();
+    apply_held(&mut trial, held.clone(), &mut Outbox::default());
+    let stays = matches!(trial.sheet, Some(Sheet::TodoTask { .. }))
+        && document_key(&trial) == document_key(state);
+    if !stays {
+        crate::todo::sheet_closing(state, out);
+    }
 }
 
 /// Keeps `held` until the note in editing is saved, which starts now.

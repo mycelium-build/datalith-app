@@ -598,12 +598,22 @@ pub fn read_done(
     else {
         return;
     };
+    let open = match &state.sheet {
+        Some(Sheet::TodoTask { id, draft, .. }) => Some((index(*id), draft.is_some())),
+        _ => None,
+    };
+    // The task the sheet shows, found again in the text read: `None`, gone (or no sheet).
+    let mut follow = None;
     match (&mut shown.content, result) {
         (Content::Todo(doc), Ok((text, _))) => {
             if doc.writes == 0 && doc.edits == edits {
                 let mut workspace = doc.workspace();
+                let anchor = open.and_then(|(at, _)| task_line(&doc.source, at).map(str::to_owned));
                 if workspace.reload(&text).is_ok() {
                     doc.store(&workspace);
+                    if let (Some((at, _)), Some(anchor)) = (open, anchor) {
+                        follow = Some(find_task(&doc.source, at, &anchor));
+                    }
                 }
             }
         }
@@ -614,6 +624,46 @@ pub fn read_done(
         }
         (content, Err(reason)) => *content = Content::Failed(reason),
     }
+    // The sheet stays on its task, wherever the change put it. Gone, the description typed is
+    // kept (added as a task of its own when the sheet closes); with nothing typed, the sheet goes.
+    match (follow, open) {
+        (Some(Some(at)), _) => {
+            if let Some(Sheet::TodoTask { id: shown, .. }) = state.sheet.as_mut() {
+                *shown = id(at);
+            }
+        }
+        (Some(None), Some((_, true))) => {
+            if let Some(Sheet::TodoTask { id: shown, .. }) = state.sheet.as_mut() {
+                *shown = GONE;
+            }
+        }
+        (Some(None), _) => state.sheet = None,
+        (None, _) => {}
+    }
+}
+
+/// The id of a task sheet whose task a change from outside took away.
+const GONE: u32 = u32::MAX;
+
+/// The line of the task `at` in `source`, without its indentation and line break: the task
+/// lines are the non-blank ones, in order, as the workspace counts them.
+fn task_line(source: &str, at: usize) -> Option<&str> {
+    source
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .nth(at)
+        .map(str::trim)
+}
+
+/// The task whose line is `anchor` in `source`, the nearest to `at` when several are.
+fn find_task(source: &str, at: usize, anchor: &str) -> Option<usize> {
+    source
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .enumerate()
+        .filter(|(_, line)| line.trim() == anchor)
+        .map(|(index, _)| index)
+        .min_by_key(|index| index.abs_diff(at))
 }
 
 /// A write reported back. A failed one says so and reads the file again.
@@ -717,10 +767,21 @@ fn commit_draft(state: &mut State, out: &mut Outbox) {
     let (Some(text), at) = (draft.take(), index(*id)) else {
         return;
     };
-    edit(state, out, |workspace| {
-        workspace.update_description(at, &text);
-        None
+    let added = edit(state, out, |workspace| {
+        if workspace.task(at).is_some() {
+            workspace.update_description(at, &text);
+            return None;
+        }
+        // Its task is gone: the text typed is kept as a task of its own, which the sheet shows.
+        let count = workspace.task_count();
+        workspace.add_task(&text);
+        (workspace.task_count() > count).then_some(FocusTarget::Task(count))
     });
+    if let (Some(FocusTarget::Task(added)), Some(Sheet::TodoTask { id: shown, .. })) =
+        (added, state.sheet.as_mut())
+    {
+        *shown = id_of(added);
+    }
 }
 
 /// The sheet goes (swiped away, Back, Escape): the task sheet's description is written first.
@@ -798,11 +859,7 @@ pub fn action(state: &mut State, action: &crate::view::Action, out: &mut Outbox)
 }
 
 fn task_edited(state: &mut State, change: TodoEdit, out: &mut Outbox) {
-    let Some(Sheet::TodoTask { id, .. }) = state.sheet.as_ref() else {
-        return;
-    };
-    let at = index(*id);
-    if !writable(state) {
+    if !matches!(state.sheet, Some(Sheet::TodoTask { .. })) || !writable(state) {
         return;
     }
     if let TodoEdit::Text { text } = change {
@@ -812,7 +869,15 @@ fn task_edited(state: &mut State, change: TodoEdit, out: &mut Outbox) {
         return;
     }
     commit_draft(state, out);
+    // Read after the description is written: a task gone has become a new one.
+    let Some(Sheet::TodoTask { id, .. }) = state.sheet.as_ref() else {
+        return;
+    };
+    let at = index(*id);
     edit(state, out, |workspace| {
+        if workspace.task(at).is_none() {
+            return None;
+        }
         match change {
             TodoEdit::Priority { priority } => {
                 let token = priority.map_or_default(|letter| format!("({letter})"));
@@ -916,11 +981,11 @@ pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) -> bool {
 /// Add subtask: the description is written, then "New subtask" goes first under the task, and
 /// the sheet shows it with the keyboard up.
 fn add_subtask(state: &mut State, out: &mut Outbox) {
+    commit_draft(state, out);
     let Some(Sheet::TodoTask { id, .. }) = state.sheet.as_ref() else {
         return;
     };
     let parent = index(*id);
-    commit_draft(state, out);
     let focus = edit(state, out, |workspace| workspace.add_subtask(parent).focus);
     if let Some(FocusTarget::Task(child)) = focus {
         state.sheet = Some(Sheet::TodoTask {
