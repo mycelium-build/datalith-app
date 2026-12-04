@@ -967,7 +967,11 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         Action::OpenLink {
             ref vault,
             ref path,
-        } => files::open_link(state, vault.clone(), path.clone(), out),
+        } => {
+            // A link leaves Settings for what it opens.
+            state.settings.clear();
+            files::open_link(state, vault.clone(), path.clone(), out);
+        }
         #[cfg(feature = "parity-walk")]
         Action::ParityShow { ref step } => show_walk_step(state, step, out),
     }

@@ -16,7 +16,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.*
-import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.layout.FoldingFeature
@@ -48,8 +47,10 @@ class ToolbarTest {
     private fun icon(label: String) = ui.onNodeWithContentDescription(label)
 
     private fun screen(content: @Composable () -> Unit) {
-        val appearance = runBlocking { vm.appearance.filterNotNull().first() }
-        ui.setContent { DatalithTheme(appearance) { content() } }
+        ui.setContent {
+            val theme by Core.app.store.theme.collectAsState(context = Dispatchers.Main)
+            DatalithTheme(theme) { content() }
+        }
     }
 
     /**
@@ -108,19 +109,18 @@ class ToolbarTest {
         Core.await { shell, sidebar ->
             shell.vaultSession != null && !sidebar.loading && Core.document.path == "Welcome.md"
         }
-        val appearance = runBlocking { vm.appearance.filterNotNull().first() }
-        val systemAppearance = Appearance(appearance.builtIn, emptyList(), emptyPreferences())
         var width by mutableIntStateOf(393)
         var dark by mutableStateOf(false)
         var scale by mutableFloatStateOf(1f)
         ui.setContent {
             val sidebar by Core.app.store.sidebar.collectAsState(context = Dispatchers.Main)
+            val theme by Core.app.store.theme.collectAsState(context = Dispatchers.Main)
             DeviceConfigurationOverride(
                 DeviceConfigurationOverride.ForcedSize(DpSize(width.dp, 852.dp)) then
                     DeviceConfigurationOverride.DarkMode(dark) then
                     DeviceConfigurationOverride.FontScale(scale)
             ) {
-                DatalithTheme(systemAppearance) {
+                DatalithTheme(theme) {
                     ScreenHost(
                         ScreenId.SIDEBAR,
                         ScreenContent.Sidebar(sidebar, false),
@@ -137,6 +137,7 @@ class ToolbarTest {
             ui.runOnIdle {
                 width = w
                 dark = night
+                Core.app.dispatch(build.mycelium.datalith.core.Action.SystemAppearanceChanged(night))
                 scale = font
             }
             val buttons =

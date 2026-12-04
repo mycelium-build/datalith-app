@@ -66,7 +66,7 @@ class SidebarFlowTest {
         for (key in listOf("file.new_note", "file.new_folder", "file.rename"))
             tag(key).assertIsDisplayed().assertIsNotEnabled()
         tag("settings.open").assertIsEnabled().performClick()
-        await { it.settings }
+        Core.await { shell, _ -> shell.settings.isNotEmpty() }
         // S2 review: "Open notes in" in the core's words, first, under General as on iOS.
         fun top(text: String) =
             ui.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
@@ -74,7 +74,7 @@ class SidebarFlowTest {
         assertTrue(top("General") < top("Open notes in"))
         assertTrue(top("Open notes in") < top("Appearance"))
         back()
-        await { !it.settings }
+        Core.await { shell, _ -> shell.settings.isEmpty() }
         icon("Back").assertIsEnabled()
         openDrawer()
         ui.onAllNodes(isRoot()).onFirst().performTouchInput { swipeLeft() }

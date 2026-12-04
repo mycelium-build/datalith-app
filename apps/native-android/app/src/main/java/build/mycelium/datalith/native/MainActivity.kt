@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity(), EffectPresenter {
         }
     private val themePicker =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) vm.importTheme(uri)
+            if (uri != null) lifecycleScope.launch { themePicked(uri) }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,10 +67,7 @@ class MainActivity : ComponentActivity(), EffectPresenter {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    val shell = app.store.shell.value
-                    vm.back(shell.sheet != null || shell.searchOpen || shell.drawerOpen) {
-                        app.dispatch(Action.SystemBack)
-                    }
+                    app.dispatch(Action.SystemBack)
                 }
             },
         )
@@ -90,10 +87,10 @@ class MainActivity : ComponentActivity(), EffectPresenter {
             val document by app.store.document.collectAsStateWithLifecycle(context = Dispatchers.Main)
             val bars by app.store.bars.collectAsStateWithLifecycle(context = Dispatchers.Main)
             val keyboard by app.store.keyboard.collectAsStateWithLifecycle(context = Dispatchers.Main)
-            val appearance by vm.appearance.collectAsStateWithLifecycle()
-            appearance?.let { settings ->
+            val theme by app.store.theme.collectAsStateWithLifecycle(context = Dispatchers.Main)
+            run {
                 build.mycelium.datalith.native.shell.AdaptiveWindow(this@MainActivity) {
-                    DatalithTheme(settings) {
+                    DatalithTheme(theme) {
                         val lightBackground = colors.bg.luminance() > .179f
                         SideEffect {
                             WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -106,6 +103,16 @@ class MainActivity : ComponentActivity(), EffectPresenter {
                 }
             }
         }
+    }
+
+    /** The theme file the picker gave, read and handed to the core (`Effect.PickThemeFile`). */
+    private suspend fun themePicked(uri: Uri) {
+        val bytes =
+            withContext(Dispatchers.IO) {
+                runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes() } }
+                    .getOrNull()
+            } ?: ByteArray(0)
+        app.dispatch(Action.ThemeFilePicked(uri.lastPathSegment.orEmpty(), bytes))
     }
 
     /** The folder picker's grant: kept across launches, then handed to the core. */

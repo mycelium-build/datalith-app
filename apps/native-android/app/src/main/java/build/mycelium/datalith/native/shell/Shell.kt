@@ -30,6 +30,7 @@ import build.mycelium.datalith.core.DocumentView
 import build.mycelium.datalith.core.KeyboardBarView
 import build.mycelium.datalith.core.LayoutClass
 import build.mycelium.datalith.core.ScreenId
+import build.mycelium.datalith.core.SettingsPageId
 import build.mycelium.datalith.core.ShellView
 import build.mycelium.datalith.core.SidebarView
 import build.mycelium.datalith.native.parity.DocumentCaption
@@ -93,10 +94,11 @@ fun Shell(
             .onGloballyPositioned { shellTop = it.positionInWindow().y }
     ) {
         val vault = shell.route == build.mycelium.datalith.core.ShellRoute.Vault
-        Box((if (vault && !s.settings) Modifier else pane).fillMaxSize()) {
+        val settings = shell.settings.lastOrNull()
+        Box((if (vault && settings == null) Modifier else pane).fillMaxSize()) {
             // Until the preferences are read the route is unknown: no first-run flash.
             if (!shell.loading) RouteHost(shell.route, dispatch, Modifier.background(colors.drawer)) {
-                if (s.settings) build.mycelium.datalith.native.ui.settings.Settings(vm)
+                if (settings != null) SettingsScreen(settings, dispatch)
                 else
                     workspacePages.SaveableStateProvider(s.vault?.uri.orEmpty()) {
                         Content(s, vm, shell, sidebar, document, bars, keyboard, reported, dispatch)
@@ -111,7 +113,7 @@ fun Shell(
                     Box(
                         Modifier.align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(bottom = if (!vault || s.settings) 8.dp else 56.dp)
+                            .padding(bottom = if (!vault || settings != null) 8.dp else 56.dp)
                     ) {
                         toasts()
                     }
@@ -398,4 +400,20 @@ private fun Content(
     LaunchedEffect(ime, s.search) {
         if (ime) sawIme = true else if (sawIme) sawIme = false
     }
+}
+
+/** The top page of Settings (`ShellView.settings`), drawn from the core's `SettingsView`. */
+@Composable
+private fun SettingsScreen(page: SettingsPageId, dispatch: (Action) -> Unit) {
+    val app = LocalContext.current.applicationContext as build.mycelium.datalith.native.app.DatalithApp
+    val view by app.store.settings.collectAsState(context = kotlinx.coroutines.Dispatchers.Main)
+    val shown = view.pages.firstOrNull { it.page == page } ?: return
+    val screen =
+        when (page) {
+            SettingsPageId.ROOT -> ScreenId.SETTINGS_ROOT
+            SettingsPageId.THEME -> ScreenId.SETTINGS_THEME
+            SettingsPageId.FONTS -> ScreenId.SETTINGS_FONTS
+            SettingsPageId.LICENCES -> ScreenId.SETTINGS_LICENCES
+        }
+    ScreenHost(screen, ScreenContent.Settings(shown), dispatch, Modifier.fillMaxSize())
 }

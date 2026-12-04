@@ -1,5 +1,3 @@
-mod theme;
-pub use theme::*;
 mod intents;
 pub use intents::*;
 mod markdown;

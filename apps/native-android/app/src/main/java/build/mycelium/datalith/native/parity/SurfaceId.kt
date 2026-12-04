@@ -104,7 +104,12 @@ fun SurfaceHost(
         SurfaceId.LINK_ACTIONS,
         SurfaceId.TODO_FILTER,
         SurfaceId.TODO_SORT,
-        SurfaceId.TODO_TASK ->
+        SurfaceId.TODO_TASK,
+        // A settings page.s rows are setting rows (SettingControl); it holds no item.
+        SurfaceId.SETTINGS_ROOT,
+        SurfaceId.SETTINGS_THEME,
+        SurfaceId.SETTINGS_FONTS,
+        SurfaceId.SETTINGS_LICENCES ->
             // Rows of a sheet or a menu, a hairline between groups.
             Column(tag.fillMaxWidth()) {
                 surface.items.forEachIndexed { index, item ->

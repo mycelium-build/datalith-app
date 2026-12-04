@@ -8,7 +8,7 @@ import org.junit.Test
 /** The core's runs, moved onto the text the widget shows until the runs for it arrive. */
 class TintTest {
     private fun run(start: Int, end: Int, role: EditorStyleRole = EditorStyleRole.MARKUP) =
-        EditorStyle(start.toUInt(), end.toUInt(), role, bold = false, italic = false, code = false)
+        EditorStyle(start.toUInt(), end.toUInt(), role, bold = false, italic = false, code = false, heading = 0u)
 
     private fun List<EditorStyle>.ranges() = map { it.start.toInt() to it.end.toInt() }
 

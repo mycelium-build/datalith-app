@@ -21,6 +21,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
+/** The tag prefixes of settings content inside a surface (`SettingControl`). */
+private val CONTENT = listOf("theme.variant.", "licence.")
+
 /** Where the shell user keeps the report: Gradle's pullParityReport fetches it after uninstall. */
 private const val DIR = "/data/local/tmp/datalith-parity"
 
@@ -34,6 +37,8 @@ class ParityWalkTest {
         fun walk(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::walk)
         return found.firstOrNull()?.children.orEmpty().flatMap(::walk).mapNotNull { node ->
             val tag = node.config.getOrNull(SemanticsProperties.TestTag) ?: return@mapNotNull null
+            // A settings page's lists (theme cards, licences) are its content, not entries.
+            if (CONTENT.any(tag::startsWith)) return@mapNotNull null
             val label = node.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
             Triple(tag, label, SemanticsProperties.Disabled !in node.config)
         }

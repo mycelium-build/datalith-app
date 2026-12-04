@@ -56,6 +56,7 @@ fn tokens(colors: &ThemeColors) -> Map<String, Value> {
         ("popover", colors.popover),
         ("title_bar", colors.title_bar),
         ("title_bar_border", colors.title_bar_border),
+        ("overlay", colors.overlay),
     ]
     .into_iter()
     .map(|(field, rgba)| (field.to_owned(), channels(rgba)))

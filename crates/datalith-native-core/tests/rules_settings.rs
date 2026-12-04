@@ -220,6 +220,12 @@ fn system_mode_follows_the_device_and_forced_modes_do_not() {
     let shown = theme(&shell);
     assert!(shown.dark);
     assert_eq!(shown.variant, "Datalith Dark");
+    let SettingControl::ThemeGallery { families } = row(&shell, SettingId::ThemeBuiltIn).control
+    else {
+        panic!("the built-in themes are a gallery");
+    };
+    // A card opens on the variant applied for the appearance in use.
+    assert_eq!(families[0].shown, "Datalith Dark");
     set(&mut shell, SettingId::ThemeMode, "light");
     let shown = theme(&shell);
     assert!(!shown.dark && !shown.follows_system);
@@ -279,6 +285,9 @@ const ORCHARD: &str = r##"{"name":"Orchard","themes":[
 fn an_imported_theme_can_be_applied_then_removed() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let mut shell = started(dir.path(), false);
+    shell.dispatch(Action::SettingsPagePushed {
+        page: SettingsPageId::Theme,
+    });
     shell.dispatch(Action::Command {
         id: CommandId::ThemeImport,
     });

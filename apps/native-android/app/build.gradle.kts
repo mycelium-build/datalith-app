@@ -19,6 +19,8 @@ fun buildCore(profile: String) = tasks.register<Exec>("buildCore${profile.replac
         fileTree(workspace.resolve("assets/icons")), fileTree(workspace.resolve("assets/fonts/Pixeloid")),
         workspace.resolve("assets/logo/stable/datalith.svg"), workspace.resolve("assets/logo/datalith.txt"),
         workspace.resolve("fixtures/parity/manifest.json"), workspace.resolve("Cargo.lock"),
+        workspace.resolve("LICENSE"), workspace.resolve("LICENSING.md"),
+        workspace.resolve("THIRD-PARTY-NOTICES.md"),
         workspace.resolve("Cargo.toml"), workspace.resolve("rust-toolchain.toml"),
         workspace.resolve(".cargo/config.toml"))
     inputs.property("profile", profile)
@@ -28,13 +30,6 @@ fun buildCore(profile: String) = tasks.register<Exec>("buildCore${profile.replac
         .map { Regex("(?m)^ANDROID_NDK_VERSION=(.*)$").find(it)?.groupValues?.get(1).orEmpty() })
     inputs.property("ndkHome", providers.environmentVariable("ANDROID_NDK_HOME").orElse(""))
     outputs.dir(coreOutput(profile))
-}
-val notices = tasks.register<Sync>("bundleNotices") {
-    from(rootDir.resolve("../..")) {
-        include("THIRD-PARTY-NOTICES.md", "LICENSE", "assets/licenses/texts/*.txt",
-            "assets/themes/*-LICENSE.txt", "assets/fonts/Pixeloid/LICENSE.txt")
-    }
-    into(layout.buildDirectory.dir("generated/noticeAssets"))
 }
 android {
     namespace = "build.mycelium.datalith.android"
@@ -71,14 +66,10 @@ android {
         tasks.matching { it.name == "pre${profile.replaceFirstChar(Char::uppercaseChar)}Build" }
             .configureEach { dependsOn(core) }
     }
-    sourceSets["main"].apply {
-        assets.directories.add(layout.buildDirectory.dir("generated/noticeAssets").get().asFile.path)
-    }
 }
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
     it.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
 }
-tasks.named("preBuild") { dependsOn(notices) }
 // ParityWalkTest writes its report as the shell user, so it outlives the app's uninstall; this
 // brings it to build/parity/android.json for check-parity.sh --walk (architecture §12.7). The
 // device is ANDROID_SERIAL's when several are attached.

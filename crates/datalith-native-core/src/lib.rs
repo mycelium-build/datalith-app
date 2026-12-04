@@ -68,8 +68,8 @@ pub use reader::{
 };
 pub use search::{RecentRow, ScoreTier, SearchBody, SearchHit, SearchView};
 pub use settings::{
-    FontChoice, FontFace, LicenceRow, SettingChoice, SettingControl, SettingRow, SettingsGroup,
-    SettingsPage, SettingsView, ThemeColors, ThemeFamilyView, ThemeFonts, ThemeVariantView,
+    FontChoice, FontFace, FontFaces, LicenceRow, SettingChoice, SettingControl, SettingRow,
+    SettingsGroup, SettingsPage, SettingsView, ThemeColors, ThemeFamilyView, ThemeVariantView,
 };
 pub use todo::{TodoChip, TodoChoice, TodoEdit, TodoLabels, TodoRow, TodoTaskView, TodoView};
 pub use view::{

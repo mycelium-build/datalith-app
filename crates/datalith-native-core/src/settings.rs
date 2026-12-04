@@ -58,6 +58,8 @@ pub struct ThemeColors {
     pub popover: u32,
     pub title_bar: u32,
     pub title_bar_border: u32,
+    /// The scrim over the content behind a drawer or a sheet.
+    pub overlay: u32,
     /// Derived: the bottom bar's surface, the background 6 % towards the text at 92 %.
     pub bar: u32,
     /// Derived: a hairline divider, the text at 10 %.
@@ -97,6 +99,7 @@ impl ThemeColors {
             popover: get("popover").to_u32(),
             title_bar: get("title_bar").to_u32(),
             title_bar_border: get("title_bar_border").to_u32(),
+            overlay: get("overlay").to_u32(),
             bar: with_alpha(get("background").lerp(foreground, 0.06), 0.92).to_u32(),
             hairline: with_alpha(foreground, 0.10).to_u32(),
             faint: with_alpha(foreground, 0.22).to_u32(),
@@ -119,14 +122,14 @@ pub enum FontFace {
 
 /// The family per role.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, uniffi::Record)]
-pub struct ThemeFonts {
+pub struct FontFaces {
     pub interface: FontFace,
     pub reading: FontFace,
     pub headings: FontFace,
     pub code: FontFace,
 }
 
-impl Default for ThemeFonts {
+impl Default for FontFaces {
     fn default() -> Self {
         Self {
             interface: FontFace::Sans,
@@ -360,8 +363,8 @@ fn face(state: &State, variant: &Variant, role: FontRole) -> FontFace {
         .unwrap_or_else(|| default_face(variant, role))
 }
 
-fn fonts(state: &State, variant: &Variant) -> ThemeFonts {
-    ThemeFonts {
+fn fonts(state: &State, variant: &Variant) -> FontFaces {
+    FontFaces {
         interface: face(state, variant, FontRole::Interface),
         reading: face(state, variant, FontRole::Reading),
         headings: face(state, variant, FontRole::Headings),
@@ -379,7 +382,7 @@ pub struct ThemeView {
     /// The variant in use.
     pub variant: String,
     pub colors: ThemeColors,
-    pub fonts: ThemeFonts,
+    pub fonts: FontFaces,
     /// Heading levels 1 to 6, in per cent of the body text size.
     pub heading_scale: Vec<u16>,
 }
@@ -454,6 +457,9 @@ pub struct ThemeFamilyView {
     pub remove_label: String,
     /// The variants the appearance offers: all under System, else those of the forced one.
     pub variants: Vec<ThemeVariantView>,
+    /// The variant the card opens on: the one applied for the appearance in use, else one applied,
+    /// else the first.
+    pub shown: String,
 }
 
 /// A variant of a gallery card.
@@ -469,7 +475,7 @@ pub struct ThemeVariantView {
     /// In its slot.
     pub applied: bool,
     pub colors: ThemeColors,
-    pub fonts: ThemeFonts,
+    pub fonts: FontFaces,
 }
 
 /// A licence of the list.
@@ -816,7 +822,15 @@ fn gallery(state: &State, custom: bool) -> Vec<ThemeFamilyView> {
                     fonts: fonts(state, variant),
                 })
                 .collect();
+            let in_use = current_kind(state).is_dark();
+            let shown = variants
+                .iter()
+                .find(|variant| variant.applied && variant.dark == in_use)
+                .or_else(|| variants.iter().find(|variant| variant.applied))
+                .or_else(|| variants.first())
+                .map_or_default(|variant| variant.name.clone());
             (!variants.is_empty()).then(|| ThemeFamilyView {
+                shown,
                 name: family.name.clone(),
                 removable: family.custom,
                 remove_label: strings::format(
@@ -848,11 +862,17 @@ pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) -> bool {
             state.drawer_open = false;
             true
         }
+        // From its page only: anywhere else there is nothing to import into.
         CommandId::ThemeImport => {
-            out.effects.push(Effect::PickThemeFile);
+            if state.settings.contains(&SettingsPageId::Theme) {
+                out.effects.push(Effect::PickThemeFile);
+            }
             true
         }
         CommandId::FontsReset => {
+            if !state.settings.contains(&SettingsPageId::Fonts) {
+                return true;
+            }
             let name = edited(state).name.clone();
             if let Some(prefs) = state.prefs.as_mut()
                 && prefs.fonts.remove(&name).is_some()

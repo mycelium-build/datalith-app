@@ -32,7 +32,6 @@ data class WorkspaceState(
     val visit: ULong = 0u,
     val drawer: Boolean = false,
     val search: Boolean = false,
-    val settings: Boolean = false,
     val viewport: DocumentViewport = DocumentViewport(),
     val readOnly: Boolean = false,
 )
@@ -44,33 +43,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     fun notify(message: String, kind: ToastKind = ToastKind.ERROR) =
         core.legacyToast(kind, message)
 
-    /**
-     * Sends [action] to the core. Settings are not the core's yet (S8C): its command also opens
-     * the screen these legacy views draw.
-     */
-    fun dispatch(action: Action) {
-        if (action is Action.Command && action.id == CommandId.SETTINGS_OPEN) settings()
-        core.dispatch(action)
-    }
-
-    private val settingsStore = AppearanceStore(app)
-    val appearance = settingsStore.appearance.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-
-    fun changeSettings(change: suspend AppearanceStore.() -> Unit) = action {
-        withContext(Dispatchers.IO) { settingsStore.change() }
-    }
-
-    fun importTheme(uri: Uri) =
-        action({ showError(it, "This file isn't a Datalith theme") }) {
-            withContext(Dispatchers.IO) {
-                val stream =
-                    requireNotNull(
-                        getApplication<Application>().contentResolver.openInputStream(uri)
-                    )
-                settingsStore.import(stream.bufferedReader().use { it.readText() })
-            }
-            notify("Theme imported", ToastKind.SUCCESS)
-        }
+    /** Sends [action] to the core. */
+    fun dispatch(action: Action) = core.dispatch(action)
 
     private var repo: VaultRepository? = null
     private val mutable = MutableStateFlow(WorkspaceState())
@@ -106,26 +80,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                     )
                 }
             }
-        }
-        // "Open notes in" is the core's setting (prefs.json); the Settings screen still writes the
-        // old store until S8, so its value is handed to the core once the core's preferences are
-        // read, and again whenever it changes there.
-        viewModelScope.launch {
-            combine(
-                    appearance.filterNotNull().map { it.editing }.distinctUntilChanged(),
-                    core.store.shell.map { !it.loading }.distinctUntilChanged(),
-                ) { editing, ready ->
-                    editing.takeIf { ready }
-                }
-                .filterNotNull()
-                .collect { editing ->
-                    core.dispatch(
-                        Action.SettingSet(
-                            SettingId.GENERAL_OPEN_MODE,
-                            if (editing) "editing" else "reading",
-                        )
-                    )
-                }
         }
     }
 
@@ -195,7 +149,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
      * vault a shared file lies in); the core opens it, from any screen, and recovers when it can't.
      */
     fun viewUri(uri: Uri) = action {
-        update { it.copy(settings = false) }
         if (uri.scheme == "datalith") {
             val route = withContext(Dispatchers.IO) { parseOpenTarget(uri.toString()) }
             if (route == null) {
@@ -311,12 +264,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun settings() {
-        if (s.drawer) drawer(false)
-        if (s.search) search(false)
-        update { it.copy(settings = true) }
-    }
-
     /** The core renamed, moved or deleted [from]: the core rewrites what it keeps itself. */
     @Suppress("UNUSED_PARAMETER") fun pathChanged(from: String, to: String?) = Unit
 
@@ -331,20 +278,4 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         repo = null
         super.onCleared()
     }
-
-    /**
-     * System Back for what the core does not own yet, in the handbook's order around the core's
-     * part: [core] closes the core's sheet, search or drawer, leaves a note's editing, goes back
-     * in history and, when nothing is left, leaves the app (`Effect.LeaveApp`).
-     */
-    fun back(coreHasSomething: Boolean, core: () -> Unit) {
-        when {
-            s.settings -> update { it.copy(settings = false) }
-            coreHasSomething -> core()
-            else -> core()
-        }
-    }
-
-    /** Closes Settings. */
-    fun closeSettings() = update { it.copy(settings = false) }
 }

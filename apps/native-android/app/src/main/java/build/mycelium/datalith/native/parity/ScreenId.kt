@@ -41,6 +41,7 @@ import build.mycelium.datalith.android.R
 import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.core.DocumentBody
 import build.mycelium.datalith.core.DocumentView
+import build.mycelium.datalith.core.SettingsPage
 import build.mycelium.datalith.core.ReaderBlockKind
 import build.mycelium.datalith.core.ReaderView
 import build.mycelium.datalith.core.FileRow
@@ -79,6 +80,9 @@ sealed interface ScreenContent {
         val list: LazyListState,
         val fieldBounds: (Rect) -> Unit,
     ) : ScreenContent
+
+    /** A page of Settings, from the core.s `SettingsView`. */
+    class Settings(val page: SettingsPage) : ScreenContent
 }
 
 @Composable
@@ -129,6 +133,11 @@ fun ScreenHost(
         // A Base's definition in the note editor (S6): its text is the core's.
         ScreenId.BASE_DEFINITION ->
             (content as? ScreenContent.Document)?.let { Box(tagged.fillMaxSize()) { it.frame.editor() } }
+        ScreenId.SETTINGS_ROOT,
+        ScreenId.SETTINGS_THEME,
+        ScreenId.SETTINGS_FONTS,
+        ScreenId.SETTINGS_LICENCES ->
+            (content as? ScreenContent.Settings)?.let { SettingsPageView(it.page, dispatch, tagged) }
         ScreenId.SEARCH ->
             (content as? ScreenContent.Search)?.let {
                 SearchPanel(

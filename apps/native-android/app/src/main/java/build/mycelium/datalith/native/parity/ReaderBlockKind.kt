@@ -56,6 +56,7 @@ import build.mycelium.datalith.native.shell.TaskCheckbox
 import build.mycelium.datalith.native.shell.taskLabelAlignment
 import build.mycelium.datalith.native.theme.colors
 import build.mycelium.datalith.native.theme.fonts
+import build.mycelium.datalith.native.theme.headingSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -411,16 +412,16 @@ private fun InlineRuns(
 @Composable
 private fun blockStyle(block: ReaderBlock): TextStyle {
     val heading = block.kind == ReaderBlockKind.HEADING
+    // A heading is the body size scaled by the theme's heading scale (`ThemeView.headingScale`).
     val size =
         when (block.kind) {
-            ReaderBlockKind.HEADING ->
-                if (block.level == 1u) 28 else if (block.level == 2u) 22 else 18
-            ReaderBlockKind.CODE -> 14
+            ReaderBlockKind.HEADING -> headingSize(block.level.toInt(), 16.sp)
+            ReaderBlockKind.CODE -> 14.sp
             ReaderBlockKind.PARAGRAPH,
             ReaderBlockKind.LIST_ITEM,
             ReaderBlockKind.RULE,
             ReaderBlockKind.TABLE,
-            ReaderBlockKind.IMAGE -> 16
+            ReaderBlockKind.IMAGE -> 16.sp
         }
     return TextStyle(
         color = colors.fg,
@@ -434,8 +435,8 @@ private fun blockStyle(block: ReaderBlock): TextStyle {
                 ReaderBlockKind.TABLE,
                 ReaderBlockKind.IMAGE -> fonts.reading
             },
-        fontSize = size.sp,
-        lineHeight = (size * 1.5).sp,
+        fontSize = size,
+        lineHeight = size * 1.5,
         fontWeight = if (heading) FontWeight.SemiBold else FontWeight.Normal,
     )
 }

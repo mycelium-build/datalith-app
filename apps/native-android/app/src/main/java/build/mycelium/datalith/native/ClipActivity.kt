@@ -63,7 +63,7 @@ private class ClipProvider(private val saf: SafProvider) :
 }
 
 class ClipModel(app: Application) : AndroidViewModel(app) {
-    val appearance = AppearanceStore(app).appearance
+    val theme = (app as build.mycelium.datalith.native.app.DatalithApp).store.theme
     private val prefs = Prefs(app)
     /** The last failure, shown in the sheet. */
     var failure by mutableStateOf<String?>(null)
@@ -193,8 +193,8 @@ class ClipActivity : ComponentActivity() {
         // The core's words for this surface: it draws its own controls (parity-allow.toml).
         val words = clipView(resources.configuration.locales[0].toLanguageTag())
         setContent {
-            val appearance by vm.appearance.collectAsStateWithLifecycle(null)
-            val settings = appearance ?: return@setContent
+            val theme by vm.theme.collectAsStateWithLifecycle(context = kotlinx.coroutines.Dispatchers.Main)
+            val settings = theme
             build.mycelium.datalith.native.shell.AdaptiveWindow(this@ClipActivity) {
                 DatalithTheme(settings) {
                     val saved = vm.saved

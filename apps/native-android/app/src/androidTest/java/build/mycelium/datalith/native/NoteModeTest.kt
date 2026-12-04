@@ -17,6 +17,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.core.SearchBody
+import build.mycelium.datalith.core.SettingId
 import build.mycelium.datalith.native.data.*
 import build.mycelium.datalith.native.workspace.*
 import java.util.UUID
@@ -116,13 +117,11 @@ class NoteModeTest {
         val body = "An 🦀 accurate offset"
         val source =
             "# First\n\nAn 🦀 **accurate** offset\n\n[[$target|Visit]] and [Website](https://example.org/)\n\n- [ ] Verify"
-        val settings = AppearanceStore(context)
-        val defaultEditing = runBlocking { settings.openInEditor() }
         provider.mkdir(folder)
         try {
             provider.save(path, null, source.encodeToByteArray())
             provider.save("$folder/$target.md", null, "# Destination".encodeToByteArray())
-            runBlocking { settings.editing(false) }
+            Core.dispatch(Action.SettingSet(SettingId.GENERAL_OPEN_MODE, "reading"))
             Core.dispatch(Action.VaultPicked(grant, provider.vaultName()))
             Core.await { shell, sidebar -> shell.vaultSession != null && sidebar.readOnly == null }
             await { it.vault?.uri == grant }
@@ -204,13 +203,13 @@ class NoteModeTest {
             val doc = Core.document.path
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             await { !Core.editing && Core.document.path == doc }
-            runBlocking { settings.editing(true) }
+            Core.dispatch(Action.SettingSet(SettingId.GENERAL_OPEN_MODE, "editing"))
             Core.dispatch(Action.FileOpened("$folder/$target.md"))
             await { Core.document.path == "$folder/$target.md" && Core.editor() != null }
             waitForTool("Read")
             icon("Done").assertDoesNotExist()
         } finally {
-            runBlocking { settings.editing(defaultEditing) }
+            Core.dispatch(Action.SettingSet(SettingId.GENERAL_OPEN_MODE, "reading"))
             Core.openDocumentation()
             await { it.readOnly }
             DocumentsContract.deleteDocument(context.contentResolver, provider.documentUri(folder))

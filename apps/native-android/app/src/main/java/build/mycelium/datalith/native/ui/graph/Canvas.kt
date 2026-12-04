@@ -38,7 +38,7 @@ internal fun GraphCanvas(
     modifier: Modifier,
 ) {
     val scheme = colors
-    val ordinary = remember(model, scheme) { model.edge.color.color(scheme.token("border").dim(.65f)) }
+    val ordinary = remember(model, scheme) { model.edge.color.color(scheme.border.dim(.65f)) }
     Canvas(modifier.background(scheme.bg)) {
         // Read here, the frame redraws the canvas only: nothing recomposes per frame.
         val frame = frame()

@@ -26,7 +26,7 @@ internal enum class Shortcut(val label: String, val key: Int, val modifiers: Int
     /** Runs the shortcut; file actions are the core's commands, which decide when they apply. */
     fun invoke(vm: Workspace, shell: ShellView): Boolean {
         val s = vm.state.value
-        if (s.settings || shell.sheet != null || s.vault == null) return false
+        if (shell.settings.isNotEmpty() || shell.sheet != null || s.vault == null) return false
         when (this) {
             Note,
             Folder -> {
@@ -70,7 +70,7 @@ internal enum class Shortcut(val label: String, val key: Int, val modifiers: Int
                 vm.dispatch(
                     Action.Command(if (this == Forward) CommandId.NAV_FORWARD else CommandId.NAV_BACK)
                 )
-            Settings -> vm.settings()
+            Settings -> vm.dispatch(Action.Command(CommandId.SETTINGS_OPEN))
         }
         return true
     }
