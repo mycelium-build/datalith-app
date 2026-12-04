@@ -4,9 +4,8 @@ import SwiftUI
 // The registry of DocumentBody (architecture §12.7): what the content area shows for each body the
 // core describes. A new body fails this build until it is shown here.
 
-/// What the content area needs from the shell around it: the old image loader (until S9C), where
-/// each visit was left, a todo list's keyboard requests, a Base's covers, and the screens not moved
-/// to the core yet (the image viewer until S9).
+/// What the content area needs from the shell around it: the image loader, where each visit was
+/// left, a todo list's keyboard requests, a Base's covers, the graph's canvas and the image viewer.
 struct DocumentFrame {
   let loadImage: (String) async -> UIImage?
   /// Where `visit` was last left on screen, or where the core restores it.
@@ -80,6 +79,8 @@ struct TodoScreen: View {
   let dispatch: (Action) -> Void
   @State private var query = ""
   @State private var top: UInt32?
+  /// Where the visit was left has been restored (or there was nothing to restore).
+  @State private var restored = false
   @FocusState private var searching: Bool
   @Environment(\.dynamicTypeSize) private var size
   @ScaledMetric private var checkboxSize: CGFloat = 17
@@ -121,12 +122,11 @@ struct TodoScreen: View {
           guard phase == .idle, let top else { return }
           frame.report(view.visit, ViewPosition(encoded: Self.encode(top)))
         }
-        .onAppear {
-          // Where the visit was left, once the rows are laid out.
-          guard let restored = frame.position(view.visit).flatMap(Self.decode) else { return }
-          top = restored
-          DispatchQueue.main.async { proxy.scrollTo(restored, anchor: .top) }
-        }
+        // Where the visit was left, once its row is laid out: after a relaunch the rows and the
+        // core's position can come after the list appears.
+        .onAppear { restore(proxy) }
+        .onChange(of: todo.rows.count) { restore(proxy) }
+        .onChange(of: frame.position(view.visit)?.encoded) { restore(proxy) }
         .scrollDismissesKeyboard(.immediately)
         }
         if todo.canAdd {
@@ -141,6 +141,19 @@ struct TodoScreen: View {
     .onAppear { query = todo.query }
     .onChange(of: frame.todoFocus.search) { searching = true }
     .onChange(of: searching) { frame.todoFocus.typing = searching }
+  }
+
+  /// Scrolls to where the visit was left, once, as soon as that task is in the list.
+  private func restore(_ proxy: ScrollViewProxy) {
+    guard !restored, let position = frame.position(view.visit) else { return }
+    guard let id = Self.decode(position) else {
+      restored = true
+      return
+    }
+    guard todo.rows.contains(where: { $0.id == id }) else { return }
+    restored = true
+    top = id
+    DispatchQueue.main.async { proxy.scrollTo(id, anchor: .top) }
   }
 
   /// This shell's encoding of where a todo list is left: the task at the top.
