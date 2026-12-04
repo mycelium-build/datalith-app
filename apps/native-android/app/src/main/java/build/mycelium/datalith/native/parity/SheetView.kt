@@ -1,6 +1,18 @@
 package build.mycelium.datalith.native.parity
 
+import android.app.DatePickerDialog
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import java.time.LocalDate
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +43,8 @@ import androidx.compose.ui.unit.sp
 import build.mycelium.datalith.core.Action
 import build.mycelium.datalith.core.IconId
 import build.mycelium.datalith.core.SheetView
+import build.mycelium.datalith.core.TodoEdit
+import build.mycelium.datalith.core.TodoTaskView
 import build.mycelium.datalith.core.drawable
 import build.mycelium.datalith.native.shell.AdaptiveSheet
 import build.mycelium.datalith.native.shell.Glyph
@@ -86,6 +100,15 @@ fun SheetHost(sheet: SheetView, dispatch: (Action) -> Unit, toasts: @Composable 
                         }
                     }
                 }
+                is SheetView.TodoFilter -> {
+                    SheetTitle(sheet.title)
+                    SurfaceHost(sheet.actions, dispatch, hold = null)
+                }
+                is SheetView.TodoSort -> {
+                    SheetTitle(sheet.title)
+                    SurfaceHost(sheet.actions, dispatch, hold = null)
+                }
+                is SheetView.TodoTask -> TaskForm(sheet.task, dispatch)
                 is SheetView.Vaults -> {
                     for (row in sheet.rows) VaultRow(row, sheet, dispatch)
                     if (sheet.rows.isNotEmpty()) HorizontalDivider(color = colors.hairline)
@@ -242,5 +265,123 @@ private fun NameField(sheet: SheetView.Name, dispatch: (Action) -> Unit) {
     LaunchedEffect(Unit) {
         focus.requestFocus()
         keyboard?.show()
+    }
+}
+
+/**
+ * A task's sheet: its description (as typed, kept by the core until the sheet closes), its
+ * priority (⌥↑ ⌥↓ step it, as on the desktop), its creation date, then the core's actions.
+ */
+@Composable
+private fun TaskForm(task: TodoTaskView, dispatch: (Action) -> Unit) {
+    val edit = { change: TodoEdit -> dispatch(Action.TodoTaskEdited(change)) }
+    var text by remember(task.id) { mutableStateOf(task.description) }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .testTag("todo.taskForm")
+            .onPreviewKeyEvent {
+                val up = it.key == Key.DirectionUp
+                if (task.editable && it.isAltPressed && (up || it.key == Key.DirectionDown)) {
+                    if (it.type == KeyEventType.KeyDown) edit(TodoEdit.PriorityStep(up))
+                    true
+                } else false
+            },
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(task.title, Modifier.semantics { heading() }, fontFamily = pixel, fontSize = 16.sp, color = colors.fg)
+        Text(task.descriptionLabel, color = colors.muted, fontSize = 14.sp)
+        BasicTextField(
+            text,
+            {
+                text = it
+                edit(TodoEdit.Text(it))
+            },
+            Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .focusRequester(focus)
+                .testTag("todo.description")
+                .semantics { contentDescription = task.descriptionLabel },
+            enabled = task.editable,
+            textStyle = TextStyle(color = colors.fg, fontFamily = fonts.reading, fontSize = 16.sp),
+            minLines = 2,
+        )
+        Text(task.priorityLabel, color = colors.muted, fontSize = 14.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (choice in task.priorities) {
+                val tint = choice.tint?.let { Color(0xFF000000.toInt() or it.toInt()) } ?: colors.muted
+                val shape = RoundedCornerShape(8.dp)
+                Box(
+                    Modifier.testTag("todo.priority." + (choice.priority ?: "none"))
+                        .selectable(choice.selected, enabled = task.editable, role = Role.RadioButton) {
+                            edit(TodoEdit.Priority(choice.priority))
+                        }
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .border(1.dp, if (choice.selected) colors.accent else Color.Transparent, shape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        choice.label,
+                        Modifier.background(tint.copy(alpha = .15f), shape).padding(horizontal = 8.dp, vertical = 2.dp),
+                        color = tint,
+                        fontWeight = if (choice.priority != null) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                }
+            }
+        }
+        Text(task.dateLabel, color = colors.muted, fontSize = 14.sp)
+        var picking by remember(task.id) { mutableStateOf(false) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DateButton(task.date ?: task.setDate, task.editable, "todo.date") { picking = true }
+            if (task.date != null)
+                DateButton(task.clearDate, task.editable, "todo.date.clear") { edit(TodoEdit.Date(null)) }
+        }
+        if (picking) {
+            val context = LocalContext.current
+            val light = colors.bg.luminance() > .179f
+            DisposableEffect(Unit) {
+                val date = task.date?.let(LocalDate::parse) ?: LocalDate.now()
+                val dialog =
+                    DatePickerDialog(
+                        context,
+                        if (light) android.R.style.Theme_Material_Light_Dialog_Alert
+                        else android.R.style.Theme_Material_Dialog_Alert,
+                        { _, year, month, day ->
+                            edit(TodoEdit.Date(LocalDate.of(year, month + 1, day).toString()))
+                            picking = false
+                        },
+                        date.year,
+                        date.monthValue - 1,
+                        date.dayOfMonth,
+                    )
+                dialog.setOnDismissListener { picking = false }
+                dialog.show()
+                onDispose { dialog.dismiss() }
+            }
+        }
+    }
+    HorizontalDivider(color = colors.hairline)
+    SurfaceHost(task.actions, dispatch, hold = null)
+    LaunchedEffect(task.id) {
+        if (task.focus) {
+            focus.requestFocus()
+            keyboard?.show()
+        }
+    }
+}
+
+/** The date's button: the date (or Set date) opens the picker; Clear date clears it. */
+@Composable
+private fun DateButton(label: String, enabled: Boolean, tag: String, click: () -> Unit) {
+    Box(
+        Modifier.testTag(tag)
+            .sizeIn(minHeight = 48.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = click)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = if (enabled) colors.accent else colors.muted)
     }
 }

@@ -112,6 +112,11 @@ fun ScreenHost(
         // The image viewer is the old screen's until S9.
         ScreenId.IMAGE ->
             (content as? ScreenContent.Document)?.let { Box(tagged.fillMaxSize()) { it.frame.image() } }
+        ScreenId.TODO ->
+            (content as? ScreenContent.Document)?.let {
+                val todo = (it.view.body as? DocumentBody.Todo)?.todo
+                if (todo != null) TodoList(it.view, todo, it.frame, dispatch, tagged)
+            }
         ScreenId.SEARCH ->
             (content as? ScreenContent.Search)?.let {
                 SearchPanel(

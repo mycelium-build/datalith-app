@@ -18,7 +18,9 @@ fn shell(dir: &Path, text: &str) -> (TestShell, PathBuf) {
     let vault = dir.join("vault");
     std::fs::create_dir_all(&vault).unwrap_or_else(|error| panic!("{error}"));
     let file = vault.join("List.todotxt");
-    std::fs::write(&file, text).unwrap_or_else(|error| panic!("{error}"));
+    if !file.exists() {
+        std::fs::write(&file, text).unwrap_or_else(|error| panic!("{error}"));
+    }
     let vault = vault
         .canonicalize()
         .unwrap_or_else(|error| panic!("{error}"));
@@ -187,7 +189,7 @@ fn the_task_sheet_edits_and_adds_a_subtask() {
     assert_eq!(disk(&file), "(A) Parent\nNext");
     // The description is written when the sheet closes, not as it is typed.
     shell.dispatch(Action::TodoTaskEdited {
-        edit: TodoEdit::Description {
+        edit: TodoEdit::Text {
             text: "Parent task".to_owned(),
         },
     });
@@ -210,7 +212,7 @@ fn the_task_sheet_edits_and_adds_a_subtask() {
     assert_eq!((child.id, child.focus), (1, true));
     assert_eq!(child.description, "New subtask");
     shell.dispatch(Action::TodoTaskEdited {
-        edit: TodoEdit::Description {
+        edit: TodoEdit::Text {
             text: "New subtask example".to_owned(),
         },
     });
@@ -322,3 +324,31 @@ fn a_read_only_list_has_no_write_path() {
 }
 
 static DOCUMENTATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[test]
+fn a_locked_file_in_a_writable_vault_is_read_only() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let vault = dir.path().join("vault");
+    std::fs::create_dir_all(&vault).unwrap_or_else(|error| panic!("{error}"));
+    let file = vault.join("List.todotxt");
+    std::fs::write(&file, "Read only").unwrap_or_else(|error| panic!("{error}"));
+    let mut permissions = std::fs::metadata(&file)
+        .unwrap_or_else(|error| panic!("{error}"))
+        .permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&file, permissions).unwrap_or_else(|error| panic!("{error}"));
+    let (mut shell, file) = shell(dir.path(), "Read only");
+    let view = todo(&shell);
+    assert!(!view.can_add && !view.can_toggle);
+    shell.dispatch(Action::TodoOpened { id: 0 });
+    let task_view = task(&shell);
+    assert!(!task_view.editable);
+    assert!(task_view.actions.items.iter().all(|item| !item.enabled));
+    shell.dispatch(Action::TodoTaskEdited {
+        edit: TodoEdit::PriorityStep { up: false },
+    });
+    shell.dispatch(Action::Command {
+        id: CommandId::TodoDelete,
+    });
+    assert_eq!(disk(&file), "Read only");
+}

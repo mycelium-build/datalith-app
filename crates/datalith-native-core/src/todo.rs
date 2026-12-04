@@ -131,7 +131,7 @@ pub struct TodoUndo {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum TodoEdit {
     /// The description as typed: kept until the sheet closes or another edit runs.
-    Description { text: String },
+    Text { text: String },
     /// A priority letter, `None` to clear it.
     Priority { priority: Option<String> },
     /// The next priority up (A is the highest; past it, none) or down: ⌥↑ ⌥↓, as on the desktop.
@@ -351,6 +351,11 @@ const fn sort_command(sort: SortKind) -> CommandId {
     }
 }
 
+/// The list shown can be written: a writable vault, and a file the system does not lock.
+fn writable(state: &State) -> bool {
+    files::writable(state) && shown(state).is_some_and(|doc| !doc.read_only)
+}
+
 /// The list shown, if it is read.
 #[must_use]
 pub fn shown(state: &State) -> Option<&TodoDoc> {
@@ -406,7 +411,7 @@ pub fn view(state: &State, doc: &TodoDoc) -> TodoView {
     for tag in &doc.tags {
         chips.push(chip(&format!("tag:{tag}"), tag, locale));
     }
-    let writable = files::writable(state);
+    let writable = writable(state);
     TodoView {
         done,
         total,
@@ -478,6 +483,9 @@ fn sheet_surface(state: &State, surface: SurfaceId) -> SurfaceView {
             .into_iter()
             .map(|mut model| {
                 model.marked = marked(state, model.command);
+                if surface == SurfaceId::TodoTask {
+                    model.enabled = writable(state);
+                }
                 model.resolve_on(surface, locale)
             })
             .collect(),
@@ -510,7 +518,7 @@ pub fn sheet_view(state: &State, sheet: &Sheet) -> Option<SheetView> {
             if !letters.contains(&priority) {
                 letters.push(priority);
             }
-            let editable = files::writable(state);
+            let editable = writable(state);
             Some(SheetView::TodoTask {
                 task: TodoTaskView {
                     id: *id,
@@ -579,9 +587,8 @@ pub fn read_done(
     session: u64,
     visit: u64,
     edits: u64,
-    result: Result<String, String>,
+    result: Result<(String, bool), String>,
 ) {
-    let writable = files::writable(state);
     let Some(shown) = state
         .vault
         .as_mut()
@@ -592,7 +599,7 @@ pub fn read_done(
         return;
     };
     match (&mut shown.content, result) {
-        (Content::Todo(doc), Ok(text)) => {
+        (Content::Todo(doc), Ok((text, _))) => {
             if doc.writes == 0 && doc.edits == edits {
                 let mut workspace = doc.workspace();
                 if workspace.reload(&text).is_ok() {
@@ -602,7 +609,9 @@ pub fn read_done(
         }
         // Moved, deleted or mid-sync: the list stays as it is shown.
         (Content::Todo(_), Err(_)) => {}
-        (content, Ok(text)) => *content = Content::Todo(Box::new(TodoDoc::new(&text, writable))),
+        (content, Ok((text, writable))) => {
+            *content = Content::Todo(Box::new(TodoDoc::new(&text, writable)));
+        }
         (content, Err(reason)) => *content = Content::Failed(reason),
     }
 }
@@ -654,7 +663,7 @@ fn edit(
     out: &mut Outbox,
     edit: impl FnOnce(&mut TodoTxtWorkspace) -> Option<FocusTarget>,
 ) -> Option<FocusTarget> {
-    if !files::writable(state) {
+    if !writable(state) {
         return None;
     }
     let vault = files::ready(state)?;
@@ -793,10 +802,10 @@ fn task_edited(state: &mut State, change: TodoEdit, out: &mut Outbox) {
         return;
     };
     let at = index(*id);
-    if !files::writable(state) {
+    if !writable(state) {
         return;
     }
-    if let TodoEdit::Description { text } = change {
+    if let TodoEdit::Text { text } = change {
         if let Some(Sheet::TodoTask { draft, .. }) = state.sheet.as_mut() {
             *draft = Some(text);
         }
@@ -822,7 +831,7 @@ fn task_edited(state: &mut State, change: TodoEdit, out: &mut Outbox) {
                     workspace.update_date(at, date.as_deref().unwrap_or_default());
                 }
             }
-            TodoEdit::Description { .. } => {}
+            TodoEdit::Text { .. } => {}
         }
         None
     });

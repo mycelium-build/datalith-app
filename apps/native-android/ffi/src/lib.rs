@@ -9,7 +9,6 @@ pub use intents::*;
 mod kanban;
 mod markdown;
 mod provider;
-pub mod todo;
 
 #[cfg(test)]
 use datalith_core::file_types::{FileKind, RegisteredFileTypes, registered_file_types};

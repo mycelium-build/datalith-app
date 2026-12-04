@@ -152,7 +152,8 @@ impl Shell {
             ],
             Self::Android => &[
                 &["else", "-", ">"],
-                &["TODO"],
+                // Kotlin's `TODO()`, not the enum constant `ScreenId.TODO`.
+                &["TODO", "("],
                 &["NotImplementedError"],
                 &["error", "("],
             ],

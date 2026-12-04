@@ -23,7 +23,6 @@ import build.mycelium.datalith.native.shell.WindowLayout
 import build.mycelium.datalith.native.theme.DatalithTheme
 import build.mycelium.datalith.native.ui.base.*
 import build.mycelium.datalith.native.ui.graph.GraphControls
-import build.mycelium.datalith.native.ui.todo.TaskRow
 import build.mycelium.datalith.native.workspace.*
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -157,37 +156,5 @@ class InteractionTest {
         field.assertTextEquals("M9 unsaved title")
         ui.runOnIdle { width = WindowWidthSizeClass.Compact }
         field.assertTextEquals("M9 unsaved title")
-    }
-
-    @Test
-    fun accessibilityClickTogglesOnlyTheCheckboxAndPublishesItsState() {
-        val source = "(B) 2026-10-15 Capture a release checklist +mobile @desk"
-        var persisted = source
-        var writes = 0
-        var opened = 0
-        val initial = parseTodo(source).single()
-        screen {
-            var task by remember { mutableStateOf(initial) }
-            TaskRow(
-                task,
-                readOnly = false,
-                collapsed = false,
-                toggle = {
-                    persisted = editTodo(persisted, 0, TodoEdit.Toggle).text
-                    task = parseTodo(persisted).single()
-                    writes++
-                },
-                open = { opened++ },
-                collapse = {},
-                tag = {},
-            )
-        }
-        val box = ui.onNodeWithContentDescription(initial.description)
-        box.assertIsToggleable().assertIsOff().performClick().assertIsOn()
-        ui.runOnIdle {
-            assertEquals(0, opened)
-            assertEquals(1, writes)
-            assertTrue(persisted.startsWith("x "))
-        }
     }
 }

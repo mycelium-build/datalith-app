@@ -29,7 +29,6 @@ import build.mycelium.datalith.native.parity.SurfaceHost
 import build.mycelium.datalith.native.shell.Glyph
 import build.mycelium.datalith.native.shell.Tool
 import build.mycelium.datalith.native.theme.*
-import build.mycelium.datalith.native.ui.todo.TodoSheetContent
 import build.mycelium.datalith.native.workspace.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -69,25 +68,15 @@ private fun Action(
 }
 
 /**
- * The sheets of the screens not moved to the core yet (Bases, todo, links). The core's own sheets
+ * The sheets of the screens not moved to the core yet (Bases). The core's own sheets
  * are drawn by the registry's `SheetHost`. [toasts] shows the core's toasts above the sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LegacySheet(s: WorkspaceState, vm: Workspace, toasts: @Composable () -> Unit) {
-    val taskSheet = s.sheet == Sheet.TodoTask
     build.mycelium.datalith.native.shell.AdaptiveSheet(
-        onDismissRequest = { if (taskSheet) vm.closeTask() else vm.sheet(null) },
-        sheetState =
-            rememberModalBottomSheetState(
-                skipPartiallyExpanded = true,
-                confirmValueChange = { value ->
-                    if (value == SheetValue.Hidden && taskSheet) {
-                        vm.closeTask()
-                        false
-                    } else true
-                },
-            ),
+        onDismissRequest = { vm.sheet(null) },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding()) {
             when (s.sheet) {
@@ -152,9 +141,6 @@ fun LegacySheet(s: WorkspaceState, vm: Workspace, toasts: @Composable () -> Unit
                         }
                     }
                 }
-                Sheet.TodoTask,
-                Sheet.TodoFilter,
-                Sheet.TodoSortOrder -> TodoSheetContent(s, vm)
                 null -> Unit
             }
             Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp)) { toasts() }

@@ -14,7 +14,6 @@ data class Document(
     val path: String,
     val source: String,
     val blocks: List<Block>,
-    val todo: TodoPage? = null,
     val base: BaseDocument? = null,
 )
 
@@ -43,9 +42,6 @@ class GraphSession(private val page: GraphPage) {
 
 fun isTodoPath(path: String) =
     path.endsWith(".todotxt", true) || path.substringAfterLast('/').equals("todo.txt", true)
-
-fun defaultTodoQuery() =
-    TodoQuery("", TodoStatus.ALL, null, emptyList(), TodoSort.DATE, false, emptyList())
 
 /**
  * The screens not moved to the core yet, over the old namespace's `Vault` that wraps the core's
@@ -87,7 +83,6 @@ internal constructor(
 
     suspend fun document(
         path: String,
-        query: TodoQuery = defaultTodoQuery(),
         view: String? = null,
         viewIndex: Int = 0,
         metadataOnly: Boolean = false,
@@ -100,7 +95,6 @@ internal constructor(
                 path,
                 text,
                 if (path.endsWith(".md", true)) vault.renderMarkdown(text) else emptyList(),
-                if (isTodoPath(path)) queryTodo(text, query) else null,
                 if (path.endsWith(".base", true))
                     baseDefinition(path, view, viewIndex).let {
                         if (metadataOnly) it else evaluateBase(path, it, previous)

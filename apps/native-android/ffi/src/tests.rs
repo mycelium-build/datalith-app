@@ -219,18 +219,11 @@ fn search_and_edit_sample_vault_over_host_callbacks() {
             .contains(&"Notes/New.md".to_string())
     );
     let tour = vault.read("Tour.todotxt").unwrap();
-    let added = todo::edit_todo(
-        &tour,
-        None,
-        todo::TodoEdit::Add {
-            text: "androidtourfixture".into(),
-        },
-    )
-    .unwrap();
-    vault.write("Tour.todotxt", &tour, &added.text).unwrap();
+    let added = format!("{tour}androidtourfixture\n");
+    vault.write("Tour.todotxt", &tour, &added).unwrap();
     assert_eq!(
         std::fs::read_to_string(dir.path().join("Tour.todotxt")).unwrap(),
-        added.text
+        added
     );
     assert!(
         search(&vault, "androidtourfixture")

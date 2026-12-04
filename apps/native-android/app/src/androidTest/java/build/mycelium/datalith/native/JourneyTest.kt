@@ -20,7 +20,6 @@ import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import uniffi.datalith_android_ffi.TodoEdit
 
 /**
  * Journeys the S1 review walked and found broken on Android (and checked on iOS): each through
@@ -65,9 +64,10 @@ class JourneyTest {
     @Test
     fun taskUndoDiesWithItsVault() {
         copy("Tour.todotxt")
-        val doc = requireNotNull(vm.state.value.document)
-        val line = doc.source.lines()[1]
-        ui.runOnIdle { vm.editTask(doc, 1, TodoEdit.Delete) }
+        Core.awaitDocument { it.body is build.mycelium.datalith.core.DocumentBody.Todo }
+        val line = File(copyRoot(), "Tour.todotxt").readLines()[1]
+        Core.dispatch(Action.TodoOpened(1u))
+        Core.dispatch(Action.Command(CommandId.TODO_DELETE))
         Core.await { shell, _ -> shell.toasts.any { it.action == "Undo" } }
         val undo = shell().toasts.last { it.action == "Undo" }.id
         // Another vault, then a fresh copy of the first: the Undo must not follow.
@@ -83,6 +83,25 @@ class JourneyTest {
         Thread.sleep(1500)
         ui.waitForIdle()
         assertEquals(before, todo.readText())
+    }
+
+    /**
+     * A checkbox's accessibility click toggles only its task, written to the file, and publishes
+     * its state; the task's sheet does not open.
+     */
+    @Test
+    fun accessibilityClickTogglesOnlyTheCheckbox() {
+        copy("Tour.todotxt")
+        Core.awaitDocument { it.body is build.mycelium.datalith.core.DocumentBody.Todo }
+        val box = tag("todo.check.1").onChildren().filter(isToggleable()).onFirst()
+        box.assertIsOff().performSemanticsAction(SemanticsActions.OnClick)
+        Core.awaitDocument {
+            (it.body as? build.mycelium.datalith.core.DocumentBody.Todo)
+                ?.todo?.rows?.firstOrNull { row -> row.id == 1u }?.done == true
+        }
+        ui.waitForIdle()
+        box.assertIsOn()
+        assertNull(shell().sheet)
     }
 
     /** Bug 2: Back after renaming the file it leads to opens the renamed file. */

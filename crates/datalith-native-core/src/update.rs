@@ -487,11 +487,12 @@ pub enum JobResult {
         visit: u64,
         result: Result<NoteContent, String>,
     },
+    /// The list's text, and whether the file can be written.
     TodoRead {
         session: u64,
         visit: u64,
         edits: u64,
-        result: Result<String, String>,
+        result: Result<(String, bool), String>,
     },
     TodoWritten {
         session: u64,

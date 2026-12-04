@@ -54,7 +54,7 @@ class ToolbarTest {
 
     /**
      * The content bar is the core's surface (S2A): its items in catalog order, greyed and never
-     * hidden, then the old todo and Base screens' tools (until S5 and S6).
+     * hidden, then the old Base screens' tools (until S6).
      */
     @Test
     fun contentBarHasExactActionsInDisplayOrder() {
@@ -93,11 +93,11 @@ class ToolbarTest {
         core("note.reading.read_only", listOf("Back", "Forward", "Share"))
         core("image", listOf("Back", "Forward", "Share"))
         core("note.reading.wide", listOf("Back", "Forward", "Sidebar", "Edit", "Share"))
+        core("todo", listOf("Back", "Forward", "Filter", "Sort"))
         core("content.empty", listOf("Back", "Forward"))
 
         val note = Document("Note.md", "", emptyList())
-        val todo = note.copy(todo = TodoPage(emptyList(), emptyList(), emptyList(), 0))
-        val cases = mutableListOf<Pair<Document?, List<String>>>(todo to listOf("Filter", "Sort"))
+        val cases = mutableListOf<Pair<Document?, List<String>>>()
         for (layout in BaseLayout.entries) {
             val actions =
                 when (layout) {

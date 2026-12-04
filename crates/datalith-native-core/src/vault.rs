@@ -651,6 +651,21 @@ impl VaultSession {
         Ok(self.render(&path, text))
     }
 
+    /// Reads the todo list at `key`, and whether it can be written: a file the system marks
+    /// read-only in a writable vault is shown read-only.
+    ///
+    /// # Errors
+    /// The file cannot be read, or is not text.
+    pub fn read_todo(&self, key: &str) -> Result<(String, bool), String> {
+        let text = self.read_text(key)?;
+        let locked = self
+            .resolve(key)
+            .ok()
+            .and_then(|path| std::fs::metadata(path).ok())
+            .is_some_and(|meta| meta.permissions().readonly());
+        Ok((text, self.writable && !locked))
+    }
+
     /// Writes `text` over the todo list at `key`, if the file still holds `base`: the text the
     /// list's last edit started from.
     ///

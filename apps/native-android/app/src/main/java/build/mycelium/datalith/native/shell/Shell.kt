@@ -46,7 +46,6 @@ import build.mycelium.datalith.native.ui.base.*
 import build.mycelium.datalith.native.ui.files.*
 import build.mycelium.datalith.native.ui.graph.GraphControls
 import build.mycelium.datalith.native.ui.note.*
-import build.mycelium.datalith.native.ui.todo.Todo
 import build.mycelium.datalith.native.workspace.*
 import kotlin.math.roundToInt
 import kotlinx.coroutines.FlowPreview
@@ -224,12 +223,9 @@ private fun Content(
                     NoteEditor(it.editor, editor, scroll, anchor) { DocumentCaption(view) }
                 }
             },
-            todo = {
-                if (s.document?.todo != null)
-                    Box(Modifier.fillMaxSize().padding(bottom = barPadding)) {
-                        Todo(s, vm, documentList) { todoEditing = it }
-                    }
-            },
+            todoList = documentList,
+            todoTyping = { todoEditing = it },
+            bottom = barPadding,
             base = {
                 val doc = s.document
                 if (doc?.base != null)
@@ -315,7 +311,8 @@ private fun Content(
                                     !resultsList.canScrollBackward
                             else if (!board.atTop(point + origin)) false
                             else if (s.document?.base != null) baseAtTop()
-                            else if (s.document?.todo != null) !documentList.canScrollBackward
+                            else if (document.body is DocumentBody.Todo)
+                                !documentList.canScrollBackward
                             else if (image) pan.zoom == 1f && pan.offset.y >= 0f
                             else scroll.value == 0
                         },

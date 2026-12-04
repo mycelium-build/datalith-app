@@ -224,7 +224,7 @@ impl JobContext {
                 edits,
                 result: vault::current(&self.session, session)
                     .ok_or_else(|| "the vault was closed".to_owned())
-                    .and_then(|current| current.read_text(&path)),
+                    .and_then(|current| current.read_todo(&path)),
             },
             Job::WriteTodo {
                 session,

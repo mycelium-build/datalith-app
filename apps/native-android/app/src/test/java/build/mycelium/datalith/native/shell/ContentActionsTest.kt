@@ -8,20 +8,17 @@ import org.junit.Test
 import uniffi.datalith_android_ffi.*
 
 /**
- * The tools the old todo and Base screens add after the core's content bar (until S5 and S6). The
- * bar of notes and images (← →, sidebar toggle, Edit/Read, Share) is the core's, tested by
- * `bars_match_the_spec_table`.
+ * The tools the old Base screens add after the core's content bar (until S6). The bar of notes,
+ * images and todo lists (← →, sidebar toggle, Edit/Read, Share, Filter, Sort) is the core's, tested
+ * by `bars_match_the_spec_table`.
  */
 class ContentActionsTest {
     @Test
     fun legacyToolsFollowTheDocumentAndVaultPermissions() {
         val note = Document("Note.md", "", emptyList())
-        val todo =
-            note.copy(path = "todo.txt", todo = TodoPage(emptyList(), emptyList(), emptyList(), 0))
         for (readOnly in listOf(false, true)) {
             assertEquals(emptyList<LegacyTool>(), null.legacyTools(readOnly))
             assertEquals(emptyList<LegacyTool>(), note.legacyTools(readOnly))
-            assertEquals(listOf(Filter, Sort), todo.legacyTools(readOnly))
             for (layout in BaseLayout.entries) {
                 val base = BaseDocument(selected = BaseViewInfo("View", layout))
                 val expected =

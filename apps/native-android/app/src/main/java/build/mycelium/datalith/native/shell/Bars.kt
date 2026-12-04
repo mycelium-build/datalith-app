@@ -19,8 +19,6 @@ import build.mycelium.datalith.android.R
 import build.mycelium.datalith.core.iconPixels
 import build.mycelium.datalith.native.data.Document
 import build.mycelium.datalith.native.theme.*
-import build.mycelium.datalith.native.ui.todo.filtered
-import build.mycelium.datalith.native.ui.todo.sorted
 import build.mycelium.datalith.native.workspace.*
 import uniffi.datalith_android_ffi.BaseLayout
 
@@ -124,22 +122,19 @@ internal fun ActionBar(maxWidth: Dp = Dp.Infinity, content: @Composable RowScope
     }
 }
 
-/** The tools of the screens not moved to the core yet (todo lists until S5, Bases until S6). */
+/** The tools of the screens not moved to the core yet (Bases until S6). */
 internal enum class LegacyTool {
-    Filter,
-    Sort,
     NewCard,
     EditDefinition,
     Fit,
     Find,
 }
 
-/** A todo list's Filter and Sort; a Base's Fit and Find (graph) or New card and Edit definition. */
+/** A Base's Fit and Find (graph) or New card and Edit definition. */
 internal fun Document?.legacyTools(readOnly: Boolean): List<LegacyTool> {
     val base = this?.base
     return when {
         this == null -> emptyList()
-        todo != null -> listOf(LegacyTool.Filter, LegacyTool.Sort)
         base == null -> emptyList()
         base.selected?.layout == BaseLayout.GRAPH -> listOf(LegacyTool.Fit, LegacyTool.Find)
         readOnly -> emptyList()
@@ -165,18 +160,6 @@ fun RowScope.LegacyContentTools(
     val graphReady = !s.search && doc?.base?.graph?.model?.nodes?.isNotEmpty() == true
     for (tool in doc.legacyTools(s.readOnly)) {
         when (tool) {
-            LegacyTool.Filter ->
-                TodoTool(R.drawable.funnel, "Filter", s.todoQuery.filtered) {
-                    vm.sheet(Sheet.TodoFilter)
-                }
-            LegacyTool.Sort ->
-                TodoTool(
-                    if (s.todoQuery.reverse) R.drawable.arrow_down_a_z else R.drawable.arrow_up_a_z,
-                    "Sort",
-                    s.todoQuery.sorted,
-                ) {
-                    vm.sheet(Sheet.TodoSortOrder)
-                }
             LegacyTool.NewCard ->
                 Tool(
                     R.drawable.note_plus,
@@ -189,20 +172,6 @@ fun RowScope.LegacyContentTools(
             LegacyTool.Fit -> Tool(R.drawable.maximize, "Fit", graphReady, click = fitGraph)
             LegacyTool.Find -> Tool(R.drawable.search, "Find", graphReady, click = findNode)
         }
-    }
-}
-
-@Composable
-private fun TodoTool(id: Int, label: String, active: Boolean, click: () -> Unit) {
-    Box(Modifier.semantics { if (active) stateDescription = "Active" }) {
-        Tool(id, label, click = click)
-        if (active)
-            Spacer(
-                Modifier.align(Alignment.TopEnd)
-                    .padding(top = 11.dp, end = 10.dp)
-                    .size(6.dp)
-                    .background(colors.accent, CircleShape)
-            )
     }
 }
 

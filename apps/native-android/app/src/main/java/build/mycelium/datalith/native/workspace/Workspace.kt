@@ -29,25 +29,12 @@ enum class Sheet {
     BaseRow,
     BaseViews,
     KanbanMove,
-    TodoFilter,
-    TodoSortOrder,
-    TodoTask,
 }
-
-data class TaskEditor(val id: Int, val field: TextFieldValue, val focusOnOpen: Boolean = false)
-
-/** A deleted task's Undo, bound to the vault [session] it was deleted in. */
-data class TaskUndo(
-    val session: ULong,
-    val path: String,
-    val deletion: TodoDeletion,
-    val collapsed: List<Int>,
-)
 
 /**
  * The state of the screens not moved to the core yet. What is shown, and how it got there, is the
- * core's (`DocumentView`): [visit] is the visit these screens show, [document] the todo list or
- * Base they read themselves until S5 and S6, [editor] a Base's definition in editing (a note's
+ * core's (`DocumentView`): [visit] is the visit these screens show, [document] the Base they read
+ * themselves until S6, [editor] a Base's definition in editing (a note's
  * editing is the core's, S3). The vault, the drawer and search come from the core (`ShellView`).
  */
 data class WorkspaceState(
@@ -63,8 +50,6 @@ data class WorkspaceState(
     val viewport: DocumentViewport = DocumentViewport(),
     val target: String = "",
     val cardGroup: String? = null,
-    val todoQuery: TodoQuery = defaultTodoQuery(),
-    val taskEditor: TaskEditor? = null,
     val readOnly: Boolean = false,
 )
 
@@ -301,7 +286,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * A change outside the app: the todo list or Base shown reads its file again (a note in
+     * A change outside the app: the Base shown reads its file again (a note in
      * reading is the core's, which does not read it again until S3C).
      */
     private suspend fun refresh(vault: VaultRepository, paths: List<String>, structure: Boolean) {
@@ -309,32 +294,23 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         if (s.editor != null || !(structure || doc.path in paths || doc.base != null)) return
         val refreshed =
             try {
-                vault.document(
-                    doc.path,
-                    s.todoQuery,
-                    baseViews[doc.path],
-                    metadataOnly = doc.base != null,
-                )
+                vault.document(doc.path, baseViews[doc.path], metadataOnly = doc.base != null)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // Gone: the core drops it as the current file.
                 return
             }
-        if (s.editor != null || s.taskEditor != null || s.document !== doc) return
+        if (s.editor != null || s.document !== doc) return
         if (
             refreshed.base != null &&
                 refreshed.base.selected == doc.base?.selected &&
                 refreshed.source == doc.source
         ) {
             queryBase(vault, doc, doc.base)
-        } else if (refreshed.todo == null) {
+        } else {
             update { it.copy(document = refreshed) }
             if (refreshed.base?.loading == true) queryBase(vault, refreshed)
-        } else if (refreshed.source != doc.source) {
-            val query = s.todoQuery.copy(collapsed = emptyList())
-            val current = project(refreshed, query)
-            update { it.copy(document = current, todoQuery = query) }
         }
     }
 
@@ -362,8 +338,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         }
 
     /**
-     * A new visit: its view starts where the core says it was left, and a todo list or a Base is
-     * read here until its slice. Only in the vault these screens are bound to.
+     * A new visit: its view starts where the core says it was left, and a Base is read here until
+     * its slice. Only in the vault these screens are bound to.
      */
     private suspend fun show(view: DocumentView) {
         val vault = repo ?: return
@@ -374,7 +350,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         val document =
             try {
                 when (view.body) {
-                    DocumentBody.Todo -> path?.let { vault.document(it) }
                     DocumentBody.Base ->
                         path?.let {
                             vault.document(it, view = place.view ?: baseViews[it], metadataOnly = true)
@@ -394,8 +369,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 document = document,
                 editor = null,
                 focusEditorOnOpen = false,
-                todoQuery = defaultTodoQuery(),
-                taskEditor = null,
                 sheet = null,
                 viewport = DocumentViewport(place),
             )
@@ -441,8 +414,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * The core renamed or moved [from] to [to], or deleted it ([to] null): the todo list or Base
-     * shown follows it, and what was under a folder goes with the folder. Comes before the core's
+     * The core renamed or moved [from] to [to], or deleted it ([to] null): the Base shown follows
+     * it, and what was under a folder goes with the folder. Comes before the core's
      * update that shows the change.
      */
     fun pathChanged(from: String, to: String?) = action {
@@ -657,149 +630,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun project(doc: Document, query: TodoQuery) =
-        withContext(Dispatchers.IO) { doc.copy(todo = queryTodo(doc.source, query)) }
-
-    fun todoQuery(query: TodoQuery) {
-        val path = s.document?.path ?: return
-        update { it.copy(todoQuery = query) }
-        action {
-            val doc = s.document ?: return@action
-            if (doc.path != path || doc.todo == null || s.todoQuery != query) return@action
-            val result = project(doc, query)
-            if (s.todoQuery == query) update { it.copy(document = result) }
-        }
-    }
-
-    fun openTask(doc: Document, task: TodoTask) = update {
-        if (it.document?.path != doc.path || it.document.source != doc.source) it
-        else
-            it.copy(
-                sheet = Sheet.TodoTask,
-                taskEditor = TaskEditor(task.id, TextFieldValue(task.description)),
-            )
-    }
-
-    fun taskText(value: TextFieldValue) = update {
-        it.copy(taskEditor = it.taskEditor?.copy(field = value))
-    }
-
-    fun discardTask() {
-        val doc = s.document ?: return
-        update { it.copy(sheet = null, taskEditor = null) }
-        // External changes are deferred while the sheet owns a draft.
-        if (!s.readOnly)
-            action {
-                if (s.document?.path != doc.path || s.taskEditor != null) return@action
-                val refreshed = repo?.document(doc.path, s.todoQuery) ?: return@action
-                if (refreshed.source != s.document?.source) {
-                    val query = s.todoQuery.copy(collapsed = emptyList())
-                    val next = project(refreshed, query)
-                    update { it.copy(document = next, todoQuery = query) }
-                }
-            }
-    }
-
-    fun closeTask() {
-        val editor = s.taskEditor ?: return
-        val doc = s.document ?: return
-        if (
-            !s.readOnly && editor.field.text != doc.todo?.tasks?.getOrNull(editor.id)?.description
-        ) {
-            editTask(doc, editor.id, TodoEdit.SetText(editor.field.text), close = true)
-        } else discardTask()
-    }
-
-    fun editTask(
-        expected: Document,
-        id: Int?,
-        edit: TodoEdit,
-        close: Boolean = false,
-        onToggled: (Boolean) -> Unit = {},
-        onError: (Exception) -> Unit = { showError(it, "Couldn’t update the task") },
-    ) =
-        action(onError) {
-            val vault = repo ?: return@action
-            val doc = s.document ?: return@action
-            if (s.readOnly || doc.path != expected.path || doc.todo == null) return@action
-            // Accessibility can deliver the same activation again before recomposition.
-            // A checkbox intent belongs to the revision that supplied its line index.
-            if (edit == TodoEdit.Toggle && doc.source != expected.source) return@action
-            require(doc.source == expected.source || edit is TodoEdit.Add) {
-                "Tasks changed. Try again."
-            }
-            val editor = s.taskEditor
-            val draft = editor?.takeIf { it.id == id }?.field?.text
-            val change =
-                withContext(Dispatchers.IO) {
-                    val source =
-                        if (
-                            id != null &&
-                                draft != null &&
-                                draft != doc.todo.tasks[id].description &&
-                                edit !is TodoEdit.SetText &&
-                                edit != TodoEdit.Delete
-                        )
-                            editTodo(doc.source, id, TodoEdit.SetText(draft)).text
-                        else doc.source
-                    editTodo(source, id, edit)
-                }
-            val previous = s.todoQuery
-            val query = previous.afterTaskEdit(id, change)
-            val next = project(doc.copy(source = change.text), query)
-            if (change.text != doc.source) vault.save(doc.path, doc.source, change.text)
-            val child = change.focus?.let { next.todo?.tasks?.getOrNull(it) }
-            val dismiss = close || change.deletion != null
-            update {
-                it.copy(
-                    document = next,
-                    todoQuery = it.todoQuery.afterTaskEdit(id, change),
-                    taskEditor =
-                        when {
-                            dismiss -> null
-                            child != null ->
-                                TaskEditor(
-                                    child.id,
-                                    TextFieldValue(
-                                        child.description,
-                                        TextRange(0, child.description.length),
-                                    ),
-                                    true,
-                                )
-                            else -> it.taskEditor
-                        },
-                    sheet = if (dismiss) null else it.sheet,
-                )
-            }
-            if (edit == TodoEdit.Toggle && id != null)
-                next.todo?.tasks?.getOrNull(id)?.let { onToggled(it.done) }
-            val session = bound
-            val deletion = change.deletion
-            if (session != null && deletion != null) {
-                val undo = TaskUndo(session, doc.path, deletion, previous.collapsed)
-                core.legacyToast(ToastKind.INFO, "Task deleted", "Undo", session) {
-                    finishTaskUndo(undo)
-                }
-            }
-            if (s.todoQuery != query) todoQuery(s.todoQuery)
-        }
-
-    /** Restores a deleted task, in the vault it was deleted in only: checked where it writes. */
-    private fun finishTaskUndo(undo: TaskUndo) = action {
-        if (bound != undo.session) return@action
-        val doc = repo?.document(undo.path) ?: return@action
-        if (!s.readOnly) {
-            val source = withContext(Dispatchers.IO) { undoTodoDelete(doc.source, undo.deletion) }
-            val query = s.todoQuery.copy(collapsed = undo.collapsed)
-            val next = project(doc.copy(source = source), query)
-            repo?.save(doc.path, doc.source, source)
-            if (s.document?.path == undo.path)
-                update {
-                    it.copy(document = next, todoQuery = query, taskEditor = null, sheet = null)
-                }
-        }
-    }
-
     /** Asks the core to open or close search; the panel follows its answer. */
     fun search(open: Boolean) = dispatch(Action.SearchSettled(open))
 
@@ -816,7 +646,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
      */
     fun back(coreHasSomething: Boolean, core: () -> Unit) {
         when {
-            s.sheet == Sheet.TodoTask -> closeTask()
             s.sheet != null -> sheet(null)
             s.settings -> update { it.copy(settings = false) }
             coreHasSomething -> core()
