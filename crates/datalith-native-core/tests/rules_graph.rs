@@ -204,12 +204,13 @@ fn find_selects_flies_to_and_follows_a_node() {
 }
 
 #[test]
-fn fit_flies_back_after_a_pan_and_a_pinch() {
+fn fit_comes_back_after_a_pinch() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let mut shell = vault(dir.path());
     let graph = session(&shell);
     let fitted = graph.frame(0.0);
-    graph.pan(50.0, -20.0);
+    // Two fingers moving together pan.
+    graph.pinch(200.0, 300.0, 250.0, 280.0, 1.0);
     let (x0, y0) = centre(&fitted, 0);
     let (x1, y1) = centre(&graph.frame(0.0), 0);
     assert!((x1 - x0 - 50.0).abs() < 1e-3 && (y1 - y0 + 20.0).abs() < 1e-3);
@@ -219,7 +220,7 @@ fn fit_flies_back_after_a_pan_and_a_pinch() {
     shell.dispatch(Action::Command {
         id: CommandId::GraphFit,
     });
-    let back = graph.frame(0.3);
+    let back = graph.frame(0.0);
     assert!((back.zoom - fitted.zoom).abs() < 1e-4);
     assert!((centre(&back, 0).0 - x0).abs() < 1e-3);
 }
@@ -297,4 +298,92 @@ fn neighbours_list_a_nodes_links_and_open_them() {
             .as_deref(),
         Some("Atlas.md")
     );
+}
+
+/// The sample vault's wiki graph, as the old Android crate's `overview_wiki_graph` checked it:
+/// classes and their legend colours, orphans, radii by incoming links, edges, and a drag that
+/// pins a node until it is let go.
+#[test]
+fn the_sample_wiki_graph_has_its_classes_and_links() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let vault = dir.path().join("docs");
+    datalith_vault::testing::copy_docs_vault(&vault).unwrap_or_else(|error| panic!("{error}"));
+    let vault = vault
+        .canonicalize()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let mut shell = TestShell::new(AppConfig {
+        data_dir: dir.path().join("data").display().to_string(),
+        cache_dir: dir.path().join("cache").display().to_string(),
+        platform: PlatformKind::Android,
+        layout: LayoutClass::Compact,
+        system_dark: false,
+        locale: "en".to_owned(),
+    });
+    shell.dispatch(Action::AppStarted);
+    shell.dispatch(Action::VaultPicked {
+        grant: vault.display().to_string(),
+        name: "vault".to_owned(),
+    });
+    shell.dispatch(Action::FileOpened {
+        path: "Overview.base".to_owned(),
+    });
+    let graph = session(&shell);
+    let model = graph.model();
+    assert_eq!((model.nodes.len(), model.edges.len()), (31, 50));
+    let index = |path: &str| {
+        model
+            .nodes
+            .iter()
+            .position(|node| node.path == path)
+            .unwrap_or_else(|| panic!("no node {path}"))
+    };
+    let welcome = &model.nodes[index("Welcome.md")];
+    assert_eq!(welcome.description, "Welcome.md, Welcome");
+    for (path, class) in [
+        ("Welcome.md", "Welcome"),
+        ("Search.md", "Guides"),
+        ("Shortcuts.md", "References"),
+        ("formats/Properties.md", "Formats"),
+    ] {
+        let color = model
+            .legend
+            .iter()
+            .find(|entry| entry.name == class)
+            .unwrap_or_else(|| panic!("no class {class}"))
+            .color;
+        assert!(color.is_some());
+        assert_eq!(model.nodes[index(path)].color, color);
+    }
+    assert_eq!(
+        model
+            .legend
+            .iter()
+            .map(|l| l.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Welcome", "Guides", "References", "Formats"]
+    );
+    assert!(model.nodes[index("examples/bases/Library.base")].orphan);
+    graph.restore(datalith_native_core::ViewPosition {
+        encoded: "graph 0 0 1 0".to_owned(),
+    });
+    let radii = graph.frame(0.0).radii;
+    assert!(radii[index("formats/bases/Overview.md")] > radii[index("formats/Properties.md")]);
+    assert!(radii[index("formats/Properties.md")] > radii[index("formats/Markdown.md")]);
+    assert!(radii[index("formats/Markdown.md")] > radii[index("formats/bases/Table.md")]);
+    let (welcome, search) = (index("Welcome.md"), index("Search.md"));
+    assert!(model.edges.iter().any(|edge| {
+        usize::try_from(edge.source).ok() == Some(welcome)
+            && usize::try_from(edge.target).ok() == Some(search)
+    }));
+    // Dragged, a node stays under the finger while the layout moves around it.
+    let frame = graph.frame(0.0);
+    let (x, y) = centre(&frame, welcome);
+    assert_eq!(graph.press(x, y), u32::try_from(welcome).ok());
+    graph.drag(300.0, 100.0);
+    for _ in 0..5 {
+        graph.tick();
+    }
+    assert_eq!(centre(&graph.frame(0.0), welcome), (300.0, 100.0));
+    graph.release();
+    assert!(graph.awake());
 }

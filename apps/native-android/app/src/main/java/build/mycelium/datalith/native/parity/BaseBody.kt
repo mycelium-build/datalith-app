@@ -129,8 +129,7 @@ private fun BaseBodyHost(base: BaseView, frame: DocumentFrame, dispatch: (Action
         is BaseBody.List -> Lines(body.grid, body.separator, body.indent, base, frame, dispatch)
         is BaseBody.Cards -> Cards(body.grid, base, frame, dispatch)
         is BaseBody.Kanban -> Board(body.grid, base, frame, dispatch)
-        // The old graph screen until S7.
-        BaseBody.Graph -> frame.graph(base.view.orEmpty())
+        is BaseBody.Graph -> frame.graph(body.session)
     }
 }
 

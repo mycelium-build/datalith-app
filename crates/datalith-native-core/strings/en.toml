@@ -157,9 +157,6 @@
 "graph.open" = "Open note"
 "graph.neighbours" = "Find neighbors"
 "graph.node_description" = "{name}, {class}"
-"graph.legend" = "Legend"
-"graph.legend_expand" = "Expand legend"
-"graph.legend_collapse" = "Collapse legend"
 
 # The two names a platform file must hold (Info.plist through project.yml, AndroidManifest.xml).
 # The static check compares those files with these values; they are not `TextId`s.

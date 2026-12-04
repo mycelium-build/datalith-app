@@ -54,16 +54,14 @@ class ToolbarTest {
 
     /**
      * The content bar is the core's surface (S2A): its items in catalog order, greyed and never
-     * hidden; a Base's graph adds the old graph screen's Fit and Find (until S7).
+     * hidden; a Base's graph has Fit and Find before Edit definition (decision 9).
      */
     @Test
     fun contentBarHasExactActionsInDisplayOrder() {
         screen {
             val bars by Core.app.store.bars.collectAsState(context = Dispatchers.Main)
             Box(Modifier.fillMaxSize()) {
-                SurfaceHost(bars.bar, {}) {
-                    LegacyContentTools(false, false, {}, {})
-                }
+                SurfaceHost(bars.bar, {})
             }
         }
         fun shows(labels: List<String>) {
@@ -95,6 +93,7 @@ class ToolbarTest {
         core("todo", listOf("Back", "Forward", "Filter", "Sort"))
         core("base.table", listOf("Back", "Forward", "Edit definition"))
         core("base.kanban", listOf("Back", "Forward", "New card", "Edit definition"))
+        core("base.graph", listOf("Back", "Forward", "Fit", "Find", "Edit definition"))
         core("content.empty", listOf("Back", "Forward"))
     }
 

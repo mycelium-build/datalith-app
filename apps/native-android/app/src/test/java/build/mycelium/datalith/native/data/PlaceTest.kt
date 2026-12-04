@@ -1,7 +1,6 @@
 package build.mycelium.datalith.native.data
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import build.mycelium.datalith.native.workspace.CameraPosition
 import build.mycelium.datalith.native.workspace.ListPosition
 import build.mycelium.datalith.native.workspace.Place
 import java.io.File
@@ -23,7 +22,7 @@ class PlaceTest {
     fun placesRoundTripAndAnythingElseIsTheTop() {
         val places =
             listOf(
-                Place(camera = CameraPosition(-1.25f, 16f, 2.5f, false), view = "Graph"),
+                Place(graph = "graph -1.25 16 2.5 0", view = "Graph"),
                 Place(45, mapOf("rows" to ListPosition(8, 55)), view = "Table"),
                 Place(lists = mapOf("column/\"Done\"" to ListPosition(2, 42)), page = 3, view = "Board"),
                 Place(scroll = 1200),

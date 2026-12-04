@@ -65,8 +65,8 @@ class TapAnchor {
  * What the content area needs from the shell around it: the visit's scroll, the old image loader
  * (until S9C), where wide tables are (the drawer gesture leaves them alone), the note editor's
  * native widget (its text and commands are the core's, S3), a todo list's scroll and whether one of
- * its fields has the keyboard, a Base's list and covers, and the screens not moved to the core yet
- * (the graph until S7, the image viewer until S9).
+ * its fields has the keyboard, a Base's list and covers, a graph's canvas over its core session, and
+ * the screen not moved to the core yet (the image viewer until S9).
  */
 class DocumentFrame(
     val scroll: ScrollState,
@@ -85,8 +85,8 @@ class DocumentFrame(
     val baseList: LazyListState,
     /** A card's cover, about [Int] pixels wide. */
     val cover: suspend (String, Int) -> Bitmap?,
-    /** A Base's graph view, by its name: the old screen until S7. */
-    val graph: @Composable (String) -> Unit,
+    /** A Base's graph view, by its session's number (`App.graph()`). */
+    val graph: @Composable (ULong) -> Unit,
     val image: @Composable () -> Unit,
 )
 

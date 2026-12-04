@@ -86,6 +86,7 @@ fun SheetHost(sheet: SheetView, dispatch: (Action) -> Unit, toasts: @Composable 
                     SurfaceHost(sheet.actions, dispatch, hold = null)
                 }
                 is SheetView.Name -> NameField(sheet, dispatch)
+                is SheetView.GraphFind -> GraphFind(sheet, dispatch)
                 is SheetView.MoveTo -> {
                     SheetTitle(sheet.title)
                     for (folder in sheet.folders) {
@@ -305,6 +306,59 @@ private fun NameField(sheet: SheetView.Name, dispatch: (Action) -> Unit) {
             )
         }
     }
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        keyboard?.show()
+    }
+}
+
+/** The graph's Find: a field the core filters by, then the matching nodes, label over path. */
+@Composable
+private fun GraphFind(sheet: SheetView.GraphFind, dispatch: (Action) -> Unit) {
+    var value by rememberSaveable { mutableStateOf(sheet.query) }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    Column(
+        Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            sheet.title,
+            Modifier.semantics { heading() },
+            fontFamily = pixel,
+            fontSize = 16.sp,
+            color = colors.fg,
+        )
+        BasicTextField(
+            value,
+            {
+                value = it
+                dispatch(Action.GraphFindQueryChanged(it))
+            },
+            Modifier.fillMaxWidth()
+                .focusRequester(focus)
+                .heightIn(min = 48.dp)
+                .border(.5.dp, colors.hairline, RoundedCornerShape(6.dp))
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .testTag("graph.query")
+                .semantics { contentDescription = sheet.title },
+            singleLine = true,
+            textStyle = TextStyle(color = colors.fg, fontFamily = fonts.chrome, fontSize = 18.sp),
+        )
+    }
+    for (row in sheet.rows)
+        Column(
+            Modifier.fillMaxWidth()
+                .clickable { dispatch(Action.GraphFindChosen(row.path)) }
+                .heightIn(min = 52.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .testTag("graph.result"),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(row.label, color = colors.fg, fontSize = 16.sp)
+            Text(row.path, color = colors.muted, fontSize = 12.sp)
+        }
+    sheet.empty?.let { Text(it, Modifier.padding(16.dp), color = colors.muted) }
     LaunchedEffect(Unit) {
         focus.requestFocus()
         keyboard?.show()

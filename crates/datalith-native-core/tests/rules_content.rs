@@ -266,11 +266,22 @@ fn bars_match_the_spec_table() -> TestResult {
     );
     assert_eq!(bar(&shell)?, todo, "todo list");
     open(&mut shell, "Overview.base");
+    // Decision 9: ← → · Fit · Find · Edit definition on a graph.
+    let graph = keys(
+        &[
+            "nav.back",
+            "nav.forward",
+            "graph.fit",
+            "graph.find",
+            "base.edit_definition",
+        ],
+        &[false, false, true, true, true],
+    );
+    assert_eq!(bar(&shell)?, graph, "Overview.base, its graph");
     let base = keys(
         &["nav.back", "nav.forward", "base.edit_definition"],
         &[false, false, true],
     );
-    assert_eq!(bar(&shell)?, base, "Overview.base, its graph");
     shell.dispatch(Action::BaseViewSelected {
         name: "Notes".to_owned(),
     });

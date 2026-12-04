@@ -43,10 +43,9 @@ import build.mycelium.datalith.native.parity.SurfaceHost
 import build.mycelium.datalith.native.parity.TapAnchor
 import build.mycelium.datalith.native.parity.ToastHost
 import build.mycelium.datalith.native.theme.*
-import build.mycelium.datalith.native.data.GraphSession
 import build.mycelium.datalith.native.ui.files.*
 import build.mycelium.datalith.native.ui.graph.BaseGraph
-import build.mycelium.datalith.native.ui.graph.GraphControls
+import build.mycelium.datalith.native.ui.graph.GraphHold
 import build.mycelium.datalith.native.ui.note.*
 import build.mycelium.datalith.native.workspace.*
 import kotlin.math.roundToInt
@@ -145,12 +144,7 @@ private fun Content(
     val pan = remember(s.vault, document.visit) { build.mycelium.datalith.native.ui.ImagePan() }
     val scroll = s.viewport.scroll
     val documentList = s.viewport.list("todo")
-    val graphCameras = rememberSaveableStateHolder()
-    val baseView = (document.body as? DocumentBody.Base)?.base?.view
-    val graphShown =
-        (document.body as? DocumentBody.Base)?.base?.body == BaseBody.Graph && !s.search
-    val graph =
-        remember(s.vault?.uri, document.path, baseView, s.search) { GraphControls(graphCameras) }
+    val graphHold = remember { GraphHold() }
     val search by app.store.search.collectAsState()
     val resultsList = key(s.search) { rememberLazyListState() }
     var fieldBounds by remember { mutableStateOf(Rect.Zero) }
@@ -220,26 +214,11 @@ private fun Content(
             viewport = s.viewport,
             baseList = s.viewport.list("rows"),
             cover = { path, width -> vm.cover(path, width) },
-            graph = { name ->
-                val path = view.path
-                val page by
-                    produceState<GraphSession?>(null, path, name, s.visit) {
-                        value = path?.let { runCatching { vm.graph(it, name) }.getOrNull() }
-                    }
-                page?.let {
-                    graph.savedViews.SaveableStateProvider(
-                        arrayListOf(s.vault?.uri.orEmpty(), path.orEmpty(), name)
-                    ) {
-                        BaseGraph(
-                            it,
-                            s.viewport.camera,
-                            graph,
-                            overlay && drawerVisible,
-                            vm::openBaseRow,
-                        ) { error ->
-                            vm.showError(error)
-                        }
-                    }
+            graph = { id ->
+                // The core hands the session over before the update that names it.
+                val session = remember(id) { app.core.graph()?.takeIf { it.id() == id } }
+                session?.let {
+                    BaseGraph(it, s.viewport, graphHold, overlay && drawerVisible, dispatch)
                 }
             },
             image = {
@@ -275,7 +254,7 @@ private fun Content(
                             (s.search || !todoEditing || !ime),
                         with(density) { width.toPx() },
                         docked,
-                        { graph.holding || graph.finding },
+                        { graphHold.holding },
                         { point ->
                             (image && pan.zoom > 1f) ||
                                 tables.values.any { it.contains(point + origin) }
@@ -400,14 +379,7 @@ private fun Content(
                             accept = { editor.accept(keyboard.generation, it.target) },
                         )
                     else if (bars.visible && (!s.search || !ime))
-                        SurfaceHost(bars.bar, dispatch) {
-                            LegacyContentTools(
-                                graphShown,
-                                graphShown,
-                                { graph.fit() },
-                                { graph.finding = true },
-                            )
-                        }
+                        SurfaceHost(bars.bar, dispatch)
                 }
         }
     }

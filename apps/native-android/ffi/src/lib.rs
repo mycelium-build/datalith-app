@@ -1,7 +1,5 @@
 mod theme;
 pub use theme::*;
-mod graph;
-pub use graph::*;
 mod intents;
 pub use intents::*;
 mod markdown;

@@ -1,201 +1,245 @@
 package build.mycelium.datalith.native.ui.graph
 
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.*
+import android.util.Log
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.SaveableStateHolder
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.isSpecified
-import androidx.compose.ui.geometry.lerp
-import androidx.compose.ui.input.pointer.*
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.unit.*
-import build.mycelium.datalith.native.data.GraphSession
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import build.mycelium.datalith.android.BuildConfig
+import build.mycelium.datalith.core.Action
+import build.mycelium.datalith.core.GraphFrame
+import build.mycelium.datalith.core.GraphSession
+import build.mycelium.datalith.core.ViewPosition
 import build.mycelium.datalith.native.theme.colors
-import build.mycelium.datalith.native.theme.pixel
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
-import uniffi.datalith_android_ffi.*
+import build.mycelium.datalith.native.theme.fonts
+import build.mycelium.datalith.native.workspace.DocumentViewport
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
-internal class GraphControls(val savedViews: SaveableStateHolder) {
+/** A finger holds a node or pinches the graph: the drawer and search swipes leave it alone. */
+class GraphHold {
     var holding = false
-    var finding by mutableStateOf(false)
-    var fit: () -> Unit = {}
 }
 
-internal class CameraState(camera: GraphCamera? = null, var fitted: Boolean = camera == null) {
-    var value by mutableStateOf(camera)
-}
-
-internal data class Pin(val index: Int, val target: Offset? = null, val release: Boolean = false)
-
-internal class GraphScene(session: GraphSession, val camera: CameraState) {
-    val model = session.model
-    var positions by mutableStateOf(session.positions)
-    var gesturePositions by mutableStateOf<List<GraphPoint>?>(null)
-    val radii = FloatArray(model.nodes.size) { model.nodes[it].radius.coerceIn(5f, 14f) }
-    var viewport by mutableStateOf(Offset.Zero)
-    var focus by mutableStateOf<Int?>(null)
-    var pin by mutableStateOf<Pin?>(null)
-    var flight: Job? = null
-
-    fun point(i: Int): Offset {
-        val drag = pin
-        return if (drag?.index == i && drag.target != null) drag.target
-        else (gesturePositions ?: positions)[i].offset()
-    }
-
-    fun radius(i: Int) = radii[i] * (if (focus == i) model.nodes[i].pressedScale else 1f)
-
-    var legend by mutableStateOf(Rect.Zero)
-
-    var fitZoom by mutableFloatStateOf(1f)
-        private set
-
-    fun fit(): GraphCamera = fittedCamera().also { fitZoom = it.zoom }
-
-    private fun fittedCamera(): GraphCamera {
-        val below = Offset(viewport.x, (viewport.y - legend.bottom).coerceAtLeast(0f))
-        val belowCamera = fitCamera(positions, radii, below)
-        if (legend.isEmpty) return belowCamera
-        val left = Offset(legend.left.coerceAtLeast(0f), viewport.y)
-        val leftCamera = fitCamera(positions, radii, left)
-        return if (leftCamera.zoom > belowCamera.zoom)
-            leftCamera.copy(
-                center = leftCamera.center + Offset((viewport.x - left.x) / 2 / leftCamera.zoom, 0f)
-            )
-        else
-            belowCamera.copy(
-                center = belowCamera.center - Offset(0f, legend.bottom / 2 / belowCamera.zoom)
-            )
-    }
-
-    fun fly(scope: CoroutineScope, destination: () -> GraphCamera) {
-        flight?.cancel()
-        val start = camera.value ?: return
-        flight =
-            scope.launch {
-                animate(0f, 1f, animationSpec = tween(300)) { fraction, _ ->
-                    val end = destination()
-                    camera.value =
-                        GraphCamera(
-                            lerp(start.center, end.center, fraction),
-                            start.zoom + (end.zoom - start.zoom) * fraction,
-                        )
-                }
-            }
-    }
-}
-
+/**
+ * A Base's graph view, drawn from the core's [GraphSession] (architecture §2.1): each frame pulls
+ * the positions, the focus and the culled labels; touches go back to the session. The session
+ * keeps the camera, which this visit's place carries for ← → and relaunch (decision 3).
+ */
 @Composable
 internal fun BaseGraph(
-    page: GraphSession,
-    camera: CameraState,
-    controls: GraphControls,
-    drawerVisible: Boolean,
-    open: (String) -> Unit,
-    error: (Exception) -> Unit,
+    session: GraphSession,
+    viewport: DocumentViewport,
+    hold: GraphHold,
+    paused: Boolean,
+    dispatch: (Action) -> Unit,
 ) {
-    if (page.model.nodes.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("No matching files", color = colors.muted, fontFamily = pixel)
+    val model =
+        remember(session) {
+            viewport.graph?.let { session.restore(ViewPosition(it)) }
+            session.model()
         }
-        return
-    }
-    val scene = remember(page, camera) { GraphScene(page, camera) }
-    val scope = rememberCoroutineScope()
-    val onError by rememberUpdatedState(error)
-    LaunchedEffect(scene, drawerVisible) {
-        if (drawerVisible) return@LaunchedEffect
-        try {
-            while (isActive) {
-                if (scene.gesturePositions != null)
-                    snapshotFlow { scene.gesturePositions == null }.first { it }
-                withFrameNanos {}
-                val pin = scene.pin
-                val frame =
-                    page.advance(pin?.index?.toUInt(), pin?.target?.let { GraphPoint(it.x, it.y) })
-                scene.positions = frame.positions
-                if (
-                    camera.fitted && scene.flight?.isActive != true && scene.viewport != Offset.Zero
-                )
-                    camera.value = scene.fit()
-                if (pin?.release == true && scene.pin === pin) scene.pin = null
-                if (frame.settled) snapshotFlow { scene.pin }.first { it != pin }
+    var frame by remember(session) { mutableStateOf(session.frame(0f)) }
+    val wake = remember(session) { Channel<Unit>(Channel.CONFLATED) }
+    var touching by remember(session) { mutableStateOf(false) }
+    LaunchedEffect(session, paused) {
+        if (paused) return@LaunchedEffect
+        var last = -1L
+        var reported = true
+        val pacing = FramePacing()
+        while (isActive) {
+            val next =
+                withFrameNanos { now ->
+                    val dt = if (last < 0) 0f else (now - last) / 1e9f
+                    last = now
+                    val begin = System.nanoTime()
+                    val pulled = session.frame(dt.coerceAtMost(.25f))
+                    if (dt > 0f) pacing.add(dt, (System.nanoTime() - begin) / 1e9f)
+                    pulled
+                }
+            frame = next
+            if (next.active || touching) {
+                reported = false
+                continue
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            onError(e)
-        }
-    }
-    DisposableEffect(scene, controls) {
-        controls.fit = {
-            camera.fitted = true
-            scene.focus = null
-            scene.pin = null
-            scene.fly(scope, scene::fit)
-        }
-        onDispose {
-            scene.flight?.cancel()
-            controls.holding = false
-            controls.finding = false
-            controls.fit = {}
-        }
-    }
-    LaunchedEffect(controls.finding) {
-        if (controls.finding) {
-            scene.flight?.cancel()
-            scene.focus = null
-            scene.pin = null
+            pacing.flush(model.nodes.size)
+            if (!reported) {
+                viewport.graph = session.position().encoded
+                reported = true
+            }
+            // Settled: Fit and Find reach the session through the core thread, so look again soon.
+            withTimeoutOrNull(100) { wake.receive() }
+            last = -1L
         }
     }
     val density = LocalDensity.current.density
-    var neighborOf by rememberSaveable { mutableStateOf<Int?>(null) }
+    val measurer = rememberTextMeasurer()
+    val reading = fonts.reading
+    val labels =
+        remember(model, measurer, reading, density) {
+            val style = TextStyle(fontFamily = reading, fontSize = 11.sp)
+            model.nodes.map { measurer.measure(it.label, style, maxLines = 1, softWrap = false) }
+        }
+    LaunchedEffect(session, labels) {
+        session.setLabelSizes(
+            labels.map { it.size.width / density },
+            (labels.maxOfOrNull { it.size.height } ?: 0) / density,
+        )
+        wake.trySend(Unit)
+    }
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
-        val compact = maxWidth < 600.dp || LocalDensity.current.fontScale >= 1.5f
-        val viewport = Offset(maxWidth.value, maxHeight.value)
-        var legendSize by remember { mutableStateOf(IntSize.Zero) }
-        LaunchedEffect(viewport, legendSize, density) {
-            scene.viewport = viewport
-            scene.legend =
-                Rect(
-                    viewport.x - legendSize.width / density,
-                    0f,
-                    viewport.x,
-                    legendSize.height / density,
-                )
-            if (viewport.x > 0 && viewport.y > 0) {
-                val fit = scene.fit()
-                if (camera.fitted) camera.value = fit
+        LaunchedEffect(session, maxWidth, maxHeight) {
+            session.setViewport(maxWidth.value, maxHeight.value)
+            wake.trySend(Unit)
+        }
+        Box(
+            Modifier.fillMaxSize().pointerInput(session) {
+                var lastTap = -1L
+                var lastTapAt = androidx.compose.ui.geometry.Offset.Zero
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val start = down.position / density
+                    touching = true
+                    wake.trySend(Unit)
+                    val node = session.press(start.x, start.y)
+                    hold.holding = node != null
+                    var moved = false
+                    var pinched = false
+                    var held = false
+                    val longPress = scope.launch {
+                        delay(viewConfiguration.longPressTimeoutMillis)
+                        if (!moved && !pinched && node != null) {
+                            held = session.longPress(start.x, start.y) != null
+                            if (held) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                    }
+                    try {
+                        do {
+                            val event = awaitPointerEvent()
+                            if (event.changes.count { it.pressed } >= 2) {
+                                pinched = true
+                                hold.holding = true
+                                longPress.cancel()
+                                val from = event.calculateCentroid(useCurrent = false)
+                                val to = event.calculateCentroid(useCurrent = true)
+                                if (from.isSpecified && to.isSpecified)
+                                    session.pinch(
+                                        from.x / density,
+                                        from.y / density,
+                                        to.x / density,
+                                        to.y / density,
+                                        event.calculateZoom(),
+                                    )
+                                event.changes.forEach { it.consume() }
+                            } else if (!pinched) {
+                                val change = event.changes.first()
+                                val point = change.position / density
+                                if (!moved && (point - start).getDistance() >= 10f) {
+                                    moved = true
+                                    longPress.cancel()
+                                }
+                                if (moved && node != null && change.pressed) {
+                                    session.drag(point.x, point.y)
+                                    change.consume()
+                                }
+                                if (!change.pressed && !moved && !held) {
+                                    val path = session.tap(start.x, start.y)
+                                    if (path != null) {
+                                        lastTap = -1L
+                                        dispatch(Action.BaseRowOpened(path))
+                                    } else if (
+                                        lastTap >= 0 &&
+                                            down.uptimeMillis - lastTap <=
+                                                viewConfiguration.doubleTapTimeoutMillis &&
+                                            (start - lastTapAt).getDistance() <= 20f
+                                    ) {
+                                        session.zoomAt(start.x, start.y, 2f)
+                                        lastTap = -1L
+                                    } else {
+                                        lastTap = change.uptimeMillis
+                                        lastTapAt = start
+                                    }
+                                }
+                            }
+                        } while (event.changes.any { it.pressed })
+                    } finally {
+                        longPress.cancel()
+                        session.release()
+                        hold.holding = false
+                        touching = false
+                        if (moved || pinched) lastTap = -1L
+                        wake.trySend(Unit)
+                    }
+                }
             }
+        ) {
+            GraphCanvas(model, { frame }, labels, Modifier.fillMaxSize())
+            GraphNodeTargets(model, { frame }, dispatch)
         }
-        Box(Modifier.fillMaxSize().graphTouches(scene, controls, open)) {
-            GraphCanvas(scene, Modifier.fillMaxSize())
-            GraphNodeTargets(scene, open) { neighborOf = it }
-        }
-        if (page.model.legend.isNotEmpty())
-            GraphLegend(
-                page.model.legend,
-                compact,
-                Modifier.align(Alignment.TopEnd).onSizeChanged { legendSize = it },
+        if (model.legend.isNotEmpty())
+            Column(
+                Modifier.align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .onGloballyPositioned {
+                        val at = it.positionInParent()
+                        session.setLegend(
+                            at.x / density,
+                            at.y / density,
+                            it.size.width / density,
+                            it.size.height / density,
+                        )
+                    }
+                    .widthIn(max = 200.dp)
+                    .heightIn(max = 200.dp)
+                    .background(colors.bg.copy(alpha = .9f), RoundedCornerShape(6.dp))
+                    .border(.5.dp, colors.hairline, RoundedCornerShape(6.dp))
+                    .verticalScroll(rememberScrollState())
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                scene.focus = null
-                scene.pin = null
+                for (entry in model.legend)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Spacer(
+                            Modifier.size(7.dp)
+                                .background(entry.color.color(colors.accent), CircleShape)
+                        )
+                        Text(entry.name, color = colors.fg, fontSize = 12.sp)
+                    }
             }
-        if (page.model.summaries.isNotEmpty())
+        if (model.summaries.isNotEmpty())
             Text(
-                page.model.summaries.joinToString("\n"),
+                model.summaries.joinToString("\n"),
                 Modifier.align(Alignment.BottomEnd)
                     .background(colors.bg.copy(alpha = .9f))
                     .padding(8.dp),
@@ -203,114 +247,39 @@ internal fun BaseGraph(
                 fontSize = 12.sp,
             )
     }
-    neighborOf?.let { index ->
-        val neighbors =
-            page.model.edges
-                .mapNotNull {
-                    when (index) {
-                        it.source.toInt() -> it.target.toInt()
-                        it.target.toInt() -> it.source.toInt()
-                        else -> null
-                    }
-                }
-                .distinct()
-        FindNode(neighbors.map { page.model.nodes[it] }, { neighborOf = null }) {
-            neighborOf = null
-            open(page.model.nodes[neighbors[it]].path)
-        }
-    }
-    if (controls.finding)
-        FindNode(page.model.nodes, { controls.finding = false }) { index ->
-            controls.finding = false
-            camera.fitted = false
-            scene.focus = index
-            scene.pin = Pin(index)
-            scene.fly(scope) { GraphCamera(scene.point(index), 2.5f) }
-        }
 }
 
-private fun Modifier.graphTouches(
-    scene: GraphScene,
-    controls: GraphControls,
-    open: (String) -> Unit,
-) =
-    pointerInput(scene, controls) {
-        var lastTapTime = -1L
-        var lastTap = Offset.Zero
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            scene.camera.fitted = false
-            scene.flight?.cancel()
-            val camera = scene.camera.value ?: return@awaitEachGesture
-            val start = down.position / density
-            val world = camera.world(start, scene.viewport)
-            val index = hitNode(scene.positions, world, scene::radius)
-            scene.focus = index
-            scene.pin = index?.let { Pin(it) }
-            controls.holding = index != null
-            var moved = false
-            var transformed = false
-            val grip = index?.let { scene.point(it) - world } ?: Offset.Zero
-            try {
-                do {
-                    val event = awaitPointerEvent()
-                    val first = event.changes.first()
-                    if (event.changes.count { it.pressed } >= 2) {
-                        if (!transformed) scene.gesturePositions = scene.positions
-                        transformed = true
-                        controls.holding = true
-                        scene.focus = null
-                        scene.pin = null
-                        val previous = event.calculateCentroid(useCurrent = false)
-                        val current = event.calculateCentroid(useCurrent = true)
-                        if (previous.isSpecified && current.isSpecified) {
-                            scene.camera.value =
-                                scene.camera.value?.transform(
-                                    previous / density,
-                                    current / density,
-                                    event.calculateZoom(),
-                                    scene.viewport,
-                                )
-                        }
-                        event.changes.forEach { it.consume() }
-                    } else if (!transformed) {
-                        val point = first.position / density
-                        moved = moved || (point - start).getDistance() >= 10f || first.isConsumed
-                        if (index != null && moved) {
-                            scene.pin =
-                                Pin(
-                                    index,
-                                    camera.world(point, scene.viewport) + grip,
-                                    release = !first.pressed,
-                                )
-                            first.consume()
-                        }
-                        if (!first.pressed && !moved) {
-                            if (index != null) {
-                                lastTapTime = -1
-                                open(scene.model.nodes[index].path)
-                            } else if (
-                                lastTapTime >= 0 &&
-                                    down.uptimeMillis - lastTapTime in
-                                        0..viewConfiguration.doubleTapTimeoutMillis &&
-                                    (start - lastTap).getDistance() <= 20f
-                            ) {
-                                scene.camera.value =
-                                    camera.transform(start, start, 2f, scene.viewport)
-                                lastTapTime = -1
-                            } else {
-                                lastTapTime = first.uptimeMillis
-                                lastTap = start
-                            }
-                        }
-                    }
-                } while (event.changes.any { it.pressed })
-            } finally {
-                scene.gesturePositions = null
-                controls.holding = false
-                scene.focus = null
-                if (scene.pin?.release != true) scene.pin = null
-                if (moved || transformed) lastTapTime = -1
-            }
-        }
+/** Debug builds log the frame pacing of each burst of motion (S7A: measured on 120 nodes). */
+private class FramePacing {
+    private val times = ArrayList<Float>()
+    private val pulls = ArrayList<Float>()
+
+    fun add(dt: Float, pull: Float) {
+        if (!BuildConfig.DEBUG) return
+        times += dt
+        pulls += pull
     }
+
+    fun flush(nodes: Int) {
+        if (times.size < 30) {
+            times.clear()
+            pulls.clear()
+            return
+        }
+        val sorted = times.sorted()
+        val mean = times.average()
+        val p95 = sorted[(sorted.size * 95 / 100).coerceAtMost(sorted.size - 1)]
+        Log.i(
+            "DatalithGraph",
+            "pacing nodes=$nodes frames=${times.size} fps=${"%.1f".format(1 / mean)} " +
+                "mean=${"%.2f".format(mean * 1000)}ms p95=${"%.2f".format(p95 * 1000)}ms " +
+                "max=${"%.2f".format(sorted.last() * 1000)}ms " +
+                "frame()=${"%.3f".format(pulls.average() * 1000)}ms",
+        )
+        times.clear()
+        pulls.clear()
+    }
+}
+
+internal fun GraphFrame.center(i: Int) =
+    androidx.compose.ui.geometry.Offset(centers[2 * i], centers[2 * i + 1])

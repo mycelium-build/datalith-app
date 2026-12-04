@@ -317,16 +317,8 @@ class Workspace(app: Application) : AndroidViewModel(app) {
         update { it.copy(settings = true) }
     }
 
-    /** A graph node: the core opens its file as a followed link. */
-    fun openBaseRow(path: String) = dispatch(Action.BaseRowOpened(path))
-
-    /** The graph of the Base [path]'s view [view]: the old screen's, until S7. */
-    suspend fun graph(path: String, view: String): GraphSession? = repo?.graph(path, view)
-
-    /** The core renamed, moved or deleted [from]: a graph laid out for it is dropped. */
-    fun pathChanged(from: String, to: String?) {
-        if (to != from) repo?.forgetGraphs(from)
-    }
+    /** The core renamed, moved or deleted [from]: the core rewrites what it keeps itself. */
+    @Suppress("UNUSED_PARAMETER") fun pathChanged(from: String, to: String?) = Unit
 
     /** ✓ and Read: a note or a Base's definition goes back through the core, which saves it. */
     fun done() = dispatch(Action.EditorKeyboardDone)

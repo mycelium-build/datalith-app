@@ -15,20 +15,24 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.customview.widget.ExploreByTouchHelper
 import build.mycelium.datalith.android.R
+import build.mycelium.datalith.core.Action
+import build.mycelium.datalith.core.GraphFrame
+import build.mycelium.datalith.core.GraphModel
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 
-/** A virtual descendant per path, including nodes whose circles overlap another node. */
-private class NodeMap(context: Context, val scene: GraphScene) : View(context) {
-    var open: (String) -> Unit = {}
-    var neighbors: (Int) -> Unit = {}
+/** A virtual descendant per node, including nodes whose circles overlap another node. */
+private class NodeMap(context: Context, val model: GraphModel, val frame: () -> GraphFrame) :
+    View(context) {
+    var dispatch: (Action) -> Unit = {}
 
     private fun bounds(i: Int): Rect {
-        val camera = scene.camera.value ?: return Rect()
-        val p = camera.screen(scene.point(i), scene.viewport)
-        val r = maxOf(8f, scene.radius(i) * camera.zoom)
+        val current = frame()
+        if (2 * i + 1 >= current.centers.size) return Rect()
+        val p = current.center(i)
+        val r = maxOf(8f, current.radii[i])
         val d = resources.displayMetrics.density
         return Rect(
             floor((p.x - r) * d).toInt(),
@@ -41,7 +45,7 @@ private class NodeMap(context: Context, val scene: GraphScene) : View(context) {
     val helper =
         object : ExploreByTouchHelper(this) {
             override fun getVirtualViewAt(x: Float, y: Float): Int =
-                scene.model.nodes.indices
+                model.nodes.indices
                     .filter { bounds(it).contains(x.toInt(), y.toInt()) }
                     .minByOrNull {
                         val rect = bounds(it)
@@ -52,32 +56,30 @@ private class NodeMap(context: Context, val scene: GraphScene) : View(context) {
 
             override fun getVisibleVirtualViews(ids: MutableList<Int>) {
                 val viewport = Rect(0, 0, width, height)
-                val visible =
-                    scene.model.nodes.indices
-                        .map { it to bounds(it) }
-                        .filter { Rect.intersects(it.second, viewport) }
-                        .sortedWith(compareBy({ it.second.centerY() }, { it.second.centerX() }))
-                visible.mapTo(ids) { it.first }
+                model.nodes.indices
+                    .map { it to bounds(it) }
+                    .filter { Rect.intersects(it.second, viewport) }
+                    .sortedWith(compareBy({ it.second.centerY() }, { it.second.centerX() }))
+                    .mapTo(ids) { it.first }
             }
 
             override fun onPopulateNodeForVirtualView(id: Int, info: AccessibilityNodeInfoCompat) {
-                val node = scene.model.nodes[id]
-                info.contentDescription =
-                    listOfNotNull(node.path.substringAfterLast('/'), node.className)
-                        .joinToString(", ")
+                val node = model.nodes[id]
+                info.contentDescription = node.description
                 info.className = "android.widget.Button"
                 info.isClickable = true
+                info.isSelected = frame().selected?.toInt() == id
                 info.setBoundsInParent(bounds(id))
                 info.addAction(
                     AccessibilityNodeInfoCompat.AccessibilityActionCompat(
                         AccessibilityNodeInfoCompat.ACTION_CLICK,
-                        "Open note",
+                        model.labels.open,
                     )
                 )
                 info.addAction(
                     AccessibilityNodeInfoCompat.AccessibilityActionCompat(
                         R.id.find_neighbors,
-                        "Find neighbors",
+                        model.labels.neighbours,
                     )
                 )
             }
@@ -87,13 +89,13 @@ private class NodeMap(context: Context, val scene: GraphScene) : View(context) {
                 action: Int,
                 args: Bundle?,
             ): Boolean {
-                val node = scene.model.nodes.getOrNull(id) ?: return false
+                val node = model.nodes.getOrNull(id) ?: return false
                 when (action) {
                     AccessibilityNodeInfoCompat.ACTION_CLICK -> {
                         sendEventForVirtualView(id, AccessibilityEvent.TYPE_VIEW_CLICKED)
-                        open(node.path)
+                        dispatch(Action.BaseRowOpened(node.path))
                     }
-                    R.id.find_neighbors -> neighbors(id)
+                    R.id.find_neighbors -> dispatch(Action.GraphNeighboursShown(node.path))
                     else -> return false
                 }
                 return true
@@ -101,7 +103,8 @@ private class NodeMap(context: Context, val scene: GraphScene) : View(context) {
         }
 
     init {
-        contentDescription = "Graph, ${scene.model.nodes.size} notes"
+        contentDescription = model.labels.canvas
+        tag = "graph.canvas"
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         ViewCompat.setAccessibilityDelegate(this, helper)
     }
@@ -110,22 +113,24 @@ private class NodeMap(context: Context, val scene: GraphScene) : View(context) {
         helper.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
 }
 
+/** The nodes for TalkBack: open on a double tap, and Find neighbors in the actions menu. */
 @Composable
-internal fun GraphNodeTargets(scene: GraphScene, open: (String) -> Unit, neighbors: (Int) -> Unit) {
-    key(scene) {
+internal fun GraphNodeTargets(
+    model: GraphModel,
+    frame: () -> GraphFrame,
+    dispatch: (Action) -> Unit,
+) {
+    key(model) {
         var view by remember { mutableStateOf<NodeMap?>(null) }
         AndroidView(
-            factory = { NodeMap(it, scene).also { target -> view = target } },
+            factory = { NodeMap(it, model, frame).also { target -> view = target } },
             modifier = Modifier.fillMaxSize(),
-            update = {
-                it.open = open
-                it.neighbors = neighbors
-            },
+            update = { it.dispatch = dispatch },
         )
         LaunchedEffect(view) {
             val target = view ?: return@LaunchedEffect
             val accessibility = target.context.getSystemService(AccessibilityManager::class.java)
-            snapshotFlow { Triple(scene.camera.value, scene.positions, scene.pin) }
+            snapshotFlow { frame() }
                 .conflate()
                 .collect {
                     if (accessibility.isEnabled) target.helper.invalidateRoot()

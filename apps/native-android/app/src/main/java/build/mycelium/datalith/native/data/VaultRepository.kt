@@ -10,19 +10,6 @@ import kotlinx.coroutines.withContext
 import uniffi.datalith_android_ffi.*
 
 
-/** Layout coordinates survive navigation with their native simulation. */
-class GraphSession(private val page: GraphPage) {
-    val model = page.model
-    var positions = model.nodes.map { it.position }
-        private set
-
-    suspend fun advance(pinned: UInt?, target: GraphPoint?): GraphFrame {
-        val frame = withContext(Dispatchers.IO) { page.layout.advance(pinned, target) }
-        positions = frame.positions
-        return frame
-    }
-}
-
 fun isTodoPath(path: String) =
     path.endsWith(".todotxt", true) || path.substringAfterLast('/').equals("todo.txt", true)
 
@@ -62,26 +49,6 @@ internal constructor(
                 }
             }
 
-    }
-
-    // Keep the live force layout when history returns to the same evaluated graph.
-    private val graphs = android.util.LruCache<Pair<String, String>, GraphSession>(4)
-
-    /** The graph of [path]'s view [view], with the live layout kept when nothing changed. */
-    suspend fun graph(path: String, view: String): GraphSession = withContext(Dispatchers.IO) {
-        val fresh = vault.graph(path, view)
-        val key = path to view
-        val previous = graphs.get(key)
-        if (previous != null && previous.model == fresh.model) {
-            fresh.layout.close()
-            return@withContext previous
-        }
-        GraphSession(fresh).also { graphs.put(key, it) }
-    }
-
-    /** Drops the layouts of [path], renamed, moved or deleted. */
-    fun forgetGraphs(path: String) {
-        for (key in graphs.snapshot().keys) if (key.first == path) graphs.remove(key)
     }
 
     /** The text of [path], as the file holds it. */

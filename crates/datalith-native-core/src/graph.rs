@@ -10,8 +10,8 @@
 //!   set, the incident edges and the labels to draw, culled and placed. It draws them natively.
 //! - Gestures go to the session from the UI thread: press, drag a node, pan, pinch, tap, long
 //!   press. A long press selects a node and keeps its labels until a tap on empty space (§11).
-//! - Fit and Find are the bar's (decision 9): Fit flies back to every node and keeps the graph
-//!   fitted while it settles; Find selects a node, flies to it and follows it.
+//! - Fit and Find are the bar's (decision 9): Fit shows every node and keeps the graph fitted
+//!   while it settles; Find selects a node, flies to it and follows it.
 //! - The camera is the visit's `ViewPosition` (decision 3): [`GraphSession::position`] and
 //!   [`GraphSession::restore`].
 
@@ -103,9 +103,6 @@ pub struct GraphLabels {
     pub open: String,
     /// A node's accessibility action that lists its neighbours (`GraphNeighboursShown`).
     pub neighbours: String,
-    pub legend: String,
-    pub legend_expand: String,
-    pub legend_collapse: String,
 }
 
 /// What does not change while the session lives.
@@ -205,7 +202,6 @@ impl Rect {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Goal {
-    Fit,
     Node(usize),
 }
 
@@ -330,7 +326,6 @@ impl Inner {
 
     fn goal(&self, goal: Goal, from: GraphCamera) -> GraphCamera {
         match goal {
-            Goal::Fit => self.fit_camera(),
             Goal::Node(index) => self.centred_on(index, from.zoom.clamp(FIND_ZOOM, MAX_ZOOM)),
         }
     }
@@ -572,12 +567,6 @@ impl GraphSession {
         })
     }
 
-    /// This session's number: `BaseBody::Graph::session`.
-    #[must_use]
-    pub const fn id(&self) -> u64 {
-        self.id
-    }
-
     /// One physics step, as the thread takes them. Host tests only step this way.
     pub fn tick(&self) {
         let mut inner = self.shared.lock();
@@ -629,6 +618,13 @@ impl GraphSession {
 
 #[uniffi::export]
 impl GraphSession {
+    /// This session's number: `BaseBody::Graph::session`.
+    #[must_use]
+    #[expect(clippy::missing_const_for_fn, reason = "UniFFI exports no const fn")]
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
     /// Nodes, edges, styles, legend and words: read once.
     #[must_use]
     pub fn model(&self) -> GraphModel {
@@ -720,14 +716,6 @@ impl GraphSession {
         self.changed(inner);
     }
 
-    /// One finger on empty space moved the canvas.
-    pub fn pan(&self, dx: f32, dy: f32) {
-        let mut inner = self.shared.lock();
-        inner.stop_following();
-        inner.camera.pan.x += dx;
-        inner.camera.pan.y += dy;
-    }
-
     /// Two fingers: the world point under the previous midpoint goes under the current one, at
     /// the zoom times `scale` (0.1–8).
     pub fn pinch(&self, from_x: f32, from_y: f32, to_x: f32, to_y: f32, scale: f32) {
@@ -801,12 +789,21 @@ impl GraphSession {
         }
     }
 
-    /// Fit: flies back to every node, and keeps them in view while the layout settles.
+    /// Fit: every node in view at once, kept in view while the layout settles.
     pub fn fit(&self) {
         let mut inner = self.shared.lock();
         inner.fitted = true;
         inner.follows = false;
-        inner.fly(Goal::Fit);
+        inner.flight = None;
+        inner.camera = inner.fit_camera();
+    }
+
+    /// The node a finger at this point would take, without taking it: whether a touch there is
+    /// the graph's or the shell's (the drawer's swipe).
+    #[must_use]
+    pub fn hit(&self, x: f32, y: f32) -> Option<u32> {
+        let index = self.shared.lock().hit(x, y)?;
+        u32::try_from(index).ok()
     }
 
     /// The camera, as the visit's position (`App::set_viewport`).
@@ -950,9 +947,6 @@ pub fn build(
             ),
             open: text(TextId::GraphOpen),
             neighbours: text(TextId::GraphNeighbours),
-            legend: text(TextId::GraphLegend),
-            legend_expand: text(TextId::GraphLegendExpand),
-            legend_collapse: text(TextId::GraphLegendCollapse),
         },
         nodes,
         edges: graph

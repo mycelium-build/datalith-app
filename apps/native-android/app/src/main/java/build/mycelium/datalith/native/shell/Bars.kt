@@ -119,15 +119,3 @@ internal fun ActionBar(maxWidth: Dp = Dp.Infinity, content: @Composable RowScope
     }
 }
 
-/** The graph's Fit and Find (its screen is the old one until S7), after the core's content bar. */
-@Composable
-fun RowScope.LegacyContentTools(
-    graphShown: Boolean,
-    graphReady: Boolean,
-    fitGraph: () -> Unit,
-    findNode: () -> Unit,
-) {
-    if (!graphShown) return
-    Tool(R.drawable.maximize, "Fit", graphReady, click = fitGraph)
-    Tool(R.drawable.search, "Find", graphReady, click = findNode)
-}

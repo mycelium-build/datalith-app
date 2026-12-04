@@ -188,9 +188,6 @@ texts! {
     GraphOpen => "graph.open",
     GraphNeighbours => "graph.neighbours",
     GraphNodeDescription => "graph.node_description",
-    GraphLegend => "graph.legend",
-    GraphLegendExpand => "graph.legend_expand",
-    GraphLegendCollapse => "graph.legend_collapse",
 }
 
 /// The language every other one falls back to, key by key.
