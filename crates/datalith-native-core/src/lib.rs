@@ -10,6 +10,7 @@
 #[macro_use]
 pub mod macros;
 
+pub mod base;
 pub mod catalog;
 pub mod core;
 pub mod document;
@@ -33,6 +34,10 @@ pub mod view;
 
 use std::sync::Arc;
 
+pub use base::{
+    BaseBody, BaseCellEditor, BaseCellView, BaseColumnView, BaseGrid, BaseGroupView, BaseLabels,
+    BaseRowView, BaseSummaryView, BaseView, BaseViewChoice, KanbanChoice,
+};
 pub use catalog::{
     Catalog, CommandEntry, CommandId, Item, ScreenEntry, ScreenId, SurfaceEntry, SurfaceId,
     SurfaceKind, SurfaceView,

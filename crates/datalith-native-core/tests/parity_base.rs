@@ -1,4 +1,7 @@
-//! Base parity with the desktop table, list and cards (architecture §7.4).
+//! Base parity with the desktop (architecture §7.4): the core's table, list, cards and kanban
+//! views of the parity vault show what the desktop shows (`fixtures/parity/golden/base_*.json`,
+//! `kanban.json`), and a card moved or created on the core's board lands where the desktop's rules
+//! put it.
 #![allow(
     clippy::panic,
     clippy::indexing_slicing,
@@ -7,13 +10,20 @@
 
 mod support;
 
-use datalith_android_ffi::{BaseAggregate, BaseColumn, BaseLayout, BasePage};
-use serde_json::{Map, Value, json};
-use support::{AndroidVault, TIGHT, assert_matches, golden};
+use std::path::{Path, PathBuf};
+
+use datalith_native_core::testing::TestShell;
+use datalith_native_core::{
+    Action, AppConfig, BaseBody, BaseGrid, BaseSummaryView, BaseView, DocumentBody, LayoutClass,
+    PlatformKind, SheetView,
+};
+use serde_json::{Value, json};
+use support::{TIGHT, assert_matches, golden};
 
 const BASE_TABLE: &str = include_str!("../../../fixtures/parity/golden/base_table.json");
 const BASE_LIST_AND_CARDS: &str =
     include_str!("../../../fixtures/parity/golden/base_list_and_cards.json");
+const KANBAN: &str = include_str!("../../../fixtures/parity/golden/kanban.json");
 
 /// What a golden holds in place of a creation time: `datalith_parity::desktop::MASKED_TIME`.
 /// Modification times are pinned by the fixture copy and compared as text.
@@ -27,150 +37,94 @@ fn masked(key: &str, text: &str) -> Value {
     }
 }
 
-/// The sources `Vault::query_view` moves to the front as the name column, in the order it
-/// looks for them: the first displayed column with one of these sources.
-const NAME_SOURCES: [&str; 3] = ["title", "file.name", "note.title"];
-
-/// Where each golden column goes in the Android page.
-///
-/// The one permitted difference in column order: the old Android crate puts the name column
-/// first (`Vault::query_view` in `apps/native-android/ffi/src/base.rs`), and adds a `file.name`
-/// column in front when the view displays none. Every other column keeps the desktop's order.
-fn android_order(columns: &[Value]) -> (Vec<usize>, bool) {
-    let name = columns
-        .iter()
-        .position(|column| NAME_SOURCES.contains(&column["key"].as_str().unwrap_or_default()));
-    let order = name
-        .into_iter()
-        .chain((0..columns.len()).filter(|i| Some(*i) != name))
-        .collect();
-    (order, name.is_none())
+/// The core with the parity vault open.
+fn parity(dir: &Path) -> (TestShell, PathBuf) {
+    let vault = dir.join("vault");
+    datalith_vault::testing::copy_parity_vault(&vault)
+        .unwrap_or_else(|error| panic!("copy the fixture vault: {error}"));
+    let vault = vault
+        .canonicalize()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let mut shell = TestShell::new(AppConfig {
+        data_dir: dir.join("data").display().to_string(),
+        cache_dir: dir.join("cache").display().to_string(),
+        platform: PlatformKind::Ios,
+        layout: LayoutClass::Compact,
+        system_dark: false,
+        locale: "en".to_owned(),
+    });
+    shell.dispatch(Action::AppStarted);
+    shell.dispatch(Action::VaultPicked {
+        grant: vault.display().to_string(),
+        name: "vault".to_owned(),
+    });
+    (shell, vault)
 }
 
-fn permuted(values: &[Value], order: &[usize]) -> Vec<Value> {
-    order.iter().map(|i| values[*i].clone()).collect()
+/// Shows the view `view` of the Base `base`.
+fn show(shell: &mut TestShell, base: &str, view: &str) -> BaseView {
+    shell.dispatch(Action::FileOpened {
+        path: base.to_owned(),
+    });
+    shell.dispatch(Action::BaseViewSelected {
+        name: view.to_owned(),
+    });
+    base_view(shell)
 }
 
-fn aggregate(a: &BaseAggregate) -> Value {
+fn base_view(shell: &TestShell) -> BaseView {
+    match shell.snapshot().document.map(|document| document.body) {
+        Some(DocumentBody::Base { base }) => base,
+        other => panic!("no Base shown: {other:?}"),
+    }
+}
+
+fn summary(entry: &BaseSummaryView) -> Value {
     json!({
-        "key": a.key,
-        "label": a.label,
-        "title": a.operation,
-        "text": masked(&a.key, &a.value),
+        "key": entry.key,
+        "label": entry.label,
+        "title": entry.title,
+        "text": masked(&entry.key, &entry.text),
     })
 }
 
-/// Summaries as the Android shell shows them: a table's `AggregateBand`
-/// (`apps/native-android/app/src/main/java/build/mycelium/datalith/native/ui/base/Base.kt`)
-/// shows one per column that has one, in column order, and nothing when there is none; lists
-/// and cards list every entry.
-fn summaries(aggregates: &[BaseAggregate], table: Option<&[BaseColumn]>) -> Value {
-    match table {
-        Some(_) if aggregates.is_empty() => json!([]),
-        Some(columns) => Value::Array(
-            columns
-                .iter()
-                .map(|column| {
-                    aggregates
-                        .iter()
-                        .find(|a| a.key == column.key)
-                        .map_or(Value::Null, aggregate)
-                })
-                .collect(),
-        ),
-        None => Value::Array(aggregates.iter().map(aggregate).collect()),
+/// Summaries as the layout shows them: a table one per column, `null` where a column has none and
+/// nothing when there is none at all; lists and cards every entry.
+fn summaries(entries: &[BaseSummaryView], grid: &BaseGrid, table: bool) -> Value {
+    if !table {
+        return Value::Array(entries.iter().map(summary).collect());
     }
+    if entries.is_empty() {
+        return json!([]);
+    }
+    Value::Array(
+        grid.columns
+            .iter()
+            .map(|column| {
+                entries
+                    .iter()
+                    .find(|entry| entry.key == column.key)
+                    .map_or(Value::Null, summary)
+            })
+            .collect(),
+    )
 }
 
-const fn layout_name(layout: BaseLayout) -> &'static str {
-    match layout {
-        BaseLayout::Table => "table",
-        BaseLayout::List => "list",
-        BaseLayout::Cards => "cards",
-        BaseLayout::Kanban => "kanban",
-        BaseLayout::Graph => "graph",
-    }
-}
-
-/// The golden in the Android page's shape: columns, cells and table summaries in Android's
-/// column order (`android_order`), and only what the old Android crate returns.
-///
-/// Not compared, and where each is checked instead:
-/// - list markers (`marker`), `separators` and `indent_properties`: the old crate returns none of
-///   them, and its shell numbers every list row whatever the view says
-///   (`BaseLayout.LIST` in `ui/base/Base.kt`). S6C moves lists into the core, whose list view
-///   model carries each row's marker text; this test then compares `marker` with the golden,
-///   which `datalith_vault::base::list_marker` writes as the desktop draws it.
-/// - `editable`: the old crate follows the mobile edit rule (lists edit through a sheet). S6C
-///   compares it against the core's rule.
-fn comparable(expected: &Value) -> Value {
-    let columns = expected["columns"].as_array().cloned().unwrap_or_default();
-    let (order, _) = android_order(&columns);
-    let table = expected["layout"] == "table";
-    let reorder_summaries = |summaries: &Value| {
-        let entries = summaries.as_array().cloned().unwrap_or_default();
-        if table && !entries.is_empty() {
-            Value::Array(permuted(&entries, &order))
-        } else {
-            Value::Array(entries)
-        }
+/// The core's view in the golden's shape.
+fn core_view(base: &str, view: &str, shown: &BaseView) -> Value {
+    let (layout, grid, list) = match &shown.body {
+        BaseBody::Table { grid } => ("table", grid, None),
+        BaseBody::List {
+            grid,
+            separator,
+            indent,
+        } => ("list", grid, Some((separator, indent))),
+        BaseBody::Cards { grid } => ("cards", grid, None),
+        BaseBody::Kanban { grid } => ("kanban", grid, None),
+        other => panic!("{base} {view}: no rows: {other:?}"),
     };
-    let mut view = expected.clone();
-    if let Some(object) = view.as_object_mut() {
-        object.remove("separators");
-        object.remove("indent_properties");
-    }
-    view["columns"] = Value::Array(permuted(&columns, &order));
-    view["footer"] = reorder_summaries(&expected["footer"]);
-    for group in view["groups"].as_array_mut().into_iter().flatten() {
-        group["summaries"] = reorder_summaries(&group["summaries"]);
-        for row in group["rows"].as_array_mut().into_iter().flatten() {
-            if let Some(row) = row.as_object_mut() {
-                row.remove("marker");
-            }
-            let cells: Vec<Value> = row["cells"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|cell| cell["text"].clone())
-                .collect();
-            row["cells"] = Value::Array(permuted(&cells, &order));
-        }
-    }
-    view
-}
-
-/// The Android page, with the layout the app reads from `Vault::open_base` and every column it
-/// returns but the `file.name` column it adds when the view displays no name column.
-fn android_view(vault: &AndroidVault, expected: &Value) -> Value {
-    let base = expected["base"].as_str().unwrap_or_default();
-    let view = expected["view"].as_str().unwrap_or_default();
-    let views = vault
-        .vault
-        .open_base(base)
-        .unwrap_or_else(|error| panic!("{base}: {error}"));
-    let layout = views
-        .iter()
-        .find(|info| info.name == view)
-        .map_or_else(|| panic!("{base} lists no view {view}"), |info| info.layout);
-    let page: BasePage = pollster::block_on(vault.vault.query_view(base, view))
-        .unwrap_or_else(|error| panic!("{base} {view}: {error}"));
-    let (_, added_name) = android_order(
-        expected["columns"]
-            .as_array()
-            .map_or(&[][..], Vec::as_slice),
-    );
-    let skip = usize::from(added_name);
-    if added_name {
-        assert_eq!(
-            page.columns.first().map(|column| column.key.as_str()),
-            Some("file.name"),
-            "{base} {view}: the view displays no name column, so Android must add file.name first"
-        );
-    }
-    let columns = page.columns.get(skip..).unwrap_or_default();
-    let table = (layout == BaseLayout::Table).then_some(columns);
-    let groups: Vec<Value> = page
+    let table = layout == "table";
+    let groups: Vec<Value> = grid
         .groups
         .iter()
         .map(|group| {
@@ -178,70 +132,68 @@ fn android_view(vault: &AndroidVault, expected: &Value) -> Value {
                 .rows
                 .iter()
                 .map(|row| {
-                    if added_name {
-                        // The inserted name column becomes the row's title: it must be the stem.
-                        let stem = std::path::Path::new(&row.path)
-                            .file_stem()
-                            .and_then(|stem| stem.to_str())
-                            .unwrap_or_default();
-                        assert_eq!(
-                            row.cells.first().map(|cell| cell.text.as_str()),
-                            Some(stem),
-                            "{base} {view} {}: the added file.name cell",
-                            row.path
-                        );
-                    }
-                    let cells: Vec<Value> = columns
+                    let cells: Vec<Value> = row
+                        .cells
                         .iter()
-                        .zip(row.cells.iter().skip(skip))
-                        .map(|(column, cell)| masked(&column.key, &cell.text))
+                        .zip(&grid.columns)
+                        .map(|(cell, column)| {
+                            json!({
+                                "text": masked(&column.key, &cell.text),
+                                "editable": cell.editable,
+                            })
+                        })
                         .collect();
-                    assert_eq!(
-                        row.cells.len(),
-                        page.columns.len(),
-                        "{base} {view} {}: one cell per column",
-                        row.path
-                    );
-                    let mut value = Map::new();
-                    value.insert("path".into(), row.path.clone().into());
-                    value.insert("cells".into(), cells.into());
-                    if layout == BaseLayout::Cards {
-                        value.insert("cover".into(), row.cover.clone().into());
+                    let mut value = json!({ "path": row.path, "cells": cells });
+                    if list.is_some() {
+                        value["marker"] = row.marker.clone().unwrap_or_default().into();
                     }
-                    Value::Object(value)
+                    if layout == "cards" {
+                        value["cover"] = row.cover.clone().into();
+                    }
+                    value
                 })
                 .collect();
             json!({
                 "heading": group.heading,
                 "count": group.count,
-                "summaries": summaries(&group.aggregates, table),
+                "summaries": summaries(&group.summaries, grid, table),
                 "rows": rows,
             })
         })
         .collect();
-    json!({
+    let mut value = json!({
         "base": base,
         "view": view,
-        "layout": layout_name(layout),
-        "columns": columns
+        "layout": layout,
+        "columns": grid
+            .columns
             .iter()
             .map(|column| json!({ "key": column.key, "label": column.label }))
             .collect::<Vec<_>>(),
         "groups": groups,
-        "footer": summaries(&page.footer, table),
-    })
+        "footer": summaries(&grid.footer, grid, table),
+    });
+    if let Some((separator, indent)) = list {
+        value["separators"] = separator.clone().into();
+        value["indent_properties"] = (*indent).into();
+    }
+    value
 }
 
-fn check(name: &str, text: &str, grant: &str) {
-    let vault = AndroidVault::parity(grant);
+fn check(name: &str, text: &str) {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let (mut shell, _) = parity(dir.path());
     let views = golden(text);
     let views = views.as_array().map_or(&[][..], Vec::as_slice);
     assert!(!views.is_empty(), "{name}: the golden lists no view");
     for expected in views {
+        let base = expected["base"].as_str().unwrap_or_default();
+        let view = expected["view"].as_str().unwrap_or_default();
+        let shown = show(&mut shell, base, view);
         assert_matches(
-            &format!("{name} {}", expected["view"]),
-            &comparable(expected),
-            &android_view(&vault, expected),
+            &format!("{name} {view}"),
+            expected,
+            &core_view(base, view, &shown),
             TIGHT,
         );
     }
@@ -249,14 +201,118 @@ fn check(name: &str, text: &str, grant: &str) {
 
 #[test]
 fn base_table_matches_desktop() {
-    check("base_table", BASE_TABLE, "base-table");
+    check("base_table", BASE_TABLE);
 }
 
 #[test]
 fn base_list_and_cards_match_desktop() {
-    check(
-        "base_list_and_cards",
-        BASE_LIST_AND_CARDS,
-        "base-list-and-cards",
+    check("base_list_and_cards", BASE_LIST_AND_CARDS);
+}
+
+fn board(shell: &TestShell) -> BaseGrid {
+    match base_view(shell).body {
+        BaseBody::Kanban { grid } => grid,
+        other => panic!("no board: {other:?}"),
+    }
+}
+
+fn front_matter(file: &Path, key: &str) -> Option<String> {
+    let text = std::fs::read_to_string(file).unwrap_or_else(|error| panic!("{error}"));
+    text.lines()
+        .find_map(|line| line.strip_prefix(&format!("{key}: ")))
+        .map(|value| value.trim_matches('"').to_owned())
+}
+
+/// The core's board shows the desktop's columns, counts, values and cards; a card moved to a
+/// column holds the value the desktop's drop rule writes; a new card goes in the folder the
+/// Base's filter requires (decision 12), holding its column's value.
+#[test]
+fn kanban_matches_desktop() {
+    let expected = golden(KANBAN);
+    let base = expected["base"].as_str().unwrap_or_default();
+    let view = expected["view"].as_str().unwrap_or_default();
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let (mut shell, root) = parity(dir.path());
+    show(&mut shell, base, view);
+    let grid = board(&shell);
+    let shown = json!({
+        "base": base,
+        "view": view,
+        "columns": grid
+            .groups
+            .iter()
+            .map(|group| {
+                let value: Value = serde_json::from_str(&group.key).unwrap_or_default();
+                let drop = if group.rows.iter().any(|row| row.movable) || group.rows.is_empty() {
+                    json!({ "set": "status", "value": value })
+                } else {
+                    Value::Null
+                };
+                json!({
+                    "label": group.heading,
+                    "count": group.count,
+                    "value": value,
+                    "cards": group
+                        .rows
+                        .iter()
+                        .map(|row| json!({ "path": row.path, "draggable": row.movable }))
+                        .collect::<Vec<_>>(),
+                    "drop": drop,
+                })
+            })
+            .collect::<Vec<_>>(),
+        "create_folder": expected["create_folder"],
+    });
+    assert_matches("kanban", &expected, &shown, TIGHT);
+
+    // Move: the first card of the first column goes to the last column, as the desktop's drop
+    // rule writes it.
+    let columns = expected["columns"].as_array().cloned().unwrap_or_default();
+    let (first, last) = (&columns[0], &columns[columns.len() - 1]);
+    let card = first["cards"][0]["path"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let to = serde_json::to_string(&last["value"]).unwrap_or_default();
+    shell.dispatch(Action::KanbanCardMoved {
+        row: card.clone(),
+        column: to.clone(),
+    });
+    assert_eq!(
+        front_matter(
+            &root.join(&card),
+            last["drop"]["set"].as_str().unwrap_or_default()
+        ),
+        last["drop"]["value"].as_str().map(str::to_owned),
+        "{card} moved to {to}"
     );
+    let moved = board(&shell);
+    let into = moved
+        .groups
+        .iter()
+        .find(|group| group.key == to)
+        .unwrap_or_else(|| panic!("no column {to}"));
+    assert!(into.rows.iter().any(|row| row.path == card));
+
+    // Create: in the last column, through the New card sheet.
+    shell.dispatch(Action::KanbanColumnShown { column: to.clone() });
+    shell.dispatch(Action::Command {
+        id: datalith_native_core::CommandId::KanbanNewCard,
+    });
+    assert!(matches!(
+        shell.snapshot().shell.and_then(|view| view.sheet),
+        Some(SheetView::Name { .. })
+    ));
+    shell.dispatch(Action::SheetSubmit {
+        text: "Parity card".to_owned(),
+    });
+    let created = root
+        .join(expected["create_folder"].as_str().unwrap_or_default())
+        .join("Parity card.md");
+    assert!(created.exists(), "{} was not created", created.display());
+    assert_eq!(
+        front_matter(&created, "status"),
+        last["value"].as_str().map(str::to_owned)
+    );
+    assert!(shell.snapshot().shell.and_then(|view| view.sheet).is_none());
 }

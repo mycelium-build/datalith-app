@@ -741,6 +741,56 @@ impl VaultSession {
         Ok(overwrote)
     }
 
+    /// A write of a Base (`crate::base::BaseWrite`): a property of a note's front matter, or a new
+    /// card's note. Returns the note a new card created.
+    ///
+    /// # Errors
+    /// The vault is read-only, the path is not in it, or the file cannot be written.
+    pub fn write_base(&self, write: &crate::base::BaseWrite) -> Result<Option<String>, String> {
+        use crate::base::BaseWrite;
+        if !self.writable {
+            return Err("This vault is read-only".to_owned());
+        }
+        match write {
+            BaseWrite::SetProperty { path, key, value } => {
+                let file = self
+                    .resolve(path)
+                    .map_err(|_| format!("{path} is not in the vault"))?;
+                if !self.catalog.has_yaml_frontmatter(Path::new(path)) {
+                    return Err("This file type has no YAML frontmatter".to_owned());
+                }
+                datalith_vault::file_ops::update_frontmatter(&file, key, value.as_ref())
+                    .map_err(|error| error.to_string())?;
+                self.catalog.refresh_paths(vec![file]);
+                Ok(None)
+            }
+            BaseWrite::CreateCard {
+                folder,
+                title,
+                property,
+            } => {
+                let folder = self
+                    .folder(folder)
+                    .map_err(|_| format!("{folder} is not a folder of the vault"))?;
+                let name = format!("{title}.md");
+                let created = datalith_vault::file_ops::create(&folder.join(&name), &name, "")
+                    .map_err(|error| error.to_string())?;
+                // Its title too, as the Android app wrote it: a Base that filters on titles shows it.
+                if property.as_ref().is_none_or(|(key, _)| key != "title") {
+                    let title = serde_json::Value::String(title.clone());
+                    datalith_vault::file_ops::update_frontmatter(&created, "title", Some(&title))
+                        .map_err(|error| error.to_string())?;
+                }
+                if let Some((key, value)) = property {
+                    datalith_vault::file_ops::update_frontmatter(&created, key, Some(value))
+                        .map_err(|error| error.to_string())?;
+                }
+                self.catalog.refresh_paths(vec![created.clone()]);
+                Ok(Some(self.relative(&created)))
+            }
+        }
+    }
+
     /// The text of the note at `key`, as the file holds it now.
     ///
     /// # Errors

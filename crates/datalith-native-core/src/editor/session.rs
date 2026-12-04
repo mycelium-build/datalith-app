@@ -155,6 +155,8 @@ struct Inner {
 #[derive(uniffi::Object)]
 pub struct EditorSession {
     generation: u64,
+    /// A note: Markdown commands, list rules and syntax tint. A Base's YAML definition has none.
+    markdown: bool,
     owner: UndoOwner,
     notify: Notify,
     clock: Clock,
@@ -177,12 +179,14 @@ impl EditorSession {
         generation: u64,
         text: String,
         selection: TextRange,
+        markdown: bool,
         owner: UndoOwner,
         notify: Notify,
         clock: Clock,
     ) -> Self {
         Self {
             generation,
+            markdown,
             owner,
             notify,
             clock,
@@ -427,7 +431,7 @@ impl EditorSession {
             drop(inner);
             return plan.map_or(EditorReply::Nothing, |plan| EditorReply::Apply { plan });
         }
-        let Some(command) = Self::edit_command(id) else {
+        let Some(command) = Self::edit_command(id).filter(|_| self.markdown) else {
             return EditorReply::Nothing;
         };
         let mut inner = self.lock();
@@ -455,7 +459,7 @@ impl EditorSession {
     /// insert its plain line break, and always while an input method composes.
     pub fn plan_return(&self) -> Option<EditPlan> {
         let mut inner = self.lock();
-        if inner.composing {
+        if inner.composing || !self.markdown {
             return None;
         }
         let plan = Self::selection_bytes(&inner)
@@ -470,7 +474,11 @@ impl EditorSession {
     /// text it is about to draw, and keeps the runs with that text.
     #[must_use]
     pub fn styles(&self, text: &str) -> Vec<super::EditorStyle> {
-        super::styles::styles(text)
+        if self.markdown {
+            super::styles::styles(text)
+        } else {
+            Vec::new()
+        }
     }
 }
 

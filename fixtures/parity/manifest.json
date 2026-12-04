@@ -25,6 +25,16 @@
     ]
   },
   "closed_kinds": {
+    "BaseBody": [
+      "Loading",
+      "Error",
+      "Empty",
+      "Table",
+      "List",
+      "Cards",
+      "Kanban",
+      "Graph"
+    ],
     "DocumentBody": [
       "Empty",
       "Loading",
@@ -32,6 +42,7 @@
       "NoteEditing",
       "Todo",
       "Base",
+      "BaseDefinition",
       "Image",
       "Unavailable"
     ],
@@ -82,7 +93,13 @@
       "NoteEditing",
       "Image",
       "Search",
-      "Todo"
+      "Todo",
+      "BaseTable",
+      "BaseList",
+      "BaseCards",
+      "BaseKanban",
+      "BaseGraph",
+      "BaseDefinition"
     ],
     "SearchBody": [
       "Hint",
@@ -98,7 +115,9 @@
       "Vaults",
       "TodoFilter",
       "TodoSort",
-      "TodoTask"
+      "TodoTask",
+      "BaseViews",
+      "KanbanMove"
     ],
     "ShellRoute": [
       "NoVault",
@@ -128,7 +147,8 @@
       "SearchBar",
       "TodoFilter",
       "TodoSort",
-      "TodoTask"
+      "TodoTask",
+      "BaseHeader"
     ],
     "SurfaceKind": [
       "Bar",
@@ -602,6 +622,33 @@
       "key": "todo.delete",
       "label": "Delete",
       "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "ChevronDown",
+      "id": "BaseViews",
+      "key": "base.views",
+      "label": "Views",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "Pen",
+      "id": "BaseEditDefinition",
+      "key": "base.edit_definition",
+      "label": "Edit definition",
+      "shortcut": null
+    },
+    {
+      "availability": "Always",
+      "destructive": false,
+      "icon": "NotePlus",
+      "id": "KanbanNewCard",
+      "key": "kanban.new_card",
+      "label": "New card",
+      "shortcut": null
     }
   ],
   "icons": [
@@ -909,6 +956,66 @@
         "ContentBar"
       ],
       "title": "DocumentTitle"
+    },
+    {
+      "id": "BaseTable",
+      "key": "base.table",
+      "sheets": [],
+      "surfaces": [
+        "BaseHeader",
+        "ContentBar"
+      ],
+      "title": "DocumentTitle"
+    },
+    {
+      "id": "BaseList",
+      "key": "base.list",
+      "sheets": [],
+      "surfaces": [
+        "BaseHeader",
+        "ContentBar"
+      ],
+      "title": "DocumentTitle"
+    },
+    {
+      "id": "BaseCards",
+      "key": "base.cards",
+      "sheets": [],
+      "surfaces": [
+        "BaseHeader",
+        "ContentBar"
+      ],
+      "title": "DocumentTitle"
+    },
+    {
+      "id": "BaseKanban",
+      "key": "base.kanban",
+      "sheets": [],
+      "surfaces": [
+        "BaseHeader",
+        "ContentBar"
+      ],
+      "title": "DocumentTitle"
+    },
+    {
+      "id": "BaseGraph",
+      "key": "base.graph",
+      "sheets": [],
+      "surfaces": [
+        "BaseHeader",
+        "ContentBar"
+      ],
+      "title": "DocumentTitle"
+    },
+    {
+      "id": "BaseDefinition",
+      "key": "base.definition",
+      "sheets": [],
+      "surfaces": [
+        "ContentBar",
+        "KeyboardBar"
+      ],
+      "title": "DocumentTitle"
     }
   ],
   "settings": [
@@ -942,7 +1049,18 @@
     }
   ],
   "strings": {
+    "base.cell_label": "{column}, {value}",
+    "base.definition_label": "YAML definition",
+    "base.empty": "No matching files",
+    "base.error": "Can't read this Base",
+    "base.group_title": "{group} ({count})",
+    "base.loading": "Loading Base…",
+    "base.name": "Name",
+    "base.new_card_default": "New Note",
+    "base.summary": "Summary",
     "clip.cancel": "Cancel",
+    "command.base.edit_definition": "Edit definition",
+    "command.base.views": "Views",
     "command.content.share": "Share",
     "command.editor.bold": "Bold",
     "command.editor.done": "Done",
@@ -964,6 +1082,7 @@
     "command.file.new_todo": "New todo list",
     "command.file.rename": "Rename",
     "command.file.share": "Share…",
+    "command.kanban.new_card": "New card",
     "command.link.copy": "Copy link",
     "command.link.open": "Open",
     "command.nav.back": "Back",
@@ -1000,6 +1119,8 @@
     "error.name_invalid": "Enter a valid name",
     "error.name_taken": "That name is already in use",
     "hint.empty": "Open a file from the sidebar",
+    "kanban.move_to": "Move to…",
+    "kanban.new_card_in": "New card in {column}",
     "long_press.new_items": "Other new items",
     "long_press.row_actions": "Actions",
     "name.new_folder": "New folder",
@@ -1354,7 +1475,14 @@
         },
         {
           "availability": {
-            "On": "NoteEditing"
+            "Any": [
+              {
+                "On": "NoteEditing"
+              },
+              {
+                "On": "BaseDefinition"
+              }
+            ]
           },
           "command": "NoteRead",
           "group": 2,
@@ -1393,6 +1521,48 @@
           "command": "TodoSort",
           "group": 2,
           "order": 4
+        },
+        {
+          "availability": {
+            "All": [
+              {
+                "On": "BaseKanban"
+              },
+              "Writable"
+            ]
+          },
+          "command": "KanbanNewCard",
+          "group": 2,
+          "order": 5
+        },
+        {
+          "availability": {
+            "All": [
+              {
+                "Any": [
+                  {
+                    "On": "BaseTable"
+                  },
+                  {
+                    "On": "BaseList"
+                  },
+                  {
+                    "On": "BaseCards"
+                  },
+                  {
+                    "On": "BaseKanban"
+                  },
+                  {
+                    "On": "BaseGraph"
+                  }
+                ]
+              },
+              "Writable"
+            ]
+          },
+          "command": "BaseEditDefinition",
+          "group": 2,
+          "order": 6
         }
       ]
     },
@@ -1424,7 +1594,14 @@
           "availability": {
             "All": [
               {
-                "On": "NoteEditing"
+                "Any": [
+                  {
+                    "On": "NoteEditing"
+                  },
+                  {
+                    "On": "BaseDefinition"
+                  }
+                ]
               },
               "NoSuggestions",
               {
@@ -1531,7 +1708,14 @@
           "availability": {
             "All": [
               {
-                "On": "NoteEditing"
+                "Any": [
+                  {
+                    "On": "NoteEditing"
+                  },
+                  {
+                    "On": "BaseDefinition"
+                  }
+                ]
               },
               "NoSuggestions",
               {
@@ -1545,7 +1729,14 @@
         },
         {
           "availability": {
-            "On": "NoteEditing"
+            "Any": [
+              {
+                "On": "NoteEditing"
+              },
+              {
+                "On": "BaseDefinition"
+              }
+            ]
           },
           "command": "EditorDone",
           "group": 1,
@@ -1673,6 +1864,37 @@
           "availability": "Writable",
           "command": "TodoDelete",
           "group": 1,
+          "order": 0
+        }
+      ]
+    },
+    {
+      "id": "BaseHeader",
+      "key": "base.header",
+      "kind": "Bar",
+      "placements": [
+        {
+          "availability": {
+            "Any": [
+              {
+                "On": "BaseTable"
+              },
+              {
+                "On": "BaseList"
+              },
+              {
+                "On": "BaseCards"
+              },
+              {
+                "On": "BaseKanban"
+              },
+              {
+                "On": "BaseGraph"
+              }
+            ]
+          },
+          "command": "BaseViews",
+          "group": 0,
           "order": 0
         }
       ]
@@ -3798,6 +4020,412 @@
         }
       ],
       "target": "1",
+      "typed": null,
+      "vault": "Documentation",
+      "writable": false
+    },
+    {
+      "current": "examples/bases/Library.base",
+      "key": "base.table",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "BaseTable",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "base.views",
+              "label": "command.base.views",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "base.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Pen",
+              "key": "base.edit_definition",
+              "label": "command.base.edit_definition",
+              "marked": false,
+              "order": 6
+            }
+          ],
+          "surface": "content.bar"
+        }
+      ],
+      "target": "Library by status",
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "examples/bases/Library.base",
+      "key": "base.list",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "BaseList",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "base.views",
+              "label": "command.base.views",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "base.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Pen",
+              "key": "base.edit_definition",
+              "label": "command.base.edit_definition",
+              "marked": false,
+              "order": 6
+            }
+          ],
+          "surface": "content.bar"
+        }
+      ],
+      "target": "Recently touched",
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "examples/bases/Library.base",
+      "key": "base.cards",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "BaseCards",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "base.views",
+              "label": "command.base.views",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "base.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Pen",
+              "key": "base.edit_definition",
+              "label": "command.base.edit_definition",
+              "marked": false,
+              "order": 6
+            }
+          ],
+          "surface": "content.bar"
+        }
+      ],
+      "target": "Covers",
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "examples/bases/Library.base",
+      "key": "base.kanban",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "BaseKanban",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "base.views",
+              "label": "command.base.views",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "base.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "NotePlus",
+              "key": "kanban.new_card",
+              "label": "command.kanban.new_card",
+              "marked": false,
+              "order": 5
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Pen",
+              "key": "base.edit_definition",
+              "label": "command.base.edit_definition",
+              "marked": false,
+              "order": 6
+            }
+          ],
+          "surface": "content.bar"
+        }
+      ],
+      "target": "Reading board",
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "Overview.base",
+      "key": "base.graph",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "BaseGraph",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "base.views",
+              "label": "command.base.views",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "base.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            },
+            {
+              "enabled": true,
+              "group": 2,
+              "icon": "Pen",
+              "key": "base.edit_definition",
+              "label": "command.base.edit_definition",
+              "marked": false,
+              "order": 6
+            }
+          ],
+          "surface": "content.bar"
+        }
+      ],
+      "target": "Wiki",
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "examples/bases/Library.base",
+      "key": "base.definition",
+      "keyboard_up": true,
+      "layout": "Compact",
+      "screen": "BaseDefinition",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "Undo",
+              "key": "editor.undo",
+              "label": "command.editor.undo",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "Redo",
+              "key": "editor.redo",
+              "label": "command.editor.redo",
+              "marked": false,
+              "order": 8
+            },
+            {
+              "enabled": true,
+              "group": 1,
+              "icon": "Check",
+              "key": "editor.done",
+              "label": "command.editor.done",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "keyboard.bar"
+        }
+      ],
+      "target": "Library by status",
+      "typed": null,
+      "vault": "Copy",
+      "writable": true
+    },
+    {
+      "current": "examples/bases/Library.base",
+      "key": "base.read_only",
+      "keyboard_up": false,
+      "layout": "Compact",
+      "screen": "BaseTable",
+      "sheet": null,
+      "surfaces": [
+        {
+          "items": [
+            {
+              "enabled": true,
+              "group": 0,
+              "icon": "ChevronDown",
+              "key": "base.views",
+              "label": "command.base.views",
+              "marked": false,
+              "order": 0
+            }
+          ],
+          "surface": "base.header"
+        },
+        {
+          "items": [
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowLeft",
+              "key": "nav.back",
+              "label": "command.nav.back",
+              "marked": false,
+              "order": 0
+            },
+            {
+              "enabled": false,
+              "group": 0,
+              "icon": "ArrowRight",
+              "key": "nav.forward",
+              "label": "command.nav.forward",
+              "marked": false,
+              "order": 1
+            }
+          ],
+          "surface": "content.bar"
+        }
+      ],
+      "target": "Library by status",
       "typed": null,
       "vault": "Documentation",
       "writable": false

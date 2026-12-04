@@ -128,11 +128,12 @@ pub enum Mode {
 /// What the core holds of the shown file's content.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Content {
-    /// Not read by the core: a Base, an image (their shells read them until their slices).
+    /// Not read by the core: an image (its shells read it until its slice).
     Shell,
     Loading,
     Note(Arc<NoteContent>),
     Todo(Box<crate::todo::TodoDoc>),
+    Base(Box<crate::base::BaseDoc>),
     Failed(String),
 }
 
@@ -158,7 +159,11 @@ impl Visit {
     fn note(&self) -> Option<&NoteContent> {
         match &self.content {
             Content::Note(note) => Some(note),
-            Content::Shell | Content::Loading | Content::Todo(_) | Content::Failed(_) => None,
+            Content::Shell
+            | Content::Loading
+            | Content::Todo(_)
+            | Content::Base(_)
+            | Content::Failed(_) => None,
         }
     }
 }
@@ -267,13 +272,15 @@ pub fn show(state: &mut State, path: &str, how: How, out: &mut Outbox) {
             path: path.to_owned(),
         });
         Content::Loading
-    } else if kind == FileRowKind::Todo {
-        out.jobs.push(Job::ReadTodo {
-            session: vault.session,
-            visit: id,
-            path: path.to_owned(),
-            edits: 0,
-        });
+    } else if kind == FileRowKind::Todo || kind == FileRowKind::Base {
+        if kind == FileRowKind::Todo {
+            out.jobs.push(Job::ReadTodo {
+                session: vault.session,
+                visit: id,
+                path: path.to_owned(),
+                edits: 0,
+            });
+        }
         Content::Loading
     } else {
         Content::Shell
@@ -298,6 +305,9 @@ pub fn show(state: &mut State, path: &str, how: How, out: &mut Outbox) {
         state.drawer_open = false;
     }
     files::remember(state, out);
+    if kind == FileRowKind::Base {
+        crate::base::read(state, out);
+    }
 }
 
 /// Reads the shown note again, in the same visit: after reading resumes, or after a write that
@@ -305,6 +315,10 @@ pub fn show(state: &mut State, path: &str, how: How, out: &mut Outbox) {
 pub fn reload(state: &mut State, out: &mut Outbox) {
     if visit(state).is_some_and(|visit| visit.kind == FileRowKind::Todo) {
         crate::todo::read(state, out);
+        return;
+    }
+    if visit(state).is_some_and(|visit| visit.kind == FileRowKind::Base) {
+        crate::base::read(state, out);
         return;
     }
     let Some(vault) = state.vault.as_mut().filter(|vault| vault.ready) else {
@@ -337,6 +351,11 @@ pub fn files_changed(state: &mut State, session: u64, paths: &[String], out: &mu
         .is_some_and(|editor| editor.session == session && paths.contains(&editor.path))
     {
         crate::editor::file_changed(state, out);
+        return;
+    }
+    // A Base shows other files' properties: any change may be one of its rows.
+    if visit(state).is_some_and(|visit| visit.kind == FileRowKind::Base) {
+        crate::base::vault_changed(state, session, out);
         return;
     }
     let Some(vault) = state
@@ -550,7 +569,10 @@ pub fn leave_editing(state: &mut State, out: &mut Outbox) -> bool {
         return false;
     };
     visit.mode = Mode::Reading;
-    visit.content = Content::Loading;
+    // A Base keeps its view while it is read again.
+    if visit.kind != FileRowKind::Base {
+        visit.content = Content::Loading;
+    }
     state.keyboard_up = false;
     out.effects.push(Effect::DismissKeyboard);
     reload(state, out);
@@ -745,12 +767,17 @@ pub fn screen(state: &State) -> Option<ScreenId> {
         FileRowKind::Note => Some(ScreenId::NoteReading),
         FileRowKind::Image => Some(ScreenId::Image),
         FileRowKind::Todo => Some(ScreenId::Todo),
-        FileRowKind::Base | FileRowKind::Folder | FileRowKind::Other => None,
+        FileRowKind::Base if visit.editing() => Some(ScreenId::BaseDefinition),
+        FileRowKind::Base => Some(crate::base::screen(state)),
+        FileRowKind::Folder | FileRowKind::Other => None,
     }
 }
 
 /// Whether the content bar can run `command` now: greyed otherwise.
 fn bar_enabled(state: &State, command: CommandId) -> bool {
+    if let Some(enabled) = crate::base::bar_enabled(state, command) {
+        return enabled;
+    }
     let vault = ready(state);
     match command {
         CommandId::NavBack => vault.is_some_and(|vault| !vault.history.back.is_empty()),
@@ -902,7 +929,11 @@ pub fn document_view(state: &State) -> DocumentView {
         (Content::Loading, _, _)
         | (
             Content::Shell,
-            FileRowKind::Note | FileRowKind::Todo | FileRowKind::Folder | FileRowKind::Other,
+            FileRowKind::Note
+            | FileRowKind::Todo
+            | FileRowKind::Base
+            | FileRowKind::Folder
+            | FileRowKind::Other,
             _,
         ) => DocumentBody::Loading,
         (Content::Failed(reason), _, _) => DocumentBody::Unavailable {
@@ -948,7 +979,31 @@ pub fn document_view(state: &State) -> DocumentView {
         (Content::Todo(doc), _, _) => DocumentBody::Todo {
             todo: crate::todo::view(state, doc),
         },
-        (Content::Shell, FileRowKind::Base, _) => DocumentBody::Base,
+        (Content::Base(doc), _, Mode::Reading) => DocumentBody::Base {
+            base: crate::base::view(state, doc),
+        },
+        (
+            Content::Base(doc),
+            _,
+            Mode::Editing {
+                generation, focus, ..
+            },
+        ) => {
+            let editor = state
+                .editor
+                .as_ref()
+                .filter(|editor| editor.generation == generation);
+            DocumentBody::BaseDefinition {
+                editor: EditorStart {
+                    generation,
+                    text: editor
+                        .map_or_else(|| doc.source.clone(), |editor| editor.start.to_string()),
+                    caret: editor.and_then(|editor| editor.start_caret),
+                    focus,
+                    label: strings::text(TextId::BaseDefinitionLabel, locale).to_owned(),
+                },
+            }
+        }
         (Content::Shell, FileRowKind::Image, _) => DocumentBody::Image,
     };
     DocumentView {

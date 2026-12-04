@@ -286,7 +286,7 @@ pub enum Lane {
     Query(QueryKind),
 }
 
-/// The kinds of latest-wins reads. S6C adds Base queries.
+/// The kinds of latest-wins reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum QueryKind {
     /// The wiki link suggestions of the note in editing.
@@ -295,6 +295,8 @@ pub enum QueryKind {
     Search,
     /// Waits for the open vault's index: search is offered once it is built.
     Index,
+    /// The Base shown: its definition and its view.
+    Base,
 }
 
 /// Work for an IO lane.
@@ -419,6 +421,21 @@ pub enum Job {
         query: String,
         path: String,
     },
+    /// Reads the Base `path` and its view `view` (else its first), as the visit's `seq`-th query.
+    QueryBase {
+        session: u64,
+        visit: u64,
+        path: String,
+        view: Option<String>,
+        seq: u64,
+    },
+    /// A write of the Base shown: a cell, a card's column, a new card.
+    WriteBase {
+        session: u64,
+        visit: u64,
+        write: crate::base::BaseWrite,
+        purpose: crate::base::WriteFor,
+    },
 }
 
 impl Job {
@@ -441,7 +458,9 @@ impl Job {
             | Self::SaveNote { .. }
             | Self::StageDraft { .. }
             | Self::FindNote { .. }
-            | Self::CheckNote { .. } => Lane::Serial,
+            | Self::CheckNote { .. }
+            | Self::WriteBase { .. } => Lane::Serial,
+            Self::QueryBase { .. } => Lane::Query(QueryKind::Base),
             Self::Suggest { .. } => Lane::Query(QueryKind::Wikilink),
             Self::Search { .. } => Lane::Query(QueryKind::Search),
             Self::CheckIndex { .. } => Lane::Query(QueryKind::Index),
@@ -548,6 +567,19 @@ pub enum JobResult {
         query: String,
         hits: Vec<crate::search::Found>,
     },
+    BaseQueried {
+        session: u64,
+        visit: u64,
+        seq: u64,
+        queried: crate::base::BaseQueried,
+    },
+    /// `Ok(Some(path))`: the note a new card created.
+    BaseWritten {
+        session: u64,
+        visit: u64,
+        purpose: crate::base::WriteFor,
+        result: Result<Option<String>, String>,
+    },
 }
 
 /// The core's timers: one of each at most, re-arming replaces the deadline.
@@ -613,6 +645,7 @@ pub fn update(state: &mut State, event: Event, out: &mut Outbox) {
         Event::Timer(TimerId::Index) => crate::search::check_index(state, out),
         Event::VaultChanged { session } => {
             files::vault_changed(state, session, out);
+            crate::base::vault_changed(state, session, out);
             if state
                 .vault
                 .as_ref()
@@ -824,6 +857,7 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         Action::Command { id } => {
             if !crate::search::command(state, id, out)
                 && !crate::todo::command(state, id, out)
+                && !crate::base::command(state, id, out)
                 && !document::command(state, id, out)
             {
                 files::command(state, id, out);
@@ -855,7 +889,11 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
             crate::todo::sheet_closing(state, out);
             state.sheet = None;
         }
-        Action::SheetSubmit { ref text } => files::sheet_submitted(state, text, out),
+        Action::SheetSubmit { ref text } => {
+            if !crate::base::sheet_submitted(state, text, out) {
+                files::sheet_submitted(state, text, out);
+            }
+        }
         Action::ToastAction { id } => toasts::act(state, id, out),
         Action::ToastDismissed { id } => toasts::end(state, id, out),
         Action::ToastHeld { id, held } => toasts::hold(state, id, held, out),
@@ -884,6 +922,14 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
         | Action::TodoQueryChanged { .. }
         | Action::TodoChipCleared { .. }
         | Action::TodoTaskEdited { .. } => crate::todo::action(state, action, out),
+        Action::BaseViewSelected { .. }
+        | Action::BaseViewStep { .. }
+        | Action::BaseRowLongPressed { .. }
+        | Action::BaseCellTapped { .. }
+        | Action::BaseCellCommitted { .. }
+        | Action::BaseCellCancelled
+        | Action::KanbanCardMoved { .. }
+        | Action::KanbanColumnShown { .. } => crate::base::action(state, action, out),
         Action::RowLongPressed { ref path } => files::row_long_pressed(state, path),
         Action::EmptyTreeLongPressed => files::empty_tree_long_pressed(state),
         Action::RowDropped {
@@ -995,6 +1041,10 @@ pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec, out: &mut 
     vault.current = None;
     vault.visit = None;
     vault.history = document::History::default();
+    // A Base's step names its view.
+    if let (Some(path), Some(view), true) = (spec.current, spec.target, spec.screen.is_base()) {
+        vault.base_views.insert(path.to_owned(), view.to_owned());
+    }
     if let Some(path) = spec.current {
         document::show(state, path, document::How::Restore(None), out);
     }
@@ -1003,7 +1053,10 @@ pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec, out: &mut 
     };
     // The step's screen sets the mode, whatever "Open notes in" says.
     if let Some(visit) = vault.visit.as_mut() {
-        visit.mode = if spec.screen == ScreenId::NoteEditing {
+        visit.mode = if matches!(
+            spec.screen,
+            ScreenId::NoteEditing | ScreenId::BaseDefinition
+        ) {
             state.next_generation = state.next_generation.saturating_add(1);
             document::Mode::Editing {
                 generation: state.next_generation,
@@ -1053,12 +1106,14 @@ pub fn apply_walk(state: &mut State, spec: &crate::catalog::WalkSpec, out: &mut 
         | SurfaceId::NoVault
         | SurfaceId::ContentBar
         | SurfaceId::KeyboardBar
-        | SurfaceId::SearchBar => Sheet::Vaults,
+        | SurfaceId::SearchBar
+        | SurfaceId::BaseHeader => Sheet::Vaults,
     });
     state.search_open = spec.screen == ScreenId::Search;
     crate::search::reset(state, out);
 }
 
+#[expect(clippy::too_many_lines, reason = "one arm per job")]
 fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
     match result {
         JobResult::PrefsLoaded(loaded) => {
@@ -1160,6 +1215,18 @@ fn job_result(state: &mut State, result: JobResult, out: &mut Outbox) {
                 crate::search::searched(state, seq, query, hits);
             }
         }
+        JobResult::BaseQueried {
+            session,
+            visit,
+            seq,
+            queried,
+        } => crate::base::queried(state, session, visit, seq, queried),
+        JobResult::BaseWritten {
+            session,
+            visit,
+            purpose,
+            result,
+        } => crate::base::written(state, session, visit, purpose, result, out),
         JobResult::VaultClosed | JobResult::UndoForgotten => {}
     }
 }

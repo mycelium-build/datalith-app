@@ -167,6 +167,20 @@ texts! {
     TodoTaskClearDate => "todo.task.clear_date",
     ToastTaskDeleted => "toast.task_deleted",
     ToastTodoChanged => "toast.todo_changed",
+    CommandBaseViews => "command.base.views",
+    CommandBaseEditDefinition => "command.base.edit_definition",
+    CommandKanbanNewCard => "command.kanban.new_card",
+    BaseLoading => "base.loading",
+    BaseError => "base.error",
+    BaseEmpty => "base.empty",
+    BaseSummary => "base.summary",
+    BaseName => "base.name",
+    BaseGroupTitle => "base.group_title",
+    BaseCellLabel => "base.cell_label",
+    BaseDefinitionLabel => "base.definition_label",
+    BaseNewCardDefault => "base.new_card_default",
+    KanbanMoveTo => "kanban.move_to",
+    KanbanNewCardIn => "kanban.new_card_in",
 }
 
 /// The language every other one falls back to, key by key.

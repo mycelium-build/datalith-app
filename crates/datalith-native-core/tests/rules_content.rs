@@ -222,8 +222,8 @@ fn keys(list: &[&str], enabled: &[bool]) -> Option<Vec<(String, bool)>> {
 /// The bottom bar per context, write access and layout (spec §5.12, §5.13; iOS §4.11, §4.12): ←
 /// → first, greyed on a fresh trail; Edit in reading, Read in editing with the keyboard down,
 /// no bar with it up; Share on notes and images; the sidebar toggle on wide layouts; ← → alone
-/// on an empty vault and a Base (its actions come with its slice); ← → · Filter · Sort on a todo
-/// list (§11, decision 8); no Edit in a
+/// on an empty vault; ← → · Edit definition on a Base (§11, decision 9); ← → · Filter · Sort on a
+/// todo list (§11, decision 8); no Edit in a
 /// read-only vault; no bar without a vault.
 #[test]
 fn bars_match_the_spec_table() -> TestResult {
@@ -266,7 +266,15 @@ fn bars_match_the_spec_table() -> TestResult {
     );
     assert_eq!(bar(&shell)?, todo, "todo list");
     open(&mut shell, "Overview.base");
-    assert_eq!(bar(&shell)?, keys(&nav, &[false, false]), "Overview.base");
+    let base = keys(
+        &["nav.back", "nav.forward", "base.edit_definition"],
+        &[false, false, true],
+    );
+    assert_eq!(bar(&shell)?, base, "Overview.base, its graph");
+    shell.dispatch(Action::BaseViewSelected {
+        name: "Notes".to_owned(),
+    });
+    assert_eq!(bar(&shell)?, base, "Overview.base, its table");
     shell.dispatch(Action::LayoutChanged {
         class: LayoutClass::Wide,
     });
@@ -766,8 +774,7 @@ fn history_rules() -> TestResult {
     Ok(())
 }
 
-/// A Base's row, card or graph node opens its file as a followed link (until S6C the shells' Base
-/// screens report it): ← comes back to the Base. From anything but a Base it does nothing.
+/// A Base's row, card or graph node opens its file as a followed link: ← comes back to the Base. From anything but a Base it does nothing.
 #[test]
 fn base_rows_open_as_links() -> TestResult {
     let _vaults = vaults_lock();
@@ -785,7 +792,7 @@ fn base_rows_open_as_links() -> TestResult {
         "not from a note"
     );
     open(&mut shell, "Overview.base");
-    assert_eq!(document(&shell)?.body, DocumentBody::Base);
+    assert!(matches!(document(&shell)?.body, DocumentBody::Base { .. }));
     shell.dispatch(row("Basics.md"));
     assert_eq!(path(&shell).as_deref(), Some("Basics.md"));
     assert_eq!(history(&shell), (vec!["Overview.base".to_owned()], vec![]));

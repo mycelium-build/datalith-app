@@ -64,6 +64,9 @@ pub struct VaultMemory {
     /// The files shown last, most recent first: the empty search lists them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub recent_files: Vec<String>,
+    /// The view each Base showed last, by the Base's path.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub base_views: std::collections::BTreeMap<String, String>,
 }
 
 /// The open vault as `update` knows it.
@@ -105,6 +108,8 @@ pub struct OpenVault {
     pub recent_files: Vec<String>,
     /// Where building the search index stands.
     pub index: crate::search::Index,
+    /// The view each Base showed last, by the Base's path.
+    pub base_views: std::collections::BTreeMap<String, String>,
 }
 
 impl OpenVault {
@@ -220,6 +225,19 @@ pub enum Sheet {
         draft: Option<String>,
         focus: bool,
     },
+    /// The Views of the Base shown.
+    BaseViews,
+    /// A kanban card's long press: Move to… and the file's actions.
+    KanbanMove {
+        path: String,
+    },
+    /// New card: a title for a note in the board's column `column` (its key); `error`, why the
+    /// last one was refused; `pending`, its write is on its way.
+    NewCard {
+        column: String,
+        error: Option<String>,
+        pending: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -233,7 +251,7 @@ impl Sheet {
     #[must_use]
     pub const fn surface(&self) -> Option<SurfaceId> {
         match self {
-            Self::FileActions { .. } => Some(SurfaceId::FileActions),
+            Self::FileActions { .. } | Self::KanbanMove { .. } => Some(SurfaceId::FileActions),
             Self::FolderActions { .. } => Some(SurfaceId::FolderActions),
             Self::TreeActions => Some(SurfaceId::TreeActions),
             Self::NewItem { .. } => Some(SurfaceId::NewItem),
@@ -242,7 +260,9 @@ impl Sheet {
             Self::TodoFilter => Some(SurfaceId::TodoFilter),
             Self::TodoSort => Some(SurfaceId::TodoSort),
             Self::TodoTask { .. } => Some(SurfaceId::TodoTask),
-            Self::Name { .. } | Self::MoveTo { .. } => None,
+            Self::Name { .. } | Self::MoveTo { .. } | Self::BaseViews | Self::NewCard { .. } => {
+                None
+            }
         }
     }
 }
@@ -362,7 +382,10 @@ fn toolbar_enabled(state: &State, command: CommandId) -> bool {
         | CommandId::TodoSortAscending
         | CommandId::TodoSortDescending
         | CommandId::TodoAddSubtask
-        | CommandId::TodoDelete => true,
+        | CommandId::TodoDelete
+        | CommandId::BaseViews
+        | CommandId::BaseEditDefinition
+        | CommandId::KanbanNewCard => true,
     }
 }
 
@@ -499,7 +522,10 @@ pub fn command(state: &mut State, id: CommandId, out: &mut Outbox) {
         | CommandId::TodoSortAscending
         | CommandId::TodoSortDescending
         | CommandId::TodoAddSubtask
-        | CommandId::TodoDelete => {}
+        | CommandId::TodoDelete
+        | CommandId::BaseViews
+        | CommandId::BaseEditDefinition
+        | CommandId::KanbanNewCard => {}
         CommandId::VaultSwitch => state.sheet = Some(Sheet::Vaults),
         CommandId::VaultOpenFolder => {
             state.sheet = None;
@@ -683,6 +709,7 @@ pub fn open_vault(state: &mut State, target: VaultRef, out: &mut Outbox) {
         link: None,
         recent_files: memory.recent_files,
         index: crate::search::Index::Building,
+        base_views: memory.base_views,
     });
     // Search belongs to the vault it was opened over.
     crate::search::close(state, out);
@@ -732,6 +759,7 @@ pub fn remember(state: &mut State, out: &mut Outbox) {
         ),
         history: vault.history.clone(),
         recent_files: vault.recent_files.clone(),
+        base_views: vault.base_views.clone(),
     };
     let key = vault.target.key();
     if let Some(prefs) = state.prefs.as_mut()
@@ -1375,6 +1403,7 @@ fn sheet_target_gone(state: &mut State) {
             Sheet::FileActions { path }
             | Sheet::FolderActions { path }
             | Sheet::MoveTo { path }
+            | Sheet::KanbanMove { path }
             | Sheet::NewItem { folder: path }
             | Sheet::Name {
                 intent: NameIntent::Rename { path } | NameIntent::Create { folder: path, .. },
@@ -1391,7 +1420,9 @@ fn sheet_target_gone(state: &mut State) {
             | Sheet::LinkActions { .. }
             | Sheet::TodoFilter
             | Sheet::TodoSort
-            | Sheet::TodoTask { .. },
+            | Sheet::TodoTask { .. }
+            | Sheet::BaseViews
+            | Sheet::NewCard { .. },
         )
         | None => None,
     };
@@ -1726,6 +1757,9 @@ pub fn sheet_view(state: &State) -> Option<SheetView> {
         Sheet::TodoFilter | Sheet::TodoSort | Sheet::TodoTask { .. } => {
             return crate::todo::sheet_view(state, sheet);
         }
+        Sheet::BaseViews | Sheet::KanbanMove { .. } | Sheet::NewCard { .. } => {
+            return crate::base::sheet_view(state, sheet);
+        }
         Sheet::Vaults => {
             let rows = recent_rows(state, vault.and_then(|vault| vault.target.row_grant()));
             SheetView::Vaults {
@@ -1794,4 +1828,11 @@ pub fn sheet_view(state: &State) -> Option<SheetView> {
             }
         }
     })
+}
+
+/// A file's actions where it shows outside the tree (a kanban card's sheet), filtered as its
+/// action sheet is. An item is sent as `RowCommand` with the file's path.
+#[must_use]
+pub fn file_actions(state: &State) -> SurfaceView {
+    surface(state, ScreenId::Sidebar, SurfaceId::FileActions)
 }

@@ -19,6 +19,21 @@ const KEYS: Availability = Availability::All(&[
     Availability::NoSuggestions,
 ]);
 
+/// A text being edited: a note, or a Base's YAML definition.
+const EDITING: Availability = Availability::Any(&[
+    Availability::On(ScreenId::NoteEditing),
+    Availability::On(ScreenId::BaseDefinition),
+]);
+
+/// A view of a Base.
+const BASE: Availability = Availability::Any(&[
+    Availability::On(ScreenId::BaseTable),
+    Availability::On(ScreenId::BaseList),
+    Availability::On(ScreenId::BaseCards),
+    Availability::On(ScreenId::BaseKanban),
+    Availability::On(ScreenId::BaseGraph),
+]);
+
 /// Every command's place. A command with none (and no shortcut) fails `parity_catalog_is_closed`.
 ///
 /// The sidebar toolbar greys a write action it cannot run (spec §5.12, iOS §4.11); the sheets hide
@@ -270,7 +285,7 @@ pub const COMMAND_PLACEMENTS: &[Placement] = &[
         group: 2,
         order: 1,
         command: CommandId::NoteRead,
-        availability: Availability::On(ScreenId::NoteEditing),
+        availability: EDITING,
     },
     Placement {
         surface: SurfaceId::ContentBar,
@@ -308,7 +323,7 @@ pub const COMMAND_PLACEMENTS: &[Placement] = &[
         order: 0,
         command: CommandId::EditorUndo,
         availability: Availability::All(&[
-            Availability::On(ScreenId::NoteEditing),
+            EDITING,
             Availability::NoSuggestions,
             Availability::Has(Capability::EditorUndo),
         ]),
@@ -368,7 +383,7 @@ pub const COMMAND_PLACEMENTS: &[Placement] = &[
         order: 8,
         command: CommandId::EditorRedo,
         availability: Availability::All(&[
-            Availability::On(ScreenId::NoteEditing),
+            EDITING,
             Availability::NoSuggestions,
             Availability::Has(Capability::EditorUndo),
         ]),
@@ -378,7 +393,7 @@ pub const COMMAND_PLACEMENTS: &[Placement] = &[
         group: 1,
         order: 0,
         command: CommandId::EditorDone,
-        availability: Availability::On(ScreenId::NoteEditing),
+        availability: EDITING,
     },
     // The search panel: Cancel beside the field (iOS §4.4).
     Placement {
@@ -510,6 +525,32 @@ pub const COMMAND_PLACEMENTS: &[Placement] = &[
         order: 0,
         command: CommandId::TodoDelete,
         availability: Availability::Writable,
+    },
+    // A Base (decisions 9, 11, 12): Views in its header; ← → · New card (a board) · Edit
+    // definition in its bar. The graph's Fit and Find come with its slice (S7).
+    Placement {
+        surface: SurfaceId::BaseHeader,
+        group: 0,
+        order: 0,
+        command: CommandId::BaseViews,
+        availability: BASE,
+    },
+    Placement {
+        surface: SurfaceId::ContentBar,
+        group: 2,
+        order: 5,
+        command: CommandId::KanbanNewCard,
+        availability: Availability::All(&[
+            Availability::On(ScreenId::BaseKanban),
+            Availability::Writable,
+        ]),
+    },
+    Placement {
+        surface: SurfaceId::ContentBar,
+        group: 2,
+        order: 6,
+        command: CommandId::BaseEditDefinition,
+        availability: Availability::All(&[BASE, Availability::Writable]),
     },
     // The first run offers one button, Open folder (spec §3.12, iOS §2.1); the documentation is
     // in the vault switcher.
@@ -967,6 +1008,105 @@ pub const WALK: &[WalkSpec] = &[
         current: Some("Tour.todotxt"),
         sheet: Some(SurfaceId::TodoTask),
         target: Some("1"),
+        disabled: &[CommandId::NavBack, CommandId::NavForward],
+        marked: &[],
+        typed: None,
+    },
+    // A Base (S6): one step per view kind, its definition, read-only.
+    WalkSpec {
+        key: "base.table",
+        screen: ScreenId::BaseTable,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: Some("examples/bases/Library.base"),
+        sheet: None,
+        target: Some("Library by status"),
+        disabled: &[CommandId::NavBack, CommandId::NavForward],
+        marked: &[],
+        typed: None,
+    },
+    WalkSpec {
+        key: "base.list",
+        screen: ScreenId::BaseList,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: Some("examples/bases/Library.base"),
+        sheet: None,
+        target: Some("Recently touched"),
+        disabled: &[CommandId::NavBack, CommandId::NavForward],
+        marked: &[],
+        typed: None,
+    },
+    WalkSpec {
+        key: "base.cards",
+        screen: ScreenId::BaseCards,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: Some("examples/bases/Library.base"),
+        sheet: None,
+        target: Some("Covers"),
+        disabled: &[CommandId::NavBack, CommandId::NavForward],
+        marked: &[],
+        typed: None,
+    },
+    WalkSpec {
+        key: "base.kanban",
+        screen: ScreenId::BaseKanban,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: Some("examples/bases/Library.base"),
+        sheet: None,
+        target: Some("Reading board"),
+        disabled: &[CommandId::NavBack, CommandId::NavForward],
+        marked: &[],
+        typed: None,
+    },
+    WalkSpec {
+        key: "base.graph",
+        screen: ScreenId::BaseGraph,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: Some("Overview.base"),
+        sheet: None,
+        target: Some("Wiki"),
+        disabled: &[CommandId::NavBack, CommandId::NavForward],
+        marked: &[],
+        typed: None,
+    },
+    WalkSpec {
+        key: "base.definition",
+        screen: ScreenId::BaseDefinition,
+        vault: WalkVault::Copy,
+        writable: true,
+        layout: LayoutClass::Compact,
+        keyboard_up: true,
+        current: Some("examples/bases/Library.base"),
+        sheet: None,
+        target: Some("Library by status"),
+        disabled: &[CommandId::EditorUndo, CommandId::EditorRedo],
+        marked: &[],
+        typed: None,
+    },
+    WalkSpec {
+        key: "base.read_only",
+        screen: ScreenId::BaseTable,
+        vault: WalkVault::Documentation,
+        writable: false,
+        layout: LayoutClass::Compact,
+        keyboard_up: false,
+        current: Some("examples/bases/Library.base"),
+        sheet: None,
+        target: Some("Library by status"),
         disabled: &[CommandId::NavBack, CommandId::NavForward],
         marked: &[],
         typed: None,

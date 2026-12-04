@@ -23,3 +23,14 @@ fn base_list_and_cards_match_desktop() -> Result<()> {
         golden::Tolerance::TIGHT,
     )
 }
+
+#[test]
+fn kanban_matches_desktop() -> Result<()> {
+    let vault = FixtureVault::open(copy_parity_vault)?;
+    let (base, view) = desktop::KANBAN;
+    golden::check(
+        "kanban",
+        &desktop::kanban(&vault, base, view)?,
+        golden::Tolerance::TIGHT,
+    )
+}

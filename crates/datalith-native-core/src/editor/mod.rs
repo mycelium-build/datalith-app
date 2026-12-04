@@ -121,6 +121,8 @@ pub struct KeyboardBarView {
 )]
 pub struct Editor {
     pub generation: u64,
+    /// A note (Markdown keys, syntax tint, list rules), or a Base's YAML definition (none).
+    pub markdown: bool,
     /// The vault session and visit it belongs to.
     pub session: u64,
     pub visit: u64,
@@ -203,6 +205,7 @@ pub fn sync_slot(slot: &EditorSlot, state: &State, notify: &Notify, clock: &Cloc
         editor.generation,
         editor.start.to_string(),
         editor.selection,
+        editor.markdown,
         state.capabilities.undo_owner(),
         Arc::clone(notify),
         Arc::clone(clock),
@@ -218,8 +221,10 @@ pub fn live_start(update: &mut crate::view::Update, session: Option<&EditorSessi
     let Some(session) = session else {
         return;
     };
-    if let Some(crate::view::DocumentBody::NoteEditing { editor }) =
-        update.document.as_mut().map(|document| &mut document.body)
+    if let Some(
+        crate::view::DocumentBody::NoteEditing { editor }
+        | crate::view::DocumentBody::BaseDefinition { editor },
+    ) = update.document.as_mut().map(|document| &mut document.body)
         && editor.generation == session.generation()
     {
         editor.text = session.text();
@@ -253,6 +258,7 @@ fn current(state: &mut State, generation: u64) -> Option<&mut Editor> {
 
 /// What the visit in editing starts from, if a note is in editing with its text read.
 struct Wanted {
+    markdown: bool,
     session: u64,
     visit: u64,
     path: String,
@@ -271,17 +277,20 @@ fn wanted(state: &State) -> Option<Wanted> {
     else {
         return None;
     };
-    let Content::Note(note) = &visit.content else {
-        return None;
+    let (markdown, source, draft) = match &visit.content {
+        Content::Note(note) => (true, note.source.clone(), note.draft.clone()),
+        Content::Base(doc) => (false, doc.source.clone(), None),
+        _ => return None,
     };
     Some(Wanted {
+        markdown,
         session: vault.session,
         visit: visit.id,
         path: vault.current.clone()?,
         generation,
         caret,
-        source: note.source.clone(),
-        draft: note.draft.clone(),
+        source,
+        draft,
     })
 }
 
@@ -317,6 +326,7 @@ pub fn reconcile(state: &mut State, out: &mut Outbox) {
     let start: Arc<str> = Arc::from(start);
     state.editor = Some(Editor {
         generation: wanted.generation,
+        markdown: wanted.markdown,
         session: wanted.session,
         visit: wanted.visit,
         path: wanted.path,
@@ -995,7 +1005,10 @@ pub fn keyboard_view(state: &State) -> KeyboardBarView {
         })
         .collect();
     let visible = editor.is_some()
-        && context.screen == Some(catalog::ScreenId::NoteEditing)
+        && matches!(
+            context.screen,
+            Some(catalog::ScreenId::NoteEditing | catalog::ScreenId::BaseDefinition)
+        )
         && SurfaceId::KeyboardBar.shown(&context);
     KeyboardBarView {
         generation: editor.map_or(0, |editor| editor.generation),

@@ -111,6 +111,12 @@ flat_enum! {
         TodoAddSubtask,
         /// The task sheet: deletes the task and its subtasks; the toast offers Undo.
         TodoDelete,
+        /// A Base's header: the sheet of its views.
+        BaseViews,
+        /// A Base's YAML definition in the editor (decision 9: on every Base view).
+        BaseEditDefinition,
+        /// A board: a new note in the column shown, asked for its title (decision 12).
+        KanbanNewCard,
     }
 }
 
@@ -153,6 +159,8 @@ flat_enum! {
         TodoSort,
         /// The actions of a task's sheet, under its fields.
         TodoTask,
+        /// The header of a Base: its views.
+        BaseHeader,
     }
 }
 
@@ -189,6 +197,15 @@ flat_enum! {
         Search,
         /// A todo.txt list.
         Todo,
+        /// A Base's table view.
+        BaseTable,
+        BaseList,
+        BaseCards,
+        BaseKanban,
+        /// A Base's graph view: the shells' own graph screen until S7.
+        BaseGraph,
+        /// A Base's YAML definition in editing.
+        BaseDefinition,
     }
 }
 
@@ -239,6 +256,7 @@ pub const CLOSED_KINDS: &[ClosedKind] = &[
     ClosedKind::of::<EditorReply>(),
     ClosedKind::of::<crate::editor::EditorStyleRole>(),
     ClosedKind::of::<crate::search::SearchBody>(),
+    ClosedKind::of::<crate::base::BaseBody>(),
 ];
 
 /// The generic renderers each registry folder also holds, besides one file per closed kind.
@@ -584,6 +602,19 @@ impl CommandId {
                 destructive: true,
                 ..CommandSpec::new("todo.delete", TextId::CommandTodoDelete, IconId::Trash)
             },
+            Self::BaseViews => {
+                CommandSpec::new("base.views", TextId::CommandBaseViews, IconId::ChevronDown)
+            }
+            Self::BaseEditDefinition => CommandSpec::new(
+                "base.edit_definition",
+                TextId::CommandBaseEditDefinition,
+                IconId::Pen,
+            ),
+            Self::KanbanNewCard => CommandSpec::new(
+                "kanban.new_card",
+                TextId::CommandKanbanNewCard,
+                IconId::NotePlus,
+            ),
         }
     }
 }
@@ -608,6 +639,7 @@ impl SurfaceId {
             Self::TodoFilter => "sheet.todo_filter",
             Self::TodoSort => "sheet.todo_sort",
             Self::TodoTask => "sheet.todo_task",
+            Self::BaseHeader => "base.header",
         }
     }
 
@@ -630,7 +662,8 @@ impl SurfaceId {
             | Self::SearchBar
             | Self::TodoFilter
             | Self::TodoSort
-            | Self::TodoTask => &[],
+            | Self::TodoTask
+            | Self::BaseHeader => &[],
         }
     }
 
@@ -641,7 +674,8 @@ impl SurfaceId {
             | Self::SidebarHeader
             | Self::ContentBar
             | Self::KeyboardBar
-            | Self::SearchBar => SurfaceKind::Bar,
+            | Self::SearchBar
+            | Self::BaseHeader => SurfaceKind::Bar,
             Self::FileActions
             | Self::FolderActions
             | Self::TreeActions
@@ -660,8 +694,11 @@ impl SurfaceId {
     /// while a note is edited with the keyboard up. Both apps, the walk and the view models follow
     /// this one rule.
     #[must_use]
-    pub fn shown(self, context: &Context) -> bool {
-        let typing = context.screen == Some(ScreenId::NoteEditing) && context.keyboard_up;
+    pub const fn shown(self, context: &Context) -> bool {
+        let typing = matches!(
+            context.screen,
+            Some(ScreenId::NoteEditing | ScreenId::BaseDefinition)
+        ) && context.keyboard_up;
         match self {
             Self::ContentBar => !typing,
             Self::KeyboardBar => typing,
@@ -703,6 +740,12 @@ impl ScreenId {
             Self::Image => "image",
             Self::Search => "search",
             Self::Todo => "todo",
+            Self::BaseTable => "base.table",
+            Self::BaseList => "base.list",
+            Self::BaseCards => "base.cards",
+            Self::BaseKanban => "base.kanban",
+            Self::BaseGraph => "base.graph",
+            Self::BaseDefinition => "base.definition",
         }
     }
 
@@ -711,9 +754,16 @@ impl ScreenId {
         match self {
             Self::Sidebar | Self::Empty => TitleRule::VaultName,
             Self::NoVault => TitleRule::Text(TextId::ScreenNoVaultTitle),
-            Self::NoteReading | Self::NoteEditing | Self::Image | Self::Todo => {
-                TitleRule::DocumentTitle
-            }
+            Self::NoteReading
+            | Self::NoteEditing
+            | Self::Image
+            | Self::Todo
+            | Self::BaseTable
+            | Self::BaseList
+            | Self::BaseCards
+            | Self::BaseKanban
+            | Self::BaseGraph
+            | Self::BaseDefinition => TitleRule::DocumentTitle,
             Self::Search => TitleRule::Text(TextId::ScreenSearchTitle),
         }
     }
@@ -725,8 +775,15 @@ impl ScreenId {
             Self::Sidebar => &[SurfaceId::SidebarHeader, SurfaceId::SidebarToolbar],
             Self::NoVault => &[SurfaceId::NoVault],
             Self::Empty | Self::NoteReading | Self::Image | Self::Todo => &[SurfaceId::ContentBar],
-            Self::NoteEditing => &[SurfaceId::ContentBar, SurfaceId::KeyboardBar],
+            Self::NoteEditing | Self::BaseDefinition => {
+                &[SurfaceId::ContentBar, SurfaceId::KeyboardBar]
+            }
             Self::Search => &[SurfaceId::SearchBar],
+            Self::BaseTable
+            | Self::BaseList
+            | Self::BaseCards
+            | Self::BaseKanban
+            | Self::BaseGraph => &[SurfaceId::BaseHeader, SurfaceId::ContentBar],
         }
     }
 
@@ -749,8 +806,32 @@ impl ScreenId {
                 SurfaceId::TodoSort,
                 SurfaceId::TodoTask,
             ],
-            Self::NoVault | Self::Empty | Self::NoteEditing | Self::Image | Self::Search => &[],
+            Self::NoVault
+            | Self::Empty
+            | Self::NoteEditing
+            | Self::Image
+            | Self::Search
+            | Self::BaseTable
+            | Self::BaseList
+            | Self::BaseCards
+            | Self::BaseKanban
+            | Self::BaseGraph
+            | Self::BaseDefinition => &[],
         }
+    }
+
+    /// A screen of a Base.
+    #[must_use]
+    pub const fn is_base(self) -> bool {
+        matches!(
+            self,
+            Self::BaseTable
+                | Self::BaseList
+                | Self::BaseCards
+                | Self::BaseKanban
+                | Self::BaseGraph
+                | Self::BaseDefinition
+        )
     }
 }
 

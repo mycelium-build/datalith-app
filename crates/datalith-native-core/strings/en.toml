@@ -136,6 +136,20 @@
 "todo.task.clear_date" = "Clear date"
 "toast.task_deleted" = "Task deleted"
 "toast.todo_changed" = "Task list has changed"
+"command.base.views" = "Views"
+"command.base.edit_definition" = "Edit definition"
+"command.kanban.new_card" = "New card"
+"base.loading" = "Loading Base…"
+"base.error" = "Can't read this Base"
+"base.empty" = "No matching files"
+"base.summary" = "Summary"
+"base.name" = "Name"
+"base.group_title" = "{group} ({count})"
+"base.cell_label" = "{column}, {value}"
+"base.definition_label" = "YAML definition"
+"base.new_card_default" = "New Note"
+"kanban.move_to" = "Move to…"
+"kanban.new_card_in" = "New card in {column}"
 
 # The two names a platform file must hold (Info.plist through project.yml, AndroidManifest.xml).
 # The static check compares those files with these values; they are not `TextId`s.

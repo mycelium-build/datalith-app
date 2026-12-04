@@ -159,11 +159,44 @@ pub enum Action {
         vault: LinkVault,
         path: String,
     },
-    /// A row, card or graph node of the shown Base opened (its shell screens report it until S6C):
-    /// `path` opens as a followed link, so ← comes back to the Base. Ignored unless a Base is
-    /// shown.
+    /// A row's title, a card or a graph node of the shown Base: `path` opens as a followed link,
+    /// so ← comes back to the Base. Ignored unless a Base is shown.
     BaseRowOpened {
         path: String,
+    },
+    /// A view of the Views sheet: the Base shows it, and shows it again next time.
+    BaseViewSelected {
+        name: String,
+    },
+    /// The next view of the Base, or the previous one, wrapping around (⌘⌥→ ⌘⌥←).
+    BaseViewStep {
+        forward: bool,
+    },
+    /// A long press on a row or a card: the file's action sheet (§11, decision 13); on a kanban
+    /// card, the columns it can move to as well.
+    BaseRowLongPressed {
+        path: String,
+    },
+    /// A tap on a cell (`BaseCellView::editable`): a boolean toggles, any other value is edited in
+    /// place (`BaseView::cell`).
+    BaseCellTapped {
+        row: String,
+        column: String,
+    },
+    /// Return in the cell's field, or the field lost focus: the text is checked and written.
+    BaseCellCommitted {
+        text: String,
+    },
+    /// Escape: the cell's editor closes, nothing written.
+    BaseCellCancelled,
+    /// A card dropped on a column, or a row of its Move to… sheet: `column` is the column's key.
+    KanbanCardMoved {
+        row: String,
+        column: String,
+    },
+    /// The board's column the shell shows settled: New card creates there.
+    KanbanColumnShown {
+        column: String,
     },
     /// A tap on the note in reading (spec §5.13), where the shell's text layout put it: `block` and
     /// `span` are the row ids of `ReaderView`, `source_offset` the UTF-16 offset in the note's
@@ -309,7 +342,6 @@ pub struct ShellView {
 listed_enum! {
 /// A sheet, drawn natively (a closed kind). Text typed in a sheet stays in the native field and
 /// comes back in `SheetSubmit`; a validation error comes back in the next `SheetView`.
-#[expect(clippy::large_enum_variant, reason = "one sheet at a time; the shells get it by value")]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum SheetView {
     /// Rows of direct actions: a tree row's, the tree's empty space's, or New note's long press.
@@ -356,6 +388,20 @@ pub enum SheetView {
     /// A task's sheet.
     TodoTask {
         task: crate::todo::TodoTaskView,
+    },
+    /// The views of the Base shown: a tap sends `BaseViewSelected`.
+    BaseViews {
+        title: String,
+        views: Vec<crate::base::BaseViewChoice>,
+    },
+    /// A kanban card's long press: the columns it can move to (`KanbanCardMoved`), under
+    /// `move_title`, then the card file's actions, sent as `RowCommand` with `path`.
+    KanbanMove {
+        title: String,
+        path: String,
+        move_title: String,
+        columns: Vec<crate::base::KanbanChoice>,
+        actions: SurfaceView,
     },
 }
 }
@@ -586,8 +632,8 @@ pub enum Effect {
         text: String,
     },
     /// An item was renamed or moved from `from` to `to`, or deleted (`to` is `None`); what was
-    /// under a folder went with it. The Base the shell's own screens show follows it (until S6); the core rewrites ← → and the recent files itself. Sent before the update
-    /// that shows it.
+    /// under a folder went with it. The core rewrites ← → and the recent files itself. Sent before the update that
+    /// shows it.
     PathChanged {
         from: String,
         to: Option<String>,
@@ -636,8 +682,11 @@ pub enum DocumentBody {
     NoteEditing { editor: EditorStart },
     /// A todo.txt list.
     Todo { todo: crate::todo::TodoView },
-    /// A Base: the shell's own screens draw it until S6C.
-    Base,
+    /// A Base's view.
+    Base { base: crate::base::BaseView },
+    /// A Base's YAML definition in editing, through `App::editor()` as a note: no Markdown keys,
+    /// no syntax tint.
+    BaseDefinition { editor: EditorStart },
     /// An image: `DocumentView::path`'s bytes.
     Image,
     /// The file could not be read: `text` says why.

@@ -338,6 +338,40 @@ impl JobContext {
                     .map_or_default(|current| current.search(&query)),
                 query,
             },
+            Job::QueryBase {
+                session,
+                visit,
+                path,
+                view,
+                seq,
+            } => JobResult::BaseQueried {
+                session,
+                visit,
+                seq,
+                queried: vault::current(&self.session, session).map_or_else(
+                    || crate::base::BaseQueried {
+                        source: String::new(),
+                        writable: false,
+                        views: Vec::new(),
+                        selected: None,
+                        data: Err("the vault was closed".to_owned()),
+                    },
+                    |current| crate::base::query(&current, &path, view.as_deref()),
+                ),
+            },
+            Job::WriteBase {
+                session,
+                visit,
+                write,
+                purpose,
+            } => JobResult::BaseWritten {
+                session,
+                visit,
+                purpose,
+                result: vault::current(&self.session, session)
+                    .ok_or_else(|| "the vault was closed".to_owned())
+                    .and_then(|current| current.write_base(&write)),
+            },
             Job::ForgetUndo { token } => {
                 self.undo
                     .lock()

@@ -1,0 +1,64 @@
+{
+  "base": "examples/bases/Library.base",
+  "columns": [
+    {
+      "cards": [
+        {
+          "draggable": true,
+          "path": "examples/bases/notes/reading/Slow Productivity.md"
+        }
+      ],
+      "count": 1,
+      "drop": {
+        "set": "status",
+        "value": "backlog"
+      },
+      "label": "backlog",
+      "value": "backlog"
+    },
+    {
+      "cards": [
+        {
+          "draggable": true,
+          "path": "examples/bases/notes/projects/Deep Work.md"
+        },
+        {
+          "draggable": true,
+          "path": "examples/bases/notes/projects/Atomic Habits.md"
+        },
+        {
+          "draggable": true,
+          "path": "examples/bases/notes/projects/Reading Queue.md"
+        }
+      ],
+      "count": 3,
+      "drop": {
+        "set": "status",
+        "value": "done"
+      },
+      "label": "done",
+      "value": "done"
+    },
+    {
+      "cards": [
+        {
+          "draggable": true,
+          "path": "examples/bases/notes/reading/The Pragmatic Programmer.md"
+        },
+        {
+          "draggable": true,
+          "path": "examples/bases/notes/reading/Thinking in Systems.md"
+        }
+      ],
+      "count": 2,
+      "drop": {
+        "set": "status",
+        "value": "reading"
+      },
+      "label": "reading",
+      "value": "reading"
+    }
+  ],
+  "create_folder": "examples/bases/notes",
+  "view": "Reading board"
+}

@@ -704,3 +704,61 @@ pub fn wikilink_targets(vault: &FixtureVault) -> Result<Value> {
     }
     Ok(Value::Array(cases))
 }
+
+/// The board of `kanban_matches_desktop`.
+pub const KANBAN: (&str, &str) = ("examples/bases/Library.base", "Reading board");
+
+/// A board as the desktop shows it (`render_kanban` in `datalith-ui`'s `viewers/base/kanban.rs`).
+///
+/// Its columns in order, each with its label, count, typed value and cards, and what a card
+/// dropped there does (`datalith_vault::base::kanban`). `create_folder` is where a new card goes when its column
+/// names no folder (mobile, §11 decision 12).
+///
+/// # Errors
+/// Returns an error when the Base cannot be loaded or the view is not a board.
+pub fn kanban(vault: &FixtureVault, base: &str, view_name: &str) -> Result<Value> {
+    use datalith_vault::base::kanban::{self, KanbanDrop};
+    let snapshot = load_base(vault, base, view_name)?;
+    let view = current_view(&snapshot)?;
+    view.as_kanban().context("the view is not a board")?;
+    let columns: Vec<Value> = kanban::build_columns(&snapshot, view)
+        .into_iter()
+        .map(|column| {
+            let cards: Vec<Value> = column
+                .rows
+                .iter()
+                .filter_map(|index| snapshot.rows.get(*index))
+                .map(|row| {
+                    let read_only =
+                        datalith_vault::source::is_read_only(&vault.root.join(&row.path));
+                    let frontmatter = vault.catalog.has_yaml_frontmatter(&row.path);
+                    json!({
+                        "path": datalith_vault::base::path_text(&row.path),
+                        "draggable": kanban::card_draggable(view, read_only, frontmatter),
+                    })
+                })
+                .collect();
+            let drop = match kanban::drop_action(view, &column.raw) {
+                Some(KanbanDrop::Move { folder }) => json!({ "move": folder }),
+                Some(KanbanDrop::SetProperty { key, value }) => {
+                    json!({ "set": key, "value": value })
+                }
+                None => Value::Null,
+            };
+            json!({
+                "label": column.label,
+                "count": column.count,
+                "value": column.raw,
+                "cards": cards,
+                "drop": drop,
+            })
+        })
+        .collect();
+    let folder = base.rsplit_once('/').map_or("", |(folder, _)| folder);
+    Ok(json!({
+        "base": base,
+        "view": view_name,
+        "columns": columns,
+        "create_folder": kanban::creation_folder(&snapshot.definition, view, folder),
+    }))
+}
