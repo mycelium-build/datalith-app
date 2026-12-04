@@ -28,8 +28,8 @@ struct SurfaceHost: View {
           }
         }
         .padding(.horizontal, 12)
-      case .sidebarHeader:
-        // Beside the vault name.
+      case .sidebarHeader, .baseHeader:
+        // Beside the vault name, or the Base view's.
         HStack(spacing: 0) {
           ForEach(surface.items, id: \.key) { item in
             ItemView(item: item, kind: surface.kind, dispatch: dispatch, action: action)

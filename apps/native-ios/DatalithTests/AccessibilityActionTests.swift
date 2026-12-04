@@ -166,7 +166,7 @@ final class ReaderAccessibilityTests: XCTestCase {
     let frame = DocumentFrame(
       loadImage: { _ in nil }, position: { _ in nil }, report: { _, _ in }, anchor: { _ in },
       anchorY: nil, todoFocus: TodoFocus(), touchMoved: { false },
-      base: { AnyView(EmptyView()) }, image: { AnyView(EmptyView()) })
+      cover: { _ in nil }, graph: { _ in AnyView(EmptyView()) }, image: { AnyView(EmptyView()) })
     let host = UIHostingController(
       rootView: ReaderScreen(view: view, reader: reader, frame: frame, dispatch: dispatch))
     let window = UIWindow(frame: UIScreen.main.bounds)

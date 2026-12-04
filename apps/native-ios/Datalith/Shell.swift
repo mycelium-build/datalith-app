@@ -63,15 +63,15 @@ struct Shell: View {
       .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
       .disabled(layout.presentationPane != nil && (
         model.coreSheet || model.paneSharedFile != nil || model.safariURL != nil
-          || model.base.hasSheet))
+          || model.graph.findNode))
       .paneSheetHost(frame: layout.presentationPane)
       .background {
         ShellPan(
           blocked: model.settings || model.coreSheet || model.paneSharedFile != nil || model.picker
-            || model.base.hasSheet,
+            || model.graph.findNode,
           wide: wide, drawer: model.drawer,
           sidebarFrame: layout.sidebar, foldChanged: { fold = $0 },
-          drawerWidth: width, editing: model.editing || model.todoFocus.typing || model.base.cell != nil,
+          drawerWidth: width, editing: model.editing || model.todoFocus.typing || cellOpen,
           searching: model.searching,
           rowTouchMoved: { model.rowTouchMoved = $0 },
           moved: { axis, delta in
@@ -149,10 +149,10 @@ struct Shell: View {
             model.paneSharedFile = shared
           }
           // The editor the sheet covered takes the keyboard back.
-          if case .noteEditing(let start) = core.store.document.body, start.focus {
-            core.editor?.view?.becomeFirstResponder()
-          } else if model.editingDefinition && model.focusEditorOnOpen {
-            model.editorControls.editor?.becomeFirstResponder()
+          switch core.store.document.body {
+          case .noteEditing(let start), .baseDefinition(let start):
+            if start.focus { core.editor?.view?.becomeFirstResponder() }
+          default: break
           }
         }
       ) {
@@ -208,13 +208,21 @@ struct Shell: View {
       anchorY: model.editorAnchorY,
       todoFocus: model.todoFocus,
       touchMoved: { model.rowTouchMoved },
-      base: {
+      cover: { file in
+        guard let service = model.service else { return nil }
+        return await service.cover(file)
+      },
+      graph: { name in
         AnyView(Group {
-          if model.visit == visit, model.documentKind == .base, let path = model.path {
-            if model.editingDefinition {
-              DefinitionEditor(model: model, controls: model.editorControls).id(path)
-            } else {
-              BaseView(model: model, state: model.base, path: path).id(path)
+          if model.visit == visit, let path = model.path {
+            ZStack {
+              Color.clear
+              if let scene = model.graph.graph {
+                BaseGraphView(model: model, state: model.graph, scene: scene)
+              }
+            }
+            .task(id: name) {
+              if let service = model.service { await model.graph.load(service, path: path, view: name) }
             }
           }
         })
@@ -228,34 +236,21 @@ struct Shell: View {
       })
   }
 
-  /// The old screens' tools after the core's items (Bases until S6).
-  private var legacyTools: AnyView? {
-    guard model.path != nil, model.documentKind == .base else {
-      return nil
-    }
+  /// A cell of the Base shown is being edited.
+  private var cellOpen: Bool {
+    if case .base(let base) = core.store.document.body { return base.cell != nil }
+    return false
+  }
+
+  /// The graph's Fit and Find, the old graph screen's (until S7), after the content bar.
+  private var graphTools: AnyView? {
+    guard !model.searching, let graph = model.graph.graph,
+      case .base(let base) = core.store.document.body, base.body == .graph
+    else { return nil }
     return AnyView(HStack(spacing: 0) {
-      if model.documentKind == .base, !model.editing {
-        if model.base.canCreateCard {
-          IconAction(icon: "note-plus", label: "New card", id: "kanban.new") {
-            model.base.newCard = true
-          }
-        }
-        if let graph = model.base.graph {
-          IconAction(icon: "maximize", label: "Fit", id: "graph.fit") { graph.fit() }
-          IconAction(icon: "search", label: "Find", id: "graph.find") {
-            model.base.findNode = true
-          }
-        }
-        if model.definitionWritable && !model.base.hasError {
-          IconAction(icon: "pen", label: "Edit definition", id: "editDefinition") {
-            model.editDefinition()
-          }
-        }
-      }
-      if model.documentKind == .base, model.editingDefinition {
-        IconAction(icon: "eye", label: "Read", id: "document.toggleEdit") {
-          model.editorControls.finish()
-        }
+      IconAction(icon: "maximize", label: "Fit", id: "graph.fit") { graph.fit() }
+      IconAction(icon: "search", label: "Find", id: "graph.find") {
+        model.graph.findNode = true
       }
     })
   }
@@ -299,11 +294,13 @@ struct Shell: View {
             documentTitle
           }.withoutSystemBarMaterial()
         }
-        if core.store.bars.visible, !(model.editingDefinition && model.editorControls.keyboardVisible),
-          !model.searching, wide || !model.drawer
-        {
+        if core.store.bars.visible, !model.searching, wide || !model.drawer {
           ToolbarItem(placement: .bottomBar) {
-            SurfaceHost(surface: core.store.bars.bar, dispatch: model.dispatch, extra: legacyTools)
+            HStack(spacing: 0) {
+              SurfaceHost(surface: core.store.bars.bar, dispatch: model.dispatch)
+              // Beside the content bar, never inside it: the graph's own tools until S7.
+              if let graphTools { graphTools }
+            }
           }.withoutSystemBarMaterial()
         }
       }

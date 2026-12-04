@@ -58,7 +58,6 @@ pub trait CatalogListener: Send + Sync {
 pub struct Vault {
     root: PathBuf,
     catalog: VaultCatalog,
-    base_edits: std::sync::Mutex<()>,
 }
 
 #[cfg(test)]
@@ -76,7 +75,6 @@ impl Vault {
         Arc::new(Self {
             root: catalog.root(),
             catalog,
-            base_edits: std::sync::Mutex::default(),
         })
     }
 
@@ -131,11 +129,7 @@ impl Vault {
                 message: format!("{error:#}"),
             }
         })?;
-        Ok(Arc::new(Self {
-            root,
-            catalog,
-            base_edits: std::sync::Mutex::default(),
-        }))
+        Ok(Arc::new(Self { root, catalog }))
     }
 
     #[must_use]

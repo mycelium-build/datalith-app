@@ -57,7 +57,6 @@ struct DatalithApp: SwiftUI.App {
             }
           }
           Task {
-            await model.flush()
             pauses += 1
             core.dispatch(.appPaused)
           }
@@ -164,11 +163,13 @@ private final class DocumentController: UIHostingController<Shell>, DocumentShor
       command("k", .command, #selector(search), "Search vault"),
       command("f", [.command, .shift], #selector(search), "Search vault"),
     ]
-    if model.documentKind == .base, model.path != nil {
-      if model.base.cell == nil {
+    if case .base(let base) = Core.shared.store.document.body {
+      if base.cell == nil {
         commands.append(command(UIKeyCommand.inputLeftArrow, [.command, .alternate], #selector(previousView), "Previous base view"))
         commands.append(command(UIKeyCommand.inputRightArrow, [.command, .alternate], #selector(nextView), "Next base view"))
-        if model.definitionWritable { commands.append(command("e", .command, #selector(edit), "Edit document")) }
+        if Core.shared.store.bars.bar.items.contains(where: { $0.command == .baseEditDefinition && $0.enabled }) {
+          commands.append(command("e", .command, #selector(edit), "Edit document"))
+        }
       }
       return commands
     }
@@ -191,8 +192,8 @@ private final class DocumentController: UIHostingController<Shell>, DocumentShor
     command.wantsPriorityOverSystemBehavior = true
     return command
   }
-  @objc private func previousView() { rootView.model.base.cycle(-1) }
-  @objc private func nextView() { rootView.model.base.cycle(1) }
+  @objc private func previousView() { rootView.model.dispatch(.baseViewStep(forward: false)) }
+  @objc private func nextView() { rootView.model.dispatch(.baseViewStep(forward: true)) }
   @objc private func finish() {
     view.endEditing(true)
     Task { await rootView.model.done() }
@@ -201,7 +202,11 @@ private final class DocumentController: UIHostingController<Shell>, DocumentShor
   @objc private func addTask() { rootView.model.todoFocus.add += 1 }
   @objc private func edit() {
     let model = rootView.model
-    if model.documentKind == .base { model.editDefinition() } else { model.dispatch(.command(id: .noteEdit)) }
+    if case .base = Core.shared.store.document.body {
+      model.dispatch(.command(id: .baseEditDefinition))
+    } else {
+      model.dispatch(.command(id: .noteEdit))
+    }
   }
   @objc private func search() { rootView.model.showSearch() }
   @objc private func closeSearch() { rootView.model.searching = false }

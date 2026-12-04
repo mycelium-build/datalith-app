@@ -3,8 +3,7 @@ import SwiftUI
 /// The state of the screens not moved to the core yet. The vault, the tree, the drawer, search,
 /// the file sheets and what the content shows are the core's (`ShellView`, `SidebarView`,
 /// `DocumentView`): `service` wraps the session the core opened, by its `vault_session`, and these
-/// screens follow the core's visit: Bases (and their definition's editor) until S6, the image viewer
-/// until S9.
+/// screens follow the core's visit: a Base's graph until S7, the image viewer until S9.
 @Observable @MainActor
 final class AppModel: EffectPresenter {
   var service: VaultService?
@@ -33,43 +32,29 @@ final class AppModel: EffectPresenter {
   private(set) var visit: UInt64 = 0
   var path: String?
   var documentKind: NodeKind = .note
-  var base = BasePresentation()
-  var definitionWritable = false
-  private var baseViews: [String: String] = [:]
+  /// A Base's graph view, drawn by the old graph screen until S7.
+  var graph = GraphPresentation()
   /// ⌘F and ⌘N on the core's todo list, and whether one of its fields is typed in.
   let todoFocus = TodoFocus()
-  /// `source` holds the file's text: a Base's definition.
-  var hasText = false
   var safariURL: URL?
-  var source = ""
   @ObservationIgnored var rowTouchMoved = false
   var settings = false
-  /// A Base's definition in the old editor, until S6.
-  var editingDefinition = false
-  /// A note in editing (the core's) or a Base's definition (these screens').
+  /// A note or a Base's definition in editing (the core's).
   var editing: Bool {
-    if case .noteEditing = core.store.document.body { return true }
-    return editingDefinition
+    switch core.store.document.body {
+    case .noteEditing, .baseDefinition: true
+    default: false
+    }
   }
   var focusEditorOnOpen = true
   /// Where on screen the double tap that opened the note editor landed.
   var editorAnchorY: CGFloat?
-  /// The definition editor's keyboard bar and keyboard, until S6.
-  let editorControls = EditorControls()
   var loading = false {
     didSet { if !loading { dispatchPendingLinks() } }
   }
   private var pendingLinks: [DeepLink] = []
   private var handlingLinks = false
   private var restored = false
-  var catalogRevision = 0
-  /// A Base's definition not saved yet: these screens save it before they show another visit, a
-  /// share or a pause.
-  private var dirty = false
-  /// The text last written of the definition in editing.
-  @ObservationIgnored private var saved = ""
-  private var autosave: Task<Void, Never>?
-  private var activeSave: Task<Bool, Never>?
   private var didRestore = false
 
   private var core: Core { Core.shared }
@@ -259,10 +244,8 @@ final class AppModel: EffectPresenter {
   /// Binds these screens to the core's session `generation` (none: no vault is open), with the
   /// old namespace's `Vault` over the core's catalog. Never opens a vault itself.
   private func bind(_ generation: UInt64?) async {
-    await flush()
     guard generation == session else { return }
     let next = generation.flatMap { core.legacyVault($0) }.map { VaultService(vault: $0) }
-    baseViews.removeAll()
     service = next
     bound = next == nil ? nil : generation
     clear()
@@ -275,15 +258,6 @@ final class AppModel: EffectPresenter {
       return
     }
     currentVaultID = next.url == VaultService.documentation ? "documentation" : next.url.path
-    do {
-      let events = CatalogEvents { [weak self, weak next] paths, structure in
-        Task { @MainActor in
-          guard let self, let next, self.service === next else { return }
-          await self.changed(paths, structure: structure, session: next)
-        }
-      }
-      try await next.subscribe(events: events)
-    } catch { showToast(fileMessage(error)) }
     await sync()
     if let pending,
       pending.folder.standardizedFileURL.resolvingSymlinksInPath()
@@ -294,53 +268,28 @@ final class AppModel: EffectPresenter {
     }
   }
 
-  /// Nothing shown: no text, no editor.
+  /// Nothing shown.
   private func clear() {
     path = nil
-    source = ""
-    saved = ""
-    hasText = false
-    dirty = false
-    editingDefinition = false
+    graph = GraphPresentation()
   }
 
-  /// A new visit: a Base is read here until its slice, the old editor is dropped.
+  /// A new visit.
   private func show(_ view: DocumentView) async {
-    await flush()
-    if documentKind == .base, let path { baseViews[path] = base.selected }
     clear()
     left = nil
     visit = view.visit
-    guard let service else { return }
+    guard service != nil else { return }
     let file = view.path
     let kind: NodeKind
     switch view.body {
     case .todo: kind = .todo
-    case .base: kind = .base
+    case .base, .baseDefinition: kind = .base
     case .image: kind = .image
     case .empty, .loading, .noteReading, .noteEditing, .unavailable: kind = .note
     }
-    base = BasePresentation()
-    base.selected = view.restore.flatMap(Self.baseView) ?? file.flatMap { baseViews[$0] }
     documentKind = kind
     path = file
-    guard let file else { return }
-    let writableFile =
-      writable && FileManager.default.isWritableFile(atPath: service.url.appendingPathComponent(file).path)
-    definitionWritable = kind == .base && writableFile
-    guard kind == .base else { return }
-    do {
-      let text = try await service.text(file)
-      guard self.service === service, path == file, visit == view.visit else { return }
-      source = text ?? ""
-      hasText = text != nil
-      await service.observe(text == nil ? nil : file)
-    } catch { showToast(fileMessage(error)) }
-  }
-
-  /// The Base view a position names (`view <name>`), this shell's encoding.
-  private static func baseView(_ position: ViewPosition) -> String? {
-    position.encoded.hasPrefix("view ") ? String(position.encoded.dropFirst(5)) : nil
   }
 
   /// Where the visit shown was last left (a reader shown again after editing), or where the
@@ -359,13 +308,7 @@ final class AppModel: EffectPresenter {
     } catch {}
   }
 
-  /// A Base's view changed: the visit keeps it, for ← → and relaunch.
-  func baseViewChanged(_ name: String?) {
-    guard let name, documentKind == .base else { return }
-    report(visit, ViewPosition(encoded: "view " + name))
-  }
-
-  /// A Base's row, card or graph node: the core opens it as a followed link.
+  /// A graph node: the core opens it as a followed link.
   func openBaseRow(_ file: String) {
     core.dispatch(.baseRowOpened(path: file))
   }
@@ -413,95 +356,12 @@ final class AppModel: EffectPresenter {
         path: key))
   }
 
-  func changed(_ paths: [String], structure: Bool, session: VaultService) async {
-    catalogRevision += 1
-    do {
-      // A Base's definition changed on disk: read again, when nothing is unsaved.
-      // A note is the core's.
-      guard service === session, !loading, !dirty, hasText, !editingDefinition,
-        documentKind == .base,
-        let file = path, paths.contains(file)
-      else { return }
-      let original = source
-      let text = try await session.text(file)
-      guard service === session, file == path, !dirty, !loading, original == source else { return }
-      if let text, text != source { source = text }
-    } catch {
-      // A document that went away (deleted, moved): the core drops it as the current file and
-      // reports what happened; these screens just follow.
-    }
-  }
-
-  /// Edits a Base's definition in the old editor (until S6).
-  func editDefinition() {
-    guard definitionWritable, hasText, documentKind == .base, base.cell == nil, !loading else {
-      return
-    }
-    focusEditorOnOpen = true
-    editingDefinition = true
-  }
-
-  func edited(_ text: String) {
-    source = text
-    dirty = true
-    autosave?.cancel()
-    autosave = Task {
-      try? await Task.sleep(for: .milliseconds(500))
-      guard !Task.isCancelled else { return }
-      _ = await flush()
-    }
-  }
-
-  @discardableResult
-  func flush() async -> Bool {
-    if base.cell != nil {
-      await base.commit(model: self)
-      guard base.cell == nil else { return false }
-    }
-    if let activeSave { return await activeSave.value }
-    guard dirty, let service, let file = path else { return true }
-    let job = Task {
-      defer { activeSave = nil }
-      return await saveChanges(to: file, session: service)
-    }
-    activeSave = job
-    return await job.value
-  }
-
-  private func saveChanges(to file: String, session service: VaultService) async -> Bool {
-    do {
-      while dirty, self.service === service, path == file {
-        let snapshot = source
-        try await service.write(snapshot, to: file)
-        if self.service === service, path == file {
-          // What the file holds now is what was written. An edit made while it was written
-          // (an Undo back to the text saved before) still differs from it: the loop writes again.
-          saved = snapshot
-          dirty = source != saved
-        }
-      }
-      return true
-    } catch {
-      showToast(fileMessage(error))
-      return false
-    }
-  }
-
-  /// ✓ and Read: a note goes back to reading through the core, which saves it; a Base's
-  /// definition is saved and read again here.
+  /// ✓ and Read: a note or a Base's definition goes back through the core, which saves it.
   func done() async {
-    if case .noteEditing = core.store.document.body {
-      core.dispatch(.editorKeyboardDone)
-      return
-    }
-    guard editingDefinition, !loading else { return }
-    loading = true
-    defer { loading = false }
-    guard await flush() else { return }
-    editingDefinition = false
+    if editing { core.dispatch(.editorKeyboardDone) }
   }
 
-  /// The core renamed or moved `from` to `to`, or deleted it (`to` nil): the Base
+  /// The core renamed or moved `from` to `to`, or deleted it (`to` nil): the file
   /// these screens show follows it, what was under a folder with it. Comes before the update that
   /// shows the change.
   func pathChanged(from: String, to: String?) {
@@ -553,7 +413,7 @@ final class AppModel: EffectPresenter {
   /// sheet it was pressed in has gone.
   func share(title: String, text: String, file: String?) {
     Task {
-      guard let service, let file, await flush() else { return }
+      guard let service, let file else { return }
       do {
         let shared = try await service.shareFile(file)
         guard self.service === service else { return }

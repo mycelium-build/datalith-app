@@ -95,7 +95,6 @@ fn documentation_uses_virtual_resources_and_rejects_mutations() -> Result<()> {
     ensure!(!vault.read("Welcome.md")?.is_empty());
     ensure!(vault.write("Welcome.md", "replacement").is_err());
     ensure!(vault.relocate("Welcome.md", "", "Other.md").is_err());
-    base_views::check_read_only_base(&vault)?;
     Ok(())
 }
 

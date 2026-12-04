@@ -22,14 +22,14 @@ final class BaseShortcutTests: XCTestCase {
     app.launchArguments = ["-DatalithVault", vault.path, "-DatalithDocument", "Library.base"]
     app.launch()
     addTeardownBlock { @MainActor in app.terminate() }
-    XCTAssertTrue(app.buttons["base.viewPicker"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["base.view"].waitForExistence(timeout: 10))
     app.typeKey(.shift, modifierFlags: [])
     return app
   }
 
   func testCycleBothDirectionsAndToggleDefinition() throws {
     let app = try launchBase()
-    let picker = app.buttons["base.viewPicker"]
+    let picker = app.staticTexts["base.view"]
     XCTAssertEqual(picker.label, "Books")
     app.typeKey(.leftArrow, modifierFlags: [.command, .option])
     XCTAssertEqual(picker.label, "Queue")
@@ -71,7 +71,8 @@ final class BaseShortcutTests: XCTestCase {
   func testListCommitsWhenTappingTheViewHeader() throws {
     let app = try launchBase()
     app.typeKey(.rightArrow, modifierFlags: [.command, .option])
-    let frame = app.buttons["base.viewPicker"].frame
+    XCTAssertTrue(app.staticTexts["base.view"].wait(for: \.label, toEqual: "Queue", timeout: 5))
+    let frame = app.staticTexts["base.view"].frame
     let header = app.coordinate(withNormalizedOffset: .zero)
       .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
     let rating = app.buttons["rating, 3"].firstMatch

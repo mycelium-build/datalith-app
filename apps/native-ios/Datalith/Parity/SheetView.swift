@@ -100,6 +100,63 @@ struct SheetHost: View {
       }
     case .todoTask(let task):
       TaskForm(task: task, dispatch: dispatch).id(task.id)
+    case .baseViews(let title, let views):
+      ScrollView {
+        VStack(alignment: .leading, spacing: 0) {
+          Text(title).themeFont(.headings, .headline, size: 20).foregroundStyle(Theme.ink)
+            .accessibilityAddTraits(.isHeader).padding(.horizontal, 20).padding(.bottom, 8)
+          ForEach(views, id: \.name) { view in
+            Button {
+              dispatch(.baseViewSelected(name: view.name))
+            } label: {
+              HStack(spacing: 12) {
+                Pixel(view.icon.assetName)
+                Text(view.name).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if view.selected { Pixel(IconId.check.assetName) }
+              }
+              .foregroundStyle(Theme.ink).padding(.horizontal, 20)
+              .frame(minHeight: 48).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(view.selected ? .isSelected : [])
+            .accessibilityIdentifier("sheet.base_views.row")
+          }
+        }
+        .padding(.top, 28).padding(.bottom, 12)
+      }
+    case .kanbanMove(let title, let path, let moveTitle, let columns, let actions):
+      ScrollView {
+        VStack(alignment: .leading, spacing: 0) {
+          Text(title).themeFont(.headings, .headline, size: 20).foregroundStyle(Theme.ink)
+            .accessibilityAddTraits(.isHeader).padding(.horizontal, 20).padding(.bottom, 8)
+          if !columns.isEmpty {
+            Text(moveTitle).themeFont(.interface, .footnote).foregroundStyle(Theme.muted)
+              .padding(.horizontal, 20)
+            ForEach(columns, id: \.key) { column in
+              Button {
+                dispatch(.kanbanCardMoved(row: path, column: column.key))
+              } label: {
+                HStack(spacing: 12) {
+                  Pixel(IconId.arrowRight.assetName)
+                  Text(column.label)
+                  Spacer(minLength: 0)
+                }
+                .foregroundStyle(column.enabled ? Theme.ink : Theme.muted).padding(.horizontal, 20)
+                .frame(minHeight: 48).contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
+              .disabled(!column.enabled)
+              .accessibilityIdentifier("kanban.move." + column.label)
+            }
+            Divider().overlay(Theme.border).padding(.vertical, 4)
+          }
+          SurfaceHost(
+            surface: actions, dispatch: dispatch,
+            action: { .rowCommand(path: path, id: $0.command) })
+        }
+        .padding(.top, 28).padding(.bottom, 12)
+      }
     case .vaults(let rows, let rowActions, let actions):
       List {
         if !rows.isEmpty {
@@ -144,6 +201,7 @@ struct SheetHost: View {
     case .moveTo: [.large]
     case .vaults: [.medium, .large]
     case .todoFilter, .todoSort, .todoTask: [.medium, .large]
+    case .baseViews, .kanbanMove: [.medium, .large]
     }
   }
 }

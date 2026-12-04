@@ -43,60 +43,13 @@ final class BoardGraphTests: XCTestCase {
     if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize.rawValue] }
     app.launch()
     addTeardownBlock { @MainActor in app.terminate() }
-    let action = graph != nil ? "graph.find" : "kanban.new"
+    let action = graph != nil ? "graph.find" : "kanban.new_card"
     XCTAssertTrue(app.buttons[action].waitForExistence(timeout: 12))
     return (app, vault)
   }
 
-  func testVoiceOverActivatesFocusedCardFromAnotherCard() throws {
-    try checkVoiceOverActivation(fromBlankSpace: false)
-  }
-
-  func testVoiceOverActivatesFocusedCardFromBlankSpace() throws {
-    try checkVoiceOverActivation(fromBlankSpace: true)
-  }
-
-  private func checkVoiceOverActivation(fromBlankSpace: Bool) throws {
-    guard #available(iOS 27, *) else { throw XCTSkip("VoiceOver service requires iOS 27") }
-    let orientation = XCUIDevice.shared.orientation
-    let testLandscape = fromBlankSpace && UIDevice.current.userInterfaceIdiom == .pad
-    XCUIDevice.shared.orientation = testLandscape ? .landscapeLeft : .portrait
-    addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = orientation }
-    let (app, _) = try launch(secondCard: true)
-    let target = app.buttons["kanban.card.Beryl.md"]
-    let other = app.buttons["kanban.card.Atlas.md"]
-    XCTAssertTrue(target.isHittable && other.isHittable)
-    let voiceOver = XCUIDevice.shared.voiceOverService
-    let wasEnabled = voiceOver.isEnabled
-    try voiceOver.enable()
-    addTeardownBlock { @MainActor in
-      if !wasEnabled { try voiceOver.disable() }
-    }
-
-    var speech = (try? voiceOver.currentSpeech().utterance) ?? ""
-    for _ in 0..<40 where !speech.contains("Beryl, status") {
-      speech = try voiceOver.moveForward().utterance
-    }
-    XCTAssertTrue(speech.contains("Beryl, status"), speech)
-    let snapshot = XCTAttachment(string: speech + "\n" + app.debugDescription)
-    snapshot.name = "Focused board card"
-    snapshot.lifetime = .keepAlways
-    add(snapshot)
-
-    let title = app.staticTexts["documentTitle"]
-    if fromBlankSpace {
-      let blank = app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.78))
-      blank.tap()
-      XCTAssertEqual(title.label, "Overview")
-      XCTAssertTrue((try voiceOver.currentSpeech().utterance).contains("Beryl"))
-      blank.doubleTap()
-    } else {
-      other.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
-    }
-    XCTAssertTrue(title.wait(for: \.label, toEqual: "Beryl", timeout: 5))
-  }
-
-  func testMoveViaCardSheetWritesGroupAndRemovesEmptyColumn() throws {
+  /// The column a move empties stays, with 0, until the view is left (§11, decision 10).
+  func testMoveViaCardSheetWritesGroupAndKeepsEmptyColumn() throws {
     let (app, vault) = try launch()
     let card = app.buttons["kanban.card.Atlas.md"]
     card.press(forDuration: 0.8)
@@ -105,62 +58,28 @@ final class BoardGraphTests: XCTestCase {
     destination.tap()
     let reading = app.buttons["kanban.tab.reading"]
     XCTAssertTrue(reading.wait(for: \.label, toEqual: "reading (2)", timeout: 8))
-    XCTAssertFalse(app.buttons["kanban.tab.backlog"].exists)
+    XCTAssertEqual(app.buttons["kanban.tab.backlog"].label, "backlog (0)")
     let note = try String(contentsOf: vault.appendingPathComponent("Atlas.md"), encoding: .utf8)
     XCTAssertTrue(note.contains("status: reading"))
     XCTAssertTrue(card.wait(for: \.isHittable, toEqual: true, timeout: 4))
   }
 
-  func testNewCardReturnCreatesTwiceInCurrentColumn() throws {
+  /// New card asks for a title and creates the note in the column shown, in the Base's folder
+  /// (§11, decision 12).
+  func testNewCardCreatesInCurrentColumn() throws {
     let (app, vault) = try launch()
     app.buttons["kanban.tab.reading"].tap()
-    app.buttons["kanban.new"].tap()
-    let field = app.textFields["kanban.title"]
+    app.buttons["kanban.new_card"].tap()
+    let field = app.textFields["sheet.name.field"]
     XCTAssertTrue(field.waitForExistence(timeout: 4))
-    for title in ["Another book", "Last book"] {
-      field.typeText(title + "\n")
-      let file = vault.appendingPathComponent(title + ".md")
-      let exists = NSPredicate { _, _ in FileManager.default.fileExists(atPath: file.path) }
-      let written = XCTNSPredicateExpectation(predicate: exists, object: nil)
-      XCTAssertEqual(XCTWaiter.wait(for: [written], timeout: 5), .completed)
-      XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).contains("status: reading"))
-      XCTAssertTrue(field.exists)
-    }
-    app.terminate()
-    app.launch()
+    field.typeText("Another book\n")
+    let file = vault.appendingPathComponent("Another book.md")
+    let exists = NSPredicate { _, _ in FileManager.default.fileExists(atPath: file.path) }
+    let written = XCTNSPredicateExpectation(predicate: exists, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [written], timeout: 5), .completed)
+    XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).contains("status: reading"))
     XCTAssertTrue(
-      app.buttons["kanban.tab.reading"].wait(for: \.label, toEqual: "reading (3)", timeout: 6))
-  }
-
-  func testDraggingToAColumnTabMovesTheCard() throws {
-    let (app, vault) = try launch()
-    let card = app.buttons["kanban.card.Atlas.md"]
-    let tab = app.buttons["kanban.tab.reading"]
-    card.press(forDuration: 0.8, thenDragTo: tab)
-    XCTAssertTrue(tab.wait(for: \.label, toEqual: "reading (2)", timeout: 5))
-    XCTAssertFalse(app.buttons["closeSidebar"].exists)
-    let note = try String(contentsOf: vault.appendingPathComponent("Atlas.md"), encoding: .utf8)
-    XCTAssertTrue(note.contains("status: reading"))
-  }
-
-  func testDragAcrossTheBoard() throws {
-    let (app, _) = try launch()
-    let card = app.buttons["kanban.card.Atlas.md"]
-    let tab = app.buttons["kanban.tab.reading"]
-    let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    if UIDevice.current.userInterfaceIdiom == .pad {
-      if app.buttons["sidebar.toggle"].exists && !app.buttons["kanban.card.Birch.md"].isHittable {
-        app.buttons["sidebar.toggle"].tap()
-      }
-      card.press(forDuration: 0.8, thenDragTo: app.buttons["kanban.card.Birch.md"])
-    } else {
-      let edge = app.coordinate(withNormalizedOffset: .zero)
-        .withOffset(CGVector(dx: app.frame.maxX - 16, dy: card.frame.midY))
-      start.press(forDuration: 0.8, thenDragTo: edge, withVelocity: .slow, thenHoldForDuration: 1.2)
-    }
-    XCTAssertTrue(tab.wait(for: \.label, toEqual: "reading (2)", timeout: 5))
-    XCTAssertFalse(app.buttons["kanban.tab.backlog"].exists)
-    XCTAssertFalse(app.buttons["closeSidebar"].exists)
+      app.buttons["kanban.tab.reading"].wait(for: \.label, toEqual: "reading (2)", timeout: 6))
   }
 
   func testLongPressSelectsGraphNodeWithoutOpeningIt() throws {

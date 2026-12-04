@@ -34,27 +34,10 @@ actor VaultService {
     listener = events
   }
 
-  func evaluateBase(_ path: String, selected: String?, metrics: BaseMetrics) throws -> ([BaseViewInfo], String?, BaseState) {
+  /// The graph of the Base `path`'s view `view` (the old graph screen, until S7).
+  func graph(_ path: String, view: String) throws -> GraphSnapshot {
     guard let base = try vault?.openBase(path: path) else { throw CocoaError(.fileNoSuchFile) }
-    let views = try base.views()
-    let name = views.first(where: { $0.name == selected })?.name ?? views.first?.name
-    let result = base.evaluate(name: name ?? "", metrics: metrics)
-    return (views, name, result)
-  }
-
-  func editBase(_ path: String, view: String, cell: BaseCellID, text: String) throws {
-    guard let base = try vault?.openBase(path: path) else { throw CocoaError(.fileNoSuchFile) }
-    try base.editCell(viewName: view, path: cell.path, property: cell.property, text: text)
-  }
-
-  func moveCard(in path: String, view: String, card: String, column: String) throws -> String {
-    guard let base = try vault?.openBase(path: path) else { throw CocoaError(.fileNoSuchFile) }
-    return try base.moveCard(viewName: view, path: card, columnRawJson: column)
-  }
-
-  func createCard(in path: String, view: String, column: String, title: String) throws {
-    guard let base = try vault?.openBase(path: path) else { throw CocoaError(.fileNoSuchFile) }
-    _ = try base.createCard(viewName: view, columnRawJson: column, title: title)
+    return try base.graph(viewName: view)
   }
 
   func fileKind(_ path: String) throws -> NodeKind {

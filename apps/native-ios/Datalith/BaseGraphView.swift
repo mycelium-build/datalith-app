@@ -6,9 +6,28 @@ extension GraphRgba {
   }
 }
 
+/// A Base's graph view, read by the old namespace until S7: its scene, and the Find sheet.
+@Observable @MainActor
+final class GraphPresentation {
+  var graph: GraphScene?
+  var findNode = false
+  /// The view the scene was laid out for.
+  @ObservationIgnored private var loaded: (path: String, view: String)?
+
+  /// Lays out `view` of the Base `path`, unless it is the one shown.
+  func load(_ service: VaultService, path: String, view: String) async {
+    guard loaded?.path != path || loaded?.view != view else { return }
+    loaded = (path, view)
+    graph = nil
+    guard let source = try? await service.graph(path, view: view) else { return }
+    guard loaded?.path == path, loaded?.view == view else { return }
+    graph = GraphScene(source: source, data: source.data())
+  }
+}
+
 struct BaseGraphView: View {
   let model: AppModel
-  @Bindable var state: BasePresentation
+  @Bindable var state: GraphPresentation
   let scene: GraphScene
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

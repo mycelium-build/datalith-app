@@ -52,14 +52,14 @@ final class DocumentReselectionTests: XCTestCase {
 
   func testReselectLibraryInEachLayoutAndOverviewGraph() {
     launch(library)
-    let picker = app.buttons["base.viewPicker"]
+    let picker = app.staticTexts["base.view"]
     for layout in ["Library by status", "Recently touched", "Covers", "Reading board"] {
       XCTAssertTrue(picker.waitForExistence(timeout: 8))
       if picker.label != layout {
-        picker.tap()
+        app.buttons["base.views"].tap()
         app.buttons[layout].tap()
       }
-      let content = layout == "Reading board" ? app.buttons["kanban.new"]
+      let content = layout == "Reading board" ? app.buttons["kanban.new_card"]
         : app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", layout == "Recently touched" ? "Thinking in Systems" : "Slow Productivity")).firstMatch
       reselect(library, visible: content)
       XCTAssertEqual(picker.label, layout)

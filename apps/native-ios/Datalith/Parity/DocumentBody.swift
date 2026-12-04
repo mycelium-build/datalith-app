@@ -4,8 +4,8 @@ import SwiftUI
 // core describes. A new body fails this build until it is shown here.
 
 /// What the content area needs from the shell around it: the old image loader (until S9C), where
-/// each visit was left, a todo list's keyboard requests, and the screens not moved to the core yet
-/// (Bases until S6, the image viewer until S9).
+/// each visit was left, a todo list's keyboard requests, a Base's covers, and the screens not moved
+/// to the core yet (the graph until S7, the image viewer until S9).
 struct DocumentFrame {
   let loadImage: (String) async -> UIImage?
   /// Where `visit` was last left on screen, or where the core restores it.
@@ -20,7 +20,10 @@ struct DocumentFrame {
   let todoFocus: TodoFocus
   /// A pan of the shell moved the finger off the row it started on: the tap is not one.
   let touchMoved: () -> Bool
-  let base: () -> AnyView
+  /// A card's cover.
+  let cover: (String) async -> UIImage?
+  /// A Base's graph view, by its name: the old screen until S7.
+  let graph: (String) -> AnyView
   let image: () -> AnyView
 }
 
@@ -44,8 +47,10 @@ struct DocumentHost: View {
       ScreenHost(screen: .noteEditing, content: content, dispatch: dispatch)
     case .todo:
       ScreenHost(screen: .todo, content: content, dispatch: dispatch)
-    case .base:
-      frame.base()
+    case .base(let base):
+      ScreenHost(screen: base.screen, content: content, dispatch: dispatch)
+    case .baseDefinition:
+      ScreenHost(screen: .baseDefinition, content: content, dispatch: dispatch)
     case .image:
       ScreenHost(screen: .image, content: content, dispatch: dispatch)
     case .unavailable(let text):

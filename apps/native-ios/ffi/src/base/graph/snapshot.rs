@@ -9,8 +9,8 @@ use super::model::{
 };
 use datalith_core::base::{ClassStyle, DirectionalEdgeHoverStyle, GraphClass, GraphConfig};
 
-use super::super::snapshot::BaseRow;
 use super::{GraphData, GraphEdge, GraphEdgeStyle, GraphLegendEntry, GraphNode, GraphSnapshot};
+use datalith_vault::base::BaseRow;
 // Source: crates/datalith-ui/src/viewers/base/graph/snapshot.rs
 #[allow(clippy::too_many_lines)]
 pub(in crate::base) fn build(config: &GraphConfig, rows: &[BaseRow]) -> GraphSnapshot {

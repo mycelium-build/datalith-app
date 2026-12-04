@@ -46,6 +46,17 @@ struct ScreenHost: View {
         NoteSourceEditor(start: start, anchorY: frame.anchorY).id(start.generation)
           .accessibilityElement(children: .contain).accessibilityIdentifier(screen.key)
       }
+    case .baseDefinition:
+      // A Base's YAML in the same editor, on the core's session (S6).
+      if case .document(let view, let frame) = content, case .baseDefinition(let start) = view.body {
+        NoteSourceEditor(start: start, anchorY: frame.anchorY).id(start.generation)
+          .accessibilityElement(children: .contain).accessibilityIdentifier(screen.key)
+      }
+    case .baseTable, .baseList, .baseCards, .baseKanban, .baseGraph:
+      if case .document(let view, let frame) = content, case .base(let base) = view.body {
+        BaseScreen(view: view, base: base, frame: frame, dispatch: dispatch)
+          .accessibilityElement(children: .contain).accessibilityIdentifier(screen.key)
+      }
     case .image:
       // The image viewer is the old screen's until S9.
       if case .document(_, let frame) = content {
