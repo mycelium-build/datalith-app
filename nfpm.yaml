@@ -18,6 +18,11 @@ contents:
     expand: true
     file_info:
       mode: 0755
+  - src: target/${PACKAGE_TARGET}/release/datalith-cli
+    dst: /usr/bin/${PACKAGE_STEM}-cli
+    expand: true
+    file_info:
+      mode: 0755
   - src: packaging/${PACKAGE_STEM}.desktop
     dst: /usr/share/applications/${PACKAGE_STEM}.desktop
     expand: true
