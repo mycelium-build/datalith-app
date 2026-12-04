@@ -13,12 +13,13 @@ use gpui_kit::{
 };
 
 use datalith_core::base::BaseView;
+use datalith_vault::base::kanban;
 use datalith_vault::file_ops;
 use datalith_vault::source;
 
 use super::cards;
 use super::cells::render_property_cell;
-use super::snapshot::{BaseItem, BaseRow, BaseSnapshot, BaseStatus};
+use super::snapshot::{BaseRow, BaseSnapshot, BaseStatus};
 use super::{BaseViewState, centered_message};
 
 use std::path::{Path, PathBuf};
@@ -69,73 +70,6 @@ impl Render for DragCard {
     }
 }
 
-struct Column {
-    label: String,
-    count: usize,
-    ordinal: usize,
-    rows: Vec<usize>,
-    /// Typed group value used when creating or moving cards.
-    raw: serde_json::Value,
-}
-
-fn build_columns(snapshot: &BaseSnapshot, view: &BaseView) -> Vec<Column> {
-    let group_source = view
-        .as_kanban()
-        .map_or_default(|config| config.group.property.source.clone());
-    let mut columns: Vec<Column> = Vec::new();
-    for item in &snapshot.items {
-        match item {
-            BaseItem::Header {
-                label,
-                count,
-                ordinal,
-                ..
-            } => {
-                columns.push(Column {
-                    label: label.clone(),
-                    count: *count,
-                    ordinal: *ordinal,
-                    rows: Vec::new(),
-                    raw: serde_json::Value::Null,
-                });
-            }
-            BaseItem::Row { index, .. } => {
-                if let Some(column) = columns.last_mut() {
-                    column.rows.push(*index);
-                }
-            }
-        }
-    }
-    // Each column's raw group value comes from its own first row.
-    for column in &mut columns {
-        let Some(row) = column
-            .rows
-            .first()
-            .and_then(|index| snapshot.rows.get(*index))
-        else {
-            continue;
-        };
-        let value = snapshot.projection_value(row, &group_source);
-        column.raw = value.cloned().unwrap_or_default();
-    }
-    columns
-}
-
-fn folder_drop_destination(note: &Path, folder: &Path) -> Option<PathBuf> {
-    if note.parent() == Some(folder) {
-        return None;
-    }
-    Some(datalith_vault::path::unique_path(
-        folder,
-        &note.file_name()?.to_string_lossy(),
-    ))
-}
-
-fn is_folder_group(view: &BaseView) -> bool {
-    view.as_kanban()
-        .is_some_and(|config| config.group.property.source == "file.folder")
-}
-
 fn card_draggable(state: &BaseViewState, view: &BaseView, row: &BaseRow) -> bool {
     if state.preview {
         return false;
@@ -143,20 +77,11 @@ fn card_draggable(state: &BaseViewState, view: &BaseView, row: &BaseRow) -> bool
     let Some(catalog) = state.catalog.as_ref() else {
         return false;
     };
-    if source::is_read_only(&catalog.root().join(&row.path)) {
-        return false;
-    }
-    if is_folder_group(view) {
-        return true;
-    }
-    let Some(config) = view.as_kanban() else {
-        return false;
-    };
-    let group_source = &config.group.property.source;
-    if group_source.starts_with("file.") || group_source.starts_with("formula.") {
-        return false;
-    }
-    catalog.has_yaml_frontmatter(&row.path)
+    kanban::card_draggable(
+        view,
+        source::is_read_only(&catalog.root().join(&row.path)),
+        catalog.has_yaml_frontmatter(&row.path),
+    )
 }
 
 impl BaseViewState {
@@ -173,7 +98,7 @@ impl BaseViewState {
             return centered_message("Kanban view config is missing", cx);
         };
         let column_width = config.column_width;
-        let columns = build_columns(snapshot, view);
+        let columns = kanban::build_columns(snapshot, view);
         let column_handles = kanban_state.column_scroll_handles.clone();
         let board = h_flex()
             .gap_3()
@@ -247,31 +172,33 @@ impl BaseViewState {
         if source::is_read_only(&catalog.root().join(&row.path)) {
             return;
         }
-        let result = if is_folder_group(&view) {
-            let old_absolute = catalog.root().join(&row.path);
-            let destination_dir = catalog.root().join(raw.as_str().unwrap_or_default());
-            let Some(destination) = folder_drop_destination(&old_absolute, &destination_dir) else {
-                return;
-            };
-            datalith_vault::file_ops::rename(&catalog, &old_absolute, &destination).map(|_result| {
-                catalog.refresh_paths(vec![old_absolute, destination]);
-            })
-        } else {
-            if !catalog.has_yaml_frontmatter(&row.path) {
-                return;
+        let Some(action) = kanban::drop_action(&view, raw) else {
+            return;
+        };
+        let result = match action {
+            kanban::KanbanDrop::Move { folder } => {
+                let old_absolute = catalog.root().join(&row.path);
+                let destination_dir = catalog.root().join(folder);
+                let Some(destination) =
+                    kanban::folder_drop_destination(&old_absolute, &destination_dir)
+                else {
+                    return;
+                };
+                datalith_vault::file_ops::rename(&catalog, &old_absolute, &destination).map(
+                    |_result| {
+                        catalog.refresh_paths(vec![old_absolute, destination]);
+                    },
+                )
             }
-            let Some(config) = view.as_kanban() else {
-                return;
-            };
-            let group_source = &config.group.property.source;
-            if group_source.starts_with("file.") || group_source.starts_with("formula.") {
-                return;
+            kanban::KanbanDrop::SetProperty { key, value } => {
+                if !catalog.has_yaml_frontmatter(&row.path) {
+                    return;
+                }
+                let absolute = catalog.root().join(&row.path);
+                file_ops::update_frontmatter(&absolute, &key, value.as_ref()).map(|()| {
+                    catalog.refresh_paths(vec![absolute]);
+                })
             }
-            let new_value = (!raw.is_null()).then_some(raw);
-            let absolute = catalog.root().join(&row.path);
-            file_ops::update_frontmatter(&absolute, group_source, new_value).map(|()| {
-                catalog.refresh_paths(vec![absolute]);
-            })
         };
         if result.is_ok() {
             self.rebuild(cx);
@@ -294,28 +221,19 @@ impl BaseViewState {
         let Some(catalog) = self.catalog.clone() else {
             return;
         };
-        let target_dir = if is_folder_group(&view) {
-            catalog.root().join(raw.as_str().unwrap_or_default())
-        } else {
-            let Some(config) = view.as_kanban() else {
-                return;
-            };
-            let group_source = &config.group.property.source;
-            if group_source.starts_with("file.") || group_source.starts_with("formula.") {
-                return;
-            }
-            catalog.root()
+        let Some(target) = kanban::card_target(&view, raw) else {
+            return;
         };
-        let target = target_dir.join("New Note.md");
-        let Ok(created) = file_ops::create(&target, "New Note.md", "") else {
+        let target_dir = target
+            .folder
+            .map_or_else(|| catalog.root(), |folder| catalog.root().join(folder));
+        let target_path = target_dir.join("New Note.md");
+        let Ok(created) = file_ops::create(&target_path, "New Note.md", "") else {
             cx.notify();
             return;
         };
-        if !is_folder_group(&view) && !raw.is_null() {
-            let group_source = view
-                .as_kanban()
-                .map_or_default(|config| config.group.property.source.clone());
-            let _ = file_ops::update_frontmatter(&created, &group_source, Some(raw));
+        if let Some((key, value)) = target.property {
+            let _ = file_ops::update_frontmatter(&created, &key, Some(&value));
         }
         catalog.refresh_paths(vec![created]);
         self.rebuild(cx);
@@ -324,7 +242,7 @@ impl BaseViewState {
 
 #[allow(clippy::too_many_arguments)]
 fn render_column(
-    column: &Column,
+    column: &kanban::KanbanColumn,
     snapshot: &BaseSnapshot,
     view: &BaseView,
     config: &datalith_core::base::KanbanConfig,
@@ -489,19 +407,4 @@ fn render_card(
         );
     }
     card.child(body).into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::folder_drop_destination;
-    use std::path::Path;
-
-    #[test]
-    fn dropping_in_current_folder_keeps_filename() {
-        let folder = Path::new("Books");
-        assert_eq!(
-            folder_drop_destination(&folder.join("Note.md"), folder),
-            None
-        );
-    }
 }

@@ -9,6 +9,7 @@ mod table;
 
 use cells::centered_message;
 use cells::{format_scalar_text, render_property_cell};
+use snapshot::edited_value;
 use snapshot::file_name;
 use snapshot::load_snapshot;
 use snapshot::{BaseItem, BaseRow, BaseSnapshot, BaseStatus};
@@ -682,50 +683,5 @@ impl Render for BaseViewState {
                 .into_any_element();
         }
         root.into_any_element()
-    }
-}
-
-fn edited_value(
-    original: Option<&serde_json::Value>,
-    text: &str,
-) -> anyhow::Result<Option<serde_json::Value>> {
-    use serde_json::Value;
-    if text.is_empty() {
-        return Ok(None);
-    }
-    let value = match original {
-        Some(Value::Number(_)) => Value::Number(
-            text.trim()
-                .parse()
-                .map_err(|_| anyhow::anyhow!("Enter a valid number"))?,
-        ),
-        Some(Value::Bool(_)) => Value::Bool(
-            text.trim()
-                .parse()
-                .map_err(|_| anyhow::anyhow!("Enter true or false"))?,
-        ),
-        Some(Value::Array(_) | Value::Object(_)) => {
-            anyhow::bail!("This property requires a structured value")
-        }
-        _ => Value::String(text.to_owned()),
-    };
-    Ok(Some(value))
-}
-
-#[cfg(test)]
-mod edit_tests {
-    use super::edited_value;
-    use serde_json::json;
-
-    #[test]
-    fn edits_preserve_scalar_types() {
-        for (original, text, expected) in [
-            (json!(5), "6", json!(6)),
-            (json!("5"), "6", json!("6")),
-            (json!(false), "true", json!(true)),
-        ] {
-            assert_eq!(edited_value(Some(&original), text).unwrap(), Some(expected));
-        }
-        assert!(edited_value(Some(&json!(5)), "unknown").is_err());
     }
 }

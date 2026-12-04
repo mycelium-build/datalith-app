@@ -159,3 +159,101 @@ pub fn summary_columns<'a>(
         })
         .collect()
 }
+
+/// The value an edited cell writes back, from the text typed over `original`: a number or a
+/// boolean keeps its type, anything else is text, and empty text removes the property (`None`).
+///
+/// # Errors
+/// The text is not a number where the value was one, not `true` or `false` where it was a
+/// boolean, or the value is a list or an object.
+pub fn edited_value(original: Option<&Value>, text: &str) -> anyhow::Result<Option<Value>> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let value = match original {
+        Some(Value::Number(_)) => Value::Number(
+            text.trim()
+                .parse()
+                .map_err(|_| anyhow::anyhow!("Enter a valid number"))?,
+        ),
+        Some(Value::Bool(_)) => Value::Bool(
+            text.trim()
+                .parse()
+                .map_err(|_| anyhow::anyhow!("Enter true or false"))?,
+        ),
+        Some(Value::Array(_) | Value::Object(_)) => {
+            anyhow::bail!("This property requires a structured value")
+        }
+        _ => Value::String(text.to_owned()),
+    };
+    Ok(Some(value))
+}
+
+#[cfg(test)]
+mod edit_tests {
+    use super::edited_value;
+    use serde_json::json;
+
+    #[test]
+    fn edits_preserve_scalar_types() {
+        for (original, text, expected) in [
+            (json!(5), "6", json!(6)),
+            (json!("5"), "6", json!("6")),
+            (json!(false), "true", json!(true)),
+        ] {
+            assert_eq!(edited_value(Some(&original), text).unwrap(), Some(expected));
+        }
+        assert!(edited_value(Some(&json!(5)), "unknown").is_err());
+    }
+}
+
+/// The desktop's cell edit rule, as both the desktop and the mobile core call it (architecture
+/// §7.4): which sources write back, and what typed text becomes.
+#[cfg(test)]
+mod cell_editing {
+    use super::{editable_source, edited_value};
+    use serde_json::{Value, json};
+
+    #[test]
+    fn cell_editing_matches_desktop() {
+        // Eligibility: a note's own property, in a note with front matter.
+        for (source, frontmatter, editable) in [
+            ("rating", true, true),
+            ("note.rating", true, true),
+            ("rating", false, false),
+            ("file.name", true, false),
+            ("file.mtime", true, false),
+            ("formula.score", true, false),
+        ] {
+            assert_eq!(
+                editable_source(source, frontmatter),
+                editable,
+                "{source} with front matter {frontmatter}"
+            );
+        }
+        // Validation: the original value's type is kept, empty text removes the property.
+        let cases: [(Value, &str, Result<Option<Value>, &str>); 9] = [
+            (json!(3), "8", Ok(Some(json!(8)))),
+            (json!(3), " 2.5 ", Ok(Some(json!(2.5)))),
+            (json!(3), "x", Err("Enter a valid number")),
+            (json!(false), "true", Ok(Some(json!(true)))),
+            (json!(true), "yes", Err("Enter true or false")),
+            (json!("To read"), "Reading", Ok(Some(json!("Reading")))),
+            (Value::Null, "7", Ok(Some(json!("7")))),
+            (
+                json!(["a"]),
+                "a",
+                Err("This property requires a structured value"),
+            ),
+            (json!(3), "", Ok(None)),
+        ];
+        for (original, text, expected) in cases {
+            let got = edited_value(Some(&original), text).map_err(|error| error.to_string());
+            assert_eq!(
+                got,
+                expected.map_err(str::to_owned),
+                "{original} edited to {text:?}"
+            );
+        }
+    }
+}
