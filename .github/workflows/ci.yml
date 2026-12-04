@@ -103,8 +103,8 @@ jobs:
           manifest="$(flag "$manifest_inputs")"
           # What the app builds read (architecture §4.3): build-core.sh builds the core with the
           # bundled docs, the icons, fonts, themes and notices, then each app's own sources. Cargo
-          # loads every workspace manifest, and the core links both legacy FFI crates' sources.
-          mobile_inputs='^(Cargo\.(toml|lock)$|(crates|apps|tools)/.+/Cargo\.toml$|rust-toolchain\.toml$|\.cargo/|crates/|tools/|apps/native-(android|ios)/ffi/|assets/|fixtures/parity/|docs/vault/|scripts/mobile/|scripts/bundle_docs\.rs$|scripts/tool-versions\.env$|LICENSE$|LICENSING\.md$|THIRD-PARTY-NOTICES\.md$|\.github/workflows/ci\.yml$)'
+          # loads every workspace manifest.
+          mobile_inputs='^(Cargo\.(toml|lock)$|(crates|apps|tools)/.+/Cargo\.toml$|rust-toolchain\.toml$|\.cargo/|crates/|tools/|assets/|fixtures/parity/|docs/vault/|scripts/mobile/|scripts/bundle_docs\.rs$|scripts/tool-versions\.env$|LICENSE$|LICENSING\.md$|THIRD-PARTY-NOTICES\.md$|\.github/workflows/ci\.yml$)'
           android_inputs="$mobile_inputs|^apps/native-android/"
           # DatalithUITests bundles the theme fixtures.
           ios_inputs="$mobile_inputs|^apps/native-ios/|^fixtures/themes/"
