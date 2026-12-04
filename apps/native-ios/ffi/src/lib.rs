@@ -1,6 +1,4 @@
 //! Native vault sessions. Paths crossing this boundary are relative to the selected folder.
-mod base;
-pub use base::*;
 mod clip;
 mod deeplink;
 pub use clip::*;

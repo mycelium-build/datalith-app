@@ -34,12 +34,6 @@ actor VaultService {
     listener = events
   }
 
-  /// The graph of the Base `path`'s view `view` (the old graph screen, until S7).
-  func graph(_ path: String, view: String) throws -> GraphSnapshot {
-    guard let base = try vault?.openBase(path: path) else { throw CocoaError(.fileNoSuchFile) }
-    return try base.graph(viewName: view)
-  }
-
   func fileKind(_ path: String) throws -> NodeKind {
     guard let vault else { throw CocoaError(.fileNoSuchFile) }
     return try vault.fileKind(path: path)

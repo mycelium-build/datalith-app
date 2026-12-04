@@ -14,23 +14,6 @@ fn search(vault: &Vault, query: &str) -> Vec<String> {
     })
 }
 
-fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for item in src.read_dir()? {
-        let entry = item?;
-        if entry.file_name().to_string_lossy().starts_with('.') {
-            continue;
-        }
-        let target_file = dst.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_dir(&entry.path(), &target_file)?;
-        } else {
-            std::fs::copy(entry.path(), target_file)?;
-        }
-    }
-    Ok(())
-}
-
 #[test]
 fn search_refreshes_after_writes() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -119,5 +102,3 @@ fn read_only_todo_in_a_writable_vault_rejects_atomic_replacement() -> Result<()>
     ensure!(vault.read("Tour.todotxt")? == TOUR);
     Ok(())
 }
-
-mod base_views;

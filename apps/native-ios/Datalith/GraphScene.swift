@@ -1,136 +1,136 @@
 import SwiftUI
 
-extension GraphPoint {
-  init(_ point: CGPoint) { self.init(x: Float(point.x), y: Float(point.y)) }
-  var cg: CGPoint { CGPoint(x: CGFloat(x), y: CGFloat(y)) }
+extension GraphTint {
+  var uiColor: UIColor {
+    UIColor(red: CGFloat(red), green: CGFloat(green), blue: CGFloat(blue), alpha: CGFloat(alpha))
+  }
 }
 
-@Observable @MainActor
+/// A Base's graph as the core runs it (architecture §2.1): the session, its model, and the frame
+/// the display link pulled last. The core places nodes, labels and the camera; this draws them.
+@MainActor
 final class GraphScene {
-  let data: GraphData
-  let simulation: GraphSimulation
-  private(set) var positions: [GraphPoint] { didSet { redraw?() } }
-  private(set) var selected: Int?
-  private(set) var focus: GraphFocus?
-  private(set) var directions: [Int: GraphDirection] = [:]
-  var camera = GraphTransform() { didSet { redraw?() } }
-  var viewport: CGSize = .zero
-  var panning = false
-  @ObservationIgnored var redraw: (() -> Void)?
-  @ObservationIgnored var wake: (() -> Void)?
-  private var tracksFit = true
-  private var followsSelection = false
-  private var flight: (start: GraphTransform, time: CFTimeInterval, index: Int)?
+  let session: GraphSession
+  let model: GraphModel
+  private(set) var frame: GraphFrame
+  /// Whether `frame` asked for the next one.
+  var active: Bool { frame.active }
+  private var labelsMeasured: CGFloat = -1
 
-  init(source: GraphSnapshot, data: GraphData) {
-    self.data = data
-    simulation = source.simulation(seed: 0)
-    positions = simulation.positions()
+  init(session: GraphSession) {
+    self.session = session
+    model = session.model()
+    frame = session.frame(dt: 0)
   }
 
-  var rustCamera: GraphCamera {
-    GraphCamera(pan: GraphPoint(camera.pan), zoom: Float(camera.zoom))
+  func pull(dt: TimeInterval) {
+    frame = session.frame(dt: Float(min(dt, 0.25)))
   }
 
   func resize(_ size: CGSize) {
-    guard viewport != size else { return }
-    viewport = size
-    if tracksFit { fit() }
+    session.setViewport(width: Float(size.width), height: Float(size.height))
+    pull(dt: 0)
   }
 
-  func fit() {
-    flight = nil
-    tracksFit = true
-    followsSelection = false
-    let fit = simulation.fit(
-      viewport: GraphPoint(x: Float(viewport.width), y: Float(viewport.height)))
-    camera = GraphTransform(pan: fit.pan.cg, zoom: CGFloat(fit.zoom))
-  }
-
-  func beginInteraction() {
-    tracksFit = false
-    followsSelection = false
-    flight = nil
-  }
-
-  func select(_ index: Int?) {
-    defer { redraw?() }
-    selected = index
-    focus = index.map { simulation.focus(selected: UInt32($0)) }
-    directions = Dictionary(
-      uniqueKeysWithValues: (focus?.incidentEdges ?? []).map {
-        (Int($0.edge), $0.direction)
-      })
-  }
-
-  func find(_ index: Int, animated: Bool) {
-    beginInteraction()
-    select(index)
-    followsSelection = true
-    if animated {
-      flight = (camera, CACurrentMediaTime(), index)
-      wake?()
-    } else {
-      camera = centered(on: index, zoom: max(2.5, camera.zoom))
+  /// The labels' sizes in the interface font: again when the text size changes.
+  func measureLabels(_ font: UIFont) {
+    guard labelsMeasured != font.pointSize else { return }
+    labelsMeasured = font.pointSize
+    let widths = model.nodes.map {
+      Float(ceil(($0.label as NSString).size(withAttributes: [.font: font]).width))
     }
+    session.setLabelSizes(widths: widths, height: Float(ceil(font.lineHeight)))
   }
 
-  private func centered(on index: Int, zoom: CGFloat) -> GraphTransform {
-    .anchored(
-      positions[index].cg, at: CGPoint(x: viewport.width / 2, y: viewport.height / 2),
-      zoom: zoom, in: viewport)
+  func center(_ index: Int) -> CGPoint {
+    CGPoint(x: CGFloat(frame.centers[2 * index]), y: CGFloat(frame.centers[2 * index + 1]))
   }
 
-  func tick(dt: TimeInterval, time: CFTimeInterval) -> Bool {
-    let active = simulation.step(dt: dt)
-    positions = simulation.positions()
-    if let flight {
-      let t = min(1, max(0, (time - flight.time) / 0.32))
-      let fraction = CGFloat(t * t * (3 - 2 * t))
-      let goal = centered(on: flight.index, zoom: max(2.5, flight.start.zoom))
-      func ease(_ from: CGFloat, _ to: CGFloat) -> CGFloat { from + (to - from) * fraction }
-      camera = GraphTransform(
-        pan: CGPoint(
-          x: ease(flight.start.pan.x, goal.pan.x),
-          y: ease(flight.start.pan.y, goal.pan.y)),
-        zoom: ease(flight.start.zoom, goal.zoom))
-      if t >= 1 { self.flight = nil }
-    } else if followsSelection, let selected {
-      // The physics simulation can still move the node after the camera flight ends.
-      camera = centered(on: selected, zoom: camera.zoom)
-    }
-    return active || flight != nil
-  }
+  func radius(_ index: Int) -> CGFloat { CGFloat(frame.radii[index]) }
 
-  func radius(_ index: Int) -> CGFloat {
-    let node = data.nodes[index]
-    let scale: CGFloat = selected == index ? 1.25 : 1
-    return max(1, CGFloat(node.radius) * scale * camera.zoom)
-  }
-
+  /// A finger-sized target around a node.
   func hitFrame(_ index: Int) -> CGRect {
-    GraphTransform.hitFrame(
-      center: camera.screen(positions[index].cg, in: viewport),
-      radius: radius(index))
+    guard 2 * index + 1 < frame.centers.count else { return .zero }
+    let c = center(index)
+    let reach = max(22, radius(index))
+    return CGRect(x: c.x - reach, y: c.y - reach, width: 2 * reach, height: 2 * reach)
   }
 
-  func hit(_ point: CGPoint) -> Int? {
-    if let exact = simulation.hitTest(world: GraphPoint(camera.world(point, in: viewport))) {
-      return Int(exact)
+  var selected: Int? { frame.selected.map(Int.init) }
+
+  func draw(in context: CGContext, traits: UITraitCollection) {
+    let count = model.nodes.count
+    guard frame.radii.count == count else { return }
+    let dimmed = frame.dimmed
+    var role = [UInt8](repeating: 0, count: model.edges.count)
+    for i in frame.outgoing { role[Int(i)] = 1 }
+    for i in frame.incoming { role[Int(i)] = 2 }
+    for i in frame.both { role[Int(i)] = 3 }
+    let lines = (0..<4).map { _ in CGMutablePath() }
+    let arrows = (0..<4).map { _ in CGMutablePath() }
+    for (i, edge) in model.edges.enumerated() {
+      let start = center(Int(edge.source))
+      let end = center(Int(edge.target))
+      let group = Int(role[i])
+      lines[group].move(to: start)
+      lines[group].addLine(to: end)
+      if model.arrows {
+        let angle = atan2(end.y - start.y, end.x - start.x)
+        let transform = CGAffineTransform(translationX: end.x, y: end.y).rotated(by: angle)
+          .translatedBy(x: -radius(Int(edge.target)), y: 0)
+        let length = min(10, max(3, 6 * CGFloat(frame.zoom)))
+        arrows[group].move(to: .zero, transform: transform)
+        arrows[group].addLine(to: CGPoint(x: -length, y: length * 0.55), transform: transform)
+        arrows[group].addLine(to: CGPoint(x: -length, y: -length * 0.55), transform: transform)
+        arrows[group].closeSubpath()
+      }
     }
-    return GraphTransform.nearest(to: point, count: positions.count, frameAt: hitFrame)
-  }
-
-  func drag(_ index: Int, to point: CGPoint) {
-    simulation.pin(node: UInt32(index))
-    simulation.drag(position: GraphPoint(camera.world(point, in: viewport)))
-    positions = simulation.positions()
-    wake?()
-  }
-
-  func release() {
-    simulation.pin(node: nil)
-    simulation.reheat()
-    wake?()
+    let zoom = CGFloat(frame.zoom)
+    for (i, style) in [model.edge, model.outgoing, model.incoming, model.both].enumerated() {
+      guard !lines[i].isEmpty else { continue }
+      let fallback = i == 0 ? UIColor(Theme.border).withAlphaComponent(0.65) : Theme.info
+      let color = style.color?.uiColor ?? fallback.resolvedColor(with: traits)
+      context.setAlpha(frame.selected != nil && i == 0 ? 0.16 : 1)
+      context.setLineWidth(max(0.35, CGFloat(style.width) * zoom))
+      context.setStrokeColor(color.cgColor)
+      context.addPath(lines[i])
+      context.strokePath()
+      if model.arrows {
+        context.setFillColor(color.cgColor)
+        context.addPath(arrows[i])
+        context.fillPath()
+      }
+    }
+    let hover = Theme.info.resolvedColor(with: traits)
+    let primary = Theme.primary.resolvedColor(with: traits)
+    let muted = UIColor(Theme.muted).resolvedColor(with: traits)
+    for (i, node) in model.nodes.enumerated() {
+      let active = selected == i
+      let color = active ? (node.pressedColor?.uiColor ?? hover)
+        : (node.color?.uiColor ?? (node.orphan ? muted : primary))
+      let border = (active ? node.pressedBorder : node.border)?.uiColor ?? color
+      let width = CGFloat(active ? node.pressedBorderWidth : node.borderWidth)
+      let r = radius(i)
+      let c = center(i)
+      let circle = CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)
+      context.setAlpha(!dimmed.isEmpty && dimmed[i] ? 0.16 : 1)
+      context.setFillColor(color.cgColor)
+      context.fillEllipse(in: circle)
+      if width > 0 {
+        context.setStrokeColor(border.cgColor)
+        context.setLineWidth(max(0.35, width * zoom))
+        context.strokeEllipse(in: circle)
+      }
+    }
+    let attributes: [NSAttributedString.Key: Any] = [
+      .font: ThemeFonts.ui(.interface, .caption1, traits: traits),
+      .foregroundColor: UIColor(Theme.ink),
+    ]
+    for label in frame.labels {
+      let i = Int(label.node)
+      context.setAlpha(!dimmed.isEmpty && dimmed[i] ? 0.16 : 1)
+      (model.nodes[i].label as NSString).draw(
+        at: CGPoint(x: CGFloat(label.x), y: CGFloat(label.y)), withAttributes: attributes)
+    }
   }
 }

@@ -3,7 +3,7 @@ import SwiftUI
 /// The state of the screens not moved to the core yet. The vault, the tree, the drawer, search,
 /// the file sheets and what the content shows are the core's (`ShellView`, `SidebarView`,
 /// `DocumentView`): `service` wraps the session the core opened, by its `vault_session`, and these
-/// screens follow the core's visit: a Base's graph until S7, the image viewer until S9.
+/// screens follow the core's visit: the image viewer until S9.
 @Observable @MainActor
 final class AppModel: EffectPresenter {
   var service: VaultService?
@@ -32,8 +32,6 @@ final class AppModel: EffectPresenter {
   private(set) var visit: UInt64 = 0
   var path: String?
   var documentKind: NodeKind = .note
-  /// A Base's graph view, drawn by the old graph screen until S7.
-  var graph = GraphPresentation()
   /// ⌘F and ⌘N on the core's todo list, and whether one of its fields is typed in.
   let todoFocus = TodoFocus()
   var safariURL: URL?
@@ -271,7 +269,6 @@ final class AppModel: EffectPresenter {
   /// Nothing shown.
   private func clear() {
     path = nil
-    graph = GraphPresentation()
   }
 
   /// A new visit.
@@ -306,11 +303,6 @@ final class AppModel: EffectPresenter {
     do {
       try core.app.setViewport(visit: visit, position: position)
     } catch {}
-  }
-
-  /// A graph node: the core opens it as a followed link.
-  func openBaseRow(_ file: String) {
-    core.dispatch(.baseRowOpened(path: file))
   }
 
   func receive(_ url: URL) {

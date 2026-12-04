@@ -12,7 +12,6 @@ crate-type = ["lib"]
 
 [dependencies]
 conv.workspace = true
-pollster.workspace = true
 serde_json.workspace = true
 yaml_serde.workspace = true
 percent-encoding.workspace = true

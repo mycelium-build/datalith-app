@@ -52,9 +52,8 @@ private struct BaseBodyHost: View {
       BaseCards(grid: grid, base: base, frame: frame, dispatch: dispatch)
     case .kanban(let grid):
       BaseBoard(grid: grid, base: base, frame: frame, dispatch: dispatch)
-    case .graph:
-      // The old graph screen until S7.
-      frame.graph(base.view ?? "")
+    case .graph(let session):
+      frame.graph(session)
     }
   }
 

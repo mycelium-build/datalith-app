@@ -62,13 +62,11 @@ struct Shell: View {
       }
       .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
       .disabled(layout.presentationPane != nil && (
-        model.coreSheet || model.paneSharedFile != nil || model.safariURL != nil
-          || model.graph.findNode))
+        model.coreSheet || model.paneSharedFile != nil || model.safariURL != nil))
       .paneSheetHost(frame: layout.presentationPane)
       .background {
         ShellPan(
-          blocked: model.settings || model.coreSheet || model.paneSharedFile != nil || model.picker
-            || model.graph.findNode,
+          blocked: model.settings || model.coreSheet || model.paneSharedFile != nil || model.picker,
           wide: wide, drawer: model.drawer,
           sidebarFrame: layout.sidebar, foldChanged: { fold = $0 },
           drawerWidth: width, editing: model.editing || model.todoFocus.typing || cellOpen,
@@ -212,20 +210,8 @@ struct Shell: View {
         guard let service = model.service else { return nil }
         return await service.cover(file)
       },
-      graph: { name in
-        AnyView(Group {
-          if model.visit == visit, let path = model.path {
-            ZStack {
-              Color.clear
-              if let scene = model.graph.graph {
-                BaseGraphView(model: model, state: model.graph, scene: scene)
-              }
-            }
-            .task(id: name) {
-              if let service = model.service { await model.graph.load(service, path: path, view: name) }
-            }
-          }
-        })
+      graph: { session in
+        AnyView(GraphHost(session: session, dispatch: model.dispatch) { model.report(visit, $0) })
       },
       image: {
         AnyView(Group {
@@ -240,19 +226,6 @@ struct Shell: View {
   private var cellOpen: Bool {
     if case .base(let base) = core.store.document.body { return base.cell != nil }
     return false
-  }
-
-  /// The graph's Fit and Find, the old graph screen's (until S7), after the content bar.
-  private var graphTools: AnyView? {
-    guard !model.searching, let graph = model.graph.graph,
-      case .base(let base) = core.store.document.body, base.body == .graph
-    else { return nil }
-    return AnyView(HStack(spacing: 0) {
-      IconAction(icon: "maximize", label: "Fit", id: "graph.fit") { graph.fit() }
-      IconAction(icon: "search", label: "Find", id: "graph.find") {
-        model.graph.findNode = true
-      }
-    })
   }
 
   private func content(wide: Bool) -> some View {
@@ -296,11 +269,7 @@ struct Shell: View {
         }
         if core.store.bars.visible, !model.searching, wide || !model.drawer {
           ToolbarItem(placement: .bottomBar) {
-            HStack(spacing: 0) {
-              SurfaceHost(surface: core.store.bars.bar, dispatch: model.dispatch)
-              // Beside the content bar, never inside it: the graph's own tools until S7.
-              if let graphTools { graphTools }
-            }
+            SurfaceHost(surface: core.store.bars.bar, dispatch: model.dispatch)
           }.withoutSystemBarMaterial()
         }
       }

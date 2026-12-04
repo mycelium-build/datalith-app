@@ -3,38 +3,48 @@ import SwiftUI
 struct GraphInput: UIViewRepresentable {
   @Environment(\.themeRevision) private var appearance
   let scene: GraphScene
-  let open: (String) -> Void
+  let dispatch: (Action) -> Void
+  let report: (ViewPosition) -> Void
   func makeUIView(context: Context) -> GraphTouchSurface { GraphTouchSurface() }
   func updateUIView(_ view: GraphTouchSurface, context: Context) {
-    view.open = open
+    view.dispatch = dispatch
+    view.report = report
     view.install(scene)
     if view.appearance != appearance { view.appearance = appearance; view.setNeedsDisplay() }
   }
   static func dismantleUIView(_ view: GraphTouchSurface, coordinator: ()) { view.stop() }
 }
 
+/// The graph's canvas: a display link pulls the core's frames, and touches go to its session.
 final class GraphTouchSurface: UIView {
-  var open: ((String) -> Void)?
+  var dispatch: ((Action) -> Void)?
+  var report: ((ViewPosition) -> Void)?
   var appearance = -1
   private(set) var scene: GraphScene?
   private var link: CADisplayLink?
   private var previousTime: CFTimeInterval?
+  private var fast = false
+  private var reported = true
   private var touchesDown = Set<UITouch>()
   private var start = CGPoint.zero
-  private var grabOffset = CGVector.zero
-  private var candidate: Int?
+  private var candidate: UInt32?
   private var moved = false
   private var held = false
   private var usedTwoFingers = false
   private var hold: Task<Void, Never>?
-  private var pinch: (world: CGPoint, zoom: CGFloat, distance: CGFloat)?
+  private var pinch: (midpoint: CGPoint, distance: CGFloat)?
+  private var lastTap: (time: TimeInterval, point: CGPoint)?
+  /// The S7I pacing measurement, in debug builds: frame intervals of each burst of motion.
+  private var pacing: [Double] = []
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     isOpaque = false
     contentMode = .redraw
     registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) {
-      (view: GraphTouchSurface, _: UITraitCollection) in view.setNeedsDisplay()
+      (view: GraphTouchSurface, _: UITraitCollection) in
+      view.measure()
+      view.setNeedsDisplay()
     }
   }
 
@@ -48,14 +58,18 @@ final class GraphTouchSurface: UIView {
     isAccessibilityElement = false
     accessibilityContainerType = .semanticGroup
     accessibilityIdentifier = "graph.canvas"
-    accessibilityElements = scene.data.nodes.indices.map {
+    accessibilityLabel = scene.model.labels.canvas
+    accessibilityElements = scene.model.nodes.indices.map {
       GraphNodeElement(index: $0, surface: self)
     }
-    scene.redraw = { [weak self] in self?.setNeedsDisplay() }
+    measure()
     scene.resize(bounds.size)
     setNeedsDisplay()
-    scene.wake = { [weak self] in self?.resume() }
     resume()
+  }
+
+  private func measure() {
+    scene?.measureLabels(ThemeFonts.ui(.interface, .caption1, traits: traitCollection))
   }
 
   override func draw(_ rect: CGRect) {
@@ -66,6 +80,7 @@ final class GraphTouchSurface: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
     scene?.resize(bounds.size)
+    setNeedsDisplay()
   }
 
   override func didMoveToWindow() {
@@ -81,36 +96,70 @@ final class GraphTouchSurface: UIView {
 
   func stop() {
     cancelTouch()
-    scene?.redraw = nil
-    scene?.wake = nil
     invalidateLink()
     scene = nil
   }
 
   private func resume() {
-    guard let window, scene != nil else { return }
+    guard window != nil, scene != nil else { return }
     if link == nil {
       let display = CADisplayLink(target: self, selector: #selector(frame(_:)))
-      let rate = Float(window.windowScene?.screen.maximumFramesPerSecond ?? 60)
-      display.preferredFrameRateRange = CAFrameRateRange(
-        minimum: min(60, rate), maximum: rate, preferred: rate)
       display.add(to: .main, forMode: .common)
       link = display
+      fast = false
     }
-    link?.isPaused = false
+    pace(fast: true)
+  }
+
+  /// Full rate while the graph moves; a slow look-in while it rests, as Fit and Find reach the
+  /// session through the core thread.
+  private func pace(fast: Bool) {
+    guard let link, self.fast != fast || link.preferredFrameRateRange.preferred == nil else { return }
+    self.fast = fast
+    let rate = Float(window?.windowScene?.screen.maximumFramesPerSecond ?? 60)
+    link.preferredFrameRateRange =
+      fast
+      ? CAFrameRateRange(minimum: min(60, rate), maximum: rate, preferred: rate)
+      : CAFrameRateRange(minimum: 8, maximum: 10, preferred: 10)
   }
 
   @objc private func frame(_ display: CADisplayLink) {
+    guard let scene else { return }
     let now = display.targetTimestamp
-    let dt = previousTime.map { now - $0 } ?? (now - display.timestamp)
+    let dt = previousTime.map { now - $0 } ?? 0
     previousTime = now
-    if scene?.tick(dt: dt, time: now) != true {
-      display.isPaused = true
-      previousTime = nil
+    let before = scene.frame
+    scene.pull(dt: fast ? dt : 0)
+    if scene.frame != before { setNeedsDisplay() }
+    let moving = scene.active || !touchesDown.isEmpty
+    if moving {
+      reported = false
+      if fast, dt > 0 { pacing.append(dt) }
+    } else if !reported {
+      reported = true
+      report?(scene.session.position())
+      logPacing(nodes: scene.model.nodes.count)
     }
+    pace(fast: moving)
   }
 
-  func node(at point: CGPoint) -> Int? { scene?.hit(point) }
+  private func logPacing(nodes: Int) {
+    #if DEBUG
+      defer { pacing.removeAll() }
+      guard pacing.count >= 30 else { return }
+      let sorted = pacing.sorted()
+      let mean = pacing.reduce(0, +) / Double(pacing.count)
+      let p95 = sorted[min(sorted.count - 1, sorted.count * 95 / 100)]
+      NSLog(
+        "DatalithGraph pacing nodes=%d frames=%d fps=%.1f mean=%.2fms p95=%.2fms max=%.2fms",
+        nodes, pacing.count, 1 / mean, mean * 1000, p95 * 1000, (sorted.last ?? 0) * 1000)
+    #endif
+  }
+
+  /// The node under `point`, without taking it: a touch there is the graph's, not the drawer's.
+  func node(at point: CGPoint) -> UInt32? {
+    scene?.session.hit(x: Float(point.x), y: Float(point.y))
+  }
 
   private func pair() -> (midpoint: CGPoint, distance: CGFloat)? {
     guard touchesDown.count == 2 else { return nil }
@@ -124,32 +173,25 @@ final class GraphTouchSurface: UIView {
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
     guard let scene else { return }
     touchesDown.formUnion(touches)
+    pace(fast: true)
     if touchesDown.count > 1 {
       usedTwoFingers = true
       hold?.cancel()
-      if moved && candidate != nil { scene.release() }
+      scene.session.release()
       candidate = nil
-      scene.beginInteraction()
-      if let pair = pair() {
-        pinch = (
-          scene.camera.world(pair.midpoint, in: bounds.size), scene.camera.zoom, pair.distance
-        )
-      }
+      pinch = pair()
       return
     }
     guard let touch = touches.first else { return }
     start = touch.location(in: self)
-    candidate = node(at: start)
-    if let candidate {
-      scene.beginInteraction()
-      let center = scene.camera.screen(scene.positions[candidate].cg, in: bounds.size)
-      grabOffset = CGVector(dx: center.x - start.x, dy: center.y - start.y)
+    candidate = scene.session.press(x: Float(start.x), y: Float(start.y))
+    if candidate != nil {
+      let point = start
       hold = Task { [weak self] in
         try? await Task.sleep(for: .milliseconds(500))
-        guard !Task.isCancelled, let self else { return }
-        self.held = true
-        scene.select(candidate)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        guard !Task.isCancelled, let self, let scene = self.scene else { return }
+        self.held = scene.session.longPress(x: Float(point.x), y: Float(point.y)) != nil
+        if self.held { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
       }
     }
   }
@@ -157,11 +199,12 @@ final class GraphTouchSurface: UIView {
   override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
     guard let scene else { return }
     if usedTwoFingers {
-      if let pair = pair(), let pinch {
-        scene.panning = true
-        scene.camera = .anchored(
-          pinch.world, at: pair.midpoint,
-          zoom: pinch.zoom * pair.distance / pinch.distance, in: bounds.size)
+      if let now = pair(), let before = pinch {
+        scene.session.pinch(
+          fromX: Float(before.midpoint.x), fromY: Float(before.midpoint.y),
+          toX: Float(now.midpoint.x), toY: Float(now.midpoint.y),
+          scale: Float(now.distance / before.distance))
+        pinch = now
       }
       return
     }
@@ -169,9 +212,7 @@ final class GraphTouchSurface: UIView {
     if moved || hypot(point.x - start.x, point.y - start.y) >= 8 {
       hold?.cancel()
       moved = true
-      if let candidate {
-        scene.drag(candidate, to: CGPoint(x: point.x + grabOffset.dx, y: point.y + grabOffset.dy))
-      }
+      if candidate != nil { scene.session.drag(x: Float(point.x), y: Float(point.y)) }
     }
   }
 
@@ -179,7 +220,19 @@ final class GraphTouchSurface: UIView {
     touchesDown.subtract(touches)
     guard touchesDown.isEmpty else { return }
     if !usedTwoFingers && !held && !moved, let scene {
-      if let candidate { open?(scene.data.nodes[candidate].path) } else { scene.select(nil) }
+      if let path = scene.session.tap(x: Float(start.x), y: Float(start.y)) {
+        lastTap = nil
+        dispatch?(.baseRowOpened(path: path))
+      } else if let last = lastTap, (touches.first?.timestamp ?? 0) - last.time < 0.35,
+        hypot(start.x - last.point.x, start.y - last.point.y) <= 20
+      {
+        scene.session.zoomAt(x: Float(start.x), y: Float(start.y), factor: 2)
+        lastTap = nil
+      } else {
+        lastTap = (touches.first?.timestamp ?? 0, start)
+      }
+    } else {
+      lastTap = nil
     }
     cancelTouch()
   }
@@ -188,13 +241,12 @@ final class GraphTouchSurface: UIView {
 
   private func cancelTouch() {
     hold?.cancel()
-    if moved && candidate != nil { scene?.release() }
+    scene?.session.release()
     candidate = nil
     moved = false
     held = false
     usedTwoFingers = false
     pinch = nil
-    scene?.panning = false
     touchesDown.removeAll()
   }
 }
@@ -214,9 +266,20 @@ private final class GraphNodeElement: UIAccessibilityElement {
     originalScene = surface.scene
     self.index = index
     super.init(accessibilityContainer: surface)
-    if let node = surface.scene?.data.nodes[index] {
+    if let scene = surface.scene {
+      let node = scene.model.nodes[index]
+      // The label as the canvas draws it, its class as the value: a file name would read like
+      // the sidebar's row of the same file.
       accessibilityLabel = node.label
+      accessibilityValue = node.className
       accessibilityIdentifier = "graph.node." + node.path
+      accessibilityCustomActions = [
+        UIAccessibilityCustomAction(name: scene.model.labels.neighbours) {
+          [weak surface] _ in
+          surface?.dispatch?(.graphNeighboursShown(path: node.path))
+          return true
+        }
+      ]
     }
   }
 
@@ -242,13 +305,13 @@ private final class GraphNodeElement: UIAccessibilityElement {
   override func accessibilityElementDidBecomeFocused() {
     super.accessibilityElementDidBecomeFocused()
     if let surface, !surface.bounds.intersects(accessibilityFrameInContainerSpace) {
-      scene?.find(index, animated: false)
+      scene?.session.find(node: UInt32(index), animated: false)
     }
   }
 
   override func accessibilityActivate() -> Bool {
     guard let surface, let scene else { return false }
-    surface.open?(scene.data.nodes[index].path)
+    surface.dispatch?(.baseRowOpened(path: scene.model.nodes[index].path))
     return true
   }
 }

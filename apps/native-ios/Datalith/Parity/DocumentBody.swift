@@ -5,7 +5,7 @@ import SwiftUI
 
 /// What the content area needs from the shell around it: the old image loader (until S9C), where
 /// each visit was left, a todo list's keyboard requests, a Base's covers, and the screens not moved
-/// to the core yet (the graph until S7, the image viewer until S9).
+/// to the core yet (the image viewer until S9).
 struct DocumentFrame {
   let loadImage: (String) async -> UIImage?
   /// Where `visit` was last left on screen, or where the core restores it.
@@ -22,8 +22,8 @@ struct DocumentFrame {
   let touchMoved: () -> Bool
   /// A card's cover.
   let cover: (String) async -> UIImage?
-  /// A Base's graph view, by its name: the old screen until S7.
-  let graph: (String) -> AnyView
+  /// A Base's graph view, by its session's number (`App.graph()`).
+  let graph: (UInt64) -> AnyView
   let image: () -> AnyView
 }
 

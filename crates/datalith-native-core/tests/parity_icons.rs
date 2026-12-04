@@ -380,9 +380,10 @@ fn one_action_one_icon() {
         }
     }
     // A floor that only proves the scan still reads call sites: they shrink as each slice moves an
-    // app's buttons into the catalog (S2I left iOS 9, S6 left iOS 2).
+    // app's buttons into the catalog (S2I left iOS 9, S6 left iOS 2, S7 left iOS none and Android
+    // its settings' Back). X1 deletes this test with the last legacy call site.
     assert!(
-        seen.iter().all(|count| *count >= 2),
+        seen[1] >= 1,
         "the call-site scan found too few labelled icons ({seen:?}): update labelled_icons"
     );
     let conflicts: Vec<String> = icons
