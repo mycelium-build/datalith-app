@@ -135,6 +135,33 @@ private struct CellField: UIViewRepresentable {
     var submit: (String) -> Void = { _ in }
     var cancel: () -> Void = {}
     private lazy var outside = UITapGestureRecognizer(target: self, action: #selector(save))
+    private var shown: NSObjectProtocol?
+
+    /// Once the keyboard is up, the table scrolls the field above it: the app draws under the
+    /// keyboard, so nothing else moves it.
+    private func avoidKeyboard() {
+      if let shown { NotificationCenter.default.removeObserver(shown) }
+      shown = NotificationCenter.default.addObserver(
+        forName: UIResponder.keyboardDidChangeFrameNotification, object: nil, queue: .main
+      ) { [weak self] note in
+        guard let self, self.isFirstResponder, let window = self.window,
+          let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        let top = window.convert(end, from: nil).minY - 8
+        let field = self.convert(self.bounds, to: window)
+        guard field.maxY > top else { return }
+        // The nearest scroll view that scrolls up and down: the table's, not its sideways one.
+        var view = self.superview
+        while let current = view {
+          if let scroll = current as? UIScrollView, scroll.contentSize.height > scroll.bounds.height + 1 {
+            scroll.setContentOffset(
+              CGPoint(x: scroll.contentOffset.x, y: scroll.contentOffset.y + field.maxY - top), animated: true)
+            return
+          }
+          view = current.superview
+        }
+      }
+    }
+    deinit { if let shown { NotificationCenter.default.removeObserver(shown) } }
 
     override func didMoveToWindow() {
       super.didMoveToWindow()
@@ -143,6 +170,7 @@ private struct CellField: UIViewRepresentable {
       outside.delegate = self
       outside.cancelsTouchesInView = false
       window.addGestureRecognizer(outside)
+      avoidKeyboard()
       becomeFirstResponder()
       selectedTextRange = textRange(from: beginningOfDocument, to: endOfDocument)
     }
@@ -203,76 +231,158 @@ private func heading(_ title: String) -> some View {
 
 /// Summary entries: the label, the summary's name and its value.
 private func summaries(_ entries: [BaseSummaryView], title: String?) -> some View {
-  VStack(alignment: .leading, spacing: 2) {
-    if let title { Text(title).fontWeight(.semibold) }
-    ForEach(entries, id: \.key) { entry in
-      HStack(spacing: 6) {
-        Text(entry.label)
-        Text(entry.title)
-        Text(entry.text).foregroundStyle(Theme.ink)
+  Summaries(entries: entries, title: title)
+}
+
+/// Summary entries, one per line; at an accessibility text size, all on one line that scrolls
+/// sideways, so the rows under them stay on the first screen.
+private struct Summaries: View {
+  let entries: [BaseSummaryView]
+  let title: String?
+  @Environment(\.dynamicTypeSize) private var size
+
+  var body: some View {
+    Group {
+      if size.isAccessibilitySize {
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 20) {
+            if let title { Text(title).fontWeight(.semibold).fixedSize() }
+            ForEach(entries, id: \.key) { entry($0).fixedSize() }
+          }
+          .padding(10)
+        }
+        .accessibilityIdentifier("base.summary")
+      } else {
+        VStack(alignment: .leading, spacing: 2) {
+          if let title { Text(title).fontWeight(.semibold) }
+          ForEach(entries, id: \.key) { entry($0) }
+        }
+        .padding(10)
       }
     }
+    .themeFont(.interface, .subheadline).foregroundStyle(Theme.muted)
+    .frame(maxWidth: .infinity, alignment: .leading).background(Theme.mutedSurface)
   }
-  .themeFont(.interface, .subheadline).foregroundStyle(Theme.muted).padding(10)
-  .frame(maxWidth: .infinity, alignment: .leading).background(Theme.mutedSurface)
+
+  private func entry(_ entry: BaseSummaryView) -> some View {
+    HStack(spacing: 6) {
+      Text(entry.label)
+      Text(entry.title)
+      Text(entry.text).foregroundStyle(Theme.ink)
+    }
+    .accessibilityElement(children: .combine)
+  }
 }
 
 /// A table: the title column pinned at the start, the others scrolling together sideways. Each
 /// row is one line, its title and its cells side by side, so they keep one height; a group's
-/// heading and summaries stay over its rows.
+/// heading and summaries stay over its rows. A column grows to its label's longest word, so a
+/// label breaks only between words; one too long for the screen ends in an ellipsis.
 private struct BaseTable: View {
   let grid: BaseGrid
   let base: BaseView
   let dispatch: (Action) -> Void
   @State private var sideways: CGFloat = 0
+  /// Each label's longest word, measured in the label's font, by column (-1: the title column).
+  @State private var words: [Int: CGFloat] = [:]
+  /// How far the keyboard covers the table.
+  @State private var keyboard: CGFloat = 0
   private let width: CGFloat = 148
   private let pinned: CGFloat = 150
+  /// A label's padding, and a point for rounding.
+  private let inset: CGFloat = 18
 
   var body: some View {
     let title = grid.titleColumn.map(Int.init)
     let others = grid.columns.indices.filter { $0 != title }
     GeometryReader { geo in
-      ScrollView(.vertical) {
-        ScrollView(.horizontal) {
-          VStack(alignment: .leading, spacing: 0) {
-            line {
-              titleCell {
-                Text(title.map { grid.columns[$0].label } ?? base.labels.name).fontWeight(.semibold)
-                  .foregroundStyle(Theme.muted)
+      let pinned = pinnedWidth(geo.size.width)
+      let cap = max(width, geo.size.width - pinned)
+      ScrollViewReader { proxy in
+        ScrollView(.vertical) {
+          ScrollView(.horizontal) {
+            VStack(alignment: .leading, spacing: 0) {
+              line {
+                titleCell(pinned) {
+                  label(title.map { grid.columns[$0].label } ?? base.labels.name, column: -1, cap: pinned)
+                }
+                ForEach(others, id: \.self) { i in
+                  valueCell(columnWidth(i, cap: cap)) { label(grid.columns[i].label, column: i, cap: cap) }
+                }
               }
-              ForEach(others, id: \.self) { i in
-                valueCell { Text(grid.columns[i].label).fontWeight(.semibold).foregroundStyle(Theme.muted) }
-              }
-            }
-            ForEach(Array(grid.groups.enumerated()), id: \.offset) { _, group in
-              if let title = group.title {
-                heading(title).frame(width: geo.size.width, alignment: .leading).offset(x: sideways)
-                  .overlay(alignment: .bottom) { Theme.border.frame(height: 1) }
-              }
-              if !group.summaries.isEmpty {
-                summaries(group.summaries, title: nil).frame(width: geo.size.width).offset(x: sideways)
-              }
-              ForEach(group.rows, id: \.path) { row in
-                line {
-                  titleCell { RowTitle(row: row, dispatch: dispatch) }
-                    .modifier(RowActions(base: base, path: row.path, dispatch: dispatch))
-                    .accessibilityIdentifier("base.row." + row.path)
-                  ForEach(others, id: \.self) { i in
-                    valueCell {
-                      BaseCell(row: row, column: grid.columns[i].key, index: i, editor: base.cell, dispatch: dispatch)
+              .accessibilityIdentifier("base.columns")
+              ForEach(Array(grid.groups.enumerated()), id: \.offset) { _, group in
+                if let title = group.title {
+                  heading(title).frame(width: geo.size.width, alignment: .leading).offset(x: sideways)
+                    .overlay(alignment: .bottom) { Theme.border.frame(height: 1) }
+                }
+                if !group.summaries.isEmpty {
+                  summaries(group.summaries, title: nil).frame(width: geo.size.width).offset(x: sideways)
+                }
+                ForEach(group.rows, id: \.path) { row in
+                  line {
+                    titleCell(pinned) { RowTitle(row: row, dispatch: dispatch) }
+                      .modifier(RowActions(base: base, path: row.path, dispatch: dispatch))
+                      .accessibilityIdentifier("base.row." + row.path)
+                    ForEach(others, id: \.self) { i in
+                      valueCell(columnWidth(i, cap: cap)) {
+                        BaseCell(row: row, column: grid.columns[i].key, index: i, editor: base.cell, dispatch: dispatch)
+                      }
+                      .id(cellId(row.path, grid.columns[i].key))
                     }
                   }
                 }
               }
             }
           }
+          .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x + $0.contentInsets.leading } action: {
+            _, x in sideways = max(0, x)
+          }
+          if !grid.footer.isEmpty { summaries(grid.footer, title: base.labels.summary) }
         }
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x + $0.contentInsets.leading } action: {
-          _, x in sideways = max(0, x)
+        // The app draws under the keyboard (the shell ignores the safe area): the table keeps its
+        // rows over the keyboard itself; the edited field scrolls itself above it (CellField).
+        .safeAreaPadding(.bottom, keyboard)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) {
+          let end = ($0.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .null
+          keyboard = end.isNull ? 0 : max(0, geo.frame(in: .global).maxY - end.minY)
         }
-        if !grid.footer.isEmpty { summaries(grid.footer, title: base.labels.summary) }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+          keyboard = 0
+        }
+        .onChange(of: base.cell.map { cellId($0.row, $0.column) }) { reveal(proxy) }
       }
     }
+  }
+
+  private func cellId(_ row: String, _ column: String) -> String { "cell:" + row + "\u{1}" + column }
+
+  private func reveal(_ proxy: ScrollViewProxy) {
+    guard let cell = base.cell else { return }
+    withAnimation { proxy.scrollTo(cellId(cell.row, cell.column)) }
+  }
+
+  private func pinnedWidth(_ screen: CGFloat) -> CGFloat {
+    min(max(pinned, (words[-1] ?? 0) + inset), screen / 2)
+  }
+
+  private func columnWidth(_ column: Int, cap: CGFloat) -> CGFloat {
+    min(max(width, (words[column] ?? 0) + inset), cap)
+  }
+
+  /// A column's label: it wraps between words; a word wider than the screen allows ends it in an
+  /// ellipsis, and VoiceOver reads the whole label.
+  private func label(_ text: String, column: Int, cap: CGFloat) -> some View {
+    let parts: [Substring] = text.split(separator: " ")
+    let word = parts.max(by: { $0.count < $1.count }).map { String($0) } ?? text
+    let fits = (words[column] ?? 0) + inset <= cap
+    return Text(text).fontWeight(.semibold).foregroundStyle(Theme.muted)
+      .lineLimit(fits ? nil : 1).truncationMode(.tail)
+      .accessibilityLabel(text)
+      .background(alignment: .leading) {
+        Text(word).fontWeight(.semibold).fixedSize().hidden()
+          .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { words[column] = $0 }
+      }
   }
 
   /// One line of the table: its cells share the tallest one's height.
@@ -283,13 +393,13 @@ private struct BaseTable: View {
   }
 
   /// The title column's cell: it stays at the start while the other cells scroll under it.
-  private func titleCell<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+  private func titleCell<Content: View>(_ width: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
     content().padding(.horizontal, 8)
-      .frame(width: pinned, alignment: .leading).frame(minHeight: 48, maxHeight: .infinity)
+      .frame(width: width, alignment: .leading).frame(minHeight: 48, maxHeight: .infinity)
       .background(Theme.panel).offset(x: sideways).zIndex(1)
   }
 
-  private func valueCell<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+  private func valueCell<Content: View>(_ width: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
     content().padding(.horizontal, 8)
       .frame(width: width, alignment: .leading).frame(minHeight: 48, maxHeight: .infinity)
   }

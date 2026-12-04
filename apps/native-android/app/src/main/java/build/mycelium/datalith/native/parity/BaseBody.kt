@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -279,57 +280,113 @@ private fun GroupTitle(title: String) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Summaries(entries: List<BaseSummaryView>, heading: String?) {
     if (entries.isEmpty()) return
+    // At a large text size the entries share one line that scrolls sideways, so the rows under
+    // them stay on the first screen.
+    val compact = LocalDensity.current.fontScale >= 1.5f
     Column(
         Modifier.fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .background(colors.hairline, RoundedCornerShape(6.dp))
+            .then(if (compact) Modifier.testTag("base.summary") else Modifier)
             .padding(8.dp)
     ) {
-        heading?.let { Text(it, color = colors.muted, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
-        for (entry in entries)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(entry.label, color = colors.muted, fontSize = 13.sp)
-                Text(entry.title, color = colors.muted, fontSize = 13.sp)
-                Text(entry.text, color = colors.fg, fontSize = 13.sp)
+        if (compact) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                heading?.let {
+                    Text(it, color = colors.muted, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, softWrap = false)
+                }
+                for (entry in entries) Row(Modifier.semantics(mergeDescendants = true) {}) { SummaryEntry(entry) }
             }
+            return@Column
+        }
+        heading?.let { Text(it, color = colors.muted, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
+        for (entry in entries) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { SummaryEntry(entry) }
     }
+}
+
+/** A summary entry: the label, the summary's name and its value. */
+@Composable
+private fun SummaryEntry(entry: BaseSummaryView) {
+    Text(entry.label, color = colors.muted, fontSize = 13.sp, softWrap = false)
+    Spacer(Modifier.width(6.dp))
+    Text(entry.title, color = colors.muted, fontSize = 13.sp, softWrap = false)
+    Spacer(Modifier.width(6.dp))
+    Text(entry.text, color = colors.fg, fontSize = 13.sp, softWrap = false)
 }
 
 private val COLUMN = 148.dp
 
-/** A table: the title column pinned at the start, the others scrolling together sideways. */
+/**
+ * A column's label: it wraps between words; a word wider than the screen allows ends it in an
+ * ellipsis, and TalkBack reads the whole label.
+ */
+@Composable
+private fun ColumnLabel(text: String, key: String, width: Dp, fits: Boolean, horizontal: Dp) {
+    Text(
+        text,
+        Modifier.width(width)
+            .testTag("base.column.$key")
+            .semantics { contentDescription = text }
+            .padding(horizontal = horizontal, vertical = 10.dp),
+        color = colors.muted,
+        fontFamily = fonts.headings,
+        fontSize = 13.sp,
+        maxLines = if (fits) Int.MAX_VALUE else 1,
+        overflow = if (fits) TextOverflow.Clip else TextOverflow.Ellipsis,
+    )
+}
+
+/**
+ * A table: the title column pinned at the start, the others scrolling together sideways. A column
+ * grows to its label's longest word, so a label breaks only between words.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Table(grid: BaseGrid, base: BaseView, frame: DocumentFrame, dispatch: (Action) -> Unit) {
     val sideways = rememberScrollState()
     val title = grid.titleColumn?.toInt()
     val others = grid.columns.indices.filter { it != title }
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val headings = fonts.headings
+    /** A label's widest word, in the label's font. */
+    fun word(label: String): Dp =
+        label.split(' ').filter { it.isNotEmpty() }.maxOfOrNull {
+            with(density) {
+                measurer.measure(it, TextStyle(fontFamily = headings, fontSize = 13.sp), softWrap = false)
+                    .size.width.toDp()
+            }
+        } ?: 0.dp
+    val titleLabel = title?.let { grid.columns[it].label } ?: base.labels.name
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val pinned = minOf(maxWidth * .4f, 180.dp)
+        // Each label's padding, and a point for rounding.
+        val titleWord = word(titleLabel) + 34.dp
+        val pinned = minOf(maxOf(minOf(maxWidth * .4f, 180.dp), titleWord), maxWidth / 2)
+        val cap = maxOf(COLUMN, maxWidth - pinned)
+        val words = others.associateWith { word(grid.columns[it].label) + 18.dp }
+        val widths = words.mapValues { (_, w) -> minOf(maxOf(COLUMN, w), cap) }
         LazyColumn(
             Modifier.fillMaxSize().onGloballyPositioned { frame.tableBounds(-1, it.boundsInRoot()) },
             state = frame.baseList,
         ) {
             item("columns") {
                 TableLine {
-                    Text(
-                        title?.let { grid.columns[it].label } ?: base.labels.name,
-                        Modifier.width(pinned).padding(horizontal = 16.dp, vertical = 10.dp),
-                        color = colors.muted,
-                        fontFamily = fonts.headings,
-                        fontSize = 13.sp,
-                    )
+                    ColumnLabel(titleLabel, "title", pinned, titleWord <= pinned, 16.dp)
                     Row(Modifier.horizontalScroll(sideways)) {
                         for (i in others)
-                            Text(
+                            ColumnLabel(
                                 grid.columns[i].label,
-                                Modifier.width(COLUMN).padding(horizontal = 8.dp, vertical = 10.dp),
-                                color = colors.muted,
-                                fontFamily = fonts.headings,
-                                fontSize = 13.sp,
+                                grid.columns[i].key,
+                                widths.getValue(i),
+                                words.getValue(i) <= cap,
+                                8.dp,
                             )
                     }
                 }
@@ -356,7 +413,7 @@ private fun Table(grid: BaseGrid, base: BaseView, frame: DocumentFrame, dispatch
                                     i,
                                     base.cell,
                                     dispatch,
-                                    Modifier.width(COLUMN).padding(horizontal = 8.dp),
+                                    Modifier.width(widths.getValue(i)).padding(horizontal = 8.dp),
                                 )
                         }
                     }

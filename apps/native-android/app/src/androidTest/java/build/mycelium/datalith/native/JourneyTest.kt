@@ -22,6 +22,7 @@ import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import androidx.compose.ui.unit.dp
 
 /**
  * Journeys the S1 review walked and found broken on Android (and checked on iOS): each through
@@ -387,5 +388,74 @@ class JourneyTest {
         Core.await { shell, _ -> shell.sheet == null }
         ui.onNodeWithText(Core.app.store.sidebar.value.vaultName).performClick()
         Core.await { shell, _ -> shell.sheet is SheetView.Vaults }
+    }
+
+    /**
+     * Re-check 9ffd62d1: at the largest font and display sizes the grouped table's column
+     * labels break only between words ("Auth|or" before), and the first row shows on the first
+     * screen under the group's summary.
+     */
+    @Test
+    fun groupedTableAtLargestTextKeepsWordsAndShowsFirstRow() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun shell(command: String) = automation.executeShellCommand(command).close()
+        // Settings' largest Display size: 160 dpi per 320 dp across the narrow side.
+        val metrics = ui.activity.resources.displayMetrics
+        val narrow = minOf(metrics.widthPixels, metrics.heightPixels)
+        val largest = 160 * narrow / 320
+        shell("settings put system font_scale 2.0")
+        shell("wm density $largest")
+        try {
+            ui.waitUntil(15000) {
+                ui.activity.resources.configuration.let { it.fontScale >= 2f && it.densityDpi == largest }
+            }
+            ui.waitForIdle()
+            copy("examples/bases/Library.base")
+            fun table() = ((Core.document.body as? DocumentBody.Base)?.base?.body as? BaseBody.Table)?.grid
+            Core.awaitDocument { table()?.groups?.isNotEmpty() == true }
+            val grid = requireNotNull(table())
+            val first = grid.groups.first { it.rows.isNotEmpty() }.rows.first().path
+            ui.waitForIdle()
+            capture("table-max")
+            ui.waitUntilAtLeastOneExists(hasTestTag("base.row.$first"), 2000)
+            for (column in grid.columns.filter { it.key != "title" && it.key != "file.name" }.take(3)) {
+                val label = tag("base.column.${column.key}")
+                val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+                val text = layout.single()
+                for (line in 1 until text.lineCount) {
+                    val start = text.getLineStart(line)
+                    assertTrue(
+                        "${column.label} breaks inside a word at $start",
+                        column.label[start - 1].isWhitespace() || column.label[start].isWhitespace(),
+                    )
+                }
+            }
+            val row = tag("base.row.$first").fetchSemanticsNode().boundsInRoot
+            val screen = ui.activity.window.decorView.height
+            // Above the bottom bar.
+            val bar = with(ui.density) { 80.dp.toPx() }
+            assertTrue("the first row is under the first screen", row.bottom <= screen - bar)
+        } finally {
+            shell("settings put system font_scale 1.0")
+            shell("wm density reset")
+        }
+    }
+
+    /** The screen, every window, as evidence: /data/local/tmp/datalith-captures/[name].png. */
+    private fun capture(name: String) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val png = java.io.ByteArrayOutputStream()
+        automation.takeScreenshot()?.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, png)
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                automation.executeShellCommand("mkdir -p /data/local/tmp/datalith-captures")
+            )
+            .use { it.readBytes() }
+        val (output, input) =
+            automation.executeShellCommandRw("tee /data/local/tmp/datalith-captures/$name.png")
+        val drain = Thread { android.os.ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() } }
+        drain.start()
+        android.os.ParcelFileDescriptor.AutoCloseOutputStream(input).use { it.write(png.toByteArray()) }
+        drain.join()
     }
 }

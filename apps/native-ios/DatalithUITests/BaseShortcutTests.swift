@@ -124,4 +124,73 @@ final class BaseShortcutTests: XCTestCase {
       XCTAssertEqual(cell.frame.midY, title.frame.midY, accuracy: 4, name)
     }
   }
+
+  /// The sample vault's Library, its first view the grouped "Library by status".
+  private func launchLibrary(_ arguments: [String] = []) throws -> XCUIApplication {
+    continueAfterFailure = false
+    let sample = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "vault", withExtension: nil))
+    let vault = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.copyItem(at: sample, to: vault)
+    addTeardownBlock { try FileManager.default.removeItem(at: vault) }
+    let app = XCUIApplication()
+    app.launchArguments = ["-DatalithVault", vault.path, "-DatalithDocument", "examples/bases/Library.base",
+                           "-defaultOpenMode", "reading"] + arguments
+    app.launch()
+    addTeardownBlock { @MainActor in app.terminate() }
+    XCTAssertTrue(app.staticTexts["base.view"].waitForExistence(timeout: 10))
+    XCTAssertEqual(app.staticTexts["base.view"].label, "Library by status")
+    return app
+  }
+
+  private func capture(_ app: XCUIApplication, _ name: String) {
+    let shot = XCTAttachment(screenshot: app.screenshot())
+    shot.name = name
+    shot.lifetime = .keepAlways
+    add(shot)
+  }
+
+  /// At the largest text size the grouped table's column labels keep their words whole, and its
+  /// first row shows on the first screen under the group's summary (re-check 9ffd62d1: "Autho|r",
+  /// and a summary taller than the screen).
+  func testGroupedTableAtLargestTextKeepsWordsAndShowsFirstRow() throws {
+    let app = try launchLibrary(
+      ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue])
+    let title = app.staticTexts["Title"].firstMatch
+    XCTAssertTrue(title.waitForExistence(timeout: 5))
+    let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'base.row.'")).firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
+    capture(app, "table-max")
+    for word in ["Author", "Status", "Rating"] {
+      let label = app.staticTexts[word].firstMatch
+      XCTAssertTrue(label.exists, word)
+      // One word, one line: as tall as the one-line "Title", and at least as wide.
+      XCTAssertLessThan(label.frame.height, title.frame.height * 1.4, word)
+      XCTAssertGreaterThanOrEqual(label.frame.width, title.frame.width, word)
+    }
+    let window = app.windows.firstMatch.frame
+    XCTAssertLessThan(row.frame.maxY, window.maxY - 60, "The first row is under the first screen.")
+  }
+
+  /// A cell edited near the bottom of the table comes up over the keyboard (re-check 9ffd62d1).
+  func testEditedCellNearTheBottomStaysOverTheKeyboard() throws {
+    let app = try launchLibrary()
+    let cells = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'status, '"))
+    XCTAssertTrue(cells.firstMatch.waitForExistence(timeout: 5))
+    let window = app.windows.firstMatch.frame
+    let low = cells.allElementsBoundByIndex
+      .filter { $0.isHittable && $0.frame.midY > window.height * 0.6 && $0.frame.maxY < window.maxY - 60 }
+      .max { $0.frame.midY < $1.frame.midY }
+    let cell = try XCTUnwrap(low, "No status cell in the screen's lower part.")
+    cell.tap()
+    let editor = app.textFields["base.cellEditor"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 5))
+    let keyboard = app.keyboards.firstMatch
+    XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+    let above = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+      editor.frame.maxY <= keyboard.frame.minY && editor.frame.minY >= window.minY
+    }, object: nil)
+    let result = XCTWaiter.wait(for: [above], timeout: 3)
+    capture(app, "cell-keyboard")
+    XCTAssertEqual(result, .completed, "The edited cell is under the keyboard.")
+  }
 }
