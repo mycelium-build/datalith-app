@@ -403,11 +403,12 @@ mod tests {
     /// the vault variant places the file in the vault's state directory.
     fn config_file(name: &str, content: &str, inside_vault: bool) -> PathBuf {
         let dir = temp_config_dir(name);
-        let state = dir.join(datalith_vault::DATALITH_DIR_NAME);
-        fs::create_dir_all(if inside_vault { &state } else { &dir }).unwrap();
         if inside_vault {
-            fs::write(state.join(vault::VAULT_FILE), content).unwrap();
+            let path = vault::file(&dir);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
         } else {
+            fs::create_dir_all(&dir).unwrap();
             fs::write(dir.join(global::GLOBAL_FILE), content).unwrap();
         }
         dir

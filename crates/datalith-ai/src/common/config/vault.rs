@@ -9,15 +9,20 @@ use anyhow::{Context, Result};
 
 use serde::Deserialize;
 
+use datalith_core::channel::Channel;
+
 use super::SortingTable;
 
 /// File name of the per-vault overrides inside the vault's state folder.
 pub(super) const VAULT_FILE: &str = "sorting.toml";
 
-/// The overrides file of the vault rooted at `vault_root`.
+/// The overrides file of the vault rooted at `vault_root`,
+/// in the channel's part of the state folder, like the app's other vault state.
 pub(super) fn file(vault_root: &Path) -> PathBuf {
-    vault_root
-        .join(datalith_vault::DATALITH_DIR_NAME)
+    let state = vault_root.join(datalith_vault::DATALITH_DIR_NAME);
+    Channel::current()
+        .vault_directory()
+        .map_or_else(|| state.clone(), |channel| state.join(channel))
         .join(VAULT_FILE)
 }
 
@@ -71,10 +76,8 @@ mod tests {
     use std::fs;
 
     fn vault_file(name: &str, content: &str) -> PathBuf {
-        let root = temp_config_dir(name);
-        let state = root.join(datalith_vault::DATALITH_DIR_NAME);
-        fs::create_dir_all(&state).unwrap();
-        let path = state.join(VAULT_FILE);
+        let path = file(&temp_config_dir(name));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, content).unwrap();
         path
     }
@@ -124,15 +127,16 @@ mod tests {
     }
 
     #[test]
-    fn the_vault_file_lives_in_the_state_folder() {
+    fn the_vault_file_lives_in_the_channel_state_folder() {
         let root = temp_config_dir("vault-path");
+        let state = root.join(datalith_vault::DATALITH_DIR_NAME);
 
         let path = file(&root);
 
-        assert!(
-            path.ends_with(
-                std::path::Path::new(datalith_vault::DATALITH_DIR_NAME).join(VAULT_FILE)
-            )
+        let expected = Channel::current().vault_directory().map_or_else(
+            || state.join(VAULT_FILE),
+            |channel| state.join(channel).join(VAULT_FILE),
         );
+        assert_eq!(path, expected);
     }
 }

@@ -1,6 +1,7 @@
 //! Provider API keys, stored in the OS keychain.
 //!
-//! One key per provider: service `datalith`, account = the provider's name.
+//! One key per provider: service = the channel's stem (`datalith`, `datalith-preview`,
+//! `datalith-dev`), account = the provider's name.
 //! Nothing else stores keys.
 //! An absent key is the normal case for local services and means the request carries no `Authorization` header.
 
@@ -8,11 +9,10 @@ use anyhow::{Context, Result};
 
 use keyring::Entry;
 
-/// The keychain service all Datalith keys live under.
-const SERVICE: &str = "datalith";
+use datalith_core::channel::Channel;
 
 fn entry(provider: &str) -> Result<Entry> {
-    Entry::new(SERVICE, provider)
+    Entry::new(Channel::current().stem(), provider)
         .with_context(|| format!("The OS keychain is unavailable for provider {provider}"))
 }
 
