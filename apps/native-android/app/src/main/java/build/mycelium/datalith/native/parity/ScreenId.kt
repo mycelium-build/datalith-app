@@ -459,6 +459,24 @@ internal fun DocumentCaption(view: DocumentView) {
     }
 }
 
+/** A file in editing: its caption, then its name, as iOS keeps it in its title bar. */
+@Composable
+internal fun EditingHeader(view: DocumentView) {
+    DocumentCaption(view)
+    Text(
+        view.title,
+        Modifier.fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+            .testTag("documentTitle")
+            .semantics { heading() },
+        color = colors.fg,
+        fontFamily = fonts.headings,
+        fontSize = 20.sp,
+        maxLines = 1,
+        overflow = TextOverflow.MiddleEllipsis,
+    )
+}
+
 /** No file open: the hint toward the sidebar, for the first launches. */
 @Composable
 private fun EmptyContent(hint: String?, modifier: Modifier) {

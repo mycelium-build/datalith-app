@@ -85,4 +85,43 @@ final class BaseShortcutTests: XCTestCase {
     XCTAssertTrue(app.buttons["rating, 9"].waitForExistence(timeout: 5))
     XCTAssertFalse(editor.exists)
   }
+
+  /// A grouped table keeps each row's cells beside its title, long titles and headings included
+  /// (X3: "Cal Newport" faced the next row's title).
+  func testGroupedTableCellsStayOnTheirRow() throws {
+    continueAfterFailure = false
+    let vault = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: false)
+    addTeardownBlock { try FileManager.default.removeItem(at: vault) }
+    try """
+    filters: 'file.ext == "md"'
+    views:
+      - type: table
+        name: Shelf
+        groupBy: {property: status, direction: ASC}
+        order: [file.name, author, status]
+        summaries: {author: Filled}
+    """.write(to: vault.appendingPathComponent("Shelf.base"), atomically: true, encoding: .utf8)
+    let books = [
+      ("A very long book title that wraps over lines", "Ann", "backlog"),
+      ("Short", "Bob", "done"), ("Another quite long title for a book", "Cid", "done"),
+      ("Last", "Dee", "reading"),
+    ]
+    for (name, author, status) in books {
+      try "---\nauthor: \(author)\nstatus: \(status)\n---\n".write(
+        to: vault.appendingPathComponent(name + ".md"), atomically: true, encoding: .utf8)
+    }
+    let app = XCUIApplication()
+    app.launchArguments = ["-DatalithVault", vault.path, "-DatalithDocument", "Shelf.base"]
+    app.launch()
+    addTeardownBlock { @MainActor in app.terminate() }
+    XCTAssertTrue(app.staticTexts["base.view"].waitForExistence(timeout: 10))
+    for (name, author, _) in books {
+      let title = app.buttons["base.row." + name + ".md"]
+      XCTAssertTrue(title.waitForExistence(timeout: 5), name)
+      let cell = app.buttons["author, " + author].firstMatch
+      XCTAssertTrue(cell.exists, author)
+      XCTAssertEqual(cell.frame.midY, title.frame.midY, accuracy: 4, name)
+    }
+  }
 }

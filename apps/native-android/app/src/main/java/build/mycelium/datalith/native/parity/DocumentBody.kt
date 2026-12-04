@@ -85,6 +85,8 @@ class DocumentFrame(
     /** A Base's graph view, by its session's number (`App.graph()`). */
     val graph: @Composable (ULong) -> Unit,
     val image: @Composable () -> Unit,
+    /** A board's card is held: the shell's pans leave the gesture to it. */
+    val cardHeld: (Boolean) -> Unit = {},
 )
 
 /** The content of the file the core shows, or its empty state. */

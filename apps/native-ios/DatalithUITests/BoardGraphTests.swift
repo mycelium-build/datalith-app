@@ -82,6 +82,36 @@ final class BoardGraphTests: XCTestCase {
       app.buttons["kanban.tab.reading"].wait(for: \.label, toEqual: "reading (2)", timeout: 6))
   }
 
+  /// A long press then a drag onto a column's tab moves the card, as Move to… does.
+  func testDraggingToAColumnTabMovesTheCard() throws {
+    let (app, vault) = try launch()
+    let card = app.buttons["kanban.card.Atlas.md"]
+    let tab = app.buttons["kanban.tab.reading"]
+    card.press(forDuration: 0.8, thenDragTo: tab)
+    XCTAssertTrue(tab.wait(for: \.label, toEqual: "reading (2)", timeout: 5))
+    XCTAssertFalse(app.buttons["kanban.move.reading"].exists, "the drag opened the sheet")
+    let note = try String(contentsOf: vault.appendingPathComponent("Atlas.md"), encoding: .utf8)
+    XCTAssertTrue(note.contains("status: reading"))
+  }
+
+  /// Held at the screen's edge, a card turns the page and drops in the next column.
+  func testDragAcrossTheBoard() throws {
+    let (app, vault) = try launch()
+    let card = app.buttons["kanban.card.Atlas.md"]
+    let tab = app.buttons["kanban.tab.reading"]
+    let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    if UIDevice.current.userInterfaceIdiom == .pad {
+      card.press(forDuration: 0.8, thenDragTo: app.buttons["kanban.card.Birch.md"])
+    } else {
+      let edge = app.coordinate(withNormalizedOffset: .zero)
+        .withOffset(CGVector(dx: app.frame.maxX - 16, dy: card.frame.midY))
+      start.press(forDuration: 0.8, thenDragTo: edge, withVelocity: .slow, thenHoldForDuration: 1.2)
+    }
+    XCTAssertTrue(tab.wait(for: \.label, toEqual: "reading (2)", timeout: 5))
+    let note = try String(contentsOf: vault.appendingPathComponent("Atlas.md"), encoding: .utf8)
+    XCTAssertTrue(note.contains("status: reading"))
+  }
+
   func testLongPressSelectsGraphNodeWithoutOpeningIt() throws {
     let (app, _) = try launch(graph: stationaryGraph)
     let node = app.buttons["graph.node.Atlas.md"]

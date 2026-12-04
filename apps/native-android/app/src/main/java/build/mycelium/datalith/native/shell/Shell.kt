@@ -34,7 +34,7 @@ import build.mycelium.datalith.core.SettingsPageId
 import build.mycelium.datalith.core.ShellView
 import build.mycelium.datalith.core.SidebarView
 import build.mycelium.datalith.native.app.Words
-import build.mycelium.datalith.native.parity.DocumentCaption
+import build.mycelium.datalith.native.parity.EditingHeader
 import build.mycelium.datalith.native.parity.DocumentFrame
 import build.mycelium.datalith.native.parity.DocumentHost
 import build.mycelium.datalith.native.parity.RouteHost
@@ -209,13 +209,14 @@ private fun Content(
                 val start =
                     (view.body as? DocumentBody.NoteEditing)?.editor
                         ?: (view.body as? DocumentBody.BaseDefinition)?.editor
-                start?.let { NoteEditor(it, editor, scroll, anchor) { DocumentCaption(view) } }
+                start?.let { NoteEditor(it, editor, scroll, anchor) { EditingHeader(view) } }
             },
             todoList = documentList,
             todoTyping = { todoEditing = it },
             bottom = barPadding,
             viewport = s.viewport,
             baseList = s.viewport.list("rows"),
+            cardHeld = { graphHold.holding = it },
             cover = { path, width -> vm.cover(path, width) },
             graph = { id ->
                 // The core hands the session over before the update that names it.

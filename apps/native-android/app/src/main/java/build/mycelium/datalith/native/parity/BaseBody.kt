@@ -2,6 +2,7 @@ package build.mycelium.datalith.native.parity
 
 import build.mycelium.datalith.core.ShortcutId
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
@@ -61,6 +62,17 @@ import build.mycelium.datalith.native.theme.colors
 import build.mycelium.datalith.native.theme.fonts
 import build.mycelium.datalith.native.theme.pixel
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 // The registry of BaseBody (architecture §12.7): how each body of a Base view is drawn. The core
 // holds the rows, cells, groups and summaries; a tap, a long press and a typed cell go back to it.
@@ -421,19 +433,24 @@ private fun Lines(
 /** A card, of Cards and of a board alike (decision 11): its cover, its title and one muted line. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Card(row: BaseRowView, base: BaseView, frame: DocumentFrame, dispatch: (Action) -> Unit, tag: String) {
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .background(colors.hairline)
-            .testTag("$tag.${row.path}")
-            .combinedClickable(
-                onClick = { dispatch(Action.BaseRowOpened(row.path)) },
-                onLongClick = { dispatch(Action.BaseRowLongPressed(row.path)) },
-            )
-            .semantics(mergeDescendants = true, properties = rowActions(base, row.path, dispatch))
-    ) {
-        row.cover?.let { Cover(it, frame) }
+private fun Card(
+    row: BaseRowView,
+    base: BaseView,
+    frame: DocumentFrame,
+    dispatch: (Action) -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+    hold: Boolean = true,
+    opens: () -> Boolean = { true },
+    drag: Modifier = Modifier,
+) {
+    // At the largest text the cover is a thumbnail beside the title, so a screen still shows
+    // several cards (as on iOS).
+    val side = LocalDensity.current.fontScale >= 1.5f
+    val body: @Composable () -> Unit = {
+        row.cover?.let {
+            if (side) Box(Modifier.padding(8.dp).width(64.dp)) { Cover(it, frame) } else Cover(it, frame)
+        }
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(row.title, color = colors.fg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             row.line?.let {
@@ -441,6 +458,26 @@ private fun Card(row: BaseRowView, base: BaseView, frame: DocumentFrame, dispatc
             }
         }
     }
+    val card =
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(colors.hairline)
+            .testTag("$tag.${row.path}")
+            .then(
+                // A board's long press comes from the board, which also drags: a long click here
+                // would take the gesture from it.
+                if (hold)
+                    Modifier.combinedClickable(
+                        onClick = { dispatch(Action.BaseRowOpened(row.path)) },
+                        onLongClick = { dispatch(Action.BaseRowLongPressed(row.path)) },
+                    )
+                else Modifier.clickable { if (opens()) dispatch(Action.BaseRowOpened(row.path)) }
+            )
+            // The board's hold and drag, after the click: it sees the release first.
+            .then(drag)
+            .semantics(mergeDescendants = true, properties = rowActions(base, row.path, dispatch))
+    if (side) Row(card) { body() } else Column(card) { body() }
 }
 
 /** A card's cover: a vault image or a web address, through the shell's loader. */
@@ -477,10 +514,18 @@ private fun Cards(grid: BaseGrid, base: BaseView, frame: DocumentFrame, dispatch
     }
 }
 
+/** A card held on a board: where it comes from and where the finger is, in the root. */
+private class CardDrag(val row: BaseRowView, val origin: String, val start: Offset) {
+    var point by mutableStateOf(start)
+    val moved: Boolean
+        get() = (point - start).getDistance() > 8f
+}
+
 /**
  * A board: its columns as pages with their tabs, cards as in Cards. A tap opens a card; a long
- * press gives its sheet (Move to…, its file's actions). The page shown is the core's New card
- * column, and is kept with the visit.
+ * press gives its sheet (Move to…, its file's actions); a long press then a drag onto a tab or a
+ * column moves the card there, as Move to… does (`KanbanCardMoved`). Held at the screen's edge, a
+ * card pages the board. The page shown is the core's New card column, and is kept with the visit.
  */
 @Composable
 private fun Board(grid: BaseGrid, base: BaseView, frame: DocumentFrame, dispatch: (Action) -> Unit) {
@@ -490,6 +535,19 @@ private fun Board(grid: BaseGrid, base: BaseView, frame: DocumentFrame, dispatch
             ?: frame.viewport.page.coerceIn(0, maxOf(0, groups.size - 1))
     val pager = rememberPagerState(start) { groups.size }
     val scope = rememberCoroutineScope()
+    var drag by remember { mutableStateOf<CardDrag?>(null) }
+    var released by remember { mutableLongStateOf(0L) }
+    val tabs = remember { mutableStateMapOf<String, Rect>() }
+    var pages by remember { mutableStateOf(Rect.Zero) }
+    val edge = with(LocalDensity.current) { 32.dp.toPx() }
+    // The column under a point: a tab first, else the page shown.
+    fun destination(point: Offset): String? =
+        tabs.entries.firstOrNull { it.value.contains(point) }?.key
+            ?: groups.getOrNull(pager.currentPage)?.key?.takeIf { pages.contains(point) }
+    val target =
+        drag?.takeIf { it.moved && it.row.movable }?.let { held ->
+            destination(held.point)?.takeIf { it != held.origin }
+        }
     // The column the core shows: a card moved there.
     LaunchedEffect(grid.column) {
         val index = groups.indexOfFirst { it.key == grid.column }
@@ -502,41 +560,129 @@ private fun Board(grid: BaseGrid, base: BaseView, frame: DocumentFrame, dispatch
                 groups.getOrNull(page)?.let { dispatch(Action.KanbanColumnShown(it.key)) }
             }
     }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-            groups.forEachIndexed { index, group ->
-                val active = pager.currentPage == index
-                Box(
-                    Modifier.heightIn(min = 48.dp)
-                        .testTag("kanban.tab.${group.heading.orEmpty()}")
-                        .semantics { if (active) selected = true }
-                        .clickable(role = Role.Tab) {
-                            scope.launch { pager.animateScrollToPage(index) }
-                        }
-                        .padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.Center,
+    // A card held at an edge of the pages turns them, one every half second.
+    val direction =
+        drag?.takeIf { it.moved && it.row.movable && pages != Rect.Zero }?.point?.let {
+            if (it.x < pages.left + edge) -1 else if (it.x > pages.right - edge) 1 else 0
+        } ?: 0
+    LaunchedEffect(direction) {
+        while (direction != 0) {
+            delay(500)
+            val next = pager.currentPage + direction
+            if (next !in groups.indices) break
+            pager.animateScrollToPage(next)
+        }
+    }
+    var corner by remember { mutableStateOf(Offset.Zero) }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { corner = it.positionInRoot() }) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+                groups.forEachIndexed { index, group ->
+                    val active = pager.currentPage == index
+                    Box(
+                        Modifier.heightIn(min = 48.dp)
+                            .onGloballyPositioned { tabs[group.key] = it.boundsInRoot() }
+                            .background(if (target == group.key) colors.accent.copy(alpha = .2f) else Color.Transparent)
+                            .testTag("kanban.tab.${group.heading.orEmpty()}")
+                            .semantics { if (active) selected = true }
+                            .clickable(role = Role.Tab) {
+                                scope.launch { pager.animateScrollToPage(index) }
+                            }
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            group.title ?: group.heading.orEmpty(),
+                            color = if (active) colors.fg else colors.muted,
+                            fontFamily = fonts.headings,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = .5.dp, color = colors.hairline)
+            HorizontalPager(
+                pager,
+                Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { pages = it.boundsInRoot() },
+                // A held card keeps its own page composed while the board pages under it.
+                beyondViewportPageCount = groups.size,
+                userScrollEnabled = drag == null,
+                key = { groups[it].key },
+            ) { page ->
+                val group = groups[page]
+                LazyColumn(
+                    Modifier.fillMaxSize()
+                        .background(if (target == group.key) colors.accent.copy(alpha = .2f) else Color.Transparent)
+                        .testTag("kanban.column.${group.heading.orEmpty()}"),
+                    state = rememberLazyListState(),
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        group.title ?: group.heading.orEmpty(),
-                        color = if (active) colors.fg else colors.muted,
-                        fontFamily = fonts.headings,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                    )
+                    items(group.rows, key = { it.path }) { row ->
+                        var place by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                        val held = drag?.takeIf { it.row.path == row.path && it.moved }
+                        Card(
+                            row,
+                            base,
+                            frame,
+                            dispatch,
+                            "kanban.card",
+                            Modifier.onGloballyPositioned { place = it }
+                                .alpha(if (held != null) .4f else 1f),
+                            hold = false,
+                            // The release that ends a hold is no tap.
+                            opens = { drag == null && SystemClock.uptimeMillis() - released > 500 },
+                            drag =
+                                Modifier.pointerInput(row, group.key) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { at ->
+                                            val root = place?.localToRoot(at) ?: return@detectDragGesturesAfterLongPress
+                                            drag = CardDrag(row, group.key, root)
+                                            frame.cardHeld(true)
+                                        },
+                                        onDrag = { change, amount ->
+                                            change.consume()
+                                            drag?.let { it.point += amount }
+                                        },
+                                        onDragEnd = {
+                                            val card = drag
+                                            drag = null
+                                            frame.cardHeld(false)
+                                            released = SystemClock.uptimeMillis()
+                                            if (card == null) return@detectDragGesturesAfterLongPress
+                                            if (!card.moved) {
+                                                dispatch(Action.BaseRowLongPressed(card.row.path))
+                                            } else if (card.row.movable) {
+                                                destination(card.point)
+                                                    ?.takeIf { it != card.origin }
+                                                    ?.let { dispatch(Action.KanbanCardMoved(card.row.path, it)) }
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            drag = null
+                                            frame.cardHeld(false)
+                                            released = SystemClock.uptimeMillis()
+                                        },
+                                    )
+                                },
+                        )
+                    }
                 }
             }
         }
-        HorizontalDivider(thickness = .5.dp, color = colors.hairline)
-        HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), key = { groups[it].key }) { page ->
-            val group = groups[page]
-            LazyColumn(
-                Modifier.fillMaxSize().testTag("kanban.column.${group.heading.orEmpty()}"),
-                state = rememberLazyListState(),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(group.rows, key = { it.path }) { row -> Card(row, base, frame, dispatch, "kanban.card") }
-            }
+        drag?.takeIf { it.moved && it.row.movable }?.let { held ->
+            val ghost = held.point - corner
+            Text(
+                held.row.title,
+                Modifier.offset { IntOffset(ghost.x.roundToInt() - 40, ghost.y.roundToInt() - 80) }
+                    .background(colors.bg, RoundedCornerShape(6.dp))
+                    .padding(8.dp)
+                    .clearAndSetSemantics {},
+                color = colors.fg,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
         }
     }
 }

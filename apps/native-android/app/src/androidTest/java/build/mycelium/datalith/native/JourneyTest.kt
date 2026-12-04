@@ -194,6 +194,69 @@ class JourneyTest {
     }
 
     /**
+     * X3: a long press then a drag onto another column's tab moves the card there, as Move to…
+     * does; the sheet stays closed.
+     */
+    @Test
+    fun kanbanCardDragsToAColumnTab() {
+        copy("examples/bases/Library.base")
+        Core.dispatch(Action.BaseViewSelected("Reading board"))
+        fun board() =
+            ((Core.document.body as? DocumentBody.Base)?.base?.body as? BaseBody.Kanban)?.grid
+        Core.awaitDocument { board()?.groups?.size?.let { it > 1 } == true }
+        val groups = requireNotNull(board()).groups
+        val from = groups.first { it.rows.any { row -> row.movable } }
+        val card = from.rows.first { it.movable }.path
+        val to = groups.first { it.key != from.key }
+        ui.waitUntilAtLeastOneExists(hasTestTag("kanban.card.$card"), 10000)
+        val tab = tag("kanban.tab.${to.heading.orEmpty()}").fetchSemanticsNode().boundsInRoot
+        val start = tag("kanban.card.$card").fetchSemanticsNode().boundsInRoot
+        tag("kanban.card.$card").performTouchInput {
+            down(center)
+            advanceEventTime(1000)
+            val target = tab.center - start.topLeft
+            for (step in 1..20) {
+                moveTo(center + (target - center) * (step / 20f))
+                advanceEventTime(30)
+            }
+            up()
+        }
+        Core.awaitDocument {
+            board()?.groups?.firstOrNull { it.key == to.key }?.rows?.any { it.path.endsWith(card.substringAfterLast('/')) } == true
+        }
+        assertNull(shell().sheet)
+    }
+
+    /** X3: the task sheet steps the priority with its buttons, as on iOS. */
+    @Test
+    fun taskSheetStepsThePriority() {
+        copy("Tour.todotxt")
+        fun rows() = (Core.document.body as? DocumentBody.Todo)?.todo?.rows.orEmpty()
+        Core.awaitDocument { rows().any { it.priority == "B" } }
+        val id = rows().first { it.priority == "B" }.id
+        fun priority() = rows().firstOrNull { it.id == id }?.priority
+        Core.dispatch(Action.TodoOpened(id))
+        ui.waitUntilAtLeastOneExists(hasTestTag("todo.priority.up"), 5000)
+        tag("todo.priority.up").performClick()
+        Core.awaitDocument { priority() == "A" }
+        tag("todo.priority.down").performClick()
+        Core.awaitDocument { priority() == "B" }
+        tag("todo.priority.down").performClick()
+        Core.awaitDocument { priority() == "C" }
+    }
+
+    /** X3: a nested note in editing shows its name under its folder, as iOS does. */
+    @Test
+    fun editingShowsTheNoteTitle() {
+        copy("examples/bases/notes/reading/Slow Productivity.md")
+        Core.awaitDocument { Core.offers(CommandId.NOTE_EDIT) }
+        Core.dispatch(Action.Command(CommandId.NOTE_EDIT))
+        await { Core.editing }
+        ui.waitUntilAtLeastOneExists(hasTestTag("documentTitle"), 5000)
+        tag("documentTitle").assertTextEquals("Slow Productivity")
+    }
+
+    /**
      * Second review, bug 1 (blocker): switching vault after a failed save keeps the vault and the
      * unsaved text, and says why; the core asks the shell to save before it leaves.
      */
