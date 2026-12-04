@@ -22,92 +22,61 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import build.mycelium.datalith.core.ClipDraft
+import build.mycelium.datalith.core.ClipVault
+import build.mycelium.datalith.core.SharedInput
+import build.mycelium.datalith.core.VaultAccess
+import build.mycelium.datalith.core.clipDraft
+import build.mycelium.datalith.core.clipFolders
+import build.mycelium.datalith.core.clipRemember
+import build.mycelium.datalith.core.clipSave
+import build.mycelium.datalith.core.clipStart
 import build.mycelium.datalith.core.clipView
 import build.mycelium.datalith.native.app.DatalithApp
 import build.mycelium.datalith.native.data.*
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.ui.files.FolderChoices
-import java.time.LocalDateTime
 import kotlinx.coroutines.*
-import uniffi.datalith_android_ffi.FfiException
-import uniffi.datalith_android_ffi.Metadata
-import uniffi.datalith_android_ffi.clipDocument
-import uniffi.datalith_android_ffi.saveClip
 
-/** The clip writer of the old namespace over the app's SAF provider, until clips move (S9). */
-private class ClipProvider(private val saf: SafProvider) :
-    uniffi.datalith_android_ffi.DocumentProvider {
-    private fun <T> call(run: () -> T): T =
-        try {
-            run()
-        } catch (e: Exception) {
-            throw FfiException.Failure(e.toString())
-        }
-
-    override fun list(directory: String) = call { saf.list(directory) }
-
-    override fun isDirectory(path: String) = call { saf.isDirectory(path) }
-
-    override fun read(path: String) = call { saf.read(path) }
-
-    override fun attributes(path: String) =
-        call { saf.attributes(path).let { Metadata(it.size, it.modifiedNs) } }
-
-    override fun save(path: String, expected: ByteArray?, content: ByteArray) = call {
-        saf.save(path, expected, content)
-    }
-
-    override fun mkdir(path: String) = call { saf.mkdir(path) }
-
-    override fun rename(from: String, to: String) = call { saf.rename(from, to) }
-}
-
+/**
+ * Share-in (§11, decision 15): the core makes the clip, lists the folders, saves the note in the
+ * desktop Clipper's format and remembers the destination; this only reaches the vaults' grants.
+ */
 class ClipModel(app: Application) : AndroidViewModel(app) {
-    val theme = (app as build.mycelium.datalith.native.app.DatalithApp).store.theme
-    private val prefs = Prefs(app)
+    private val core = app as DatalithApp
+    val theme = core.store.theme
+    private val dataDir = java.io.File(app.filesDir, "core").path
     /** The last failure, shown in the sheet. */
     var failure by mutableStateOf<String?>(null)
         private set
 
-    var vaults by mutableStateOf<List<Recent>?>(null)
+    var vaults by mutableStateOf<List<ClipVault>?>(null)
         private set
 
-    var vault by mutableStateOf<Recent?>(null)
+    var vault by mutableStateOf<ClipVault?>(null)
         private set
 
     var folder by mutableStateOf("")
     var saving by mutableStateOf(false)
         private set
 
-    var saved by mutableStateOf<Pair<Recent, String>?>(null)
+    var saved by mutableStateOf<Pair<ClipVault, String>?>(null)
         private set
 
     init {
         viewModelScope.launch {
             try {
-                // The writable folders this app holds a grant to, most recent first.
-                val choices =
+                // The core's recent vaults this app can still write to.
+                val (start, writable) =
                     withContext(Dispatchers.IO) {
-                        app.contentResolver.persistedUriPermissions
-                            .filter { it.isReadPermission && it.isWritePermission }
-                            .sortedByDescending { it.persistedTime }
-                            .mapNotNull { grant ->
-                                runCatching {
-                                        Recent(
-                                            grant.uri.toString(),
-                                            SafProvider(app.contentResolver, grant.uri).vaultName(),
-                                        )
-                                    }
-                                    .getOrNull()
-                            }
+                        clipStart(dataDir) to
+                            app.contentResolver.persistedUriPermissions
+                                .filter { it.isReadPermission && it.isWritePermission }
+                                .mapTo(HashSet()) { it.uri.toString() }
                     }
-                val last = prefs.clipDestination()
-                val current = (app as DatalithApp).platform.live?.grant
-                vault =
-                    choices.find { it.uri == last?.first }
-                        ?: choices.find { it.uri == current }
-                        ?: choices.firstOrNull()
-                folder = last?.second?.takeIf { last.first == vault?.uri }.orEmpty()
+                val choices = start.vaults.filter { it.grant in writable }
+                vault = choices.find { it.grant == start.grant } ?: choices.firstOrNull()
+                folder = if (vault?.grant == start.grant) start.folder else ""
                 vaults = choices
             } catch (e: Exception) {
                 vaults = emptyList()
@@ -116,35 +85,24 @@ class ClipModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun provider(v: Recent) =
-        SafProvider(getApplication<Application>().contentResolver, Uri.parse(v.uri))
+    private fun access(v: ClipVault) =
+        VaultAccess.Provider(
+            SafProvider(getApplication<Application>().contentResolver, Uri.parse(v.grant)),
+            true,
+        )
 
-    suspend fun folders(v: Recent) =
-        withContext(Dispatchers.IO) {
-            val saf = provider(v)
-            buildList {
-                fun children(parent: String) {
-                    add(parent)
-                    for (name in saf.list(parent).sorted()) {
-                        if (name.startsWith('.')) continue
-                        val path = if (parent.isEmpty()) name else "$parent/$name"
-                        if (saf.isDirectory(path)) children(path)
-                    }
-                }
-                children("")
-            }
-        }
+    suspend fun folders(v: ClipVault) = withContext(Dispatchers.IO) { clipFolders(access(v)) }
 
-    fun select(v: Recent, path: String) {
+    fun select(v: ClipVault, path: String) {
         vault = v
         folder = path
     }
 
     fun error(e: Exception) {
-        failure = e.localizedMessage ?: "Couldn't save the clip"
+        failure = e.localizedMessage ?: e.toString()
     }
 
-    fun save(title: String, clip: Clip) {
+    fun save(title: String, draft: ClipDraft) {
         val destination = vault ?: return
         if (saving || saved != null || title.isBlank()) return
         val path = folder
@@ -153,15 +111,11 @@ class ClipModel(app: Application) : AndroidViewModel(app) {
             try {
                 val result =
                     withContext(Dispatchers.IO) {
-                        saveClip(
-                            ClipProvider(provider(destination)),
-                            path,
-                            title,
-                            clipDocument(clip.source, clip.created, clip.body),
-                        )
+                        clipSave(access(destination), path, title, draft).also {
+                            clipRemember(dataDir, destination.grant, path)
+                        }
                     }
                 saved = destination to result
-                prefs.rememberClip(destination.uri, path)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -184,19 +138,32 @@ class ClipActivity : ComponentActivity() {
             return
         }
         enableEdgeToEdge()
+        val now = System.currentTimeMillis()
         val clip =
-            makeClip(
-                intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty(),
-                intent.getStringExtra(Intent.EXTRA_SUBJECT),
-                LocalDateTime.now(),
+            clipDraft(
+                SharedInput(
+                    intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty(),
+                    intent.getStringExtra(Intent.EXTRA_SUBJECT),
+                    null,
+                    "",
+                    "",
+                    "",
+                ),
+                now,
+                java.util.TimeZone.getDefault().getOffset(now) / 60_000,
             )
-        // The core's words for this surface: it draws its own controls (parity-allow.toml).
-        val words = clipView(resources.configuration.locales[0].toLanguageTag())
+        val locale = resources.configuration.locales[0].toLanguageTag()
         setContent {
             val theme by vm.theme.collectAsStateWithLifecycle(context = kotlinx.coroutines.Dispatchers.Main)
             val settings = theme
             build.mycelium.datalith.native.shell.AdaptiveWindow(this@ClipActivity) {
                 DatalithTheme(settings) {
+                    // The core's words for this surface: it draws its own controls
+                    // (parity-allow.toml).
+                    val words =
+                        remember(vm.vault, vm.folder, vm.saved) {
+                            clipView(locale, (vm.saved?.first ?: vm.vault)?.name.orEmpty(), vm.folder)
+                        }
                     val saved = vm.saved
                     if (saved != null) {
                         SideEffect {
@@ -224,7 +191,7 @@ class ClipActivity : ComponentActivity() {
                                 .semantics { liveRegion = LiveRegionMode.Polite },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("Saved to ${vault.name}", Modifier.weight(1f), color = colors.fg)
+                            Text(words.saved, Modifier.weight(1f), color = colors.fg)
                             TextButton(
                                 onClick = {
                                     val uri =
@@ -249,7 +216,7 @@ class ClipActivity : ComponentActivity() {
                                     finish()
                                 }
                             ) {
-                                Text("Open")
+                                Text(words.open)
                             }
                         }
                     } else {
@@ -276,14 +243,14 @@ class ClipActivity : ComponentActivity() {
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 if (picking) {
-                                    ClipDestination(vm, { picking = false })
+                                    ClipDestination(vm, locale) { picking = false }
                                     BackHandler { picking = false }
                                 } else {
-                                    Text("New note", fontFamily = pixel, fontSize = 20.sp)
+                                    Text(words.title, fontFamily = pixel, fontSize = 20.sp)
                                     when {
                                         vm.vaults == null -> LinearProgressIndicator()
                                         vm.vault == null -> {
-                                            Text("Open Datalith once to choose a vault")
+                                            Text(words.noVault)
                                             TextButton(
                                                 onClick = {
                                                     startActivity(
@@ -296,7 +263,7 @@ class ClipActivity : ComponentActivity() {
                                                     finish()
                                                 }
                                             ) {
-                                                Text("Open Datalith")
+                                                Text(words.openApp)
                                             }
                                         }
                                         else -> {
@@ -305,7 +272,7 @@ class ClipActivity : ComponentActivity() {
                                                 { title = it },
                                                 Modifier.fillMaxWidth(),
                                                 singleLine = true,
-                                                label = { Text("Title") },
+                                                label = { Text(words.nameLabel) },
                                                 enabled = !vm.saving,
                                                 keyboardOptions =
                                                     KeyboardOptions(imeAction = ImeAction.Done),
@@ -324,9 +291,7 @@ class ClipActivity : ComponentActivity() {
                                                 onClick = { picking = true },
                                                 enabled = !vm.saving,
                                             ) {
-                                                Text(
-                                                    "Save to ${vm.vault?.name} › ${vm.folder.ifEmpty { "Root" }}"
-                                                )
+                                                Text(words.destination)
                                             }
                                             // Back, a swipe or the scrim cancel too (spec §5.10).
                                             Row(Modifier.align(Alignment.End)) {
@@ -337,7 +302,7 @@ class ClipActivity : ComponentActivity() {
                                                     onClick = { vm.save(title.text, clip) },
                                                     enabled = !vm.saving && title.text.isNotBlank(),
                                                 ) {
-                                                    Text("Save")
+                                                    Text(words.save)
                                                 }
                                             }
                                         }
@@ -360,10 +325,11 @@ class ClipActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ClipDestination(vm: ClipModel, done: () -> Unit) {
+private fun ClipDestination(vm: ClipModel, locale: String, done: () -> Unit) {
     val initial = vm.vault ?: return
     var selected by remember { mutableStateOf(initial) }
     var expanded by remember { mutableStateOf(false) }
+    val words = remember(selected) { clipView(locale, selected.name, "") }
     var folders by remember(selected) { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(selected) {
         try {
@@ -388,14 +354,14 @@ private fun ClipDestination(vm: ClipModel, done: () -> Unit) {
             }
         }
     }
-    var creating by rememberSaveable(selected.uri) { mutableStateOf(false) }
-    var folderPath by rememberSaveable(selected.uri) { mutableStateOf("") }
+    var creating by rememberSaveable(selected.grant) { mutableStateOf(false) }
+    var folderPath by rememberSaveable(selected.grant) { mutableStateOf("") }
     if (creating) {
         OutlinedTextField(
             folderPath,
             { folderPath = it },
             Modifier.fillMaxWidth(),
-            label = { Text("Folder path in ${selected.name}") },
+            label = { Text(words.folderLabel) },
             singleLine = true,
         )
         val valid =
@@ -407,10 +373,10 @@ private fun ClipDestination(vm: ClipModel, done: () -> Unit) {
             },
             enabled = valid,
         ) {
-            Text("Use folder")
+            Text(words.useFolder)
         }
     } else {
-        TextButton(onClick = { creating = true }) { Text("New folder…") }
+        TextButton(onClick = { creating = true }) { Text(words.newFolder) }
     }
     FolderChoices(selected.name, folders) {
         vm.select(selected, it)

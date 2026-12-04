@@ -149,16 +149,6 @@ class Workspace(app: Application) : AndroidViewModel(app) {
      * vault a shared file lies in); the core opens it, from any screen, and recovers when it can't.
      */
     fun viewUri(uri: Uri) = action {
-        if (uri.scheme == "datalith") {
-            val route = withContext(Dispatchers.IO) { parseOpenTarget(uri.toString()) }
-            if (route == null) {
-                notify("Invalid Datalith link")
-                return@action
-            }
-            val vault = knownFolders().firstOrNull { it.name == route.vault }
-            dispatch(Action.OpenLink(vault?.link() ?: LinkVault.Named(route.vault), route.path))
-            return@action
-        }
         val candidates = knownFolders()
         val found =
             withContext(Dispatchers.IO) {
@@ -221,6 +211,7 @@ class Workspace(app: Application) : AndroidViewModel(app) {
                 sidebar.readOnly != null,
                 live?.provider,
                 vault,
+                { path -> core.core.fileBytes(path) },
                 CoverCache(java.io.File(getApplication<Application>().cacheDir, "cover-thumbnails")),
             )
         }
@@ -253,16 +244,13 @@ class Workspace(app: Application) : AndroidViewModel(app) {
 
     suspend fun cover(path: String, width: Int) = repo?.cover(path, width)
 
-    suspend fun media(path: String) = repo?.media(path)
+    /** An image of the open vault, its bytes through the core's data plane. */
+    suspend fun media(path: String) =
+        withContext(Dispatchers.IO) {
+            core.core.fileBytes(path)?.let { bytes -> MediaSource { bytes.inputStream() } }
+        }
 
     suspend fun image(path: String) = withContext(Dispatchers.IO) { media(path)?.preview(720) }
-
-    /** The system share sheet with [path] of the open vault. */
-    fun share(path: String, launch: (android.content.Intent) -> Unit) = action {
-        repo?.share(getApplication(), path)?.let {
-            launch(android.content.Intent.createChooser(it, null))
-        }
-    }
 
     /** The core renamed, moved or deleted [from]: the core rewrites what it keeps itself. */
     @Suppress("UNUSED_PARAMETER") fun pathChanged(from: String, to: String?) = Unit

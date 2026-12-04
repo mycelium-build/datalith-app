@@ -1,5 +1,7 @@
 package build.mycelium.datalith.native.parity
 
+import build.mycelium.datalith.core.ShortcutId
+import build.mycelium.datalith.native.shell.matches
 import android.graphics.Bitmap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -224,13 +226,14 @@ private fun CellField(editor: BaseCellEditor, dispatch: (Action) -> Unit, modifi
                     if (focused && !it.isFocused) dispatch(Action.BaseCellCommitted(value.text))
                     focused = it.isFocused
                 }
-                .onPreviewKeyEvent {
-                    val escape = it.key == Key.Escape
-                    val enter = it.key == Key.Enter || it.key == Key.NumPadEnter
-                    if (it.type == KeyEventType.KeyUp && escape) dispatch(Action.BaseCellCancelled)
-                    if (it.type == KeyEventType.KeyUp && enter)
-                        dispatch(Action.BaseCellCommitted(value.text))
-                    escape || enter
+                .onPreviewKeyEvent { event ->
+                    // Return and Escape: the core's cell keys (`Cell` scope).
+                    val key = cellKeys.firstOrNull { it.matches(event.nativeKeyEvent) }
+                    if (key != null && event.type == KeyEventType.KeyUp) {
+                        if (key.id == ShortcutId.CELL_CANCEL) dispatch(Action.BaseCellCancelled)
+                        else dispatch(Action.BaseCellCommitted(value.text))
+                    }
+                    key != null
                 }
                 .semantics { contentDescription = editor.label }
                 .padding(vertical = 10.dp),
@@ -538,3 +541,7 @@ private fun Board(grid: BaseGrid, base: BaseView, frame: DocumentFrame, dispatch
         }
     }
 }
+
+/** A cell field's keys, from the core's table. */
+private val cellKeys =
+    build.mycelium.datalith.native.shell.Keys.scope(build.mycelium.datalith.core.ShortcutScope.CELL)

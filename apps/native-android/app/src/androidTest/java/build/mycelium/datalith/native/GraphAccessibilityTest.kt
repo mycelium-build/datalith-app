@@ -85,7 +85,10 @@ class GraphAccessibilityTest {
             val groups = mutableListOf<android.view.KeyboardShortcutGroup>()
             instrumentation.runOnMainSync { activity.onProvideKeyboardShortcuts(groups, null, -1) }
             val shortcuts = groups.single { it.label == "Datalith" }.items
-            assertEquals(13, shortcuts.distinctBy { it.keycode to it.modifiers }.size)
+            // The system's list is the core's live shortcuts (`ShellView.shortcuts`).
+            val live = Core.app.store.shell.value.shortcuts.map { it.label }
+            assertTrue(live.isNotEmpty())
+            assertEquals(live, shortcuts.map { it.label.toString() })
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }

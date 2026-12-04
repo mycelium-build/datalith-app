@@ -32,7 +32,7 @@ class ImagePan {
 }
 
 @Composable
-fun ImageViewer(path: String, readOnly: Boolean, vm: Workspace, pan: ImagePan) {
+fun ImageViewer(path: String, unavailable: String, readOnly: Boolean, vm: Workspace, pan: ImagePan) {
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var media by remember { mutableStateOf<MediaSource?>(null) }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
@@ -60,7 +60,7 @@ fun ImageViewer(path: String, readOnly: Boolean, vm: Workspace, pan: ImagePan) {
             if (failed) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Glyph(R.drawable.image, tint = colors.muted, points = 24f)
-                    Text("Can't display this image", color = colors.muted)
+                    Text(unavailable, color = colors.muted)
                 }
             } else if (source != null && bitmap != null && viewport.width > 0) {
                 val fit = viewport.width.toFloat() / source.width

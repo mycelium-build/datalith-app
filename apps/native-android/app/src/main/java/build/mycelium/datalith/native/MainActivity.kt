@@ -27,7 +27,10 @@ import build.mycelium.datalith.native.parity.EffectPresenter
 import build.mycelium.datalith.native.parity.perform
 import build.mycelium.datalith.native.parity.view
 import build.mycelium.datalith.native.shell.Shell
-import build.mycelium.datalith.native.shell.Shortcut
+import build.mycelium.datalith.core.ShortcutId
+import build.mycelium.datalith.native.shell.keyCodes
+import build.mycelium.datalith.native.shell.matches
+import build.mycelium.datalith.native.shell.metaState
 import build.mycelium.datalith.native.theme.*
 import build.mycelium.datalith.native.workspace.Workspace
 import kotlinx.coroutines.Dispatchers
@@ -131,7 +134,7 @@ class MainActivity : ComponentActivity(), EffectPresenter {
 
     override fun share(title: String, text: String, file: String?) {
         if (file != null) {
-            vm.share(file, ::startActivity)
+            lifecycleScope.launch { shareFile(file) }
             return
         }
         val send =
@@ -140,6 +143,17 @@ class MainActivity : ComponentActivity(), EffectPresenter {
                 putExtra(Intent.EXTRA_SUBJECT, title)
                 putExtra(Intent.EXTRA_TEXT, text)
             }
+        startActivity(Intent.createChooser(send, null))
+    }
+
+    /** The system share sheet with [file] of the open vault: the core's payload, as a copy. */
+    private suspend fun shareFile(file: String) {
+        val send =
+            withContext(Dispatchers.IO) {
+                app.core.sharePayload(file)?.let {
+                    build.mycelium.datalith.native.data.shareIntent(this@MainActivity, it)
+                }
+            } ?: return
         startActivity(Intent.createChooser(send, null))
     }
 
@@ -164,18 +178,22 @@ class MainActivity : ComponentActivity(), EffectPresenter {
         view(intent)
     }
 
+    /**
+     * The window's shortcuts the core lists now (`ShellView.shortcuts`): the core does what they
+     * say. The todo list's own fields have no hardware focus keys on Android: those go on.
+     */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val shortcut =
-            Shortcut.entries.firstOrNull {
-                it.key == event.keyCode && event.hasModifiers(it.modifiers)
+            app.store.shell.value.shortcuts.firstOrNull {
+                it.matches(event) &&
+                    it.id != ShortcutId.TODO_SEARCH &&
+                    it.id != ShortcutId.TODO_ADD
             }
-        if (
-            shortcut != null &&
-                event.action == KeyEvent.ACTION_DOWN &&
-                event.repeatCount == 0 &&
-                shortcut.invoke(vm, app.store.shell.value)
-        )
+        if (shortcut != null) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0)
+                app.dispatch(Action.Shortcut(shortcut.id))
             return true
+        }
         return super.dispatchKeyEvent(event)
     }
 
@@ -188,7 +206,11 @@ class MainActivity : ComponentActivity(), EffectPresenter {
         groups.add(
             KeyboardShortcutGroup(
                 "Datalith",
-                Shortcut.entries.map { KeyboardShortcutInfo(it.label, it.key, it.modifiers) },
+                app.store.shell.value.shortcuts.mapNotNull { shortcut ->
+                    shortcut.keyCodes().firstOrNull()?.let {
+                        KeyboardShortcutInfo(shortcut.label, it, shortcut.metaState())
+                    }
+                },
             )
         )
     }
@@ -199,8 +221,12 @@ class MainActivity : ComponentActivity(), EffectPresenter {
         receive(intent)
     }
 
-    private fun receive(intent: Intent) {
-        if (intent.action == Intent.ACTION_VIEW) intent.data?.let { uri -> vm.viewUri(uri) }
+    /** A `datalith://` link goes to the core as it came; a file another app shows, to its vault. */
+    internal fun receive(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        if (uri.scheme == "datalith") app.dispatch(Action.DeepLink(uri.toString()))
+        else vm.viewUri(uri)
     }
 
     override fun onResume() {

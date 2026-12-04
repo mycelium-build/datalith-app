@@ -26,6 +26,8 @@ internal constructor(
     val readOnly: Boolean,
     private val provider: SafProvider?,
     private val handle: Vault,
+    /** A file's bytes, through the core's data plane. */
+    private val bytes: (String) -> ByteArray?,
     private val covers: CoverCache,
 ) {
     private val vault: Vault
@@ -50,48 +52,6 @@ internal constructor(
             }
 
     }
-
-    /** The text of [path], as the file holds it. */
-    suspend fun text(path: String) = withContext(Dispatchers.IO) { vault.read(path) }
-
-    suspend fun media(path: String) =
-        withContext(Dispatchers.IO) {
-            MediaSource { provider?.stream(path) ?: vault.readBytes(path).inputStream() }
-        }
-
-    /** A share of the file at [path]: a note also as its text. */
-    suspend fun share(context: Context, path: String): Intent =
-        withContext(Dispatchers.IO) {
-            val filename = path.substringAfterLast('/')
-            val image = isImagePath(path)
-            val bytes = provider?.stream(path)?.use { it.readBytes() } ?: vault.readBytes(path)
-            val text = if (image) null else bytes.decodeToString()
-            val uri =
-                provider?.documentUri(path)
-                    ?: run {
-                        val directory = java.io.File(context.cacheDir, "shared").apply { mkdirs() }
-                        val file = java.io.File(directory, path).apply { parentFile?.mkdirs() }
-                        file.writeBytes(bytes)
-                        androidx.core.content.FileProvider.getUriForFile(
-                            context,
-                            "${context.packageName}.files",
-                            file,
-                        )
-                    }
-            Intent(Intent.ACTION_SEND).apply {
-                type =
-                    if (image)
-                        android.webkit.MimeTypeMap.getSingleton()
-                            .getMimeTypeFromExtension(filename.substringAfterLast('.').lowercase())
-                            ?: "image/*"
-                    else "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, filename)
-                if (text != null) putExtra(Intent.EXTRA_TEXT, text)
-                putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = android.content.ClipData.newRawUri(filename, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        }
 
     fun coverPreview(path: String, width: Int) = covers.preview(path, width)
 
@@ -123,23 +83,9 @@ internal constructor(
                     } finally {
                         request.disconnect()
                     }
-                } else vault.readBytes(path)
+                } else bytes(path)
             }
         }
-
-    suspend fun save(path: String, expected: String, text: String) =
-        withContext(Dispatchers.IO) { vault.write(path, expected, text) }
-
-    suspend fun resolveImage(note: String, target: String) =
-        withContext(Dispatchers.IO) { vault.resolveImage(note, target) }
-
-    suspend fun resolve(target: String) = withContext(Dispatchers.IO) { vault.resolve(target) }
-
-    suspend fun href(current: String, target: String) =
-        withContext(Dispatchers.IO) { vault.resolveHref(current, target) }
-
-    suspend fun events(listener: ChangeListener) =
-        withContext(Dispatchers.IO) { vault.events(listener) }
 
     /** Lets go of this handle; the core's session keeps the vault. */
     fun close() = handle.close()

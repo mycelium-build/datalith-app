@@ -14,11 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import build.mycelium.datalith.native.shell.matches
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextLayoutResult
@@ -194,22 +192,13 @@ private class ReturnTransformation(private val link: EditorLink) : InputTransfor
     }
 }
 
-/** A hardware shortcut of the editor: Ctrl with [key], and Shift when [shift]. */
-private class EditorShortcut(val key: Key, val shift: Boolean, val command: CommandId)
-
+/** The editor's hardware shortcuts, from the core's table (`Editor` scope). */
 private val shortcuts =
-    listOf(
-        EditorShortcut(Key.Z, false, CommandId.EDITOR_UNDO),
-        EditorShortcut(Key.Z, true, CommandId.EDITOR_REDO),
-        EditorShortcut(Key.Y, false, CommandId.EDITOR_REDO),
-        EditorShortcut(Key.B, false, CommandId.EDITOR_BOLD),
-        EditorShortcut(Key.I, false, CommandId.EDITOR_ITALIC),
-        EditorShortcut(Key.K, false, CommandId.EDITOR_WIKILINK),
-    )
+    build.mycelium.datalith.native.shell.Keys.scope(build.mycelium.datalith.core.ShortcutScope.EDITOR)
 
 /**
- * The note's text field. Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) are the core's Undo and Redo, caught
- * before the field's own undo; Ctrl+B, Ctrl+I and Ctrl+K are Bold, Italic and Wiki link.
+ * The note's text field. The table's editor keys run the keyboard bar's commands: Ctrl+Z and
+ * Ctrl+Shift+Z (or Ctrl+Y) are the core's Undo and Redo, caught before the field's own undo.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -239,16 +228,10 @@ fun EditorField(
                     null
                 }
                 .onPreviewKeyEvent { event ->
-                val shortcut =
-                    shortcuts.firstOrNull {
-                        event.type == KeyEventType.KeyDown &&
-                            event.isCtrlPressed &&
-                            !event.isAltPressed &&
-                            it.key == event.key &&
-                            it.shift == event.isShiftPressed
-                    }
-                shortcut?.let { link.command(it.command) }
-                shortcut != null
+                val shortcut = shortcuts.firstOrNull { it.matches(event.nativeKeyEvent) }
+                val command = shortcut?.command
+                if (command != null && event.type == KeyEventType.KeyDown) link.command(command)
+                command != null
             },
         inputTransformation = transformation,
         textStyle = textStyle,

@@ -136,7 +136,7 @@ private fun Content(
     dispatch: (Action) -> Unit,
 ) {
     val density = LocalDensity.current
-    val image = document.body == DocumentBody.Image
+    val image = document.body is DocumentBody.Image
     val app = LocalContext.current.applicationContext as build.mycelium.datalith.native.app.DatalithApp
     // A note or a Base's definition in editing: the core's editor (S3, S6).
     val noteEditing =
@@ -226,7 +226,13 @@ private fun Content(
             image = {
                 view.path?.let { path ->
                     Box(Modifier.fillMaxSize().padding(bottom = barPadding)) {
-                        build.mycelium.datalith.native.ui.ImageViewer(path, s.readOnly, vm, pan)
+                        build.mycelium.datalith.native.ui.ImageViewer(
+                            path,
+                            (view.body as? DocumentBody.Image)?.unavailable.orEmpty(),
+                            s.readOnly,
+                            vm,
+                            pan,
+                        )
                     }
                 }
             },

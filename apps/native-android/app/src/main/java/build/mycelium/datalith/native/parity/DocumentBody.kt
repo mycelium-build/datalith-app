@@ -109,7 +109,7 @@ fun DocumentHost(
         is DocumentBody.Base -> ScreenHost(body.base.screen, content, dispatch, modifier)
         is DocumentBody.BaseDefinition ->
             ScreenHost(ScreenId.BASE_DEFINITION, content, dispatch, modifier)
-        DocumentBody.Image -> ScreenHost(ScreenId.IMAGE, content, dispatch, modifier)
+        is DocumentBody.Image -> ScreenHost(ScreenId.IMAGE, content, dispatch, modifier)
         is DocumentBody.Unavailable ->
             Box(modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                 Text(body.text, color = colors.muted, fontFamily = pixel, fontSize = 13.sp)

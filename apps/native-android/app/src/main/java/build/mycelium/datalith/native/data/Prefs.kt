@@ -60,18 +60,4 @@ class Prefs(private val store: DataStore<Preferences>) {
         val array = JSONArray(raw ?: "[]")
         return (0 until array.length()).map(array::getString)
     }
-
-    suspend fun clipDestination(): Pair<String, String>? {
-        val data = store.data.first()
-        return data[stringPreferencesKey("clip-vault")]?.let {
-            it to data[stringPreferencesKey("clip-folder")].orEmpty()
-        }
-    }
-
-    suspend fun rememberClip(vault: String, folder: String) {
-        store.edit {
-            it[stringPreferencesKey("clip-vault")] = vault
-            it[stringPreferencesKey("clip-folder")] = folder
-        }
-    }
 }

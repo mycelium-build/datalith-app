@@ -1,5 +1,7 @@
 package build.mycelium.datalith.native.parity
 
+import build.mycelium.datalith.core.ShortcutId
+import build.mycelium.datalith.native.shell.matches
 import android.app.DatePickerDialog
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -379,10 +381,12 @@ private fun TaskForm(task: TodoTaskView, dispatch: (Action) -> Unit) {
         Modifier.fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag("todo.taskForm")
-            .onPreviewKeyEvent {
-                val up = it.key == Key.DirectionUp
-                if (task.editable && it.isAltPressed && (up || it.key == Key.DirectionDown)) {
-                    if (it.type == KeyEventType.KeyDown) edit(TodoEdit.PriorityStep(up))
+            .onPreviewKeyEvent { event ->
+                // ⌥↑ ⌥↓: the core's priority steps (`TodoTask` scope).
+                val step = priorityKeys.firstOrNull { it.matches(event.nativeKeyEvent) }
+                if (task.editable && step != null) {
+                    if (event.type == KeyEventType.KeyDown)
+                        edit(TodoEdit.PriorityStep(step.id == ShortcutId.PRIORITY_UP))
                     true
                 } else false
             },
@@ -482,3 +486,7 @@ private fun DateButton(label: String, enabled: Boolean, tag: String, click: () -
         Text(label, color = if (enabled) colors.accent else colors.muted)
     }
 }
+
+/** The task sheet's keys, from the core's table. */
+private val priorityKeys =
+    build.mycelium.datalith.native.shell.Keys.scope(build.mycelium.datalith.core.ShortcutScope.TODO_TASK)

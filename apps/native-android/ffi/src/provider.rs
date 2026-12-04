@@ -1,6 +1,9 @@
 use crate::FfiError;
+#[cfg(test)]
 use datalith_vault::source::provider::{Attributes, DocumentProvider as Backend};
-use std::{io, path::Path};
+#[cfg(test)]
+use std::io;
+use std::path::Path;
 
 #[derive(uniffi::Record)]
 pub struct Metadata {
@@ -24,11 +27,14 @@ pub trait DocumentProvider: Send + Sync {
     fn rename(&self, from: String, to: String) -> Result<(), FfiError>;
 }
 
+/// The tests' own provider mounts; the app's providers are the core's (S1A, S9A).
+#[cfg(test)]
 pub struct Adapter(pub Box<dyn DocumentProvider>);
 pub fn name(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
+#[cfg(test)]
 impl Backend for Adapter {
     fn list(&self, directory: &Path) -> io::Result<Vec<String>> {
         self.0.list(name(directory)).map_err(io::Error::other)

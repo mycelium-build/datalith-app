@@ -8,10 +8,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
-import build.mycelium.datalith.native.data.CoverCache
-import build.mycelium.datalith.native.data.DOCUMENTATION_KEY
-import build.mycelium.datalith.native.data.VaultRepository
-import kotlinx.coroutines.runBlocking
+import build.mycelium.datalith.native.data.shareIntent
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -87,36 +84,20 @@ class IntentAccessibilityTest {
 
     @Suppress("DEPRECATION")
     @Test
-    fun sharedMarkdownCarriesMatchingReadableStreamAndText() = runBlocking {
+    fun sharedMarkdownCarriesMatchingReadableStreamAndText() {
         Core.openDocumentation()
-        val session = requireNotNull(Core.app.store.shell.value.vaultSession)
-        val repo =
-            VaultRepository(
-                DOCUMENTATION_KEY,
-                Core.app.store.sidebar.value.vaultName,
-                true,
-                null,
-                requireNotNull(Core.app.core.legacyAndroidVault(session)),
-                CoverCache(java.io.File(context.cacheDir, "cover-thumbnails")),
-            )
-        try {
-            val path = "Basics.md"
-            val source = repo.text(path)
-            val intent = repo.share(context, path)
-            assertEquals(Intent.ACTION_SEND, intent.action)
-            assertEquals(path, intent.getStringExtra(Intent.EXTRA_SUBJECT))
-            assertEquals(source, intent.getStringExtra(Intent.EXTRA_TEXT))
-            val uri = requireNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
-            assertEquals(uri, intent.clipData?.getItemAt(0)?.uri)
-            assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
-            assertEquals(
-                source,
-                context.contentResolver.openInputStream(uri)!!.bufferedReader().use {
-                    it.readText()
-                },
-            )
-        } finally {
-            repo.close()
-        }
+        val path = "Basics.md"
+        val source = requireNotNull(Core.app.core.fileBytes(path)).decodeToString()
+        val intent = shareIntent(context, requireNotNull(Core.app.core.sharePayload(path)))
+        assertEquals(Intent.ACTION_SEND, intent.action)
+        assertEquals(path, intent.getStringExtra(Intent.EXTRA_SUBJECT))
+        assertEquals(source, intent.getStringExtra(Intent.EXTRA_TEXT))
+        val uri = requireNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        assertEquals(uri, intent.clipData?.getItemAt(0)?.uri)
+        assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        assertEquals(
+            source,
+            context.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() },
+        )
     }
 }

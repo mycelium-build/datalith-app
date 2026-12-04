@@ -128,6 +128,7 @@ class JourneyTest {
      */
     @Test
     fun linksOpenFromAnyScreenAndRecover() {
+        fun view(url: String) = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         copy("Welcome.md")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val picker =
@@ -137,7 +138,7 @@ class JourneyTest {
                 true,
             )
         try {
-            ui.runOnIdle { vm.viewUri(Uri.parse("datalith://open?vault=Elsewhere&path=Note.md")) }
+            ui.runOnIdle { ui.activity.receive(view("datalith://open?vault=Elsewhere&path=Note.md")) }
             Core.await { shell, _ -> shell.toasts.any { it.action == "Open folder…" } }
             ui.waitUntilAtLeastOneExists(hasText("Open folder…"), 5000)
             ui.onNodeWithText("Open folder…").performClick()
@@ -146,8 +147,8 @@ class JourneyTest {
             instrumentation.removeMonitor(picker)
         }
         ui.runOnIdle {
-            vm.viewUri(
-                Uri.parse("datalith://open?vault=Datalith%20Documentation&path=formats/Markdown.md")
+            ui.activity.receive(
+                view("datalith://open?vault=Datalith%20Documentation&path=formats/Markdown.md")
             )
         }
         Core.await { shell, sidebar ->
