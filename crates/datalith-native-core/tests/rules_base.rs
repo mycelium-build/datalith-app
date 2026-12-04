@@ -444,3 +444,94 @@ fn a_read_only_base_offers_no_edit() {
         Some(DocumentBody::Base { .. })
     ));
 }
+
+/// A vault of `Board.base` over two notes, read and unread, with the Base's `extra` view lines.
+fn board(dir: &Path, base: &str) -> (TestShell, PathBuf) {
+    let vault = dir.join("board");
+    std::fs::create_dir_all(&vault).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(vault.join("Board.base"), base).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(
+        vault.join("Done.md"),
+        "---\nread: true\nrating: 4\nreview:\n  owner: Ann\n---\nBody",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(
+        vault.join("Todo.md"),
+        "---\nread: false\nrating: 2\nreview:\n  owner: Bob\n---\nBody",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    let (mut shell, vault) = open_folder(dir, &vault);
+    open(&mut shell, "Board.base");
+    (shell, vault)
+}
+
+/// A board grouped by a boolean writes `true` and `false`, not the 1 and 0 the query holds.
+#[test]
+fn a_boolean_board_writes_booleans() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let (mut shell, vault) = board(
+        dir.path(),
+        "filters: 'file.ext == \"md\"'\nviews:\n  - type: kanban\n    name: Board\n    groupBy:\n      property: read\n    order: [file.name, read]\n",
+    );
+    let columns = grid(&shell).groups;
+    let to = columns
+        .iter()
+        .find(|group| group.rows.iter().any(|row| row.path == "Done.md"))
+        .map_or_default(|group| group.key.clone());
+    shell.dispatch(Action::KanbanCardMoved {
+        row: "Todo.md".to_owned(),
+        column: to.clone(),
+    });
+    let todo = disk(&vault.join("Todo.md"));
+    assert!(todo.contains("read: true"), "{todo}");
+    shell.dispatch(Action::KanbanColumnShown { column: to });
+    command(&mut shell, CommandId::KanbanNewCard);
+    shell.dispatch(Action::SheetSubmit {
+        text: "Fresh".to_owned(),
+    });
+    let fresh = disk(&vault.join("Fresh.md"));
+    assert!(fresh.contains("read: true"), "{fresh}");
+}
+
+/// `note.rating` writes `rating`; a nested path cannot be written in place, so it is not offered.
+#[test]
+fn a_qualified_column_writes_its_property() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let (mut shell, vault) = board(
+        dir.path(),
+        "filters: 'file.ext == \"md\"'\nviews:\n  - type: table\n    name: Notes\n    order: [file.name, note.rating, note.review.owner]\n",
+    );
+    let row = grid(&shell).groups[0]
+        .rows
+        .iter()
+        .find(|row| row.path == "Todo.md")
+        .cloned()
+        .unwrap_or_else(|| panic!("no Todo.md row"));
+    assert!(row.cells[1].editable);
+    assert!(!row.cells[2].editable, "a nested property");
+    shell.dispatch(Action::BaseCellTapped {
+        row: "Todo.md".to_owned(),
+        column: "note.rating".to_owned(),
+    });
+    shell.dispatch(Action::BaseCellCommitted {
+        text: "5".to_owned(),
+    });
+    let todo = disk(&vault.join("Todo.md"));
+    assert!(
+        todo.contains("rating: 5") && !todo.contains("note.rating"),
+        "{todo}"
+    );
+    // A nested cell tapped anyway writes nothing.
+    shell.dispatch(Action::BaseCellTapped {
+        row: "Todo.md".to_owned(),
+        column: "note.review.owner".to_owned(),
+    });
+    shell.dispatch(Action::BaseCellCommitted {
+        text: "Eve".to_owned(),
+    });
+    let todo = disk(&vault.join("Todo.md"));
+    assert!(
+        todo.contains("owner: Bob") && !todo.contains("Eve"),
+        "{todo}"
+    );
+}

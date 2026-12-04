@@ -219,6 +219,16 @@ fn typed_boolean(
         .as_bool()
 }
 
+/// The front matter key the cell of the column `column` writes: `rating` for `note.rating`, the
+/// desktop's rule (`frontmatter_key`).
+fn write_key(column: &str) -> Option<String> {
+    let property = datalith_core::base::DisplayProperty {
+        source: column.to_owned(),
+        path: datalith_core::filter::parse_property(column).ok()?,
+    };
+    vault_base::frontmatter_key(&property).map(str::to_owned)
+}
+
 /// The kind of a view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
@@ -608,7 +618,13 @@ fn view_data(
     if layout == Layout::Kanban {
         // The board's columns and their values: the desktop's.
         for (group, column) in groups.iter_mut().zip(kanban::build_columns(snapshot, view)) {
-            group.raw = column.raw;
+            // A boolean column holds the note's `true` or `false`, not the query's 1 or 0: a
+            // move or a new card writes it as the notes hold it.
+            let typed = view.as_kanban().and_then(|config| {
+                let row = snapshot.rows.get(*column.rows.first()?)?;
+                typed_boolean(snapshot, row, &config.group.property)
+            });
+            group.raw = typed.map_or(column.raw, Value::Bool);
             group.drop = kanban::drop_action(view, &group.raw);
             group.target = kanban::card_target(view, &group.raw);
         }
@@ -1234,6 +1250,9 @@ fn cell_tapped(state: &mut State, row: &str, column: &str, out: &mut Outbox) {
     let Some(cell) = doc.cell(row, column).filter(|cell| cell.editable).cloned() else {
         return;
     };
+    let Some(key) = write_key(column) else {
+        return;
+    };
     // A boolean toggles at once.
     if let Value::Bool(value) = cell.value {
         if let Some(doc) = shown_mut(state) {
@@ -1243,7 +1262,7 @@ fn cell_tapped(state: &mut State, row: &str, column: &str, out: &mut Outbox) {
             state,
             BaseWrite::SetProperty {
                 path: row.to_owned(),
-                key: column.to_owned(),
+                key,
                 value: Some(Value::Bool(!value)),
             },
             WriteFor::Toggle,
@@ -1272,7 +1291,8 @@ fn commit(state: &mut State, text: &str, out: &mut Outbox) {
     if cell.pending {
         return;
     }
-    if text == cell.initial {
+    let key = write_key(&cell.column);
+    if text == cell.initial || key.is_none() {
         if let Some(doc) = shown_mut(state) {
             doc.cell = None;
         }
@@ -1293,7 +1313,7 @@ fn commit(state: &mut State, text: &str, out: &mut Outbox) {
                 state,
                 BaseWrite::SetProperty {
                     path: cell.row,
-                    key: cell.column,
+                    key: key.unwrap_or_default(),
                     value,
                 },
                 WriteFor::Cell,

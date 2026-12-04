@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use datalith_core::base::{DisplayProperty, ListMarkers};
+use datalith_core::filter::PropertyPath;
 use serde_json::Value;
 
 use super::{BaseRow, BaseSnapshot, SummaryDisplay, file_name, format_scalar_text, path_text};
@@ -115,8 +116,22 @@ pub fn editable_source(source: &str, has_frontmatter: bool) -> bool {
     has_frontmatter
 }
 
-/// Whether a table or list cell offers inline editing: a writable note, an editable source, and
-/// a value that is neither a list nor an object.
+/// The front matter key a cell of `property` writes: the note property's own name, `rating` for
+/// `rating` and `note.rating` alike. `None` for a file or formula value, and for a nested path
+/// (`note.review.owner`), which a top-level key cannot hold.
+#[must_use]
+pub fn frontmatter_key(property: &DisplayProperty) -> Option<&str> {
+    match &property.path {
+        PropertyPath::Note(keys) => match keys.as_slice() {
+            [key] => Some(key),
+            _ => None,
+        },
+        PropertyPath::File(_) | PropertyPath::Formula(_) => None,
+    }
+}
+
+/// Whether a table or list cell offers inline editing: a writable note, an editable source with
+/// a front matter key, and a value that is neither a list nor an object.
 #[must_use]
 pub fn cell_editable(
     snapshot: &BaseSnapshot,
@@ -127,6 +142,7 @@ pub fn cell_editable(
 ) -> bool {
     !read_only
         && editable_source(&property.source, has_frontmatter)
+        && frontmatter_key(property).is_some()
         && !matches!(
             snapshot.projection_value(row, &property.source),
             Some(Value::Array(_) | Value::Object(_))
@@ -257,6 +273,31 @@ mod cell_editing {
                 expected.map_err(str::to_owned),
                 "{original} edited to {text:?}"
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::frontmatter_key;
+    use datalith_core::base::DisplayProperty;
+
+    #[test]
+    fn a_cell_writes_the_note_property_it_names() {
+        for (source, key) in [
+            ("rating", Some("rating")),
+            ("note.rating", Some("rating")),
+            ("note.review.owner", None),
+            ("review.owner", None),
+            ("file.name", None),
+            ("formula.score", None),
+        ] {
+            let property = DisplayProperty {
+                source: source.to_owned(),
+                path: datalith_core::filter::parse_property(source)
+                    .unwrap_or_else(|error| panic!("{error}")),
+            };
+            assert_eq!(frontmatter_key(&property), key, "{source}");
         }
     }
 }

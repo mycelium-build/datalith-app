@@ -366,11 +366,9 @@ impl BaseViewState {
             &new_value,
         )
         .and_then(|value| {
-            file_ops::update_frontmatter(
-                &catalog.root().join(&row.path),
-                &property.source,
-                value.as_ref(),
-            )
+            let key = datalith_vault::base::frontmatter_key(&property)
+                .ok_or_else(|| anyhow::anyhow!("This property cannot be edited here"))?;
+            file_ops::update_frontmatter(&catalog.root().join(&row.path), key, value.as_ref())
         });
         match result {
             Ok(()) => {

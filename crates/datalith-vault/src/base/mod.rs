@@ -13,7 +13,7 @@ pub mod graph;
 pub mod kanban;
 pub use cells::{
     CellContent, CellLink, cell_content, cell_display_text, cell_editable, editable_source,
-    edited_value, list_marker, summary_columns, wikilink_parts,
+    edited_value, frontmatter_key, list_marker, summary_columns, wikilink_parts,
 };
 pub use cover::CardImage;
 mod list;
