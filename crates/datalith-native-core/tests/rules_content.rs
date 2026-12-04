@@ -1256,7 +1256,7 @@ fn a_tapped_image_shows_and_back_returns() -> TestResult {
         count: 1,
     });
     assert_eq!(path(&shell).as_deref(), Some(image));
-    assert_eq!(document(&shell)?.body, DocumentBody::Image);
+    assert!(matches!(document(&shell)?.body, DocumentBody::Image { .. }));
     assert_eq!(history(&shell), (vec!["Pictures.md".to_owned()], vec![]));
     command(&mut shell, CommandId::NavBack);
     assert_eq!(path(&shell).as_deref(), Some("Pictures.md"));
@@ -1310,7 +1310,7 @@ fn an_image_is_read_beside_its_note_first() -> TestResult {
         count: 1,
     });
     assert_eq!(path(&shell).as_deref(), Some("Trips/map.png"));
-    assert_eq!(document(&shell)?.body, DocumentBody::Image);
+    assert!(matches!(document(&shell)?.body, DocumentBody::Image { .. }));
     Ok(())
 }
 

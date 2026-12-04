@@ -1004,7 +1004,9 @@ pub fn document_view(state: &State) -> DocumentView {
                 },
             }
         }
-        (Content::Shell, FileRowKind::Image, _) => DocumentBody::Image,
+        (Content::Shell, FileRowKind::Image, _) => DocumentBody::Image {
+            unavailable: strings::text(TextId::ImageUnavailable, locale).to_owned(),
+        },
     };
     DocumentView {
         visit: visit.id,

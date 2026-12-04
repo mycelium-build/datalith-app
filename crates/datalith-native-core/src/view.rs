@@ -159,6 +159,16 @@ pub enum Action {
         vault: LinkVault,
         path: String,
     },
+    /// A `datalith://` URL the app was opened with (capability `DeepLink`): the core parses it
+    /// with the desktop's rules and opens what it names, as `OpenLink`; a URL it cannot read
+    /// gives a toast.
+    DeepLink {
+        url: String,
+    },
+    /// An `App` shortcut of `ShellView::shortcuts` (capability `Shortcuts`).
+    Shortcut {
+        id: crate::shortcuts::ShortcutId,
+    },
     /// A row's title, a card or a graph node of the shown Base: `path` opens as a followed link,
     /// so ← comes back to the Base. Ignored unless a Base is shown.
     BaseRowOpened {
@@ -372,6 +382,9 @@ pub struct ShellView {
     /// The pages of Settings open, the root first; empty when Settings is closed. The shell
     /// reports a page it pushes (`SettingsPagePushed`) or pops (`SettingsPopped`).
     pub settings: Vec<crate::catalog::SettingsPageId>,
+    /// The window's shortcuts that do something now (`Action::Shortcut`); a key not listed goes
+    /// on to the focused control.
+    pub shortcuts: Vec<crate::shortcuts::Shortcut>,
 }
 
 listed_enum! {
@@ -740,8 +753,9 @@ pub enum DocumentBody {
     /// A Base's YAML definition in editing, through `App::editor()` as a note: no Markdown keys,
     /// no syntax tint.
     BaseDefinition { editor: EditorStart },
-    /// An image: `DocumentView::path`'s bytes.
-    Image,
+    /// An image: `DocumentView::path`'s bytes, through `App::file_bytes`. `unavailable` shows
+    /// when they are no image.
+    Image { unavailable: String },
     /// The file could not be read: `text` says why.
     Unavailable { text: String },
 }

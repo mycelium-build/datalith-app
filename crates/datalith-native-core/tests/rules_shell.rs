@@ -1071,7 +1071,6 @@ fn vault_session_rules() -> TestResult {
 /// walk says both apps must show (architecture §12.7).
 #[cfg(feature = "parity-walk")]
 #[test]
-#[expect(clippy::too_many_lines, reason = "one branch per kind of surface")]
 fn parity_views_come_from_the_catalog() -> TestResult {
     use datalith_native_core::catalog::{ScreenId, SurfaceId, WALK};
     let _documentation = documentation_lock();
@@ -1084,7 +1083,7 @@ fn parity_views_come_from_the_catalog() -> TestResult {
                 step: step.key.to_owned(),
             });
             let update = view(&shell);
-            let shell_view = update.shell.ok_or("no shell slice")?;
+            let shell_view = update.shell.clone().ok_or("no shell slice")?;
             // The surfaces are visible before they are compared: on a compact layout the sidebar
             // is the drawer, so the drawer is open; a wide layout docks it.
             let drawer = step.screen == ScreenId::Sidebar && step.layout == LayoutClass::Compact;
@@ -1094,45 +1093,7 @@ fn parity_views_come_from_the_catalog() -> TestResult {
                 step.key
             );
             assert_eq!(shell_view.layout, step.layout, "{}", step.key);
-            let mut shown: Vec<(SurfaceId, Vec<Item>)> = Vec::new();
-            match shell_view.route {
-                ShellRoute::NoVault { actions, .. } => shown.push((actions.surface, actions.items)),
-                ShellRoute::Vault => {
-                    let sidebar = update.sidebar.ok_or("no sidebar slice")?;
-                    assert!(!sidebar.loading, "{}: the vault is still opening", step.key);
-                    assert_eq!(sidebar.read_only.is_none(), step.writable, "{}", step.key);
-                    if step.screen == ScreenId::Sidebar {
-                        for surface in [sidebar.header, sidebar.toolbar] {
-                            shown.push((surface.surface, surface.items));
-                        }
-                    } else if step.screen == ScreenId::Search {
-                        // The search panel, over the content: its bar beside the field.
-                        assert!(shell_view.search_open, "{}: search is not open", step.key);
-                        let search = update.search.ok_or("no search slice")?;
-                        shown.push((search.bar.surface, search.bar.items));
-                    } else {
-                        // A content screen: the document it names, and the bar that shows: the
-                        // keyboard bar while a note is edited with the keyboard up, else the
-                        // content bar. The hidden one is not drawn.
-                        let document = update.document.ok_or("no document slice")?;
-                        assert_eq!(document.path.as_deref(), step.current, "{}", step.key);
-                        let bars = update.bars.ok_or("no bars slice")?;
-                        let keyboard = update.keyboard.ok_or("no keyboard slice")?;
-                        assert_ne!(bars.visible, keyboard.visible, "{}: one bar", step.key);
-                        if bars.visible {
-                            shown.push((bars.bar.surface, bars.bar.items));
-                        } else {
-                            shown.push((keyboard.bar.surface, keyboard.bar.items));
-                        }
-                        assert_eq!(
-                            !keyboard.suggestions.is_empty(),
-                            step.typed.is_some(),
-                            "{}: suggestions replace the keys while a wiki link is typed",
-                            step.key
-                        );
-                    }
-                }
-            }
+            let mut shown = screen_surfaces(step, &update, &shell_view)?;
             let mut vault_rows = Vec::new();
             match shell_view.sheet {
                 Some(
@@ -1266,4 +1227,72 @@ fn walk_row_opens_the_walk_copy() -> TestResult {
     assert_eq!(vault.target, VaultRef::WalkCopy);
     assert!(vault.ready, "the walk copy is still opening");
     Ok(())
+}
+
+#[cfg(feature = "parity-walk")]
+/// The surfaces a walk step's screen shows (without its sheet): Settings' page over the content,
+/// else the route's.
+fn screen_surfaces(
+    step: &datalith_native_core::catalog::WalkSpec,
+    update: &Update,
+    shell_view: &datalith_native_core::ShellView,
+) -> Result<Vec<(datalith_native_core::catalog::SurfaceId, Vec<Item>)>, String> {
+    use datalith_native_core::DocumentBody;
+    use datalith_native_core::catalog::{ScreenId, SettingsPageId, SurfaceId};
+    // Settings covers the content: its page's rows are the schema's, not items.
+    if let Some(page) = shell_view.settings.last() {
+        let surface = match page {
+            SettingsPageId::Root => SurfaceId::SettingsRoot,
+            SettingsPageId::Theme => SurfaceId::SettingsTheme,
+            SettingsPageId::Fonts => SurfaceId::SettingsFonts,
+            SettingsPageId::Licences => SurfaceId::SettingsLicences,
+        };
+        return Ok(vec![(surface, Vec::new())]);
+    }
+    let mut shown = Vec::new();
+    let ShellRoute::Vault = shell_view.route else {
+        if let ShellRoute::NoVault { actions, .. } = &shell_view.route {
+            shown.push((actions.surface, actions.items.clone()));
+        }
+        return Ok(shown);
+    };
+    let sidebar = update.sidebar.clone().ok_or("no sidebar slice")?;
+    assert!(!sidebar.loading, "{}: the vault is still opening", step.key);
+    assert_eq!(sidebar.read_only.is_none(), step.writable, "{}", step.key);
+    if step.screen == ScreenId::Sidebar {
+        for surface in [sidebar.header, sidebar.toolbar] {
+            shown.push((surface.surface, surface.items));
+        }
+        return Ok(shown);
+    }
+    if step.screen == ScreenId::Search {
+        // The search panel, over the content: its bar beside the field.
+        assert!(shell_view.search_open, "{}: search is not open", step.key);
+        let search = update.search.clone().ok_or("no search slice")?;
+        shown.push((search.bar.surface, search.bar.items));
+        return Ok(shown);
+    }
+    // A content screen: the document it names, and the bar that shows: the keyboard bar while a
+    // note is edited with the keyboard up, else the content bar. The hidden one is not drawn.
+    let document = update.document.clone().ok_or("no document slice")?;
+    assert_eq!(document.path.as_deref(), step.current, "{}", step.key);
+    // A Base's header (its Views) sits above the content.
+    if let DocumentBody::Base { base } = document.body {
+        shown.push((base.header.surface, base.header.items));
+    }
+    let bars = update.bars.clone().ok_or("no bars slice")?;
+    let keyboard = update.keyboard.clone().ok_or("no keyboard slice")?;
+    assert_ne!(bars.visible, keyboard.visible, "{}: one bar", step.key);
+    assert_eq!(
+        !keyboard.suggestions.is_empty(),
+        step.typed.is_some(),
+        "{}: suggestions replace the keys while a wiki link is typed",
+        step.key
+    );
+    if bars.visible {
+        shown.push((bars.bar.surface, bars.bar.items));
+    } else {
+        shown.push((keyboard.bar.surface, keyboard.bar.items));
+    }
+    Ok(shown)
 }

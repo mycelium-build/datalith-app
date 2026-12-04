@@ -12,7 +12,9 @@ pub mod macros;
 
 pub mod base;
 pub mod catalog;
+pub mod clip;
 pub mod core;
+pub mod deeplink;
 pub mod document;
 pub mod editor;
 pub mod files;
@@ -25,6 +27,7 @@ pub mod reader;
 pub mod runtime;
 pub mod search;
 pub mod settings;
+pub mod shortcuts;
 pub mod strings;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
@@ -55,6 +58,7 @@ pub use editor::{
 // `Action::ParityShow` or the walk states. build-core.sh turns the feature on for debug only.
 #[cfg(all(feature = "parity-walk", not(debug_assertions)))]
 compile_error!("the parity-walk feature is for debug builds only: never build a release with it");
+pub use clip::{ClipDraft, ClipError, ClipStart, ClipVault, ClipView, SharedInput};
 pub use graph::{
     GraphEdgePaint, GraphEdgeView, GraphFrame, GraphLabelPlace, GraphLabels, GraphLegendRow,
     GraphModel, GraphNodeView, GraphSession, GraphTint,
@@ -71,6 +75,7 @@ pub use settings::{
     FontChoice, FontFace, FontFaces, LicenceRow, SettingChoice, SettingControl, SettingRow,
     SettingsGroup, SettingsPage, SettingsView, ThemeColors, ThemeFamilyView, ThemeVariantView,
 };
+pub use shortcuts::{Shortcut, ShortcutId, ShortcutKey, ShortcutScope};
 pub use todo::{TodoChip, TodoChoice, TodoEdit, TodoLabels, TodoRow, TodoTaskView, TodoView};
 pub use view::{
     Action, AppConfig, BarsView, DocumentBody, DocumentView, EditorStart, Effect, FileRow,
@@ -120,23 +125,26 @@ pub fn catalog(locale: &str) -> Catalog {
     catalog::build(locale)
 }
 
-/// The words of the share-in surfaces (the iOS share extension, Android `ClipActivity`).
+/// The hardware keyboard's shortcuts, every scope (capability `Shortcuts`).
 ///
-/// They run outside the app's core and draw their own controls (a documented exception,
-/// `scripts/mobile/parity-allow.toml`), but their words are the core's.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct ClipView {
-    /// The button that leaves without saving.
-    pub cancel: String,
-}
-
-/// The share-in surfaces' words (see [`ClipView`]).
+/// A focused control (the note's text view, the search field, the task sheet, a Base cell) takes
+/// its scope's keys from here; the window's live ones come in `ShellView::shortcuts`.
 #[uniffi::export]
 #[must_use]
-pub fn clip_view(locale: &str) -> ClipView {
-    ClipView {
-        cancel: strings::text(strings::TextId::ClipCancel, locale).to_owned(),
-    }
+pub fn shortcuts(locale: &str) -> Vec<Shortcut> {
+    shortcuts::table(locale)
+}
+
+/// A file of the open vault to hand to the system share sheet (capability `ShareOut`).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SharePayload {
+    /// The file's name, for the shared copy and the sheet's subject.
+    pub name: String,
+    /// Its media type: an image's own, `text/markdown` for a note, `text/plain` otherwise.
+    pub mime: String,
+    pub bytes: Vec<u8>,
+    /// A note's text, shared as text too.
+    pub text: Option<String>,
 }
 
 /// Hands the preferences an app kept before the core over to `prefs.json` in `data_dir`.
@@ -242,6 +250,30 @@ impl App {
         env!("CARGO_PKG_VERSION").to_owned()
     }
 
+    /// The bytes of `path`, a file of the open vault (data plane): images, covers. `None` when no
+    /// vault is open or the file cannot be read. Reads on the calling thread: call it off the UI
+    /// thread.
+    #[must_use]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "UniFFI passes an owned string"
+    )]
+    pub fn file_bytes(&self, path: String) -> Option<Vec<u8>> {
+        self.runtime.session()?.read_bytes(&path).ok()
+    }
+
+    /// What `Effect::Share` shares: the file `file` of the open vault, with its name, media type
+    /// and, for a note, its text (data plane, off the UI thread).
+    #[must_use]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "UniFFI passes an owned string"
+    )]
+    pub fn share_payload(&self, file: String) -> Option<SharePayload> {
+        let bytes = self.runtime.session()?.read_bytes(&file).ok()?;
+        Some(share_payload(&file, bytes))
+    }
+
     /// A licence's full text, by its `LicenceRow::key` (data plane): empty for an unknown key.
     #[must_use]
     #[expect(
@@ -265,6 +297,38 @@ impl App {
     #[must_use]
     pub fn session_for(&self, generation: u64) -> Option<Arc<vault::VaultSession>> {
         self.runtime.session_for(generation)
+    }
+}
+
+/// The payload of `file`, whose content is `bytes`.
+#[must_use]
+pub fn share_payload(file: &str, bytes: Vec<u8>) -> SharePayload {
+    let name = file.rsplit('/').next().unwrap_or(file).to_owned();
+    let extension = name
+        .rsplit_once('.')
+        .map_or_else(String::new, |(_, extension)| extension.to_ascii_lowercase());
+    let mime = match extension.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "tif" | "tiff" => "image/tiff",
+        "avif" => "image/avif",
+        "heic" => "image/heic",
+        "svg" => "image/svg+xml",
+        "md" => "text/markdown",
+        _ => "text/plain",
+    }
+    .to_owned();
+    let text = (extension == "md")
+        .then(|| String::from_utf8(bytes.clone()).ok())
+        .flatten();
+    SharePayload {
+        name,
+        mime,
+        bytes,
+        text,
     }
 }
 

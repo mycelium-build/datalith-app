@@ -804,6 +804,22 @@ impl VaultSession {
         String::from_utf8(bytes.into_owned()).map_err(|_| "the file is not UTF-8 text".to_owned())
     }
 
+    /// A file's bytes (the data plane: images, covers, shares).
+    ///
+    /// # Errors
+    /// The path is not in the vault, or the file cannot be read.
+    pub fn read_bytes(&self, key: &str) -> Result<Vec<u8>, String> {
+        let path = self
+            .resolve(key)
+            .map_err(|_| format!("{key} is not in the vault"))?;
+        if !source::is_file(&path) {
+            return Err(format!("{key} is not a file"));
+        }
+        source::read(&path)
+            .map(std::borrow::Cow::into_owned)
+            .map_err(|error| error.to_string())
+    }
+
     /// The notes to suggest for the wiki link `query` typed in the note `from` (never itself),
     /// best first, at most `wikilink::MAX_SUGGESTIONS`: the desktop's query and targets.
     #[must_use]
@@ -1340,4 +1356,33 @@ pub fn current(slot: &SessionSlot, session: u64) -> Option<Arc<VaultSession>> {
         .as_ref()
         .filter(|current| current.id == session)
         .map(Arc::clone)
+}
+
+/// A vault the share-in flow writes to, outside any session: its root and the provider mount
+/// that backs it, kept alive for as long as the root is used.
+///
+/// # Errors
+/// The folder is not reachable, or the provider cannot be mounted.
+pub fn mount_access(access: VaultAccess) -> Result<(PathBuf, Option<Mount>), String> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    match access {
+        VaultAccess::Folder { path } => {
+            let root = Path::new(&path)
+                .canonicalize()
+                .map_err(|error| format!("{path}: {error}"))?;
+            Ok((root, None))
+        }
+        VaultAccess::Provider { provider, writable } => {
+            let key = format!(
+                "clip-{}",
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            );
+            let backend = Provider {
+                shell: provider,
+                writable,
+            };
+            let mount = Mount::new(&key, Arc::new(backend)).map_err(|error| error.to_string())?;
+            Ok((mount.root().to_owned(), Some(mount)))
+        }
+    }
 }

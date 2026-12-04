@@ -198,6 +198,7 @@ impl State {
             vault_session: files::ready(self).map(|vault| vault.session),
             sidebar_hidden: self.layout == LayoutClass::Wide && self.sidebar_hidden,
             settings: self.settings.clone(),
+            shortcuts: crate::shortcuts::active(self),
         }
     }
 
@@ -717,7 +718,7 @@ pub enum Held {
 /// editing holds unsaved text, an action that would leave it (another file, reading, another vault)
 /// or share it is held, and the note is saved at once. It goes on once the text is saved; a failed
 /// save keeps the note in editing (and the vault), the text with it, and says so.
-fn action_event(state: &mut State, action: &Action, out: &mut Outbox) {
+pub(crate) fn action_event(state: &mut State, action: &Action, out: &mut Outbox) {
     // A walk state replaces whatever is shown, unsaved text included: it is a debug tool.
     #[cfg(feature = "parity-walk")]
     if matches!(action, Action::ParityShow { .. }) {
@@ -964,6 +965,8 @@ fn apply_action(state: &mut State, action: &Action, out: &mut Outbox) {
             ref folder,
         } => files::row_dropped(state, path, folder, out),
         Action::RowCommand { ref path, id } => files::row_command(state, path, id, out),
+        Action::DeepLink { ref url } => crate::deeplink::open(state, url, out),
+        Action::Shortcut { id } => crate::shortcuts::run(state, id, out),
         Action::OpenLink {
             ref vault,
             ref path,

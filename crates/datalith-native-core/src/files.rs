@@ -1122,11 +1122,19 @@ pub fn open_link(state: &mut State, vault: LinkVault, path: String, out: &mut Ou
                 strings::text(TextId::CommandVaultDocumentation, locale).to_lowercase()
                     == name.to_lowercase()
             });
+            // The desktop's rule (`resolve_vault_id`): the vault whose folder is that path, else
+            // the vault of that name.
             let recent = state.prefs.as_ref().and_then(|prefs| {
                 prefs
                     .recent_vaults
                     .iter()
-                    .find(|recent| recent.name == name)
+                    .find(|recent| recent.root.as_deref() == Some(name.as_str()))
+                    .or_else(|| {
+                        prefs
+                            .recent_vaults
+                            .iter()
+                            .find(|recent| recent.name == name)
+                    })
                     .map(|recent| recent.grant.clone())
             });
             match (documentation, recent) {

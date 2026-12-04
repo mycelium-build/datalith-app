@@ -811,6 +811,12 @@ fn share_sends_the_pressed_file_to_the_share_sheet() -> TestResult {
 /// Second review, item 6: the share-in surfaces' Cancel is the core's word.
 #[test]
 fn the_clipper_cancel_is_the_cores_word() {
-    assert_eq!(datalith_native_core::clip_view("en").cancel, "Cancel");
-    assert_eq!(datalith_native_core::clip_view("fr-FR").cancel, "Cancel");
+    assert_eq!(
+        datalith_native_core::clip::clip_view("en", "", "").cancel,
+        "Cancel"
+    );
+    assert_eq!(
+        datalith_native_core::clip::clip_view("fr-FR", "", "").cancel,
+        "Cancel"
+    );
 }
