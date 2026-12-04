@@ -16,6 +16,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -448,16 +450,22 @@ internal fun ReaderBlockView(block: ReaderBlock, context: ReaderContext) {
         BlockBody(block, context)
         return
     }
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        repeat(depth) {
-            Box(
-                Modifier.padding(end = 10.dp)
-                    .width(3.dp)
-                    .fillMaxHeight()
-                    .background(colors.hairline, RoundedCornerShape(2.dp))
-            )
-        }
-        Box(Modifier.weight(1f)) { BlockBody(block, context) }
+    // The bars are drawn behind the block, not measured: asking a table or an inline image (both
+    // BoxWithConstraints) for its intrinsic height crashes Compose.
+    val bar = colors.hairline
+    Box(
+        Modifier.fillMaxWidth()
+            .drawBehind {
+                val step = 13.dp.toPx()
+                val width = 3.dp.toPx()
+                val radius = CornerRadius(2.dp.toPx())
+                repeat(depth) { level ->
+                    drawRoundRect(bar, Offset(level * step, 0f), Size(width, size.height), radius)
+                }
+            }
+            .padding(start = 13.dp * depth)
+    ) {
+        BlockBody(block, context)
     }
 }
 
