@@ -243,6 +243,9 @@ class JourneyTest {
         Core.awaitDocument { priority() == "B" }
         tag("todo.priority.down").performClick()
         Core.awaitDocument { priority() == "C" }
+        // The core outlives the test: its sheet closes for the next ones.
+        Core.dispatch(Action.SheetDismissed)
+        Core.await { shell, _ -> shell.sheet == null }
     }
 
     /** X3: a nested note in editing shows its name under its folder, as iOS does. */
