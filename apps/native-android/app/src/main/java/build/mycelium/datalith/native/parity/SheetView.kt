@@ -407,7 +407,28 @@ private fun TaskForm(task: TodoTaskView, dispatch: (Action) -> Unit) {
             textStyle = TextStyle(color = colors.fg, fontFamily = fonts.reading, fontSize = 16.sp),
             minLines = 2,
         )
-        Text(task.priorityLabel, color = colors.muted, fontSize = 14.sp)
+        // The priority's title, with its steps beside it (⌥↑ ⌥↓, the core's `TodoTask` scope),
+        // as on iOS.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(task.priorityLabel, Modifier.weight(1f), color = colors.muted, fontSize = 14.sp)
+            for (step in priorityKeys) {
+                val up = step.id == ShortcutId.PRIORITY_UP
+                Box(
+                    Modifier.testTag(if (up) "todo.priority.up" else "todo.priority.down")
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clickable(enabled = task.editable, role = Role.Button) {
+                            edit(TodoEdit.PriorityStep(up))
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Glyph(
+                        (if (up) IconId.ARROW_UP else IconId.ARROW_DOWN).drawable,
+                        if (up) task.priorityUp else task.priorityDown,
+                        tint = if (task.editable) colors.accent else colors.muted,
+                    )
+                }
+            }
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (choice in task.priorities) {
                 val tint = choice.tint?.let { Color(0xFF000000.toInt() or it.toInt()) } ?: colors.muted

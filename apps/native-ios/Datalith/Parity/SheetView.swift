@@ -374,7 +374,7 @@ private struct TaskForm: View {
           .focused($focused).accessibilityIdentifier("todo.description")
           .onChange(of: text) { if text != task.description { edit(.text(text: text)) } }
       }
-      themedSection(task.priorityLabel) {
+      Section {
         TodoWrap {
           ForEach(task.priorities, id: \.label) { choice in
             let color = choice.tint.map(Self.color) ?? Theme.muted
@@ -393,15 +393,23 @@ private struct TaskForm: View {
               .accessibilityIdentifier("todo.priority." + (choice.priority ?? "none"))
           }
         }
-        .background {
-          // ⌥↑ ⌥↓: the core's priority steps (`TodoTask` scope), as on the desktop.
-          HStack {
-            ForEach(Keys.scope(.todoTask), id: \.self) { shortcut in
-              let up = shortcut.id == .priorityUp
-              Button(up ? task.priorityUp : task.priorityDown) { edit(.priorityStep(up: up)) }
-                .keyboardShortcut(shortcut.keyEquivalent, modifiers: shortcut.modifiers)
+      } header: {
+        // The priority's title, with its steps (⌥↑ ⌥↓, the core's `TodoTask` scope, as on the
+        // desktop) beside it, so the sheet keeps its height.
+        HStack(spacing: 4) {
+          Text(task.priorityLabel).themeFont(.headings, .footnote).foregroundStyle(Theme.muted)
+          Spacer(minLength: 0)
+          ForEach(Keys.scope(.todoTask), id: \.self) { shortcut in
+            let up = shortcut.id == .priorityUp
+            Button { edit(.priorityStep(up: up)) } label: {
+              Pixel((up ? IconId.arrowUp : IconId.arrowDown).assetName).foregroundStyle(Theme.accent)
+                .frame(minWidth: 44, minHeight: 32).contentShape(Rectangle())
             }
-          }.opacity(0).accessibilityHidden(true).allowsHitTesting(false)
+            .buttonStyle(.borderless)
+            .keyboardShortcut(shortcut.keyEquivalent, modifiers: shortcut.modifiers)
+            .accessibilityLabel(up ? task.priorityUp : task.priorityDown)
+            .accessibilityIdentifier(up ? "todo.priority.up" : "todo.priority.down")
+          }
         }
       }
       themedSection(task.dateLabel) {

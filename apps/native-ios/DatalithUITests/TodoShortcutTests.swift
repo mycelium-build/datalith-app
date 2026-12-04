@@ -58,9 +58,40 @@ final class TodoShortcutTests: XCTestCase {
     onDisk(file, contains: "(A) Parent")
   }
 
+  /// The sheet offers the priority steps as buttons too, as on Android.
+  func testPriorityStepButtons() throws {
+    let (app, file) = try launch("(B) Parent")
+    app.buttons["todo.row.0"].tap()
+    let up = app.buttons["todo.priority.up"]
+    XCTAssertTrue(up.waitForExistence(timeout: 5))
+    up.tap()
+    XCTAssertTrue(app.buttons["todo.priority.A"].wait(for: \.isSelected, toEqual: true, timeout: 3))
+    app.buttons["todo.priority.down"].tap()
+    app.buttons["todo.priority.down"].tap()
+    XCTAssertTrue(app.buttons["todo.priority.C"].wait(for: \.isSelected, toEqual: true, timeout: 3))
+    dismissSheet(app)
+    onDisk(file, contains: "(C) Parent")
+  }
+
+  /// A button of the task sheet, scrolled into view: the sheet opens at half height.
+  private func sheetButton(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+    let button = app.buttons[label]
+    XCTAssertTrue(button.waitForExistence(timeout: 5))
+    let form = app.collectionViews["todo.taskForm"]
+    for _ in 0..<4 where !button.isHittable { form.swipeUp() }
+    return button
+  }
+
   private func dismissSheet(_ app: XCUIApplication) {
     // Regular-width forms are floating sheets. A tap on the visible dimming area dismisses them.
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3)).tap()
+    // A sheet scrolled to full height covers that area: it is dragged down by its top.
+    let form = app.collectionViews["todo.taskForm"]
+    for _ in 0..<3 where !form.waitForNonExistence(timeout: 1) {
+      let top = app.coordinate(withNormalizedOffset: .zero)
+        .withOffset(CGVector(dx: app.frame.midX, dy: form.frame.minY + 4))
+      top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: app.frame.height)))
+    }
   }
 
   func testSubtaskDeleteAndUndoPersist() throws {
@@ -68,7 +99,7 @@ final class TodoShortcutTests: XCTestCase {
     app.buttons["todo.check.0"].tap()
     onDisk(file, contains: "x ")
     app.buttons["todo.row.0"].tap()
-    app.buttons["Add subtask"].tap()
+    sheetButton(app, "Add subtask").tap()
     onDisk(file, contains: " New subtask")
     let field = app.descendants(matching: .any)["todo.description"].firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -77,7 +108,7 @@ final class TodoShortcutTests: XCTestCase {
     onDisk(file, contains: "example")
     let before = try String(contentsOf: file, encoding: .utf8)
     app.buttons["todo.row.0"].tap()
-    app.buttons["Delete"].tap()
+    sheetButton(app, "Delete").tap()
     XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
     XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "Next")
     app.buttons["Undo"].tap()
@@ -93,7 +124,7 @@ final class TodoShortcutTests: XCTestCase {
     let source = "(C) Try the search with ⌘⇧F @guide\n    Or use Overview.base\n(D) Discover the formats\n"
     let (app, file) = try launch(source)
     app.buttons["todo.row.0"].tap()
-    app.buttons["Add subtask"].tap()
+    sheetButton(app, "Add subtask").tap()
     onDisk(file, contains: " New subtask")
     let inserted = try String(contentsOf: file, encoding: .utf8)
     let lines = inserted.components(separatedBy: "\n")
