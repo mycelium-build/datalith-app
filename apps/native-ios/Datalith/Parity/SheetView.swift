@@ -403,7 +403,9 @@ private struct TaskForm: View {
             let up = shortcut.id == .priorityUp
             Button { edit(.priorityStep(up: up)) } label: {
               Pixel((up ? IconId.arrowUp : IconId.arrowDown).assetName).foregroundStyle(Theme.accent)
-                .frame(minWidth: 44, minHeight: 32).contentShape(Rectangle())
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                // A 44-point target that does not make the title taller.
+                .padding(.vertical, -15)
             }
             .buttonStyle(.borderless)
             .keyboardShortcut(shortcut.keyEquivalent, modifiers: shortcut.modifiers)
