@@ -3,6 +3,8 @@
 //! - [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions)
 //! - LM Studio `/v1/decisions`
 
+use std::collections::BTreeMap;
+
 use anyhow::{Context, Result, bail};
 
 use serde::{Deserialize, Serialize};
@@ -33,15 +35,16 @@ pub(super) fn choice(id: &str, body: serde_json::Value) -> Result<Choice> {
         .context("The decision response does not match the OpenAI shape")?;
     let answer = envelopes
         .answers
-        .iter()
+        .into_iter()
         .find(|answer| answer.name.as_deref() == Some(id))
         .with_context(|| format!("The decision response has no answer for {id}"))?;
-    if let Some(refusal) = &answer.refusal {
-        bail!("The decision model refused the question: {refusal}");
+    if answer.kind.as_deref() == Some("refusal") || answer.refusal.is_some() {
+        let reason = answer.refusal.as_deref().unwrap_or("no reason given");
+        bail!("The decision model refused the question: {reason}");
     }
     Ok(Choice {
-        selected: answer.choice.clone(),
-        probabilities: answer.probabilities.clone(),
+        selected: answer.choice,
+        probabilities: answer.probabilities.map(Probabilities::into_map),
         confidence: answer.confidence,
     })
 }
@@ -99,11 +102,40 @@ struct OpenAiResponse {
 
 #[derive(Deserialize)]
 struct OpenAiAnswer {
+    #[serde(rename = "type")]
+    kind: Option<String>,
     name: Option<String>,
     choice: Option<String>,
-    probabilities: Option<std::collections::BTreeMap<String, f64>>,
+    probabilities: Option<Probabilities>,
     confidence: Option<f64>,
     refusal: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Probabilities {
+    /// `OpenAI` format
+    List(Vec<Probability>),
+    /// System One format
+    Map(BTreeMap<String, f64>),
+}
+
+#[derive(Deserialize)]
+struct Probability {
+    value: String,
+    probability: f64,
+}
+
+impl Probabilities {
+    fn into_map(self) -> BTreeMap<String, f64> {
+        match self {
+            Self::List(list) => list
+                .into_iter()
+                .map(|entry| (entry.value, entry.probability))
+                .collect(),
+            Self::Map(map) => map,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -153,25 +185,35 @@ mod tests {
         let one = choice(
             "sort",
             serde_json::json!({
-                "answers": [{"name": "sort", "choice": "stay"}]
+                "answers": [{
+                    "type": "choice",
+                    "name": "sort",
+                    "choice": "stay",
+                    "probabilities": [
+                        {"value": "stay", "probability": 0.8},
+                        {"value": "enter:projects", "probability": 0.2}
+                    ],
+                    "confidence": 0.7
+                }]
             }),
         )
         .unwrap();
 
         assert_eq!(one.selected.as_deref(), Some("stay"));
-        assert_eq!(one.confidence, None);
+        assert_eq!(one.probabilities.unwrap().get("stay"), Some(&0.8));
+        assert_eq!(one.confidence, Some(0.7));
     }
 
     #[test]
     fn the_openai_refusal_is_an_error() {
-        let refusal = choice(
-            "sort",
-            serde_json::json!({
-                "answers": [{"name": "sort", "refusal": "no option fits"}]
-            }),
-        );
+        for answer in [
+            serde_json::json!({"name": "sort", "refusal": "no option fits"}),
+            serde_json::json!({"type": "refusal", "name": "sort"}),
+        ] {
+            let refusal = choice("sort", serde_json::json!({ "answers": [answer] }));
 
-        assert!(refusal.is_err());
+            assert!(refusal.is_err());
+        }
     }
 
     #[test]
