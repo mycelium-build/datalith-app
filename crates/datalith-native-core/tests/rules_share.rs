@@ -497,3 +497,39 @@ fn share_payloads_and_file_bytes() -> TestResult {
     session.catalog().await_initial_sync().map_err(error)?;
     Ok(())
 }
+
+/// A clip the share extension writes while the app runs: its link finds it although the tree
+/// read before it was written; a file still missing after the provider is read again says so.
+#[test]
+fn a_link_to_a_file_written_outside_the_app_opens_it() -> TestResult {
+    let dir = tempfile::tempdir().map_err(error)?;
+    let notes = vault(dir.path(), "Notes")?;
+    let mut shell = TestShell::new(config(dir.path()));
+    shell.dispatch(Action::AppStarted);
+    shell.dispatch(Action::VaultPicked {
+        grant: grant(&notes),
+        name: "Notes".to_owned(),
+    });
+    std::fs::create_dir_all(notes.join("Clips")).map_err(error)?;
+    std::fs::write(notes.join("Clips/Saved page.md"), "# Saved page\n").map_err(error)?;
+    let listed = |shell: &TestShell| {
+        shell.state().vault.as_ref().is_some_and(|vault| {
+            vault
+                .entries
+                .iter()
+                .any(|entry| entry.path == "Clips/Saved page.md")
+        })
+    };
+    assert!(!listed(&shell), "the tree was read before the clip");
+    shell.dispatch(link(
+        "datalith://open?vault=Notes&path=Clips%2FSaved%20page.md",
+    ));
+    assert_eq!(current(&shell).as_deref(), Some("Clips/Saved page.md"));
+    shell.dispatch(link("datalith://open?vault=Notes&path=Clips%2FGone.md"));
+    assert_eq!(
+        last_toast(&shell).as_deref(),
+        Some("Clips/Gone.md not found in Notes")
+    );
+    assert_eq!(current(&shell).as_deref(), Some("Clips/Saved page.md"));
+    Ok(())
+}

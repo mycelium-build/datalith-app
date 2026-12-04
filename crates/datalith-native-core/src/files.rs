@@ -104,6 +104,9 @@ pub struct OpenVault {
     pub refresh_dirty: bool,
     /// The file an incoming link asked for, opened once the vault is.
     pub link: Option<String>,
+    /// A link's file the tree did not hold (written by another app, as the share extension's
+    /// clip): looked for again once the provider refresh reports back.
+    pub link_retry: Option<String>,
     /// The files shown last, most recent first (at most `search::MAX_RECENT_FILES`).
     pub recent_files: Vec<String>,
     /// Where building the search index stands.
@@ -723,6 +726,7 @@ pub fn open_vault(state: &mut State, target: VaultRef, out: &mut Outbox) {
         refresh_queued: false,
         refresh_dirty: false,
         link: None,
+        link_retry: None,
         recent_files: memory.recent_files,
         index: crate::search::Index::Building,
         base_views: memory.base_views,
@@ -848,7 +852,7 @@ pub fn vault_opened(
         );
     }
     if let Some(path) = link {
-        open_link_path(state, &path, out);
+        open_link_path(state, &path, false, out);
     }
     // The file the vault remembers shows again, where it was left, with its trail.
     let restore = state.vault.as_mut().and_then(|vault| {
@@ -1162,7 +1166,7 @@ pub fn open_link(state: &mut State, vault: LinkVault, path: String, out: &mut Ou
     if state.vault.as_ref().map(|vault| &vault.target) == Some(&target) {
         match state.vault.as_mut() {
             Some(vault) if !vault.ready => vault.link = Some(path),
-            _ => open_link_path(state, &path, out),
+            _ => open_link_path(state, &path, true, out),
         }
     } else {
         open_vault(state, target, out);
@@ -1172,8 +1176,10 @@ pub fn open_link(state: &mut State, vault: LinkVault, path: String, out: &mut Ou
     }
 }
 
-/// Opens a link's file in the open vault, or says it is not there.
-fn open_link_path(state: &mut State, path: &str, out: &mut Outbox) {
+/// Opens a link's file in the open vault, or says it is not there. A file the tree does not
+/// hold may be new (a clip the share extension just wrote): with `retry`, the provider is read
+/// again first and the link looked for once more.
+fn open_link_path(state: &mut State, path: &str, retry: bool, out: &mut Outbox) {
     let Some(vault) = ready(state) else {
         return;
     };
@@ -1192,8 +1198,18 @@ fn open_link_path(state: &mut State, path: &str, out: &mut Outbox) {
             file_opened(state, path, out);
             return;
         }
+        None if retry => {
+            if let Some(vault) = state.vault.as_mut() {
+                vault.link_retry = Some(path.to_owned());
+            }
+            provider_changed(state, out);
+            return;
+        }
         None => {}
     }
+    let Some(vault) = ready(state) else {
+        return;
+    };
     let text = strings::format(
         TextId::ToastLinkFileMissing,
         &state.config.locale,
@@ -1372,9 +1388,13 @@ pub fn tree_refreshed(
     if vault.refresh_queued {
         out.jobs.push(Job::RefreshTree { session });
     }
+    let retry = vault.link_retry.take();
     if let Ok(entries) = result {
         set_entries(state, entries, out);
         remember(state, out);
+    }
+    if let Some(path) = retry {
+        open_link_path(state, &path, false, out);
     }
 }
 
