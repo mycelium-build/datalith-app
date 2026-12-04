@@ -35,6 +35,8 @@ enum Command {
     Sort(commands::SortArgs),
     /// Set, print, or remove a folder's purpose for the sorter.
     Purpose(commands::PurposeArgs),
+    /// Store or remove a provider's API key in the OS keychain.
+    Key(commands::KeyArgs),
 }
 
 fn main() -> ExitCode {
@@ -55,5 +57,6 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Command::Sort(args) => commands::sort::run(args),
         Command::Purpose(args) => commands::purpose::run(args),
+        Command::Key(args) => commands::key::run(args),
     }
 }

@@ -1961,6 +1961,7 @@ dependencies = [
  "datalith-vault",
  "dirs 7.0.0",
  "rand 0.10.4",
+ "rpassword",
  "serde_json",
 ]
 

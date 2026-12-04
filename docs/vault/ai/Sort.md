@@ -25,3 +25,13 @@ Also, the load context must hold the note and the folder tree together, set all 
 - **Physical batch size**
 
 If these are not set up correctly, Sort will fail with an error.
+
+# API keys
+
+A cloud provider needs an API key. Enter it in **Settings → AI** when you add or edit the provider, or from a terminal:
+
+```sh
+datalith-cli key set <provider>
+```
+
+The key is typed without echo, or read from stdin when piped. It is stored in the OS keychain, never in a file. `datalith-cli key remove <provider>` deletes it.
