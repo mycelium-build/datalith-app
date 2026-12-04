@@ -25,3 +25,24 @@ Also, the load context must hold the note and the folder tree together, set all 
 - **Physical batch size**
 
 If these are not set up correctly, Sort will fail with an error.
+
+# API keys
+
+A cloud provider needs an API key. Enter it in **Settings → AI** when you add or edit the provider. It is stored in the OS keychain, never in a file.
+
+# Command line
+
+`datalith-cli` sets up the same providers, models and sorting choices as **Settings → AI**. Run a command up to its verb and it asks for the rest; pass the options to configure in one line.
+
+```sh
+datalith-cli provider add openai --kind openai --base-url https://api.openai.com/v1 --key
+datalith-cli model add luna --provider openai --id gpt-6-luna
+datalith-cli sort config --model luna
+datalith-cli sort Inbox/note.md --apply
+```
+
+- `provider list|add|edit|remove|key` and `model list|add|edit|remove` edit the registry. `--key` and `provider key` read the key without echo, or from stdin when piped.
+- `sort config` sets the default model, minimum confidence and maximum depth. `sort <note>` takes `--root`, `--model`, `--min-confidence`, `--max-depth`, `--apply` and `--json`.
+- `purpose get|set|remove <folder>` manages folder purposes.
+
+Datalith, Datalith Preview and Datalith Dev each keep their own AI settings and keys, like their other settings. The command line installed with an app uses that app's.

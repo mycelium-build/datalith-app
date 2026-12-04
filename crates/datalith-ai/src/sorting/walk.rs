@@ -247,7 +247,14 @@ pub fn sort_walk(
             &note,
             settings,
         )?;
-        let mut choice = model.choose(&question)?;
+        let mut choice = match question.options.as_slice() {
+            [only] => Choice {
+                selected: Some(only.id.clone()),
+                probabilities: None,
+                confidence: Some(1.0),
+            },
+            _ => model.choose(&question)?,
+        };
         break_stay_tie(&mut choice);
         let Some(decision) = resolve(&choice, &question.options, settings)? else {
             return Ok(SortOutcome::Undecided(Undecided {
@@ -597,21 +604,22 @@ mod tests {
     fn entering_then_staying_places_the_note_two_levels_deep_in_the_trace() {
         let root = test_vault("enter-stay");
         let note = root.join("Orphan.md");
+        // journal has no child folder: the walk stays there without asking the model again.
         let outcome = sort_walk(
             &request(&root, &note),
             &SortSettings::default(),
-            &ScriptedModel::new(vec![choice("enter:projects"), choice("stay")]),
+            &ScriptedModel::new(vec![choice("enter:journal")]),
         )
         .unwrap();
 
         let SortOutcome::Plan(plan) = outcome else {
             panic!("the scripted walk must produce a plan");
         };
-        assert_eq!(plan.destination, root.join("projects").join("Orphan.md"));
+        assert_eq!(plan.destination, root.join("journal").join("Orphan.md"));
         assert_eq!(plan.trace.len(), 2);
         assert!(matches!(
             plan.trace[0].outcome,
-            TraceOutcome::Enter(ref folder) if folder == "projects"
+            TraceOutcome::Enter(ref folder) if folder == "journal"
         ));
         assert!(matches!(plan.trace[1].outcome, TraceOutcome::Stay));
         fs::remove_dir_all(root).unwrap();

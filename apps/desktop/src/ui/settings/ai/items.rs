@@ -20,7 +20,10 @@ use datalith_ai::{
 use super::{
     ModelTarget, ProviderTarget, cached_config, capability_label, kind_label, load_config_app,
 };
-use crate::app::ai;
+use std::path::PathBuf;
+
+use crate::app::{ai, system};
+use crate::channel::Channel;
 use crate::ui::DatalithView;
 use crate::ui::notifications;
 use crate::ui::settings::SettingsView;
@@ -200,6 +203,85 @@ impl SettingsView {
         })
         .description("The registry lives here. The CLI reads the same file.")
     }
+
+    /// The command that puts the bundled CLI on the PATH.
+    pub(super) fn cli_install_item(command: String) -> SettingItem {
+        SettingItem::render(move |_options, _window, cx| {
+            let copied = command.clone();
+            h_flex()
+                .w_full()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(command.clone()),
+                )
+                .child(
+                    Button::new("cli-install-copy")
+                        .small()
+                        .label("Copy")
+                        .on_click(move |_, _, cx| {
+                            if let Err(error) = system::copy_text(&copied) {
+                                notifications::push_window_notification(
+                                    cx,
+                                    notifications::copy_command_failed(&error),
+                                );
+                            }
+                        }),
+                )
+                .into_any_element()
+        })
+        .description("Run once in a terminal to use datalith-cli.")
+    }
+}
+
+/// The command linking the CLI bundled in the macOS app or the `AppImage`
+/// when no usual PATH directory has it yet.
+/// Homebrew, the Linux packages and the Windows installer put it on the PATH themselves.
+pub(super) fn cli_install_command() -> Option<String> {
+    let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
+    if !cfg!(target_os = "macos") && appimage.is_none() {
+        return None;
+    }
+    let bundled = std::env::current_exe().ok()?.parent()?.join("datalith-cli");
+    if !bundled.is_file() {
+        return None;
+    }
+    let name = format!("{}-cli", Channel::current().stem());
+    let mut directories = vec![
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+    ];
+    directories.extend(dirs::home_dir().map(|home| home.join(".local/bin")));
+    directories.extend(
+        std::env::var_os("PATH")
+            .iter()
+            .flat_map(std::env::split_paths),
+    );
+    if directories
+        .iter()
+        .any(|directory| directory.join(&name).exists())
+    {
+        return None;
+    }
+    // An AppImage runs the CLI when started through a link named *-cli.
+    Some(appimage.map_or_else(
+        || {
+            format!(
+                "sudo mkdir -p /usr/local/bin && sudo ln -sf '{}' /usr/local/bin/{name}",
+                bundled.display()
+            )
+        },
+        |appimage| {
+            format!(
+                "mkdir -p ~/.local/bin && ln -sf '{}' ~/.local/bin/{name}",
+                appimage.display()
+            )
+        },
+    ))
 }
 
 /// One provider row of the registry list.

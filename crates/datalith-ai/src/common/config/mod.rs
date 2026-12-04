@@ -3,6 +3,7 @@
 
 mod global;
 pub mod keys;
+mod registry;
 mod vault;
 
 use std::collections::BTreeMap;
@@ -108,6 +109,8 @@ pub struct Overrides {
     pub model: Option<String>,
     /// Replaces the configured minimum confidence for this run.
     pub min_confidence: Option<f64>,
+    /// Replaces the configured maximum depth for this run.
+    pub max_depth: Option<usize>,
 }
 
 /// A feature's provider and model, resolved and validated, with the merged behavior settings.
@@ -216,7 +219,7 @@ impl GlobalConfig {
         };
         for key in ["providers", "models", "sorting"] {
             if let Some(table) = rendered.as_table().get(key).cloned() {
-                document.as_table_mut().insert(key, table);
+                document.as_table_mut().insert(key, as_sections(key, table));
             }
         }
         datalith_vault::file_ops::write_atomic(path, document.to_string().as_bytes())?;
@@ -264,6 +267,26 @@ impl GlobalConfig {
         )
         .with_context(|| format!("{}: invalid sorting settings", path.display()))?;
         Ok(())
+    }
+}
+
+/// `[providers.<name>]`, `[models.<alias>]` and `[sorting]` sections,
+/// the way people write the file, instead of the serializer's inline tables.
+fn as_sections(key: &str, item: toml_edit::Item) -> toml_edit::Item {
+    match item.into_table() {
+        Ok(mut table) => {
+            if key != "sorting" {
+                table.set_implicit(true);
+                for (_, entry) in table.iter_mut() {
+                    let inline = std::mem::take(entry);
+                    *entry = inline
+                        .into_table()
+                        .map_or_else(|item| item, toml_edit::Item::Table);
+                }
+            }
+            toml_edit::Item::Table(table)
+        }
+        Err(item) => item,
     }
 }
 
@@ -336,6 +359,9 @@ impl AiConfig {
         if let Some(min_confidence) = overrides.min_confidence {
             sorting.min_confidence = Some(min_confidence);
         }
+        if let Some(max_depth) = overrides.max_depth {
+            sorting.max_depth = Some(max_depth);
+        }
 
         let Some(model_alias) = sorting.model.clone() else {
             bail!(
@@ -403,11 +429,12 @@ mod tests {
     /// the vault variant places the file in the vault's state directory.
     fn config_file(name: &str, content: &str, inside_vault: bool) -> PathBuf {
         let dir = temp_config_dir(name);
-        let state = dir.join(datalith_vault::DATALITH_DIR_NAME);
-        fs::create_dir_all(if inside_vault { &state } else { &dir }).unwrap();
         if inside_vault {
-            fs::write(state.join(vault::VAULT_FILE), content).unwrap();
+            let path = vault::file(&dir);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
         } else {
+            fs::create_dir_all(&dir).unwrap();
             fs::write(dir.join(global::GLOBAL_FILE), content).unwrap();
         }
         dir
@@ -509,6 +536,7 @@ mod tests {
             &Overrides {
                 model: Some("cli".to_string()),
                 min_confidence: Some(0.4),
+                max_depth: Some(4),
             },
         )
         .unwrap();
@@ -516,7 +544,7 @@ mod tests {
         assert_eq!(config.model_alias, "cli");
         assert_eq!(config.model_id, "cli-model");
         assert_eq!(config.settings.min_confidence, 0.4);
-        assert_eq!(config.settings.max_depth, 2);
+        assert_eq!(config.settings.max_depth, 4);
         let _ = fs::remove_dir_all(global);
         let _ = fs::remove_dir_all(vault_root);
     }
@@ -659,6 +687,10 @@ mod tests {
         };
         saved.save_to(&path).unwrap();
         assert_eq!(GlobalConfig::load_from(&path).unwrap(), saved);
+        let content = fs::read_to_string(&path).unwrap();
+        for section in ["[providers.lmstudio]", "[models.d1]", "[sorting]"] {
+            assert!(content.contains(section), "{content}");
+        }
         let _ = fs::remove_dir_all(dir);
     }
 

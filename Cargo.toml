@@ -67,6 +67,7 @@ ureq = { version = "3.5", features = ["json"] }
 toml = "1.2"
 toml_edit = { version = "0.25", features = ["serde"] }
 keyring = "4"
+dialoguer = { version = "0.12", default-features = false, features = ["password"] }
 askama = "0.16.1"
 clap = { version = "4.6", features = ["derive"] }
 
