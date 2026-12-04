@@ -1,12 +1,11 @@
 //! Vault listing and note writing: the domain logic behind the API handlers.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::error::ApiError;
-use datalith_core::markdown::build_note_document;
-use datalith_vault::file_ops;
 use datalith_vault::path::{resolve_vault_id, unique_path};
+use datalith_vault::{clip, file_ops};
 
 /// A vault advertised to clients: its display name and absolute path.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,11 +32,7 @@ pub(crate) fn write_note(
     let name = sanitize_name(name)?;
     let folder = sanitize_folder(folder)?;
 
-    let property_list: Vec<(String, String)> = properties
-        .iter()
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect();
-    let document = build_note_document(&property_list, content);
+    let document = clip::note_document(properties, content);
 
     let directory = match &folder {
         Some(folder) => {
@@ -49,11 +44,7 @@ pub(crate) fn write_note(
         None => vault.path.clone(),
     };
 
-    let file_name = if name.to_ascii_lowercase().ends_with(".md") {
-        name
-    } else {
-        format!("{name}.md")
-    };
+    let file_name = clip::note_file_name(&name);
     let target = unique_path(&directory, &file_name);
     file_ops::update(&target, &document)
         .map_err(|error| ApiError::internal(format!("Failed to write note: {error}")))?;
@@ -71,74 +62,12 @@ fn resolve_vault<'a>(vault_id: &str, vaults: &'a [Vault]) -> Option<&'a Vault> {
     vaults.iter().find(|vault| vault.path == path)
 }
 
-fn munge_name_characters(raw: &str) -> String {
-    raw.chars()
-        .map(|c| match c {
-            c if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') => ' ',
-            c => c,
-        })
-        .collect()
-}
-
 fn sanitize_name(raw: &str) -> Result<String, ApiError> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Err(ApiError::bad_request("Note name must not be empty"));
-    }
-    if trimmed == "." || trimmed == ".." || trimmed.contains('/') || trimmed.contains('\\') {
-        return Err(ApiError::bad_request(
-            "Note name must not contain path separators",
-        ));
-    }
-    let cleaned = munge_name_characters(trimmed)
-        .trim()
-        .trim_start_matches('.')
-        .trim_end_matches(['.', ' '])
-        .trim()
-        .to_owned();
-    if cleaned.is_empty() {
-        return Err(ApiError::bad_request(
-            "Note name must contain visible characters",
-        ));
-    }
-    Ok(cleaned)
+    clip::sanitize_name(raw).map_err(ApiError::bad_request)
 }
 
 fn sanitize_folder(raw: Option<&str>) -> Result<Option<PathBuf>, ApiError> {
-    let Some(raw) = raw.map(str::trim).filter(|folder| !folder.is_empty()) else {
-        return Ok(None);
-    };
-    if raw.starts_with('/') || raw.starts_with('\\') || Path::new(raw).is_absolute() {
-        return Err(ApiError::bad_request("Folder must be a relative path"));
-    }
-    let mut chars = raw.chars();
-    let first = chars.next();
-    let second = chars.next();
-    if second == Some(':') && first.is_some_and(|c| c.is_ascii_alphabetic()) {
-        return Err(ApiError::bad_request("Folder must be a relative path"));
-    }
-    let mut folder = PathBuf::new();
-    for segment in raw.split(['/', '\\']) {
-        let segment = segment.trim();
-        if segment.is_empty() {
-            continue;
-        }
-        if segment == "." || segment == ".." {
-            return Err(ApiError::bad_request(
-                "Folder must not contain '.' or '..' segments",
-            ));
-        }
-        if segment.starts_with('.') {
-            return Err(ApiError::bad_request(
-                "Folder must not contain hidden folders",
-            ));
-        }
-        let cleaned = munge_name_characters(segment).trim().to_owned();
-        if !cleaned.is_empty() {
-            folder.push(cleaned);
-        }
-    }
-    Ok((!folder.as_os_str().is_empty()).then_some(folder))
+    clip::sanitize_folder(raw).map_err(ApiError::bad_request)
 }
 
 #[cfg(test)]

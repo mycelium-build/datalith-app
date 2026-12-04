@@ -19,6 +19,7 @@
 
 pub mod base;
 pub mod catalog;
+pub mod clip;
 pub mod draft;
 pub mod environment;
 pub mod file_ops;
