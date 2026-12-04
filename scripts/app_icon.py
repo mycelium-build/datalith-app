@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Generate blue Stable, yellow Preview, and green Dev icons in assets/logo/.
+"""Generate blue Stable, yellow Preview, and green Dev icons in assets/logo/, and the orange
+icon of the Datalith Core mobile apps (assets/logo/core/), which install beside Datalith Native.
 
 This writes the flat pixel-art icons (SVG, PNG, hicolor, ICO, Windows resource).
 The layered macOS icons (Icon Composer document, Assets.car, .icns) come from scripts/macos_icon.py,
 which reuses the colors defined here.
 
-Usage: python3 scripts/app_icon.py
+Usage: uv run scripts/app_icon.py
 """
 
 import pathlib
@@ -84,6 +85,13 @@ CHANNELS = (
     ("preview", (0xE8, 0xB9, 0x20)),
     ("dev", (0x30, 0xBA, 0x78)),
 )
+
+# The Datalith Core mobile apps: the same monolith in orange, so they stand apart from Datalith
+# Native (Stable's blue) on a home screen. tools/mobile-assets reads assets/logo/core/.
+CORE = ("core", (0xF2, 0x6B, 0x1D))
+
+# Every icon set written, the channels' and Core's.
+VARIANTS = (*CHANNELS, CORE)
 
 WHITE = (0xFF, 0xFF, 0xFF)
 TRANSPARENT = (0, 0, 0, 0)
@@ -215,7 +223,7 @@ def write_rc(directory) -> None:
 
 
 def main() -> int:
-    for channel, primary in CHANNELS:
+    for channel, primary in VARIANTS:
         directory = ROOT / "assets/logo" / channel
         directory.mkdir(parents=True, exist_ok=True)
         grid = load_grid(primary)

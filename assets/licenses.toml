@@ -48,6 +48,7 @@ paths = [
     "assets/logo/stable/**",
     "assets/logo/preview/**",
     "assets/logo/dev/**",
+    "assets/logo/core/**",
 ]
 
 [[asset]]

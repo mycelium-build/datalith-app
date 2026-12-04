@@ -3,7 +3,8 @@
 # requires-python = ">=3.12"
 # dependencies = ["pillow==12.0.0"]
 # ///
-"""Generate the layered macOS app icons of the Stable, Preview and Dev channels with Icon Composer.
+"""Generate the layered macOS app icons of the Stable, Preview and Dev channels with Icon Composer,
+and the Datalith Core mobile apps' (assets/logo/core/datalith.icon, the iOS app icon).
 
 For each channel this writes an Icon Composer document, assets/logo/<channel>/datalith.icon,
 whose layers are the monolith's parts (outline, top, left and right faces, glyphs) cut from
@@ -51,10 +52,11 @@ _spec = importlib.util.spec_from_file_location("app_icon", pathlib.Path(__file__
 app_icon = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(app_icon)
 
-# (channel, monolith color, background color): Stable has its own background, the others use their monolith color.
+# (channel, monolith color, background color): Stable has its own background, the others (Core's
+# too) use their monolith color.
 CHANNELS = tuple(
     (channel, primary, app_icon.MACOS_BG if channel == "stable" else primary)
-    for channel, primary in app_icon.CHANNELS
+    for channel, primary in app_icon.VARIANTS
 )
 
 # Layers, front to back: (layer name, cells of datalith.txt it covers, color of the layer).
