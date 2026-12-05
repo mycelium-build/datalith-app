@@ -1,8 +1,16 @@
 //! The parity walk's entry point (architecture §12.7): `Action::ParityShow` puts the core in a
-//! state of the catalog's walk, and the walk lists, per step, the keys both apps must show.
+//! state of the catalog's walk, and the walk lists, per step, the entries both apps must show.
+//!
+//! Parity is per function (§12): every command and every setting of the catalog is reachable on
+//! both apps. Where each app places an entry, in which container and in which order, is its own,
+//! so a step is compared as the set of its entries, never surface by surface or in order.
 #![allow(clippy::panic_in_result_fn, reason = "a test fails by asserting")]
 
-use datalith_native_core::catalog::{self, Capabilities, ItemModel, WALK, WalkSpec};
+use std::collections::BTreeSet;
+
+use datalith_native_core::catalog::{
+    self, Capabilities, ItemModel, SETTINGS, SettingKind, WALK, WalkSpec,
+};
 use datalith_native_core::testing::TestShell;
 use datalith_native_core::{
     Action, AppConfig, CommandId, Effect, IconId, Item, LayoutClass, PlatformKind, SurfaceId,
@@ -22,6 +30,25 @@ fn config(dir: &std::path::Path, platform: PlatformKind) -> AppConfig {
 /// What a walk step shows, surface by surface: per surface, its complete items in order.
 type Shown<T> = Vec<(SurfaceId, Vec<T>)>;
 
+/// What a step shows as a set: every entry of every surface, wherever it is placed.
+fn entries<T: Clone>(shown: &Shown<T>) -> Vec<T> {
+    shown
+        .iter()
+        .flat_map(|(_, items)| items.iter().cloned())
+        .collect()
+}
+
+/// An entry as a function: its command, label, icon and state, without its place.
+fn model_entry(model: ItemModel) -> (&'static str, &'static str, String, bool, bool) {
+    (
+        model.command.spec().key,
+        model.label.key(),
+        format!("{:?}", model.icon),
+        model.enabled,
+        model.marked,
+    )
+}
+
 /// An entry with the step's greyed and marked state, which the view models set (checked by
 /// `parity_views_come_from_the_catalog` in `tests/rules_shell.rs`).
 fn as_in_step(step: &WalkSpec, mut model: ItemModel) -> ItemModel {
@@ -30,11 +57,10 @@ fn as_in_step(step: &WalkSpec, mut model: ItemModel) -> ItemModel {
     model
 }
 
-/// Each platform shows, surface by surface, exactly the step's items, in catalog order, whole:
-/// command, label (its `TextId` and the resolved string), icon, enabled, marked, group and order.
-/// No entry missing, none extra, none moved, none greyed, relabelled or redrawn on one platform,
-/// and no surface left empty that should not be. Comparing whole ordered lists per surface is what
-/// makes an empty toolbar fail.
+/// Each platform offers exactly the step's functions, whole: command, label (its `TextId` and the
+/// resolved string), icon, enabled and marked. No entry missing, none extra, none greyed,
+/// relabelled or redrawn on one platform. The surface and the order are the catalog's suggestion,
+/// not compared: each app arranges its own screens.
 #[test]
 fn walk_items_are_the_same_on_both_platforms() {
     for step in WALK {
@@ -72,8 +98,15 @@ fn walk_items_are_the_same_on_both_platforms() {
                 })
                 .collect();
             assert_eq!(
-                models, expected,
-                "{}: {platform:?} does not show the walk's items, surface by surface",
+                entries(&models)
+                    .into_iter()
+                    .map(model_entry)
+                    .collect::<BTreeSet<_>>(),
+                entries(&expected)
+                    .into_iter()
+                    .map(model_entry)
+                    .collect::<BTreeSet<_>>(),
+                "{}: {platform:?} does not offer the walk's functions",
                 step.key
             );
             let shown: Shown<Item> = step
@@ -87,12 +120,91 @@ fn walk_items_are_the_same_on_both_platforms() {
                     (*surface, items)
                 })
                 .collect();
+            let as_got = |shown: &Shown<Item>| -> BTreeSet<(String, String, bool, bool)> {
+                shown
+                    .iter()
+                    .flat_map(|(_, items)| items.iter())
+                    .map(|item| {
+                        (
+                            item.key.clone(),
+                            item.label.clone(),
+                            item.enabled,
+                            item.marked,
+                        )
+                    })
+                    .collect()
+            };
             assert_eq!(
-                shown, resolved,
-                "{}: {platform:?} does not show the walk's items as the shells get them",
+                as_got(&shown),
+                as_got(&resolved),
+                "{}: {platform:?} does not offer the walk's functions as the shells get them",
                 step.key
             );
         }
+    }
+}
+
+/// The parity contract (architecture §12): every function of the catalog is reachable on each
+/// platform. A command is shown by some walk step there (the device walk then finds it on screen,
+/// wherever the app placed it), run by a settings row, or bound to a shortcut; a command a
+/// platform lacks the capability for is offered by neither, or is an asymmetric capability's
+/// (`ASYMMETRIC`). Every setting is a row some walk step shows, or a list a page holds.
+#[test]
+fn every_function_is_reachable_on_both_platforms() {
+    let run_by_setting = |id: CommandId| {
+        SETTINGS
+            .iter()
+            .any(|setting| matches!(setting.kind, SettingKind::Run { command } if command == id))
+    };
+    let mut reachable = Vec::new();
+    for platform in catalog::capabilities::PLATFORMS {
+        let shown: BTreeSet<CommandId> = WALK
+            .iter()
+            .flat_map(|step| {
+                let context = catalog::Context {
+                    capabilities: Capabilities::for_platform(platform),
+                    ..step.context()
+                };
+                step.surface_ids()
+                    .into_iter()
+                    .flat_map(move |surface| catalog::item_models(surface, &context))
+                    .map(|model| model.command)
+            })
+            .collect();
+        let missing: Vec<&str> = CommandId::ALL
+            .iter()
+            .filter(|id| {
+                !shown.contains(id) && !run_by_setting(**id) && id.spec().shortcut.is_none()
+            })
+            .map(|id| id.name())
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{platform:?}: no walk step, settings row or shortcut reaches {missing:?}"
+        );
+        reachable.push(shown);
+    }
+    if let [ios, android] = reachable.as_slice() {
+        let one_sided: Vec<&str> = ios
+            .symmetric_difference(android)
+            .map(|id| id.name())
+            .collect();
+        assert!(
+            one_sided.is_empty(),
+            "reachable on one platform only: {one_sided:?}"
+        );
+    }
+    let rows: BTreeSet<&str> = WALK.iter().flat_map(WalkSpec::keys).collect();
+    for setting in SETTINGS {
+        let list = matches!(
+            setting.kind,
+            SettingKind::ThemeGallery | SettingKind::LicenceList
+        );
+        assert!(
+            list || rows.contains(setting.key),
+            "the setting {} is shown by no walk step",
+            setting.key
+        );
     }
 }
 
@@ -218,7 +330,8 @@ fn parity_show_prepares_a_walk_step() -> Result<(), String> {
 /// One shown entry: key, accessibility label, enabled.
 type Shown3 = (String, String, bool);
 
-/// A walk report, step by step: its screen and, per surface key, the entries in order.
+/// A walk report, step by step: its screen and, per surface key, the entries it found. Only the
+/// set of entries is compared: a report may group them under any surface key.
 type Report = Vec<(String, String, Vec<(String, Vec<Shown3>)>)>;
 
 /// The screen's name as both reports may spell it (`NoVault`, `NO_VAULT`).
@@ -282,30 +395,32 @@ fn parse_report(text: &str, origin: &str) -> Result<Report, String> {
         .collect()
 }
 
+/// A step's entries as a set: wherever each app placed them, on any surface, in any order.
+fn step_entries(surfaces: &[(String, Vec<Shown3>)]) -> BTreeSet<Shown3> {
+    surfaces
+        .iter()
+        .flat_map(|(_, items)| items.iter().cloned())
+        .collect()
+}
+
 /// The device walk's reports (architecture §12.7), run by `check-parity.sh --walk` after the
-/// walk test on each device: both list, step by step and surface by surface, the same complete
-/// ordered entries (key, label, enabled), and those are the manifest's. A report written before
-/// the manifest changed fails as stale.
+/// walk test on each device: per step, each app shows the step's screen and offers the same set
+/// of entries (key, label, enabled), the manifest's, wherever it placed them. A report written
+/// before the manifest changed fails as stale.
 #[test]
 #[ignore = "reads the device walk reports; run by check-parity.sh --walk"]
 fn parity_walk_reports_match() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let expected: Report = catalog::walk::steps()
+    let expected: Vec<(String, String, BTreeSet<Shown3>)> = catalog::walk::steps()
         .into_iter()
         .map(|step| {
-            let surfaces = step
+            let entries = step
                 .surfaces
                 .into_iter()
-                .map(|surface| {
-                    let items = surface
-                        .items
-                        .into_iter()
-                        .map(|item| (item.key, item.label, item.enabled))
-                        .collect();
-                    (surface.key, items)
-                })
+                .flat_map(|surface| surface.items)
+                .map(|item| (item.key, item.label, item.enabled))
                 .collect();
-            (step.key, screen_name(step.screen.name()), surfaces)
+            (step.key, screen_name(step.screen.name()), entries)
         })
         .collect();
     let mut problems = Vec::new();
@@ -327,7 +442,7 @@ fn parity_walk_reports_match() {
                 "{platform}: the report's steps {keys:?} are not the manifest's {wanted:?} (stale: run the walk again)"
             ));
         }
-        for (key, screen, surfaces) in &expected {
+        for (key, screen, entries) in &expected {
             let Some((_, shown_screen, shown)) = report.iter().find(|(k, ..)| k == key) else {
                 continue;
             };
@@ -336,33 +451,30 @@ fn parity_walk_reports_match() {
                     "{platform} {key}: screen {shown_screen}, not {screen}"
                 ));
             }
-            for (surface, items) in surfaces {
-                match shown.iter().find(|(s, _)| s == surface) {
-                    None => {
-                        problems.push(format!("{platform} {key}: surface {surface} not reported"));
-                    }
-                    Some((_, got)) if got != items => problems.push(format!(
-                        "{platform} {key} {surface}: shows {got:?}, the manifest has {items:?}"
-                    )),
-                    Some(_) => {}
-                }
+            let got = step_entries(shown);
+            let missing: Vec<_> = entries.difference(&got).collect();
+            let extra: Vec<_> = got.difference(entries).collect();
+            if !missing.is_empty() {
+                problems.push(format!("{platform} {key}: does not offer {missing:?}"));
             }
-            for (surface, _) in shown {
-                if !surfaces.iter().any(|(s, _)| s == surface) {
-                    problems.push(format!(
-                        "{platform} {key}: surface {surface} is not the step's"
-                    ));
-                }
+            if !extra.is_empty() {
+                problems.push(format!(
+                    "{platform} {key}: offers {extra:?}, not in the step"
+                ));
             }
         }
     }
-    // Step by step, the two apps show the same.
+    // Step by step, the two apps offer the same functions.
     if let [(_, ios), (_, android)] = reports.as_slice() {
         for (key, _, surfaces) in ios {
             if let Some((_, _, other)) = android.iter().find(|(k, ..)| k == key)
-                && other != surfaces
+                && step_entries(other) != step_entries(surfaces)
             {
-                problems.push(format!("{key}: iOS shows {surfaces:?}, Android {other:?}"));
+                problems.push(format!(
+                    "{key}: iOS offers {:?}, Android {:?}",
+                    step_entries(surfaces),
+                    step_entries(other)
+                ));
             }
         }
     }

@@ -2,6 +2,10 @@
 # The host part of the parity contract (architecture §12.7): the parity_* tests of
 # datalith-native-core. Run by every milestone and by CI's rust job.
 #
+# Parity is per function (architecture §12): every command and setting of the catalog is reachable
+# on both shells, and every closed kind is handled exhaustively. Where a shell places an entry, in
+# which container and order, is its own: no check compares screens surface by surface or in order.
+#
 #   check-parity.sh         fails on a stale manifest, an unplaced command, a missing or unused
 #                           string, a platform or target read outside capabilities, a registry
 #                           file that misses a variant, holds a catch-all or a stub, or routes an
@@ -9,16 +13,18 @@
 #                           the registry, a UI string, a setting kept by the shell), a string
 #                           resource or table of a shell's own, a legacy count that rose or fell
 #                           (scripts/mobile/parity-baseline.toml), an exception not bound to one
-#                           line in each shell (parity-allow.toml), a walk step the core's views
-#                           show differently, an asset committed under apps/, a missing or stale
-#                           icon
+#                           line in each shell (parity-allow.toml), a function (command or
+#                           setting) no walk step, settings row or shortcut reaches on a platform,
+#                           a walk step whose functions differ between platforms, an asset
+#                           committed under apps/, a missing or stale icon
 #   check-parity.sh --debt  prints what each shell still owes: registry variants, legacy files and
 #                           their counts, private UI. It never fails; the A and I briefs start here.
 #   check-parity.sh --walk  compares the device walk reports (apps/native-ios/build/parity/ios.json
 #                           from ParityWalkTests, apps/native-android/build/parity/android.json from
-#                           ParityWalkTest) with each other and with the manifest: per step and per
-#                           surface, the same complete ordered entries (key, label, enabled). A
-#                           missing or stale report fails. Run after the walk on each device.
+#                           ParityWalkTest) with each other and with the manifest: per step, the
+#                           same set of entries (key, label, enabled), wherever each app placed
+#                           them. A missing or stale report fails. Run after the walk on each
+#                           device.
 #
 # When a legacy file loses findings, lower its counts with
 #   PARITY_BASELINE=lower scripts/mobile/check-parity.sh

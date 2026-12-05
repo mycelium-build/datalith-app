@@ -1,5 +1,5 @@
-//! The parity walk (architecture §12.7): the states both apps are put in, and per screen and per
-//! surface the entries they must show there, in order.
+//! The parity walk (architecture §12.7): the states both apps are put in, and per step the
+//! entries they must offer there, wherever each app places them (parity is per function, §12).
 //!
 //! Debug builds only: the module exists under the `parity-walk` feature, which build-core.sh turns
 //! on for `debug` only, and under `test-support` for the host tests. A release build has neither
@@ -235,10 +235,9 @@ pub struct WalkSurface {
 
 /// A step of the parity walk.
 ///
-/// The shell's walk test dispatches `Action::ParityShow { step: key }` and reports, per surface,
-/// the entries it finds on screen, which must be `surfaces`. The report keeps the step and
-/// surface boundaries: an entry on the wrong surface, a surface shown empty or a different order
-/// fails as a missing entry does.
+/// The shell's walk test dispatches `Action::ParityShow { step: key }` and reports the entries it
+/// finds on screen, wherever the app placed them: the set of `surfaces`' entries must be offered.
+/// `surfaces` is the catalog's default arrangement, not compared (parity is per function, §12).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
 pub struct WalkStep {
     pub key: String,
