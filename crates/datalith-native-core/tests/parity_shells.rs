@@ -3,8 +3,11 @@
 //! Each shell has one registry folder, `apps/native-ios/Datalith/Parity/` and
 //! `apps/native-android/…/parity/`, with one file per closed kind of the catalog, named after it,
 //! that names every variant with no catch-all and no stub, and the generic renderers. Outside it a
-//! shell constructs no control and draws no icon; nowhere does it write a UI string or keep a
-//! setting of its own (the rules are [`Rule`]).
+//! shell draws no icon of its own; nowhere does it write a UI string or keep a setting of its own
+//! (the rules are [`Rule`]). Android also constructs no control outside it. The iOS shell's screens
+//! are written as the native iOS app's (`Sidebar`, `NoteReader`, `NoteEditor`…): they construct their
+//! own controls, whose labels, icons, commands and settings are still the core's
+//! ([`Shell::controls_anywhere`]).
 //!
 //! Every production source of both shells is scanned: each target of the iOS project, each main
 //! or flavour source set of Android, in Swift, Kotlin or Java, and the Android string resources.
@@ -94,6 +97,13 @@ impl Shell {
             Self::Ios => &["swift"],
             Self::Android => &["kt", "java"],
         }
+    }
+
+    /// The shell's screens construct their own controls (`Button`, `UIToolbar`…), as the native
+    /// app's do: the core gives each its label, icon, command and setting, and the shell owns
+    /// screens, navigation and presentation. The other rules hold everywhere.
+    const fn controls_anywhere(self) -> bool {
+        matches!(self, Self::Ios)
     }
 
     /// The registry's extension: one file per closed kind and generic renderer.
@@ -1454,6 +1464,11 @@ fn check_shells(baseline: &Baseline, exceptions: &[Exception]) -> Report {
                 .collect();
             let (found, marker_problems) = apply_markers(shell, source, all, exceptions, &mut seen);
             problems.extend(marker_problems);
+            // After the markers, which each still bind to the control on their line.
+            let found: Vec<Finding> = found
+                .into_iter()
+                .filter(|finding| !(shell.controls_anywhere() && finding.rule == Rule::Control))
+                .collect();
             let mut per_rule: BTreeMap<Rule, usize> = BTreeMap::new();
             for finding in &found {
                 let count = per_rule.entry(finding.rule).or_default();
