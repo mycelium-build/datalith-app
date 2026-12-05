@@ -62,5 +62,5 @@ id = "prefs-migration"
 rule = "storage"
 reason = """The store of the builds before the core, read once to hand the preferences over to prefs.json \
 (architecture §9.3) and never written; the app keeps no setting of its own."""
-ios = { file = "apps/native-ios/Datalith/ShellModel.swift", snippet = "UserDefaults" }
+ios = { file = "apps/native-ios/Datalith/AppModel.swift", snippet = "UserDefaults" }
 android = { file = "apps/native-android/app/src/main/java/build/mycelium/datalith/native/data/Prefs.kt", snippet = "preferencesDataStore" }

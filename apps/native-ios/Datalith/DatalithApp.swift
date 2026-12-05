@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 @main
 struct DatalithApp: SwiftUI.App {
   @UIApplicationDelegateAdaptor(MenuDelegate.self) private var menus
-  @State private var model = ShellModel()
+  @State private var model = AppModel()
   @Environment(\.scenePhase) private var phase
   private let core = Core.shared
   /// `AppPaused` dispatched so far: the background task ends once the core has settled them.
@@ -136,7 +136,7 @@ private final class MenuDelegate: UIResponder, UIApplicationDelegate {
 /// Keep document shortcuts on an ancestor of both UIKit text responders and the SwiftUI
 /// reader. Reading and an empty vault have no focused text field to publish commands.
 private struct ShellHost: UIViewControllerRepresentable {
-  let model: ShellModel
+  let model: AppModel
   func makeUIViewController(context: Context) -> DocumentController {
     DocumentController(rootView: Shell(model: model))
   }

@@ -100,3 +100,13 @@ func themedSection<Rows: View>(_ title: String, @ViewBuilder rows: () -> Rows) -
     Text(title).themeFont(.headings, .footnote).foregroundStyle(Theme.muted)
   }
 }
+
+extension UIFont {
+  func withTraits(_ traits: UIFontDescriptor.SymbolicTraits) -> UIFont {
+    guard
+      let descriptor = fontDescriptor.withSymbolicTraits(
+        fontDescriptor.symbolicTraits.union(traits))
+    else { return self }
+    return UIFont(descriptor: descriptor, size: 0)
+  }
+}

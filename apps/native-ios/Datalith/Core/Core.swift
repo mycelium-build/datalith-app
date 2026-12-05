@@ -23,7 +23,7 @@ import UIKit
   /// Where `prefs.json` lives: the App Group's, or for a parity walk run (debug builds) a fresh
   /// folder, so each walk step starts from no preferences whatever ran before.
   private static let dataDir: URL =
-    ShellModel.walking
+    AppModel.walking
     ? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     : SharedVaults.dataDirectory
 
@@ -57,7 +57,7 @@ import UIKit
     guard !started else { return }
     started = true
     do {
-      if !ShellModel.walking { _ = try migratePrefs(dataDir: Self.dataDir.path, legacy: legacy()) }
+      if !AppModel.walking { _ = try migratePrefs(dataDir: Self.dataDir.path, legacy: legacy()) }
     } catch {
       log.error("prefs migration: \(error.localizedDescription, privacy: .public)")
     }

@@ -49,7 +49,7 @@ final class EditorTests: XCTestCase {
   /// Opens this test's vault and `file` in editing, the caret at the end of its text; returns the
   /// text view the app mounted for it.
   @discardableResult
-  private func edit(_ file: String) throws -> EditorTextView {
+  private func edit(_ file: String) throws -> CaretTextView {
     core.dispatch(
       .vaultPicked(grant: try IosPlatform.grant(for: vault), name: vault.lastPathComponent))
     waitFor("the vault's tree") {
@@ -210,7 +210,7 @@ final class EditorTests: XCTestCase {
       return XCTFail("not editing")
     }
     XCTAssertEqual(start.text, "- eggs")
-    let host = UIHostingController(rootView: NoteSourceEditor(start: start, anchorY: nil))
+    let host = UIHostingController(rootView: NoteEditor(start: start, anchorY: nil))
     let window = UIWindow(windowScene: try XCTUnwrap(view.window?.windowScene))
     window.rootViewController = host
     window.isHidden = false

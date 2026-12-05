@@ -131,7 +131,6 @@ targets:
         buildPhase: resources
       - path: ../../fixtures/parity/manifest.json
         buildPhase: resources
-      - Datalith/PaneLayout.swift
       - path: ../../docs/vault
         type: folder
         buildPhase: resources

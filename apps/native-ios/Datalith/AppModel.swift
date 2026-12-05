@@ -6,7 +6,7 @@ import SwiftUI
 /// tree, the sheets' content and what the content shows are the core's (`ShellView`,
 /// `SidebarView`, `DocumentView`).
 @Observable @MainActor
-final class ShellModel: EffectPresenter {
+final class AppModel: EffectPresenter {
   var paneSharedFile: SharedFile?
   /// The folder picker (Effect.pickFolder); it waits for the core's sheet to go first.
   var picker = false
@@ -147,7 +147,7 @@ final class ShellModel: EffectPresenter {
 
   /// The value after a debug launch argument (reviewers, UI tests), whatever its case:
   /// `-DatalithVault <folder>`, `-DatalithDocument <path>`, `-defaultOpenMode <mode>`.
-  private static func argument(_ name: String) -> String? {
+  static func argument(_ name: String) -> String? {
     let args = ProcessInfo.processInfo.arguments
     guard let i = args.firstIndex(where: { $0.lowercased() == name }), args.indices.contains(i + 1)
     else { return nil }

@@ -120,7 +120,7 @@ struct ItemSegments: View {
 }
 
 /// The item's pixel icon, with the accent dot of an active filter.
-private struct ItemGlyph: View {
+struct ItemGlyph: View {
   let item: Item
   let kind: SurfaceKind
 
@@ -138,6 +138,7 @@ private struct ItemGlyph: View {
 }
 
 // The glyphs every renderer draws: a pixel icon, a UIKit bar button, a task's box.
+
 
 extension Theme {
   // UIKit bar buttons keep their size at every text size, as the system's own do.

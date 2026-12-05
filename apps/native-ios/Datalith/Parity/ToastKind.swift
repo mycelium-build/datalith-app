@@ -34,7 +34,7 @@ struct ToastHost: View {
   }
 }
 
-private struct ToastCard: View {
+struct ToastCard: View {
   let toast: Toast
   let dispatch: (Action) -> Void
   private enum Part { case text, action }

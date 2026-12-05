@@ -2,30 +2,41 @@ import SafariServices
 import SwiftUI
 
 struct Shell: View {
-  @Bindable var model: ShellModel
+  @Bindable var model: AppModel
   @Environment(\.horizontalSizeClass) private var horizontalSize
   @Environment(\.displayScale) private var displayScale
   @State private var translation: CGFloat = 0
   @Environment(\.dynamicTypeSize) private var size
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var fold: FoldState = .unavailable
+  @State private var fold: FoldState = Shell.injectedFold ?? .unavailable
+  /// Where the software keyboard starts, in global coordinates; nil while it is down.
+  @State private var keyboardTop: CGFloat?
   @State private var pull: CGFloat = 0
   @Environment(\.colorScheme) private var scheme
   private let core = Core.shared
 
   var body: some View {
     GeometryReader { geo in
-      let layout = PaneLayout(size: geo.size, regular: horizontalSize == .regular,
-                              accessible: size.isAccessibilitySize, docked: model.docked,
-                              editing: model.editing, fold: fold, division: division(in: geo),
-                              // The parity walk sets the layout class, whatever the window.
-                              columns: ShellModel.walking && core.store.shell.layout == .wide)
+      let insets = geo.safeAreaInsets
+      let layout = PaneLayout(
+        size: geo.size,
+        window: CGSize(width: geo.size.width + insets.leading + insets.trailing,
+                       height: geo.size.height + insets.top + insets.bottom),
+        origin: CGPoint(x: -insets.leading, y: -insets.top),
+        rem: rem, hidden: !model.docked,
+        // Editing keeps the lower half of a tabletop for its keys, with a hardware keyboard too.
+        typing: keyboardTop != nil || model.editing,
+        keyboardTop: keyboardTop.map { $0 - geo.frame(in: .global).minY },
+        editorBar: model.editing, fold: fold, division: division(in: geo),
+        // The parity walk sets the layout class, whatever the window.
+        columns: AppModel.walking && core.store.shell.layout == .wide)
       let wide = layout.wide
       let width = layout.sidebar.width
       let reveal = model.settings ? 0 : min(width, max(0, (model.drawer ? width : 0) + translation))
       ZStack(alignment: .topLeading) {
-        contentPane(wide: wide)
+        contentPane(layout: layout)
           .environment(\.presentsInPane, layout.presentationPane != nil)
+          .environment(\.keyboardBarInPane, layout.posture == .tabletop)
           .frame(width: layout.content.width, height: layout.content.height)
           .offset(x: layout.content.minX, y: layout.content.minY)
         if wide, !layout.sidebar.isEmpty {
@@ -35,6 +46,12 @@ struct Shell: View {
             }
             .frame(width: width, height: layout.sidebar.height)
             .offset(x: layout.sidebar.minX, y: layout.sidebar.minY)
+            .transition(.move(edge: layout.posture == .tabletop ? .bottom : .leading))
+        }
+        if let bar = layout.keyboardBar {
+          // Tabletop: the editor's keys on the lower half, right above the keyboard.
+          PaneKeyboardBar().frame(width: bar.width, height: bar.height)
+            .offset(x: bar.minX, y: bar.minY)
         }
         if !wide {
           if reveal > 0 {
@@ -66,7 +83,7 @@ struct Shell: View {
         ShellPan(
           blocked: model.settings || model.coreSheet || model.paneSharedFile != nil || model.picker,
           wide: wide, drawer: model.drawer,
-          sidebarFrame: layout.sidebar, foldChanged: { fold = $0 },
+          sidebarFrame: layout.sidebar, foldChanged: { if Shell.injectedFold == nil { fold = $0 } },
           drawerWidth: width, editing: model.editing || model.todoFocus.typing || cellOpen,
           searching: model.searching,
           rowTouchMoved: { model.rowTouchMoved = $0 },
@@ -99,26 +116,62 @@ struct Shell: View {
         translation = 0
         pull = 0
         // Wide layouts dock the sidebar; the core closes the drawer.
-        if !ShellModel.walking { core.dispatch(.layoutChanged(class: wide ? .wide : .compact)) }
+        if !AppModel.walking { core.dispatch(.layoutChanged(class: wide ? .wide : .compact)) }
       }
       .onChange(of: scheme, initial: true) { _, scheme in
         // Under System the device's appearance shows through (`ThemeView.followsSystem`); a
         // forced one hides it, and the core ignores it then.
         if Theme.view.followsSystem { core.dispatch(.systemAppearanceChanged(dark: scheme == .dark)) }
       }
-    }.appAppearance().environment(model)
+    }
+    .onReceive(NotificationCenter.default.publisher(
+      for: UIResponder.keyboardWillChangeFrameNotification)) { event in
+      guard let frame = event.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else {
+        return
+      }
+      let screen = UIScreen.main.bounds
+      keyboardTop = frame.minY < screen.maxY && frame.height > 0 ? frame.minY : nil
+    }
+    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) {
+      _ in keyboardTop = nil
+    }
+    .appAppearance().environment(model)
   }
 
+  /// The body text size at the current Dynamic Type size: how many columns fit.
+  private var rem: CGFloat {
+    UIFont.preferredFont(
+      forTextStyle: .body,
+      compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
+    ).pointSize
+  }
+
+  /// A posture given at launch (debug builds, UI tests): `-DatalithFold partial|flat|closed`. The
+  /// simulator has no hinge; half open with no division, the fold runs across the middle of the
+  /// window's longer side.
+  static let injectedFold: FoldState? = {
+    #if DEBUG
+      switch AppModel.argument("-datalithfold") {
+      case "partial": return .partial
+      case "flat": return .flat
+      case "closed": return .closed
+      default: return nil
+      }
+    #else
+      nil
+    #endif
+  }()
+
   private func division(in geometry: GeometryProxy) -> CGRect? {
-    guard #available(iOS 27.1, *), fold != .closed else { return nil }
+    guard #available(iOS 27.1, *), fold != .closed, Shell.injectedFold == nil else { return nil }
     // A flat hinge may be classified as an inactive division. It still
     // separates our panes. On single-display devices there is no such region.
     return geometry.reservedRegions(kind: .division, options: [.includeInactive],
                                     layoutDirectionBehavior: .fixed).first?.frame
   }
 
-  private func contentPane(wide: Bool) -> some View {
-    content(wide: wide)
+  private func contentPane(layout: PaneLayout) -> some View {
+    content(layout: layout)
       .paneSheet(item: $model.paneSharedFile) { file in
         ActivitySheet(file: file) { model.paneSharedFile = nil }
       }
@@ -206,6 +259,14 @@ struct Shell: View {
     }
   }
 
+  /// The core's content bar. Where the posture pins the sidebar to its half (book, tabletop),
+  /// there is no sidebar toggle: the sidebar cannot be hidden there.
+  private func contentBar(_ layout: PaneLayout) -> SurfaceView {
+    var bar = core.store.bars.bar
+    if !layout.hideable { bar.items.removeAll { $0.command == .sidebarToggle } }
+    return bar
+  }
+
   private func settle(_ change: () -> Void) { withAnimation(.easeOut(duration: 0.2), change) }
 
   private func sidebar(docked: Bool, viewportWidth: CGFloat) -> some View {
@@ -263,7 +324,9 @@ struct Shell: View {
     return false
   }
 
-  private func content(wide: Bool) -> some View {
+  private func content(layout: PaneLayout) -> some View {
+    let wide = layout.wide
+    return
     NavigationStack(path: Binding(
       get: { UIDevice.current.userInterfaceIdiom == .pad ? [] : model.settingsPages },
       set: { if UIDevice.current.userInterfaceIdiom != .pad { model.settingsPages = $0 } })
@@ -302,7 +365,7 @@ struct Shell: View {
         title: !size.isAccessibilitySize && (core.store.document.path != nil || model.searching)
           ? documentTitle : nil,
         bar: core.store.bars.visible && !model.searching && (wide || !model.drawer)
-          ? core.store.bars.bar : nil,
+          ? contentBar(layout) : nil,
         dispatch: model.dispatch)
     }
     .disabled(model.loading)
@@ -310,7 +373,7 @@ struct Shell: View {
     .contentAccessibilityActions(
       openSidebar: {
         if wide {
-          if !model.docked { model.dispatch(.command(id: .sidebarToggle)) }
+          if !model.docked, layout.hideable { model.dispatch(.command(id: .sidebarToggle)) }
         } else {
           settle { model.drawer = true }
         }
@@ -326,4 +389,43 @@ private struct SafariPage: UIViewControllerRepresentable {
     SFSafariViewController(url: url)
   }
   func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+}
+
+extension View {
+  /// The content's navigation bar: the title in its middle (`nil`: none), and the content bar
+  /// (`bar`, the core's `BarsView.bar`; `nil`: hidden) in the system's bottom bar.
+  func contentBars<Title: View>(title: Title?, bar: SurfaceView?, dispatch: @escaping (Action) -> Void)
+    -> some View
+  {
+    toolbar {
+      if let title {
+        ToolbarItem(placement: .principal) { title }.withoutSystemBarMaterial()
+      }
+      if let bar {
+        // The system's bottom bar, one bar button per item, a flexible space between groups.
+        ToolbarItemGroup(placement: .bottomBar) {
+          ForEach(Array(bar.items.enumerated()), id: \.element.key) { index, item in
+            if index > 0, bar.items[index - 1].group != item.group { Spacer() }
+            ItemView(item: item, kind: bar.kind, dispatch: dispatch)
+          }
+        }.withoutSystemBarMaterial()
+      }
+    }
+  }
+}
+
+/// No file open: the hint toward the sidebar, for the first launches.
+struct EmptyContent: View {
+  let hint: String?
+
+  var body: some View {
+    ZStack {
+      Theme.canvas.ignoresSafeArea()
+      if let hint {
+        Text(hint).themeFont(.headings, .footnote, size: 13).foregroundStyle(Theme.muted)
+          .multilineTextAlignment(.center).padding(16)
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
 }

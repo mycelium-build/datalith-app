@@ -1,10 +1,37 @@
 # Datalith for iOS
 
-A thin SwiftUI shell over the shared Rust core, `crates/datalith-native-core` (see its README).
-The core owns state, rules, strings, settings and the catalog of what the app offers; this app
-draws it and provides the platform services (security-scoped folders, share, keyboard). The share
-extension uses the core's clip functions with no running app. It has no Open after Save, unlike
-Android's: iOS does not let a share extension open its containing app.
+A SwiftUI and UIKit app over the shared Rust core, `crates/datalith-native-core` (see its README).
+The core provides the functions: commands, settings, rules, content, strings, icons and assets.
+This app owns the screens, navigation, presentation and animation, and the platform services
+(security-scoped folders, share, keyboard). The share extension uses the core's clip functions with
+no running app. It has no Open after Save, unlike Android's: iOS does not let a share extension open
+its containing app.
+
+The interface code is the native iOS app's (`feat/native-ios`), file for file, with the core as its
+only data source: `Shell` and `ShellPan` (the gesture arbiter), `PaneLayout`, `Sidebar`,
+`SearchPanel`, `NoteReader` (with `MarkdownTable`, `PropertyCard`), `NoteEditor` (its
+`EditorToolbar` is a `UIToolbar` over the keyboard), `TodoListView`, `TodoSheets`, `BaseView`,
+`KanbanView`, `BaseCellField`, `BaseGraphView`, `BrowserSheets`, `ThemeGallery`, `LicensesView`,
+`ImageViewer`. `AppModel` keeps only presentation; the domain state comes from `dispatch(Action)`
+and the core's snapshots, editing rules from `EditorSession`, bytes and graphs from the data plane.
+
+## Layout
+
+`PaneLayout` is a pure function of the window, the text size, the hinge and the keyboard
+(`DatalithTests/PaneLayoutTests.swift`), as the GPUI port laid panes out:
+
+- **drawer**: a phone or a Duo closed upright, a narrow iPad window. The sidebar is a drawer.
+- **columns**: an iPad, a Duo open flat, a phone sideways at small text sizes. The sidebar is docked,
+  17 body sizes wide, at most 40% of the window and never narrower than its toolbar, and the
+  content bar's toggle collapses it.
+- **book** (half open, fold upright): the sidebar on the left half, the content on the right. No
+  toggle; sheets open over the content's half.
+- **tabletop** (half open, fold level): the note on the upper half; the sidebar on the lower half,
+  or, while typing, the keyboard with the editor's keyboard bar right above it.
+
+The fold comes from `UIHingeInteraction` (iOS 27.1) and the window's division. Simulators report no
+hinge: `-DatalithFold partial|flat|closed` (debug builds) gives one, folding across the middle of
+the window's longer side.
 
 ## Build
 
@@ -51,7 +78,9 @@ xcrun simctl launch "$UDID" "$BUNDLE" -DatalithVault "$vault"
 
 From the repository root, `scripts/mobile/check-parity.sh` must pass before a change lands; after
 running both walks, `scripts/mobile/check-parity.sh --walk` compares the iOS and Android reports.
-The rules (architecture §12): only `Datalith/Parity/` may construct controls and icons, one file
-per closed kind of the core plus the generic renderers (`Item`, `SettingsPage`, `Clip`,
-`Shortcut`); no UI string or setting lives in the app; platform-only exceptions are listed, with
-their Android counterpart, in `scripts/mobile/parity-allow.toml`.
+The rules (architecture §12): parity is per function, every catalog command and setting reachable;
+`Datalith/Parity/` holds one file per closed kind of the core, each handling every variant, plus the
+generic renderers (`Item`, `SettingsPage`, `Clip`, `Shortcut`) and the icon drawing; the screens
+construct their own controls, as the native app's do, but no UI string, icon or setting of their own
+lives in the app; platform-only exceptions are listed, with their Android counterpart, in
+`scripts/mobile/parity-allow.toml`.

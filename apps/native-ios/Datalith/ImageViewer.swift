@@ -9,7 +9,7 @@ struct ImageViewer: View {
 
   var body: some View {
     Group {
-      if let bitmap { ImageViewport(bitmap: bitmap, filename: path.filename) }
+      if let bitmap { ImageViewport(bitmap: bitmap, filename: (path as NSString).lastPathComponent) }
       else if failed { Text(unavailable).foregroundStyle(Theme.muted) }
       else { ProgressView() }
     }.frame(maxWidth: .infinity, maxHeight: .infinity)

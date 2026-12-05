@@ -84,7 +84,12 @@ final class ParityWalkTests: XCTestCase {
     let keys = Dictionary(uniqueKeysWithValues: decoded.screens.map { ($0.id, $0.key) })
     var report: [[String: Any]] = []
     var mismatches: [String] = []
+    defer { XCUIDevice.shared.orientation = .portrait }
     for step in walk {
+      // A wide step on a phone is the phone sideways, where it docks the sidebar: upright, the
+      // two panes' toolbars would not fit and would fold their items into an overflow menu.
+      let wide = step.key.hasSuffix(".wide") && UIDevice.current.userInterfaceIdiom == .phone
+      XCUIDevice.shared.orientation = wide ? .landscapeLeft : .portrait
       app.launchArguments = ["-parityWalkStep", step.key]
       app.launch()
       let key = keys[step.screen] ?? step.screen

@@ -100,7 +100,7 @@ final class SidebarToolbarTests: XCTestCase {
       try "Row".write(to: vault.appendingPathComponent(String(format: "Row%02d.md", number)), atomically: true, encoding: .utf8)
     }
     launch()
-    let bar = app.otherElements["sidebar.toolbar"]
+    let bar = app.descendants(matching: .any)["sidebar.toolbar"]
     let last = app.buttons["Row40.md"]
     let scroll = app.scrollViews["sidebar.tree"]
     for _ in 0..<12 {
@@ -195,7 +195,7 @@ final class SidebarToolbarTests: XCTestCase {
     }
     app.buttons["file.new_note"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.8)
     XCTAssertFalse(app.buttons["New todo list"].exists)
-    XCTAssertTrue(app.otherElements["sidebar.toolbar"].buttons["settings.open"].isEnabled)
+    XCTAssertTrue(app.descendants(matching: .any)["sidebar.toolbar"].buttons["settings.open"].isEnabled)
     app.buttons["Basics.md"].tap()
     let reader = app.textViews["note.reading"]
     XCTAssertTrue(reader.waitForExistence(timeout: 5))

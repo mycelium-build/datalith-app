@@ -86,7 +86,6 @@ extension View {
   func pointerHighlight() -> some View { modifier(PointerHighlight()) }
 }
 
-
 struct ThemedList<Rows: View>: View {
   @ViewBuilder let rows: Rows
   var body: some View { List { rows.listRowBackground(Theme.panel) } }

@@ -51,3 +51,50 @@ struct GraphHost: View {
     }
   }
 }
+
+/// The graph's Find: a field the core filters by, then the nodes that match.
+struct GraphFind: View {
+  let title: String
+  let query: String
+  let rows: [GraphFindRow]
+  let empty: String?
+  let dispatch: (Action) -> Void
+  @State private var typed: String?
+  @FocusState private var focused: Bool
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(title).themeFont(.headings, .headline, size: 20).foregroundStyle(Theme.ink)
+        .accessibilityAddTraits(.isHeader).padding(.horizontal, 20).padding(.top, 28)
+      TextField(title, text: Binding(get: { typed ?? query }, set: {
+        typed = $0
+        dispatch(.graphFindQueryChanged(query: $0))
+      }))
+      .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+      .textInputAutocapitalization(.never).focused($focused)
+      .accessibilityIdentifier("graph.query").padding(20)
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 0) {
+          ForEach(rows, id: \.path) { row in
+            Button {
+              dispatch(.graphFindChosen(path: row.path))
+            } label: {
+              VStack(alignment: .leading, spacing: 2) {
+                Text(row.label).foregroundStyle(Theme.ink)
+                Text(row.path).themeFont(.interface, .caption1).foregroundStyle(Theme.muted)
+              }
+              .padding(.horizontal, 20).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+              .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("graph.result." + row.path)
+          }
+          if let empty {
+            Text(empty).foregroundStyle(Theme.muted).padding(20)
+          }
+        }
+      }
+    }
+    .onAppear { focused = true }
+  }
+}

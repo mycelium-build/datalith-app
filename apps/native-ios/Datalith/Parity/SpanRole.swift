@@ -69,13 +69,3 @@ extension ReaderSpan {
     return attributes
   }
 }
-
-extension UIFont {
-  func withTraits(_ traits: UIFontDescriptor.SymbolicTraits) -> UIFont {
-    guard
-      let descriptor = fontDescriptor.withSymbolicTraits(
-        fontDescriptor.symbolicTraits.union(traits))
-    else { return self }
-    return UIFont(descriptor: descriptor, size: 0)
-  }
-}

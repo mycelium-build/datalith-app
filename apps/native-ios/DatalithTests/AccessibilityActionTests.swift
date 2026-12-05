@@ -59,6 +59,13 @@ final class AccessibilityActionTests: XCTestCase {
   private func element(_ id: String, in root: UIView) -> NSObject? {
     // SwiftUI's nodes answer the identifier by key, not through UIAccessibilityIdentification.
     elements(root).first { $0.value(forKey: "accessibilityIdentifier") as? String == id }
+      // A UIKit toolbar's buttons sit inside its own hosted content, out of the walk above.
+      ?? view(id, in: root)
+  }
+
+  private func view(_ id: String, in root: UIView) -> UIView? {
+    if root.accessibilityIdentifier == id { return root }
+    return root.subviews.lazy.compactMap { self.view(id, in: $0) }.first
   }
 
   private func use(_ action: UIAccessibilityCustomAction) {
@@ -107,7 +114,14 @@ final class AccessibilityActionTests: XCTestCase {
     core.dispatch(.sheetDismissed)
 
     sent = []
-    let newNote = try XCTUnwrap(element("file.new_note", in: host.view))
+    // The sidebar's toolbar is UIKit's: its buttons join the hierarchy once it lays out.
+    var button: NSObject?
+    waitFor("the New note button") {
+      host.view.layoutIfNeeded()
+      button = element("file.new_note", in: host.view)
+      return button != nil
+    }
+    let newNote = try XCTUnwrap(button)
     let noteActions = try XCTUnwrap(newNote.accessibilityCustomActions)
     XCTAssertEqual(noteActions.map(\.name), ["Other new items"])
     use(noteActions[0])
@@ -168,7 +182,7 @@ final class ReaderAccessibilityTests: XCTestCase {
       anchorY: nil, todoFocus: TodoFocus(), touchMoved: { false },
       cover: { _ in nil }, graph: { _ in AnyView(EmptyView()) }, image: { AnyView(EmptyView()) })
     let host = UIHostingController(
-      rootView: ReaderScreen(view: view, reader: reader, frame: frame, dispatch: dispatch))
+      rootView: NoteReader(view: view, reader: reader, frame: frame, dispatch: dispatch))
     let window = UIWindow(frame: UIScreen.main.bounds)
     window.rootViewController = host
     window.makeKeyAndVisible()
