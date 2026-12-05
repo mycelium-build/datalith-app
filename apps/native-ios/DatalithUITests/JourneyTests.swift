@@ -176,7 +176,10 @@ final class JourneyTests: XCTestCase {
       let texts = nodes.filter { $0.elementType == .staticText && $0.label.hasPrefix("Deleted ") }
       guard texts.map(\.label) == ["Deleted " + b, "Deleted " + c] else {
         XCTAssertLessThan(attempt, 2, "two toasts never showed with the sheet")
-        actions.swipeDown()
+        // The sheet dragged down from its top edge, the whole way: it goes.
+        actions.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01))
+          .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
+        XCTAssertTrue(actions.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Deleted " + c].waitForNonExistence(timeout: 10))
         continue
       }

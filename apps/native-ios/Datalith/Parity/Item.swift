@@ -63,6 +63,62 @@ struct ItemView: View {
   }
 }
 
+/// An item as a row of a system list (`List`, `Form`): the system's own row button, highlighted on
+/// touch, red with the destructive role, a check mark when marked. An item with a long press keeps
+/// the generic renderer, which carries it.
+struct ItemRow: View {
+  let item: Item
+  let dispatch: (Action) -> Void
+  var action: (Item) -> Action = { .command(id: $0.command) }
+
+  var body: some View {
+    if item.longPress != nil {
+      ItemView(item: item, kind: .actionList, dispatch: dispatch, action: action)
+    } else {
+      Button(role: item.destructive ? .destructive : nil) {
+        dispatch(action(item))
+      } label: {
+        HStack(spacing: 12) {
+          Pixel(item.icon.assetName)
+            .foregroundStyle(!item.enabled ? Theme.muted : item.destructive ? Theme.danger : Theme.ink)
+          Text(item.label)
+            .foregroundStyle(!item.enabled ? Theme.muted : item.destructive ? Theme.danger : Theme.ink)
+            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+          Spacer(minLength: 0)
+          if item.marked { Pixel(IconId.check.assetName).foregroundStyle(Theme.accent) }
+        }
+        .contentShape(Rectangle())
+      }
+      .disabled(!item.enabled)
+      .accessibilityLabel(item.label)
+      .accessibilityIdentifier(item.key)
+      .accessibilityAddTraits(item.marked ? .isSelected : [])
+    }
+  }
+}
+
+/// Two or three exclusive items (an order, a direction) as the system's segmented control: the
+/// marked one selected, a tap sends the other's command.
+struct ItemSegments: View {
+  let items: [Item]
+  let dispatch: (Action) -> Void
+
+  var body: some View {
+    Picker(selection: Binding(
+      get: { items.first(where: \.marked)?.command ?? items[0].command },
+      set: { command in dispatch(.command(id: command)) })
+    ) {
+      ForEach(items, id: \.key) { item in
+        Text(item.label).tag(item.command).accessibilityIdentifier(item.key)
+      }
+    } label: {
+      EmptyView()
+    }
+    .pickerStyle(.segmented)
+    .disabled(items.allSatisfy { !$0.enabled })
+  }
+}
+
 /// The item's pixel icon, with the accent dot of an active filter.
 private struct ItemGlyph: View {
   let item: Item

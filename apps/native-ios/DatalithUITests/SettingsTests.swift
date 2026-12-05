@@ -47,8 +47,14 @@ final class SettingsTests: XCTestCase {
     add(capture)
   }
 
-  /// Picks `option` in the menu of the choice row `key`.
+  /// Picks `option` in the choice row `key`: a segment of its segmented control, or an entry of
+  /// its menu.
   private func choose(_ key: String, _ option: String) {
+    let segments = app.segmentedControls[key]
+    if segments.exists {
+      segments.buttons[option].tap()
+      return
+    }
     app.buttons[key].tap()
     let item = app.buttons[option].firstMatch
     XCTAssertTrue(item.waitForExistence(timeout: 4), "\(option) in \(key)")
@@ -209,7 +215,7 @@ final class SettingsTests: XCTestCase {
     device.appearance = .light
     try launch()
     app.buttons["appearance.theme"].tap()
-    XCTAssertEqual(app.buttons["theme.mode"].value as? String, "System")
+    XCTAssertTrue(app.segmentedControls["theme.mode"].buttons["System"].isSelected)
     for mode in ["Light", "Dark"] {
       preview("Gruvbox " + mode)
       card("Gruvbox " + mode).tap()

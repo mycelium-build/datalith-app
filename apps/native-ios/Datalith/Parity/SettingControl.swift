@@ -10,10 +10,29 @@ struct SettingRowView: View {
   let row: SettingRow
   let dispatch: (Action) -> Void
   @Environment(\.openURL) private var openURL
+  @Environment(\.dynamicTypeSize) private var size
   @State private var picking = false
+
+  /// The choices iOS draws as a segmented control, as its own settings do for an appearance: the
+  /// theme's mode and the Fonts page's variant. Others are a menu.
+  private var segmented: Bool {
+    [.themeMode, .fontsVariant].contains(row.id) && !size.isAccessibilitySize
+  }
 
   var body: some View {
     switch row.control {
+    case .choice(let options) where segmented:
+      Picker(selection: Binding(
+        get: { options.first(where: \.selected)?.key ?? options.first?.key ?? String() },
+        set: { dispatch(.settingSet(id: row.id, value: $0)) })
+      ) {
+        ForEach(options, id: \.key) { option in Text(option.label).tag(option.key) }
+      } label: {
+        Text(row.label)
+      }
+      .pickerStyle(.segmented)
+      .accessibilityLabel(row.label).accessibilityValue(row.valueText ?? String())
+      .accessibilityIdentifier(row.key)
     case .choice(let options):
       Menu {
         ForEach(options, id: \.key) { option in
@@ -29,8 +48,16 @@ struct SettingRowView: View {
       .accessibilityLabel(row.label).accessibilityValue(row.valueText ?? String())
       .accessibilityIdentifier(row.key)
     case .navigate(let page):
-      Button { dispatch(.settingsPagePushed(page: page)) } label: { line(chevron: .chevronRight) }
-        .buttonStyle(.plain).labelled(row)
+      // The system's navigation row: chevron, value, and the back swipe of the page it pushes on
+      // the shell's stack (which tells the core).
+      NavigationLink(value: page) {
+        LabeledContent {
+          if let value = row.valueText { Text(value).foregroundStyle(Theme.muted) }
+        } label: {
+          Text(row.label).foregroundStyle(Theme.ink)
+        }
+      }
+      .labelled(row)
     case .link(let url):
       Button { if let url = URL(string: url) { openURL(url) } } label: { line(chevron: .arrowUpRight) }
         .buttonStyle(.plain).labelled(row)

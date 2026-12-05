@@ -6,7 +6,7 @@ import SwiftUI
 
 /// The core's sheet, with the core's toasts under its content, as the sheet covers the screen:
 /// a toast never covers a row of the sheet. A sheet of actions grows to hold its rows and the
-/// toasts, as on Android.
+/// toasts.
 struct SheetHost: View {
   let sheet: SheetView
   let toasts: [Toast]
@@ -16,6 +16,8 @@ struct SheetHost: View {
   @State private var toastHeight: CGFloat = 0
   @State private var bottom: CGFloat = 0
   @State private var detent = PresentationDetent.medium
+  /// The sheet's list holds all its rows: it does not scroll.
+  @State private var fits = false
 
   var body: some View {
     VStack(spacing: 0) {
@@ -32,22 +34,31 @@ struct SheetHost: View {
   @ViewBuilder private var content: some View {
     switch sheet {
     case .actions(let title, let icon, let actions):
-      ScrollView {
-        VStack(alignment: .leading, spacing: 8) {
-          if let title {
-            HStack(spacing: 12) {
-              if let icon { Pixel(icon.assetName).foregroundStyle(Theme.ink) }
-              Text(title).themeFont(.headings, .headline, size: 20).foregroundStyle(Theme.ink)
-                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 20)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
+      // A grouped list, one section per group of the core's actions, as the system's own action
+      // sheets; its height fits its rows.
+      List {
+        if let title {
+          HStack(spacing: 12) {
+            if let icon { Pixel(icon.assetName).foregroundStyle(Theme.ink) }
+            Text(title).themeFont(.headings, .headline, size: 20).foregroundStyle(Theme.ink)
+              .lineLimit(2).fixedSize(horizontal: false, vertical: true)
           }
-          SurfaceHost(surface: actions, dispatch: dispatch)
+          .listRowBackground(Color.clear)
+          .accessibilityElement(children: .combine)
+          .accessibilityAddTraits(.isHeader)
         }
-        .padding(.top, 28).padding(.bottom, 12)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rows = $0 }
+        SurfaceSections(surface: actions, dispatch: dispatch)
+      }
+      .listStyle(.insetGrouped).listSectionSpacing(.compact)
+      .contentMargins(.top, 16)
+      .accessibilityIdentifier(actions.surface.key)
+      // A list that fits does not scroll: a drag on it moves the sheet, and down dismisses it.
+      .scrollDisabled(fits)
+      .onScrollGeometryChange(for: [CGFloat].self) {
+        [$0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom, $0.containerSize.height]
+      } action: { _, sizes in
+        rows = sizes[0]
+        fits = sizes[0] <= sizes[1] + 1
       }
     case .name(let title, let text, let start, let end, let error):
       VStack(alignment: .leading, spacing: 12) {
@@ -66,47 +77,52 @@ struct SheetHost: View {
       VStack(alignment: .leading, spacing: 0) {
         Text(title).themeFont(.headings, .headline, size: 20).foregroundStyle(Theme.ink)
           .accessibilityAddTraits(.isHeader).padding(20).padding(.top, 12)
-        ScrollView {
-          LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(folders, id: \.path) { folder in
-              Button {
-                dispatch(.rowDropped(path: path, folder: folder.path))
-              } label: {
-                HStack(spacing: 12) {
-                  Pixel(IconId.folder.assetName)
-                  Text(folder.name).multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                  Spacer(minLength: 0)
-                }
-                .foregroundStyle(folder.enabled ? Theme.ink : Theme.muted)
-                .padding(.leading, 20 + 16 * CGFloat(folder.depth)).padding(.trailing, 20)
-                .frame(minHeight: 48).contentShape(Rectangle())
-              }
-              .buttonStyle(.plain)
-              .disabled(!folder.enabled)
-              .accessibilityIdentifier("sheet.move_to.row")
+        List(folders, id: \.path) { folder in
+          Button {
+            dispatch(.rowDropped(path: path, folder: folder.path))
+          } label: {
+            HStack(spacing: 12) {
+              Pixel(IconId.folder.assetName)
+              Text(folder.name).multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+              Spacer(minLength: 0)
             }
+            .foregroundStyle(folder.enabled ? Theme.ink : Theme.muted)
+            .padding(.leading, 16 * CGFloat(folder.depth))
+            .contentShape(Rectangle())
           }
+          .disabled(!folder.enabled)
+          .listRowBackground(Theme.panel)
+          .accessibilityIdentifier("sheet.move_to.row")
         }
+        .listStyle(.insetGrouped)
       }
     case .todoFilter(let title, let actions), .todoSort(let title, let actions):
-      ScrollView {
-        VStack(alignment: .leading, spacing: 8) {
-          Text(title).themeFont(.headings, .headline, size: 20).foregroundStyle(Theme.ink)
-            .accessibilityAddTraits(.isHeader).padding(.horizontal, 20)
-          SurfaceHost(surface: actions, dispatch: dispatch)
-        }
-        .padding(.top, 28).padding(.bottom, 12)
+      List {
+        Text(title).themeFont(.headings, .headline, size: 20).foregroundStyle(Theme.ink)
+          .accessibilityAddTraits(.isHeader).listRowBackground(Color.clear)
+        // The Sort sheet's direction is the system's segmented control.
+        SurfaceSections(surface: actions, dispatch: dispatch, segmented: actions.surface == .todoSort)
+      }
+      .listStyle(.insetGrouped).listSectionSpacing(.compact).contentMargins(.top, 16)
+      .accessibilityIdentifier(actions.surface.key)
+      // A list that fits does not scroll: a drag on it moves the sheet, and down dismisses it.
+      .scrollDisabled(fits)
+      .onScrollGeometryChange(for: [CGFloat].self) {
+        [$0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom, $0.containerSize.height]
+      } action: { _, sizes in
+        rows = sizes[0]
+        fits = sizes[0] <= sizes[1] + 1
       }
     case .todoTask(let task):
       TaskForm(task: task, dispatch: dispatch).id(task.id)
     case .graphFind(let title, let query, let rows, let empty):
       GraphFind(title: title, query: query, rows: rows, empty: empty, dispatch: dispatch)
     case .baseViews(let title, let views):
-      ScrollView {
-        VStack(alignment: .leading, spacing: 0) {
-          Text(title).themeFont(.headings, .headline, size: 20).foregroundStyle(Theme.ink)
-            .accessibilityAddTraits(.isHeader).padding(.horizontal, 20).padding(.bottom, 8)
+      List {
+        Text(title).themeFont(.headings, .headline, size: 20).foregroundStyle(Theme.ink)
+          .accessibilityAddTraits(.isHeader).listRowBackground(Color.clear)
+        Section {
           ForEach(views, id: \.name) { view in
             Button {
               dispatch(.baseViewSelected(name: view.name))
@@ -115,26 +131,23 @@ struct SheetHost: View {
                 Pixel(view.icon.assetName)
                 Text(view.name).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                if view.selected { Pixel(IconId.check.assetName) }
+                if view.selected { Pixel(IconId.check.assetName).foregroundStyle(Theme.accent) }
               }
-              .foregroundStyle(Theme.ink).padding(.horizontal, 20)
-              .frame(minHeight: 48).contentShape(Rectangle())
+              .foregroundStyle(Theme.ink).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .listRowBackground(Theme.panel)
             .accessibilityAddTraits(view.selected ? .isSelected : [])
             .accessibilityIdentifier("sheet.base_views.row")
           }
         }
-        .padding(.top, 28).padding(.bottom, 12)
       }
+      .listStyle(.insetGrouped).contentMargins(.top, 16)
     case .kanbanMove(let title, let path, let moveTitle, let columns, let actions):
-      ScrollView {
-        VStack(alignment: .leading, spacing: 0) {
-          Text(title).themeFont(.headings, .headline, size: 20).foregroundStyle(Theme.ink)
-            .accessibilityAddTraits(.isHeader).padding(.horizontal, 20).padding(.bottom, 8)
-          if !columns.isEmpty {
-            Text(moveTitle).themeFont(.interface, .footnote).foregroundStyle(Theme.muted)
-              .padding(.horizontal, 20)
+      List {
+        Text(title).themeFont(.headings, .headline, size: 20).foregroundStyle(Theme.ink)
+          .accessibilityAddTraits(.isHeader).listRowBackground(Color.clear)
+        if !columns.isEmpty {
+          themedSection(moveTitle) {
             ForEach(columns, id: \.key) { column in
               Button {
                 dispatch(.kanbanCardMoved(row: path, column: column.key))
@@ -144,20 +157,27 @@ struct SheetHost: View {
                   Text(column.label)
                   Spacer(minLength: 0)
                 }
-                .foregroundStyle(column.enabled ? Theme.ink : Theme.muted).padding(.horizontal, 20)
-                .frame(minHeight: 48).contentShape(Rectangle())
+                .foregroundStyle(column.enabled ? Theme.ink : Theme.muted).contentShape(Rectangle())
               }
-              .buttonStyle(.plain)
               .disabled(!column.enabled)
+              .listRowBackground(Theme.panel)
               .accessibilityIdentifier("kanban.move." + column.label)
             }
-            Divider().overlay(Theme.border).padding(.vertical, 4)
           }
-          SurfaceHost(
-            surface: actions, dispatch: dispatch,
-            action: { .rowCommand(path: path, id: $0.command) })
         }
-        .padding(.top, 28).padding(.bottom, 12)
+        SurfaceSections(
+          surface: actions, dispatch: dispatch,
+          action: { .rowCommand(path: path, id: $0.command) })
+      }
+      .listStyle(.insetGrouped).listSectionSpacing(.compact).contentMargins(.top, 16)
+      .accessibilityIdentifier(actions.surface.key)
+      // A list that fits does not scroll: a drag on it moves the sheet, and down dismisses it.
+      .scrollDisabled(fits)
+      .onScrollGeometryChange(for: [CGFloat].self) {
+        [$0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom, $0.containerSize.height]
+      } action: { _, sizes in
+        rows = sizes[0]
+        fits = sizes[0] <= sizes[1] + 1
       }
     case .vaults(let rows, let rowActions, let actions):
       List {
@@ -168,20 +188,24 @@ struct SheetHost: View {
             }
           }
         }
-        Section {
-          SurfaceHost(surface: actions, dispatch: dispatch)
-            .listRowInsets(EdgeInsets())
-        }
+        SurfaceSections(surface: actions, dispatch: dispatch)
       }
       .scrollContentBackground(.hidden)
       .contentMargins(.top, 24)
+      .accessibilityIdentifier(actions.surface.key)
     }
   }
 
-  /// An actions sheet's height: its rows and the toasts under them (the system caps it).
+  /// The height of a sheet of rows (actions, a card's moves, the todo list's Filter and Sort): its
+  /// rows and the toasts under them (the system caps it).
   private var fitted: PresentationDetent? {
-    guard case .actions = sheet, rows > 0 else { return nil }
-    return .height((rows + toastHeight + bottom).rounded(.up))
+    switch sheet {
+    case .actions, .kanbanMove, .todoFilter, .todoSort: break
+    case .name, .moveTo, .vaults, .todoTask, .baseViews, .graphFind: return nil
+    }
+    guard rows > 0 else { return nil }
+    // The list's own insets hold the bottom safe area unless the toasts sit under it.
+    return .height((rows + toastHeight + (toasts.isEmpty ? 0 : bottom)).rounded(.up))
   }
 
   /// The detent the user dragged to while this sheet offers it, else the fitted height (or the
@@ -198,12 +222,13 @@ struct SheetHost: View {
 
   private var detents: Set<PresentationDetent> {
     switch sheet {
-    case .actions: fitted.map { [$0, .large] } ?? [.medium, .large]
+    case .actions, .kanbanMove, .todoFilter, .todoSort:
+      fitted.map { [$0, .large] } ?? [.medium, .large]
     case .name: [.medium]
     case .moveTo: [.large]
     case .vaults: [.medium, .large]
-    case .todoFilter, .todoSort, .todoTask: [.medium, .large]
-    case .baseViews, .kanbanMove, .graphFind: [.medium, .large]
+    case .todoTask: [.medium, .large]
+    case .baseViews, .graphFind: [.medium, .large]
     }
   }
 }
@@ -271,9 +296,8 @@ private struct VaultRowView: View {
         Spacer(minLength: 0)
         if row.current { Pixel(IconId.check.assetName).foregroundStyle(Theme.ink) }
       }
-      .frame(minHeight: 44).contentShape(Rectangle())
+      .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
     .listRowBackground(Theme.panel)
     .accessibilityLabel(row.name)
     .accessibilityAddTraits(row.current ? .isSelected : [])
@@ -429,12 +453,14 @@ private struct TaskForm: View {
           Button(task.setDate) { edit(.date(date: Self.formatter.string(from: Date()))) }
         }
       }
+      // The task's actions together, under its date, as one group of rows.
       if !task.actions.items.isEmpty {
         Section {
-          SurfaceHost(surface: task.actions, dispatch: dispatch).listRowInsets(EdgeInsets())
+          ForEach(task.actions.items, id: \.key) { item in ItemRow(item: item, dispatch: dispatch) }
         }
       }
     }
+    .listSectionSpacing(.compact)
     .accessibilityIdentifier("todo.taskForm").scrollDismissesKeyboard(.immediately)
     .disabled(!task.editable).tint(Theme.accent)
     .onAppear {

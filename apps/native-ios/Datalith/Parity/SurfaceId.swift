@@ -100,6 +100,47 @@ struct SurfaceHost: View {
   }
 }
 
+/// A surface of rows as sections of a system list: one `Section` per group of the core's items,
+/// each item the system's row button (`ItemRow`). Placed inside a `List` or a `Form`, which carries
+/// the surface's key. `segmented` draws the last group as a segmented control (an order's
+/// direction), as the system's own sort sheets do, except at the accessibility text sizes.
+struct SurfaceSections: View {
+  let surface: SurfaceView
+  let dispatch: (Action) -> Void
+  var action: (Item) -> Action = { .command(id: $0.command) }
+  var segmented = false
+  @Environment(\.dynamicTypeSize) private var size
+
+  var body: some View {
+    let groups = Self.groups(surface.items)
+    ForEach(Array(groups.enumerated()), id: \.element.first?.key) { index, items in
+      Section {
+        if segmented, index == groups.count - 1, items.count <= 3, !size.isAccessibilitySize {
+          ItemSegments(items: items, dispatch: dispatch).listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+        } else {
+          ForEach(items, id: \.key) { item in
+            ItemRow(item: item, dispatch: dispatch, action: action).listRowBackground(Theme.panel)
+          }
+        }
+      }
+    }
+  }
+
+  /// The items, split where their group changes, in the core's order.
+  static func groups(_ items: [Item]) -> [[Item]] {
+    var groups: [[Item]] = []
+    for item in items {
+      if let last = groups.last?.last, last.group == item.group {
+        groups[groups.count - 1].append(item)
+      } else {
+        groups.append([item])
+      }
+    }
+    return groups
+  }
+}
+
 extension SurfaceId {
   /// The surface's stable key from the catalog: its accessibility identifier, as an item's key is
   /// its own.
@@ -161,8 +202,12 @@ extension View {
         ToolbarItem(placement: .principal) { title }.withoutSystemBarMaterial()
       }
       if let bar {
-        ToolbarItem(placement: .bottomBar) {
-          SurfaceHost(surface: bar, dispatch: dispatch)
+        // The system's bottom bar, one bar button per item, a flexible space between groups.
+        ToolbarItemGroup(placement: .bottomBar) {
+          ForEach(Array(bar.items.enumerated()), id: \.element.key) { index, item in
+            if index > 0, bar.items[index - 1].group != item.group { Spacer() }
+            ItemView(item: item, kind: bar.kind, dispatch: dispatch)
+          }
         }.withoutSystemBarMaterial()
       }
     }
