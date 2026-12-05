@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// What the shell's own chrome keeps besides the core's slices: the system pickers and sheets the
-/// core's effects ask for, where the visit shown was left on screen, and the debug launch
-/// arguments. The vault, the tree, the drawer, search, the sheets and what the content shows are
-/// the core's (`ShellView`, `SidebarView`, `DocumentView`).
+/// What the shell's own chrome keeps besides the core's slices: the presentation (drawer, search,
+/// the sheet shown, the pages of Settings), the system pickers and sheets the core's effects ask
+/// for, where the visit shown was left on screen, and the debug launch arguments. The vault, the
+/// tree, the sheets' content and what the content shows are the core's (`ShellView`,
+/// `SidebarView`, `DocumentView`).
 @Observable @MainActor
 final class ShellModel: EffectPresenter {
   var paneSharedFile: SharedFile?
@@ -22,8 +23,6 @@ final class ShellModel: EffectPresenter {
   let todoFocus = TodoFocus()
   var safariURL: URL?
   @ObservationIgnored var rowTouchMoved = false
-  /// Settings are open (`ShellView.settings`, the core's page stack).
-  var settings: Bool { !core.store.shell.settings.isEmpty }
   /// The theme file picker of Settings is shown (`Effect.pickThemeFile`).
   var themePicking = false
   /// A note or a Base's definition in editing (the core's).
@@ -45,20 +44,106 @@ final class ShellModel: EffectPresenter {
   private var core: Core { Core.shared }
   /// A vault is open.
   var hasVault: Bool { core.store.shell.vaultSession != nil }
-  /// The core's drawer: opening asks the core, which refuses when its gate is shut.
+
+  // MARK: Presentation (architecture §12.1): the shell's, changed in the gesture's transaction
+
+  // The drawer, search, the sheet, the pages of Settings and the docked sidebar are this shell's:
+  // a gesture or a tap changes them at once, in its own animation, and the core hears of it after
+  // (its mirror serves its gates, Back and the shortcuts). What the core changes itself (a file
+  // opened closes the drawer, a link closes Settings) is adopted when its update arrives.
+  private var drawerShown = Presented(false)
+  private var searchShown = Presented(false)
+  private var sheetShownState = Presented(false)
+  private var settingsShown = Presented<[SettingsPageId]>([])
+  private var sidebarHiddenShown = Presented(false)
+
+  /// The drawer. Opening it is refused when the core's gate is shut (`ShellView.drawerSwipe`).
   var drawer: Bool {
-    get { core.store.shell.drawerOpen }
-    set { core.dispatch(.drawerSettled(open: newValue)) }
+    get { drawerShown.value }
+    set {
+      guard newValue != drawerShown.value, !newValue || core.store.shell.drawerSwipe else { return }
+      drawerShown.set(newValue)
+      core.dispatch(.drawerSettled(open: newValue))
+    }
   }
-  /// The core's search panel.
+  /// The search panel. Opening it is refused when the core's gate is shut
+  /// (`ShellView.searchPull`).
   var searching: Bool {
-    get { core.store.shell.searchOpen }
-    set { core.dispatch(.searchSettled(open: newValue)) }
+    get { searchShown.value }
+    set {
+      guard newValue != searchShown.value, !newValue || core.store.shell.searchPull else { return }
+      searchShown.set(newValue)
+      core.dispatch(.searchSettled(open: newValue))
+    }
   }
-  /// The core's sheet is up.
-  var coreSheet: Bool { core.store.shell.sheet != nil }
+  /// The core's sheet is up: its content is the core's, its presentation this shell's. A swipe
+  /// down hides it at once and tells the core.
+  var coreSheet: Bool {
+    get { sheetShownState.value }
+    set {
+      guard !newValue, sheetShownState.value else { return }
+      sheetShownState.set(false)
+      core.dispatch(.sheetDismissed)
+    }
+  }
+  /// The last sheet the core gave: still drawn while it slides away.
+  @ObservationIgnored private(set) var lastSheet: SheetView?
+  var sheet: SheetView? { core.store.shell.sheet ?? lastSheet }
+  /// The pages of Settings shown, the root first; empty when Settings is closed.
+  var settingsPages: [SettingsPageId] {
+    get { settingsShown.value }
+    set {
+      let old = settingsShown.value
+      guard newValue != old else { return }
+      settingsShown.set(newValue)
+      // The core's stack follows: the pages popped, then those pushed.
+      let kept = zip(old, newValue).prefix { $0 == $1 }.count
+      for _ in kept..<old.count { core.dispatch(.settingsPopped) }
+      for page in newValue[kept...] { core.dispatch(.settingsPagePushed(page: page)) }
+    }
+  }
+  /// Settings are open.
+  var settings: Bool { !settingsShown.value.isEmpty }
   /// Wide layouts: the sidebar is docked unless the content bar's toggle hid it.
-  var docked: Bool { !core.store.shell.sidebarHidden }
+  var docked: Bool { !sidebarHiddenShown.value }
+
+  /// Follows what the core changed itself in the presentation, animated as the shell's own
+  /// changes are; the updates that echo the shell's own changes change nothing.
+  func adopt(_ shell: ShellView) {
+    if let sheet = shell.sheet { lastSheet = sheet }
+    var drawer = drawerShown, search = searchShown, sheet = sheetShownState
+    var pages = settingsShown, hidden = sidebarHiddenShown
+    let changed = [
+      drawer.core(shell.drawerOpen), search.core(shell.searchOpen), sheet.core(shell.sheet != nil),
+      pages.core(shell.settings), hidden.core(shell.sidebarHidden),
+    ].contains(true)
+    guard changed else {
+      (drawerShown, searchShown, sheetShownState) = (drawer, search, sheet)
+      (settingsShown, sidebarHiddenShown) = (pages, hidden)
+      return
+    }
+    withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeOut(duration: 0.2)) {
+      (drawerShown, searchShown, sheetShownState) = (drawer, search, sheet)
+      (settingsShown, sidebarHiddenShown) = (pages, hidden)
+    }
+  }
+
+  /// A command whose effect is presentation: shown at once, then sent to the core, which makes the
+  /// same change in its mirror.
+  private func present(_ id: CommandId) {
+    withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeOut(duration: 0.2)) {
+      switch id {
+      case .settingsOpen:
+        if settingsShown.value.isEmpty { settingsShown.set([.root]) }
+        if drawerShown.value { drawerShown.set(false) }
+      case .sidebarToggle:
+        sidebarHiddenShown.set(!sidebarHiddenShown.value)
+      case .searchClose:
+        if searchShown.value { searchShown.set(false) }
+      default: break
+      }
+    }
+  }
 
   /// The value after a debug launch argument (reviewers, UI tests), whatever its case:
   /// `-DatalithVault <folder>`, `-DatalithDocument <path>`, `-defaultOpenMode <mode>`.
@@ -201,6 +286,7 @@ final class ShellModel: EffectPresenter {
 
   /// Follows the core's vault session: a debug launch's document opens once its vault has.
   func follow(_ shell: ShellView) {
+    adopt(shell)
     guard shell.vaultSession != session else { return }
     session = shell.vaultSession
     left = nil
@@ -256,6 +342,7 @@ final class ShellModel: EffectPresenter {
 
   /// Sends `action` to the core.
   func dispatch(_ action: Action) {
+    if case .command(let id) = action { present(id) }
     core.dispatch(action)
   }
 
@@ -297,4 +384,42 @@ final class ShellModel: EffectPresenter {
   }
 
   func openInApp(_ url: URL) { safariURL = url }
+}
+
+/// A piece of presentation the shell decides, and the core's mirror of it. `set` changes it at
+/// once and remembers the value the core will echo; `core` is given each value the core holds and
+/// adopts one only when the core changed it itself, not when it echoes the shell's own change.
+struct Presented<Value: Equatable> {
+  private(set) var value: Value
+  /// The core's value last seen.
+  private var mirror: Value
+  /// What the shell set and the core has not echoed yet, with when; an echo never comes when the
+  /// core refuses, so these expire.
+  private var sent: [(value: Value, at: Date)] = []
+
+  init(_ value: Value) {
+    self.value = value
+    mirror = value
+  }
+
+  mutating func set(_ new: Value) {
+    value = new
+    sent.append((new, .now))
+  }
+
+  /// The core holds `held`: true when that changes what is shown.
+  mutating func core(_ held: Value) -> Bool {
+    guard held != mirror else { return false }
+    mirror = held
+    let now = Date.now
+    sent.removeAll { now.timeIntervalSince($0.at) > 1 }
+    if let echo = sent.firstIndex(where: { $0.value == held }) {
+      sent.removeFirst(echo + 1)
+      return false
+    }
+    sent.removeAll()
+    guard value != held else { return false }
+    value = held
+    return true
+  }
 }

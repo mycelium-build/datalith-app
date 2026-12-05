@@ -27,6 +27,56 @@ struct DocumentFrame {
   let image: () -> AnyView
 }
 
+/// The content area across visits and modes, never empty while something was shown: the previous
+/// content stays until the next is read (`DocumentBody.loading`), and a note's reader stays mounted,
+/// hidden, under its editor, so switching between reading and editing rebuilds nothing.
+struct DocumentStage: View {
+  let view: DocumentView
+  let frame: DocumentFrame
+  let dispatch: (Action) -> Void
+  /// The last content shown that was not `loading`.
+  @State private var held: DocumentView?
+  /// The last reader shown, kept under the editor of the same visit.
+  @State private var reading: DocumentView?
+
+  var body: some View {
+    let shown = view.body.isLoading ? held ?? view : view
+    let editing = shown.body.isEditingNote
+    let reader: DocumentView? =
+      if case .noteReading = shown.body { shown }
+      else if editing, let reading, reading.visit == shown.visit { reading }
+      else { nil }
+    ZStack {
+      if let reader {
+        DocumentHost(view: reader, frame: frame, dispatch: dispatch).id(reader.visit)
+          .opacity(editing ? 0 : 1).disabled(editing).accessibilityHidden(editing)
+      }
+      if reader == nil || editing {
+        DocumentHost(view: shown, frame: frame, dispatch: dispatch).id(shown.visit)
+      }
+    }
+    .onChange(of: view, initial: true) { _, view in
+      if !view.body.isLoading { held = view }
+      if case .noteReading = view.body { reading = view }
+      if let reading, reading.visit != view.visit, !view.body.isLoading { self.reading = nil }
+    }
+  }
+}
+
+extension DocumentBody {
+  /// The core is reading the content in.
+  var isLoading: Bool {
+    if case .loading = self { return true }
+    return false
+  }
+
+  /// A note's text in the editor.
+  var isEditingNote: Bool {
+    if case .noteEditing = self { return true }
+    return false
+  }
+}
+
 /// The content of the file the core shows, or its empty state.
 struct DocumentHost: View {
   let view: DocumentView

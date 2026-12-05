@@ -379,6 +379,8 @@ struct ReaderTextHost: UIViewRepresentable {
   @Environment(\.dynamicTypeSize) private var size
   @Environment(\.themeRevision) private var appearance
   @Environment(\.colorScheme) private var scheme
+  /// False while the reader waits, hidden, under the editor: it keeps no selection and no focus.
+  @Environment(\.isEnabled) private var enabled
 
   /// What the text is built from: a new value rebuilds it.
   struct Inputs: Equatable {
@@ -487,6 +489,10 @@ struct ReaderTextHost: UIViewRepresentable {
   }
 
   func updateUIView(_ text: ReaderTextView, context: Context) {
+    if text.isSelectable != enabled {
+      if !enabled, text.isFirstResponder { text.resignFirstResponder() }
+      text.isSelectable = enabled
+    }
     let taps = ReaderTaps(reader: reader, dispatch: dispatch)
     let coordinator = context.coordinator
     coordinator.taps = taps

@@ -11,8 +11,6 @@ struct Shell: View {
   @State private var fold: FoldState = .unavailable
   @State private var pull: CGFloat = 0
   @Environment(\.colorScheme) private var scheme
-  /// The pages of Settings shown: the core's (`ShellView.settings`), and the user's pops first.
-  @State private var settingsPath: [SettingsPageId] = []
   private let core = Core.shared
 
   var body: some View {
@@ -97,7 +95,6 @@ struct Shell: View {
           })
       }
       .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: layout.posture)
-      .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.drawer)
       .onChange(of: wide, initial: true) { _, wide in
         translation = 0
         pull = 0
@@ -108,13 +105,6 @@ struct Shell: View {
         // Under System the device's appearance shows through (`ThemeView.followsSystem`); a
         // forced one hides it, and the core ignores it then.
         if Theme.view.followsSystem { core.dispatch(.systemAppearanceChanged(dark: scheme == .dark)) }
-      }
-      .onChange(of: core.store.shell.settings, initial: true) { _, pages in settingsPath = pages }
-      .onChange(of: settingsPath) { _, path in
-        // The back button or an edge swipe closed pages: the core's stack follows.
-        for _ in path.count..<max(path.count, core.store.shell.settings.count) {
-          core.dispatch(.settingsPopped)
-        }
       }
     }.appAppearance().environment(model)
   }
@@ -134,16 +124,14 @@ struct Shell: View {
       }
       .paneSheet(isPresented: settingsPresentation(onPad: true)) {
         NavigationStack(path: Binding(
-          get: { Array(settingsPath.dropFirst()) }, set: { settingsPath = [.root] + $0 })
+          get: { Array(model.settingsPages.dropFirst()) }, set: { model.settingsPages = [.root] + $0 })
         ) {
           settingsScreen(.root)
             .navigationDestination(for: SettingsPageId.self) { settingsScreen($0) }
         }.appAppearance().presentationSizing(.form)
       }
       .paneSheet(
-        isPresented: Binding(
-          get: { core.store.shell.sheet != nil },
-          set: { if !$0, core.store.shell.sheet != nil { core.dispatch(.sheetDismissed) } }),
+        isPresented: $model.coreSheet,
         onDismiss: {
           model.sheetShown = false
           if model.pickAfterSheet {
@@ -162,7 +150,7 @@ struct Shell: View {
           }
         }
       ) {
-        if let sheet = core.store.shell.sheet {
+        if let sheet = model.sheet {
           SheetHost(sheet: sheet, toasts: core.store.shell.toasts, dispatch: model.dispatch)
             .onAppear { model.sheetShown = true }
         }
@@ -178,8 +166,8 @@ struct Shell: View {
 
   /// Settings in a pane sheet on iPad; on iPhone they are pushed over the content.
   private func settingsPresentation(onPad: Bool) -> Binding<Bool> {
-    Binding(get: { (UIDevice.current.userInterfaceIdiom == .pad) == onPad && !settingsPath.isEmpty },
-            set: { if !$0, (UIDevice.current.userInterfaceIdiom == .pad) == onPad { settingsPath = [] } })
+    Binding(get: { (UIDevice.current.userInterfaceIdiom == .pad) == onPad && model.settings },
+            set: { if !$0, (UIDevice.current.userInterfaceIdiom == .pad) == onPad { model.settingsPages = [] } })
   }
 
   /// A page of Settings, from the core's `SettingsView`.
@@ -277,8 +265,8 @@ struct Shell: View {
 
   private func content(wide: Bool) -> some View {
     NavigationStack(path: Binding(
-      get: { UIDevice.current.userInterfaceIdiom == .pad ? [] : settingsPath },
-      set: { if UIDevice.current.userInterfaceIdiom != .pad { settingsPath = $0 } })
+      get: { UIDevice.current.userInterfaceIdiom == .pad ? [] : model.settingsPages },
+      set: { if UIDevice.current.userInterfaceIdiom != .pad { model.settingsPages = $0 } })
     ) {
       ZStack(alignment: .top) {
         Theme.canvas.ignoresSafeArea()
@@ -287,8 +275,7 @@ struct Shell: View {
             screen: .search, content: .search(core.store.search, allowsTap: { !model.rowTouchMoved }),
             dispatch: model.dispatch)
         } else {
-          DocumentHost(view: core.store.document, frame: frame, dispatch: model.dispatch)
-            .id(core.store.document.visit)
+          DocumentStage(view: core.store.document, frame: frame, dispatch: model.dispatch)
         }
         if pull > 0 && !model.searching {
           HStack {
@@ -325,10 +312,10 @@ struct Shell: View {
         if wide {
           if !model.docked { model.dispatch(.command(id: .sidebarToggle)) }
         } else {
-          model.drawer = true
+          settle { model.drawer = true }
         }
       },
-      search: { model.showSearch() })
+      search: { settle { model.showSearch() } })
     .onChange(of: core.store.document, initial: true) { _, view in model.follow(view) }
   }
 }
