@@ -7,8 +7,22 @@ use gpui_kit::{
     WindowOptions, point, px, size,
 };
 
-use crate::app::AppState;
+use crate::app::{AppState, settings};
 use crate::ui::DatalithView;
+
+/// macOS keeps the app running after the red button closes its only window;
+/// a click on the Dock icon then brings a fresh window back on the last vault.
+pub fn reopen(cx: &mut App) {
+    if !cx.windows().is_empty() {
+        return;
+    }
+    let settings = settings::snapshot();
+    let first_startup = !settings.onboarding_complete;
+    let root = settings
+        .last_vault
+        .or_else(|| first_startup.then(crate::app::docs::docs_vault_path));
+    open_initial(cx, first_startup, root, Vec::new());
+}
 
 pub fn open_initial(
     cx: &App,
@@ -60,12 +74,20 @@ fn create_initial_view(
     let window_id = window.window_handle().window_id();
     // Client-side title-bar controls remove the window directly, bypassing should-close.
     cx.on_window_closed(move |cx, closed_id| {
-        if closed_id == window_id
-            && let Some(view) = closing_view.upgrade()
+        if closed_id != window_id {
+            return;
+        }
+        if let Some(view) = closing_view.upgrade()
             && let Err(error) = view.read(cx).save_workspace(cx)
         {
             eprintln!("Failed to save workspace when closing window: {error:#}");
         }
+        // Drop the windowless view so a Dock reopen starts from the saved workspace.
+        cx.update_global(|state: &mut AppState, _| {
+            if state.view.as_ref().map(Entity::downgrade) == Some(closing_view.clone()) {
+                state.view = None;
+            }
+        });
     })
     .detach();
     let quitting_view = view.downgrade();

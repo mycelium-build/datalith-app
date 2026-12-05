@@ -31,6 +31,7 @@ fn main() {
     app::docs::init_environment();
     let application = gpui_kit::application().with_assets(app::assets::DatalithAssets);
     application.on_open_urls(app::deeplink::capture);
+    application.on_reopen(ui::window::reopen);
     application.run(move |cx| {
         cx.set_app_identity(channel.identifier(), channel.product_name());
         #[cfg(all(target_os = "macos", datalith_dev))]
