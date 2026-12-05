@@ -559,6 +559,9 @@ fn strings_units(text: &str) -> u32 {
 
 /// Leaves editing: back to reading, the note read again from the file the editor saved. False when
 /// no note was in editing.
+///
+/// The content shown stays while the file is read again (`reload`): the reader comes back at once
+/// with the note as it was read, then takes the saved text, never an empty screen in between.
 pub fn leave_editing(state: &mut State, out: &mut Outbox) -> bool {
     let Some(visit) = state
         .vault
@@ -569,10 +572,6 @@ pub fn leave_editing(state: &mut State, out: &mut Outbox) -> bool {
         return false;
     };
     visit.mode = Mode::Reading;
-    // A Base keeps its view while it is read again.
-    if visit.kind != FileRowKind::Base {
-        visit.content = Content::Loading;
-    }
     state.keyboard_up = false;
     out.effects.push(Effect::DismissKeyboard);
     reload(state, out);
