@@ -10,8 +10,6 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::channel::ChannelPaths as _;
-
 const MACHINE_ID_SCHEMA_VERSION: u32 = 1;
 const MACHINE_ID_FILE: &str = "machine-id.json";
 
@@ -31,7 +29,7 @@ pub fn machine_id() -> Result<String> {
 }
 
 fn identity_data_dir() -> std::path::PathBuf {
-    crate::channel::Channel::current().app_data_dir()
+    crate::channel::app_data_dir(crate::channel::Channel::current())
 }
 
 fn load_or_create_machine_id(data_dir: &Path) -> Result<String> {
