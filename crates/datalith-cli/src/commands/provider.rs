@@ -139,7 +139,7 @@ pub fn run(args: ProviderArgs) -> Result<ExitCode> {
             key,
         } => edit(&mut config, name, rename, kind, base_url, key)?,
         ProviderAction::Remove { name } => {
-            let name = ask_provider(&config, name)?;
+            let name = ask_provider(&config, name, "<NAME>", None)?;
             if !prompt::confirm(&format!("Remove provider {name} and its key?"), true)? {
                 return Ok(ExitCode::SUCCESS);
             }
@@ -149,7 +149,7 @@ pub fn run(args: ProviderArgs) -> Result<ExitCode> {
             println!("provider {name} removed");
         }
         ProviderAction::Key { name, remove } => {
-            let name = ask_provider(&config, name)?;
+            let name = ask_provider(&config, name, "<NAME>", None)?;
             if remove {
                 keys::delete(&name)?;
                 println!("key removed for {name}");
@@ -176,7 +176,7 @@ fn edit(
     key: bool,
 ) -> Result<()> {
     let flags_given = rename.is_some() || kind.is_some() || base_url.is_some() || key;
-    let name = ask_provider(config, name)?;
+    let name = ask_provider(config, name, "<NAME>", None)?;
     let current = config.providers.get(&name).cloned();
     let Some(current) = current else {
         bail!("no provider named {name}");
@@ -221,7 +221,7 @@ fn edit(
 
 fn list(config: &GlobalConfig) {
     if config.providers.is_empty() {
-        println!("no providers; add one with: datalith-cli provider add");
+        println!("no providers, add one with `datalith-cli provider add`");
         return;
     }
     let width = config.providers.keys().map(String::len).max().unwrap_or(0);
@@ -234,10 +234,17 @@ fn list(config: &GlobalConfig) {
     }
 }
 
-/// `name` when given, otherwise a pick among the configured providers.
-fn ask_provider(config: &GlobalConfig, name: Option<String>) -> Result<String> {
+/// `name` when given,
+/// otherwise a pick among the configured providers,
+/// starting on `current` when it names one.
+pub fn ask_provider(
+    config: &GlobalConfig,
+    name: Option<String>,
+    flag: &str,
+    current: Option<&str>,
+) -> Result<String> {
     if name.is_none() && config.providers.is_empty() {
-        bail!("no providers; add one with: datalith-cli provider add");
+        bail!("no matching providers, add one with `datalith-cli provider add`");
     }
     let options: Vec<(String, String)> = config
         .providers
@@ -253,7 +260,10 @@ fn ask_provider(config: &GlobalConfig, name: Option<String>) -> Result<String> {
             )
         })
         .collect();
-    prompt::choose(name, "Provider", "<NAME>", &options, 0)
+    let default = current
+        .and_then(|current| options.iter().position(|(name, _)| name == current))
+        .unwrap_or(0);
+    prompt::choose(name, "Provider", flag, &options, default)
 }
 
 fn ask_kind(kind: Option<ApiKind>, default: ApiKind) -> Result<ApiKind> {
