@@ -9,7 +9,6 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use datalith_ui::handler::ViewMode;
 
-use crate::channel::ChannelPaths as _;
 use datalith_vault::path::{path_from_vault_relative, path_to_vault_relative};
 
 const CURRENT_WORKSPACE_SCHEMA_VERSION: u32 = 1;
@@ -218,11 +217,11 @@ fn workspace_file_path(vault_root: &Path, machine_id: &str) -> Result<PathBuf> {
         let vault = datalith_vault::source::embedded_vault(vault_root)
             .filter(|vault| vault.root() == vault_root)
             .context("Unknown immutable vault workspace")?;
-        return Ok(channel
-            .immutable_workspace_dir()
-            .join(format!("{}.json", vault.id())));
+        return Ok(
+            crate::channel::immutable_workspace_dir(channel).join(format!("{}.json", vault.id()))
+        );
     }
-    channel.workspace_file(vault_root, machine_id)
+    crate::channel::workspace_file(channel, vault_root, machine_id)
 }
 
 #[cfg(test)]
@@ -430,10 +429,12 @@ mod tests {
         let first = workspace_file_path(&root, "machine-one").expect("first workspace path");
         let second = workspace_file_path(&root, "machine-two").expect("second workspace path");
         assert_eq!(first, second);
-        assert!(first.starts_with(crate::channel::Channel::current().immutable_workspace_dir()));
+        let immutable_dir =
+            crate::channel::immutable_workspace_dir(crate::channel::Channel::current());
+        assert!(first.starts_with(&immutable_dir));
         assert!(first.ends_with("documentation.json"));
         assert!(!first.starts_with(&root));
         assert!(!root.exists());
-        let _ = fs::remove_dir_all(crate::channel::Channel::current().immutable_workspace_dir());
+        let _ = fs::remove_dir_all(&immutable_dir);
     }
 }
