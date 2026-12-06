@@ -117,7 +117,7 @@ impl SettingsView {
                 },
                 |value: SharedString, cx| {
                     update_config(cx, |config| {
-                        config.sorting.model = optional_text(value.as_str());
+                        config.set_sorting_model(optional_text(value.as_str()).as_deref())
                     });
                 },
             ),
@@ -142,12 +142,7 @@ impl SettingsView {
                         .unwrap_or(DEFAULT_MIN_CONFIDENCE)
                 },
                 |value: f64, cx| {
-                    if !(MIN_CONFIDENCE..=MAX_CONFIDENCE).contains(&value) {
-                        return;
-                    }
-                    update_config(cx, |config| {
-                        config.sorting.min_confidence = Some(value);
-                    });
+                    update_config(cx, |config| config.set_min_confidence(value));
                 },
             ),
         )
@@ -172,18 +167,10 @@ impl SettingsView {
                     )
                 },
                 |value: f64, cx| {
-                    let rounded = value.round();
-                    let min = MIN_DEPTH.approx_as::<f64>().unwrap_or(f64::NAN);
-                    let max = MAX_DEPTH.approx_as::<f64>().unwrap_or(f64::NAN);
-                    if !(min..=max).contains(&rounded) {
-                        return;
-                    }
-                    let Ok(depth) = rounded.approx_as::<usize>() else {
+                    let Ok(depth) = value.round().approx_as::<usize>() else {
                         return;
                     };
-                    update_config(cx, |config| {
-                        config.sorting.max_depth = Some(depth);
-                    });
+                    update_config(cx, |config| config.set_max_depth(depth));
                 },
             ),
         )
@@ -421,12 +408,21 @@ fn model_row(
         .into_any_element()
 }
 
-/// Apply a change and persist it, reporting failures.
-fn update_config(cx: &mut gpui_kit::App, change: impl FnOnce(&mut GlobalConfig)) {
+/// Apply a change and persist it, reporting a rejected change or a failed save.
+fn update_config(
+    cx: &mut gpui_kit::App,
+    change: impl FnOnce(&mut GlobalConfig) -> anyhow::Result<()>,
+) {
     let Some(mut config) = load_config_app(cx) else {
         return;
     };
-    change(&mut config);
+    if let Err(error) = change(&mut config) {
+        notifications::push_window_notification(
+            cx,
+            notifications::ai_settings_change_rejected(&error.to_string()),
+        );
+        return;
+    }
     if let Err(error) = ai::save_config(&config) {
         notifications::push_window_notification(cx, notifications::ai_config_save_failed(&error));
     }
