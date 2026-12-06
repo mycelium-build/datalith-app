@@ -8,7 +8,7 @@ use clap::{Args, Subcommand, ValueEnum};
 
 use datalith_ai::{Capability, GlobalConfig, Model};
 
-use super::provider::kind_name;
+use super::provider::ask_provider;
 use crate::common::prompt;
 
 /// The arguments of `datalith-cli model`.
@@ -102,7 +102,7 @@ pub fn run(args: ModelArgs) -> Result<ExitCode> {
             capability,
         } => {
             let alias = prompt::text(alias, "Alias", "<ALIAS>", None)?;
-            let provider = ask_provider(&config, provider, None)?;
+            let provider = ask_provider(&config, provider, "--provider", None)?;
             let model_id = prompt::text(id, "Model id", "--id", None)?;
             let capability =
                 ask_capability(capability.map(Capability::from), Capability::Decision)?;
@@ -145,7 +145,7 @@ pub fn run(args: ModelArgs) -> Result<ExitCode> {
                 )
             } else {
                 let new_alias = prompt::text(None, "Alias", "--rename", Some(&alias))?;
-                let provider = ask_provider(&config, None, Some(&current.provider))?;
+                let provider = ask_provider(&config, None, "--provider", Some(&current.provider))?;
                 let model_id = prompt::text(None, "Model id", "--id", Some(&current.model_id))?;
                 let capability = ask_capability(None, current.capability)?;
                 (
@@ -176,7 +176,7 @@ pub fn run(args: ModelArgs) -> Result<ExitCode> {
 
 fn list(config: &GlobalConfig) {
     if config.models.is_empty() {
-        println!("no models; add one with: datalith-cli model add");
+        println!("no models, add one with `datalith-cli model add`");
         return;
     }
     let width = config.models.keys().map(String::len).max().unwrap_or(0);
@@ -219,7 +219,7 @@ pub fn ask_model_where(
         })
         .collect();
     if alias.is_none() && options.is_empty() {
-        bail!("no matching models; add one with: datalith-cli model add");
+        bail!("no matching models, add one with `datalith-cli model add`");
     }
     let current = config
         .sorting
@@ -228,34 +228,6 @@ pub fn ask_model_where(
         .and_then(|current| options.iter().position(|(alias, _)| alias == current))
         .unwrap_or(0);
     prompt::choose(alias, "Model", flag, &options, current)
-}
-
-fn ask_provider(
-    config: &GlobalConfig,
-    provider: Option<String>,
-    current: Option<&str>,
-) -> Result<String> {
-    if provider.is_none() && config.providers.is_empty() {
-        bail!("no providers; add one with: datalith-cli provider add");
-    }
-    let options: Vec<(String, String)> = config
-        .providers
-        .iter()
-        .map(|(name, provider)| {
-            (
-                name.clone(),
-                format!(
-                    "{name} ({}, {})",
-                    kind_name(provider.kind),
-                    provider.base_url
-                ),
-            )
-        })
-        .collect();
-    let default = current
-        .and_then(|current| options.iter().position(|(name, _)| name == current))
-        .unwrap_or(0);
-    prompt::choose(provider, "Provider", "--provider", &options, default)
 }
 
 /// `capability` when given; otherwise asked on a terminal, `default` outside one.
