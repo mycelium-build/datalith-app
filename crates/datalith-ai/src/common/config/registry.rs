@@ -22,7 +22,7 @@ impl GlobalConfig {
     ) -> Result<()> {
         ensure!(!name.is_empty(), "the provider needs a name");
         ensure!(
-            !provider.base_url.is_empty(),
+            !provider.base_url.trim().is_empty(),
             "the provider needs a base URL"
         );
         ensure!(
