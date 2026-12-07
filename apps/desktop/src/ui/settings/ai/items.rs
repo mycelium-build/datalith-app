@@ -229,6 +229,11 @@ impl SettingsView {
 /// when no usual PATH directory has it yet.
 /// Homebrew, the Linux packages and the Windows installer put it on the PATH themselves.
 pub(super) fn cli_install_command() -> Option<String> {
+    static COMMAND: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    COMMAND.get_or_init(compute_cli_install_command).clone()
+}
+
+fn compute_cli_install_command() -> Option<String> {
     let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
     if !cfg!(target_os = "macos") && appimage.is_none() {
         return None;
