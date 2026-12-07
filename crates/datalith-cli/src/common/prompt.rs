@@ -97,7 +97,7 @@ pub fn confirm(label: &str, default: bool) -> Result<bool> {
 ///
 /// Returns an error when the terminal or stdin cannot be read.
 pub fn secret(label: &str) -> Result<String> {
-    let value = if interactive() {
+    let value = if std::io::stdin().is_terminal() {
         Password::new()
             .with_prompt(label)
             .allow_empty_password(true)
