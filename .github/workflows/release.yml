@@ -231,8 +231,8 @@ jobs:
         with:
           name: binary-${{ matrix.target }}
           path: |
+            target/${{ matrix.target }}/release/${{ runner.os == 'Windows' && 'datalith-app.exe' || 'datalith-app' }}
             target/${{ matrix.target }}/release/${{ runner.os == 'Windows' && 'datalith.exe' || 'datalith' }}
-            target/${{ matrix.target }}/release/${{ runner.os == 'Windows' && 'datalith-cli.exe' || 'datalith-cli' }}
           if-no-files-found: error
           retention-days: 7
 
@@ -329,7 +329,7 @@ jobs:
       # Artifacts do not keep the executable bit.
       - name: Restore executable bit
         if: runner.os != 'Windows'
-        run: chmod +x target/${{ matrix.target }}/release/datalith target/${{ matrix.target }}/release/datalith-cli
+        run: chmod +x target/${{ matrix.target }}/release/datalith-app target/${{ matrix.target }}/release/datalith
 
       # macOS releases must be signed with a Developer ID Application
       # certificate and notarized; refuse to build them otherwise.
@@ -428,6 +428,7 @@ jobs:
           apps=("$directory"/*.app)
           dmgs=("$directory"/*.dmg)
           [ "${#apps[@]}" -eq 1 ] && [ "${#dmgs[@]}" -eq 1 ] || { echo "::error::Expected one app and one DMG"; exit 1; }
+          test -x "${apps[0]}/Contents/MacOS/cli" || { echo "::error::Missing bundled CLI in ${apps[0]}"; exit 1; }
           codesign --verify --deep --strict --verbose=2 "${apps[0]}"
           codesign --display --verbose=2 "${apps[0]}" 2>&1 | grep -E '^(Authority|TeamIdentifier|Runtime|Timestamp)'
           spctl --assess --type execute --verbose=2 "${apps[0]}"
