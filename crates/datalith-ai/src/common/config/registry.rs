@@ -20,7 +20,7 @@ impl GlobalConfig {
         name: &str,
         provider: Provider,
     ) -> Result<()> {
-        ensure!(!name.is_empty(), "the provider needs a name");
+        ensure!(!name.trim().is_empty(), "the provider needs a name");
         ensure!(
             !provider.base_url.trim().is_empty(),
             "the provider needs a base URL"
@@ -75,8 +75,11 @@ impl GlobalConfig {
     /// Returns an error when the alias or model id is empty, another model has the alias,
     /// or its provider is missing or cannot serve its capability.
     pub fn put_model(&mut self, original: Option<&str>, alias: &str, model: Model) -> Result<()> {
-        ensure!(!alias.is_empty(), "the model needs an alias");
-        ensure!(!model.model_id.is_empty(), "the model needs a model id");
+        ensure!(!alias.trim().is_empty(), "the model needs an alias");
+        ensure!(
+            !model.model_id.trim().is_empty(),
+            "the model needs a model id"
+        );
         ensure!(
             original == Some(alias) || !self.models.contains_key(alias),
             "a model named {alias} already exists"

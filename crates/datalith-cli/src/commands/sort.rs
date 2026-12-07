@@ -146,15 +146,15 @@ fn report(
         SortOutcome::Plan(plan) => match (wants_apply, json) {
             (true, true) => {
                 let result = vault::apply_through_catalog(vault_base, &plan)?;
-                println!(
-                    "{}",
-                    serde_json::json!({
-                        "outcome": "plan",
-                        "applied": true,
-                        "updated_sources": result.updated_sources,
-                        "plan": plan,
-                    })
-                );
+                let mut report = serde_json::to_value(&SortOutcome::Plan(plan))?;
+                if let Some(object) = report.as_object_mut() {
+                    object.insert("applied".to_string(), serde_json::Value::Bool(true));
+                    object.insert(
+                        "updated_sources".to_string(),
+                        serde_json::Value::from(result.updated_sources),
+                    );
+                }
+                println!("{report}");
                 ExitCode::SUCCESS
             }
             (true, false) => {
@@ -272,40 +272,43 @@ fn configure(
         config.set_sorting_model(Some(&model))?;
     }
     if ask || min_confidence.is_some() {
-        let current = config
-            .sorting
-            .min_confidence
-            .unwrap_or(DEFAULT_MIN_CONFIDENCE)
-            .to_string();
-        let value = prompt::text(
-            min_confidence.map(|value| value.to_string()),
-            "Minimum confidence",
-            "--min-confidence",
-            Some(&current),
-        )?;
-        config.set_min_confidence(
-            value
-                .parse()
-                .with_context(|| format!("{value} is not a number"))?,
-        )?;
+        let min_confidence = match min_confidence {
+            Some(value) => value,
+            None => {
+                let current = config
+                    .sorting
+                    .min_confidence
+                    .unwrap_or(DEFAULT_MIN_CONFIDENCE)
+                    .to_string();
+                let value = prompt::text(
+                    None,
+                    "Minimum confidence",
+                    "--min-confidence",
+                    Some(&current),
+                )?;
+                value
+                    .parse()
+                    .with_context(|| format!("{value} is not a number"))?
+            }
+        };
+        config.set_min_confidence(min_confidence)?;
     }
     if ask || max_depth.is_some() {
-        let current = config
-            .sorting
-            .max_depth
-            .unwrap_or(DEFAULT_MAX_DEPTH)
-            .to_string();
-        let value = prompt::text(
-            max_depth.map(|value| value.to_string()),
-            "Maximum depth",
-            "--max-depth",
-            Some(&current),
-        )?;
-        config.set_max_depth(
-            value
-                .parse()
-                .with_context(|| format!("{value} is not a whole number"))?,
-        )?;
+        let max_depth = match max_depth {
+            Some(value) => value,
+            None => {
+                let current = config
+                    .sorting
+                    .max_depth
+                    .unwrap_or(DEFAULT_MAX_DEPTH)
+                    .to_string();
+                let value = prompt::text(None, "Maximum depth", "--max-depth", Some(&current))?;
+                value
+                    .parse()
+                    .with_context(|| format!("{value} is not a whole number"))?
+            }
+        };
+        config.set_max_depth(max_depth)?;
     }
     config.save()?;
     println!("sorting settings saved");
