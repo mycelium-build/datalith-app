@@ -35,14 +35,31 @@ fn relaunch(executable: std::path::PathBuf) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
     use std::process::{Command, Stdio};
 
+    #[cfg(target_os = "macos")]
+    let (script, target) = macos_app_bundle(&executable).map_or_else(
+        || {
+            (
+                "while kill -0 \"$1\" 2>/dev/null; do sleep 1; done; exec \"$2\"",
+                executable,
+            )
+        },
+        |bundle| {
+            (
+                "while kill -0 \"$1\" 2>/dev/null; do sleep 1; done; open \"$2\"",
+                bundle,
+            )
+        },
+    );
+    #[cfg(not(target_os = "macos"))]
+    let (script, target) = (
+        "while kill -0 \"$1\" 2>/dev/null; do sleep 1; done; exec \"$2\"",
+        executable,
+    );
+
     Command::new("/bin/sh")
-        .args([
-            "-c",
-            "while kill -0 \"$1\" 2>/dev/null; do sleep 1; done; exec \"$2\"",
-            "datalith-restart",
-        ])
+        .args(["-c", script, "datalith-restart"])
         .arg(std::process::id().to_string())
-        .arg(executable)
+        .arg(target)
         .env_remove("APPIMAGE")
         .env_remove("APPDIR")
         .current_dir("/")
@@ -52,4 +69,46 @@ fn relaunch(executable: std::path::PathBuf) -> std::io::Result<()> {
         .process_group(0)
         .spawn()
         .map(|_| ())
+}
+
+/// If `executable` lives at `<bundle>.app/Contents/MacOS/<bin>`, return `<bundle>.app`.
+/// Reopening the bundle through `open` lets Launch Services resolve `CFBundleExecutable`.
+#[cfg(any(target_os = "macos", test))]
+fn macos_app_bundle(executable: &std::path::Path) -> Option<std::path::PathBuf> {
+    let macos_dir = executable.parent()?;
+    if macos_dir.file_name()?.to_str()? != "MacOS" {
+        return None;
+    }
+    let contents_dir = macos_dir.parent()?;
+    if contents_dir.file_name()?.to_str()? != "Contents" {
+        return None;
+    }
+    let bundle = contents_dir.parent()?;
+    (bundle.extension()?.to_str()? == "app").then(|| bundle.to_path_buf())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::macos_app_bundle;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn detects_enclosing_macos_app_bundle() {
+        assert_eq!(
+            macos_app_bundle(Path::new(
+                "/Applications/Datalith.app/Contents/MacOS/datalith-app"
+            )),
+            Some(PathBuf::from("/Applications/Datalith.app"))
+        );
+        assert_eq!(
+            macos_app_bundle(Path::new(
+                "/Users/me/Applications/Datalith Preview.app/Contents/MacOS/datalith-preview-app"
+            )),
+            Some(PathBuf::from("/Users/me/Applications/Datalith Preview.app"))
+        );
+        assert_eq!(
+            macos_app_bundle(Path::new("/usr/local/bin/datalith-app")),
+            None
+        );
+    }
 }
