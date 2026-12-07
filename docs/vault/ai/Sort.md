@@ -32,13 +32,13 @@ A cloud provider needs an API key. Enter it in **Settings → AI** when you add 
 
 # Command line
 
-`datalith-cli` sets up the same providers, models and sorting choices as **Settings → AI**. Run a command up to its verb and it asks for the rest; pass the options to configure in one line.
+`datalith` (`datalith-preview` on Preview) sets up the same providers, models and sorting choices as **Settings → AI**. Run a command up to its verb and it asks for the rest, pass the options to configure in one line.
 
 ```sh
-datalith-cli provider add openai --kind openai --base-url https://api.openai.com/v1 --key
-datalith-cli model add luna --provider openai --id gpt-6-luna
-datalith-cli sort config --model luna
-datalith-cli sort Inbox/note.md --apply
+datalith provider add openai --kind openai --base-url https://api.openai.com/v1 --key
+datalith model add luna --provider openai --id gpt-6-luna
+datalith sort config --model luna
+datalith sort Inbox/note.md --apply
 ```
 
 - `provider list|add|edit|remove|key` and `model list|add|edit|remove` edit the registry. `--key` and `provider key` read the key without echo, or from stdin when piped.
