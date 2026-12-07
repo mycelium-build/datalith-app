@@ -163,12 +163,13 @@ def build_packages() -> None:
         f"curl -fsSL {nfpm_url} -o /tmp/nfpm.tar.gz && "
         "sudo tar xzf /tmp/nfpm.tar.gz -C /usr/local/bin nfpm && nfpm --version"]))
 
-    print("[builder] building release binary (CI parity)")
+    print("[builder] building release binary and CLI (CI parity)")
     run(c(CONTAINER, ["bash", "-c",
         f"cd {ROOT} && export PATH=$HOME/.cargo/bin:$PATH && "
         "channel=$(cat CHANNEL); trap 'printf \"%s\\n\" \"$channel\" > CHANNEL' EXIT; "
         f"python3 scripts/prepare-release.py --tag v{package_version()} && "
         f"DATALITH_RELEASE_TAG=v{package_version()} cargo build --release --locked --target x86_64-unknown-linux-gnu && "
+        f"DATALITH_RELEASE_TAG=v{package_version()} cargo build --release --locked --target x86_64-unknown-linux-gnu -p datalith-cli && "
         f"python3 scripts/prepare-release.py --tag v{package_version()} --target x86_64-unknown-linux-gnu"]))
 
     print("[builder] packaging deb / rpm / archlinux")
@@ -216,6 +217,21 @@ def smoke_test_appimage(pkg: pathlib.Path, cleanup: bool) -> bool:
 
     print(f"  installing Xvfb on {distro}...")
     run(c(container, ["bash", "-c", APPIMAGE["xvfb"]]), check=False)
+
+    print(f"  checking AppImage CLI symlink on {distro}...")
+    cli_result = run(
+        c(container, [
+            "bash", "-c",
+            "ln -sf /tmp/datalith.AppImage /tmp/datalith && "
+            "APPIMAGE_EXTRACT_AND_RUN=1 /tmp/datalith --version | grep -q '^datalith '",
+        ]),
+        check=False,
+    )
+    if cli_result.returncode != 0:
+        print(f"  FAIL: AppImage CLI symlink check failed on {distro}", file=sys.stderr)
+        if cleanup:
+            run(["distrobox", "rm", "--force", "--yes", container], check=False)
+        return False
 
     print(f"  launching AppImage under Xvfb on {distro} (15s)...")
     result = run(
@@ -269,17 +285,26 @@ def smoke_test(pkg: pathlib.Path, cleanup: bool) -> bool:
         return False
 
     print(f"  checking linked libraries on {distro}...")
-    result = run(c(container, ["bash", "-c", "ldd /usr/bin/datalith"]), check=False)
+    for binary in ("/usr/bin/datalith-app", "/usr/bin/datalith"):
+        result = run(c(container, ["bash", "-c", f"ldd {binary}"]), check=False)
+        if result.returncode != 0:
+            print(f"  FAIL: could not run ldd on {binary} ({distro})", file=sys.stderr)
+            if cleanup:
+                run(["distrobox", "rm", "--force", "--yes", container], check=False)
+            return False
+        if "not found" in result.stdout:
+            print(f"  FAIL: unresolved shared libraries in {binary} on {distro}:", file=sys.stderr)
+            for line in result.stdout.splitlines():
+                if "not found" in line:
+                    print("    " + line, file=sys.stderr)
+            if cleanup:
+                run(["distrobox", "rm", "--force", "--yes", container], check=False)
+            return False
+
+    print(f"  checking CLI binary on {distro}...")
+    result = run(c(container, ["bash", "-c", "/usr/bin/datalith --version | grep -q '^datalith '"]), check=False)
     if result.returncode != 0:
-        print(f"  FAIL: could not run ldd on {distro}", file=sys.stderr)
-        if cleanup:
-            run(["distrobox", "rm", "--force", "--yes", container], check=False)
-        return False
-    if "not found" in result.stdout:
-        print(f"  FAIL: unresolved shared libraries on {distro}:", file=sys.stderr)
-        for line in result.stdout.splitlines():
-            if "not found" in line:
-                print("    " + line, file=sys.stderr)
+        print(f"  FAIL: CLI --version check failed on {distro}", file=sys.stderr)
         if cleanup:
             run(["distrobox", "rm", "--force", "--yes", container], check=False)
         return False
@@ -288,6 +313,7 @@ def smoke_test(pkg: pathlib.Path, cleanup: bool) -> bool:
     result = run(
         c(container, ["bash", "-c",
             "test -f /usr/share/applications/datalith.desktop && "
+            "grep -q '^Exec=datalith-app %U$' /usr/share/applications/datalith.desktop && "
             "grep -q '^StartupWMClass=datalith$' /usr/share/applications/datalith.desktop && "
             "test -f /usr/share/icons/hicolor/scalable/apps/datalith.svg && "
             "for s in 16 32 48 64 128 256 512 1024; do "
@@ -309,7 +335,7 @@ def smoke_test(pkg: pathlib.Path, cleanup: bool) -> bool:
 
     print(f"  launching app under Xvfb on {distro} (15s)...")
     result = run(
-        c(container, ["bash", "-c", "timeout 15 xvfb-run -a /usr/bin/datalith"]),
+        c(container, ["bash", "-c", "timeout 15 xvfb-run -a /usr/bin/datalith-app"]),
         check=False,
     )
     ok = result.returncode in (0, 124)
