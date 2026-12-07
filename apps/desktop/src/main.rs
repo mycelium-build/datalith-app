@@ -47,13 +47,13 @@ fn run_appimage_cli() {
 }
 
 fn main() {
-    #[cfg(target_os = "linux")]
-    run_appimage_cli();
     let channel = channel::Channel::current();
     if std::env::args().any(|arg| arg == "--print-build-identity") {
         println!("{}", app::version::build_identity());
         return;
     }
+    #[cfg(target_os = "linux")]
+    run_appimage_cli();
     app::docs::init_environment();
     let application = gpui_kit::application().with_assets(app::assets::DatalithAssets);
     application.on_open_urls(app::deeplink::capture);
