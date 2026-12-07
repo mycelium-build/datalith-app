@@ -86,12 +86,19 @@ mod tests {
         for (ix, channel) in channels.iter().enumerate() {
             for other in channels.iter().skip(ix + 1) {
                 assert_ne!(channel.stem(), other.stem());
+                assert_ne!(channel.app_executable(), other.app_executable());
                 assert_ne!(channel.identifier(), other.identifier());
                 assert_ne!(channel.product_name(), other.product_name());
                 assert_ne!(app_data_dir(*channel), app_data_dir(*other));
             }
+            assert_ne!(channel.stem(), channel.app_executable());
         }
         assert_eq!(Channel::Stable.stem(), "datalith");
+        assert_eq!(Channel::Stable.app_executable(), "datalith-app");
+        assert_eq!(Channel::Preview.stem(), "datalith-preview");
+        assert_eq!(Channel::Preview.app_executable(), "datalith-preview-app");
+        assert_eq!(Channel::Dev.stem(), "datalith-dev");
+        assert_eq!(Channel::Dev.app_executable(), "datalith-dev-app");
         assert_eq!(Channel::Dev.update_endpoint(), None);
         assert_ne!(
             Channel::Stable.update_endpoint(),

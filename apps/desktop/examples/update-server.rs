@@ -107,10 +107,10 @@ fn prepare_bundle(directory: &Path, marker: &Path) -> anyhow::Result<Vec<u8>> {
     if cfg!(target_os = "macos") {
         let app = directory.join("payload/Datalith.app/Contents");
         std::fs::create_dir_all(app.join("MacOS"))?;
-        std::fs::copy(&executable, app.join("MacOS/datalith"))?;
+        std::fs::copy(&executable, app.join("MacOS/datalith-app"))?;
         std::fs::write(
             app.join("Info.plist"),
-            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>datalith</string><key>CFBundleIdentifier</key><string>build.mycelium.datalith.update-test</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>"#,
+            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>datalith-app</string><key>CFBundleIdentifier</key><string>build.mycelium.datalith.update-test</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>"#,
         )?;
         let archive = directory.join("update.app.tar.gz");
         anyhow::ensure!(
@@ -142,17 +142,17 @@ fn write_launcher(
         std::fs::write(
             directory.join("run.ps1"),
             format!(
-                "$ErrorActionPreference = 'Stop'\nSet-Location -LiteralPath $PSScriptRoot\nSet-Location ../..\n$channel = Get-Content -Raw -LiteralPath CHANNEL\ntry {{\nSet-Content -NoNewline -Encoding Ascii -LiteralPath CHANNEL -Value stable\n$env:DATALITH_RELEASE_TAG = 'v0.1.0'\n$env:DATALITH_UPDATER_PUBKEY = '{pubkey}'\n$env:DATALITH_UPDATE_ENDPOINT = '{endpoint}/manifest.json'\ncargo build --locked --bin datalith\nif ($LASTEXITCODE -ne 0) {{ throw 'Build failed' }}\n}} finally {{ Set-Content -NoNewline -Encoding Ascii -LiteralPath CHANNEL -Value $channel }}\n& target/debug/datalith.exe\n"
+                "$ErrorActionPreference = 'Stop'\nSet-Location -LiteralPath $PSScriptRoot\nSet-Location ../..\n$channel = Get-Content -Raw -LiteralPath CHANNEL\ntry {{\nSet-Content -NoNewline -Encoding Ascii -LiteralPath CHANNEL -Value stable\n$env:DATALITH_RELEASE_TAG = 'v0.1.0'\n$env:DATALITH_UPDATER_PUBKEY = '{pubkey}'\n$env:DATALITH_UPDATE_ENDPOINT = '{endpoint}/manifest.json'\ncargo build --locked --bin datalith-app\nif ($LASTEXITCODE -ne 0) {{ throw 'Build failed' }}\n}} finally {{ Set-Content -NoNewline -Encoding Ascii -LiteralPath CHANNEL -Value $channel }}\n& target/debug/datalith-app.exe\n"
             ),
         )?;
     } else {
         let launch = if cfg!(target_os = "macos") {
-            "mkdir -p target/update-ui/installed\ncp -R target/update-ui/payload/Datalith.app target/update-ui/installed/\ncp target/debug/datalith target/update-ui/installed/Datalith.app/Contents/MacOS/datalith\nexec target/update-ui/installed/Datalith.app/Contents/MacOS/datalith"
+            "mkdir -p target/update-ui/installed\ncp -R target/update-ui/payload/Datalith.app target/update-ui/installed/\ncp target/debug/datalith-app target/update-ui/installed/Datalith.app/Contents/MacOS/datalith-app\nexec target/update-ui/installed/Datalith.app/Contents/MacOS/datalith-app"
         } else {
-            "exec target/debug/datalith"
+            "exec target/debug/datalith-app"
         };
         let environment = format!(
-            "#!/bin/sh\nset -eu\ncd {}\nexport DATALITH_RELEASE_TAG=v0.1.0\nexport DATALITH_UPDATER_PUBKEY={}\nexport DATALITH_UPDATE_ENDPOINT={}/manifest.json\nchannel=$(cat CHANNEL)\ntrap 'printf \"%s\\n\" \"$channel\" > CHANNEL' EXIT\nprintf 'stable\\n' > CHANNEL\ncargo build --locked --bin datalith\nprintf '%s\\n' \"$channel\" > CHANNEL\ntrap - EXIT\n",
+            "#!/bin/sh\nset -eu\ncd {}\nexport DATALITH_RELEASE_TAG=v0.1.0\nexport DATALITH_UPDATER_PUBKEY={}\nexport DATALITH_UPDATE_ENDPOINT={}/manifest.json\nchannel=$(cat CHANNEL)\ntrap 'printf \"%s\\n\" \"$channel\" > CHANNEL' EXIT\nprintf 'stable\\n' > CHANNEL\ncargo build --locked --bin datalith-app\nprintf '%s\\n' \"$channel\" > CHANNEL\ntrap - EXIT\n",
             quote(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")),
             quote(pubkey),
             endpoint,
@@ -169,7 +169,7 @@ fn write_launcher(
         if cfg!(target_os = "linux") {
             std::fs::write(
                 directory.join("run-package.sh"),
-                format!("{environment}unset APPIMAGE APPDIR\nexec target/debug/datalith\n"),
+                format!("{environment}unset APPIMAGE APPDIR\nexec target/debug/datalith-app\n"),
             )?;
         }
     }
@@ -282,7 +282,7 @@ mod tests {
                     .success(),
                 "Could not add fixture metadata"
             );
-            let target = directory.join("installed/Datalith.app/Contents/MacOS/datalith");
+            let target = directory.join("installed/Datalith.app/Contents/MacOS/datalith-app");
             std::fs::create_dir_all(target.parent().context("missing executable parent")?)?;
             std::fs::write(&target, "old executable")?;
             target
