@@ -7,11 +7,12 @@ use anyhow::{Result, bail};
 use clap::{Args, Subcommand, ValueEnum};
 
 use datalith_ai::{Capability, GlobalConfig, Model};
+use datalith_core::channel::Channel;
 
 use super::provider::ask_provider;
 use crate::common::prompt;
 
-/// The arguments of `datalith-cli model`.
+/// The arguments of `datalith model`.
 #[derive(Args)]
 pub struct ModelArgs {
     #[command(subcommand)]
@@ -176,7 +177,10 @@ pub fn run(args: ModelArgs) -> Result<ExitCode> {
 
 fn list(config: &GlobalConfig) {
     if config.models.is_empty() {
-        println!("no models, add one with `datalith-cli model add`");
+        println!(
+            "no models, add one with `{} model add`",
+            Channel::current().stem()
+        );
         return;
     }
     let width = config.models.keys().map(String::len).max().unwrap_or(0);
@@ -219,7 +223,10 @@ pub fn ask_model_where(
         })
         .collect();
     if alias.is_none() && options.is_empty() {
-        bail!("no matching models, add one with `datalith-cli model add`");
+        bail!(
+            "no matching models, add one with `{} model add`",
+            Channel::current().stem()
+        );
     }
     let current = config
         .sorting

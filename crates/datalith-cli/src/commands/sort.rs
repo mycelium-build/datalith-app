@@ -16,7 +16,7 @@ use datalith_ai::{
 use super::model::ask_model_where;
 use crate::common::{prompt, vault};
 
-/// The arguments of `datalith-cli sort`.
+/// The arguments of `datalith sort`.
 #[derive(Args)]
 #[command(args_conflicts_with_subcommands = true)]
 pub struct SortArgs {
@@ -146,7 +146,7 @@ fn report(
         SortOutcome::Plan(plan) => match (wants_apply, json) {
             (true, true) => {
                 let result = vault::apply_through_catalog(vault_base, &plan)?;
-                let mut report = serde_json::to_value(&SortOutcome::Plan(plan))?;
+                let mut report = serde_json::to_value(SortOutcome::Plan(plan))?;
                 if let Some(object) = report.as_object_mut() {
                     object.insert("applied".to_string(), serde_json::Value::Bool(true));
                     object.insert(
@@ -272,41 +272,39 @@ fn configure(
         config.set_sorting_model(Some(&model))?;
     }
     if ask || min_confidence.is_some() {
-        let min_confidence = match min_confidence {
-            Some(value) => value,
-            None => {
-                let current = config
-                    .sorting
-                    .min_confidence
-                    .unwrap_or(DEFAULT_MIN_CONFIDENCE)
-                    .to_string();
-                let value = prompt::text(
-                    None,
-                    "Minimum confidence",
-                    "--min-confidence",
-                    Some(&current),
-                )?;
-                value
-                    .parse()
-                    .with_context(|| format!("{value} is not a number"))?
-            }
+        let min_confidence = if let Some(value) = min_confidence {
+            value
+        } else {
+            let current = config
+                .sorting
+                .min_confidence
+                .unwrap_or(DEFAULT_MIN_CONFIDENCE)
+                .to_string();
+            let value = prompt::text(
+                None,
+                "Minimum confidence",
+                "--min-confidence",
+                Some(&current),
+            )?;
+            value
+                .parse()
+                .with_context(|| format!("{value} is not a number"))?
         };
         config.set_min_confidence(min_confidence)?;
     }
     if ask || max_depth.is_some() {
-        let max_depth = match max_depth {
-            Some(value) => value,
-            None => {
-                let current = config
-                    .sorting
-                    .max_depth
-                    .unwrap_or(DEFAULT_MAX_DEPTH)
-                    .to_string();
-                let value = prompt::text(None, "Maximum depth", "--max-depth", Some(&current))?;
-                value
-                    .parse()
-                    .with_context(|| format!("{value} is not a whole number"))?
-            }
+        let max_depth = if let Some(value) = max_depth {
+            value
+        } else {
+            let current = config
+                .sorting
+                .max_depth
+                .unwrap_or(DEFAULT_MAX_DEPTH)
+                .to_string();
+            let value = prompt::text(None, "Maximum depth", "--max-depth", Some(&current))?;
+            value
+                .parse()
+                .with_context(|| format!("{value} is not a whole number"))?
         };
         config.set_max_depth(max_depth)?;
     }

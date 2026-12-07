@@ -7,10 +7,11 @@ use anyhow::{Result, bail};
 use clap::{Args, Subcommand, ValueEnum};
 
 use datalith_ai::{ApiKind, GlobalConfig, Provider, keys};
+use datalith_core::channel::Channel;
 
 use crate::common::prompt;
 
-/// The arguments of `datalith-cli provider`.
+/// The arguments of `datalith provider`.
 #[derive(Args)]
 pub struct ProviderArgs {
     #[command(subcommand)]
@@ -221,7 +222,10 @@ fn edit(
 
 fn list(config: &GlobalConfig) {
     if config.providers.is_empty() {
-        println!("no providers, add one with `datalith-cli provider add`");
+        println!(
+            "no providers, add one with `{} provider add`",
+            Channel::current().stem()
+        );
         return;
     }
     let width = config.providers.keys().map(String::len).max().unwrap_or(0);
@@ -244,7 +248,10 @@ pub fn ask_provider(
     current: Option<&str>,
 ) -> Result<String> {
     if name.is_none() && config.providers.is_empty() {
-        bail!("no matching providers, add one with `datalith-cli provider add`");
+        bail!(
+            "no matching providers, add one with `{} provider add`",
+            Channel::current().stem()
+        );
     }
     let options: Vec<(String, String)> = config
         .providers

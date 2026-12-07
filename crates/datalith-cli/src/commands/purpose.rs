@@ -11,7 +11,7 @@ use datalith_ai::Purposes;
 
 use crate::common::{prompt, vault};
 
-/// The arguments of `datalith-cli purpose`.
+/// The arguments of `datalith purpose`.
 #[derive(Args)]
 pub struct PurposeArgs {
     #[command(subcommand)]
