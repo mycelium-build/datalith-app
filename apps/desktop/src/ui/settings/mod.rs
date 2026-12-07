@@ -20,6 +20,7 @@ pub const DOCS_URL: &str = "https://datalith.work/docs/";
 mod about;
 mod ai;
 mod appearance;
+mod cli;
 mod general;
 mod server;
 pub mod theme;
@@ -49,14 +50,16 @@ pub(super) enum SettingsPage {
     Appearance,
     Ai,
     Server,
+    Cli,
     About,
 }
 
-pub(super) const SETTINGS_PAGES: [SettingsPage; 5] = [
+pub(super) const SETTINGS_PAGES: [SettingsPage; 6] = [
     SettingsPage::General,
     SettingsPage::Appearance,
     SettingsPage::Ai,
     SettingsPage::Server,
+    SettingsPage::Cli,
     SettingsPage::About,
 ];
 
@@ -67,6 +70,7 @@ impl SettingsPage {
             Self::Appearance => "Appearance",
             Self::Ai => "AI",
             Self::Server => "Local Server",
+            Self::Cli => "Command Line",
             Self::About => "About",
         }
     }
@@ -202,6 +206,7 @@ impl SettingsView {
                 SettingsPage::Server => {
                     SettingPage::new(page.title()).groups(vec![Self::server_group()])
                 }
+                SettingsPage::Cli => SettingPage::new(page.title()).groups(vec![Self::cli_group()]),
                 SettingsPage::About => {
                     SettingPage::new(page.title()).groups(vec![Self::about_group()])
                 }
