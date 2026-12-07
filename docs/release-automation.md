@@ -37,13 +37,13 @@ Preview pacman packages carry epoch 1 (`1:X.Y.Zrc.N-1`): without an epoch, nFPM 
 
 ## Build channels
 
-`CHANNEL` defaults to `dev`. Release CI stamps `stable` for `vX.Y.Z` tags and `preview` for `vX.Y.Z-rc.N`, then builds the same Rust target. Before packaging, `scripts/prepare-release.py` checks `--print-build-identity` against the selected `packager.stable.toml` or `packager.preview.toml` and prepares the named binary and versioned packaging configuration.
+`CHANNEL` defaults to `dev`. Release CI stamps `stable` for `vX.Y.Z` tags and `preview` for `vX.Y.Z-rc.N`, then builds both the desktop app (`datalith-app`) and the CLI (`datalith`). Before packaging, `scripts/prepare-release.py` checks `--print-build-identity` on the desktop binary and `--version` on the CLI binary against the selected `packager.stable.toml` or `packager.preview.toml` and stages the channel-named binaries and versioned packaging configuration. On macOS, the CLI is staged at `Contents/MacOS/cli` while `Contents/MacOS/<stem>` holds a small signed launcher that execs `<stem>-app` so pre-rename installations still reopen after "Restart to update".
 
-| Channel | Product | Installed executable | Identifier / app data suffix |
-| --- | --- | --- | --- |
-| Stable | Datalith | `datalith` | `datalith` |
-| Preview | Datalith Preview | `datalith-preview` | `datalith-preview` |
-| Dev | Datalith Dev | Cargo's local `datalith` target | `datalith-dev` |
+| Channel | Product | CLI command | Desktop command | Identifier / app data suffix |
+| --- | --- | --- | --- | --- |
+| Stable | Datalith | `datalith` | `datalith-app` | `datalith` |
+| Preview | Datalith Preview | `datalith-preview` | `datalith-preview-app` | `datalith-preview` |
+| Dev | Datalith Dev | `datalith-dev` (Cargo target `datalith`) | `datalith-dev-app` (Cargo target `datalith-app`) | `datalith-dev` |
 
 Identifiers use the `build.mycelium.` prefix. App data lives under the OS data directory. Stable keeps its existing data; Dev starts fresh without migration. User-selected Vaults can be opened by either product. Stable keeps caches in `.datalith`; Preview and Dev use `.datalith/preview` and `.datalith/dev`.
 
