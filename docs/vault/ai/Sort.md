@@ -45,4 +45,36 @@ datalith-cli sort Inbox/note.md --apply
 - `sort config` sets the default model, minimum confidence and maximum depth. `sort <note>` takes `--root`, `--model`, `--min-confidence`, `--max-depth`, `--apply` and `--json`.
 - `purpose get|set|remove <folder>` manages folder purposes.
 
-Datalith, Datalith Preview and Datalith Dev each keep their own AI settings and keys, like their other settings. The command line installed with an app uses that app's.
+## JSON output
+
+`--json` prints one object, tagged by `outcome`. A plan carries the note, its destination and the walk that got there. `--apply` adds what the move did, and nothing else changes shape:
+
+```json
+{
+  "outcome": "plan",
+  "note": "/vault/Inbox/note.md",
+  "destination": "/vault/Dev/Rust/note.md",
+  "trace": [
+    { "folder": ".", "outcome": { "enter": "Dev" }, "probabilities": { "stay": 0.1, "enter:Dev": 0.9 }, "confidence": 0.9 },
+    { "folder": "Dev", "outcome": "stay", "probabilities": null, "confidence": 1.0 }
+  ],
+  "applied": true,
+  "updated_sources": 2
+}
+```
+
+A walk that could not settle exits `2` and reports why, with the option it leaned toward:
+
+```json
+{
+  "outcome": "undecided",
+  "note": "/vault/Inbox/note.md",
+  "reason": "low_confidence",
+  "stopped_at": "Dev",
+  "preferred": "enter:Web",
+  "confidence": 0.42,
+  "trace": []
+}
+```
+
+`reason` is `low_confidence` or `depth_exceeded`. `folder` and `stopped_at` are relative to the vault root. `note` and `destination` are absolute. `probabilities` and `confidence` are `null` when the provider returned none.
