@@ -47,13 +47,23 @@ impl Channel {
         }
     }
 
-    /// The channel's file-system and keychain name.
+    /// The channel's file-system, keychain, and CLI command name.
     #[must_use]
     pub const fn stem(self) -> &'static str {
         match self {
             Self::Stable => "datalith",
             Self::Preview => "datalith-preview",
             Self::Dev => "datalith-dev",
+        }
+    }
+
+    /// The channel's desktop application command name.
+    #[must_use]
+    pub const fn app_executable(self) -> &'static str {
+        match self {
+            Self::Stable => "datalith-app",
+            Self::Preview => "datalith-preview-app",
+            Self::Dev => "datalith-dev-app",
         }
     }
 
