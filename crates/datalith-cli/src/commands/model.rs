@@ -230,11 +230,8 @@ pub fn ask_model_where(
     prompt::choose(alias, "Model", flag, &options, current)
 }
 
-/// `capability` when given; otherwise asked on a terminal, `default` outside one.
+/// `capability` when given; otherwise asked on a terminal.
 fn ask_capability(capability: Option<Capability>, default: Capability) -> Result<Capability> {
-    if capability.is_none() && !prompt::interactive() {
-        return Ok(default);
-    }
     let options = [
         (
             Capability::Decision,
