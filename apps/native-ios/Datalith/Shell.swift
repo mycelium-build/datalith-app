@@ -83,6 +83,7 @@ struct Shell: View {
         ShellPan(
           blocked: model.settings || model.coreSheet || model.paneSharedFile != nil || model.picker,
           wide: wide, drawer: model.drawer,
+          collapsible: layout.hideable, docked: !layout.sidebar.isEmpty,
           sidebarFrame: layout.sidebar, foldChanged: { if Shell.injectedFold == nil { fold = $0 } },
           drawerWidth: width, editing: model.editing || model.todoFocus.typing || cellOpen,
           searching: model.searching,
@@ -91,6 +92,7 @@ struct Shell: View {
             switch axis {
             case .drawer:
               translation = delta
+            case .dock: break
             case .search: pull = min(78, max(0, delta))
             case .dismissSearch: break
             }
@@ -102,6 +104,13 @@ struct Shell: View {
                 case .drawer:
                   let initial = model.drawer ? width : 0
                   model.drawer = initial + delta + speed * 0.16 > width / 2
+                case .dock:
+                  // As the content bar's toggle: a swipe right shows the collapsed sidebar, a
+                  // swipe left over it collapses it.
+                  let reach = delta + speed * 0.16
+                  if layout.sidebar.isEmpty ? reach > 60 : reach < -60 {
+                    model.dispatch(.command(id: .sidebarToggle))
+                  }
                 case .search: if delta >= 64 { model.showSearch() }
                 case .dismissSearch: if delta < -58 { model.searching = false }
                 }
@@ -360,6 +369,7 @@ struct Shell: View {
       .toolbarVisibility(size.isAccessibilitySize ? .hidden : .automatic, for: .navigationBar)
       .navigationDestination(for: SettingsPageId.self) { settingsScreen($0) }
       .themedBars()
+      .opaqueBottomBarEdge()
       .navigationBarTitleDisplayMode(.inline)
       .contentBars(
         title: !size.isAccessibilitySize && (core.store.document.path != nil || model.searching)
@@ -392,6 +402,22 @@ private struct SafariPage: UIViewControllerRepresentable {
 }
 
 extension View {
+  /// The content's end above the bottom bar fades into the theme's canvas. The system's scroll edge
+  /// effect does not follow the theme: in light it painted a white band over the content's end, a
+  /// stripe across the middle of a tabletop's upper half.
+  @ViewBuilder func opaqueBottomBarEdge() -> some View {
+    if #available(iOS 26, *) {
+      scrollEdgeEffectHidden(true, for: .bottom)
+        .overlay(alignment: .bottom) {
+          LinearGradient(colors: [Theme.canvas.opacity(0), Theme.canvas], startPoint: .top,
+                         endPoint: .bottom)
+            .frame(height: 16).allowsHitTesting(false).accessibilityHidden(true)
+        }
+    } else {
+      self
+    }
+  }
+
   /// The content's navigation bar: the title in its middle (`nil`: none), and the content bar
   /// (`bar`, the core's `BarsView.bar`; `nil`: hidden) in the system's bottom bar.
   func contentBars<Title: View>(title: Title?, bar: SurfaceView?, dispatch: @escaping (Action) -> Void)
@@ -406,7 +432,7 @@ extension View {
         ToolbarItemGroup(placement: .bottomBar) {
           ForEach(Array(bar.items.enumerated()), id: \.element.key) { index, item in
             if index > 0, bar.items[index - 1].group != item.group { Spacer() }
-            ItemView(item: item, kind: bar.kind, dispatch: dispatch)
+            BarItem(item: item, dispatch: dispatch)
           }
         }.withoutSystemBarMaterial()
       }
@@ -427,5 +453,13 @@ struct EmptyContent: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+}
+
+extension UIScrollView {
+  /// `View.opaqueBottomBarEdge` for the content's UIKit scroll views (the note's reader and
+  /// editor), which SwiftUI's modifier does not reach.
+  func hidesBottomBarEdge() {
+    if #available(iOS 26, *) { bottomEdgeEffect.isHidden = true }
   }
 }

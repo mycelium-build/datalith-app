@@ -26,7 +26,7 @@ final class JourneyTests: XCTestCase {
   }
 
   private func reveal() {
-    if !app.buttons["settings.open"].isHittable { app.swipeRight() }
+    if !app.buttons["settings.open"].isHittable { app.swipeOpenDrawer() }
     XCTAssertTrue(app.buttons["settings.open"].waitForExistence(timeout: 4))
   }
 

@@ -189,6 +189,7 @@ struct ReaderTextHost: UIViewRepresentable {
     text.isEditable = false
     text.isSelectable = true
     text.backgroundColor = .clear
+    text.hidesBottomBarEdge()
     text.alwaysBounceVertical = true
     text.contentInsetAdjustmentBehavior = .never
     text.textContainerInset = UIEdgeInsets(top: 18, left: 18, bottom: 64, right: 18)

@@ -1,7 +1,10 @@
 import SwiftUI
 import UIKit.UIGestureRecognizerSubclass
 
-enum ShellAxis { case drawer, search, dismissSearch }
+/// What a pan of the shell drives: the drawer, the docked sidebar of a `columns` layout (`dock`:
+/// shown or collapsed, as by the content bar's toggle), the pull that opens search, or the push that
+/// leaves it.
+enum ShellAxis { case drawer, dock, search, dismissSearch }
 
 /// A marker in the shell's coordinate space. Installing on its window lets the scroll view
 /// and text interactions see the same touches without placing a hit target over either.
@@ -9,6 +12,11 @@ struct ShellPan: UIViewRepresentable {
   let blocked: Bool
   let wide: Bool
   let drawer: Bool
+  /// A wide layout whose docked sidebar the person may hide (`PaneLayout.hideable`): a horizontal
+  /// swipe shows it when collapsed, and a swipe back over it collapses it.
+  var collapsible = false
+  /// The docked sidebar is shown.
+  var docked = false
   let sidebarFrame: CGRect
   var foldChanged: (FoldState) -> Void
   let drawerWidth: CGFloat
@@ -124,12 +132,19 @@ final class AxisPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
         return
       }
       if axisLockedHorizontal || abs(dx) > abs(dy) {
-        guard !config.wide, config.drawer ? dx < 0 : dx > 0 else {
+        // The drawer opens rightward and closes leftward; so does a collapsible docked sidebar,
+        // closed by a swipe that starts over it.
+        let open = config.wide ? config.docked : config.drawer
+        let allowed =
+          config.wide
+          ? config.collapsible && (open ? dx < 0 && startedInSidebar : dx > 0)
+          : open ? dx < 0 : dx > 0
+        guard allowed else {
           state = .failed
           return
         }
         axisLockedHorizontal = true
-        if !config.drawer, let scroll = horizontalScroller,
+        if !open, let scroll = horizontalScroller,
           scroll.contentOffset.x > -scroll.adjustedContentInset.left + 1
         {
           origin.x = point.x
@@ -137,7 +152,7 @@ final class AxisPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
           lastTime = touch.timestamp
           return
         }
-        axis = .drawer
+        axis = config.wide ? .dock : .drawer
       } else {
         guard !startedInSidebar, !(config.drawer && !config.wide), !config.editing, atTop else {
           state = .failed
@@ -158,8 +173,9 @@ final class AxisPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
     }
     guard let axis else { return }
     let dt = max(0.001, touch.timestamp - lastTime)
-    velocity = (axis == .drawer ? point.x - last.x : point.y - last.y) / dt
-    config.moved(axis, axis == .drawer ? dx : dy)
+    let horizontal = axis == .drawer || axis == .dock
+    velocity = (horizontal ? point.x - last.x : point.y - last.y) / dt
+    config.moved(axis, horizontal ? dx : dy)
     last = point
     lastTime = touch.timestamp
   }
@@ -170,7 +186,8 @@ final class AxisPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
       return
     }
     let speed = (touches.first?.timestamp ?? lastTime) - lastTime < 0.12 ? velocity : 0
-    config?.ended(axis, axis == .drawer ? point.x - origin.x : point.y - origin.y, speed, false)
+    let horizontal = axis == .drawer || axis == .dock
+    config?.ended(axis, horizontal ? point.x - origin.x : point.y - origin.y, speed, false)
     state = .ended
   }
   override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {

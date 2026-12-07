@@ -63,6 +63,45 @@ struct ItemView: View {
   }
 }
 
+/// An item of the system's bottom bar: a toolbar button of the system's own style, as the native
+/// app's `IconAction`, so that the system can move it to the iPhone Duo's vertical bar. An item
+/// with a long press keeps the generic renderer, which carries it.
+struct BarItem: View {
+  let item: Item
+  let dispatch: (Action) -> Void
+
+  var body: some View {
+    if item.longPress != nil {
+      ItemView(item: item, kind: .bar, dispatch: dispatch)
+    } else {
+      Button {
+        dispatch(.command(id: item.command))
+      } label: {
+        // A fixed-size image, as UIKit's bar buttons: the vertical bar draws a toolbar label at
+        // its image's own size, whatever frame SwiftUI gave it.
+        Image(uiImage: Theme.barGlyph(item.icon.assetName))
+          .foregroundStyle(
+            !item.enabled
+              ? Color(uiColor: .tertiaryLabel) : item.destructive ? Theme.danger : Theme.ink
+          )
+          .overlay(alignment: .topTrailing) {
+            if item.marked {
+              Circle().fill(Theme.accent).frame(width: 6, height: 6).offset(x: 3, y: -3)
+            }
+          }
+          .frame(minWidth: 44, minHeight: 44)
+          .contentShape(Rectangle())
+      }
+      .tint(Theme.ink)
+      .disabled(!item.enabled)
+      .pointerHighlight()
+      .accessibilityLabel(item.label)
+      .accessibilityIdentifier(item.key)
+      .accessibilityAddTraits(item.marked ? .isSelected : [])
+    }
+  }
+}
+
 /// An item as a row of a system list (`List`, `Form`): the system's own row button, highlighted on
 /// touch, red with the destructive role, a check mark when marked. An item with a long press keeps
 /// the generic renderer, which carries it.

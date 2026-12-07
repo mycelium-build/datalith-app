@@ -39,7 +39,7 @@ final class PostureTests: XCTestCase {
   }
 
   /// Half open on a table: the note on the upper half, the sidebar on the lower one; editing, the
-  /// keyboard and the editor's keys on the lower half and the note still above.
+  /// keyboard on the lower half, the note and the editor's keys above the fold, clear of it.
   func testTabletopKeepsTheNoteAboveAndTheKeyboardAndItsKeysBelow() throws {
     try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "a phone-sized foldable")
     XCUIDevice.shared.orientation = .portrait
@@ -69,11 +69,10 @@ final class PostureTests: XCTestCase {
     capture("tabletop-editing-start")
     XCTAssertTrue(barShown)
     let placed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-      // Right above the software keyboard, or at the bottom with a hardware one.
-      let bottom = keyboard.exists && keyboard.frame.minY < window.maxY - 1
-        ? keyboard.frame.minY : window.maxY
-      return bar.frame.maxY <= bottom + 1 && bar.frame.maxY >= bottom - 60
-        && editor.frame.maxY <= window.midY + 60 && editor.frame.maxY <= bar.frame.minY + 1
+      // At the end of the upper half, clear of the fold (injected across the window's middle),
+      // the note ending above the keys.
+      bar.frame.maxY <= window.midY - 16 + 1 && bar.frame.maxY >= window.midY - 60
+        && editor.frame.maxY <= bar.frame.minY + 1
     }, object: nil)
     let result = XCTWaiter.wait(for: [placed], timeout: 3)
     capture("tabletop-editing")
@@ -107,6 +106,51 @@ final class PostureTests: XCTestCase {
     capture("book-other")
     XCTAssertTrue(sidebar.exists)
     XCTAssertFalse(app.buttons["closeSidebar"].exists)
+  }
+
+  /// A Duo open flat, upright: one pane, the sidebar a drawer that the swipe opens over the note.
+  func testTheDuoOpenUprightOpensTheDrawerOnASwipe() throws {
+    try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "a phone-sized foldable")
+    XCUIDevice.shared.orientation = .portrait
+    launch(fold: "flat")
+    let window = app.windows.firstMatch.frame
+    let reader = app.textViews["note.reading"]
+    let sidebar = app.otherElements["sidebar"]
+    XCTAssertFalse(sidebar.exists)
+    XCTAssertFalse(app.buttons["sidebar.toggle"].exists)
+    XCTAssertEqual(reader.frame.minX, window.minX, accuracy: 1)
+    reader.swipeRight()
+    XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["closeSidebar"].waitForExistence(timeout: 5))
+    capture("open-upright-drawer")
+    app.buttons["closeSidebar"].tap()
+    XCTAssertTrue(sidebar.waitForNonExistence(timeout: 5))
+  }
+
+  /// A wide flat window (an iPad, a Duo open flat sideways): a swipe back over the docked sidebar
+  /// collapses it, a swipe right brings it back.
+  func testAWideWindowCollapsesTheSidebarOnASwipe() throws {
+    if UIDevice.current.userInterfaceIdiom == .pad {
+      launch(fold: nil)
+    } else {
+      XCUIDevice.shared.orientation = .landscapeLeft
+      launch(fold: "flat")
+      let window = app.windows.firstMatch.frame
+      try XCTSkipUnless(window.width > window.height, "the simulator did not turn sideways")
+    }
+    let reader = app.textViews["note.reading"]
+    let sidebar = app.otherElements["sidebar"]
+    XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["sidebar.toggle"].exists)
+    let docked = reader.frame.minX
+    sidebar.swipeLeft()
+    XCTAssertTrue(sidebar.waitForNonExistence(timeout: 5))
+    XCTAssertLessThan(reader.frame.minX, docked)
+    XCTAssertFalse(app.buttons["closeSidebar"].exists)
+    capture("wide-swiped-collapsed")
+    reader.swipeRight()
+    XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+    XCTAssertEqual(reader.frame.minX, docked, accuracy: 1)
   }
 
   /// A wide flat window (an iPad, a Duo open flat): the docked sidebar collapses on the content

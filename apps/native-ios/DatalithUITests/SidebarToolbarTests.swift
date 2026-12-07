@@ -22,7 +22,7 @@ final class SidebarToolbarTests: XCTestCase {
   }
 
   private func reveal() {
-    if !app.buttons["settings.open"].isHittable { app.swipeRight() }
+    if !app.buttons["settings.open"].isHittable { app.swipeOpenDrawer() }
     XCTAssertTrue(app.buttons["settings.open"].waitForExistence(timeout: 4))
   }
 
@@ -86,9 +86,15 @@ final class SidebarToolbarTests: XCTestCase {
     capture("sidebar-header-largest-type")
     let tree = app.scrollViews["sidebar.tree"]
     let sidebar = app.otherElements["sidebar"]
-    // Below the status bar (the window's top safe area), above the tree.
-    let top = app.windows.firstMatch.frame.minY + 44
-    XCTAssertGreaterThanOrEqual(name.frame.minY, top, "the name runs into the status bar")
+    // Clear of the status bar, wherever the device puts it (a top strip of its own height; the
+    // iPhone Duo's side rail), and above the tree.
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    let status = [app.statusBars.firstMatch, springboard.statusBars.firstMatch].first { $0.exists }
+    let window = app.windows.firstMatch.frame
+    // On the Duo, XCTest reports the status bar over the whole window: no frame to check against.
+    let bar = status.map(\.frame).flatMap { $0.contains(window) ? nil : $0 } ?? .zero
+    XCTAssertFalse(name.frame.intersects(bar), "the name runs into the status bar \(bar)")
+    XCTAssertGreaterThanOrEqual(name.frame.minY, window.minY)
     XCTAssertLessThanOrEqual(name.frame.maxY, tree.frame.minY + 1, "the name covers the tree")
     // Readable: whole words on at most a few lines, not one letter column.
     XCTAssertGreaterThanOrEqual(name.frame.width, sidebar.frame.width * 0.5, "the name is squeezed")

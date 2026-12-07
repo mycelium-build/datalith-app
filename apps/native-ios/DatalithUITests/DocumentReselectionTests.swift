@@ -29,10 +29,7 @@ final class DocumentReselectionTests: XCTestCase {
     let row = app.buttons[path]
     if !row.exists || !row.isHittable {
       // A graph node owns a drag that begins on it. Start on the document header.
-      let header = app.staticTexts["documentTitle"].frame
-      let start = app.coordinate(withNormalizedOffset: .zero)
-        .withOffset(CGVector(dx: 20, dy: header.midY))
-      start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: app.frame.width * 0.7, dy: 0)))
+      app.staticTexts["documentTitle"].swipeRight()
     }
     // The core keeps folders as the user left them: open those above a deep file.
     let parts = path.split(separator: "/").map(String.init)

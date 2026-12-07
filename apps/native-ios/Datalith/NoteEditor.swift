@@ -94,6 +94,7 @@ struct SourceEditor: UIViewRepresentable {
     view.accessibilityIdentifier = "noteEditor"
     view.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 24, right: 16)
     view.alwaysBounceVertical = true
+    view.hidesBottomBarEdge()
     view.keyboardDismissMode = .interactive
     view.smartQuotesType = .no
     view.smartDashesType = .no

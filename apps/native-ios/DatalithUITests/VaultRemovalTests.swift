@@ -19,7 +19,7 @@ final class VaultRemovalTests: XCTestCase {
       app.launchArguments = ["-DatalithVault", url.path]
       app.launch()
       // The sidebar names the open vault.
-      if !app.staticTexts[name].waitForExistence(timeout: 5) { app.swipeRight() }
+      if !app.staticTexts[name].waitForExistence(timeout: 5) { app.swipeOpenDrawer() }
       XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 10))
     }
     app.buttons["vault.switch"].tap()
@@ -38,7 +38,7 @@ final class VaultRemovalTests: XCTestCase {
     removeRecent(names[1])
     XCTAssertEqual(app.state, .runningForeground)
     // The open vault went: the core opens the next recent one, which closes the switcher.
-    if !app.staticTexts[names[0]].waitForExistence(timeout: 5) { app.swipeRight() }
+    if !app.staticTexts[names[0]].waitForExistence(timeout: 5) { app.swipeOpenDrawer() }
     XCTAssertTrue(app.staticTexts[names[0]].waitForExistence(timeout: 5))
     app.buttons["vault.switch"].tap()
     let fallback = app.buttons.matching(identifier: "sheet.vaults.recent").matching(

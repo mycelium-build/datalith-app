@@ -20,14 +20,20 @@ and the core's snapshots, editing rules from `EditorSession`, bytes and graphs f
 `PaneLayout` is a pure function of the window, the text size, the hinge and the keyboard
 (`DatalithTests/PaneLayoutTests.swift`), as the GPUI port laid panes out:
 
-- **drawer**: a phone or a Duo closed upright, a narrow iPad window. The sidebar is a drawer.
-- **columns**: an iPad, a Duo open flat, a phone sideways at small text sizes. The sidebar is docked,
-  17 body sizes wide, at most 40% of the window and never narrower than its toolbar, and the
-  content bar's toggle collapses it.
+- **drawer**: a phone or a Duo closed upright, a Duo open flat upright (its fold level), a narrow
+  iPad window. The sidebar is a drawer over the content; a horizontal swipe opens it.
+- **columns**: an iPad, a Duo open flat sideways, a phone sideways at small text sizes. The sidebar
+  is docked, 17 body sizes wide, at most 40% of the window and never narrower than its toolbar; the
+  content bar's toggle collapses it, and so does a swipe left over it (a swipe right brings it back).
 - **book** (half open, fold upright): the sidebar on the left half, the content on the right. No
   toggle; sheets open over the content's half.
-- **tabletop** (half open, fold level): the note on the upper half; the sidebar on the lower half,
-  or, while typing, the keyboard with the editor's keyboard bar right above it.
+- **tabletop** (half open, fold level), the native app's: the note on the upper half; the sidebar on
+  the lower half, or, while typing, the keyboard. The editor's keyboard bar then ends the upper half,
+  16 points clear of the fold: the Duo opens its keyboard from the fold, so no room is left below it.
+
+The content bar is the system's bottom bar, one system toolbar button per item (`BarItem`): on an
+iPhone Duo the system moves it to its vertical bar (closed, and open sideways), as Apple's Duo
+guidance places controls; open upright it stays a horizontal bottom bar.
 
 The fold comes from `UIHingeInteraction` (iOS 27.1) and the window's division. Simulators report no
 hinge: `-DatalithFold partial|flat|closed` (debug builds) gives one, folding across the middle of

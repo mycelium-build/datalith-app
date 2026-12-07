@@ -32,7 +32,7 @@ final class SettingsTests: XCTestCase {
   private func openSettings() {
     let toolbar = app.descendants(matching: .any)["sidebar.toolbar"]
     let gear = toolbar.buttons["settings.open"]
-    if !gear.waitForExistence(timeout: 3) || !gear.isHittable { app.swipeRight() }
+    if !gear.waitForExistence(timeout: 3) || !gear.isHittable { app.swipeOpenDrawer() }
     XCTAssertTrue(gear.waitForExistence(timeout: 5))
     gear.tap()
     XCTAssertTrue(app.buttons["general.open_mode"].waitForExistence(timeout: 5))

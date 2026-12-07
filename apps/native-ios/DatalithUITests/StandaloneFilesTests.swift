@@ -80,7 +80,7 @@ final class StandaloneFilesTests: XCTestCase {
     launch("Alpha.md")
     XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 10))
     let row = app.buttons["Draft.txt"]
-    if !row.isHittable { app.swipeRight() }
+    if !row.isHittable { app.swipeOpenDrawer() }
     XCTAssertTrue(row.waitForExistence(timeout: 5))
     row.tap()
     XCTAssertTrue(app.descendants(matching: .any)["sheet.file_actions"].waitForExistence(timeout: 5))
@@ -116,7 +116,7 @@ final class StandaloneFilesTests: XCTestCase {
     launch("Alpha.md")
     XCTAssertTrue(app.textViews["note.reading"].waitForExistence(timeout: 10))
     let row = app.buttons["Alpha.md"]
-    if !row.isHittable { app.swipeRight() }
+    if !row.isHittable { app.swipeOpenDrawer() }
     row.press(forDuration: 0.8)
     let actions = app.descendants(matching: .any)["sheet.file_actions"]
     XCTAssertTrue(actions.waitForExistence(timeout: 5))

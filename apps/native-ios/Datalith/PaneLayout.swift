@@ -4,14 +4,16 @@ import CoreGraphics
 enum FoldState { case unavailable, closed, partial, flat }
 
 /// How the window is laid out.
-/// - `drawer`: one pane; the sidebar is a drawer over it (a phone or a Duo closed, upright; a narrow
-///   iPad window).
+/// - `drawer`: one pane; the sidebar is a drawer over it (a phone or a Duo closed, upright; a Duo
+///   open flat upright, its fold level; a narrow iPad window).
 /// - `columns`: one flat surface wide enough for both: the sidebar docked beside the content, and
-///   hidden or shown again by the content bar's toggle (an iPad, a Duo open flat, a phone or a Duo
-///   closed turned sideways at the smaller text sizes).
+///   hidden or shown again by the content bar's toggle or a horizontal swipe (an iPad, a Duo open
+///   flat sideways, a phone or a Duo closed turned sideways at the smaller text sizes).
 /// - `book`: half open with the fold upright: the sidebar on the left half, the content on the right.
 /// - `tabletop`: half open with the fold level: the content on the upper half; the lower half holds
-///   the sidebar, or the keyboard and the editor's keyboard bar while something is typed.
+///   the sidebar, or the keyboard while something is typed (the editor's keyboard bar then ends the
+///   upper half, clear of the fold). The
+///   native app's tabletop layout (`origin/feat/native-ios` PaneLayout.swift:35-41).
 enum PanePosture { case drawer, columns, book, tabletop }
 
 /// Where the shell's panes go, as the GPUI port laid them out (`Fold`, `Panes`, `wide_layout`), a
@@ -27,8 +29,8 @@ struct PaneLayout: Equatable {
   /// The person may hide the docked sidebar (the content bar's toggle): it shares one flat
   /// surface with the content. Half open, each pane keeps its half and there is no toggle.
   let hideable: Bool
-  /// In `tabletop` while a note is edited: where its keyboard bar goes, on the lower half right
-  /// above the keyboard.
+  /// In `tabletop` while a note is edited: where its keyboard bar goes, at the bottom of the upper
+  /// half, `hingeGap` clear of the fold.
   let keyboardBar: CGRect?
 
   var wide: Bool { posture != .drawer }
@@ -61,6 +63,9 @@ struct PaneLayout: Equatable {
 
   /// The keyboard bar's height (`EditorToolbar`).
   static let barHeight: CGFloat = 48
+  /// What the keyboard bar keeps clear of the fold, beyond the division's own margins for
+  /// interactive content: keys near the curve are hard to tap.
+  static let hingeGap: CGFloat = 16
 
   /// Whether a flat window docks the sidebar beside the content. `width` is the window's,
   /// `shorter` its shorter side, `rem` the body text size. A tablet's window (an iPad, a Duo open
@@ -101,20 +106,29 @@ struct PaneLayout: Equatable {
         posture = .tabletop
         content.size.height = min(hinge.minY, size.height)
         if typing {
-          // The lower half is the keyboard's; the editor's keys sit right above it.
+          // The lower half is the keyboard's.
           if editorBar {
-            // Right above the keyboard (at the bottom with a hardware one). A keyboard taller
-            // than the lower half lifts the bar over the fold: the note then ends where it starts.
-            let top = min(keyboardTop ?? size.height, size.height)
-            let y = top - Self.barHeight
+            // On the upper half, under the note, `hingeGap` clear of the fold. The Duo opens its
+            // keyboard from the fold's top edge, and its keys with their predictive row fill the
+            // lower half: no room is left there, and the person keeps their keyboard settings.
+            // A keyboard over the fold (no hinge under it) keeps the bar right above it.
+            let keyboard = min(keyboardTop ?? size.height, window.height + origin.y)
+            let y = min(keyboard, hinge.minY - Self.hingeGap) - Self.barHeight
             bar = CGRect(x: 0, y: y, width: size.width, height: Self.barHeight)
-            content.size.height = min(hinge.minY, y)
+            content.size.height = min(hinge.minY, y, size.height)
           }
         } else {
           sidebar = CGRect(
             x: 0, y: hinge.maxY, width: size.width, height: max(0, size.height - hinge.maxY))
         }
       }
+    } else if !columns, fold == .flat, let hinge = Self.hinge(window: screen, division: division),
+      hinge.width > hinge.height
+    {
+      // A Duo open flat, upright (its fold level): the sidebar is a drawer over the content.
+      posture = .drawer
+      hideable = false
+      sidebar = CGRect(x: 0, y: 0, width: min(320, size.width * 0.85), height: size.height)
     } else if columns
       || Self.docks(width: window.width, shorter: min(window.width, window.height), rem: rem)
     {

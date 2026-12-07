@@ -4,7 +4,7 @@ import XCTest
 
 /// The panes per posture and window (PaneLayout), as the GPUI port laid them out: iPad sizes, a
 /// phone, and the iPhone Duo's five postures (closed, half-open book, half-open tabletop, open
-/// upright, open sideways). The hinge is given as the window's division, as UIKit reports it.
+/// upright with the drawer, open sideways with a collapsible dock). The hinge is given as the window's division, as UIKit reports it.
 final class PaneLayoutTests: XCTestCase {
   /// The body size at the default text size, and at the largest accessibility size.
   private let rem: CGFloat = 17
@@ -63,20 +63,35 @@ final class PaneLayoutTests: XCTestCase {
     XCTAssertEqual(layout(1000, 466, rem: largest, fold: .closed).posture, .drawer)
   }
 
-  func testTheDuoOpenFlatIsOneSurfaceWithACollapsibleSidebar() {
-    // Upright (the fold level) and sideways (the fold upright): nothing is pinned to a half.
-    let upright = CGRect(x: 0, y: 470, width: 669, height: 11)
-    let sideways = CGRect(x: 470, y: 0, width: 11, height: 669)
-    for (width, height, division) in [(669, 951, upright), (951, 669, sideways)]
-      as [(CGFloat, CGFloat, CGRect)]
-    {
-      let panes = layout(width, height, fold: .flat, division: division)
-      XCTAssertEqual(panes.posture, .columns, "\(width)×\(height)")
+  func testTheDuoOpenFlatUprightHasTheDrawer() {
+    // The fold level (an inactive division, zero high when flat, or none injected): the sidebar is
+    // a drawer over the whole content, as on a phone, at every text size, hidden or not.
+    for division in [CGRect(x: 0, y: 475, width: 669, height: 0), nil] as [CGRect?] {
+      for rem in [rem, largest] {
+        for hidden in [false, true] {
+          let panes = layout(669, 951, rem: rem, hidden: hidden, fold: .flat, division: division)
+          XCTAssertEqual(panes.posture, .drawer)
+          XCTAssertFalse(panes.wide)
+          XCTAssertFalse(panes.hideable)
+          XCTAssertEqual(panes.content, CGRect(x: 0, y: 0, width: 669, height: 951))
+          XCTAssertEqual(panes.sidebar, CGRect(x: 0, y: 0, width: 320, height: 951))
+          XCTAssertNil(panes.presentationPane)
+        }
+      }
+    }
+  }
+
+  func testTheDuoOpenFlatSidewaysDocksACollapsibleSidebar() {
+    // The fold upright: one surface, the sidebar docked and collapsible (toggle or swipe).
+    for division in [CGRect(x: 475, y: 0, width: 0, height: 669), nil] as [CGRect?] {
+      let panes = layout(951, 669, fold: .flat, division: division)
+      XCTAssertEqual(panes.posture, .columns)
       XCTAssertTrue(panes.hideable)
-      XCTAssertEqual(panes.sidebar.width, max(min(17 * rem, 0.4 * width), 280).rounded())
-      let hidden = layout(width, height, hidden: true, fold: .flat, division: division)
+      XCTAssertEqual(panes.sidebar.width, max(min(17 * rem, 0.4 * 951), 280).rounded())
+      XCTAssertEqual(panes.content.minX, panes.sidebar.maxX)
+      let hidden = layout(951, 669, hidden: true, fold: .flat, division: division)
       XCTAssertTrue(hidden.sidebar.isEmpty)
-      XCTAssertEqual(hidden.content.width, width)
+      XCTAssertEqual(hidden.content.width, 951)
     }
   }
 
@@ -116,20 +131,22 @@ final class PaneLayoutTests: XCTestCase {
     XCTAssertTrue(field.sidebar.isEmpty)
     XCTAssertEqual(field.content.height, 470)
     XCTAssertNil(field.keyboardBar)
-    // Editing a note: its keys sit on the lower half right above the keyboard.
-    let editing = layout(669, 951, fold: .partial, division: hinge, typing: true, keyboardTop: 640,
-                         editorBar: true)
-    XCTAssertEqual(editing.content, CGRect(x: 0, y: 0, width: 669, height: 470))
-    XCTAssertEqual(editing.keyboardBar, CGRect(x: 0, y: 592, width: 669, height: 48))
-    // A keyboard taller than the lower half: the keys stay right above it, and the note ends
-    // where they start.
-    let tall = layout(669, 951, fold: .partial, division: hinge, typing: true, keyboardTop: 470,
+    // Editing a note: its keys end the upper half, `hingeGap` clear of the fold, never on it,
+    // whatever the keyboard below (the Duo's, reported from the fold's top edge; a shorter one; a
+    // hardware one), and the note ends where they start.
+    for top in [470, 640, nil] as [CGFloat?] {
+      let editing = layout(669, 951, fold: .partial, division: hinge, typing: true,
+                           keyboardTop: top, editorBar: true)
+      XCTAssertEqual(editing.keyboardBar, CGRect(x: 0, y: 406, width: 669, height: 48), "\(String(describing: top))")
+      XCTAssertEqual(hinge.minY - editing.keyboardBar!.maxY, PaneLayout.hingeGap)
+      XCTAssertEqual(editing.content, CGRect(x: 0, y: 0, width: 669, height: 406))
+      XCTAssertTrue(editing.sidebar.isEmpty)
+    }
+    // A keyboard over the fold (no hinge under it): the keys right above it.
+    let over = layout(669, 951, fold: .partial, division: hinge, typing: true, keyboardTop: 400,
                       editorBar: true)
-    XCTAssertEqual(tall.keyboardBar?.minY, 422)
-    XCTAssertEqual(tall.content.height, 422)
-    // A hardware keyboard (no software one over the shell): the keys at the bottom.
-    let hardware = layout(669, 951, fold: .partial, division: hinge, typing: true, editorBar: true)
-    XCTAssertEqual(hardware.keyboardBar?.maxY, 951)
+    XCTAssertEqual(over.keyboardBar?.minY, 352)
+    XCTAssertEqual(over.content.height, 352)
   }
 
   func testHalfOpenWithNoDivisionFoldsAcrossTheMiddleOfTheLongerSide() {
