@@ -1,5 +1,5 @@
-//! Folder purposes:
-//! one-line descriptions of what belongs in each folder, written by the user and read by the sorter.
+//! Folder rules for the sorter:
+//! per-folder purposes, destination exclusions, and inbox markers stored in `<vault>/.datalith/folders.toml`.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -11,17 +11,37 @@ use serde::{Deserialize, Serialize};
 /// File name of the purposes store inside the vault's state folder.
 pub const PURPOSES_FILE: &str = "folders.toml";
 
-/// One folder's purpose, as authored by the user in the store.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[allow(clippy::trivially_copy_pass_by_ref)]
+const fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// One folder's sorting configuration, as authored by the user in `folders.toml`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct PurposeEntry {
     /// The folder, relative to the vault root, with `/` separators.
     pub path: String,
-    /// What belongs in the folder.
+    /// What belongs in the folder. Empty when the entry only configures flags.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
+    /// Skip this folder and its subtree as a sort destination.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub exclude: bool,
+    /// Mark this folder as an inbox: notes inside are sorted out, never into it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub inbox: bool,
 }
 
-/// The parsed purposes store of one vault.
-#[derive(Clone, Debug, Default)]
+impl PurposeEntry {
+    /// Whether this entry carries no text and no flags, so it can be pruned from the store.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.text.trim().is_empty() && !self.exclude && !self.inbox
+    }
+}
+
+/// The parsed folder rules store of one vault.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Purposes {
     entries: BTreeMap<String, PurposeEntry>,
 }
@@ -33,7 +53,7 @@ struct PurposesFile {
 }
 
 impl Purposes {
-    /// Load the purposes of the vault rooted at `vault_root`,
+    /// Load the folder rules of the vault rooted at `vault_root`,
     /// from `<root>/.datalith/folders.toml`.
     /// A missing file is an empty store.
     ///
@@ -41,9 +61,7 @@ impl Purposes {
     ///
     /// Returns an error when the store exists but cannot be read or parsed.
     pub fn load(vault_root: &Path) -> Result<Self> {
-        let path = vault_root
-            .join(datalith_vault::DATALITH_DIR_NAME)
-            .join(PURPOSES_FILE);
+        let path = Self::store_path(vault_root);
         if !path.is_file() {
             return Ok(Self::default());
         }
@@ -56,66 +74,173 @@ impl Purposes {
             entry.path = datalith_vault::path::path_to_vault_relative(&entry.path, vault_root)
                 .with_context(|| format!("Failed to parse {}", path.display()))?
                 .unwrap_or_else(|| ".".to_string());
-            entries.insert(entry.path.clone(), entry);
+            entry.text = entry.text.trim().to_string();
+            if !entry.is_empty() {
+                entries.insert(entry.path.clone(), entry);
+            }
         }
         Ok(Self { entries })
     }
 
-    /// The purpose of one folder, by its vault-relative key.
+    /// The full rule entry for one folder, by its vault-relative key.
     #[must_use]
-    pub fn text(&self, folder: &str) -> Option<&str> {
-        self.entries.get(folder).map(|entry| entry.text.as_str())
+    pub fn entry(&self, folder: &str) -> Option<&PurposeEntry> {
+        self.entries.get(folder)
     }
 
-    /// Whether the vault declares any purposes at all.
+    /// All configured folder entries, sorted by vault-relative path.
+    pub fn entries(&self) -> impl Iterator<Item = &PurposeEntry> {
+        self.entries.values()
+    }
+
+    /// The purpose text of one folder, by its vault-relative key.
+    /// Returns `None` when the entry exists only for `exclude` or `inbox` flags.
+    #[must_use]
+    pub fn text(&self, folder: &str) -> Option<&str> {
+        self.entries
+            .get(folder)
+            .map(|entry| entry.text.as_str())
+            .filter(|text| !text.is_empty())
+    }
+
+    /// Whether `folder` (or any of its ancestor folders) is excluded from sort destinations.
+    #[must_use]
+    pub fn is_excluded(&self, folder: &str) -> bool {
+        if self.entries.get(folder).is_some_and(|entry| entry.exclude) {
+            return true;
+        }
+        let mut current = folder;
+        while let Some((parent, _)) = current.rsplit_once('/') {
+            if self.entries.get(parent).is_some_and(|entry| entry.exclude) {
+                return true;
+            }
+            current = parent;
+        }
+        false
+    }
+
+    /// Whether `folder` is marked as an inbox (source-only) folder.
+    #[must_use]
+    pub fn is_inbox(&self, folder: &str) -> bool {
+        self.entries.get(folder).is_some_and(|entry| entry.inbox)
+    }
+
+    /// Vault-relative paths of all folders marked as inbox folders.
+    #[must_use]
+    pub fn inbox_folders(&self) -> Vec<&str> {
+        self.entries
+            .values()
+            .filter(|entry| entry.inbox)
+            .map(|entry| entry.path.as_str())
+            .collect()
+    }
+
+    /// Vault-relative paths of all folders marked as excluded.
+    #[must_use]
+    pub fn excluded_folders(&self) -> Vec<&str> {
+        self.entries
+            .values()
+            .filter(|entry| entry.exclude)
+            .map(|entry| entry.path.as_str())
+            .collect()
+    }
+
+    /// Whether the vault declares any folder rules at all.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
-    /// Write the purpose of one folder, by its vault-relative key.
-    /// Blank text removes the entry instead of storing an empty purpose.
+    /// Write the purpose text of one folder, preserving its `exclude` and `inbox` flags.
+    /// Blank text clears the purpose text and prunes the entry when no flags remain.
     ///
     /// # Errors
     ///
-    /// Returns an error when the store exists but cannot be parsed,
-    /// or cannot be written.
+    /// Returns an error when the store exists but cannot be parsed, or cannot be written.
     pub fn set(vault_root: &Path, folder: &str, text: &str) -> Result<()> {
         let mut purposes = Self::load(vault_root)?;
-        let key = folder.to_string();
-        let text = text.trim();
-        if text.is_empty() {
-            purposes.entries.remove(&key);
-        } else {
-            purposes.entries.insert(
-                key.clone(),
-                PurposeEntry {
-                    path: key,
-                    text: text.to_string(),
-                },
-            );
-        }
+        let existing = purposes.entries.get(folder).cloned().unwrap_or_default();
+        purposes.upsert(folder, text, existing.exclude, existing.inbox);
         purposes.save(vault_root)
     }
 
-    /// Remove the purpose of one folder, by its vault-relative key.
+    /// Remove the purpose text of one folder, preserving any `exclude` or `inbox` flags.
     ///
     /// # Errors
     ///
-    /// Returns an error when the store exists but cannot be parsed,
-    /// or cannot be written.
+    /// Returns an error when the store exists but cannot be parsed, or cannot be written.
     pub fn remove(vault_root: &Path, folder: &str) -> Result<()> {
+        Self::set(vault_root, folder, "")
+    }
+
+    /// Set the full rule (`text`, `exclude`, `inbox`) for one folder atomically.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the store exists but cannot be parsed, or cannot be written.
+    pub fn set_entry(
+        vault_root: &Path,
+        folder: &str,
+        text: &str,
+        exclude: bool,
+        inbox: bool,
+    ) -> Result<()> {
+        let mut purposes = Self::load(vault_root)?;
+        purposes.upsert(folder, text, exclude, inbox);
+        purposes.save(vault_root)
+    }
+
+    /// Delete the entire entry (text and flags) for one folder.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the store exists but cannot be parsed, or cannot be written.
+    pub fn remove_entry(vault_root: &Path, folder: &str) -> Result<()> {
         let mut purposes = Self::load(vault_root)?;
         purposes.entries.remove(folder);
         purposes.save(vault_root)
     }
 
-    /// Write the store to `<root>/.datalith/folders.toml`, preserving the
-    /// parts of the file the entries do not cover.
+    /// Set or clear the `exclude` flag for one folder, preserving its text and `inbox` flag.
     ///
     /// # Errors
     ///
-    /// Returns an error when the file cannot be written.
+    /// Returns an error when the store exists but cannot be parsed, or cannot be written.
+    pub fn set_excluded(vault_root: &Path, folder: &str, exclude: bool) -> Result<()> {
+        let mut purposes = Self::load(vault_root)?;
+        let existing = purposes.entries.get(folder).cloned().unwrap_or_default();
+        purposes.upsert(folder, &existing.text, exclude, existing.inbox);
+        purposes.save(vault_root)
+    }
+
+    /// Set or clear the `inbox` flag for one folder, preserving its text and `exclude` flag.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the store exists but cannot be parsed, or cannot be written.
+    pub fn set_inbox(vault_root: &Path, folder: &str, inbox: bool) -> Result<()> {
+        let mut purposes = Self::load(vault_root)?;
+        let existing = purposes.entries.get(folder).cloned().unwrap_or_default();
+        purposes.upsert(folder, &existing.text, existing.exclude, inbox);
+        purposes.save(vault_root)
+    }
+
+    fn upsert(&mut self, folder: &str, text: &str, exclude: bool, inbox: bool) {
+        let entry = PurposeEntry {
+            path: folder.to_string(),
+            text: text.trim().to_string(),
+            exclude,
+            inbox,
+        };
+        if entry.is_empty() {
+            self.entries.remove(folder);
+        } else {
+            self.entries.insert(folder.to_string(), entry);
+        }
+    }
+
+    /// Write the store to `<root>/.datalith/folders.toml`, preserving the
+    /// parts of the file the entries do not cover.
     fn save(&self, vault_root: &Path) -> Result<()> {
         let path = Self::store_path(vault_root);
         let mut document = match fs::read_to_string(&path) {
@@ -247,6 +372,34 @@ mod tests {
 
         Purposes::set(&root, "projects", "   ").unwrap();
         assert_eq!(Purposes::load(&root).unwrap().text("projects"), None);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn exclude_and_inbox_flags_round_trip_independently_of_text() {
+        let root = vault("flags");
+
+        Purposes::set_excluded(&root, "99 - Tools", true).unwrap();
+        Purposes::set_inbox(&root, "Inbox", true).unwrap();
+        Purposes::set(&root, "99 - Tools", "Utility files").unwrap();
+
+        let store = Purposes::load(&root).unwrap();
+        assert!(store.is_excluded("99 - Tools"));
+        assert!(store.is_excluded("99 - Tools/Templates"));
+        assert_eq!(store.text("99 - Tools"), Some("Utility files"));
+        assert!(store.is_inbox("Inbox"));
+        assert_eq!(store.text("Inbox"), None);
+        assert_eq!(store.inbox_folders(), vec!["Inbox"]);
+        assert_eq!(store.excluded_folders(), vec!["99 - Tools"]);
+
+        Purposes::remove(&root, "99 - Tools").unwrap();
+        let store = Purposes::load(&root).unwrap();
+        assert_eq!(store.text("99 - Tools"), None);
+        assert!(store.is_excluded("99 - Tools"));
+
+        Purposes::set_excluded(&root, "99 - Tools", false).unwrap();
+        let store = Purposes::load(&root).unwrap();
+        assert!(store.entry("99 - Tools").is_none());
         fs::remove_dir_all(root).unwrap();
     }
 
