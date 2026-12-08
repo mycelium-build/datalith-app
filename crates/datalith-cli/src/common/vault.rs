@@ -6,9 +6,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use datalith_ai::SortPlan;
-use datalith_ai::apply as apply_in_vault;
 use datalith_core::channel::Channel;
+use datalith_vault::VaultCatalog;
 
 /// How long to wait for the vault catalog before applying a movement.
 const CATALOG_READY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -23,16 +22,12 @@ pub fn discover_vault(start: &Path) -> Option<PathBuf> {
     })
 }
 
-/// Move the note of `plan` through the vault catalog, rewriting its backlinks.
-/// The catalog is opened per run: a CLI process is short-lived by design.
+/// Open the vault catalog at `vault_root` and wait until its initial scan completes.
 ///
 /// # Errors
 ///
-/// Returns an error when the catalog cannot be opened or the move fails.
-pub fn apply_through_catalog(
-    vault_root: &Path,
-    plan: &SortPlan,
-) -> Result<datalith_vault::file_ops::RenameResult> {
+/// Returns an error when the catalog cannot be opened, fails its scan, or times out.
+pub fn open_catalog(vault_root: &Path) -> Result<VaultCatalog> {
     datalith_vault::environment::init(datalith_vault::environment::VaultEnvironment {
         embedded_vaults: &[],
         channel_directory: Channel::current().vault_directory(),
@@ -42,7 +37,7 @@ pub fn apply_through_catalog(
                 .join(Channel::current().stem())
         },
     });
-    let catalog = datalith_vault::VaultCatalog::open(
+    let catalog = VaultCatalog::open(
         vault_root,
         datalith_core::file_types::registered_file_types(),
     )
@@ -50,7 +45,7 @@ pub fn apply_through_catalog(
     let start = std::time::Instant::now();
     loop {
         match catalog.state() {
-            datalith_vault::CatalogState::Ready => break,
+            datalith_vault::CatalogState::Ready => return Ok(catalog),
             datalith_vault::CatalogState::Failed => {
                 bail!(
                     "The vault catalog failed its initial scan of {}",
@@ -67,7 +62,6 @@ pub fn apply_through_catalog(
             }
         }
     }
-    apply_in_vault(&catalog, plan)
 }
 
 #[cfg(test)]
