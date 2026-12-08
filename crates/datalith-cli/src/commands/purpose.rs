@@ -1,4 +1,4 @@
-//! Purpose: describe what belongs in a folder, for the sorter to read.
+//! Purpose: manage folder purposes, exclusions, and inbox markers for the sorter.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -18,10 +18,10 @@ pub struct PurposeArgs {
     pub(crate) action: PurposeAction,
 }
 
-/// What to do with a folder's purpose. The folder is asked on a terminal when omitted.
+/// What to do with a folder's sorting rules. The folder is asked on a terminal when omitted.
 #[derive(Subcommand)]
 pub enum PurposeAction {
-    /// Print the folder's purpose.
+    /// Print the folder's purpose and flags (`exclude`, `inbox`).
     Get {
         /// Any folder inside a vault.
         folder: Option<PathBuf>,
@@ -33,14 +33,32 @@ pub enum PurposeAction {
         /// The purpose text; words are joined.
         text: Vec<String>,
     },
-    /// Remove the folder's purpose.
+    /// Remove the folder's purpose text (keeps `exclude` / `inbox` flags if set).
     Remove {
         /// Any folder inside a vault.
         folder: Option<PathBuf>,
     },
+    /// Exclude the folder (and its subtree) from sort destinations.
+    Exclude {
+        /// Any folder inside a vault.
+        folder: Option<PathBuf>,
+    },
+    /// Re-include a previously excluded folder as a sort destination.
+    Include {
+        /// Any folder inside a vault.
+        folder: Option<PathBuf>,
+    },
+    /// Mark (or unmark with `--remove`) a folder as an inbox whose notes are sorted out.
+    Inbox {
+        /// Any folder inside a vault.
+        folder: Option<PathBuf>,
+        /// Remove the inbox marker instead of setting it.
+        #[arg(long)]
+        remove: bool,
+    },
 }
 
-/// Run the purpose command: print, set, or remove one folder's purpose.
+/// Run the purpose command: print, set, remove, exclude, include, or mark inbox.
 ///
 /// # Errors
 ///
@@ -52,6 +70,9 @@ pub fn run(args: PurposeArgs) -> Result<ExitCode> {
         PurposeAction::Get { folder } => (folder, Action::Get),
         PurposeAction::Set { folder, text } => (folder, Action::Set(text)),
         PurposeAction::Remove { folder } => (folder, Action::Remove),
+        PurposeAction::Exclude { folder } => (folder, Action::Exclude(true)),
+        PurposeAction::Include { folder } => (folder, Action::Exclude(false)),
+        PurposeAction::Inbox { folder, remove } => (folder, Action::Inbox(!remove)),
     };
     let folder = PathBuf::from(prompt::text(
         folder.map(|folder| folder.display().to_string()),
@@ -82,10 +103,7 @@ pub fn run(args: PurposeArgs) -> Result<ExitCode> {
     .unwrap_or_else(|| ".".to_string());
 
     match action {
-        Action::Get => match Purposes::load(&vault_root)?.text(&key) {
-            Some(text) => println!("{text}"),
-            None => println!("no purpose set for {key}"),
-        },
+        Action::Get => print_entry(&Purposes::load(&vault_root)?, &key),
         Action::Set(words) => {
             let text = prompt::text(
                 (!words.is_empty()).then(|| words.join(" ")),
@@ -103,12 +121,50 @@ pub fn run(args: PurposeArgs) -> Result<ExitCode> {
             Purposes::remove(&vault_root, &key)?;
             println!("purpose removed for {key}");
         }
+        Action::Exclude(excluded) => {
+            Purposes::set_excluded(&vault_root, &key, excluded)?;
+            if excluded {
+                println!("{key} excluded from sorting");
+            } else {
+                println!("{key} included in sorting");
+            }
+        }
+        Action::Inbox(inbox) => {
+            Purposes::set_inbox(&vault_root, &key, inbox)?;
+            if inbox {
+                println!("{key} marked as inbox");
+            } else {
+                println!("{key} unmarked as inbox");
+            }
+        }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn print_entry(purposes: &Purposes, key: &str) {
+    let Some(entry) = purposes.entry(key) else {
+        println!("no purpose set for {key}");
+        return;
+    };
+    let mut flags = Vec::new();
+    if entry.exclude {
+        flags.push("excluded");
+    }
+    if entry.inbox {
+        flags.push("inbox");
+    }
+    match (!entry.text.is_empty(), flags.is_empty()) {
+        (true, true) => println!("{}", entry.text),
+        (true, false) => println!("{} [{}]", entry.text, flags.join(", ")),
+        (false, false) => println!("[{}]", flags.join(", ")),
+        (false, true) => println!("no purpose set for {key}"),
+    }
 }
 
 enum Action {
     Get,
     Set(Vec<String>),
     Remove,
+    Exclude(bool),
+    Inbox(bool),
 }
