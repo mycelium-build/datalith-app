@@ -59,12 +59,12 @@ impl RemoteModel {
         })
     }
 
-    /// The request body as JSON, in the configured shape.
+    /// The request body as a JSON string, preserving exact option order in `criteria` / `choices`.
     ///
     /// # Errors
     ///
     /// Returns an error when the request cannot be serialized.
-    pub fn request_json(&self, question: &Question) -> Result<serde_json::Value> {
+    pub fn request_body(&self, question: &Question) -> Result<String> {
         match self.kind {
             ApiKind::SystemOne => systemone::request(&self.model, question),
             ApiKind::OpenAi => openai::request(&self.model, question),
@@ -82,13 +82,16 @@ impl RemoteModel {
 
 impl DecisionModel for RemoteModel {
     fn choose(&self, question: &Question) -> Result<Choice> {
-        let request = self.request_json(question)?;
-        let mut call = self.agent.post(&self.endpoint);
+        let body = self.request_body(question)?;
+        let mut call = self
+            .agent
+            .post(&self.endpoint)
+            .header("Content-Type", "application/json");
         if let Some(key) = &self.api_key {
             call = call.header("Authorization", format!("Bearer {key}"));
         }
         let mut response = call
-            .send_json(request)
+            .send(body)
             .with_context(|| format!("Decision endpoint {} failed", self.endpoint))?;
         ensure!(
             response.status().is_success(),

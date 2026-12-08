@@ -12,13 +12,13 @@ use serde::{Deserialize, Serialize};
 use crate::common::decision::Choice;
 use crate::common::decision::Question;
 
-/// The request body for one question.
+/// The request body for one question as a JSON string.
 ///
 /// # Errors
 ///
 /// Returns an error when the request cannot be serialized.
-pub(super) fn request(model: &str, question: &Question) -> Result<serde_json::Value> {
-    serde_json::to_value(OpenAiRequest::build(model, question))
+pub(super) fn request(model: &str, question: &Question) -> Result<String> {
+    serde_json::to_string(&OpenAiRequest::build(model, question))
         .context("Failed to serialize the decision request")
 }
 
@@ -163,7 +163,8 @@ mod tests {
 
     #[test]
     fn the_openai_request_carries_input_and_choices() {
-        let request = request("test-model", &question()).unwrap();
+        let raw = request("test-model", &question()).unwrap();
+        let request: serde_json::Value = serde_json::from_str(&raw).unwrap();
 
         assert_eq!(request["model"], "test-model");
         assert_eq!(request["input"], "the state text");

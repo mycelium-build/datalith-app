@@ -7,18 +7,18 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
 
-use serde::{Deserialize, Serialize};
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Serialize, Serializer};
 
-use crate::common::decision::Choice;
-use crate::common::decision::Question;
+use crate::common::decision::{Choice, ChoiceOption, Question};
 
-/// The request body for one question.
+/// The request body for one question as a JSON string, preserving exact `criteria` option order.
 ///
 /// # Errors
 ///
 /// Returns an error when the request cannot be serialized.
-pub(super) fn request(model: &str, question: &Question) -> Result<serde_json::Value> {
-    serde_json::to_value(SystemOneRequest::build(model, question))
+pub(super) fn request(model: &str, question: &Question) -> Result<String> {
+    serde_json::to_string(&SystemOneRequest::build(model, question))
         .context("Failed to serialize the decision request")
 }
 
@@ -42,6 +42,19 @@ pub(super) fn choice(id: &str, body: serde_json::Value) -> Result<Choice> {
     })
 }
 
+/// Serializes `ChoiceOption`s as a JSON object while preserving their exact slice order.
+struct OrderedCriteria<'a>(&'a [ChoiceOption]);
+
+impl Serialize for OrderedCriteria<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for option in self.0 {
+            map.serialize_entry(option.id.as_str(), option.description.as_str())?;
+        }
+        map.end()
+    }
+}
+
 /// The System One request: `state`, `questions` keyed by id, `criteria` maps.
 #[derive(Serialize)]
 struct SystemOneRequest<'a> {
@@ -55,22 +68,18 @@ struct SystemOneQuestion<'a> {
     #[serde(rename = "type")]
     kind: &'a str,
     instructions: &'a str,
-    criteria: BTreeMap<&'a str, &'a str>,
+    criteria: OrderedCriteria<'a>,
 }
 
 impl<'a> SystemOneRequest<'a> {
     fn build(model: &'a str, question: &'a Question) -> Self {
-        let mut criteria = BTreeMap::new();
-        for option in &question.options {
-            criteria.insert(option.id.as_str(), option.description.as_str());
-        }
         let mut questions = BTreeMap::new();
         questions.insert(
             question.id.as_str(),
             SystemOneQuestion {
                 kind: "choice",
                 instructions: question.instructions.as_str(),
-                criteria,
+                criteria: OrderedCriteria(&question.options),
             },
         );
         Self {
@@ -105,12 +114,16 @@ mod tests {
             state: "the state text".to_string(),
             options: vec![
                 ChoiceOption {
+                    id: "enter:projects".to_string(),
+                    description: "move to projects".to_string(),
+                },
+                ChoiceOption {
                     id: "stay".to_string(),
                     description: "keep it here".to_string(),
                 },
                 ChoiceOption {
-                    id: "enter:projects".to_string(),
-                    description: "move to projects".to_string(),
+                    id: "enter:alpha".to_string(),
+                    description: "move to alpha".to_string(),
                 },
             ],
         }
@@ -118,7 +131,8 @@ mod tests {
 
     #[test]
     fn the_system_one_request_carries_state_and_criteria() {
-        let request = request("test-model", &question()).unwrap();
+        let raw = request("test-model", &question()).unwrap();
+        let request: serde_json::Value = serde_json::from_str(&raw).unwrap();
 
         assert_eq!(request["model"], "test-model");
         assert_eq!(request["state"], "the state text");
@@ -135,6 +149,16 @@ mod tests {
             request["questions"]["sort"]["criteria"]["enter:projects"],
             "move to projects"
         );
+    }
+
+    #[test]
+    fn the_system_one_wire_body_preserves_option_order() {
+        let body = request("test-model", &question()).unwrap();
+        let projects = body.find("\"enter:projects\"").unwrap();
+        let stay = body.find("\"stay\"").unwrap();
+        let alpha = body.find("\"enter:alpha\"").unwrap();
+
+        assert!(projects < stay && stay < alpha, "{body}");
     }
 
     #[test]
