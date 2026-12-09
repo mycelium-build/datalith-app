@@ -226,9 +226,12 @@ fn format_reason(undecided: &Undecided) -> String {
     }
 }
 
+const MAX_DISPLAY_CANDIDATES: usize = 3;
+
 fn format_candidates(candidates: &[SortCandidate]) -> String {
     candidates
         .iter()
+        .take(MAX_DISPLAY_CANDIDATES)
         .map(|candidate| {
             format!(
                 "{} ({:.2})",

@@ -10,9 +10,9 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand};
 
 use datalith_ai::{
-    AiConfig, Capability, DECISION_TIMEOUT, DEFAULT_MAX_DEPTH, DEFAULT_MIN_CONFIDENCE,
-    GlobalConfig, Overrides, Purposes, RemoteModel, SortOutcome, SortPlan, SortRequest,
-    SortSettings, apply as apply_in_vault, collect_folder_notes, collect_unsorted_notes, sort_walk,
+    AiConfig, Capability, DECISION_TIMEOUT, DEFAULT_MAX_DEPTH, GlobalConfig, Overrides, Purposes,
+    RemoteModel, SortOutcome, SortPlan, SortRequest, SortSettings, apply as apply_in_vault,
+    collect_folder_notes, collect_unsorted_notes, sort_walk,
 };
 use datalith_vault::VaultCatalog;
 
@@ -41,9 +41,6 @@ pub struct SortArgs {
     /// The model alias to use, overriding the configured choice.
     #[arg(long)]
     pub(crate) model: Option<String>,
-    /// Override the configured minimum confidence for this run.
-    #[arg(long)]
-    pub(crate) min_confidence: Option<f64>,
     /// Override the configured maximum depth for this run.
     #[arg(long)]
     pub(crate) max_depth: Option<usize>,
@@ -63,9 +60,6 @@ pub enum SortCommand {
         /// The decision model sorting uses.
         #[arg(long)]
         model: Option<String>,
-        /// Below this confidence a note stays where it is.
-        #[arg(long)]
-        min_confidence: Option<f64>,
         /// How many folders deep a sort may go.
         #[arg(long)]
         max_depth: Option<usize>,
@@ -160,18 +154,12 @@ pub fn run(args: SortArgs) -> Result<ExitCode> {
         recursive,
         root,
         model,
-        min_confidence,
         max_depth,
         apply: wants_apply,
         json,
     } = args;
-    if let Some(SortCommand::Config {
-        model,
-        min_confidence,
-        max_depth,
-    }) = command
-    {
-        return configure(model, min_confidence, max_depth);
+    if let Some(SortCommand::Config { model, max_depth }) = command {
+        return configure(model, max_depth);
     }
 
     let walk_root = root.unwrap_or_else(|| PathBuf::from("."));
@@ -186,11 +174,7 @@ Open the folder in Datalith once, or sort from inside an existing vault",
     }
     let vault_base = vault_root.clone().unwrap_or_else(|| walk_root.clone());
 
-    let overrides = Overrides {
-        model,
-        min_confidence,
-        max_depth,
-    };
+    let overrides = Overrides { model, max_depth };
     let config = AiConfig::load(vault_root.as_deref(), &overrides)?;
     let purposes = Purposes::load(&vault_base)?;
     let model = RemoteModel::new(&config, DECISION_TIMEOUT)?;
@@ -253,43 +237,18 @@ Open the folder in Datalith once, or sort from inside an existing vault",
     reporter.finish()
 }
 
-/// Save the sorting defaults: the given options, or all three asked on a terminal.
-fn configure(
-    model: Option<String>,
-    min_confidence: Option<f64>,
-    max_depth: Option<usize>,
-) -> Result<ExitCode> {
+/// Save the sorting defaults: the given options, or both asked on a terminal.
+fn configure(model: Option<String>, max_depth: Option<usize>) -> Result<ExitCode> {
     let mut config = GlobalConfig::load()?;
-    let ask = model.is_none() && min_confidence.is_none() && max_depth.is_none();
+    let ask = model.is_none() && max_depth.is_none();
     if ask && !prompt::interactive() {
-        bail!("Nothing to change: pass --model, --min-confidence or --max-depth");
+        bail!("Nothing to change: pass --model or --max-depth");
     }
     if ask || model.is_some() {
         let model = ask_model_where(&config, model, "--model", |model| {
             model.capability == Capability::Decision
         })?;
         config.set_sorting_model(Some(&model))?;
-    }
-    if ask || min_confidence.is_some() {
-        let min_confidence = if let Some(value) = min_confidence {
-            value
-        } else {
-            let current = config
-                .sorting
-                .min_confidence
-                .unwrap_or(DEFAULT_MIN_CONFIDENCE)
-                .to_string();
-            let value = prompt::text(
-                None,
-                "Minimum confidence",
-                "--min-confidence",
-                Some(&current),
-            )?;
-            value
-                .parse()
-                .with_context(|| format!("{value} is not a number"))?
-        };
-        config.set_min_confidence(min_confidence)?;
     }
     if ask || max_depth.is_some() {
         let max_depth = if let Some(value) = max_depth {
