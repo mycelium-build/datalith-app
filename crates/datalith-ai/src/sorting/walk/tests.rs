@@ -1,0 +1,489 @@
+use std::collections::{BTreeMap, VecDeque};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use anyhow::{Context, Result};
+
+use crate::common::decision::{Choice, DecisionModel, Question};
+use crate::sorting::purposes::Purposes;
+
+use super::*;
+
+struct ScriptedModel {
+    choices: Mutex<VecDeque<Choice>>,
+    seen_option_orders: Mutex<Vec<Vec<String>>>,
+}
+
+impl ScriptedModel {
+    fn new(choices: Vec<Choice>) -> Self {
+        Self {
+            choices: Mutex::new(VecDeque::from(choices)),
+            seen_option_orders: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn call_count(&self) -> usize {
+        self.seen_option_orders.lock().unwrap().len()
+    }
+}
+
+impl DecisionModel for ScriptedModel {
+    fn choose(&self, question: &Question) -> Result<Choice> {
+        self.seen_option_orders.lock().unwrap().push(
+            question
+                .options
+                .iter()
+                .map(|option| option.id.clone())
+                .collect(),
+        );
+        self.choices
+            .lock()
+            .map_err(|_| anyhow::anyhow!("the scripted choices are poisoned"))?
+            .pop_front()
+            .context("the script ran out of choices")
+    }
+}
+
+fn choice(id: &str) -> Choice {
+    Choice {
+        selected: Some(id.to_string()),
+        probabilities: None,
+        confidence: Some(0.9),
+    }
+}
+
+fn test_vault(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!(
+        "datalith-ai-walk-{name}-{:032x}",
+        rand::random::<u128>()
+    ));
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("Orphan.md"), "Orphan summary line").unwrap();
+    fs::write(root.join("Alpha.md"), "Alpha summary line").unwrap();
+    fs::create_dir_all(root.join("projects").join("nested")).unwrap();
+    fs::write(root.join("projects").join("One.md"), "One").unwrap();
+    fs::create_dir_all(root.join("journal")).unwrap();
+    fs::write(root.join("journal").join("Day.md"), "Day").unwrap();
+    root.canonicalize().unwrap()
+}
+
+static PURPOSES: std::sync::LazyLock<Purposes> = std::sync::LazyLock::new(Purposes::default);
+
+fn request<'a>(root: &'a Path, note: &'a Path) -> SortRequest<'a> {
+    SortRequest {
+        root,
+        vault_root: root,
+        purposes: &PURPOSES,
+        note,
+    }
+}
+
+#[test]
+fn staying_at_a_leaf_root_plans_no_move() {
+    let root = std::env::temp_dir().join(format!(
+        "datalith-ai-walk-stay-root-{:032x}",
+        rand::random::<u128>()
+    ));
+    fs::create_dir_all(&root).unwrap();
+    let note = root.join("Orphan.md");
+    fs::write(&note, "Orphan summary line").unwrap();
+    let root = root.canonicalize().unwrap();
+    let note = root.join("Orphan.md");
+
+    let outcome = sort_walk(
+        &request(&root, &note),
+        &SortSettings::default(),
+        &ScriptedModel::new(Vec::new()),
+    )
+    .unwrap();
+
+    let SortOutcome::Plan(plan) = outcome else {
+        panic!("a stay must produce a plan");
+    };
+    assert_eq!(plan.note, root.join("Orphan.md"));
+    assert_eq!(plan.destination, root.join("Orphan.md"));
+    assert_eq!(plan.trace.len(), 1);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_near_tie_between_stay_and_enter_resolves_downward() {
+    let root = test_vault("stay-tie");
+    let note = root.join("Orphan.md");
+    let near_tie = Choice {
+        selected: None,
+        probabilities: Some(BTreeMap::from([
+            ("stay".to_string(), 0.30),
+            ("enter:nested".to_string(), 0.295),
+        ])),
+        confidence: None,
+    };
+    let outcome = sort_walk(
+        &request(&root, &note),
+        &SortSettings::default(),
+        &ScriptedModel::new(vec![choice("enter:projects"), near_tie]),
+    )
+    .unwrap();
+
+    let SortOutcome::Plan(plan) = outcome else {
+        panic!("a near tie must resolve downward, not end the walk");
+    };
+    assert_eq!(
+        plan.destination,
+        root.join("projects").join("nested").join("Orphan.md")
+    );
+    assert_eq!(plan.trace.len(), 3);
+    assert_eq!(
+        plan.trace[1].outcome,
+        TraceOutcome::Enter("nested".to_string())
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_clear_stay_is_not_broken_by_a_distant_enter() {
+    let root = test_vault("stay-clear");
+    let note = root.join("Orphan.md");
+    let clear_stay = Choice {
+        selected: None,
+        probabilities: Some(BTreeMap::from([
+            ("stay".to_string(), 0.70),
+            ("enter:nested".to_string(), 0.30),
+        ])),
+        confidence: None,
+    };
+    let outcome = sort_walk(
+        &request(&root, &note),
+        &SortSettings::default(),
+        &ScriptedModel::new(vec![choice("enter:projects"), clear_stay]),
+    )
+    .unwrap();
+
+    let SortOutcome::Plan(plan) = outcome else {
+        panic!("a clear stay must produce a plan");
+    };
+    assert_eq!(plan.destination, root.join("projects").join("Orphan.md"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn close_split_expands_beam_and_resolves_via_head_to_head_leaf_comparison() {
+    let root = test_vault("beam-h2h");
+    let note = root.join("Orphan.md");
+    // Close split at root: projects (0.52) vs journal (0.48)
+    let close_root = Choice {
+        selected: Some("enter:projects".to_string()),
+        probabilities: Some(BTreeMap::from([
+            ("enter:projects".to_string(), 0.52),
+            ("enter:journal".to_string(), 0.48),
+        ])),
+        confidence: Some(0.52),
+    };
+    // Branch A (projects) enters nested (leaf), Branch B (journal) is already a leaf (0 calls).
+    // Head-to-head compares projects/nested vs journal and picks journal!
+    let h2h = Choice {
+        selected: Some("journal".to_string()),
+        probabilities: Some(BTreeMap::from([
+            ("projects/nested".to_string(), 0.15),
+            ("journal".to_string(), 0.85),
+        ])),
+        confidence: Some(0.85),
+    };
+    let model = ScriptedModel::new(vec![close_root, choice("enter:nested"), h2h]);
+    let outcome = sort_walk(&request(&root, &note), &SortSettings::default(), &model).unwrap();
+
+    let SortOutcome::Plan(plan) = outcome else {
+        panic!("head-to-head winner must produce a plan");
+    };
+    assert_eq!(plan.destination, root.join("journal").join("Orphan.md"));
+    assert_eq!(model.call_count(), 3);
+    let beam = plan.beam.expect("beam split must be recorded on the plan");
+    assert_eq!(beam.split_at, Path::new("."));
+    assert_eq!(beam.branches.len(), 2);
+    let comparison = beam
+        .comparison
+        .expect("head-to-head comparison must be recorded");
+    assert_eq!(comparison.selected.as_deref(), Some("journal"));
+    assert_eq!(comparison.confidence, Some(0.85));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_near_tie_with_enter_barely_ahead_of_stay_also_resolves_downward() {
+    let root = test_vault("enter-stay-tie");
+    let note = root.join("Orphan.md");
+    let enter_barely_ahead = Choice {
+        selected: Some("enter:nested".to_string()),
+        probabilities: Some(BTreeMap::from([
+            ("enter:nested".to_string(), 0.51),
+            ("stay".to_string(), 0.49),
+        ])),
+        confidence: Some(0.51),
+    };
+    let outcome = sort_walk(
+        &request(&root, &note),
+        &SortSettings::default(),
+        &ScriptedModel::new(vec![choice("enter:projects"), enter_barely_ahead]),
+    )
+    .unwrap();
+
+    let SortOutcome::Plan(plan) = outcome else {
+        panic!("an enter-over-stay near tie must resolve downward symmetrically");
+    };
+    assert_eq!(
+        plan.destination,
+        root.join("projects").join("nested").join("Orphan.md")
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn binary_coin_flip_is_rejected_as_undecided() {
+    let root = test_vault("binary-coin-flip");
+    let note = root.join("Orphan.md");
+    let coin_flip = Choice {
+        selected: Some("enter:projects".to_string()),
+        probabilities: Some(BTreeMap::from([
+            ("enter:projects".to_string(), 0.51),
+            ("enter:journal".to_string(), 0.49),
+        ])),
+        confidence: Some(0.51),
+    };
+    // Beam expands projects (stays at projects) and journal (leaf), then head-to-head is also 51/49.
+    let h2h_tie = Choice {
+        selected: Some("projects".to_string()),
+        probabilities: Some(BTreeMap::from([
+            ("projects".to_string(), 0.51),
+            ("journal".to_string(), 0.49),
+        ])),
+        confidence: Some(0.51),
+    };
+    let outcome = sort_walk(
+        &request(&root, &note),
+        &SortSettings::default(),
+        &ScriptedModel::new(vec![coin_flip, choice("stay"), h2h_tie]),
+    )
+    .unwrap();
+
+    let SortOutcome::Undecided(undecided) = outcome else {
+        panic!("a 51/49 coin flip must be undecided");
+    };
+    assert_eq!(undecided.reason, UndecidedReason::LowConfidence);
+    assert_eq!(undecided.candidates.len(), 2);
+    let beam = undecided
+        .beam
+        .expect("beam split must be recorded on undecided");
+    assert_eq!(beam.branches.len(), 2);
+    assert!(beam.comparison.is_some());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn entering_then_staying_places_the_note_two_levels_deep_in_the_trace() {
+    let root = test_vault("enter-stay");
+    let note = root.join("Orphan.md");
+    let outcome = sort_walk(
+        &request(&root, &note),
+        &SortSettings::default(),
+        &ScriptedModel::new(vec![choice("enter:journal")]),
+    )
+    .unwrap();
+
+    let SortOutcome::Plan(plan) = outcome else {
+        panic!("the scripted walk must produce a plan");
+    };
+    assert_eq!(plan.destination, root.join("journal").join("Orphan.md"));
+    assert_eq!(plan.trace.len(), 2);
+    assert!(matches!(
+        plan.trace[0].outcome,
+        TraceOutcome::Enter(ref folder) if folder == "journal"
+    ));
+    assert!(matches!(plan.trace[1].outcome, TraceOutcome::Stay));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_confident_top_probability_answers_when_no_choice_was_selected() {
+    let root = test_vault("probability-answer");
+    let note = root.join("Orphan.md");
+    let with_probabilities = Choice {
+        selected: None,
+        probabilities: Some(BTreeMap::from([
+            ("enter:projects".to_string(), 0.9),
+            ("enter:journal".to_string(), 0.1),
+        ])),
+        confidence: None,
+    };
+    let outcome = sort_walk(
+        &request(&root, &note),
+        &SortSettings::default(),
+        &ScriptedModel::new(vec![with_probabilities, choice("stay")]),
+    )
+    .unwrap();
+
+    let SortOutcome::Plan(plan) = outcome else {
+        panic!("a 0.9 top probability must drive the walk");
+    };
+    assert_eq!(plan.destination, root.join("projects").join("Orphan.md"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn an_even_split_below_the_tie_margin_is_undecided_and_keeps_the_trace() {
+    let root = test_vault("low-probability");
+    let note = root.join("Orphan.md");
+    let with_probabilities = Choice {
+        selected: None,
+        probabilities: Some(BTreeMap::from([
+            ("enter:projects".to_string(), 0.5),
+            ("enter:journal".to_string(), 0.5),
+        ])),
+        confidence: None,
+    };
+    let h2h_low = Choice {
+        selected: None,
+        probabilities: Some(BTreeMap::from([
+            ("projects".to_string(), 0.5),
+            ("journal".to_string(), 0.5),
+        ])),
+        confidence: None,
+    };
+    let outcome = sort_walk(
+        &request(&root, &note),
+        &SortSettings::default(),
+        &ScriptedModel::new(vec![with_probabilities, choice("stay"), h2h_low]),
+    )
+    .unwrap();
+
+    let SortOutcome::Undecided(undecided) = outcome else {
+        panic!("a 50/50 split must be undecided");
+    };
+    assert_eq!(undecided.reason, UndecidedReason::LowConfidence);
+    assert_eq!(undecided.stopped_at, Path::new("."));
+    assert_eq!(undecided.confidence, Some(0.5));
+    assert_eq!(undecided.candidates.len(), 2);
+    assert!(undecided.trace.is_empty());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn entering_beyond_the_depth_cap_is_undecided() {
+    let root = test_vault("depth-cap");
+    let note = root.join("Orphan.md");
+    let settings = SortSettings { max_depth: 1 };
+    let outcome = sort_walk(
+        &request(&root, &note),
+        &settings,
+        &ScriptedModel::new(vec![choice("enter:projects"), choice("enter:nested")]),
+    )
+    .unwrap();
+
+    let SortOutcome::Undecided(undecided) = outcome else {
+        panic!("the cap must stop the descent");
+    };
+    assert_eq!(undecided.reason, UndecidedReason::DepthExceeded);
+    assert_eq!(undecided.stopped_at, Path::new("projects"));
+    assert_eq!(undecided.preferred, "enter:nested");
+    assert_eq!(undecided.trace.len(), 1);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn an_unlisted_choice_is_an_error() {
+    let root = test_vault("unlisted-choice");
+    let note = root.join("Orphan.md");
+    let error = sort_walk(
+        &request(&root, &note),
+        &SortSettings::default(),
+        &ScriptedModel::new(vec![choice("enter:ghost")]),
+    );
+
+    assert!(error.is_err());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_choice_without_probabilities_is_an_error() {
+    let root = test_vault("empty-answer");
+    let note = root.join("Orphan.md");
+    let error = sort_walk(
+        &request(&root, &note),
+        &SortSettings::default(),
+        &ScriptedModel::new(vec![Choice::default()]),
+    );
+
+    assert!(error.is_err());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_name_clash_at_the_destination_is_an_error() {
+    let root = test_vault("name-clash");
+    let note = root.join("Orphan.md");
+    fs::write(root.join("projects").join("Orphan.md"), "existing").unwrap();
+    let error = sort_walk(
+        &request(&root, &note),
+        &SortSettings::default(),
+        &ScriptedModel::new(vec![choice("enter:projects"), choice("stay")]),
+    );
+
+    let message = error.unwrap_err().to_string();
+    assert!(message.contains("already exists"), "{message}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_note_outside_the_root_is_an_error() {
+    let root = test_vault("outside-root");
+    let outside_note = root.join("..").join("Orphan-outside.md");
+    fs::write(&outside_note, "outside").unwrap();
+    let outside = request(&root, &outside_note);
+
+    let error = sort_walk(
+        &outside,
+        &SortSettings::default(),
+        &ScriptedModel::new(Vec::new()),
+    );
+    let message = error.unwrap_err().to_string();
+    assert!(message.contains("outside the sort root"), "{message}");
+    fs::remove_file(&outside_note).unwrap();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn wide_folder_beam_split_scales_with_branching_factor() {
+    let candidates: Vec<Candidate> = (0..14)
+        .map(|index| Candidate {
+            id: format!("enter:f{index}"),
+            folder: PathBuf::from(format!("f{index}")),
+            description: format!("f{index}"),
+        })
+        .collect();
+    // Close split well above 1/14 (~0.071): beams even though p2 < 0.15.
+    let close_wide = Choice {
+        selected: Some("enter:f0".to_string()),
+        probabilities: Some(BTreeMap::from([
+            ("enter:f0".to_string(), 0.18),
+            ("enter:f1".to_string(), 0.14),
+            ("enter:f2".to_string(), 0.05),
+        ])),
+        confidence: Some(0.18),
+    };
+    let split = beam_split(&close_wide, &candidates);
+    assert_eq!(
+        split.map(|(a, b)| (a.id.as_str(), b.id.as_str())),
+        Some(("enter:f0", "enter:f1"))
+    );
+
+    // Clear 2x winner in a wide folder: relative margin 0.19 / 0.51 = 0.37 -> no beam.
+    let clear_wide = Choice {
+        selected: Some("enter:f0".to_string()),
+        probabilities: Some(BTreeMap::from([
+            ("enter:f0".to_string(), 0.35),
+            ("enter:f1".to_string(), 0.16),
+        ])),
+        confidence: Some(0.35),
+    };
+    assert!(beam_split(&clear_wide, &candidates).is_none());
+}
