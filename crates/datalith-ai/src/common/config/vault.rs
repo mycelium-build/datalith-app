@@ -54,17 +54,8 @@ pub(super) fn merge(sorting: &mut SortingTable, path: &Path) -> Result<()> {
     if let Some(model) = vault.model {
         sorting.model = Some(model);
     }
-    if let Some(min_confidence) = vault.min_confidence {
-        sorting.min_confidence = Some(min_confidence);
-    }
     if let Some(max_depth) = vault.max_depth {
         sorting.max_depth = Some(max_depth);
-    }
-    if let Some(sample_current) = vault.sample_current {
-        sorting.sample_current = Some(sample_current);
-    }
-    if let Some(sample_child) = vault.sample_child {
-        sorting.sample_child = Some(sample_child);
     }
     Ok(())
 }
@@ -86,7 +77,7 @@ mod tests {
     fn the_vault_merge_repoints_and_overrides() {
         let path = vault_file(
             "vault-merge",
-            "[sorting]\nmodel = \"other\"\nmax_depth = 2\nmin_confidence = 0.9\nsample_child = 1\n",
+            "[sorting]\nmodel = \"other\"\nmax_depth = 2\n",
         );
 
         let mut sorting = SortingTable {
@@ -97,8 +88,6 @@ mod tests {
 
         assert_eq!(sorting.model.as_deref(), Some("other"));
         assert_eq!(sorting.max_depth, Some(2));
-        assert_eq!(sorting.min_confidence, Some(0.9));
-        assert_eq!(sorting.sample_child, Some(1));
         fs::remove_dir_all(path.parent().unwrap().parent().unwrap()).unwrap();
     }
 

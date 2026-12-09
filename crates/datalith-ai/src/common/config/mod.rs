@@ -13,10 +13,7 @@ use anyhow::{Context, Result, bail};
 
 use serde::{Deserialize, Serialize};
 
-use crate::sorting::walk::{
-    DEFAULT_MAX_DEPTH, DEFAULT_MIN_CONFIDENCE, DEFAULT_SAMPLE_CHILD, DEFAULT_SAMPLE_CURRENT,
-    SortSettings,
-};
+use crate::sorting::walk::{DEFAULT_MAX_DEPTH, SortSettings};
 
 /// Which decision-API serialization a provider speaks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -74,25 +71,19 @@ pub struct Model {
 
 /// One AI feature's table, the same shape in the global and the vault file.
 /// The vault may repoint the model and override behavior.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SortingTable {
     /// The alias of the model the feature uses.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub min_confidence: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub max_depth: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sample_current: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sample_child: Option<usize>,
 }
 
 /// The whole global config file: the registry plus the feature defaults.
 /// This is the editor surface of the settings UI.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GlobalConfig {
     /// The providers, keyed by name.
     pub providers: BTreeMap<String, Provider>,
@@ -107,8 +98,6 @@ pub struct GlobalConfig {
 pub struct Overrides {
     /// Replaces the chosen model alias for this run.
     pub model: Option<String>,
-    /// Replaces the configured minimum confidence for this run.
-    pub min_confidence: Option<f64>,
     /// Replaces the configured maximum depth for this run.
     pub max_depth: Option<usize>,
 }
@@ -255,17 +244,8 @@ impl GlobalConfig {
                 );
             }
         }
-        SortSettings::new(
-            self.sorting
-                .min_confidence
-                .unwrap_or(DEFAULT_MIN_CONFIDENCE),
-            self.sorting.max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
-            self.sorting
-                .sample_current
-                .unwrap_or(DEFAULT_SAMPLE_CURRENT),
-            self.sorting.sample_child.unwrap_or(DEFAULT_SAMPLE_CHILD),
-        )
-        .with_context(|| format!("{}: invalid sorting settings", path.display()))?;
+        SortSettings::new(self.sorting.max_depth.unwrap_or(DEFAULT_MAX_DEPTH))
+            .with_context(|| format!("{}: invalid sorting settings", path.display()))?;
         Ok(())
     }
 }
@@ -356,9 +336,6 @@ impl AiConfig {
         if let Some(model) = &overrides.model {
             sorting.model = Some(model.clone());
         }
-        if let Some(min_confidence) = overrides.min_confidence {
-            sorting.min_confidence = Some(min_confidence);
-        }
         if let Some(max_depth) = overrides.max_depth {
             sorting.max_depth = Some(max_depth);
         }
@@ -383,15 +360,12 @@ impl AiConfig {
                 model.provider
             );
         };
-        let settings = SortSettings::new(
-            sorting.min_confidence.unwrap_or(DEFAULT_MIN_CONFIDENCE),
-            sorting.max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
-            sorting.sample_current.unwrap_or(DEFAULT_SAMPLE_CURRENT),
-            sorting.sample_child.unwrap_or(DEFAULT_SAMPLE_CHILD),
-        )
-        .with_context(|| {
-            format!("Invalid sorting settings in {global_path} (the vault file may also set them)")
-        })?;
+        let settings = SortSettings::new(sorting.max_depth.unwrap_or(DEFAULT_MAX_DEPTH))
+            .with_context(|| {
+                format!(
+                    "Invalid sorting settings in {global_path} (the vault file may also set them)"
+                )
+            })?;
         Ok(Self {
             provider_name: model.provider.clone(),
             provider,
@@ -468,7 +442,7 @@ mod tests {
             "[providers.lmstudio]\nkind = \"systemone\"\n\
              base_url = \"http://localhost:1234/v1\"\n\n\
              [models.d1]\nprovider = \"lmstudio\"\nmodel_id = \"d1-2b\"\ntype = \"decision\"\n\n\
-             [sorting]\nmodel = \"d1\"\nmin_confidence = 0.25\nmax_depth = 3\n",
+             [sorting]\nmodel = \"d1\"\nmax_depth = 3\n",
             false,
         );
 
@@ -481,7 +455,6 @@ mod tests {
         assert_eq!(config.provider.base_url, "http://localhost:1234/v1");
         assert_eq!(config.model_alias, "d1");
         assert_eq!(config.model_id, "d1-2b");
-        assert_eq!(config.settings.min_confidence, 0.25);
         assert_eq!(config.settings.max_depth, 3);
         let _ = fs::remove_dir_all(global);
     }
@@ -525,7 +498,7 @@ mod tests {
              base_url = \"http://localhost:1234/v1\"\n\n\
              [models.d1]\nprovider = \"lmstudio\"\nmodel_id = \"d1-2b\"\ntype = \"decision\"\n\n\
              [models.cli]\nprovider = \"lmstudio\"\nmodel_id = \"cli-model\"\ntype = \"decision\"\n\n\
-             [sorting]\nmodel = \"d1\"\nmin_confidence = 0.5\n",
+             [sorting]\nmodel = \"d1\"\nmax_depth = 6\n",
             false,
         );
         let vault_root = config_file("cli-wins-vault", "[sorting]\nmax_depth = 2\n", true);
@@ -535,7 +508,6 @@ mod tests {
             Some(&vault_root),
             &Overrides {
                 model: Some("cli".to_string()),
-                min_confidence: Some(0.4),
                 max_depth: Some(4),
             },
         )
@@ -543,7 +515,6 @@ mod tests {
 
         assert_eq!(config.model_alias, "cli");
         assert_eq!(config.model_id, "cli-model");
-        assert_eq!(config.settings.min_confidence, 0.4);
         assert_eq!(config.settings.max_depth, 4);
         let _ = fs::remove_dir_all(global);
         let _ = fs::remove_dir_all(vault_root);
@@ -681,8 +652,7 @@ mod tests {
             )]),
             sorting: SortingTable {
                 model: Some("d1".to_string()),
-                min_confidence: Some(0.25),
-                ..SortingTable::default()
+                max_depth: Some(4),
             },
         };
         saved.save_to(&path).unwrap();
@@ -724,23 +694,6 @@ mod tests {
     }
 
     #[test]
-    fn a_nan_min_confidence_is_rejected() {
-        let global = config_file(
-            "nan-confidence",
-            "[providers.lmstudio]\nkind = \"systemone\"\nbase_url = \"http://localhost:1234/v1\"\n\n\
-             [models.d1]\nprovider = \"lmstudio\"\nmodel_id = \"d1-2b\"\ntype = \"decision\"\n\n\
-             [sorting]\nmodel = \"d1\"\nmin_confidence = nan\n",
-            false,
-        );
-
-        let error =
-            AiConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
-
-        assert!(error.is_err());
-        let _ = fs::remove_dir_all(global);
-    }
-
-    #[test]
     fn an_unbounded_depth_or_sample_count_is_rejected() {
         let global = config_file(
             "unbounded",
@@ -755,28 +708,6 @@ mod tests {
 
         assert!(error.is_err());
         let _ = fs::remove_dir_all(global);
-    }
-
-    #[test]
-    fn a_vault_file_with_nan_confidence_is_rejected() {
-        let global = config_file(
-            "vault-nan",
-            "[providers.lmstudio]\nkind = \"systemone\"\nbase_url = \"http://localhost:1234/v1\"\n\n\
-             [models.d1]\nprovider = \"lmstudio\"\nmodel_id = \"d1-2b\"\ntype = \"decision\"\n\n\
-             [sorting]\nmodel = \"d1\"\n",
-            false,
-        );
-        let vault_root = config_file("vault-nan-vault", "[sorting]\nmin_confidence = nan\n", true);
-
-        let error = AiConfig::load_with_global(
-            Some(&global_path(&global)),
-            Some(&vault_root),
-            &Overrides::default(),
-        );
-
-        assert!(error.is_err());
-        let _ = fs::remove_dir_all(global);
-        let _ = fs::remove_dir_all(vault_root);
     }
 
     #[test]

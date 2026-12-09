@@ -5,7 +5,7 @@
 use anyhow::{Result, bail, ensure};
 
 use super::{Capability, GlobalConfig, Model, Provider, capability_name};
-use crate::sorting::walk::{MAX_CONFIDENCE, MAX_DEPTH, MIN_CONFIDENCE, MIN_DEPTH};
+use crate::sorting::walk::{MAX_DEPTH, MIN_DEPTH};
 
 impl GlobalConfig {
     /// Add a provider, or replace `original`; a new name renames it and repoints its models.
@@ -142,20 +142,6 @@ impl GlobalConfig {
         Ok(())
     }
 
-    /// Set the default minimum confidence of sorting.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error outside the allowed range.
-    pub fn set_min_confidence(&mut self, min_confidence: f64) -> Result<()> {
-        ensure!(
-            (MIN_CONFIDENCE..=MAX_CONFIDENCE).contains(&min_confidence),
-            "the minimum confidence must be between {MIN_CONFIDENCE} and {MAX_CONFIDENCE}"
-        );
-        self.sorting.min_confidence = Some(min_confidence);
-        Ok(())
-    }
-
     /// Set the default maximum depth of sorting.
     ///
     /// # Errors
@@ -261,12 +247,9 @@ mod tests {
     fn sorting_bounds_are_enforced() {
         let mut config = registry();
 
-        assert!(config.set_min_confidence(1.5).is_err());
         assert!(config.set_max_depth(0).is_err());
-        config.set_min_confidence(0.4).unwrap();
         config.set_max_depth(3).unwrap();
 
-        assert_eq!(config.sorting.min_confidence, Some(0.4));
         assert_eq!(config.sorting.max_depth, Some(3));
     }
 }

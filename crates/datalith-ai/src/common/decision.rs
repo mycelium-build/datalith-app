@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::Result;
+use serde::Serialize;
 
 /// One answer the model may pick.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,7 +37,7 @@ pub struct Question {
 /// The model's answer over the enumerated options.
 ///
 /// `probabilities` and `confidence` are optional in API schemas.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Choice {
     /// The selected option id, as the caller enumerated it.
     pub selected: Option<String>,
