@@ -1,0 +1,27 @@
+[package]
+name = "datalith-mobile"
+description = "Datalith's mobile core: the rules, content, settings, strings and assets the iOS and Android apps call through UniFFI. It holds no presentation state."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# scripts/mobile/build-core.sh asks for a staticlib (iOS) or a cdylib (Android) with
+# `cargo rustc --crate-type`, so host builds and tests link neither.
+[lib]
+crate-type = ["lib"]
+
+# Never datalith-ui, datalith-server or GPUI: scripts/mobile/check.sh fails if one appears.
+[dependencies]
+datalith-vault.workspace = true
+uniffi.workspace = true
+
+[build-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+regex = "1.13.1"
