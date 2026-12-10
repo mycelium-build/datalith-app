@@ -37,6 +37,7 @@ fn specimen(role: FontRole, theme: &Theme, font: SharedString) -> AnyElement {
             .bg(theme.muted)
             .text_sm()
             .font_family(font)
+            .font_features(datalith_ui::fonts::code_font_features())
             .child("let plan = build(\"Atlas\", 3);")
             .child(
                 div()

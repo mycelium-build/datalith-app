@@ -57,6 +57,7 @@ impl PlainTextEditor {
             .flex_1()
             .child(
                 Editor::new(&self.input)
+                    .font_features(crate::fonts::code_font_features())
                     .h_full()
                     .appearance(false)
                     .readonly(self.read_only),

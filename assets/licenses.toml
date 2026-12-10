@@ -82,6 +82,447 @@ paths = [
     "assets/fonts/Pixeloid/LICENSE.txt",
 ]
 
+[[asset]]
+id = "font-ibm-plex-sans"
+kind = "font"
+name = "IBM Plex Sans"
+author = "IBM Corp."
+copyright = "Copyright © 2017 IBM Corp."
+source = "https://github.com/IBM/plex"
+revision = "@ibm/plex-sans@1.3.6"
+license = "OFL-1.1"
+license_file = "assets/fonts/IBMPlexSans/OFL.txt"
+reserved_names = ["Plex"]
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/IBM/plex/releases/download/%40ibm%2Fplex-sans%401.3.6/ibm-plex-sans.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ibmplexsans/OFL.txt. Catalog family name: IBM Plex Sans."
+distribution = "embedded"
+paths = [
+    "assets/fonts/IBMPlexSans/IBMPlexSans-Regular.ttf",
+    "assets/fonts/IBMPlexSans/IBMPlexSans-Medium.ttf",
+    "assets/fonts/IBMPlexSans/IBMPlexSans-SemiBold.ttf",
+    "assets/fonts/IBMPlexSans/IBMPlexSans-Bold.ttf",
+    "assets/fonts/IBMPlexSans/OFL.txt",
+]
+
+[[asset]]
+id = "font-literata"
+kind = "font"
+name = "Literata"
+author = "The Literata Project Authors"
+copyright = "Copyright 2017 The Literata Project Authors"
+source = "https://github.com/googlefonts/literata"
+revision = "3.103"
+license = "OFL-1.1"
+license_file = "assets/fonts/Literata/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/googlefonts/literata/releases/download/3.103/3.103.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/literata/OFL.txt. Catalog family name: Literata."
+distribution = "embedded"
+paths = [
+    "assets/fonts/Literata/Literata-Regular.ttf",
+    "assets/fonts/Literata/Literata-Medium.ttf",
+    "assets/fonts/Literata/Literata-SemiBold.ttf",
+    "assets/fonts/Literata/Literata-Bold.ttf",
+    "assets/fonts/Literata/OFL.txt",
+]
+
+[[asset]]
+id = "font-jetbrains-mono"
+kind = "font"
+name = "JetBrains Mono"
+author = "The JetBrains Mono Project Authors"
+copyright = "Copyright 2020 The JetBrains Mono Project Authors"
+source = "https://github.com/JetBrains/JetBrainsMono"
+revision = "v2.304"
+license = "OFL-1.1"
+license_file = "assets/fonts/JetBrainsMono/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/jetbrainsmono/OFL.txt. Catalog family name: JetBrains Mono."
+distribution = "embedded"
+paths = [
+    "assets/fonts/JetBrainsMono/JetBrainsMono-Regular.ttf",
+    "assets/fonts/JetBrainsMono/JetBrainsMono-Medium.ttf",
+    "assets/fonts/JetBrainsMono/JetBrainsMono-SemiBold.ttf",
+    "assets/fonts/JetBrainsMono/JetBrainsMono-Bold.ttf",
+    "assets/fonts/JetBrainsMono/OFL.txt",
+]
+
+[[asset]]
+id = "font-inter"
+kind = "font"
+name = "Inter"
+author = "The Inter Project Authors"
+copyright = "Copyright 2020 The Inter Project Authors"
+source = "https://github.com/rsms/inter"
+revision = "v4.1"
+license = "OFL-1.1"
+license_file = "assets/fonts/Inter/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/inter/OFL.txt. Catalog family name: Inter."
+distribution = "embedded"
+paths = [
+    "assets/fonts/Inter/Inter-Regular.ttf",
+    "assets/fonts/Inter/Inter-Medium.ttf",
+    "assets/fonts/Inter/Inter-SemiBold.ttf",
+    "assets/fonts/Inter/Inter-Bold.ttf",
+    "assets/fonts/Inter/OFL.txt",
+]
+
+[[asset]]
+id = "font-atkinson-hyperlegible-next"
+kind = "font"
+name = "Atkinson Hyperlegible Next"
+author = "The Atkinson Hyperlegible Next Project Authors"
+copyright = "Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors"
+source = "https://github.com/googlefonts/atkinson-hyperlegible-next"
+revision = "7925f50f649b3813257faf2f4c0b381011f434f1"
+license = "OFL-1.1"
+license_file = "assets/fonts/AtkinsonHyperlegibleNext/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream repository files under fonts/ttf/. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/atkinsonhyperlegiblenext/OFL.txt. Catalog family name: Atkinson Hyperlegible Next."
+distribution = "embedded"
+paths = [
+    "assets/fonts/AtkinsonHyperlegibleNext/AtkinsonHyperlegibleNext-Regular.ttf",
+    "assets/fonts/AtkinsonHyperlegibleNext/AtkinsonHyperlegibleNext-Medium.ttf",
+    "assets/fonts/AtkinsonHyperlegibleNext/AtkinsonHyperlegibleNext-SemiBold.ttf",
+    "assets/fonts/AtkinsonHyperlegibleNext/AtkinsonHyperlegibleNext-Bold.ttf",
+    "assets/fonts/AtkinsonHyperlegibleNext/OFL.txt",
+]
+
+[[asset]]
+id = "font-manrope"
+kind = "font"
+name = "Manrope"
+author = "The Manrope Project Authors"
+copyright = "Copyright 2018 The Manrope Project Authors"
+source = "https://github.com/googlefonts/manrope"
+revision = "468c0dbe38efa331b80bfe9448256abe27be44c3"
+license = "OFL-1.1"
+license_file = "assets/fonts/Manrope/OFL.txt"
+notes = "Upright static TTFs (regular, medium, semibold, bold) from the official upstream repository files under fonts/ttf/. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/manrope/OFL.txt. Catalog family name: Manrope."
+distribution = "embedded"
+paths = [
+    "assets/fonts/Manrope/manrope-regular.ttf",
+    "assets/fonts/Manrope/manrope-medium.ttf",
+    "assets/fonts/Manrope/manrope-semibold.ttf",
+    "assets/fonts/Manrope/manrope-bold.ttf",
+    "assets/fonts/Manrope/OFL.txt",
+]
+
+[[asset]]
+id = "font-onest"
+kind = "font"
+name = "Onest"
+author = "The Onest Project Authors"
+copyright = "Copyright 2021 The Onest Project Authors"
+source = "https://github.com/simpals/onest"
+revision = "2.001"
+license = "OFL-1.1"
+license_file = "assets/fonts/Onest/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/simpals/onest/releases/download/2.001/onest-2.001.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/onest/OFL.txt. Catalog family name: Onest."
+distribution = "embedded"
+paths = [
+    "assets/fonts/Onest/Onest-Regular.ttf",
+    "assets/fonts/Onest/Onest-Medium.ttf",
+    "assets/fonts/Onest/Onest-SemiBold.ttf",
+    "assets/fonts/Onest/Onest-Bold.ttf",
+    "assets/fonts/Onest/OFL.txt",
+]
+
+[[asset]]
+id = "font-instrument-sans"
+kind = "font"
+name = "Instrument Sans"
+author = "The Instrument Sans Project Authors"
+copyright = "Copyright 2022 The Instrument Sans Project Authors"
+source = "https://github.com/Instrument/instrument-sans"
+revision = "7fa22308a3d0c94ee2b3cd537a1196b65db34a3e"
+license = "OFL-1.1"
+license_file = "assets/fonts/InstrumentSans/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream repository files under fonts/ttf/. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/instrumentsans/OFL.txt. Catalog family name: Instrument Sans."
+distribution = "embedded"
+paths = [
+    "assets/fonts/InstrumentSans/InstrumentSans-Regular.ttf",
+    "assets/fonts/InstrumentSans/InstrumentSans-Medium.ttf",
+    "assets/fonts/InstrumentSans/InstrumentSans-SemiBold.ttf",
+    "assets/fonts/InstrumentSans/InstrumentSans-Bold.ttf",
+    "assets/fonts/InstrumentSans/OFL.txt",
+]
+
+[[asset]]
+id = "font-hanken-grotesk"
+kind = "font"
+name = "Hanken Grotesk"
+author = "The Hanken Grotesk Project Authors"
+copyright = "Copyright 2021 The Hanken Grotesk Project Authors"
+source = "https://github.com/marcologous/hanken-grotesk"
+revision = "eff37d18946b018ad239cf5fd3992db5d19b82a0"
+license = "OFL-1.1"
+license_file = "assets/fonts/HankenGrotesk/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream repository files under fonts/ttf/. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/hankengrotesk/OFL.txt. Catalog family name: Hanken Grotesk."
+distribution = "embedded"
+paths = [
+    "assets/fonts/HankenGrotesk/HankenGrotesk-Regular.ttf",
+    "assets/fonts/HankenGrotesk/HankenGrotesk-Medium.ttf",
+    "assets/fonts/HankenGrotesk/HankenGrotesk-SemiBold.ttf",
+    "assets/fonts/HankenGrotesk/HankenGrotesk-Bold.ttf",
+    "assets/fonts/HankenGrotesk/OFL.txt",
+]
+
+[[asset]]
+id = "font-schibsted-grotesk"
+kind = "font"
+name = "Schibsted Grotesk"
+author = "The Schibsted-Grotesk Project Authors"
+copyright = "Copyright 2023 The Schibsted-Grotesk Project Authors"
+source = "https://github.com/schibsted/schibsted-grotesk"
+revision = "1.100"
+license = "OFL-1.1"
+license_file = "assets/fonts/SchibstedGrotesk/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/schibsted/schibsted-grotesk/releases/download/1.100/schibsted-grotesk-fonts.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/schibstedgrotesk/OFL.txt. Catalog family name: Schibsted Grotesk."
+distribution = "embedded"
+paths = [
+    "assets/fonts/SchibstedGrotesk/SchibstedGrotesk-Regular.ttf",
+    "assets/fonts/SchibstedGrotesk/SchibstedGrotesk-Medium.ttf",
+    "assets/fonts/SchibstedGrotesk/SchibstedGrotesk-SemiBold.ttf",
+    "assets/fonts/SchibstedGrotesk/SchibstedGrotesk-Bold.ttf",
+    "assets/fonts/SchibstedGrotesk/OFL.txt",
+]
+
+[[asset]]
+id = "font-recursive"
+kind = "font"
+name = "Recursive Sans Linear Static"
+author = "The Recursive Project Authors"
+copyright = "Copyright 2020 The Recursive Project Authors"
+source = "https://github.com/arrowtype/recursive"
+revision = "v1.085"
+license = "OFL-1.1"
+license_file = "assets/fonts/Recursive/OFL.txt"
+notes = "Upright static TTFs (Regular, Med, SemiBold, Bold) from the official upstream release archive https://github.com/arrowtype/recursive/releases/download/v1.085/ArrowType-Recursive-1.085.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/recursive/OFL.txt. Catalog family name: Recursive Sans Linear Static."
+distribution = "embedded"
+paths = [
+    "assets/fonts/Recursive/RecursiveSansLnrSt-Regular.ttf",
+    "assets/fonts/Recursive/RecursiveSansLnrSt-Med.ttf",
+    "assets/fonts/Recursive/RecursiveSansLnrSt-SemiBold.ttf",
+    "assets/fonts/Recursive/RecursiveSansLnrSt-Bold.ttf",
+    "assets/fonts/Recursive/OFL.txt",
+]
+
+[[asset]]
+id = "font-ibm-plex-serif"
+kind = "font"
+name = "IBM Plex Serif"
+author = "IBM Corp."
+copyright = "Copyright © 2017 IBM Corp."
+source = "https://github.com/google/fonts/tree/main/ofl/ibmplexserif"
+revision = "google/fonts@1179807583d55291a13604e30b6affd988d08bb4"
+license = "OFL-1.1"
+license_file = "assets/fonts/IBMPlexSerif/OFL.txt"
+reserved_names = ["Plex"]
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream google/fonts. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ibmplexserif/OFL.txt. Catalog family name: IBM Plex Serif."
+distribution = "embedded"
+paths = [
+    "assets/fonts/IBMPlexSerif/IBMPlexSerif-Regular.ttf",
+    "assets/fonts/IBMPlexSerif/IBMPlexSerif-Medium.ttf",
+    "assets/fonts/IBMPlexSerif/IBMPlexSerif-SemiBold.ttf",
+    "assets/fonts/IBMPlexSerif/IBMPlexSerif-Bold.ttf",
+    "assets/fonts/IBMPlexSerif/OFL.txt",
+]
+
+[[asset]]
+id = "font-newsreader"
+kind = "font"
+name = "Newsreader 16pt"
+author = "The Newsreader Project Authors"
+copyright = "Copyright 2020 The Newsreader Project Authors"
+source = "https://github.com/productiontype/Newsreader"
+revision = "cfcb4f7af0e52c25e8df2a2431814c8e5fe2e155"
+license = "OFL-1.1"
+license_file = "assets/fonts/Newsreader/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream repository files under fonts/static/ttf/. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/newsreader/OFL.txt. Catalog family name: Newsreader 16pt."
+distribution = "embedded"
+paths = [
+    "assets/fonts/Newsreader/Newsreader16pt-Regular.ttf",
+    "assets/fonts/Newsreader/Newsreader16pt-Medium.ttf",
+    "assets/fonts/Newsreader/Newsreader16pt-SemiBold.ttf",
+    "assets/fonts/Newsreader/Newsreader16pt-Bold.ttf",
+    "assets/fonts/Newsreader/OFL.txt",
+]
+
+[[asset]]
+id = "font-source-serif-4"
+kind = "font"
+name = "Source Serif 4"
+author = "The Source Serif 4 Project Authors"
+copyright = "Copyright 2014 The Source Serif 4 Project Authors"
+source = "https://github.com/adobe-fonts/source-serif"
+revision = "4.005R"
+license = "OFL-1.1"
+license_file = "assets/fonts/SourceSerif4/OFL.txt"
+notes = "Upright static TTFs (Regular, Semibold, Bold) from the official upstream release archive https://github.com/adobe-fonts/source-serif/releases/download/4.005R/source-serif-4.005_Desktop.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/sourceserif4/OFL.txt. Catalog family name: Source Serif 4."
+distribution = "embedded"
+paths = [
+    "assets/fonts/SourceSerif4/SourceSerif4-Regular.ttf",
+    "assets/fonts/SourceSerif4/SourceSerif4-Semibold.ttf",
+    "assets/fonts/SourceSerif4/SourceSerif4-Bold.ttf",
+    "assets/fonts/SourceSerif4/OFL.txt",
+]
+
+[[asset]]
+id = "font-spectral"
+kind = "font"
+name = "Spectral"
+author = "The Spectral Project Authors"
+copyright = "Copyright 2017 The Spectral Project Authors"
+source = "https://github.com/google/fonts/tree/main/ofl/spectral"
+revision = "google/fonts@1179807583d55291a13604e30b6affd988d08bb4"
+license = "OFL-1.1"
+license_file = "assets/fonts/Spectral/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream google/fonts. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/spectral/OFL.txt. Catalog family name: Spectral."
+distribution = "embedded"
+paths = [
+    "assets/fonts/Spectral/Spectral-Regular.ttf",
+    "assets/fonts/Spectral/Spectral-Medium.ttf",
+    "assets/fonts/Spectral/Spectral-SemiBold.ttf",
+    "assets/fonts/Spectral/Spectral-Bold.ttf",
+    "assets/fonts/Spectral/OFL.txt",
+]
+
+[[asset]]
+id = "font-ibm-plex-mono"
+kind = "font"
+name = "IBM Plex Mono"
+author = "IBM Corp."
+copyright = "Copyright © 2017 IBM Corp."
+source = "https://github.com/google/fonts/tree/main/ofl/ibmplexmono"
+revision = "google/fonts@1179807583d55291a13604e30b6affd988d08bb4"
+license = "OFL-1.1"
+license_file = "assets/fonts/IBMPlexMono/OFL.txt"
+reserved_names = ["Plex"]
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream google/fonts. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ibmplexmono/OFL.txt. Catalog family name: IBM Plex Mono."
+distribution = "embedded"
+paths = [
+    "assets/fonts/IBMPlexMono/IBMPlexMono-Regular.ttf",
+    "assets/fonts/IBMPlexMono/IBMPlexMono-Medium.ttf",
+    "assets/fonts/IBMPlexMono/IBMPlexMono-SemiBold.ttf",
+    "assets/fonts/IBMPlexMono/IBMPlexMono-Bold.ttf",
+    "assets/fonts/IBMPlexMono/OFL.txt",
+]
+
+[[asset]]
+id = "font-atkinson-hyperlegible-mono"
+kind = "font"
+name = "Atkinson Hyperlegible Mono"
+author = "The Atkinson Hyperlegible Mono Project Authors"
+copyright = "Copyright 2020-2024 The Atkinson Hyperlegible Mono Project Authors"
+source = "https://github.com/googlefonts/atkinson-hyperlegible-next-mono"
+revision = "154d50362016cc3e873eb21d242cd0772384c8f9"
+license = "OFL-1.1"
+license_file = "assets/fonts/AtkinsonHyperlegibleMono/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream repository files under fonts/ttf/. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/atkinsonhyperlegiblemono/OFL.txt. Catalog family name: Atkinson Hyperlegible Mono."
+distribution = "embedded"
+paths = [
+    "assets/fonts/AtkinsonHyperlegibleMono/AtkinsonHyperlegibleMono-Regular.ttf",
+    "assets/fonts/AtkinsonHyperlegibleMono/AtkinsonHyperlegibleMono-Medium.ttf",
+    "assets/fonts/AtkinsonHyperlegibleMono/AtkinsonHyperlegibleMono-SemiBold.ttf",
+    "assets/fonts/AtkinsonHyperlegibleMono/AtkinsonHyperlegibleMono-Bold.ttf",
+    "assets/fonts/AtkinsonHyperlegibleMono/OFL.txt",
+]
+
+[[asset]]
+id = "font-fira-code"
+kind = "font"
+name = "Fira Code"
+author = "The Fira Code Project Authors"
+copyright = "Copyright 2014-2020 The Fira Code Project Authors"
+source = "https://github.com/tonsky/FiraCode"
+revision = "6.2"
+license = "OFL-1.1"
+license_file = "assets/fonts/FiraCode/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/tonsky/FiraCode/releases/download/6.2/Fira_Code_v6.2.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/firacode/OFL.txt. Catalog family name: Fira Code."
+distribution = "embedded"
+paths = [
+    "assets/fonts/FiraCode/FiraCode-Regular.ttf",
+    "assets/fonts/FiraCode/FiraCode-Medium.ttf",
+    "assets/fonts/FiraCode/FiraCode-SemiBold.ttf",
+    "assets/fonts/FiraCode/FiraCode-Bold.ttf",
+    "assets/fonts/FiraCode/OFL.txt",
+]
+
+[[asset]]
+id = "font-source-code-pro"
+kind = "font"
+name = "Source Code Pro"
+author = "Adobe Systems Incorporated"
+copyright = "Copyright 2010, 2012 Adobe Systems Incorporated"
+source = "https://github.com/adobe-fonts/source-code-pro"
+revision = "2.042R-u/1.062R-i/1.026R-vf"
+license = "OFL-1.1"
+license_file = "assets/fonts/SourceCodePro/OFL.txt"
+reserved_names = ["Source"]
+notes = "Upright static TTFs (Regular, Medium, Semibold, Bold) from the official upstream release archive https://github.com/adobe-fonts/source-code-pro/releases/download/2.042R-u%2F1.062R-i%2F1.026R-vf/TTF-source-code-pro-2.042R-u_1.062R-i.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/sourcecodepro/OFL.txt. Catalog family name: Source Code Pro."
+distribution = "embedded"
+paths = [
+    "assets/fonts/SourceCodePro/SourceCodePro-Regular.ttf",
+    "assets/fonts/SourceCodePro/SourceCodePro-Medium.ttf",
+    "assets/fonts/SourceCodePro/SourceCodePro-Semibold.ttf",
+    "assets/fonts/SourceCodePro/SourceCodePro-Bold.ttf",
+    "assets/fonts/SourceCodePro/OFL.txt",
+]
+
+[[asset]]
+id = "font-red-hat-mono"
+kind = "font"
+name = "Red Hat Mono"
+author = "The Red Hat Project Authors"
+copyright = "Copyright 2024 The Red Hat Project Authors"
+source = "https://github.com/RedHatOfficial/RedHatFont"
+revision = "6bb1048a6402b0076ea04f42951ec66263cd1437"
+license = "OFL-1.1"
+license_file = "assets/fonts/RedHatMono/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream repository files under fonts/Mono/RedHatMono/ttf/. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/redhatmono/OFL.txt. Catalog family name: Red Hat Mono."
+distribution = "embedded"
+paths = [
+    "assets/fonts/RedHatMono/RedHatMono-Regular.ttf",
+    "assets/fonts/RedHatMono/RedHatMono-Medium.ttf",
+    "assets/fonts/RedHatMono/RedHatMono-SemiBold.ttf",
+    "assets/fonts/RedHatMono/RedHatMono-Bold.ttf",
+    "assets/fonts/RedHatMono/OFL.txt",
+]
+
+[[asset]]
+id = "font-geist-mono"
+kind = "font"
+name = "Geist Mono"
+author = "The Geist Project Authors"
+copyright = "Copyright 2024 The Geist Project Authors"
+source = "https://github.com/vercel/geist-font"
+revision = "v1.9.2"
+license = "OFL-1.1"
+license_file = "assets/fonts/GeistMono/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/vercel/geist-font/releases/download/v1.9.2/geist-font-v1.9.2.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/geistmono/OFL.txt. Catalog family name: Geist Mono."
+distribution = "embedded"
+paths = [
+    "assets/fonts/GeistMono/GeistMono-Regular.ttf",
+    "assets/fonts/GeistMono/GeistMono-Medium.ttf",
+    "assets/fonts/GeistMono/GeistMono-SemiBold.ttf",
+    "assets/fonts/GeistMono/GeistMono-Bold.ttf",
+    "assets/fonts/GeistMono/OFL.txt",
+]
+
+[[asset]]
+id = "font-martian-mono"
+kind = "font"
+name = "Martian Mono"
+author = "The Martian Mono Project Authors"
+copyright = "Copyright 2021 The Martian Mono Project Authors"
+source = "https://github.com/evilmartians/mono"
+revision = "v1.1.0"
+license = "OFL-1.1"
+license_file = "assets/fonts/MartianMono/OFL.txt"
+notes = "Upright static TTFs (StdRg, StdMd, StdBd) from the official upstream release archive https://github.com/evilmartians/mono/releases/download/v1.1.0/martian-mono-1.1.0-ttf.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/martianmono/OFL.txt. Catalog family name: Martian Mono."
+distribution = "embedded"
+paths = [
+    "assets/fonts/MartianMono/MartianMono-StdRg.ttf",
+    "assets/fonts/MartianMono/MartianMono-StdMd.ttf",
+    "assets/fonts/MartianMono/MartianMono-StdBd.ttf",
+    "assets/fonts/MartianMono/OFL.txt",
+]
 # --- Bundled themes (adapted via gpui-component)
 
 [[asset]]
