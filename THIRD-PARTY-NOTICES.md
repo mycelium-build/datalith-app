@@ -15222,7 +15222,7 @@ Used by:
 - `serde_core` 1.0.229 — `MIT OR Apache-2.0` — <https://github.com/serde-rs/serde>
 - `serde_derive` 1.0.229 — `MIT OR Apache-2.0` — <https://github.com/serde-rs/serde>
 - `serde_derive_internals` 0.30.0 — `MIT OR Apache-2.0` — <https://github.com/serde-rs/serde>
-- `serde_json` 1.0.154 — `MIT OR Apache-2.0` — <https://github.com/serde-rs/json>
+- `serde_json` 1.0.157 — `MIT OR Apache-2.0` — <https://github.com/serde-rs/json>
 - `serde_repr` 0.1.21 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/serde-repr>
 - `serde_urlencoded` 0.7.1 — `MIT OR Apache-2.0` — <https://github.com/nox/serde_urlencoded>
 - `serde_yaml` 0.9.34+deprecated — `MIT OR Apache-2.0` — <https://github.com/dtolnay/serde-yaml>
