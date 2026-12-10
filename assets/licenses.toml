@@ -64,6 +64,19 @@ distribution = "embedded"
 paths = ["assets/themes/datalith.json"]
 
 [[asset]]
+id = "datalith-design-tokens"
+kind = "design"
+name = "Datalith design tokens"
+author = "Datalith"
+copyright = "Copyright (c) 2026 mycelium-build"
+source = "first-party"
+revision = "first-party"
+license = "MIT"
+license_file = "LICENSE"
+distribution = "embedded"
+paths = ["assets/design/tokens.toml"]
+
+[[asset]]
 id = "pixeloid"
 kind = "font"
 name = "Pixeloid Sans"

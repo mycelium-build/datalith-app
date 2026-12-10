@@ -14,6 +14,7 @@
 
 pub mod actions;
 pub mod contexts;
+pub mod design_tokens;
 pub mod editors;
 pub mod handler;
 pub mod icons;

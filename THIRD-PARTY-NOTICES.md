@@ -27,6 +27,16 @@ by hand.
 - Source: first-party (Datalith)
 - License text: LICENSE
 
+### Datalith design tokens
+
+- Identifier: `datalith-design-tokens`
+- Kind: design
+- Author: Datalith
+- Copyright: Copyright (c) 2026 mycelium-build
+- License: MIT
+- Source: first-party (Datalith)
+- License text: LICENSE
+
 ### Datalith pixel-art icons
 
 - Identifier: `datalith-pixel-icons`
@@ -284,7 +294,7 @@ The following license texts are reproduced in full for the bundled assets listed
 
 ### LICENSE
 
-Used by: Datalith application icon, Datalith pixel-art icons
+Used by: Datalith application icon, Datalith design tokens, Datalith pixel-art icons
 
 ```
 MIT License

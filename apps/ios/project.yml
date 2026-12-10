@@ -1,0 +1,72 @@
+# XcodeGen spec: `xcodegen generate` writes Datalith.xcodeproj, which is not committed.
+name: Datalith
+options:
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    # The core's static library is linked in place from the worktree's target directory.
+    CARGO_TARGET_DIR: $(SRCROOT)/../../target
+    "RUST_TRIPLE[sdk=iphonesimulator*]": aarch64-apple-ios-sim
+    "RUST_TRIPLE[sdk=iphoneos*]": aarch64-apple-ios
+    RUST_PROFILE: debug
+    SWIFT_VERSION: "5.0"
+    # The core is built for arm64 only.
+    ARCHS: arm64
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    GCC_TREAT_WARNINGS_AS_ERRORS: YES
+  configs:
+    Release:
+      RUST_PROFILE: release
+targets:
+  Datalith:
+    type: application
+    platform: iOS
+    sources:
+      - Datalith
+      - path: build/core/DatalithMobile.swift
+        optional: true
+    preBuildScripts:
+      - name: Build the core
+        basedOnDependencyAnalysis: false
+        outputFiles: ["$(SRCROOT)/build/core/DatalithMobile.swift"]
+        # A clean environment: Xcode's SDKROOT would point the host build of cargo at iOS.
+        script: |
+          mode=debug
+          [[ "$CONFIGURATION" == Release ]] && mode=release
+          /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+            CARGO_TARGET_DIR="$CARGO_TARGET_DIR" PLATFORM_NAME="$PLATFORM_NAME" \
+            IPHONEOS_DEPLOYMENT_TARGET="$IPHONEOS_DEPLOYMENT_TARGET" DEVELOPER_DIR="$DEVELOPER_DIR" \
+            "$SRCROOT/../../scripts/mobile/build-core.sh" ios "$mode" "$SRCROOT/build/core"
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: Datalith
+        UILaunchScreen: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(CARGO_TARGET_DIR)/$(RUST_TRIPLE)/$(RUST_PROFILE)"]
+        SWIFT_INCLUDE_PATHS: ["$(inherited)", "$(SRCROOT)/build/core/include"]
+        OTHER_LDFLAGS: ["$(inherited)", "-ldatalith_mobile"]
+  DatalithUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [DatalithUITests]
+    dependencies:
+      - target: Datalith
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Datalith
+        TARGETED_DEVICE_FAMILY: "1,2"
+schemes:
+  Datalith:
+    build:
+      targets:
+        Datalith: all
+    test:
+      targets: [DatalithUITests]

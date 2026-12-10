@@ -1,0 +1,21 @@
+# The design system's values, exported from Claude Design. Nobody edits this file by hand: an agent
+# rewrites it from the artifact, then runs scripts/mobile/design_tokens.py, which writes the Swift,
+# Kotlin and Rust constants (docs/plans/mobile-migration/design-system.md).
+# Colours are not here: they are the theme's (assets/themes), which the core reads.
+
+[source]
+# The Claude Design "Design System" artifact and the version imported. Empty until the first
+# import: until then the values below are placeholders.
+artifact = ""
+version = ""
+
+# Placeholder: gpui-component's defaults for the themes' `radius` and `radius.lg`.
+[radius]
+m = 6
+l = 8
+
+# Placeholder: no theme sets spacing.
+[space]
+s = 8
+m = 16
+l = 24
