@@ -198,6 +198,7 @@ fn render_row(row: &Row, cx: &gpui_kit::App) -> gpui_kit::Div {
         .flex()
         .items_center()
         .font_family(cx.theme().mono_font_family.clone())
+        .font_features(datalith_ui::fonts::code_font_features())
         .text_xs()
         .child(text.to_string());
 

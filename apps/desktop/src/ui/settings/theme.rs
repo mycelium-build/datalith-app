@@ -601,6 +601,7 @@ fn miniature(appearance: &ResolvedAppearance) -> impl IntoElement {
                                     .rounded_sm()
                                     .bg(theme.muted)
                                     .font_family(appearance.fonts().code().clone())
+                                    .font_features(datalith_ui::fonts::code_font_features())
                                     .child("build()"),
                             ),
                         )
