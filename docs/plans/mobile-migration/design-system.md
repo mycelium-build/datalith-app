@@ -49,6 +49,8 @@ and `project/components/*/README.md` are the reference; read them in the artifac
 
 ## Settled by Luca on 2026-12-11
 
+- **"Chest"** is the word people read for a vault, on mobile and, through a pending PR, on the
+  desktop. Code names (`datalith-vault`, `EmbeddedVault`) are not renamed for it.
 - **Fonts.** IBM Plex Sans, Literata, JetBrains Mono and the other design-system fonts arrive in
   `assets/fonts/` with PR #106. Once it is merged, `feat/mobile` is rebased onto `origin/main` and
   the apps take the fonts from there; nothing is copied into this branch. Until then the apps
@@ -76,8 +78,6 @@ and `project/components/*/README.md` are the reference; read them in the artifac
 
 ## Undecided in the design system, ask Luca
 
-- The design system calls a vault a "chest" ("Open a chest", `chest` icon); the desktop and
-  its documentation say "vault".
 - Priorities F to Z (proposed: `surface-sunken` / `text-muted`, no colour).
 - Desktop interface at 13 or 14 with Plex Sans.
 - Catppuccin Latte's contrast (accent 2.6:1, button label 2.8:1).

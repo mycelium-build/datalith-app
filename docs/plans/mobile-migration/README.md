@@ -36,12 +36,16 @@ For anything else on a device (a gesture, a posture, a setting), drive it with T
 A slice names the mockup it implements. Before coding it:
 
 1. Run the drift check (design-system.md, step 3).
-2. Read the mockup artifact (Artifact tool, `action: read`). It is a reference for layout and
-   components, not code to copy: the screen is written in SwiftUI and Compose with the system's
-   containers, the named components, the generated `Tokens`, the core's palette and text table.
+2. Read the mockup's artboards (Artifact tools, `list_files` then `read_file`). **The mockup is
+   the expected result**: what it shows (layout, words, icons, which button is primary, states)
+   is what the app shows. Its HTML is not code to copy: the screen is written in SwiftUI and
+   Compose with the system's containers, the named components, the generated `Tokens`, the
+   core's palette and text table.
 3. A value or component the mockup uses and the design system lacks is asked of Luca, to be
-   added in Claude Design and imported; it is never written into the app.
-4. The report shows the mockup next to captures in light, dark and the largest text size.
+   added in Claude Design and imported. Until then the screen does without it (the system's own
+   value, as for the 50 pt height of a large iOS button); it is never written into the app.
+4. The report shows the mockup next to captures in light, dark and the largest text size, and
+   lists every difference with its reason.
 
 ## Claude Design artifacts
 
