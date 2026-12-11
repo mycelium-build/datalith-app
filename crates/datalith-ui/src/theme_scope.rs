@@ -39,14 +39,6 @@ struct ThemedElement<E> {
     element: E,
 }
 
-impl<E: Element> IntoElement for ThemedElement<E> {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl<E: Element> Element for ThemedElement<E> {
     type RequestLayoutState = E::RequestLayoutState;
     type PrepaintState = E::PrepaintState;
