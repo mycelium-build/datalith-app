@@ -34,8 +34,8 @@ use gpui_kit::{
 
 use crate::app::settings as app_settings;
 use crate::ui::startup::{StartupAnimation, StartupType};
+use datalith_chest::{CatalogEvent, CatalogState, ChestCatalog};
 use datalith_ui::registry::{self, FileRegistry};
-use datalith_vault::{CatalogEvent, CatalogState, VaultCatalog};
 use palette::Palette;
 use settings::SettingsView;
 
@@ -67,14 +67,14 @@ pub struct DatalithView {
     pub(crate) pending_open: Option<PendingOpen>,
     workspace_machine_id: Option<String>,
     workspace_save_blocked: bool,
-    vault_transition_generation: u64,
-    pending_vault_path: Option<PathBuf>,
-    pending_vault_open: Option<PendingOpen>,
-    vault_transition_task: Task<()>,
-    pub(crate) vault_catalog: Option<VaultCatalog>,
+    chest_transition_generation: u64,
+    pending_chest_path: Option<PathBuf>,
+    pending_chest_open: Option<PendingOpen>,
+    chest_transition_task: Task<()>,
+    pub(crate) chest_catalog: Option<ChestCatalog>,
     pub(crate) catalog_updates: Option<std::sync::mpsc::Receiver<CatalogEvent>>,
-    vault_load_generation: u64, // prevent bug when switching vault
-    vault_db_ready_notified: bool,
+    chest_load_generation: u64, // prevent bug when switching chest
+    chest_db_ready_notified: bool,
     catalog_load_task: Task<()>,
     catalog_poll_task: Task<()>,
     pub(crate) pending_external_updates: Vec<PathBuf>,
@@ -91,7 +91,7 @@ pub struct DatalithView {
     pub(crate) expanded_tree_ids: Vec<SharedString>,
     pub(crate) focus_sidebar_requested: bool,
     pub(crate) focus_editor_requested: bool,
-    vault_selector_focus_handle: FocusHandle,
+    chest_selector_focus_handle: FocusHandle,
     workspace_focus_handle: FocusHandle,
     sidebar_focus_handle: FocusHandle,
     pub(crate) last_sidebar_selection: Option<PathBuf>,
@@ -142,19 +142,19 @@ impl DatalithView {
             update_control,
             tree_state,
             root_path: None,
-            root_name: "No vault opened".into(),
+            root_name: "No chest opened".into(),
             tabs: tabs::Tabs::new(),
             pending_open: None,
             workspace_machine_id,
             workspace_save_blocked: false,
-            vault_transition_generation: 0,
-            pending_vault_path: None,
-            pending_vault_open: None,
-            vault_transition_task: Task::ready(()),
-            vault_catalog: None,
+            chest_transition_generation: 0,
+            pending_chest_path: None,
+            pending_chest_open: None,
+            chest_transition_task: Task::ready(()),
+            chest_catalog: None,
             catalog_updates: None,
-            vault_load_generation: 0,
-            vault_db_ready_notified: false,
+            chest_load_generation: 0,
+            chest_db_ready_notified: false,
             catalog_load_task: Task::ready(()),
             catalog_poll_task: Task::ready(()),
             pending_external_updates: Vec::new(),
@@ -172,7 +172,7 @@ impl DatalithView {
             expanded_tree_ids: Vec::new(),
             focus_sidebar_requested: false,
             focus_editor_requested: false,
-            vault_selector_focus_handle: cx.focus_handle(),
+            chest_selector_focus_handle: cx.focus_handle(),
             workspace_focus_handle: cx.focus_handle(),
             sidebar_focus_handle,
             last_sidebar_selection: None,
@@ -238,13 +238,13 @@ impl DatalithView {
         })
     }
 
-    fn use_vault_catalog(&mut self, catalog: VaultCatalog, cx: &Context<Self>) {
+    fn use_chest_catalog(&mut self, catalog: ChestCatalog, cx: &Context<Self>) {
         self.catalog_updates = Some(catalog.events());
-        self.vault_catalog = Some(catalog);
+        self.chest_catalog = Some(catalog);
         self.start_catalog_polling(cx);
         if self.palette.open {
             self.palette
-                .refresh(self.vault_catalog.as_ref(), &self.tabs.open_paths());
+                .refresh(self.chest_catalog.as_ref(), &self.tabs.open_paths());
         }
         self.pending_notifications
             .push(notifications::catalog_loading());
@@ -273,15 +273,15 @@ impl DatalithView {
         if catalog_changed && self.palette.open {
             let open_files = self.tabs.open_paths();
             self.palette
-                .refresh(self.vault_catalog.as_ref(), &open_files);
+                .refresh(self.chest_catalog.as_ref(), &open_files);
         }
     }
 
     fn drain_catalog_updates(&self) -> (Vec<PathBuf>, bool, bool) {
         let mut changed_paths = Vec::new();
-        let mut catalog_changed = !self.vault_db_ready_notified
+        let mut catalog_changed = !self.chest_db_ready_notified
             && self
-                .vault_catalog
+                .chest_catalog
                 .as_ref()
                 .is_some_and(|catalog| catalog.state() == CatalogState::Ready);
         let mut structure_changed = false;
@@ -301,14 +301,14 @@ impl DatalithView {
         structure_changed: &mut bool,
         cx: &mut Context<Self>,
     ) {
-        let catalog_state = self.vault_catalog.as_ref().map(VaultCatalog::state);
+        let catalog_state = self.chest_catalog.as_ref().map(ChestCatalog::state);
         match catalog_state {
             Some(CatalogState::Ready) => {
                 self.on_catalog_ready(changed_paths, structure_changed, cx);
             }
             Some(CatalogState::Failed) => {
                 self.pending_notifications
-                    .push(notifications::vault_db_failed_to_load());
+                    .push(notifications::chest_db_failed_to_load());
             }
             _ => {}
         }
@@ -320,9 +320,9 @@ impl DatalithView {
         structure_changed: &mut bool,
         cx: &mut Context<Self>,
     ) {
-        if !self.vault_db_ready_notified {
+        if !self.chest_db_ready_notified {
             if let (Some(catalog), Some(root)) =
-                (self.vault_catalog.clone(), self.root_path.clone())
+                (self.chest_catalog.clone(), self.root_path.clone())
             {
                 changed_paths.extend(
                     self.tabs
@@ -332,15 +332,15 @@ impl DatalithView {
                 );
                 self.set_catalog_on_tabs(&catalog, &root, cx);
             }
-            self.vault_db_ready_notified = true;
+            self.chest_db_ready_notified = true;
             self.pending_notifications
-                .push(notifications::vault_db_ready());
+                .push(notifications::chest_db_ready());
         }
         self.refresh_tree(cx);
         *structure_changed = false;
     }
 
-    fn set_catalog_on_tabs(&self, catalog: &VaultCatalog, root: &Path, cx: &mut Context<Self>) {
+    fn set_catalog_on_tabs(&self, catalog: &ChestCatalog, root: &Path, cx: &mut Context<Self>) {
         let handlers = self
             .tabs
             .iter_documents()
@@ -350,7 +350,7 @@ impl DatalithView {
         for handler in handlers {
             let catalog = catalog.clone();
             handler.update(cx, |handler, cx| {
-                handler.set_vault_catalog(catalog, cx);
+                handler.set_chest_catalog(catalog, cx);
             });
         }
     }
@@ -366,7 +366,7 @@ impl DatalithView {
         }
         for removed in changed_paths
             .iter()
-            .filter(|path| !datalith_vault::source::exists(path))
+            .filter(|path| !datalith_chest::source::exists(path))
         {
             self.close_tabs_under(removed, cx);
         }
@@ -383,11 +383,11 @@ impl DatalithView {
         };
         let base_name = format!("New Note.{extension}");
         let content = if extension == "base" {
-            datalith_vault::file_ops::NEW_BASE_CONTENT
+            datalith_chest::file_ops::NEW_BASE_CONTENT
         } else {
             ""
         };
-        match datalith_vault::file_ops::create(&root, &base_name, content) {
+        match datalith_chest::file_ops::create(&root, &base_name, content) {
             Ok(path) => {
                 self.pending_open = Some(PendingOpen::Created(path));
             }

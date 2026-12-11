@@ -13,17 +13,17 @@ use crate::ui::{
     DatalithView, PendingOpen, notifications,
     settings::{DOCS_URL, SettingsView},
 };
+use datalith_chest::CatalogState;
+use datalith_chest::file_ops;
 use datalith_ui::handler::FileHandlerEvent;
-use datalith_vault::CatalogState;
-use datalith_vault::file_ops;
 
 pub use datalith_ui::actions::*;
 
 actions!(
     datalith,
     [
-        OpenVault,
-        OpenVaultSelector,
+        OpenChest,
+        OpenChestSelector,
         ToggleSearch,
         ClosePalette,
         ToggleQuickSwitcher,
@@ -75,14 +75,14 @@ macro_rules! with_view {
     };
 }
 
-// Keyboard and menu commands share the same vault capability check.
+// Keyboard and menu commands share the same chest capability check.
 macro_rules! with_writable_view {
     ($cx:expr, |$view:ident, $cx2:ident| $body:block) => {
         with_view!($cx, |$view, $cx2| {
             if $view
                 .root_path
                 .as_deref()
-                .is_some_and(datalith_vault::source::is_read_only)
+                .is_some_and(datalith_chest::source::is_read_only)
             {
                 return;
             }
@@ -94,7 +94,7 @@ macro_rules! with_writable_view {
 pub fn register(cx: &mut App) {
     cx.on_action(quit);
     cx.on_action(check_for_updates);
-    cx.on_action(open_vault);
+    cx.on_action(open_chest);
     cx.on_action(toggle_search);
     cx.on_action(toggle_quick_switcher);
     cx.on_action(close_palette);
@@ -139,7 +139,7 @@ fn quit(_: &Quit, cx: &mut App) {
     cx.quit();
 }
 
-pub fn open_vault(_: &OpenVault, cx: &mut App) {
+pub fn open_chest(_: &OpenChest, cx: &mut App) {
     let rx = cx.prompt_for_paths(PathPromptOptions {
         files: false,
         directories: true,
@@ -150,14 +150,14 @@ pub fn open_vault(_: &OpenVault, cx: &mut App) {
         if let Ok(Ok(Some(paths))) = rx.await
             && let Some(path) = paths.into_iter().next()
         {
-            cx.update(|cx| open_vault_path(path, None, cx));
+            cx.update(|cx| open_chest_path(path, None, cx));
         }
     })
     .detach();
 }
 
-/// Route vault selection through the main window so transition and document opening stay ordered.
-pub fn open_vault_path(path: PathBuf, pending: Option<PendingOpen>, cx: &mut App) {
+/// Route chest selection through the main window so transition and document opening stay ordered.
+pub fn open_chest_path(path: PathBuf, pending: Option<PendingOpen>, cx: &mut App) {
     let view = cx.global::<AppState>().view.clone();
     if let Some(view) = view
         && let Some(handle) = cx.windows().first().copied()
@@ -180,7 +180,7 @@ pub fn toggle_search(_: &ToggleSearch, cx: &mut App) {
                 view.palette.open_as(PaletteKind::Search);
                 let query = view.palette.search_query.clone();
                 if !query.trim().is_empty() {
-                    view.palette.search(view.vault_catalog.as_ref(), &query);
+                    view.palette.search(view.chest_catalog.as_ref(), &query);
                 }
             }
             cx.notify();
@@ -199,7 +199,7 @@ pub fn toggle_quick_switcher(_: &ToggleQuickSwitcher, cx: &mut App) {
                 let open = view.tabs.open_paths();
                 let query = view.palette.qs_query.clone();
                 view.palette
-                    .refresh_quick_switcher(view.vault_catalog.as_ref(), &open, &query);
+                    .refresh_quick_switcher(view.chest_catalog.as_ref(), &open, &query);
             }
             cx.notify();
         },
@@ -269,7 +269,7 @@ pub fn handle_new_folder(_: &NewFolder, target: Option<PathBuf>, cx: &mut App) {
 pub fn handle_rename(_: &Rename, target: Option<PathBuf>, cx: &mut App) {
     with_writable_view!(cx, |view, cx| {
         let catalog_blocked = view
-            .vault_catalog
+            .chest_catalog
             .as_ref()
             .is_none_or(|c| c.state() != CatalogState::Ready);
         if catalog_blocked {

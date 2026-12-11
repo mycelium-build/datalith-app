@@ -14,8 +14,8 @@
 )]
 
 pub mod api;
+pub mod chests;
 pub mod error;
-pub mod vaults;
 
 use std::net::TcpListener;
 use std::sync::Arc;
@@ -85,7 +85,7 @@ impl ServerManager {
             .map_or(ServerStatus::Stopped, ServerStatus::Failed)
     }
 
-    /// Applies the configured port, token and vault provider, or stops the listener.
+    /// Applies the configured port, token and chest provider, or stops the listener.
     ///
     /// # Errors
     /// Returns an error if binding the listener or starting the server thread fails.

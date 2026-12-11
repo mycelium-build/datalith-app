@@ -89,12 +89,12 @@ jobs:
           manifest_inputs='^(scripts/(updates/|prepare-release\.py$|test_prepare_release\.py$)|packager\.(stable|preview)\.toml$|packaging/|assets/logo/|\.github/workflows/ci\.yml$)'
           manifest="$(flag "$manifest_inputs")"
           # Files the ci job (fmt, clippy, tests) never reads: docs, contributor and release
-          # tooling, other workflows. docs/vault/ is embedded in the binary and read by tests, and
+          # tooling, other workflows. docs/chest/ is embedded in the binary and read by tests, and
           # ci.yml tests itself, so both count as code. Anything else counts as code too.
           untested='^(README\.md|CHANGELOG\.md|CONTRIBUTING\.md|todo\.txt|renovate\.json|\.pre-commit-config\.yaml|release-please-config\.json|\.release-please-manifest\.json|deny\.toml|nfpm\.yaml|packager\.(stable|preview)\.toml|\.agents/|\.github/|docs/|packaging/|scripts/(hooks|licenses)/|scripts/lib/tools\.sh$|scripts/tool-versions\.env$|scripts/[^/]+\.py$|scripts/updates/[^/]+\.py$)'
           touches_code() {
             [[ "$1" == "*" ]] || grep -vE "$untested" <<<"$1" | grep -q . \
-              || grep -qE '^(docs/vault/|\.github/workflows/ci\.yml$)' <<<"$1"
+              || grep -qE '^(docs/chest/|\.github/workflows/ci\.yml$)' <<<"$1"
           }
           if touches_code "$changed"; then code=true; else code=false; fi
           # Inputs of the Rust cache key: main must rebuild to refresh it when they change.

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::contexts::{BASE_CONTEXT, NOTE_CONTEXT, TODO_LIST_CONTEXT};
 use crate::editors::EditorKind;
 use crate::viewers::ViewerKind;
-use datalith_vault::VaultCatalog;
+use datalith_chest::ChestCatalog;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReloadOutcome {
@@ -144,12 +144,12 @@ impl FileHandler {
         cx.notify();
     }
 
-    pub fn set_vault_catalog(&mut self, catalog: VaultCatalog, cx: &mut Context<Self>) {
+    pub fn set_chest_catalog(&mut self, catalog: ChestCatalog, cx: &mut Context<Self>) {
         if let Some(editor) = &mut self.editor {
-            editor.set_vault_catalog(catalog.clone(), cx);
+            editor.set_chest_catalog(catalog.clone(), cx);
         }
         if let Some(viewer) = &self.viewer {
-            viewer.set_vault_catalog(catalog, cx);
+            viewer.set_chest_catalog(catalog, cx);
         }
     }
 

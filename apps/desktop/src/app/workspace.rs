@@ -1,4 +1,4 @@
-//! Per-vault workspace state and its local machine identity.
+//! Per-chest workspace state and its local machine identity.
 
 use std::collections::HashSet;
 use std::fs;
@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use datalith_chest::path::{path_from_chest_relative, path_to_chest_relative};
 use datalith_ui::handler::ViewMode;
-use datalith_vault::path::{path_from_vault_relative, path_to_vault_relative};
 
 const CURRENT_WORKSPACE_SCHEMA_VERSION: u32 = 1;
 
@@ -61,7 +61,7 @@ impl WorkspaceTab {
     }
 }
 
-/// A snapshot belonging to one vault and one machine.
+/// A snapshot belonging to one chest and one machine.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Workspace {
     pub(crate) tabs: Vec<WorkspaceTab>,
@@ -71,12 +71,12 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// Load this machine's workspace for `vault_root`.
+    /// Load this machine's workspace for `chest_root`.
     ///
     /// `Ok(None)` means no workspace has been saved.
     /// A saved workspace with no tabs is `Ok(Some(Workspace::default()))`.
-    pub fn load(vault_root: &Path, machine_id: &str) -> Result<Option<Self>> {
-        let file = workspace_file_path(vault_root, machine_id)?;
+    pub fn load(chest_root: &Path, machine_id: &str) -> Result<Option<Self>> {
+        let file = workspace_file_path(chest_root, machine_id)?;
         let json = match fs::read_to_string(&file) {
             Ok(json) => json,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -102,7 +102,7 @@ impl Workspace {
                     tab.id,
                     tab.path
                         .as_deref()
-                        .map(|path| path_from_vault_relative(path, vault_root))
+                        .map(|path| path_from_chest_relative(path, chest_root))
                         .transpose()?
                         .flatten(),
                     tab.mode,
@@ -112,7 +112,7 @@ impl Workspace {
         let expanded_folders = stored
             .expanded_folders
             .iter()
-            .map(|path| path_from_vault_relative(path, vault_root))
+            .map(|path| path_from_chest_relative(path, chest_root))
             .collect::<Result<Vec<_>>>()?
             .into_iter()
             .flatten()
@@ -120,7 +120,7 @@ impl Workspace {
         let sidebar_selection = stored
             .sidebar_selection
             .as_deref()
-            .map(|path| path_from_vault_relative(path, vault_root))
+            .map(|path| path_from_chest_relative(path, chest_root))
             .transpose()?
             .flatten();
         let workspace = Self {
@@ -134,7 +134,7 @@ impl Workspace {
     }
 
     /// Save this workspace atomically, preserving the previous file if the write fails.
-    pub fn save(&self, vault_root: &Path, machine_id: &str) -> Result<()> {
+    pub fn save(&self, chest_root: &Path, machine_id: &str) -> Result<()> {
         self.validate_tab_ids()?;
         let stored = StoredWorkspace {
             schema_version: CURRENT_WORKSPACE_SCHEMA_VERSION,
@@ -147,7 +147,7 @@ impl Workspace {
                         path: tab
                             .path
                             .as_deref()
-                            .map(|path| path_to_vault_relative(path, vault_root))
+                            .map(|path| path_to_chest_relative(path, chest_root))
                             .transpose()?
                             .flatten(),
                         mode: tab.mode,
@@ -158,7 +158,7 @@ impl Workspace {
             expanded_folders: self
                 .expanded_folders
                 .iter()
-                .map(|path| path_to_vault_relative(path, vault_root))
+                .map(|path| path_to_chest_relative(path, chest_root))
                 .collect::<Result<Vec<_>>>()?
                 .into_iter()
                 .flatten()
@@ -166,11 +166,11 @@ impl Workspace {
             sidebar_selection: self
                 .sidebar_selection
                 .as_deref()
-                .map(|path| path_to_vault_relative(path, vault_root))
+                .map(|path| path_to_chest_relative(path, chest_root))
                 .transpose()?
                 .flatten(),
         };
-        let file = workspace_file_path(vault_root, machine_id)?;
+        let file = workspace_file_path(chest_root, machine_id)?;
         let json = serde_json::to_vec_pretty(&stored).context("Failed to serialize workspace")?;
         super::atomic_file::write(&file, &json).context("Failed to write workspace")
     }
@@ -210,17 +210,17 @@ struct StoredWorkspaceTab {
     mode: ViewMode,
 }
 
-fn workspace_file_path(vault_root: &Path, machine_id: &str) -> Result<PathBuf> {
+fn workspace_file_path(chest_root: &Path, machine_id: &str) -> Result<PathBuf> {
     let channel = crate::channel::Channel::current();
-    if datalith_vault::source::is_read_only(vault_root) {
-        let vault = datalith_vault::source::embedded_vault(vault_root)
-            .filter(|vault| vault.root() == vault_root)
-            .context("Unknown immutable vault workspace")?;
+    if datalith_chest::source::is_read_only(chest_root) {
+        let chest = datalith_chest::source::embedded_chest(chest_root)
+            .filter(|chest| chest.root() == chest_root)
+            .context("Unknown immutable chest workspace")?;
         return Ok(channel
             .immutable_workspace_dir()
-            .join(format!("{}.json", vault.id())));
+            .join(format!("{}.json", chest.id())));
     }
-    channel.workspace_file(vault_root, machine_id)
+    channel.workspace_file(chest_root, machine_id)
 }
 
 #[cfg(test)]
@@ -240,7 +240,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_and_saved_empty_workspaces_are_distinct_and_files_are_vault_relative() {
+    fn missing_and_saved_empty_workspaces_are_distinct_and_files_are_chest_relative() {
         let root = temp_root("empty");
         let machine = "a1";
         assert_eq!(Workspace::load(&root, machine).expect("load missing"), None);
@@ -288,21 +288,21 @@ mod tests {
             None
         );
 
-        let other_vault = temp_root("other-vault");
+        let other_chest = temp_root("other-chest");
         Workspace::default()
-            .save(&other_vault, machine)
-            .expect("save another vault workspace");
+            .save(&other_chest, machine)
+            .expect("save another chest workspace");
         assert_eq!(
-            Workspace::load(&other_vault, machine).expect("load another vault"),
+            Workspace::load(&other_chest, machine).expect("load another chest"),
             Some(Workspace::default())
         );
         assert_ne!(
-            workspace_file_path(&root, machine).expect("first vault workspace path"),
-            workspace_file_path(&other_vault, machine).expect("second vault workspace path")
+            workspace_file_path(&root, machine).expect("first chest workspace path"),
+            workspace_file_path(&other_chest, machine).expect("second chest workspace path")
         );
 
         let _ = fs::remove_dir_all(root);
-        let _ = fs::remove_dir_all(other_vault);
+        let _ = fs::remove_dir_all(other_chest);
     }
 
     #[test]
@@ -363,7 +363,7 @@ mod tests {
     }
 
     #[test]
-    fn vault_root_entries_are_filtered_from_saved_and_loaded_workspaces() {
+    fn chest_root_entries_are_filtered_from_saved_and_loaded_workspaces() {
         let root = temp_root("root-filter");
         let machine = "c3";
         let id = TabId::new();

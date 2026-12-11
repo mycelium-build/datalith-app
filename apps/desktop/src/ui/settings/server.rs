@@ -41,7 +41,7 @@ impl SettingsView {
                 },
             ),
         )
-        .description("Let external apps interact with your vaults, like the Datalith Clipper browser extension.")
+        .description("Let external apps interact with your chests, like the Datalith Clipper browser extension.")
     }
 
     fn port_item() -> SettingItem {

@@ -279,7 +279,7 @@ fn render_table_item(
     handler: &gpui_kit::WeakEntity<crate::handler::FileHandler>,
     view_entity: &gpui_kit::Entity<BaseViewState>,
     edit: Option<&super::cells::CellEdit>,
-    catalog: Option<&datalith_vault::VaultCatalog>,
+    catalog: Option<&datalith_chest::ChestCatalog>,
     theme: &Theme,
 ) -> AnyElement {
     let Some(item) = snapshot.items.get(index) else {
@@ -396,12 +396,12 @@ fn render_table_row(
     handler: &gpui_kit::WeakEntity<crate::handler::FileHandler>,
     view_entity: &gpui_kit::Entity<BaseViewState>,
     edit: Option<&super::cells::CellEdit>,
-    catalog: Option<&datalith_vault::VaultCatalog>,
+    catalog: Option<&datalith_chest::ChestCatalog>,
     theme: &Theme,
 ) -> AnyElement {
     let table = view.as_table().copied().unwrap_or_default();
     let read_only = catalog.is_none_or(|catalog| {
-        datalith_vault::source::is_read_only(&catalog.root().join(&row.path))
+        datalith_chest::source::is_read_only(&catalog.root().join(&row.path))
     });
     let has_frontmatter = catalog.is_some_and(|catalog| catalog.has_yaml_frontmatter(&row.path));
     div()

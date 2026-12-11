@@ -12,9 +12,9 @@ use gpui_kit::{
     prelude::FluentBuilder, px,
 };
 
+use datalith_chest::file_ops;
+use datalith_chest::source;
 use datalith_core::base::BaseView;
-use datalith_vault::file_ops;
-use datalith_vault::source;
 
 use super::cards;
 use super::cells::render_property_cell;
@@ -125,7 +125,7 @@ fn folder_drop_destination(note: &Path, folder: &Path) -> Option<PathBuf> {
     if note.parent() == Some(folder) {
         return None;
     }
-    Some(datalith_vault::path::unique_path(
+    Some(datalith_chest::path::unique_path(
         folder,
         &note.file_name()?.to_string_lossy(),
     ))
@@ -253,7 +253,7 @@ impl BaseViewState {
             let Some(destination) = folder_drop_destination(&old_absolute, &destination_dir) else {
                 return;
             };
-            datalith_vault::file_ops::rename(&catalog, &old_absolute, &destination).map(|_result| {
+            datalith_chest::file_ops::rename(&catalog, &old_absolute, &destination).map(|_result| {
                 catalog.refresh_paths(vec![old_absolute, destination]);
             })
         } else {

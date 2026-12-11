@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 
 use crate::app::keymap::FILE_TREE_CONTEXT;
-use datalith_vault::path::display_name;
+use datalith_chest::path::display_name;
 
 use super::DatalithView;
 
@@ -183,7 +183,7 @@ impl DatalithView {
                 .tree_state
                 .read(cx)
                 .selected_entry()
-                .filter(|entry| !entry.is_expanded() && datalith_vault::source::is_dir(path))
+                .filter(|entry| !entry.is_expanded() && datalith_chest::source::is_dir(path))
                 .map(|entry| entry.item().id.clone());
             if let Some(id) = closed_folder {
                 self.expand_tree_item(&id, cx);
@@ -206,7 +206,7 @@ impl DatalithView {
             display_name(path).to_owned(),
         );
         if !self.select_cached_item(&item, cx) {
-            // The file may have been created before the vault watcher delivered its update.
+            // The file may have been created before the chest watcher delivered its update.
             self.refresh_tree(cx);
             if !self.select_cached_item(&item, cx) {
                 return false;

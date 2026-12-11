@@ -10,8 +10,8 @@ use gpui_kit::{Context, ElementId, IntoElement, ParentElement, SharedString, Sty
 use super::NavigationAction;
 use crate::app::actions::{CloseTab, GoBack, GoForward, NewTab, ToggleEditorMode};
 use crate::ui::DatalithView;
+use datalith_chest::path::display_name;
 use datalith_ui::icons::DatalithIcon;
-use datalith_vault::path::display_name;
 
 impl DatalithView {
     pub(crate) fn render_tab_bar(&self, cx: &Context<Self>) -> impl IntoElement {

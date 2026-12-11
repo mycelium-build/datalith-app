@@ -4,11 +4,11 @@ use gpui_kit::component::{WindowExt as _, tree::TreeItem};
 use gpui_kit::{Context, SharedString, Window};
 
 use super::file_tree::build_file_items_with_expanded;
-use datalith_vault::path::display_name;
+use datalith_chest::path::display_name;
 
 use crate::app::AppState;
 use crate::ui::{DatalithView, notifications};
-use datalith_vault::file_ops::{self, Deleted};
+use datalith_chest::file_ops::{self, Deleted};
 
 /// How many deletions Undo keeps track of.
 const DELETED_HISTORY: usize = 20;

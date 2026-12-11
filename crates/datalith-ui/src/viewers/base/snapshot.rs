@@ -3,9 +3,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
+use datalith_chest::{BaseDocument, BaseQuery, ChestCatalog, SummaryRef};
 use datalith_core::base::{BaseDefinition, DisplayProperty, HARD_RESULT_LIMIT, Summary, ViewType};
 use datalith_core::filter::PropertyPath;
-use datalith_vault::{BaseDocument, BaseQuery, SummaryRef, VaultCatalog};
 
 use super::cards;
 use super::cells::format_scalar_text;
@@ -285,7 +285,7 @@ pub(super) fn file_name(path: &std::path::Path) -> Option<&str> {
 pub(super) async fn load_snapshot(
     definition: BaseDefinition,
     selected_name: Option<&str>,
-    catalog: VaultCatalog,
+    catalog: ChestCatalog,
 ) -> anyhow::Result<BaseSnapshot> {
     let view_index = selected_name
         .and_then(|name| definition.views.iter().position(|view| view.name == name))

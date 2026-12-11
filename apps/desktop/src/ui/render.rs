@@ -34,7 +34,7 @@ impl Render for DatalithView {
         if self.palette.needs_focus {
             let open_paths = self.tabs.open_paths();
             self.palette
-                .focus_input(window, cx, self.vault_catalog.as_ref(), &open_paths);
+                .focus_input(window, cx, self.chest_catalog.as_ref(), &open_paths);
         }
 
         if self.startup.is_none() {
@@ -119,12 +119,12 @@ impl Render for DatalithView {
             layout = layout.child(self.licenses.render_overlay(cx));
         }
 
-        let vault_selector = self.vault_selector_focus_handle.clone();
+        let chest_selector = self.chest_selector_focus_handle.clone();
         v_flex()
             .track_focus(&self.workspace_focus_handle)
             .on_action(
-                move |_: &crate::app::actions::OpenVaultSelector, window, cx| {
-                    vault_selector.dispatch_action(
+                move |_: &crate::app::actions::OpenChestSelector, window, cx| {
+                    chest_selector.dispatch_action(
                         &gpui_kit::base::actions::Confirm { secondary: false },
                         window,
                         cx,
@@ -332,13 +332,13 @@ impl DatalithView {
         let read_only = self
             .root_path
             .as_deref()
-            .is_some_and(datalith_vault::source::is_read_only);
+            .is_some_and(datalith_chest::source::is_read_only);
         if self.tabs.is_empty() {
             return if self.root_path.is_none() {
-                Self::render_empty_hint(cx, "Select a folder from the vault selector")
+                Self::render_empty_hint(cx, "Select a folder from the chest selector")
                     .into_any_element()
             } else if read_only {
-                Self::render_empty_hint(cx, "Open a personal vault to create notes")
+                Self::render_empty_hint(cx, "Open a personal chest to create notes")
                     .into_any_element()
             } else {
                 Self::render_quick_start(cx).into_any_element()
@@ -351,7 +351,7 @@ impl DatalithView {
         let content = match active_tab {
             super::tabs::Tab::Document(tab) if tab.path().is_none() => {
                 if read_only {
-                    Self::render_empty_hint(cx, "Open a personal vault to create notes")
+                    Self::render_empty_hint(cx, "Open a personal chest to create notes")
                         .into_any_element()
                 } else {
                     Self::render_quick_start(cx).into_any_element()

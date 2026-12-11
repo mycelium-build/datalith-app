@@ -20,7 +20,7 @@ mod app;
 mod channel;
 mod server;
 mod ui;
-use datalith_vault as vault;
+use datalith_chest as chest;
 
 fn main() {
     let channel = channel::Channel::current();
@@ -52,8 +52,8 @@ fn main() {
         let settings = app::settings::snapshot();
         let first_startup = !settings.onboarding_complete;
         let root = settings
-            .last_vault
-            .or_else(|| first_startup.then(app::docs::docs_vault_path));
+            .last_chest
+            .or_else(|| first_startup.then(app::docs::docs_chest_path));
 
         app::deeplink::start(cx);
         if let Err(error) = server::sync() {

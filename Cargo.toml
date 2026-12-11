@@ -5,7 +5,7 @@ members = [
   "crates/datalith-core",
   "crates/datalith-server",
   "crates/datalith-ui",
-  "crates/datalith-vault",
+  "crates/datalith-chest",
 ]
 # `cargo build`, `cargo run` and `cargo build --release` at the root build the desktop app.
 default-members = ["apps/desktop"]
@@ -21,7 +21,7 @@ publish = false
 datalith-core = { path = "crates/datalith-core" }
 datalith-server = { path = "crates/datalith-server" }
 datalith-ui = { path = "crates/datalith-ui" }
-datalith-vault = { path = "crates/datalith-vault" }
+datalith-chest = { path = "crates/datalith-chest" }
 
 gpui-kit = { version = "0.9.0", features = [
   "tree-sitter-markdown",

@@ -9,7 +9,7 @@ use self::image::ImageViewer;
 use self::markdown::MarkdownViewer;
 
 use crate::handler::FileHandler;
-use datalith_vault::VaultCatalog;
+use datalith_chest::ChestCatalog;
 
 pub enum ViewerKind {
     Base(BaseViewer),
@@ -41,9 +41,9 @@ impl ViewerKind {
         }
     }
 
-    pub fn set_vault_catalog(&self, catalog: VaultCatalog, cx: &mut Context<FileHandler>) {
+    pub fn set_chest_catalog(&self, catalog: ChestCatalog, cx: &mut Context<FileHandler>) {
         match self {
-            Self::Base(viewer) => viewer.set_vault_catalog(catalog, cx),
+            Self::Base(viewer) => viewer.set_chest_catalog(catalog, cx),
             Self::Markdown(_) | Self::Image(_) => {}
         }
     }

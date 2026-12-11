@@ -8,7 +8,7 @@ use gpui_kit::{
 
 use crate::actions::{Bold, InsertWikiLink, Italic};
 use crate::{BASE_FONT_SIZE, LINE_HEIGHT};
-use datalith_vault::VaultCatalog;
+use datalith_chest::ChestCatalog;
 
 mod wikilink;
 
@@ -23,7 +23,7 @@ pub struct MarkdownEditor {
 
 impl MarkdownEditor {
     pub fn new_state(path: &Path, window: &mut Window, cx: &mut App) -> Entity<EditorState> {
-        let content = datalith_vault::source::read_to_string(path).unwrap_or_default();
+        let content = datalith_chest::source::read_to_string(path).unwrap_or_default();
         cx.new(|cx| {
             EditorState::new(window, cx)
                 .language("markdown")
@@ -43,7 +43,7 @@ impl MarkdownEditor {
         }
     }
 
-    pub fn set_vault_catalog(&mut self, catalog: VaultCatalog, cx: &mut App) {
+    pub fn set_chest_catalog(&mut self, catalog: ChestCatalog, cx: &mut App) {
         if self.read_only {
             return;
         }

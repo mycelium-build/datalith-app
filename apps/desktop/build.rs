@@ -54,13 +54,13 @@ fn bundle_docs() -> Result<(), Box<dyn std::error::Error>> {
         Ok(())
     }
 
-    println!("cargo:rerun-if-changed=../../docs/vault");
-    let root = Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("../../docs/vault");
+    println!("cargo:rerun-if-changed=../../docs/chest");
+    let root = Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("../../docs/chest");
     let mut output = String::from("const DOCS_FILES: &[(&str, &[u8])] = &[\n");
     collect(&root, &root, &mut output)?;
     output.push_str("];\n");
     std::fs::write(
-        Path::new(&std::env::var("OUT_DIR")?).join("docs_vault.rs"),
+        Path::new(&std::env::var("OUT_DIR")?).join("docs_chest.rs"),
         output,
     )?;
     Ok(())

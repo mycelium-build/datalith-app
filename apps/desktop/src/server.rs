@@ -1,12 +1,12 @@
 use crate::app::settings;
 pub use datalith_server::{BIND_HOST, ServerStatus};
-use datalith_server::{ServerConfig, ServerManager, api::ApiContext, vaults};
+use datalith_server::{ServerConfig, ServerManager, api::ApiContext, chests};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
-/// The vaults clients may save into, last used first.
-fn configured_vaults() -> Vec<vaults::Vault> {
-    settings::known_vault_paths()
+/// The chests clients may save into, last used first.
+fn configured_chests() -> Vec<chests::Chest> {
+    settings::known_chest_paths()
         .into_iter()
-        .map(|path| vaults::Vault {
+        .map(|path| chests::Chest {
             name: path.file_name().map_or_else(
                 || path.to_string_lossy().into_owned(),
                 |name| name.to_string_lossy().into_owned(),
@@ -32,7 +32,7 @@ pub fn sync() -> Result<(), String> {
     });
     let context = config
         .as_ref()
-        .map(|config| ApiContext::new(config.token.clone(), Arc::new(configured_vaults)));
+        .map(|config| ApiContext::new(config.token.clone(), Arc::new(configured_chests)));
     manager_lock().apply_with_context(config, context)
 }
 

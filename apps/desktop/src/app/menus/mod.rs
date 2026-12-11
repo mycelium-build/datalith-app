@@ -5,7 +5,7 @@ use crate::app::actions::{OpenAbout, OpenDocumentation, OpenSettings, OpenShortc
 
 use super::actions::{
     CloseTab, CopyPath, Delete, Duplicate, FocusSidebar, GoBack, GoForward, NewBase, NewFile,
-    NewFolder, NewTab, NewTodoList, NextTab, OpenInExplorer, OpenVault, PreviousTab, Quit, Rename,
+    NewFolder, NewTab, NewTodoList, NextTab, OpenChest, OpenInExplorer, PreviousTab, Quit, Rename,
     ToggleQuickSwitcher, ToggleSearch, ToggleTheme,
 };
 
@@ -81,7 +81,7 @@ fn file_menu() -> Menu {
 
 fn navigate_menu() -> Menu {
     Menu::new("Navigate").items([
-        MenuItem::action("Open Vault", OpenVault),
+        MenuItem::action("Open Chest", OpenChest),
         MenuItem::separator(),
         MenuItem::action("Search Files", ToggleSearch),
         MenuItem::action("Quick Switcher", ToggleQuickSwitcher),

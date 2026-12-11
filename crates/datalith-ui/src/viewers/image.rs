@@ -44,10 +44,10 @@ impl ImageViewer {
     }
 }
 
-/// Resolve a vault image without materializing embedded resources on disk.
+/// Resolve a chest image without materializing embedded resources on disk.
 #[must_use]
 pub fn image_source(path: &Path) -> gpui_kit::ImageSource {
-    if datalith_vault::source::is_read_only(path) {
+    if datalith_chest::source::is_read_only(path) {
         gpui_kit::ImageSource::Resource(gpui_kit::Resource::Embedded(
             path.to_string_lossy().into_owned().into(),
         ))

@@ -108,6 +108,15 @@ impl ShortcutZone {
 }
 
 /// Parse a (possibly `secondary-` prefixed) keystroke for the host OS.
+/// The current id of a shortcut stored under a former id, or `None` if `id` was never renamed.
+pub fn renamed_shortcut_id(id: &str) -> Option<&'static str> {
+    match id {
+        "open-vault" => Some("open-chest"),
+        "open-vault-selector" => Some("open-chest-selector"),
+        _ => None,
+    }
+}
+
 pub fn parse_keystroke(source: &str) -> Result<Keystroke, InvalidKeystrokeError> {
     Keystroke::parse_with_os(source, host_os())
 }
@@ -135,7 +144,7 @@ use super::actions::{
     CollapseTask, EditTaskDate, ExpandTask, LowerPriority, NewTask, RaisePriority,
 };
 use super::actions::{NextView, PreviousView, ResetZoom, ZoomIn, ZoomOut};
-use super::actions::{OpenDocumentation, OpenThemes, OpenVault, OpenVaultSelector};
+use super::actions::{OpenChest, OpenChestSelector, OpenDocumentation, OpenThemes};
 
 /// Representative context stacks, to find where another binding takes a
 /// shortcut's keys: a text field's own keys, or a more specific zone.
@@ -538,20 +547,20 @@ shortcuts!(
     ),
     // Navigation
     (
-        "open-vault",
+        "open-chest",
         "Navigation",
         "secondary-o",
         [Global],
-        "Open vault",
-        OpenVault
+        "Open chest",
+        OpenChest
     ),
     (
-        "open-vault-selector",
+        "open-chest-selector",
         "Navigation",
         "ctrl-alt-v",
         [Global],
-        "Open vault selector",
-        OpenVaultSelector
+        "Open chest selector",
+        OpenChestSelector
     ),
     (
         "quick-switcher",

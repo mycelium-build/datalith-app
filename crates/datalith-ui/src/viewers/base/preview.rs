@@ -1,4 +1,4 @@
-//! A small in-memory data set rendered by the same table as a Vault Base.
+//! A small in-memory data set rendered by the same table as a Chest Base.
 use std::{collections::HashMap, path::PathBuf};
 
 use gpui_kit::component::input::EditorState;

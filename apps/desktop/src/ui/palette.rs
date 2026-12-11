@@ -14,9 +14,9 @@ use gpui_kit::{
 };
 
 use crate::ui::{DatalithView, modal};
-use datalith_vault::VaultCatalog;
-use datalith_vault::path::display_name;
-use datalith_vault::search::{SearchHit, picker};
+use datalith_chest::ChestCatalog;
+use datalith_chest::path::display_name;
+use datalith_chest::search::{SearchHit, picker};
 
 const PALETTE_CONTEXT: &str = "Palette";
 const BORDER_WIDTH: f32 = 2.0;
@@ -219,7 +219,7 @@ impl Palette {
         self.opener = None;
     }
 
-    pub(crate) fn search(&mut self, catalog: Option<&VaultCatalog>, query: &SharedString) {
+    pub(crate) fn search(&mut self, catalog: Option<&ChestCatalog>, query: &SharedString) {
         let query = query.trim().to_string();
         self.search_results = if query.len() < MIN_SEARCH_QUERY_LENGTH {
             Vec::new()
@@ -232,7 +232,7 @@ impl Palette {
 
     pub(crate) fn refresh_quick_switcher(
         &mut self,
-        catalog: Option<&VaultCatalog>,
+        catalog: Option<&ChestCatalog>,
         open_files: &[PathBuf],
         query: &SharedString,
     ) {
@@ -245,7 +245,7 @@ impl Palette {
         ];
     }
 
-    pub(crate) fn refresh(&mut self, catalog: Option<&VaultCatalog>, open_files: &[PathBuf]) {
+    pub(crate) fn refresh(&mut self, catalog: Option<&ChestCatalog>, open_files: &[PathBuf]) {
         match self.kind {
             PaletteKind::Search => {
                 let query = self.search_query.clone();
@@ -384,14 +384,14 @@ impl Palette {
         if query.is_empty() {
             return match self.kind {
                 PaletteKind::Search => {
-                    Self::render_body_hint(cx, "Start typing to search your vault")
+                    Self::render_body_hint(cx, "Start typing to search your chest")
                         .into_any_element()
                 }
                 PaletteKind::QuickSwitcher if has_results => {
                     self.render_results(cx).into_any_element()
                 }
                 PaletteKind::QuickSwitcher => {
-                    Self::render_body_hint(cx, "No files open in this vault").into_any_element()
+                    Self::render_body_hint(cx, "No files open in this chest").into_any_element()
                 }
             };
         }
@@ -437,13 +437,13 @@ impl Palette {
                         match view.palette.kind {
                             PaletteKind::Search => {
                                 view.palette.search_query = value.clone();
-                                view.palette.search(view.vault_catalog.as_ref(), &value);
+                                view.palette.search(view.chest_catalog.as_ref(), &value);
                             }
                             PaletteKind::QuickSwitcher => {
                                 view.palette.qs_query = value.clone();
                                 let open_paths = view.tabs.open_paths();
                                 view.palette.refresh_quick_switcher(
-                                    view.vault_catalog.as_ref(),
+                                    view.chest_catalog.as_ref(),
                                     &open_paths,
                                     &value,
                                 );
@@ -489,7 +489,7 @@ impl Palette {
         &mut self,
         window: &mut Window,
         cx: &mut Context<DatalithView>,
-        vault_catalog: Option<&VaultCatalog>,
+        chest_catalog: Option<&ChestCatalog>,
         open_files: &[PathBuf],
     ) {
         let placeholder = match self.kind {
@@ -517,7 +517,7 @@ impl Palette {
         match self.kind {
             PaletteKind::Search => {
                 let query = self.search_query.clone();
-                self.search(vault_catalog, &query);
+                self.search(chest_catalog, &query);
                 if self.search_query.trim().is_empty() {
                     self.selected = Some(0);
                 } else {
@@ -526,7 +526,7 @@ impl Palette {
             }
             PaletteKind::QuickSwitcher => {
                 let query = self.qs_query.clone();
-                self.refresh_quick_switcher(vault_catalog, open_files, &query);
+                self.refresh_quick_switcher(chest_catalog, open_files, &query);
                 self.selected = if self.quick_switcher_entries.is_empty() {
                     None
                 } else {

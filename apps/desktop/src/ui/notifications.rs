@@ -78,20 +78,20 @@ pub fn push_window_notification(cx: &mut App, notification: Notification) {
     }
 }
 
-pub fn vault_db_ready() -> Notification {
-    Notification::info("Vault DB ready")
+pub fn chest_db_ready() -> Notification {
+    Notification::info("Chest DB ready")
 }
 
-pub fn vault_db_failed_to_load() -> Notification {
-    Notification::error("Vault DB failed to load").autohide(false)
+pub fn chest_db_failed_to_load() -> Notification {
+    Notification::error("Chest DB failed to load").autohide(false)
 }
 
 pub fn catalog_loading() -> Notification {
-    Notification::info("Vault DB loading, some features degraded")
+    Notification::info("Chest DB loading, some features degraded")
 }
 
 pub fn rename_while_loading() -> Notification {
-    Notification::warning("Vault DB still loading, rename unavailable")
+    Notification::warning("Chest DB still loading, rename unavailable")
 }
 
 pub fn rename_completed(updated: usize) -> Notification {
@@ -155,15 +155,15 @@ pub fn link_target_not_found(target: &str) -> Notification {
 }
 
 pub fn link_target_while_loading() -> Notification {
-    Notification::warning("Vault DB still loading, link unavailable")
+    Notification::warning("Chest DB still loading, link unavailable")
 }
 
-pub fn link_target_no_vault() -> Notification {
-    Notification::error("No vault open, link unavailable").autohide(false)
+pub fn link_target_no_chest() -> Notification {
+    Notification::error("No chest open, link unavailable").autohide(false)
 }
 
 pub fn link_target_catalog_failed() -> Notification {
-    Notification::error("Vault DB failed to load, link unavailable").autohide(false)
+    Notification::error("Chest DB failed to load, link unavailable").autohide(false)
 }
 
 pub fn save_file_failed(path: &Path, error: &anyhow::Error) -> Notification {
@@ -222,8 +222,8 @@ pub fn copy_token_failed(error: &anyhow::Error) -> Notification {
     Notification::error(format!("Failed to copy the server token: {error}"))
 }
 
-pub fn deeplink_vault_not_found(vault: &str) -> Notification {
-    Notification::error(format!("Deep link failed: unknown vault \"{vault}\"")).autohide(false)
+pub fn deeplink_chest_not_found(chest: &str) -> Notification {
+    Notification::error(format!("Deep link failed: unknown chest \"{chest}\"")).autohide(false)
 }
 
 pub fn update_up_to_date() -> Notification {

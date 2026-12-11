@@ -476,7 +476,7 @@ fn render_legend(legend: &[LegendEntry], theme: &Theme) -> AnyElement {
 
 /// Builds a `GraphSnapshot` from query rows for the given view configuration.
 ///
-/// `rows` are `(relative_path, links, class_hits)` triples already stripped of the vault root;
+/// `rows` are `(relative_path, links, class_hits)` triples already stripped of the chest root;
 /// class membership comes straight from SQL boolean columns. `summary_lines` feed the summary box.
 pub(super) fn build_graph_snapshot(
     config: &GraphConfig,

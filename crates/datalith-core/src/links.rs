@@ -20,7 +20,7 @@ pub fn normalized_target(authored: &str) -> String {
         .replace('\\', "/")
 }
 
-/// Converts a vault-relative path into the qualified wiki-link target.
+/// Converts a chest-relative path into the qualified wiki-link target.
 ///
 /// Markdown keeps the existing wiki-link convention of omitting `.md`.
 /// Other files keep their full path and extension.
@@ -182,8 +182,8 @@ mod tests {
 
     #[test]
     fn rename_replacements_keep_the_authored_shape() {
-        let root = Path::new("/vault");
-        let renamed = Path::new("/vault/New/Note.md");
+        let root = Path::new("/chest");
+        let renamed = Path::new("/chest/New/Note.md");
         assert_eq!(replacement_target("Note", renamed, root), "Note");
         assert_eq!(replacement_target("Note.md", renamed, root), "Note.md");
         assert_eq!(replacement_target("Old/Note", renamed, root), "New/Note");

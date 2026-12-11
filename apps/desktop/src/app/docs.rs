@@ -1,24 +1,24 @@
-//! The documentation vault is read directly from the build-time resource bundle.
+//! The documentation chest is read directly from the build-time resource bundle.
 
 use std::path::PathBuf;
 
-use datalith_vault::{environment, source::EmbeddedVault};
-include!(concat!(env!("OUT_DIR"), "/docs_vault.rs"));
-pub const DOCUMENTATION: EmbeddedVault =
-    EmbeddedVault::new("documentation", "Datalith Documentation", DOCS_FILES);
+use datalith_chest::{environment, source::EmbeddedChest};
+include!(concat!(env!("OUT_DIR"), "/docs_chest.rs"));
+pub const DOCUMENTATION: EmbeddedChest =
+    EmbeddedChest::new("documentation", "Datalith Documentation", DOCS_FILES);
 
 pub fn init_environment() {
     let channel = crate::channel::Channel::current();
-    environment::init(environment::VaultEnvironment {
-        embedded_vaults: &[DOCUMENTATION],
+    environment::init(environment::ChestEnvironment {
+        embedded_chests: &[DOCUMENTATION],
         channel_directory: (channel != crate::channel::Channel::Stable).then(|| channel.name()),
         app_data_dir: super::data_dir,
     });
 }
 
-pub const DOCS_VAULT_NAME: &str = DOCUMENTATION.name();
+pub const DOCS_CHEST_NAME: &str = DOCUMENTATION.name();
 pub const WELCOME_NOTE: &str = "Welcome.md";
 
-pub fn docs_vault_path() -> PathBuf {
+pub fn docs_chest_path() -> PathBuf {
     DOCUMENTATION.root()
 }

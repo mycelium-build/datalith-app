@@ -1,9 +1,9 @@
-//! Datalith document formats, independent of GPUI and of a vault location.
+//! Datalith document formats, independent of GPUI and of a chest location.
 //!
 //! This crate interprets document content: Markdown and its frontmatter, Base definitions and
 //! their expressions, the rules for reading and rewriting wiki links, and the file types Datalith
 //! recognizes with their capabilities. Applying these rules to files on disk belongs to
-//! `datalith-vault`.
+//! `datalith-chest`.
 #![deny(warnings)]
 #![cfg_attr(
     test,

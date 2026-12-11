@@ -20,7 +20,7 @@ impl BaseEditor {
     }
 
     pub fn new_state(path: &Path, window: &mut Window, cx: &mut App) -> Entity<EditorState> {
-        let content = datalith_vault::source::read_to_string(path).unwrap_or_default();
+        let content = datalith_chest::source::read_to_string(path).unwrap_or_default();
         cx.new(|cx| {
             EditorState::new(window, cx)
                 .language("yaml")

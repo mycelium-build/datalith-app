@@ -9,13 +9,13 @@ use crate::app::system;
 use crate::app::workspace::{TabId, WorkspaceTab};
 use crate::ui::DatalithView;
 use crate::ui::notifications;
+use datalith_chest::CatalogState;
+use datalith_chest::ChestCatalog;
+use datalith_chest::file_ops;
+use datalith_chest::path::{path_to_chest_relative, resolve_relative_link};
 use datalith_core::markdown::is_external_url;
 use datalith_ui::handler::{FileHandler, FileHandlerEvent, ViewMode};
 use datalith_ui::registry::ViewerDependencies;
-use datalith_vault::CatalogState;
-use datalith_vault::VaultCatalog;
-use datalith_vault::file_ops;
-use datalith_vault::path::{path_to_vault_relative, resolve_relative_link};
 
 enum OpenMode {
     Replace,
@@ -73,15 +73,15 @@ impl DatalithView {
         if explicitly_relative
             && let Some(relative_target) = root
                 .zip(relative.as_deref())
-                .and_then(|(root, path)| path_to_vault_relative(path, root).ok().flatten())
-            && let Some(ref catalog) = self.vault_catalog
+                .and_then(|(root, path)| path_to_chest_relative(path, root).ok().flatten())
+            && let Some(ref catalog) = self.chest_catalog
             && let Some(resolved) = catalog.resolve(&relative_target)
         {
             self.open_file(resolved, new_tab, window, cx);
             return;
         }
-        // Vault-wide catalog resolution.
-        if let Some(ref catalog) = self.vault_catalog
+        // Chest-wide catalog resolution.
+        if let Some(ref catalog) = self.chest_catalog
             && let Some(resolved) = catalog.resolve(target)
         {
             self.open_file(resolved, new_tab, window, cx);
@@ -98,18 +98,18 @@ impl DatalithView {
                 window.push_notification(notifications::open_url_failed(url, &error), cx);
             }
         } else {
-            let notification = match self.vault_catalog.as_ref().map(VaultCatalog::state) {
+            let notification = match self.chest_catalog.as_ref().map(ChestCatalog::state) {
                 Some(CatalogState::Ready) => notifications::link_target_not_found(url),
                 Some(CatalogState::Failed) => notifications::link_target_catalog_failed(),
                 Some(CatalogState::Syncing) => notifications::link_target_while_loading(),
-                None => notifications::link_target_no_vault(),
+                None => notifications::link_target_no_chest(),
             };
             window.push_notification(notification, cx);
         }
     }
 
     fn is_openable(&self, path: &Path) -> bool {
-        datalith_vault::source::is_file(path) && self.registry.is_supported(path)
+        datalith_chest::source::is_file(path) && self.registry.is_supported(path)
     }
 
     pub(crate) fn open_file(
@@ -147,7 +147,7 @@ impl DatalithView {
         for tab in tabs {
             match tab.path {
                 Some(path)
-                    if datalith_vault::source::is_file(&path)
+                    if datalith_chest::source::is_file(&path)
                         && self.registry.is_supported(&path) =>
                 {
                     self.open_file_with_mode(
@@ -179,7 +179,7 @@ impl DatalithView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.registry.is_supported(&path) || !datalith_vault::source::is_file(&path) {
+        if !self.registry.is_supported(&path) || !datalith_chest::source::is_file(&path) {
             return;
         }
 
@@ -223,7 +223,7 @@ impl DatalithView {
             }
         };
 
-        let dependencies = ViewerDependencies::new(self.vault_catalog.clone());
+        let dependencies = ViewerDependencies::new(self.chest_catalog.clone());
         let handler = cx.new(|cx| {
             self.registry
                 .create_handler(&path, &dependencies, window, cx)
@@ -280,7 +280,7 @@ impl DatalithView {
         let mode = if self
             .root_path
             .as_deref()
-            .is_some_and(datalith_vault::source::is_read_only)
+            .is_some_and(datalith_chest::source::is_read_only)
         {
             ViewMode::View
         } else {
@@ -294,7 +294,7 @@ impl DatalithView {
         let read_only = self
             .root_path
             .as_deref()
-            .is_some_and(datalith_vault::source::is_read_only);
+            .is_some_and(datalith_chest::source::is_read_only);
         let mode = if read_only { ViewMode::View } else { mode };
         let handler = cx.new(|_cx| FileHandler::new(mode, None, None).with_read_only(read_only));
         self.tabs.insert(

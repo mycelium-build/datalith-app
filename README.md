@@ -1,18 +1,18 @@
 # Datalith - From pixel to knowledge
 
-A local-first Vault where notes, links, and tasks sharpen into a monolith that lasts.
+A local-first Chest where notes, links, and tasks sharpen into a monolith that lasts.
 
 Datalith is a desktop application for building a private personal encyclopedia from files you own. Write notes, manage tasks, connect ideas, and search inside. Available on macOS, Windows, and Linux.
 
 ## Features
 
-- Local-first Vaults backed by ordinary files on disk
+- Local-first Chests backed by ordinary files on disk
 - Markdown editing with live preview, YAML frontmatter, and Wiki Links
 - Relevance-ranked search across file names and content
 - A todo.txt editor with priorities, projects, contexts, filtering, sorting, completion, and subtasks
 - Graph Views that visualize Wiki Links between notes
 - Light and dark themes with additional bundled themes
-- Private by default: your Vault files stay on your machine
+- Private by default: your Chest files stay on your machine
 
 ## Download
 
@@ -21,7 +21,7 @@ The available packages support macOS, Windows, and Linux.
 
 ## Documentation
 
-Read the [Datalith documentation](https://datalith.work/docs/) to learn how to create a Vault, write notes, link files, manage tasks, and build Graph Views.
+Read the [Datalith documentation](https://datalith.work/docs/) to learn how to create a Chest, write notes, link files, manage tasks, and build Graph Views.
 
 ## Support
 

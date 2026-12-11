@@ -2,7 +2,7 @@
 status: accepted
 ---
 
-# Separate vault operations, shared GPUI views and native applications into crates
+# Separate chest operations, shared GPUI views and native applications into crates
 
 ## Context
 
@@ -16,16 +16,16 @@ Keep one repository and organize the application around six crates.
 
 | Crate | Responsibility |
 |---|---|
-| `datalith-core` | Interpret document content independently of GPUI and a vault location. Own formats, parsing, expressions and the rules for interpreting and rewriting wiki links. |
-| `datalith-vault` | Apply those rules to a concrete vault. Own file operations, link resolution across documents, catalog maintenance, indexing and search. |
+| `datalith-core` | Interpret document content independently of GPUI and a chest location. Own formats, parsing, expressions and the rules for interpreting and rewriting wiki links. |
+| `datalith-chest` | Apply those rules to a concrete chest. Own file operations, link resolution across documents, catalog maintenance, indexing and search. |
 | `datalith-ui` | Own reusable GPUI editors, Markdown and Base views, and shared interactions such as wiki link suggestions. Receive document content and search results from the application. |
 | `datalith-desktop` | Compose the desktop application. Own window chrome, menus, desktop navigation, updates and the lifecycle and settings of the local integration server. |
 | `datalith-mobile` | Compose the iOS and Android application. Own touch navigation, gestures, software keyboard handling, lifecycle and access to user-selected folders. Adapt layout to the available window space on phones, foldables and tablets. |
 | `datalith-server` | Implement the existing loopback HTTP API for the Clipper and other local programs. Its only application consumer is `datalith-desktop`. [Local HTTP server decision](0003-use-a-local-http-server-for-program-integration.md) |
 
-Both native applications consume the shared UI and vault crates. The vault and shared UI can use core types. Core and vault stay independent of GPUI. The two applications build independently of each other. Platform launchers and packaging can retain their existing entry points throughout the migration.
+Both native applications consume the shared UI and chest crates. The chest and shared UI can use core types. Core and chest stay independent of GPUI. The two applications build independently of each other. Platform launchers and packaging can retain their existing entry points throughout the migration.
 
-A rename illustrates the boundary. Core knows how to rewrite a wiki link. Vault locates affected documents and applies the rename and link updates. Each application offers the command in its own navigation and reports the outcome. Within the UI, the same editor buffer can serve the desktop, a narrow phone view or a wide tablet view.
+A rename illustrates the boundary. Core knows how to rewrite a wiki link. Chest locates affected documents and applies the rename and link updates. Each application offers the command in its own navigation and reports the outcome. Within the UI, the same editor buffer can serve the desktop, a narrow phone view or a wide tablet view.
 
 ## Considered options
 
@@ -34,6 +34,6 @@ A rename illustrates the boundary. Core knows how to rewrite a wiki link. Vault 
 
 ## Consequences
 
-The extraction adds crate APIs, build wiring and test targets to maintain. Migrate one responsibility at a time with the desktop, iOS and Android builds as checks. Verify that the core and vault dependency trees exclude GPUI and that the mobile dependency tree excludes the Clipper server.
+The extraction adds crate APIs, build wiring and test targets to maintain. Migrate one responsibility at a time with the desktop, iOS and Android builds as checks. Verify that the core and chest dependency trees exclude GPUI and that the mobile dependency tree excludes the Clipper server.
 
-Desktop and mobile keep local file access and offline search. A future self-hosted service can run the same vault operations on its own files and serve a web client. Sync and web delivery are separate from this refactor. [Local and hosted vaults](../plans/local-and-hosted-vaults.md)
+Desktop and mobile keep local file access and offline search. A future self-hosted service can run the same chest operations on its own files and serve a web client. Sync and web delivery are separate from this refactor. [Local and hosted chests](../plans/local-and-hosted-chests.md)

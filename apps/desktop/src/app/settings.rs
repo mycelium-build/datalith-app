@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use datalith_ui::handler::ViewMode;
 
 const CURRENT_SCHEMA_VERSION: u32 = 5;
-const MAX_RECENT_VAULTS: usize = 10;
+const MAX_RECENT_CHESTS: usize = 10;
 pub const DEFAULT_FONT_SCALE: f64 = 1.0;
 pub const MIN_FONT_SCALE: f64 = 0.5;
 pub const MAX_FONT_SCALE: f64 = 3.0;
@@ -208,8 +208,8 @@ impl FontSettings {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApplicationSettings {
-    pub last_vault: Option<PathBuf>,
-    pub recent_vaults: Vec<PathBuf>,
+    pub last_chest: Option<PathBuf>,
+    pub recent_chests: Vec<PathBuf>,
     pub onboarding_complete: bool,
     pub theme_preference: ThemePreference,
     pub light_theme_name: Option<String>,
@@ -250,8 +250,8 @@ impl From<StoredShortcutOverride> for ShortcutOverride {
 impl Default for ApplicationSettings {
     fn default() -> Self {
         Self {
-            last_vault: None,
-            recent_vaults: Vec::new(),
+            last_chest: None,
+            recent_chests: Vec::new(),
             onboarding_complete: false,
             theme_preference: ThemePreference::default(),
             light_theme_name: None,
@@ -286,10 +286,11 @@ struct StoredServerSettings {
 struct StoredSettings {
     #[serde(default = "schema_version")]
     schema_version: u32,
-    #[serde(default)]
-    last_vault: Option<String>,
-    #[serde(default)]
-    recent_vaults: Vec<String>,
+    // Written as `last_vault` and `recent_vaults` before chests were named.
+    #[serde(default, alias = "last_vault")]
+    last_chest: Option<String>,
+    #[serde(default, alias = "recent_vaults")]
+    recent_chests: Vec<String>,
     #[serde(default)]
     onboarding_complete: bool,
     #[serde(default)]
@@ -316,28 +317,28 @@ const fn schema_version() -> u32 {
 
 impl StoredSettings {
     fn normalized(self) -> ApplicationSettings {
-        // A remembered vault means this install is upgrading, not first-run.
+        // A remembered chest means this install is upgrading, not first-run.
         // `onboarding_complete` is missing from older config files.
-        let onboarding_complete = self.onboarding_complete || self.last_vault.is_some();
-        let mut recent_vaults = Vec::new();
-        for path in self.recent_vaults.into_iter().map(PathBuf::from) {
-            if datalith_vault::source::is_dir(&path)
-                && !datalith_vault::source::is_read_only(&path)
-                && !recent_vaults.contains(&path)
+        let onboarding_complete = self.onboarding_complete || self.last_chest.is_some();
+        let mut recent_chests = Vec::new();
+        for path in self.recent_chests.into_iter().map(PathBuf::from) {
+            if datalith_chest::source::is_dir(&path)
+                && !datalith_chest::source::is_read_only(&path)
+                && !recent_chests.contains(&path)
             {
-                recent_vaults.push(path);
+                recent_chests.push(path);
             }
-            if recent_vaults.len() == MAX_RECENT_VAULTS {
+            if recent_chests.len() == MAX_RECENT_CHESTS {
                 break;
             }
         }
 
         ApplicationSettings {
-            last_vault: self
-                .last_vault
+            last_chest: self
+                .last_chest
                 .map(PathBuf::from)
-                .filter(|path| datalith_vault::source::is_dir(path)),
-            recent_vaults,
+                .filter(|path| datalith_chest::source::is_dir(path)),
+            recent_chests,
             onboarding_complete,
             theme_preference: match self.theme_preference.as_deref() {
                 Some("light") => ThemePreference::Light,
@@ -366,6 +367,7 @@ impl StoredSettings {
                         !keys.contains(char::is_whitespace)
                             && super::keymap::parse_keystroke(keys).is_ok()
                     });
+                    let id = super::keymap::renamed_shortcut_id(&id).map_or(id, str::to_owned);
                     (!id.is_empty() && valid_keys).then_some((id, shortcut))
                 })
                 .collect(),
@@ -375,12 +377,12 @@ impl StoredSettings {
     fn from_settings(settings: &ApplicationSettings) -> Self {
         Self {
             schema_version: CURRENT_SCHEMA_VERSION,
-            last_vault: settings
-                .last_vault
+            last_chest: settings
+                .last_chest
                 .as_ref()
                 .map(|path| path.to_string_lossy().into_owned()),
-            recent_vaults: settings
-                .recent_vaults
+            recent_chests: settings
+                .recent_chests
                 .iter()
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect(),
@@ -521,29 +523,29 @@ pub fn set_open_new_tab_mode(mode: ViewMode) -> Result<()> {
     update(|settings| settings.open_new_tab_mode = mode)
 }
 
-pub fn record_opened_vault(path: &Path) -> Result<()> {
+pub fn record_opened_chest(path: &Path) -> Result<()> {
     let path = path.to_path_buf();
-    let personal = !datalith_vault::source::is_read_only(&path);
+    let personal = !datalith_chest::source::is_read_only(&path);
     update(|settings| {
-        settings.last_vault = Some(path.clone());
+        settings.last_chest = Some(path.clone());
         settings.onboarding_complete = true;
         if personal {
-            settings.recent_vaults.retain(|recent| recent != &path);
-            settings.recent_vaults.insert(0, path);
-            settings.recent_vaults.truncate(MAX_RECENT_VAULTS);
+            settings.recent_chests.retain(|recent| recent != &path);
+            settings.recent_chests.insert(0, path);
+            settings.recent_chests.truncate(MAX_RECENT_CHESTS);
         } else {
-            settings.recent_vaults.retain(|recent| recent != &path);
+            settings.recent_chests.retain(|recent| recent != &path);
         }
     })
 }
 
-/// Forget a personal vault without deleting its folder or saved workspace.
-pub fn remove_recent_vault(path: &Path) -> Result<()> {
+/// Forget a personal chest without deleting its folder or saved workspace.
+pub fn remove_recent_chest(path: &Path) -> Result<()> {
     let path = path.to_path_buf();
     update(|settings| {
-        settings.recent_vaults.retain(|recent| recent != &path);
-        if settings.last_vault.as_ref() == Some(&path) {
-            settings.last_vault = None;
+        settings.recent_chests.retain(|recent| recent != &path);
+        if settings.last_chest.as_ref() == Some(&path) {
+            settings.last_chest = None;
         }
     })
 }
@@ -552,23 +554,23 @@ pub fn set_automatic_updates(enabled: bool) -> Result<()> {
     update(|settings| settings.automatic_updates = enabled)
 }
 
-/// Vault folders Datalith knows about, last used first:
-/// the last opened vault followed by the other recents.
+/// Chest folders Datalith knows about, last used first:
+/// the last opened chest followed by the other recents.
 /// Directories that no longer exist are skipped.
 #[must_use]
-pub fn known_vault_paths() -> Vec<PathBuf> {
+pub fn known_chest_paths() -> Vec<PathBuf> {
     let settings = snapshot();
     let mut paths: Vec<PathBuf> = Vec::new();
-    if let Some(last) = &settings.last_vault {
+    if let Some(last) = &settings.last_chest {
         paths.push(last.clone());
     }
-    for recent in &settings.recent_vaults {
+    for recent in &settings.recent_chests {
         if !paths.contains(recent) {
             paths.push(recent.clone());
         }
     }
     paths.retain(|path| {
-        datalith_vault::source::is_dir(path) && !datalith_vault::source::is_read_only(path)
+        datalith_chest::source::is_dir(path) && !datalith_chest::source::is_read_only(path)
     });
     paths
 }
@@ -913,9 +915,9 @@ mod tests {
     }
 
     #[test]
-    fn recording_a_vault_persists_last_and_recent_vault_together() {
+    fn recording_a_chest_persists_last_and_recent_chest_together() {
         let directory = std::env::temp_dir().join(format!(
-            "datalith-vault-{}-{}",
+            "datalith-chest-{}-{}",
             std::process::id(),
             std::thread::current()
                 .name()
@@ -928,26 +930,26 @@ mod tests {
 
         store
             .update(|settings| {
-                settings.last_vault = Some(directory.clone());
-                settings.recent_vaults = vec![directory.clone()];
+                settings.last_chest = Some(directory.clone());
+                settings.recent_chests = vec![directory.clone()];
                 settings.theme_preference = ThemePreference::Dark;
             })
             .unwrap();
         let reloaded = SettingsStore::new(file.clone()).snapshot();
 
-        assert_eq!(reloaded.last_vault, Some(directory.clone()));
-        assert_eq!(reloaded.recent_vaults, vec![directory.clone()]);
+        assert_eq!(reloaded.last_chest, Some(directory.clone()));
+        assert_eq!(reloaded.recent_chests, vec![directory.clone()]);
         assert_eq!(reloaded.theme_preference, ThemePreference::Dark);
         let _ = fs::remove_file(file);
         let _ = fs::remove_dir(directory);
     }
 
     #[test]
-    fn embedded_vault_stays_as_last_vault_but_is_not_a_personal_recent() {
+    fn embedded_chest_stays_as_last_chest_but_is_not_a_personal_recent() {
         crate::app::docs::init_environment();
         let docs = crate::app::docs::DOCUMENTATION.root();
         let personal = std::env::temp_dir().join(format!(
-            "datalith-personal-vault-{}-{}",
+            "datalith-personal-chest-{}-{}",
             std::process::id(),
             std::thread::current()
                 .name()
@@ -957,8 +959,8 @@ mod tests {
         fs::create_dir_all(&personal).unwrap();
 
         let normalized = StoredSettings {
-            last_vault: Some(docs.to_string_lossy().into_owned()),
-            recent_vaults: vec![
+            last_chest: Some(docs.to_string_lossy().into_owned()),
+            recent_chests: vec![
                 docs.to_string_lossy().into_owned(),
                 personal.to_string_lossy().into_owned(),
             ],
@@ -967,16 +969,55 @@ mod tests {
         }
         .normalized();
 
-        assert_eq!(normalized.last_vault, Some(docs));
-        assert_eq!(normalized.recent_vaults, vec![personal.clone()]);
+        assert_eq!(normalized.last_chest, Some(docs));
+        assert_eq!(normalized.recent_chests, vec![personal.clone()]);
         assert!(normalized.onboarding_complete);
         let _ = fs::remove_dir(personal);
     }
 
     #[test]
-    fn remembered_vault_marks_onboarding_complete_when_the_flag_is_missing() {
+    fn settings_written_before_the_chest_rename_are_read() {
         let directory = std::env::temp_dir().join(format!(
-            "datalith-upgrade-vault-{}-{}",
+            "datalith-legacy-settings-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&directory).unwrap();
+        let stored: StoredSettings = serde_json::from_value(serde_json::json!({
+            "last_vault": directory,
+            "recent_vaults": [directory],
+            "shortcut_overrides": {
+                "open-vault": "secondary-shift-o",
+                "open-vault-selector": null,
+            },
+        }))
+        .unwrap();
+        let normalized = stored.normalized();
+        assert_eq!(normalized.last_chest, Some(directory.clone()));
+        assert_eq!(normalized.recent_chests, vec![directory.clone()]);
+        assert_eq!(
+            normalized.shortcut_overrides["open-chest"].keys.as_deref(),
+            Some("secondary-shift-o")
+        );
+        assert_eq!(
+            normalized.shortcut_overrides["open-chest-selector"].keys,
+            None
+        );
+        assert!(!normalized.shortcut_overrides.contains_key("open-vault"));
+
+        let written = serde_json::to_value(StoredSettings::from_settings(&normalized)).unwrap();
+        assert!(written.get("last_chest").is_some());
+        assert!(written.get("last_vault").is_none());
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn remembered_chest_marks_onboarding_complete_when_the_flag_is_missing() {
+        let directory = std::env::temp_dir().join(format!(
+            "datalith-upgrade-chest-{}-{}",
             std::process::id(),
             std::thread::current()
                 .name()
@@ -986,16 +1027,16 @@ mod tests {
         fs::create_dir_all(&directory).unwrap();
 
         let stored: StoredSettings =
-            serde_json::from_value(serde_json::json!({"last_vault": directory})).unwrap();
+            serde_json::from_value(serde_json::json!({"last_chest": directory})).unwrap();
         let normalized = stored.normalized();
         assert!(normalized.onboarding_complete);
-        assert_eq!(normalized.last_vault, Some(directory.clone()));
+        assert_eq!(normalized.last_chest, Some(directory.clone()));
 
         let vanished: StoredSettings =
-            serde_json::from_str(r#"{"last_vault":"/gone/vault"}"#).unwrap();
+            serde_json::from_str(r#"{"last_chest":"/gone/chest"}"#).unwrap();
         let normalized = vanished.normalized();
         assert!(normalized.onboarding_complete);
-        assert_eq!(normalized.last_vault, None);
+        assert_eq!(normalized.last_chest, None);
 
         let first_run: StoredSettings = serde_json::from_str(r"{}").unwrap();
         assert!(!first_run.normalized().onboarding_complete);

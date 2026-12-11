@@ -479,7 +479,7 @@ mod tests {
 
     #[test]
     fn shipped_overview_base_parses() {
-        let source = include_str!("../../../../docs/vault/Overview.base");
+        let source = include_str!("../../../../docs/chest/Overview.base");
         let definition = parse(source).expect("shipped Overview.base must parse");
         assert_eq!(definition.views.len(), 2);
         assert_eq!(definition.filters, Filter::MatchAll);
