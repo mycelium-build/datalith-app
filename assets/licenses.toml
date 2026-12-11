@@ -74,7 +74,7 @@ revision = "first-party"
 license = "MIT"
 license_file = "LICENSE"
 distribution = "embedded"
-paths = ["assets/design/tokens.toml"]
+paths = ["assets/design/tokens.json", "assets/design/source.toml"]
 
 [[asset]]
 id = "pixeloid"

@@ -25,3 +25,4 @@ workspace = true
 
 [dev-dependencies]
 regex = "1.13.1"
+serde_json.workspace = true

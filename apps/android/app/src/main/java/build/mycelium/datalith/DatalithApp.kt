@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import build.mycelium.datalith.core.Function
 import build.mycelium.datalith.core.Note
 import build.mycelium.datalith.core.TextKey
@@ -53,8 +54,8 @@ fun DatalithApp() {
 @Composable
 private fun FirstLaunch(perform: (Function) -> Unit) {
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(Space.l),
-        verticalArrangement = Arrangement.spacedBy(Space.m),
+        Modifier.fillMaxSize().safeDrawingPadding().padding(Tokens.space4),
+        verticalArrangement = Arrangement.spacedBy(Tokens.space4),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.weight(1f))
@@ -68,7 +69,7 @@ private fun FirstLaunch(perform: (Function) -> Unit) {
             onClick = { perform(Function.OPEN_DOCUMENTATION) },
             modifier = Modifier.fillMaxWidth().testTag(Function.OPEN_DOCUMENTATION.name),
         ) {
-            Text(text(TextKey.OPEN_DOCUMENTATION))
+            Text(text(TextKey.OPEN_DOCUMENTATION), fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -77,8 +78,8 @@ private fun FirstLaunch(perform: (Function) -> Unit) {
 @Composable
 private fun NoteScreen(note: Note) {
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(Space.m),
-        verticalArrangement = Arrangement.spacedBy(Space.m),
+        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(Tokens.space4),
+        verticalArrangement = Arrangement.spacedBy(Tokens.space4),
     ) {
         Text(note.vault, style = MaterialTheme.typography.headlineSmall)
         Text(note.text, style = MaterialTheme.typography.bodyLarge)

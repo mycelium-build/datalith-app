@@ -8,32 +8,31 @@ struct FirstLaunch: View {
     var body: some View {
         let colors = palette(dark: colorScheme == .dark)
         NavigationStack {
-            VStack(spacing: Space.m) {
+            VStack(spacing: Tokens.space4) {
                 Spacer()
                 Text(text(key: .appName))
                     .font(.largeTitle.bold())
-                    .foregroundStyle(Color(rgba: colors.foreground))
+                    .foregroundStyle(Color(rgba: colors.text))
                 Spacer()
-                // Opening a folder arrives with the vault slice.
-                Button {} label: { label(.openFolder, colors) }
+                // Opening a folder arrives with the vault slice. Disabled, it keeps the system's look.
+                Button {} label: { Text(text(key: .openFolder)).frame(maxWidth: .infinity) }
                     .disabled(true)
-                Button { perform(.openDocumentation) } label: { label(.openDocumentation, colors) }
+                Button { perform(.openDocumentation) } label: {
+                    Text(text(key: .openDocumentation))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Color(rgba: colors.textOnAccent))
+                        .frame(maxWidth: .infinity)
+                }
                     .accessibilityIdentifier(String(describing: Function.openDocumentation))
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .tint(Color(rgba: colors.primaryBackground))
-            .padding(Space.l)
+            .tint(Color(rgba: colors.accent))
+            .padding(Tokens.space4)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(rgba: colors.background))
+            .background(Color(rgba: colors.surface))
             .navigationDestination(item: $note) { NoteView(note: $0) }
         }
-    }
-
-    private func label(_ key: TextKey, _ colors: Palette) -> some View {
-        Text(text(key: key))
-            .foregroundStyle(Color(rgba: colors.primaryForeground))
-            .frame(maxWidth: .infinity)
     }
 
     private func perform(_ function: Function) {
@@ -53,11 +52,11 @@ struct NoteView: View {
         let colors = palette(dark: colorScheme == .dark)
         ScrollView {
             Text(note.text)
-                .foregroundStyle(Color(rgba: colors.foreground))
+                .foregroundStyle(Color(rgba: colors.text))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Space.m)
+                .padding(Tokens.space4)
         }
-        .background(Color(rgba: colors.background))
+        .background(Color(rgba: colors.surface))
         .navigationTitle(note.vault)
     }
 }

@@ -13,7 +13,7 @@ Temporary: this folder is deleted when the migration ends. Decisions live in the
 | `crates/datalith-mobile` | The core: rules, content, settings, strings, assets. No presentation state. |
 | `apps/ios` | SwiftUI app (XcodeGen spec `project.yml`; the `.xcodeproj` is generated). |
 | `apps/android` | Compose app. |
-| `assets/design/tokens.toml` | The design system's values, imported from Claude Design. |
+| `assets/design/` | The design system's tokens, copied from Claude Design, and their source. |
 | `scripts/mobile/check.sh` | Every check. `--fast` skips the two app builds. |
 | `scripts/mobile/prove.sh` | Runs one function's UI test on a device and keeps its screenshots. |
 
@@ -35,16 +35,16 @@ For anything else on a device (a gesture, a posture, a setting), drive it with T
 
 A slice names the mockup it implements. Before coding it:
 
-1. Compare the version in `assets/design/tokens.toml` with the design system artifact's current
-   version and tell Luca if they differ (design-system.md, step 3).
+1. Run the drift check (design-system.md, step 3).
 2. Read the mockup artifact (Artifact tool, `action: read`). It is a reference for layout and
    components, not code to copy: the screen is written in SwiftUI and Compose with the system's
-   containers, the generated `DesignTokens`, the core's palette and text table.
+   containers, the named components, the generated `Tokens`, the core's palette and text table.
 3. A value or component the mockup uses and the design system lacks is asked of Luca, to be
    added in Claude Design and imported; it is never written into the app.
 4. The report shows the mockup next to captures in light, dark and the largest text size.
 
 ## Claude Design artifacts
 
-None shared yet. Add each link here with what it is (the design system, then one line per
-mockup set: iOS, Android, iPhone Duo, iPad).
+- Design system "Datalith": https://claude.ai/artifact/6mU8F44A9QJZ3oHUMrJ1pP
+
+Add one line per mockup set as Luca shares them (iOS, Android, iPhone Duo, iPad).

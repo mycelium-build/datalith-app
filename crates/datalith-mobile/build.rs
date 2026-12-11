@@ -5,12 +5,12 @@ mod bundle_docs;
 
 use std::fmt::Write as _;
 
-/// The theme keys behind the fields of `Palette` (src/palette.rs), in the same order.
-const ROLES: [&str; 4] = [
-    "background",
-    "foreground",
-    "primary.background",
-    "primary.foreground",
+/// Each field of `Palette` (src/palette.rs) and the theme key the design system gives its role.
+const ROLES: [(&str, &str); 4] = [
+    ("surface", "background"),
+    ("text", "foreground"),
+    ("accent", "primary.background"),
+    ("text_on_accent", "primary.foreground"),
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -31,18 +31,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => return Err("a Datalith theme is neither light nor dark".into()),
         };
         write!(output, "const {name}: Palette = Palette {{")?;
-        for role in ROLES {
+        for (field, role) in ROLES {
             let hex = variant
                 .pointer(&format!("/colors/{role}"))
                 .and_then(serde_json::Value::as_str)
                 .ok_or_else(|| format!("{name} has no {role} colour"))?;
             let rgba = rgba(hex)?;
             let (high, low) = (rgba >> 16, rgba & 0xFFFF);
-            write!(
-                output,
-                " {}: 0x{high:04X}_{low:04X},",
-                role.replace('.', "_")
-            )?;
+            write!(output, " {field}: 0x{high:04X}_{low:04X},")?;
         }
         output.push_str(" };\n");
     }
