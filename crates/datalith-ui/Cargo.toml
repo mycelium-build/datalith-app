@@ -9,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 datalith-core.workspace = true
-datalith-vault.workspace = true
+datalith-chest.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
 serde.workspace = true
@@ -22,7 +22,7 @@ rand.workspace = true
 conv.workspace = true
 
 [dev-dependencies]
-datalith-vault = { workspace = true, features = ["test-support"] }
+datalith-chest = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

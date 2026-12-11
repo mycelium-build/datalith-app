@@ -48,7 +48,7 @@ Run on both x86_64 and ARM64 for Linux, macOS, and Windows, using two updater-be
 1. Fresh-install the older AppImage, macOS app from its DMG, or Windows current-user NSIS package. Launch it and check the version in About.
 2. Discover the newer release and wait for **Restart to update**. Keep using the app during download; it should remain responsive.
 3. Quit normally. The installed version must remain unchanged. Relaunch; the update must download again.
-4. Choose **Restart to update**. Datalith should quit, install, and reopen with the newer About version. Check that settings and a test Vault survive.
+4. Choose **Restart to update**. Datalith should quit, install, and reopen with the newer About version. Check that settings and a test Chest survive.
 5. Uninstall using the platform's normal method. On Windows, check that updating did not duplicate shortcuts or the uninstall entry.
 
 For `.deb`, `.rpm`, and `.pkg.tar.zst`, install through the matching package manager and check for an update. The control must open `https://datalith.work/#download`, without downloading or replacing application files. Compare package verification results before and after (`dpkg --verify datalith`, `rpm -V datalith`, or `pacman -Qkk datalith`).
@@ -59,7 +59,7 @@ For release removal, use a disposable repository configured with the same releas
 
 ## Stable and Preview side by side
 
-Install a Stable and Preview package on each platform. Both should appear with separate names and launcher icons; Preview's icon and in-app monolith are yellow. Launch both, change a setting in one, and confirm the other keeps its own value. Both can open the same test Vault, with separate catalog and search caches. Uninstall Preview and confirm Stable still launches with its settings and shortcuts intact.
+Install a Stable and Preview package on each platform. Both should appear with separate names and launcher icons; Preview's icon and in-app monolith are yellow. Launch both, change a setting in one, and confirm the other keeps its own value. Both can open the same test Chest, with separate catalog and search caches. Uninstall Preview and confirm Stable still launches with its settings and shortcuts intact.
 
 For a local Preview UI check, put `preview` in `CHANNEL` and run `cargo run --locked --bin datalith`. Expect "Datalith Preview" in the menu and About, with the full stamped RC version when built with `DATALITH_RELEASE_TAG=vX.Y.Z-rc.N`, and separate settings. Put `dev` back in `CHANNEL` when finished; a normal `cargo run` should show a green monolith and the current Git commit in About. Preview checks only release candidates; its up-to-date notification and Updates setting should say so.
 

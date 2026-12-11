@@ -18,8 +18,8 @@ use gpui_kit::{
 
 use conv::{ConvUtil, UnwrapOrInf};
 
-use crate::vault;
-use datalith_vault::path::display_name;
+use crate::chest;
+use datalith_chest::path::display_name;
 
 use super::{DatalithView, DragDropTarget, DragFile, TREE_PADDING_PX};
 
@@ -31,7 +31,7 @@ pub fn build_file_items_with_expanded(path: &Path, expanded_ids: &[SharedString]
     let mut dirs = Vec::new();
     let mut files = Vec::new();
 
-    if let Ok(entries) = vault::source::read_dir(path) {
+    if let Ok(entries) = chest::source::read_dir(path) {
         for entry_path in entries {
             let name = display_name(&entry_path).to_string();
 
@@ -39,7 +39,7 @@ pub fn build_file_items_with_expanded(path: &Path, expanded_ids: &[SharedString]
                 continue;
             }
 
-            if vault::source::is_dir(&entry_path) {
+            if chest::source::is_dir(&entry_path) {
                 let children = build_file_items_with_expanded(&entry_path, expanded_ids);
                 let id = entry_path.to_string_lossy().to_string();
                 let expanded = expanded_ids
@@ -72,7 +72,7 @@ pub fn build_file_items_with_expanded(path: &Path, expanded_ids: &[SharedString]
 ///
 /// Folders receive into themselves so hovering an open folder's contents keeps the drop inside it;
 /// other rows receive into their parent folder.
-/// Rows at the vault root return `None`, which lets the sidebar handle the drop there.
+/// Rows at the chest root return `None`, which lets the sidebar handle the drop there.
 fn drop_folder_for_row(path: &Path, root: &Path, is_folder: bool) -> Option<PathBuf> {
     if is_folder {
         return Some(path.to_path_buf());
@@ -226,7 +226,7 @@ impl DatalithView {
     }
 
     fn row_drop_target(this: &Self, path: &Path, is_folder: bool) -> Option<PathBuf> {
-        if vault::source::is_read_only(path) {
+        if chest::source::is_read_only(path) {
             return None;
         }
         this.root_path
@@ -278,7 +278,7 @@ impl DatalithView {
     ) -> ListItem {
         let item_id = entry.item().id.clone();
         let path = Self::path_from_id(&item_id);
-        let is_folder = entry.is_folder() || datalith_vault::source::is_dir(&path);
+        let is_folder = entry.is_folder() || datalith_chest::source::is_dir(&path);
         let is_expanded = entry.is_expanded();
         let item_label = entry.item().label.clone();
         let depth = entry.depth();
@@ -361,7 +361,7 @@ impl DatalithView {
                     .child(item_label.clone()),
             );
 
-        if !datalith_vault::source::is_read_only(path) {
+        if !datalith_chest::source::is_read_only(path) {
             row = row.on_drag(
                 DragFile {
                     path: path.to_path_buf(),

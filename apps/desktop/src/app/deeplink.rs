@@ -1,5 +1,5 @@
 //! `datalith://` deep links: `launch` focuses the app and
-//! `open?vault=…&path=…` reveals a note in a vault.
+//! `open?chest=…&path=…` reveals a note in a chest.
 //! URLs arrive through the platform's open-URLs callback
 //! and are dispatched to the UI through a queue polled on the main executor.
 
@@ -12,7 +12,7 @@ use gpui_kit::{App, AsyncApp};
 use percent_encoding::percent_decode_str;
 
 use crate::ui::notifications;
-use datalith_vault::path::resolve_vault_id;
+use datalith_chest::path::resolve_chest_id;
 
 use super::settings;
 use super::state::AppState;
@@ -23,7 +23,7 @@ const SCHEME_PREFIX: &str = "datalith://";
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum DeepLink {
     Launch,
-    OpenNote { vault: String, path: String },
+    OpenNote { chest: String, path: String },
 }
 
 static PENDING: LazyLock<Mutex<VecDeque<DeepLink>>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
@@ -63,7 +63,7 @@ fn parse(url: &str) -> Option<DeepLink> {
     match route {
         "launch" => Some(DeepLink::Launch),
         "open" => {
-            let mut vault = None;
+            let mut chest = None;
             let mut path = None;
             for pair in query.split('&') {
                 let Some((key, value)) = pair.split_once('=') else {
@@ -71,13 +71,17 @@ fn parse(url: &str) -> Option<DeepLink> {
                 };
                 let decoded = percent_decode_str(value).decode_utf8_lossy().into_owned();
                 match key {
-                    "vault" => vault = Some(decoded),
+                    "chest" => chest = Some(decoded),
+                    // Links made before chests were named, such as older Clipper releases.
+                    "vault" => {
+                        chest.get_or_insert(decoded);
+                    }
                     "path" => path = Some(decoded),
                     _ => {}
                 }
             }
             Some(DeepLink::OpenNote {
-                vault: vault?,
+                chest: chest?,
                 path: path?,
             })
         }
@@ -85,8 +89,8 @@ fn parse(url: &str) -> Option<DeepLink> {
     }
 }
 
-/// Resolves a vault-relative note path inside `root`, rejecting anything that escapes the vault.
-fn resolve_in_vault(root: &Path, relative: &str) -> Option<PathBuf> {
+/// Resolves a chest-relative note path inside `root`, rejecting anything that escapes the chest.
+fn resolve_in_chest(root: &Path, relative: &str) -> Option<PathBuf> {
     let candidate = PathBuf::from(relative.replace('\\', "/"));
     if candidate.is_absolute()
         || candidate.components().any(|component| {
@@ -102,7 +106,7 @@ fn resolve_in_vault(root: &Path, relative: &str) -> Option<PathBuf> {
 }
 
 fn dispatch(link: DeepLink, cx: &AsyncApp) {
-    let DeepLink::OpenNote { vault, path } = link else {
+    let DeepLink::OpenNote { chest, path } = link else {
         // `launch` needs no work:
         // the OS activates the running app when the scheme fires,
         // and cold starts open the app by themselves.
@@ -115,21 +119,21 @@ fn dispatch(link: DeepLink, cx: &AsyncApp) {
     let Some(_) = view else {
         // The window is not up yet (cold start);
         // keep the link queued for the next poll.
-        pending_lock().push_back(DeepLink::OpenNote { vault, path });
+        pending_lock().push_back(DeepLink::OpenNote { chest, path });
         return;
     };
     // Resolve before scheduling the switch; opening is deferred until that switch succeeds.
     cx.update(|cx| {
-        let Some(vault_path) = resolve_vault_id(&vault, settings::known_vault_paths()) else {
+        let Some(chest_path) = resolve_chest_id(&chest, settings::known_chest_paths()) else {
             notifications::push_window_notification(
                 cx,
-                notifications::deeplink_vault_not_found(&vault),
+                notifications::deeplink_chest_not_found(&chest),
             );
             return;
         };
-        if let Some(resolved) = resolve_in_vault(&vault_path, &path) {
-            super::actions::open_vault_path(
-                vault_path,
+        if let Some(resolved) = resolve_in_chest(&chest_path, &path) {
+            super::actions::open_chest_path(
+                chest_path,
                 Some(crate::ui::PendingOpen::Open(resolved)),
                 cx,
             );
@@ -145,35 +149,42 @@ mod tests {
     fn parses_launch_and_open_routes() {
         assert_eq!(parse("datalith://launch"), Some(DeepLink::Launch));
         assert_eq!(
-            parse("datalith://open?vault=Notes&path=Clips%2FMy%20Note.md"),
+            parse("datalith://open?chest=Notes&path=Clips%2FMy%20Note.md"),
             Some(DeepLink::OpenNote {
-                vault: "Notes".into(),
+                chest: "Notes".into(),
                 path: "Clips/My Note.md".into()
             })
         );
         assert_eq!(
-            parse("datalith://open?vault=My%20Vault&path=Note.md"),
+            parse("datalith://open?chest=My%20Chest&path=Note.md"),
             Some(DeepLink::OpenNote {
-                vault: "My Vault".into(),
+                chest: "My Chest".into(),
                 path: "Note.md".into()
             })
         );
         assert_eq!(parse("datalith://open"), None);
         assert_eq!(parse("datalith://open?path=Clips%2FMy%20Note.md"), None);
-        assert_eq!(parse("datalith://open?vault=Notes"), None);
+        assert_eq!(parse("datalith://open?chest=Notes"), None);
+        assert_eq!(
+            parse("datalith://open?vault=Notes&path=Note.md"),
+            Some(DeepLink::OpenNote {
+                chest: "Notes".into(),
+                path: "Note.md".into(),
+            })
+        );
         assert_eq!(parse("datalith://unknown"), None);
         assert_eq!(parse("https://example.com"), None);
     }
 
     #[test]
-    fn resolve_keeps_paths_inside_the_vault() {
-        let root = Path::new("/vault");
+    fn resolve_keeps_paths_inside_the_chest() {
+        let root = Path::new("/chest");
         assert_eq!(
-            resolve_in_vault(root, "Clips/Note.md"),
-            Some(PathBuf::from("/vault/Clips/Note.md"))
+            resolve_in_chest(root, "Clips/Note.md"),
+            Some(PathBuf::from("/chest/Clips/Note.md"))
         );
-        assert_eq!(resolve_in_vault(root, "/etc/passwd"), None);
-        assert_eq!(resolve_in_vault(root, "../outside.md"), None);
-        assert_eq!(resolve_in_vault(root, "a/../../b.md"), None);
+        assert_eq!(resolve_in_chest(root, "/etc/passwd"), None);
+        assert_eq!(resolve_in_chest(root, "../outside.md"), None);
+        assert_eq!(resolve_in_chest(root, "a/../../b.md"), None);
     }
 }

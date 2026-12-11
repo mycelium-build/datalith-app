@@ -1,0 +1,21 @@
+---
+category: welcome
+---
+Datalith manages a local **Chest**, a folder of files, and gives you derived ways to find, link, and edit its contents. You are reading **Datalith Documentation**, a read-only Chest included with the app.
+
+To write your own notes, choose **Open a new chest** in the chest selector and open a personal folder.
+
+Start with the [[Tour.todotxt]] checklist, or read what you need:
+
+- [[Basics]]: what a Chest is and how files, tabs, and the sidebar work
+- [[Search]]: find files and their contents
+- [[Shortcuts]]: the keybindings that make Datalith fast
+- [[Settings]]: themes and display options
+- [[formats/Properties]]: structured properties at the top of a file
+- [[formats/Markdown]]: the Markdown flavour used here
+- [[formats/bases/Overview]]: data-driven views; see [[formats/bases/Graph|graphs]] in particular
+- [[formats/TodoTxt]]: manage tasks in todo.txt format
+
+Open [[Overview.base]] to see a graph of this Chest colored by category, and [[Tour.todotxt]] for a checklist of things to explore.
+
+Visit the [Datalith website](https://datalith.work/) for downloads, documentation, and updates.

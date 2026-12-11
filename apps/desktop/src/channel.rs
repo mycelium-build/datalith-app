@@ -50,10 +50,10 @@ impl Channel {
         }
     }
 
-    /// Channel-local vault root: `.datalith[/{preview|dev}]`.
-    /// Immutable vaults route to `app_data_dir()/immutable-vault-caches/{vault_id}`.
-    pub fn vault_dir(self, root: &Path) -> Result<PathBuf> {
-        datalith_vault::environment::vault_dir_with(
+    /// Channel-local chest root: `.datalith[/{preview|dev}]`.
+    /// Immutable chests route to `app_data_dir()/immutable-vault-caches/{chest_id}`.
+    pub fn chest_dir(self, root: &Path) -> Result<PathBuf> {
+        datalith_chest::environment::chest_dir_with(
             root,
             (self != Self::Stable).then(|| self.name()),
             &self.app_data_dir(),
@@ -62,7 +62,7 @@ impl Channel {
 
     /// Directory holding per-machine workspace JSON for `root`.
     pub fn workspace_dir(self, root: &Path) -> Result<PathBuf> {
-        Ok(self.vault_dir(root)?.join("workspace"))
+        Ok(self.chest_dir(root)?.join("workspace"))
     }
 
     /// Per-machine workspace JSON file for `root`.
@@ -77,8 +77,9 @@ impl Channel {
         Ok(self.workspace_dir(root)?.join(format!("{machine_id}.json")))
     }
 
-    /// Directory holding machine-independent workspace JSON for immutable vaults.
+    /// Directory holding machine-independent workspace JSON for immutable chests.
     pub fn immutable_workspace_dir(self) -> PathBuf {
+        // Folder name predates the chest rename; kept so saved workspaces are found.
         self.app_data_dir().join("immutable-vaults-workspaces")
     }
 
@@ -117,7 +118,7 @@ mod tests {
 
     #[test]
     fn workspace_files_are_per_channel_and_stable_keeps_its_path() {
-        let root = Path::new("vault");
+        let root = Path::new("chest");
         let machine = "a1b2c3";
         assert_eq!(
             Channel::Stable.workspace_file(root, machine).unwrap(),
@@ -155,11 +156,11 @@ mod tests {
     }
 
     #[test]
-    fn immutable_vault_caches_are_channel_local_application_data() {
+    fn immutable_chest_caches_are_channel_local_application_data() {
         crate::app::docs::init_environment();
         let root = crate::app::docs::DOCUMENTATION.root();
-        let stable = Channel::Stable.vault_dir(&root).unwrap();
-        let preview = Channel::Preview.vault_dir(&root).unwrap();
+        let stable = Channel::Stable.chest_dir(&root).unwrap();
+        let preview = Channel::Preview.chest_dir(&root).unwrap();
         assert_ne!(stable, preview);
         assert!(stable.ends_with("immutable-vault-caches/documentation"));
         assert!(preview.ends_with("immutable-vault-caches/documentation"));
@@ -167,7 +168,7 @@ mod tests {
         assert!(!preview.starts_with(&root));
         assert!(
             Channel::Stable
-                .vault_dir(&Path::new("datalith-embedded:").join("unknown"))
+                .chest_dir(&Path::new("datalith-embedded:").join("unknown"))
                 .is_err()
         );
     }

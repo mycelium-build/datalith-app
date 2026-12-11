@@ -10,8 +10,8 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
-use datalith_vault::VaultCatalog;
-use datalith_vault::catalog::WikiLinkMatch;
+use datalith_chest::ChestCatalog;
+use datalith_chest::catalog::WikiLinkMatch;
 
 const MIN_QUERY_CHARS: usize = 3;
 const MAX_SUGGESTIONS: usize = 16;
@@ -27,11 +27,11 @@ struct WikiLink {
     replace_end: usize,
 }
 
-/// Suggests vault files while the user types the target of a `[[wiki link]]`.
+/// Suggests chest files while the user types the target of a `[[wiki link]]`.
 pub(super) struct WikiLinkAutocomplete {
     input: Entity<EditorState>,
     source: PathBuf,
-    catalog: VaultCatalog,
+    catalog: ChestCatalog,
     items: Vec<WikiLinkMatch>,
     selected: usize,
     replace_range: Range<usize>,
@@ -49,7 +49,7 @@ impl WikiLinkAutocomplete {
     pub(super) fn new(
         input: Entity<EditorState>,
         source: PathBuf,
-        catalog: VaultCatalog,
+        catalog: ChestCatalog,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscription =
@@ -78,7 +78,7 @@ impl WikiLinkAutocomplete {
     ///
     /// Any open popup is dismissed because its entries, query,
     /// and replacement range were produced from the previous catalog.
-    pub(super) fn set_catalog(&mut self, catalog: VaultCatalog, cx: &mut Context<Self>) {
+    pub(super) fn set_catalog(&mut self, catalog: ChestCatalog, cx: &mut Context<Self>) {
         self.catalog = catalog;
         self.close(cx);
     }
@@ -475,9 +475,9 @@ mod tests {
     use super::*;
     use datalith_core::file_types::RegisteredFileTypes;
 
-    struct TempVault(PathBuf);
+    struct TempChest(PathBuf);
 
-    impl TempVault {
+    impl TempChest {
         fn new() -> Self {
             let root = std::env::temp_dir()
                 .join(format!("datalith-wikilink-{:032x}", rand::random::<u128>()));
@@ -489,7 +489,7 @@ mod tests {
         }
     }
 
-    impl Drop for TempVault {
+    impl Drop for TempChest {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
@@ -506,22 +506,22 @@ mod tests {
         )])
     }
 
-    fn catalog_for(root: &Path) -> VaultCatalog {
-        let catalog = VaultCatalog::open(root, markdown_file_types()).unwrap();
+    fn catalog_for(root: &Path) -> ChestCatalog {
+        let catalog = ChestCatalog::open(root, markdown_file_types()).unwrap();
         catalog.wait_until_ready(Duration::from_secs(5));
         catalog
     }
 
     #[test]
     fn catalog_suggestions_filter_sort_and_qualify_duplicates() {
-        let vault = TempVault::new();
+        let chest = TempChest::new();
         for relative in ["alpha/Note.md", "beta/nested/Note.md", "beta/Other.md"] {
-            let path = vault.0.join(relative);
+            let path = chest.0.join(relative);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, "").unwrap();
         }
-        let source = vault.0.join("Source.md");
-        let catalog = catalog_for(&vault.0);
+        let source = chest.0.join("Source.md");
+        let catalog = catalog_for(&chest.0);
 
         let suggestions = catalog.suggest_wiki_links("note", Some(&source), MAX_SUGGESTIONS);
         let rows = suggestions
@@ -558,13 +558,13 @@ mod tests {
 
     #[test]
     fn resolves_minimal_targets_when_accepting_suggestions() {
-        let vault = TempVault::new();
+        let chest = TempChest::new();
         for relative in ["alpha/Note.md", "beta/nested/Note.md", "beta/Other.md"] {
-            let path = vault.0.join(relative);
+            let path = chest.0.join(relative);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, "").unwrap();
         }
-        let catalog = catalog_for(&vault.0);
+        let catalog = catalog_for(&chest.0);
 
         assert_eq!(catalog.wiki_link_target("beta/Other.md", "Other"), "Other");
         assert_eq!(
@@ -579,11 +579,11 @@ mod tests {
 
     #[test]
     fn catalog_suggestions_are_limited() {
-        let vault = TempVault::new();
+        let chest = TempChest::new();
         for index in 0..MAX_SUGGESTIONS.saturating_add(8) {
-            std::fs::write(vault.0.join(format!("Match{index:02}.md")), "").unwrap();
+            std::fs::write(chest.0.join(format!("Match{index:02}.md")), "").unwrap();
         }
-        let catalog = catalog_for(&vault.0);
+        let catalog = catalog_for(&chest.0);
 
         let suggestions = catalog.suggest_wiki_links("match", None, MAX_SUGGESTIONS);
         assert_eq!(suggestions.len(), MAX_SUGGESTIONS);

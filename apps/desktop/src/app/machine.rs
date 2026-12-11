@@ -15,7 +15,7 @@ const MACHINE_ID_FILE: &str = "machine-id.json";
 
 /// Return this installation's stable, app-derived machine identity.
 ///
-/// The OS identifier is hashed before it is written locally or used in a vault path.
+/// The OS identifier is hashed before it is written locally or used in a chest path.
 /// If the OS has no supported stable identifier,
 /// a random value is persisted locally and reused on later calls.
 pub fn machine_id() -> Result<String> {

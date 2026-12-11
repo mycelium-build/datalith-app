@@ -1788,6 +1788,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
+name = "datalith-chest"
+version = "1.1.2"
+dependencies = [
+ "anyhow",
+ "conv",
+ "criterion",
+ "datalith-core",
+ "levenshtein_automata",
+ "notify",
+ "pollster 1.0.3",
+ "rand 0.10.4",
+ "rayon",
+ "serde_json",
+ "tantivy",
+ "tantivy-fst",
+ "time",
+ "turso",
+ "yaml_serde",
+]
+
+[[package]]
 name = "datalith-core"
 version = "1.1.2"
 dependencies = [
@@ -1807,10 +1828,10 @@ dependencies = [
  "base64 0.23.1",
  "cargo-packager-updater",
  "conv",
+ "datalith-chest",
  "datalith-core",
  "datalith-server",
  "datalith-ui",
- "datalith-vault",
  "dirs 7.0.0",
  "embed-resource",
  "futures",
@@ -1832,8 +1853,8 @@ dependencies = [
 name = "datalith-server"
 version = "1.1.2"
 dependencies = [
+ "datalith-chest",
  "datalith-core",
- "datalith-vault",
  "poem",
  "poem-openapi",
  "serde_json",
@@ -1846,8 +1867,8 @@ version = "1.1.2"
 dependencies = [
  "anyhow",
  "conv",
+ "datalith-chest",
  "datalith-core",
- "datalith-vault",
  "gpui-kit",
  "percent-encoding",
  "rand 0.10.4",
@@ -1855,27 +1876,6 @@ dependencies = [
  "serde_json",
  "time",
  "txtodo",
- "yaml_serde",
-]
-
-[[package]]
-name = "datalith-vault"
-version = "1.1.2"
-dependencies = [
- "anyhow",
- "conv",
- "criterion",
- "datalith-core",
- "levenshtein_automata",
- "notify",
- "pollster 1.0.3",
- "rand 0.10.4",
- "rayon",
- "serde_json",
- "tantivy",
- "tantivy-fst",
- "time",
- "turso",
  "yaml_serde",
 ]
 

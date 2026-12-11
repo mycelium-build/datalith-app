@@ -17,7 +17,7 @@ use super::ServerStatus;
 use super::api::ApiContext;
 use super::api::MAX_BODY_BYTES;
 use super::build_app;
-use super::vaults::Vault;
+use super::chests::Chest;
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -25,10 +25,10 @@ fn unique_id() -> u64 {
     COUNTER.fetch_add(1, Ordering::Relaxed)
 }
 
-/// A temporary vault directory that removes itself on drop.
-struct TempVault(PathBuf);
+/// A temporary chest directory that removes itself on drop.
+struct TempChest(PathBuf);
 
-impl TempVault {
+impl TempChest {
     fn new(tag: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
             "datalith-server-{tag}-{}-{}",
@@ -40,7 +40,7 @@ impl TempVault {
     }
 }
 
-impl std::ops::Deref for TempVault {
+impl std::ops::Deref for TempChest {
     type Target = Path;
 
     fn deref(&self) -> &Self::Target {
@@ -48,31 +48,31 @@ impl std::ops::Deref for TempVault {
     }
 }
 
-impl Drop for TempVault {
+impl Drop for TempChest {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
-fn vault(dir: &TempVault) -> Vault {
-    Vault {
+fn chest(dir: &TempChest) -> Chest {
+    Chest {
         name: dir.0.file_name().unwrap().to_string_lossy().into_owned(),
         path: dir.0.clone(),
     }
 }
 
-fn context(token: Option<&str>, vaults: Vec<Vault>) -> ApiContext {
-    ApiContext::new(token.map(str::to_owned), Arc::new(move || vaults.clone()))
+fn context(token: Option<&str>, chests: Vec<Chest>) -> ApiContext {
+    ApiContext::new(token.map(str::to_owned), Arc::new(move || chests.clone()))
 }
 
-fn app(token: Option<&str>, vaults: Vec<Vault>) -> impl poem::Endpoint + 'static {
-    build_app(context(token, vaults), 0)
+fn app(token: Option<&str>, chests: Vec<Chest>) -> impl poem::Endpoint + 'static {
+    build_app(context(token, chests), 0)
 }
 
 #[tokio::test]
 async fn ping_reports_app_and_api_versions() {
-    let dir = TempVault::new("ping");
-    let client = TestClient::new(app(None, vec![vault(&dir)]));
+    let dir = TempChest::new("ping");
+    let client = TestClient::new(app(None, vec![chest(&dir)]));
     let response = client.get("/ping").send().await;
     response.assert_status_is_ok();
     response
@@ -86,9 +86,9 @@ async fn ping_reports_app_and_api_versions() {
 
 #[tokio::test]
 async fn token_guards_every_endpoint() {
-    let dir = TempVault::new("auth");
-    let client = TestClient::new(app(Some("s3cret"), vec![vault(&dir)]));
-    for path in ["/ping", "/api/vaults"] {
+    let dir = TempChest::new("auth");
+    let client = TestClient::new(app(Some("s3cret"), vec![chest(&dir)]));
+    for path in ["/ping", "/api/chests"] {
         let denied = client.get(path).send().await;
         denied.assert_status(StatusCode::UNAUTHORIZED);
         let allowed = client
@@ -101,37 +101,62 @@ async fn token_guards_every_endpoint() {
     let denied_save = client
         .post("/api/notes")
         .header("Content-Type", "application/json")
-        .body(json!({"vault": "v", "name": "n", "properties": {}, "content": ""}).to_string())
+        .body(json!({"chest": "v", "name": "n", "properties": {}, "content": ""}).to_string())
         .send()
         .await;
     denied_save.assert_status(StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
-async fn vaults_lists_context_vaults() {
-    let dir = TempVault::new("vaults");
-    let entry = vault(&dir);
+async fn chests_lists_context_chests() {
+    let dir = TempChest::new("chests");
+    let entry = chest(&dir);
     let expected = json!([{
         "name": entry.name,
         "path": entry.path.to_string_lossy(),
     }]);
     let client = TestClient::new(app(None, vec![entry]));
-    let response = client.get("/api/vaults").send().await;
+    let response = client.get("/api/chests").send().await;
     response.assert_status_is_ok();
     response.assert_json(expected).await;
 }
 
 #[tokio::test]
+async fn clients_written_before_the_rename_keep_working() {
+    let dir = TempChest::new("legacy");
+    let entry = chest(&dir);
+    let name = entry.name.clone();
+    let client = TestClient::new(app(None, vec![entry]));
+    let listed = client.get("/api/vaults").send().await;
+    listed.assert_status_is_ok();
+    let saved = client
+        .post("/api/notes")
+        .header("Content-Type", "application/json")
+        .body(json!({"vault": name, "name": "Old", "properties": {}, "content": ""}).to_string())
+        .send()
+        .await;
+    saved.assert_status_is_ok();
+    assert!(dir.join("Old.md").is_file());
+    let missing = client
+        .post("/api/notes")
+        .header("Content-Type", "application/json")
+        .body(json!({"name": "None", "properties": {}, "content": ""}).to_string())
+        .send()
+        .await;
+    missing.assert_status(StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn save_note_writes_frontmatter_and_reports_relative_path() {
-    let dir = TempVault::new("save");
-    let name = vault(&dir).name;
-    let client = TestClient::new(app(None, vec![vault(&dir)]));
+    let dir = TempChest::new("save");
+    let name = chest(&dir).name;
+    let client = TestClient::new(app(None, vec![chest(&dir)]));
     let response = client
         .post("/api/notes")
         .header("Content-Type", "application/json")
         .body(
             json!({
-                "vault": name,
+                "chest": name,
                 "name": "Hello",
                 "folder": "Clips",
                 "properties": {
@@ -157,9 +182,9 @@ async fn save_note_writes_frontmatter_and_reports_relative_path() {
 
 #[tokio::test]
 async fn save_note_numbers_colliding_names() {
-    let dir = TempVault::new("collision");
-    let name = vault(&dir).name;
-    let client = TestClient::new(app(None, vec![vault(&dir)]));
+    let dir = TempChest::new("collision");
+    let name = chest(&dir).name;
+    let client = TestClient::new(app(None, vec![chest(&dir)]));
     let first = save_title(&client, &name, "Note").await;
     first.assert_json(json!({ "path": "Note.md" })).await;
     let second = save_title(&client, &name, "Note").await;
@@ -168,7 +193,7 @@ async fn save_note_numbers_colliding_names() {
 
 async fn save_title<E>(
     client: &TestClient<E>,
-    vault_name: &str,
+    chest_name: &str,
     title: &str,
 ) -> poem::test::TestResponse
 where
@@ -178,7 +203,7 @@ where
         .post("/api/notes")
         .header("Content-Type", "application/json")
         .body(
-            json!({"vault": vault_name, "name": title, "properties": {}, "content": ""})
+            json!({"chest": chest_name, "name": title, "properties": {}, "content": ""})
                 .to_string(),
         )
         .send()
@@ -186,14 +211,14 @@ where
 }
 
 #[tokio::test]
-async fn save_note_rejects_unknown_vault_and_traversal_names() {
-    let dir = TempVault::new("rejects");
-    let name = vault(&dir).name;
-    let client = TestClient::new(app(None, vec![vault(&dir)]));
+async fn save_note_rejects_unknown_chest_and_traversal_names() {
+    let dir = TempChest::new("rejects");
+    let name = chest(&dir).name;
+    let client = TestClient::new(app(None, vec![chest(&dir)]));
     let unknown = client
         .post("/api/notes")
         .header("Content-Type", "application/json")
-        .body(json!({"vault": "Nope", "name": "x", "properties": {}, "content": ""}).to_string())
+        .body(json!({"chest": "Nope", "name": "x", "properties": {}, "content": ""}).to_string())
         .send()
         .await;
     unknown.assert_status(StatusCode::NOT_FOUND);
@@ -202,7 +227,7 @@ async fn save_note_rejects_unknown_vault_and_traversal_names() {
         .post("/api/notes")
         .header("Content-Type", "application/json")
         .body(
-            json!({"vault": name, "name": "../evil", "properties": {}, "content": ""}).to_string(),
+            json!({"chest": name, "name": "../evil", "properties": {}, "content": ""}).to_string(),
         )
         .send()
         .await;
@@ -211,10 +236,10 @@ async fn save_note_rejects_unknown_vault_and_traversal_names() {
 
 #[tokio::test]
 async fn preflight_allows_extension_origins_only() {
-    let dir = TempVault::new("cors");
-    let client = TestClient::new(app(None, vec![vault(&dir)]));
+    let dir = TempChest::new("cors");
+    let client = TestClient::new(app(None, vec![chest(&dir)]));
     let allowed = client
-        .request(Method::OPTIONS, "/api/vaults")
+        .request(Method::OPTIONS, "/api/chests")
         .header("Origin", "chrome-extension://abc123")
         .header("Access-Control-Request-Method", "GET")
         .send()
@@ -223,7 +248,7 @@ async fn preflight_allows_extension_origins_only() {
     allowed.assert_header("Access-Control-Allow-Origin", "chrome-extension://abc123");
 
     let refused = client
-        .request(Method::OPTIONS, "/api/vaults")
+        .request(Method::OPTIONS, "/api/chests")
         .header("Origin", "https://evil.example")
         .header("Access-Control-Request-Method", "GET")
         .send()
@@ -233,23 +258,23 @@ async fn preflight_allows_extension_origins_only() {
 
 #[tokio::test]
 async fn webpage_origins_are_refused_but_plain_clients_pass() {
-    let dir = TempVault::new("origins");
-    let client = TestClient::new(app(None, vec![vault(&dir)]));
+    let dir = TempChest::new("origins");
+    let client = TestClient::new(app(None, vec![chest(&dir)]));
     let webpage = client
-        .get("/api/vaults")
+        .get("/api/chests")
         .header("Origin", "https://evil.example")
         .send()
         .await;
     webpage.assert_status(StatusCode::FORBIDDEN);
 
-    let plain = client.get("/api/vaults").send().await;
+    let plain = client.get("/api/chests").send().await;
     plain.assert_status_is_ok();
 }
 
 #[tokio::test]
 async fn oversize_post_is_rejected() {
-    let dir = TempVault::new("oversize");
-    let client = TestClient::new(app(None, vec![vault(&dir)]));
+    let dir = TempChest::new("oversize");
+    let client = TestClient::new(app(None, vec![chest(&dir)]));
     let response = client
         .post("/api/notes")
         .header("Content-Type", "application/json")
@@ -262,12 +287,12 @@ async fn oversize_post_is_rejected() {
 
 #[tokio::test]
 async fn non_json_save_body_is_rejected() {
-    let dir = TempVault::new("content-type");
-    let client = TestClient::new(app(None, vec![vault(&dir)]));
+    let dir = TempChest::new("content-type");
+    let client = TestClient::new(app(None, vec![chest(&dir)]));
     let response = client
         .post("/api/notes")
         .header("Content-Type", "text/plain")
-        .body(json!({"vault": "v", "name": "n", "properties": {}, "content": ""}).to_string())
+        .body(json!({"chest": "v", "name": "n", "properties": {}, "content": ""}).to_string())
         .send()
         .await;
     response.assert_status(StatusCode::UNSUPPORTED_MEDIA_TYPE);
@@ -275,8 +300,8 @@ async fn non_json_save_body_is_rejected() {
 
 #[tokio::test]
 async fn xml_media_types_are_rejected_at_the_boundary() {
-    let dir = TempVault::new("xml-guard");
-    let client = TestClient::new(app(None, vec![vault(&dir)]));
+    let dir = TempChest::new("xml-guard");
+    let client = TestClient::new(app(None, vec![chest(&dir)]));
     for content_type in [
         "application/xml",
         "text/xml",
@@ -298,8 +323,8 @@ async fn xml_media_types_are_rejected_at_the_boundary() {
 
 #[tokio::test]
 async fn openapi_spec_advertises_no_xml_media_types() {
-    let dir = TempVault::new("no-xml-spec");
-    let client = TestClient::new(app(None, vec![vault(&dir)]));
+    let dir = TempChest::new("no-xml-spec");
+    let client = TestClient::new(app(None, vec![chest(&dir)]));
     let spec = client.get("/openapi.json").send().await;
     spec.assert_status_is_ok();
     let body: Value = spec
@@ -345,8 +370,8 @@ fn collect_xml_media_types(value: &Value, found: &mut Vec<String>) {
 
 #[tokio::test]
 async fn unknown_routes_and_methods_are_rejected() {
-    let dir = TempVault::new("routing");
-    let client = TestClient::new(app(None, vec![vault(&dir)]));
+    let dir = TempChest::new("routing");
+    let client = TestClient::new(app(None, vec![chest(&dir)]));
     let missing = client.get("/api/nope").send().await;
     missing.assert_status(StatusCode::NOT_FOUND);
 
@@ -356,8 +381,8 @@ async fn unknown_routes_and_methods_are_rejected() {
 
 #[tokio::test]
 async fn openapi_spec_and_docs_are_served() {
-    let dir = TempVault::new("spec");
-    let client = TestClient::new(app(None, vec![vault(&dir)]));
+    let dir = TempChest::new("spec");
+    let client = TestClient::new(app(None, vec![chest(&dir)]));
     let spec = client.get("/openapi.json").send().await;
     spec.assert_status_is_ok();
     let body: Value = spec
@@ -367,7 +392,7 @@ async fn openapi_spec_and_docs_are_served() {
         .await
         .unwrap_or_default();
     assert!(body["paths"]["/ping"].is_object());
-    assert!(body["paths"]["/api/vaults"].is_object());
+    assert!(body["paths"]["/api/chests"].is_object());
     assert!(body["paths"]["/api/notes"].is_object());
 
     let docs = client.get("/docs").send().await;
@@ -376,7 +401,7 @@ async fn openapi_spec_and_docs_are_served() {
 
 #[test]
 fn manager_binds_ephemeral_port_and_stops() {
-    let dir = TempVault::new("manager");
+    let dir = TempChest::new("manager");
     let mut manager = ServerManager::new();
     manager
         .apply_with_context(
@@ -384,7 +409,7 @@ fn manager_binds_ephemeral_port_and_stops() {
                 port: 0,
                 token: None,
             }),
-            Some(context(None, vec![vault(&dir)])),
+            Some(context(None, vec![chest(&dir)])),
         )
         .unwrap();
     assert!(matches!(manager.status(), ServerStatus::Running(port) if port > 0));
@@ -397,11 +422,11 @@ fn manager_retains_bind_failure_for_status() {
     let held = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = held.local_addr().unwrap().port();
 
-    let dir = TempVault::new("bind");
+    let dir = TempChest::new("bind");
     let mut manager = ServerManager::new();
     let result = manager.apply_with_context(
         Some(ServerConfig { port, token: None }),
-        Some(context(None, vec![vault(&dir)])),
+        Some(context(None, vec![chest(&dir)])),
     );
     assert!(result.is_err());
     assert!(matches!(manager.status(), ServerStatus::Failed(_)));

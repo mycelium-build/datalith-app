@@ -17,7 +17,7 @@ pub(crate) fn reload_text(
     let Some(input) = handler.input().cloned() else {
         return Ok(ReloadOutcome::Unsupported);
     };
-    let content = datalith_vault::source::read_to_string(path)?;
+    let content = datalith_chest::source::read_to_string(path)?;
     if input.read(cx).value().as_ref() == content {
         return Ok(ReloadOutcome::Unchanged);
     }
@@ -37,7 +37,7 @@ impl PlainTextEditor {
     }
 
     pub fn new_state(path: &Path, window: &mut Window, cx: &mut App) -> Entity<EditorState> {
-        let content = datalith_vault::source::read_to_string(path).unwrap_or_default();
+        let content = datalith_chest::source::read_to_string(path).unwrap_or_default();
         cx.new(|cx| {
             EditorState::new(window, cx)
                 .line_number(false)

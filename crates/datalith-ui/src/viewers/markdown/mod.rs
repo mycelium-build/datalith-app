@@ -22,8 +22,8 @@ use crate::BASE_FONT_SIZE;
 use crate::fonts::ResolvedFonts;
 use crate::handler::{FileHandler, FileHandlerEvent};
 use crate::scroll::scroll_with_keys;
+use datalith_chest::path::display_name;
 use datalith_core::markdown::{MarkdownInline, parse_markdown};
-use datalith_vault::path::display_name;
 
 use constants::{MD_HEADING_SIZES, MD_LINE_HEIGHT, MD_TITLE_MARGIN, MD_TITLE_SIZE};
 use frontmatter::render_frontmatter;
@@ -90,7 +90,7 @@ impl MarkdownViewer {
             .file_path
             .parent()
             .map_or_else(|| PathBuf::from(&decoded), |parent| parent.join(&decoded));
-        if datalith_vault::source::is_file(&path) {
+        if datalith_chest::source::is_file(&path) {
             return container
                 .child(img(crate::viewers::image::image_source(&path)).max_w(relative(1.)))
                 .into_any_element();

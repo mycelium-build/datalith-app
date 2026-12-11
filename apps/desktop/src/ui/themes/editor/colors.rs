@@ -203,7 +203,7 @@ pub(super) fn description(token: &str) -> &'static str {
         _ if token.starts_with("sidebar.accent.") => {
             "Stored by the schema; Datalith file rows use list.* colors"
         }
-        _ if token.starts_with("sidebar.") => "File sidebar panel, text, border and vault label",
+        _ if token.starts_with("sidebar.") => "File sidebar panel, text, border and chest label",
         _ if token.starts_with("tab") => "Workspace tabs and the tab strip",
         _ if token.starts_with("title_bar.") => "The window title bar and its border",
         _ if token.starts_with("scrollbar.") => "Scroll track and draggable thumb",

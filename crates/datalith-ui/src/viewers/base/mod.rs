@@ -35,8 +35,8 @@ const ZOOM_STEP: f32 = 1.25;
 /// How far one arrow key pans the graph, in pixels.
 const GRAPH_PAN_STEP: f32 = 60.0;
 use crate::handler::FileHandler;
-use datalith_vault::VaultCatalog;
-use datalith_vault::file_ops;
+use datalith_chest::ChestCatalog;
+use datalith_chest::file_ops;
 
 pub struct BaseViewer {
     state: Entity<BaseViewState>,
@@ -45,7 +45,7 @@ pub struct BaseViewer {
 impl BaseViewer {
     pub(crate) fn new(
         input: Entity<EditorState>,
-        catalog: Option<VaultCatalog>,
+        catalog: Option<ChestCatalog>,
         cx: &mut Context<FileHandler>,
     ) -> Self {
         let handler = cx.entity().downgrade();
@@ -58,7 +58,7 @@ impl BaseViewer {
         self.state.update(cx, BaseViewState::rebuild);
     }
 
-    pub(super) fn set_vault_catalog(&self, catalog: VaultCatalog, cx: &mut Context<FileHandler>) {
+    pub(super) fn set_chest_catalog(&self, catalog: ChestCatalog, cx: &mut Context<FileHandler>) {
         self.state.update(cx, |state, cx| {
             state.catalog = Some(catalog);
             state.rebuild(cx);
@@ -81,7 +81,7 @@ pub struct BaseViewState {
     /// The parsed definition the switcher renders from and queries reuse;
     /// replaced whenever the source parses successfully again.
     definition: Option<BaseDefinition>,
-    pub(super) catalog: Option<VaultCatalog>,
+    pub(super) catalog: Option<ChestCatalog>,
     handler: gpui_kit::WeakEntity<FileHandler>,
     status: BaseStatus,
     pub(super) focus_handle: FocusHandle,
@@ -106,7 +106,7 @@ pub struct BaseViewState {
 impl BaseViewState {
     fn new(
         input: Entity<EditorState>,
-        catalog: Option<VaultCatalog>,
+        catalog: Option<ChestCatalog>,
         handler: gpui_kit::WeakEntity<FileHandler>,
         cx: &Context<Self>,
     ) -> Self {
@@ -160,7 +160,7 @@ impl BaseViewState {
         }
         let selected_name = self.selected_view.clone();
         let Some(catalog) = self.catalog.clone() else {
-            self.status = BaseStatus::Error("No Vault Catalog is available".into());
+            self.status = BaseStatus::Error("No Chest Catalog is available".into());
             cx.notify();
             return;
         };
@@ -349,7 +349,7 @@ impl BaseViewState {
             return;
         };
         let Some(catalog) = self.catalog.clone() else {
-            edit.error = Some("No Vault Catalog is available".into());
+            edit.error = Some("No Chest Catalog is available".into());
             self.restore_edit(is_list, edit);
             cx.notify();
             return;
@@ -501,7 +501,7 @@ impl BaseViewState {
         let root = self
             .catalog
             .as_ref()
-            .map_or_else(std::path::PathBuf::new, VaultCatalog::root);
+            .map_or_else(std::path::PathBuf::new, ChestCatalog::root);
         let rows = snapshot
             .rows
             .iter()

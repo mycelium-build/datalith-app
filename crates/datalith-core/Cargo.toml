@@ -1,6 +1,6 @@
 [package]
 name = "datalith-core"
-description = "Datalith document formats, parsing, expressions and wiki link rules, independent of GPUI and of a vault location."
+description = "Datalith document formats, parsing, expressions and wiki link rules, independent of GPUI and of a chest location."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

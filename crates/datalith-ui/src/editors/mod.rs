@@ -6,7 +6,7 @@ pub mod todo_txt;
 use gpui_kit::component::input::EditorState;
 use gpui_kit::{AnyElement, App, Entity, FocusHandle};
 
-use datalith_vault::VaultCatalog;
+use datalith_chest::ChestCatalog;
 
 use self::base::BaseEditor;
 use self::markdown::MarkdownEditor;
@@ -57,9 +57,9 @@ impl EditorKind {
         }
     }
 
-    pub(crate) fn set_vault_catalog(&mut self, catalog: VaultCatalog, cx: &mut App) {
+    pub(crate) fn set_chest_catalog(&mut self, catalog: ChestCatalog, cx: &mut App) {
         if let Self::Markdown(editor) = self {
-            editor.set_vault_catalog(catalog, cx);
+            editor.set_chest_catalog(catalog, cx);
         }
     }
 }

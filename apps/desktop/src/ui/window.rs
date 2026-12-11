@@ -11,7 +11,7 @@ use crate::app::{AppState, settings};
 use crate::ui::DatalithView;
 
 /// macOS keeps the app running after the red button closes its only window;
-/// a click on the Dock icon then brings a fresh window back on the last vault.
+/// a click on the Dock icon then brings a fresh window back on the last chest.
 pub fn reopen(cx: &mut App) {
     if !cx.windows().is_empty() {
         return;
@@ -19,15 +19,15 @@ pub fn reopen(cx: &mut App) {
     let settings = settings::snapshot();
     let first_startup = !settings.onboarding_complete;
     let root = settings
-        .last_vault
-        .or_else(|| first_startup.then(crate::app::docs::docs_vault_path));
+        .last_chest
+        .or_else(|| first_startup.then(crate::app::docs::docs_chest_path));
     open_initial(cx, first_startup, root, Vec::new());
 }
 
 pub fn open_initial(
     cx: &App,
     first_startup: bool,
-    initial_vault: Option<PathBuf>,
+    initial_chest: Option<PathBuf>,
     pending_notifications: Vec<Notification>,
 ) {
     cx.spawn(async move |cx| {
@@ -46,7 +46,7 @@ pub fn open_initial(
             window.set_window_title(crate::channel::Channel::current().product_name());
             let view = create_initial_view(
                 first_startup,
-                initial_vault,
+                initial_chest,
                 pending_notifications,
                 window,
                 cx,
@@ -62,7 +62,7 @@ pub fn open_initial(
 
 fn create_initial_view(
     first_startup: bool,
-    initial_vault: Option<PathBuf>,
+    initial_chest: Option<PathBuf>,
     pending_notifications: Vec<Notification>,
     window: &mut Window,
     cx: &mut App,
@@ -70,7 +70,7 @@ fn create_initial_view(
     let view = cx.new(|cx| DatalithView::new(first_startup, pending_notifications, window, cx));
     cx.update_global(|state: &mut AppState, _| state.view = Some(view.clone()));
     view.update(cx, |view, cx| {
-        view.restore_initial_workspace(initial_vault, first_startup, window, cx);
+        view.restore_initial_workspace(initial_chest, first_startup, window, cx);
     });
     let closing_view = view.downgrade();
     let window_id = window.window_handle().window_id();

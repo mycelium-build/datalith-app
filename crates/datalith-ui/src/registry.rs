@@ -16,7 +16,7 @@ use crate::viewers::ViewerKind;
 use crate::viewers::base::BaseViewer;
 use crate::viewers::image::ImageViewer;
 use crate::viewers::markdown::MarkdownViewer;
-use datalith_vault::VaultCatalog;
+use datalith_chest::ChestCatalog;
 
 pub struct FileTypeConfig {
     pub icon: DatalithIcon,
@@ -29,13 +29,13 @@ pub struct FileTypeConfig {
 pub type EditorFactory = fn(&Path, &mut Window, &mut Context<FileHandler>) -> EditorKind;
 
 pub struct ViewerDependencies {
-    vault_catalog: Option<VaultCatalog>,
+    chest_catalog: Option<ChestCatalog>,
 }
 
 impl ViewerDependencies {
     #[must_use]
-    pub const fn new(vault_catalog: Option<VaultCatalog>) -> Self {
-        Self { vault_catalog }
+    pub const fn new(chest_catalog: Option<ChestCatalog>) -> Self {
+        Self { chest_catalog }
     }
 }
 
@@ -66,7 +66,7 @@ impl FileRegistry {
                 editor_factory: Some(|path, window, cx| {
                     EditorKind::PlainText(PlainTextEditor::new(
                         PlainTextEditor::new_state(path, window, cx),
-                        datalith_vault::source::is_read_only(path),
+                        datalith_chest::source::is_read_only(path),
                     ))
                 }),
                 viewer_factory: None,
@@ -99,13 +99,13 @@ impl FileRegistry {
         cx: &mut Context<FileHandler>,
     ) -> FileHandler {
         let config = self.config_for(Some(path));
-        let read_only = datalith_vault::source::is_read_only(path);
+        let read_only = datalith_chest::source::is_read_only(path);
         let mut editor = config
             .editor_factory
             .map(|factory| factory(path, window, cx));
-        if let (Some(catalog), Some(editor)) = (dependencies.vault_catalog.clone(), editor.as_mut())
+        if let (Some(catalog), Some(editor)) = (dependencies.chest_catalog.clone(), editor.as_mut())
         {
-            editor.set_vault_catalog(catalog, cx);
+            editor.set_chest_catalog(catalog, cx);
         }
         let viewer = config
             .viewer_factory
@@ -128,14 +128,14 @@ pub fn default_registry() -> FileRegistry {
             editor_factory: Some(|path, window, cx| {
                 EditorKind::Base(BaseEditor::new(
                     BaseEditor::new_state(path, window, cx),
-                    datalith_vault::source::is_read_only(path),
+                    datalith_chest::source::is_read_only(path),
                 ))
             }),
             viewer_factory: Some(|_path, editor, dependencies, cx| {
                 let input = editor?.input()?.clone();
                 Some(ViewerKind::Base(BaseViewer::new(
                     input,
-                    dependencies.vault_catalog.clone(),
+                    dependencies.chest_catalog.clone(),
                     cx,
                 )))
             }),
@@ -153,7 +153,7 @@ pub fn default_registry() -> FileRegistry {
                 EditorKind::Markdown(MarkdownEditor::new(
                     MarkdownEditor::new_state(path, window, cx),
                     path,
-                    datalith_vault::source::is_read_only(path),
+                    datalith_chest::source::is_read_only(path),
                 ))
             }),
             viewer_factory: Some(|path, editor, _dependencies, cx| {

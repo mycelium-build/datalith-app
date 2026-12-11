@@ -74,7 +74,7 @@ pub(in crate::viewers::base) fn render_card_image(
 }
 
 /// A card image target after normalization:
-/// either a remote URL or a vault-relative local reference awaiting resolution.
+/// either a remote URL or a chest-relative local reference awaiting resolution.
 pub(in crate::viewers::base) enum CardImageTarget {
     External(String),
     Local(String),
@@ -131,13 +131,13 @@ pub(in crate::viewers::base) fn resolve_card_image(
                 || root.join(&target),
                 |parent| root.join(parent).join(&target),
             );
-            if datalith_vault::source::is_file(&relative_candidate) {
+            if datalith_chest::source::is_file(&relative_candidate) {
                 return Some(CardImage::Local(relative_candidate));
             }
             resolved
                 .get(&target)?
                 .clone()
-                .filter(|path| datalith_vault::source::is_file(path))
+                .filter(|path| datalith_chest::source::is_file(path))
                 .map(CardImage::Local)
         }
     }

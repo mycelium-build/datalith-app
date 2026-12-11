@@ -124,7 +124,7 @@ impl BaseViewState {
                                     .as_ref()
                                     .and_then(|list_state| list_state.edit.as_ref());
                                 let read_only = state.catalog.as_ref().is_none_or(|catalog| {
-                                    datalith_vault::source::is_read_only(
+                                    datalith_chest::source::is_read_only(
                                         &catalog.root().join(&row.path),
                                     )
                                 });

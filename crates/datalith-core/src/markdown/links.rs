@@ -3,7 +3,7 @@ use std::str::CharIndices;
 
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 
-const ENCODE_IN_VAULT_PATH: &AsciiSet = &CONTROLS
+const ENCODE_IN_CHEST_PATH: &AsciiSet = &CONTROLS
     .add(b' ')
     .add(b'"')
     .add(b'<')
@@ -25,15 +25,15 @@ fn encode_wiki_target(inner: &str) -> String {
     if is_external_url(target) {
         return utf8_percent_encode(target, ENCODE_IN_URL).to_string();
     }
-    utf8_percent_encode(wiki_link_target(target), ENCODE_IN_VAULT_PATH).to_string()
+    utf8_percent_encode(wiki_link_target(target), ENCODE_IN_CHEST_PATH).to_string()
 }
 
 /// Schemes that address a resource without an authority (`mailto:someone@example.com`).
 const OPAQUE_URL_SCHEMES: [&str; 3] = ["mailto", "tel", "sms"];
 
-/// Whether `target` is a URL (`https://…`, `mailto:…`), as opposed to a vault path.
+/// Whether `target` is a URL (`https://…`, `mailto:…`), as opposed to a chest path.
 ///
-/// Vault names may contain a colon (`Compte-rendu: lundi`),
+/// Chest names may contain a colon (`Compte-rendu: lundi`),
 /// so a scheme must have a valid shape, contain no whitespace,
 /// and be followed by an authority (`//`) unless it is a known opaque scheme.
 /// A single-letter scheme is treated as a Windows drive path.
@@ -451,7 +451,7 @@ mod tests {
     }
 
     #[test]
-    fn external_links_are_distinguished_from_vault_paths() {
+    fn external_links_are_distinguished_from_chest_paths() {
         for external in [
             "https://example.com",
             "http://example.com/notes/Note.md",
@@ -468,7 +468,7 @@ mod tests {
             "../Note.md",
             "./notes/Note.md",
             "notes/Note",
-            "/vault/Note.md",
+            "/chest/Note.md",
             "C:\\Notes\\Note.md",
             "C:/Notes/Note.md",
             // A note name with a colon is not a scheme.

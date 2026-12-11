@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{Entity, EntityId, Subscription};
 
 use crate::app::workspace::{TabId, WorkspaceTab};
+use datalith_chest::path::normalized_path;
 use datalith_ui::handler::FileHandler;
-use datalith_vault::path::normalized_path;
 
 use super::{shortcuts::ShortcutsView, themes::ThemeEditor};
 

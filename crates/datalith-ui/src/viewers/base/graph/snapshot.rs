@@ -11,8 +11,8 @@ use crate::viewers::base::graph::model::{
 };
 use datalith_core::base::{ClassStyle, DirectionalEdgeHoverStyle, GraphClass, GraphConfig};
 
-/// Builds the renderable snapshot from `(relative_path, links, class_hits)` rows relative to the vault root;
-/// the vault `root` turns relative paths into the absolute keys used by edge matching.
+/// Builds the renderable snapshot from `(relative_path, links, class_hits)` rows relative to the chest root;
+/// the chest `root` turns relative paths into the absolute keys used by edge matching.
 #[allow(clippy::too_many_lines)]
 pub(super) fn build(
     config: &GraphConfig,
@@ -113,7 +113,7 @@ pub(super) fn build(
 
 /// One node candidate returned by the catalog.
 struct GraphCandidate {
-    /// Absolute path under the vault root.
+    /// Absolute path under the chest root.
     path: PathBuf,
     /// Index of the first matching class, or `None` for the default style.
     class_index: Option<usize>,

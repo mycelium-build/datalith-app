@@ -7,10 +7,10 @@ use crate::app::{
     workspace::{TabId, Workspace, WorkspaceTab},
 };
 use crate::ui::{DatalithView, PendingOpen};
+use datalith_chest::ChestCatalog;
 use datalith_ui::handler::ViewMode;
-use datalith_vault::VaultCatalog;
 
-fn same_vault_path(left: &Path, right: &Path) -> bool {
+fn same_chest_path(left: &Path, right: &Path) -> bool {
     match (left.canonicalize(), right.canonicalize()) {
         (Ok(left), Ok(right)) => left == right,
         _ => left == right,
@@ -20,8 +20,8 @@ fn same_vault_path(left: &Path, right: &Path) -> bool {
 fn initial_workspace(root: &Path, first_startup: bool) -> Workspace {
     let welcome = root.join(crate::app::docs::WELCOME_NOTE);
     let tabs = if first_startup
-        && datalith_vault::source::is_read_only(root)
-        && datalith_vault::source::is_file(&welcome)
+        && datalith_chest::source::is_read_only(root)
+        && datalith_chest::source::is_file(&welcome)
     {
         vec![WorkspaceTab::new(
             TabId::new(),
@@ -39,7 +39,7 @@ fn initial_workspace(root: &Path, first_startup: bool) -> Workspace {
     }
 }
 
-fn is_current_vault_load(
+fn is_current_chest_load(
     current_generation: u64,
     current_root: Option<&Path>,
     load_generation: u64,
@@ -56,7 +56,7 @@ impl DatalithView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(path) = path.filter(|path| datalith_vault::source::is_dir(path)) else {
+        let Some(path) = path.filter(|path| datalith_chest::source::is_dir(path)) else {
             return;
         };
 
@@ -69,7 +69,7 @@ impl DatalithView {
                 (initial_workspace(&path, first_startup), true)
             }
         };
-        self.activate_vault(path, workspace, save_blocked, None, window, cx);
+        self.activate_chest(path, workspace, save_blocked, None, window, cx);
     }
 
     pub(crate) fn set_root_path(
@@ -82,9 +82,9 @@ impl DatalithView {
         if self
             .root_path
             .as_deref()
-            .is_some_and(|active| same_vault_path(active, &path))
+            .is_some_and(|active| same_chest_path(active, &path))
         {
-            self.cancel_pending_vault_transition();
+            self.cancel_pending_chest_transition();
             if let Some(pending_open) = pending_open {
                 self.pending_open = Some(pending_open);
                 cx.notify();
@@ -92,23 +92,23 @@ impl DatalithView {
             return true;
         }
 
-        if datalith_vault::source::is_dir(&path)
+        if datalith_chest::source::is_dir(&path)
             && self
-                .pending_vault_path
+                .pending_chest_path
                 .as_deref()
-                .is_some_and(|pending| same_vault_path(pending, &path))
+                .is_some_and(|pending| same_chest_path(pending, &path))
         {
             if pending_open.is_some() {
-                self.pending_vault_open = pending_open;
+                self.pending_chest_open = pending_open;
             }
             return true;
         }
 
         // Every distinct request supersedes an in-flight transition, including a
         // request that later fails validation, saving, or workspace loading.
-        self.cancel_pending_vault_transition();
+        self.cancel_pending_chest_transition();
 
-        if !datalith_vault::source::is_dir(&path) {
+        if !datalith_chest::source::is_dir(&path) {
             self.pending_notifications
                 .push(super::notifications::workspace_load_failed(
                     &anyhow::anyhow!("the selected folder is unavailable"),
@@ -137,36 +137,36 @@ impl DatalithView {
         };
 
         // Open the target catalog before releasing the current workspace. A catalog
-        // initialization error therefore leaves the active vault and its tabs intact.
-        self.vault_transition_generation = self.vault_transition_generation.wrapping_add(1);
-        let generation = self.vault_transition_generation;
+        // initialization error therefore leaves the active chest and its tabs intact.
+        self.chest_transition_generation = self.chest_transition_generation.wrapping_add(1);
+        let generation = self.chest_transition_generation;
         let source_root = self.root_path.clone();
-        self.pending_vault_path = Some(path.clone());
-        self.pending_vault_open = pending_open;
+        self.pending_chest_path = Some(path.clone());
+        self.pending_chest_open = pending_open;
         let catalog_root = path.clone();
         let file_types = datalith_core::file_types::registered_file_types();
         let catalog_load = cx.background_spawn(async move {
             anyhow::ensure!(
-                datalith_vault::source::is_dir(&catalog_root),
-                "Vault folder is unavailable"
+                datalith_chest::source::is_dir(&catalog_root),
+                "Chest folder is unavailable"
             );
-            VaultCatalog::open(&catalog_root, file_types)
+            ChestCatalog::open(&catalog_root, file_types)
         });
         let window_handle = window.window_handle();
-        self.vault_transition_task = cx.spawn(async move |this, cx| {
+        self.chest_transition_task = cx.spawn(async move |this, cx| {
             let catalog_result = catalog_load.await;
             let _ = window_handle.update(cx, |_, window, app| {
                 let _ = this.update(app, |view, cx| {
-                    if view.vault_transition_generation != generation
+                    if view.chest_transition_generation != generation
                         || view.root_path != source_root
                     {
                         return;
                     }
 
                     let Ok(catalog) = catalog_result else {
-                        view.cancel_pending_vault_transition();
+                        view.cancel_pending_chest_transition();
                         view.pending_notifications
-                            .push(super::notifications::vault_db_failed_to_load());
+                            .push(super::notifications::chest_db_failed_to_load());
                         cx.notify();
                         return;
                     };
@@ -176,16 +176,16 @@ impl DatalithView {
                     if view.root_path.is_some()
                         && let Err(error) = view.save_workspace(cx)
                     {
-                        view.cancel_pending_vault_transition();
+                        view.cancel_pending_chest_transition();
                         view.pending_notifications
                             .push(super::notifications::workspace_save_failed(&error));
                         cx.notify();
                         return;
                     }
 
-                    let pending_open = view.pending_vault_open.take();
-                    view.pending_vault_path = None;
-                    view.activate_vault(path, workspace, false, Some(catalog), window, cx);
+                    let pending_open = view.pending_chest_open.take();
+                    view.pending_chest_path = None;
+                    view.activate_chest(path, workspace, false, Some(catalog), window, cx);
                     view.pending_open = pending_open;
                     cx.notify();
                 });
@@ -194,11 +194,11 @@ impl DatalithView {
         true
     }
 
-    fn cancel_pending_vault_transition(&mut self) {
-        self.vault_transition_generation = self.vault_transition_generation.wrapping_add(1);
-        self.vault_transition_task = Task::ready(());
-        self.pending_vault_path = None;
-        self.pending_vault_open = None;
+    fn cancel_pending_chest_transition(&mut self) {
+        self.chest_transition_generation = self.chest_transition_generation.wrapping_add(1);
+        self.chest_transition_task = Task::ready(());
+        self.pending_chest_path = None;
+        self.pending_chest_open = None;
     }
 
     fn load_workspace(&self, path: &Path) -> anyhow::Result<Option<Workspace>> {
@@ -206,7 +206,7 @@ impl DatalithView {
     }
 
     fn workspace_id(&self, path: &Path) -> anyhow::Result<String> {
-        if datalith_vault::source::is_read_only(path) {
+        if datalith_chest::source::is_read_only(path) {
             return Ok(String::new());
         }
         self.workspace_machine_id
@@ -240,55 +240,55 @@ impl DatalithView {
         workspace.save(root, &machine_id)
     }
 
-    pub(crate) fn close_personal_vault(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
-        self.cancel_pending_vault_transition();
-        if datalith_vault::source::is_read_only(path) {
+    pub(crate) fn close_personal_chest(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
+        self.cancel_pending_chest_transition();
+        if datalith_chest::source::is_read_only(path) {
             return false;
         }
 
         let is_active = self
             .root_path
             .as_deref()
-            .is_some_and(|root| same_vault_path(root, path));
+            .is_some_and(|root| same_chest_path(root, path));
         if is_active && let Err(error) = self.save_workspace(cx) {
             self.pending_notifications
                 .push(super::notifications::workspace_save_failed(&error));
             cx.notify();
             return false;
         }
-        if let Err(error) = settings::remove_recent_vault(path) {
+        if let Err(error) = settings::remove_recent_chest(path) {
             self.pending_notifications
                 .push(super::notifications::settings_save_failed(
-                    "vault list",
+                    "chest list",
                     &error,
                 ));
             cx.notify();
             return false;
         }
         if is_active {
-            self.clear_active_vault(cx);
+            self.clear_active_chest(cx);
         }
         cx.notify();
         true
     }
 
-    fn clear_active_vault(&mut self, cx: &mut Context<Self>) {
-        self.cancel_pending_vault_transition();
-        self.vault_load_generation = self.vault_load_generation.wrapping_add(1);
-        self.vault_catalog = None;
+    fn clear_active_chest(&mut self, cx: &mut Context<Self>) {
+        self.cancel_pending_chest_transition();
+        self.chest_load_generation = self.chest_load_generation.wrapping_add(1);
+        self.chest_catalog = None;
         self.catalog_updates = None;
         self.catalog_load_task = Task::ready(());
         self.catalog_poll_task = Task::ready(());
-        self.vault_db_ready_notified = false;
+        self.chest_db_ready_notified = false;
         self.root_path = None;
-        self.root_name = "No vault opened".into();
+        self.root_name = "No chest opened".into();
         self.workspace_save_blocked = false;
         self.pending_open = None;
         self.pending_external_updates.clear();
         self.pending_navigation = None;
         self.focus_editor_requested = false;
         self.focus_sidebar_requested = false;
-        self.clear_rename_for_vault_switch();
+        self.clear_rename_for_chest_switch();
         self.tabs.clear();
         self.expanded_tree_ids.clear();
         self.last_sidebar_selection = None;
@@ -298,43 +298,43 @@ impl DatalithView {
         }
     }
 
-    fn clear_rename_for_vault_switch(&mut self) {
+    fn clear_rename_for_chest_switch(&mut self) {
         self.rename_target = None;
         self.rename_state = None;
         self.rename_sub = None;
     }
 
-    fn activate_vault(
+    fn activate_chest(
         &mut self,
         path: PathBuf,
         workspace: Workspace,
         save_blocked: bool,
-        catalog: Option<VaultCatalog>,
+        catalog: Option<ChestCatalog>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.cancel_pending_vault_transition();
-        self.vault_load_generation = self.vault_load_generation.wrapping_add(1);
-        let generation = self.vault_load_generation;
+        self.cancel_pending_chest_transition();
+        self.chest_load_generation = self.chest_load_generation.wrapping_add(1);
+        let generation = self.chest_load_generation;
 
         // Clear A's catalog before creating B's handlers so Base tabs cannot keep
-        // the previous vault's catalog through their initial dependencies.
-        self.vault_catalog = None;
+        // the previous chest's catalog through their initial dependencies.
+        self.chest_catalog = None;
         self.catalog_load_task = Task::ready(());
         self.catalog_updates = None;
         self.catalog_poll_task = Task::ready(());
-        self.vault_db_ready_notified = false;
+        self.chest_db_ready_notified = false;
 
         self.root_path = Some(path.clone());
-        self.root_name = datalith_vault::source::embedded_vault(&path).map_or_else(
-            || datalith_vault::path::display_name(&path).into(),
-            |vault| vault.name().into(),
+        self.root_name = datalith_chest::source::embedded_chest(&path).map_or_else(
+            || datalith_chest::path::display_name(&path).into(),
+            |chest| chest.name().into(),
         );
         self.workspace_save_blocked = save_blocked;
-        if let Err(error) = settings::record_opened_vault(&path) {
+        if let Err(error) = settings::record_opened_chest(&path) {
             self.pending_notifications
                 .push(super::notifications::settings_save_failed(
-                    "opened vault",
+                    "opened chest",
                     &error,
                 ));
         }
@@ -351,14 +351,14 @@ impl DatalithView {
         self.expanded_tree_ids = workspace
             .expanded_folders
             .into_iter()
-            .filter(|folder| folder.starts_with(&path) && datalith_vault::source::is_dir(folder))
+            .filter(|folder| folder.starts_with(&path) && datalith_chest::source::is_dir(folder))
             .map(|folder| folder.to_string_lossy().into_owned().into())
             .collect();
         self.restore_workspace_tabs(workspace.tabs, workspace.active_tab_id.as_ref(), window, cx);
         self.last_sidebar_selection = None;
         self.refresh_tree(cx);
         if let Some(selection) = workspace.sidebar_selection.filter(|selection| {
-            selection.starts_with(&path) && datalith_vault::source::exists(selection)
+            selection.starts_with(&path) && datalith_chest::source::exists(selection)
         }) {
             let item = TreeItem::new(selection.to_string_lossy().into_owned(), "");
             self.tree_state
@@ -373,22 +373,22 @@ impl DatalithView {
         }
 
         if let Some(catalog) = catalog {
-            self.use_vault_catalog(catalog, cx);
+            self.use_chest_catalog(catalog, cx);
         } else {
             let file_types = datalith_core::file_types::registered_file_types();
             let catalog_root = path.clone();
             let catalog_load = cx.background_spawn(async move {
                 anyhow::ensure!(
-                    datalith_vault::source::is_dir(&catalog_root),
-                    "Vault folder is unavailable"
+                    datalith_chest::source::is_dir(&catalog_root),
+                    "Chest folder is unavailable"
                 );
-                VaultCatalog::open(&catalog_root, file_types)
+                ChestCatalog::open(&catalog_root, file_types)
             });
             self.catalog_load_task = cx.spawn(async move |this, cx| {
                 let result = catalog_load.await;
                 if let Err(error) = this.update(cx, |view, cx| {
-                    if !is_current_vault_load(
-                        view.vault_load_generation,
+                    if !is_current_chest_load(
+                        view.chest_load_generation,
                         view.root_path.as_deref(),
                         generation,
                         Some(&path),
@@ -396,14 +396,14 @@ impl DatalithView {
                         return;
                     }
                     match result {
-                        Ok(catalog) => view.use_vault_catalog(catalog, cx),
+                        Ok(catalog) => view.use_chest_catalog(catalog, cx),
                         Err(_) => view
                             .pending_notifications
-                            .push(super::notifications::vault_db_failed_to_load()),
+                            .push(super::notifications::chest_db_failed_to_load()),
                     }
                     cx.notify();
                 }) {
-                    eprintln!("Failed to publish Vault load result to the UI: {error}");
+                    eprintln!("Failed to publish Chest load result to the UI: {error}");
                 }
             });
         }

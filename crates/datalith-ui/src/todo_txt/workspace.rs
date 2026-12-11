@@ -25,7 +25,7 @@ impl TodoTxtWorkspace {
     #[must_use]
     pub fn open(path: &Path) -> Self {
         let path = path.to_path_buf();
-        let read_only = datalith_vault::source::is_read_only(&path);
+        let read_only = datalith_chest::source::is_read_only(&path);
         let mut todo = {
             let options = TodoOptions {
                 file_path: (!read_only).then(|| path.to_string_lossy().to_string()),
@@ -37,7 +37,7 @@ impl TodoTxtWorkspace {
             TodoTxt::new(options).expect("Failed to create TodoTxt")
         };
         let parse_errors = if read_only {
-            match datalith_vault::source::read_to_string(&path) {
+            match datalith_chest::source::read_to_string(&path) {
                 Ok(contents) => match TodoTxtParser::new().parse_file(&contents) {
                     Ok(tasks) => {
                         todo.tasks = tasks;
@@ -155,7 +155,7 @@ impl TodoTxtWorkspace {
         if self.read_only {
             return Ok(ReloadOutcome::Unchanged);
         }
-        let disk_content = datalith_vault::source::read_to_string(&self.path)?;
+        let disk_content = datalith_chest::source::read_to_string(&self.path)?;
         let current_content = TodoTxtSerializer::new()
             .serialize_tasks(&self.todo.tasks)
             .map_err(|error| anyhow::anyhow!(error.to_string()))?;
@@ -484,7 +484,7 @@ mod tests {
 
     #[test]
     fn immutable_todo_source_rejects_every_content_mutation_without_extraction() {
-        let root = datalith_vault::testing::DOCUMENTATION.root();
+        let root = datalith_chest::testing::DOCUMENTATION.root();
         let path = root.join("Tour.todotxt");
         let mut workspace = TodoTxtWorkspace::open(&path);
         assert!(workspace.is_read_only());

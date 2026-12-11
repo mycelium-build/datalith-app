@@ -8,8 +8,8 @@ use poem::error::ReadBodyError;
 use poem::{Body, Endpoint, IntoResponse, Request, Response, Result, http::Method, http::header};
 use poem_openapi::{Object, OpenApi, payload::Json};
 
+use super::chests::{self, Chest};
 use super::error::ApiError;
-use super::vaults::{self, Vault};
 
 /// Largest accepted request body, so giant clips cannot exhaust memory.
 pub const MAX_BODY_BYTES: usize = 10 * 1024 * 1024;
@@ -18,13 +18,13 @@ pub const MAX_BODY_BYTES: usize = 10 * 1024 * 1024;
 pub struct ApiContext {
     /// Optional bearer token; `None` or empty disables authentication.
     pub token: Option<String>,
-    /// The vaults clients may save into, most recently used first.
-    pub vaults: Arc<dyn Fn() -> Vec<Vault> + Send + Sync>,
+    /// The chests clients may save into, most recently used first.
+    pub chests: Arc<dyn Fn() -> Vec<Chest> + Send + Sync>,
 }
 
 impl ApiContext {
-    pub fn new(token: Option<String>, vaults: Arc<dyn Fn() -> Vec<Vault> + Send + Sync>) -> Self {
-        Self { token, vaults }
+    pub fn new(token: Option<String>, chests: Arc<dyn Fn() -> Vec<Chest> + Send + Sync>) -> Self {
+        Self { token, chests }
     }
 }
 
@@ -39,20 +39,23 @@ struct PingResponse {
 }
 
 #[derive(Object)]
-struct VaultDto {
-    /// Display name of the vault.
+struct ChestDto {
+    /// Display name of the chest.
     name: String,
-    /// Absolute path of the vault on disk.
+    /// Absolute path of the chest on disk.
     path: String,
 }
 
 #[derive(Object)]
 struct SaveNoteRequest {
-    /// Vault by name or absolute path, as returned by `GET /api/vaults`.
-    vault: String,
+    /// Chest by name or absolute path, as returned by `GET /api/chests`.
+    chest: Option<String>,
+    /// Former name of `chest`, still accepted for clients written before the rename.
+    #[oai(deprecated)]
+    vault: Option<String>,
     /// Note name without the `.md` extension.
     name: String,
-    /// Optional folder inside the vault, created on first save.
+    /// Optional folder inside the chest, created on first save.
     folder: Option<String>,
     /// Frontmatter properties; every value is a string.
     properties: BTreeMap<String, String>,
@@ -62,7 +65,7 @@ struct SaveNoteRequest {
 
 #[derive(Object)]
 struct SaveNoteResponse {
-    /// Path of the saved note, relative to the vault root.
+    /// Path of the saved note, relative to the chest root.
     path: String,
 }
 
@@ -84,22 +87,21 @@ impl Api {
         }))
     }
 
-    /// The vaults clients may save into, most recently used first.
-    #[oai(path = "/api/vaults", method = "get")]
-    async fn list_vaults(&self, req: &Request) -> Result<Json<Vec<VaultDto>>, ApiError> {
+    /// The chests clients may save into, most recently used first.
+    #[oai(path = "/api/chests", method = "get")]
+    async fn list_chests(&self, req: &Request) -> Result<Json<Vec<ChestDto>>, ApiError> {
         self.guard(req)?;
-        let vaults = (self.context.vaults)();
-        let entries = vaults
-            .iter()
-            .map(|vault| VaultDto {
-                name: vault.name.clone(),
-                path: vault.path.to_string_lossy().into_owned(),
-            })
-            .collect();
-        Ok(Json(entries))
+        Ok(Json(self.chest_entries()))
     }
 
-    /// Save a Markdown note with YAML frontmatter into a vault.
+    /// Former path of `GET /api/chests`, kept for clients written before chests were named.
+    #[oai(path = "/api/vaults", method = "get", deprecated)]
+    async fn list_vaults(&self, req: &Request) -> Result<Json<Vec<ChestDto>>, ApiError> {
+        self.guard(req)?;
+        Ok(Json(self.chest_entries()))
+    }
+
+    /// Save a Markdown note with YAML frontmatter into a chest.
     #[oai(path = "/api/notes", method = "post")]
     async fn save_note(
         &self,
@@ -107,9 +109,14 @@ impl Api {
         body: Json<SaveNoteRequest>,
     ) -> Result<Json<SaveNoteResponse>, ApiError> {
         self.guard(req)?;
-        let path = vaults::write_note(
-            &(self.context.vaults)(),
-            &body.vault,
+        let chest = body
+            .chest
+            .as_deref()
+            .or(body.vault.as_deref())
+            .ok_or_else(|| ApiError::bad_request("Missing chest"))?;
+        let path = chests::write_note(
+            &(self.context.chests)(),
+            chest,
             &body.name,
             body.folder.as_deref(),
             &body.properties,
@@ -123,6 +130,16 @@ impl Api {
     #[must_use]
     pub const fn new(context: ApiContext) -> Self {
         Self { context }
+    }
+
+    fn chest_entries(&self) -> Vec<ChestDto> {
+        (self.context.chests)()
+            .iter()
+            .map(|chest| ChestDto {
+                name: chest.name.clone(),
+                path: chest.path.to_string_lossy().into_owned(),
+            })
+            .collect()
     }
 
     fn guard(&self, req: &Request) -> Result<(), ApiError> {

@@ -22,36 +22,36 @@ use gpui_kit::{
 use crate::app::actions::{self, Rename};
 use crate::app::settings as app_settings;
 use crate::ui::notifications;
-use datalith_vault::file_ops;
-use datalith_vault::path::{display_name, unique_path};
+use datalith_chest::file_ops;
+use datalith_chest::path::{display_name, unique_path};
 
 use super::DatalithView;
 pub use navigation::bind_keys;
 
 const BORDER_WIDTH: f32 = 2.0;
-const VAULT_MENU_WIDTH_REMS: f32 = 24.0;
-const VAULT_MENU_ITEM_CHROME_REMS: f32 = 2.0;
+const CHEST_MENU_WIDTH_REMS: f32 = 24.0;
+const CHEST_MENU_ITEM_CHROME_REMS: f32 = 2.0;
 pub(super) const TREE_PADDING_PX: f32 = 12.0;
 
-fn vault_menu_width(window: &Window) -> Pixels {
-    px(window.rem_size().as_f32() * VAULT_MENU_WIDTH_REMS)
+fn chest_menu_width(window: &Window) -> Pixels {
+    px(window.rem_size().as_f32() * CHEST_MENU_WIDTH_REMS)
 }
 
-fn vault_menu_row_width(window: &Window) -> Pixels {
-    px(window.rem_size().as_f32() * (VAULT_MENU_WIDTH_REMS - VAULT_MENU_ITEM_CHROME_REMS))
+fn chest_menu_row_width(window: &Window) -> Pixels {
+    px(window.rem_size().as_f32() * (CHEST_MENU_WIDTH_REMS - CHEST_MENU_ITEM_CHROME_REMS))
 }
 
-fn populate_vault_menu(
+fn populate_chest_menu(
     mut menu: PopupMenu,
     view: &gpui_kit::Entity<DatalithView>,
     window: &Window,
     cx: &Context<PopupMenu>,
 ) -> PopupMenu {
-    menu = menu.max_w(vault_menu_width(window));
-    let docs_path = crate::app::docs::docs_vault_path();
+    menu = menu.max_w(chest_menu_width(window));
+    let docs_path = crate::app::docs::docs_chest_path();
     let docs_view = view.clone();
     menu = menu.item(
-        PopupMenuItem::new(crate::app::docs::DOCS_VAULT_NAME).on_click(move |_, window, cx| {
+        PopupMenuItem::new(crate::app::docs::DOCS_CHEST_NAME).on_click(move |_, window, cx| {
             docs_view.update(cx, |view, cx| {
                 view.set_root_path(docs_path.clone(), None, window, cx);
             });
@@ -59,29 +59,29 @@ fn populate_vault_menu(
     );
     menu = menu.separator();
 
-    let recent_vaults = app_settings::snapshot()
-        .recent_vaults
+    let recent_chests = app_settings::snapshot()
+        .recent_chests
         .into_iter()
         .filter(|path| {
-            datalith_vault::source::is_dir(path) && !datalith_vault::source::is_read_only(path)
+            datalith_chest::source::is_dir(path) && !datalith_chest::source::is_read_only(path)
         })
         .collect::<Vec<_>>();
-    if recent_vaults.is_empty() {
-        menu = menu.label("No vault opened");
+    if recent_chests.is_empty() {
+        menu = menu.label("No chest opened");
     } else {
-        for path in recent_vaults {
-            menu = menu.item(personal_vault_menu_item(path, view, cx));
+        for path in recent_chests {
+            menu = menu.item(personal_chest_menu_item(path, view, cx));
         }
     }
 
     menu.item(
-        PopupMenuItem::new("Open a new vault").on_click(move |_, window, cx| {
-            window.dispatch_action(Box::new(crate::app::actions::OpenVault), cx);
+        PopupMenuItem::new("Open a new chest").on_click(move |_, window, cx| {
+            window.dispatch_action(Box::new(crate::app::actions::OpenChest), cx);
         }),
     )
 }
 
-fn personal_vault_menu_item(
+fn personal_chest_menu_item(
     path: PathBuf,
     view: &gpui_kit::Entity<DatalithView>,
     cx: &Context<PopupMenu>,
@@ -90,16 +90,16 @@ fn personal_vault_menu_item(
     let close_label = if view.read(cx).root_path.as_ref() == Some(&path) {
         format!("Close and remove {name}")
     } else {
-        format!("Remove {name} from recent vaults")
+        format!("Remove {name} from recent chests")
     };
-    let button_id = format!("remove-vault-{}", path.display());
+    let button_id = format!("remove-chest-{}", path.display());
     let close_view = view.clone();
     let close_path = path.clone();
     let menu = cx.entity().downgrade();
     let close = std::rc::Rc::new(move |window: &mut Window, cx: &mut gpui_kit::App| {
         window.prevent_default();
         cx.stop_propagation();
-        if close_view.update(cx, |view, cx| view.close_personal_vault(&close_path, cx)) {
+        if close_view.update(cx, |view, cx| view.close_personal_chest(&close_path, cx)) {
             // A nested control dismisses its own menu, independent of keyboard focus.
             let _ = menu.update(cx, |_, cx| cx.emit(gpui_kit::DismissEvent));
             close_view
@@ -130,9 +130,9 @@ fn personal_vault_menu_item(
                 keyboard_close(window, cx);
             });
         gpui_kit::component::h_flex()
-            .id(format!("vault-row-{button_id}"))
+            .id(format!("chest-row-{button_id}"))
             .w_full()
-            .max_w(vault_menu_row_width(window))
+            .max_w(chest_menu_row_width(window))
             .min_w_0()
             .items_center()
             .justify_between()
@@ -199,7 +199,7 @@ impl DatalithView {
         cx: &mut Context<Self>,
     ) {
         self.reveal_in_sidebar(path, window, cx);
-        if datalith_vault::source::is_read_only(path) {
+        if datalith_chest::source::is_read_only(path) {
             return;
         }
         let target = path.to_path_buf();
@@ -215,12 +215,12 @@ impl DatalithView {
         cx: &mut Context<Self>,
     ) {
         if old_path == new_path
-            || datalith_vault::source::is_read_only(old_path)
-            || datalith_vault::source::is_read_only(new_path)
+            || datalith_chest::source::is_read_only(old_path)
+            || datalith_chest::source::is_read_only(new_path)
         {
             return;
         }
-        let Some(catalog) = self.vault_catalog.clone() else {
+        let Some(catalog) = self.chest_catalog.clone() else {
             return;
         };
         if let Ok(result) = file_ops::rename(&catalog, old_path, new_path) {
@@ -263,7 +263,7 @@ impl DatalithView {
         {
             let new_name = rename_state.read(cx).value().to_string();
             if !new_name.is_empty() {
-                let old_ext = if datalith_vault::source::is_dir(target) {
+                let old_ext = if datalith_chest::source::is_dir(target) {
                     None
                 } else {
                     target
@@ -315,7 +315,7 @@ impl DatalithView {
         }
 
         let current = display_name(target);
-        let selected_name = if datalith_vault::source::is_dir(target) {
+        let selected_name = if datalith_chest::source::is_dir(target) {
             current
         } else {
             Path::new(current)
@@ -363,11 +363,11 @@ impl DatalithView {
         let active_read_only = self
             .root_path
             .as_deref()
-            .is_some_and(datalith_vault::source::is_read_only);
+            .is_some_and(datalith_chest::source::is_read_only);
         let selector_label = if self.root_path.is_some() {
             self.root_name.clone()
         } else {
-            SharedString::from("No vault opened")
+            SharedString::from("No chest opened")
         };
 
         div()
@@ -391,7 +391,7 @@ impl DatalithView {
             .on_mouse_move(cx.listener(|this, _event: &MouseMoveEvent, _window, cx| {
                 // Rows stop propagation when the pointer is over a folder subtree;
                 // reaching this handler means the pointer is above empty space,
-                // where a drop falls back to the vault root.
+                // where a drop falls back to the chest root.
                 this.clear_drag_target(cx);
             }))
             .when(!active_read_only, |sidebar| {
@@ -415,18 +415,18 @@ impl DatalithView {
                     .border_color(cx.theme().border)
                     .p_2()
                     .child(
-                        Button::new("vault-selector")
-                            .track_focus(&self.vault_selector_focus_handle)
+                        Button::new("chest-selector")
+                            .track_focus(&self.chest_selector_focus_handle)
                             .ghost()
                             .small()
                             .w_full()
                             .label(selector_label)
                             .dropdown_caret(true)
-                            .accessibility_label("Select vault")
+                            .accessibility_label("Select chest")
                             .dropdown_menu_with_anchor(
                                 gpui_kit::Anchor::BottomLeft,
                                 move |menu, window, cx| {
-                                    populate_vault_menu(menu, &selector_view, window, cx)
+                                    populate_chest_menu(menu, &selector_view, window, cx)
                                 },
                             ),
                     ),
