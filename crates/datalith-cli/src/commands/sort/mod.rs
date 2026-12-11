@@ -29,7 +29,7 @@ pub struct SortArgs {
     pub(crate) command: Option<SortCommand>,
     /// The note or folder to sort, asked on a terminal when omitted (unless `--unsorted` is set).
     pub(crate) target: Option<PathBuf>,
-    /// Sort loose notes at the vault root plus all folders marked as inbox.
+    /// Sort notes in all folders marked as inbox.
     #[arg(long, conflicts_with = "target")]
     pub(crate) unsorted: bool,
     /// When sorting a folder, descend into subfolders instead of only its direct notes.
@@ -68,23 +68,22 @@ pub enum SortCommand {
 
 /// Shared execution context for single-note and batch sorting runs.
 struct SortRunner<'a> {
+    catalog: &'a VaultCatalog,
     walk_root: &'a Path,
-    vault_base: &'a Path,
     purposes: &'a Purposes,
     settings: &'a SortSettings,
     model: &'a RemoteModel,
     wants_apply: bool,
-    catalog: Option<VaultCatalog>,
 }
 
 impl SortRunner<'_> {
     /// Sort one note (and apply the move when `--apply` is set),
-    /// reusing a lazily opened vault catalog across moves in a batch.
-    fn run_single(&mut self, note: &Path) -> Result<NoteResult> {
+    /// refreshing the catalog after each move so later notes in a batch see updated backlinks.
+    fn run_single(&self, note: &Path) -> Result<NoteResult> {
         let outcome = sort_walk(
             &SortRequest {
+                catalog: self.catalog,
                 root: self.walk_root,
-                vault_root: self.vault_base,
                 purposes: self.purposes,
                 note,
             },
@@ -105,7 +104,7 @@ impl SortRunner<'_> {
 
     /// Sort a slice of notes via [`Self::run_single`], streaming progress through `reporter`.
     fn run_batch(
-        &mut self,
+        &self,
         notes: &[PathBuf],
         reporter: &mut SortReporter<impl io::Write>,
     ) -> Result<ExitCode> {
@@ -121,18 +120,17 @@ impl SortRunner<'_> {
         reporter.finish()
     }
 
-    fn apply_plan(&mut self, plan: &SortPlan) -> Result<Option<usize>> {
+    fn apply_plan(&self, plan: &SortPlan) -> Result<Option<usize>> {
         if !self.wants_apply {
             return Ok(None);
         }
         if plan.destination == plan.note {
             return Ok(Some(0));
         }
-        let catalog = match self.catalog.as_ref() {
-            Some(catalog) => catalog,
-            None => self.catalog.insert(vault::open_catalog(self.vault_base)?),
-        };
-        Ok(Some(apply_in_vault(catalog, plan)?.updated_sources))
+        let result = apply_in_vault(self.catalog, plan)?;
+        self.catalog
+            .refresh_paths(result.affected_paths(&plan.note, &plan.destination));
+        Ok(Some(result.updated_sources))
     }
 }
 
@@ -163,36 +161,34 @@ pub fn run(args: SortArgs) -> Result<ExitCode> {
     }
 
     let walk_root = root.unwrap_or_else(|| PathBuf::from("."));
-    let vault_root = vault::discover_vault(&walk_root);
-    if vault_root.as_ref().is_none() && wants_apply {
+    let Some(vault_root) = vault::discover_vault(&walk_root) else {
         bail!(
             "{} is inside no Datalith vault (no {} folder found by walking up). \
 Open the folder in Datalith once, or sort from inside an existing vault",
             walk_root.display(),
             datalith_vault::DATALITH_DIR_NAME
         );
-    }
-    let vault_base = vault_root.clone().unwrap_or_else(|| walk_root.clone());
+    };
+    let catalog = vault::open_catalog(&vault_root)?;
 
     let overrides = Overrides { model, max_depth };
-    let config = AiConfig::load(vault_root.as_deref(), &overrides)?;
-    let purposes = Purposes::load(&vault_base)?;
+    let config = AiConfig::load(Some(&vault_root), &overrides)?;
+    let purposes = Purposes::load(&vault_root)?;
     let model = RemoteModel::new(&config, DECISION_TIMEOUT)?;
 
-    let mut runner = SortRunner {
+    let runner = SortRunner {
+        catalog: &catalog,
         walk_root: &walk_root,
-        vault_base: &vault_base,
         purposes: &purposes,
         settings: &config.settings,
         model: &model,
         wants_apply,
-        catalog: None,
     };
     if unsorted {
-        let notes = collect_unsorted_notes(&vault_base, &purposes)?;
+        let notes = collect_unsorted_notes(&catalog, &purposes)?;
         let mut reporter = SortReporter::new(
             io::stdout(),
-            &vault_base,
+            &vault_root,
             wants_apply,
             json,
             ReportMode::Batch,
@@ -214,10 +210,10 @@ Open the folder in Datalith once, or sort from inside an existing vault",
     })?;
 
     if canonical.is_dir() {
-        let notes = collect_folder_notes(&canonical, recursive)?;
+        let notes = collect_folder_notes(&catalog, &canonical, recursive)?;
         let mut reporter = SortReporter::new(
             io::stdout(),
-            &vault_base,
+            &vault_root,
             wants_apply,
             json,
             ReportMode::Batch,
@@ -228,7 +224,7 @@ Open the folder in Datalith once, or sort from inside an existing vault",
     let result = runner.run_single(&canonical)?;
     let mut reporter = SortReporter::new(
         io::stdout(),
-        &vault_base,
+        &vault_root,
         wants_apply,
         json,
         ReportMode::Single,
