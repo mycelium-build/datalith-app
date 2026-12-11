@@ -14,18 +14,16 @@ struct FirstLaunch: View {
                     .font(.largeTitle.bold())
                     .foregroundStyle(Color(rgba: colors.text))
                 Spacer()
-                // Opening a folder arrives with the vault slice. Disabled, it keeps the system's look.
-                Button {} label: { Text(text(key: .openFolder)).frame(maxWidth: .infinity) }
+                // The primary button. Opening a folder arrives with the vault slice.
+                Button {} label: { PrimaryLabel(key: .openFolder, colors: colors) }
+                    .buttonStyle(.borderedProminent)
                     .disabled(true)
                 Button { perform(.openDocumentation) } label: {
-                    Text(text(key: .openDocumentation))
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Color(rgba: colors.textOnAccent))
-                        .frame(maxWidth: .infinity)
+                    Text(text(key: .openDocumentation)).frame(maxWidth: .infinity)
                 }
-                    .accessibilityIdentifier(String(describing: Function.openDocumentation))
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier(String(describing: Function.openDocumentation))
             }
-            .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .tint(Color(rgba: colors.accent))
             .padding(Tokens.space4)
@@ -39,6 +37,23 @@ struct FirstLaunch: View {
         switch function {
         case .openDocumentation:
             note = openDocumentation()
+        }
+    }
+}
+
+/// The label of the design system's primary Button: semibold, in `text-on-accent`, or in the
+/// system's disabled look.
+private struct PrimaryLabel: View {
+    let key: TextKey
+    let colors: Palette
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        let label = Text(text(key: key)).fontWeight(.semibold).frame(maxWidth: .infinity)
+        if isEnabled {
+            label.foregroundStyle(Color(rgba: colors.textOnAccent))
+        } else {
+            label
         }
     }
 }

@@ -1,6 +1,7 @@
 package build.mycelium.datalith
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,15 +63,17 @@ private fun FirstLaunch(perform: (Function) -> Unit) {
         Spacer(Modifier.weight(1f))
         Text(text(TextKey.APP_NAME), style = MaterialTheme.typography.displaySmall)
         Spacer(Modifier.weight(1f))
-        // Opening a folder arrives with the vault slice.
+        // The primary button. Opening a folder arrives with the vault slice.
         Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
-            Text(text(TextKey.OPEN_FOLDER))
+            Text(text(TextKey.OPEN_FOLDER), fontWeight = FontWeight.SemiBold)
         }
-        Button(
+        // A secondary button: the system's, tinted by the accent.
+        OutlinedButton(
             onClick = { perform(Function.OPEN_DOCUMENTATION) },
             modifier = Modifier.fillMaxWidth().testTag(Function.OPEN_DOCUMENTATION.name),
+            border = BorderStroke(Tokens.borderWidth, MaterialTheme.colorScheme.primary),
         ) {
-            Text(text(TextKey.OPEN_DOCUMENTATION), fontWeight = FontWeight.SemiBold)
+            Text(text(TextKey.OPEN_DOCUMENTATION))
         }
     }
 }

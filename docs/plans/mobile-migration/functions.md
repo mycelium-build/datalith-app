@@ -156,7 +156,7 @@ The handbook's `restart/decisions.md` wins over this list: the first launch has 
 |---|---|---|
 | RG-01 | Ouvrir Réglages depuis la sidebar ; pages empilées, retour du système, pas de barre du bas | oui |
 | RG-02 | « Open notes in » : Reading ou Editing | oui |
-| RG-03 | Apparence : System, Light, Dark | oui |
+| RG-03 | Apparence : suivre le système (par défaut), forcer le clair, forcer le sombre. Confirmé par Luca le 2026-12-11, pour la tranche Réglages ; d'ici là, l'app suit le téléphone | oui |
 | RG-04 | Galerie de thèmes : miniatures, un tap applique, un thème clair et un thème sombre | oui |
 | RG-05 | Les 22 thèmes intégrés du desktop | oui |
 | RG-06 | Importer un thème depuis un fichier JSON ; erreur en toast | oui |

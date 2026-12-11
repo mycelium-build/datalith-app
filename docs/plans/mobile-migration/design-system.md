@@ -46,19 +46,34 @@ and `project/components/*/README.md` are the reference; read them in the artifac
 6. **Visual check per slice**: captures in light, dark and the largest text size, next to the
    mockup.
 
+## Settled by Luca on 2026-12-11
+
+- **Fonts.** IBM Plex Sans, Literata, JetBrains Mono and the other design-system fonts arrive in
+  `assets/fonts/` with PR #106. Once it is merged, `feat/mobile` is rebased onto `origin/main` and
+  the apps take the fonts from there; nothing is copied into this branch. Until then the apps
+  keep the system's text styles.
+- **Icons.** The repository (`assets/icons/*.txt` and their SVGs, made with
+  `scripts/txt2svg.py`) is the reference. `trash`, `calendar` and the redrawn `triangle-alert`
+  are on `origin/main` and match the design system's drawings; they reach this branch with the
+  rebase.
+- **First launch.** "Open folder…" is the primary button, "Open documentation" a secondary one.
+- **Light and dark** follow the phone. The choice (system, light, dark) is a setting, RG-03 in
+  functions.md, for the settings slice.
+
 ## What the generator does not cover yet
 
 - **Colours** are resolved at run time by the core, from the theme. The design system names each
   role's theme key and fallback in prose (`usage`), so the core maps them by hand, one role at a
   time as screens need them; `tests/design.rs` holds each mapped role to the exported values.
-- **Text styles** need the fonts (IBM Plex Sans, Literata, JetBrains Mono are not in the
-  repository) and their platform mapping, which the export gives only in prose.
+- **Text styles** wait for the fonts, and for their platform mapping as data.
 
 ## Undecided in the design system, ask Luca
 
+- Android interface sizes: `tokens.json` gives `ui` 17 as `bodyLarge`, the Mobile section says
+  `bodyLarge` 16 sp, `bodyMedium` 14 sp, `labelMedium` 12 sp.
+- A table of each colour role's theme key and fallback, as data.
 - Priorities F to Z (proposed: `surface-sunken` / `text-muted`, no colour).
 - Desktop interface at 13 or 14 with Plex Sans.
 - Catppuccin Latte's contrast (accent 2.6:1, button label 2.8:1).
-- Android interface sizes: `tokens.json` gives `ui` 17 as `bodyLarge`, the Mobile section says
-  `bodyLarge` 16 sp, `bodyMedium` 14 sp, `labelMedium` 12 sp.
-- Which first-launch button is the primary one (one per screen).
+- TaskRow gestures, delete confirmation, the task list's progress bar and the tag filter: settled
+  on the mockups.
