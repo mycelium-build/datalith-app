@@ -2,16 +2,20 @@ package build.mycelium.datalith
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -64,14 +68,28 @@ private fun FirstLaunch(perform: (Function) -> Unit) {
         Text(text(TextKey.APP_NAME), style = MaterialTheme.typography.displaySmall)
         Spacer(Modifier.weight(1f))
         // The primary button. Opening a folder arrives with the vault slice.
-        Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
+        Button(
+            onClick = {},
+            enabled = false,
+            modifier = Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid),
+        ) {
             Text(text(TextKey.OPEN_FOLDER), fontWeight = FontWeight.SemiBold)
         }
-        // A secondary button: the system's, tinted by the accent.
+        // The design system's secondary button: `surface-sunken` (`pressed` while held), a `border`
+        // outline and a `text` label.
+        val colors = colors()
+        val interaction = remember { MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
         OutlinedButton(
             onClick = { perform(Function.OPEN_DOCUMENTATION) },
-            modifier = Modifier.fillMaxWidth().testTag(Function.OPEN_DOCUMENTATION.name),
-            border = BorderStroke(Tokens.borderWidth, MaterialTheme.colorScheme.primary),
+            modifier = Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid)
+                .testTag(Function.OPEN_DOCUMENTATION.name),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = rgba(if (pressed) colors.pressed else colors.surfaceSunken),
+                contentColor = rgba(colors.text),
+            ),
+            border = BorderStroke(Tokens.borderWidth, rgba(colors.border)),
+            interactionSource = interaction,
         ) {
             Text(text(TextKey.OPEN_DOCUMENTATION))
         }

@@ -32,6 +32,13 @@ fn the_palette_matches_the_design_system_in_datalith_light_and_dark() {
     for (dark, theme) in [(false, "datalith-light"), (true, "datalith-dark")] {
         let colors = palette(dark);
         assert_eq!(colors.surface, role("surface", theme), "{theme} surface");
+        assert_eq!(
+            colors.surface_sunken,
+            role("surface-sunken", theme),
+            "{theme} surface-sunken"
+        );
+        assert_eq!(colors.border, role("border", theme), "{theme} border");
+        assert_eq!(colors.pressed, role("pressed", theme), "{theme} pressed");
         assert_eq!(colors.text, role("text", theme), "{theme} text");
         assert_eq!(colors.accent, role("accent", theme), "{theme} accent");
         assert_eq!(

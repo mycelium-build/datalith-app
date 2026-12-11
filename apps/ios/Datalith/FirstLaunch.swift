@@ -21,7 +21,7 @@ struct FirstLaunch: View {
                 Button { perform(.openDocumentation) } label: {
                     Text(text(key: .openDocumentation)).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(SecondaryButtonStyle(colors: colors))
                 .accessibilityIdentifier(String(describing: Function.openDocumentation))
             }
             .controlSize(.large)
@@ -55,6 +55,22 @@ private struct PrimaryLabel: View {
         } else {
             label
         }
+    }
+}
+
+/// The design system's secondary Button: `surface-sunken` (`pressed` while held), a `border`
+/// outline and a `text` label, in the system's capsule and at least `row-ios` high.
+private struct SecondaryButtonStyle: ButtonStyle {
+    let colors: Palette
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(Color(rgba: colors.text))
+            .frame(maxWidth: .infinity, minHeight: Tokens.rowIos)
+            .background(
+                Capsule().fill(Color(rgba: configuration.isPressed ? colors.pressed : colors.surfaceSunken))
+            )
+            .overlay(Capsule().strokeBorder(Color(rgba: colors.border), lineWidth: Tokens.borderWidth))
     }
 }
 

@@ -57,21 +57,24 @@ and `project/components/*/README.md` are the reference; read them in the artifac
   are on `origin/main` and match the design system's drawings; they reach this branch with the
   rebase.
 - **First launch.** "Open folder…" is the primary button, "Open documentation" a secondary one.
-- **Light and dark** follow the phone. The choice (system, light, dark) is a setting, RG-03 in
-  functions.md, for the settings slice.
+- **Light and dark** follow the phone: the chosen theme gives its light or dark variant. The
+  Appearance setting (System, the default; Light; Dark) is RG-03 in functions.md, for the settings
+  slice.
+- **Buttons.** The secondary button is not tinted by the accent: `surface-sunken`, a `border`
+  outline, a `text` label (Button in the design system).
+- **Back button.** It stays the system's, the one exception to the pixel icons.
 
 ## What the generator does not cover yet
 
-- **Colours** are resolved at run time by the core, from the theme. The design system names each
-  role's theme key and fallback in prose (`usage`), so the core maps them by hand, one role at a
-  time as screens need them; `tests/design.rs` holds each mapped role to the exported values.
-- **Text styles** wait for the fonts, and for their platform mapping as data.
+- **Colours** are resolved by the core from the theme, as each role's `resolve` field in
+  `tokens.json` says. Only `theme` keys are handled so far; the first role that needs `fallback`,
+  `of`, `alpha` or `contrastFloor` fails the core's build until that rule is written, with a test
+  against the exported values (`tests/design.rs`).
+- **Text styles** wait for the fonts. `tokens.json` gives each one's iOS size and `relativeTo`,
+  and its Android Material style and size in sp.
 
 ## Undecided in the design system, ask Luca
 
-- Android interface sizes: `tokens.json` gives `ui` 17 as `bodyLarge`, the Mobile section says
-  `bodyLarge` 16 sp, `bodyMedium` 14 sp, `labelMedium` 12 sp.
-- A table of each colour role's theme key and fallback, as data.
 - Priorities F to Z (proposed: `surface-sunken` / `text-muted`, no colour).
 - Desktop interface at 13 or 14 with Plex Sans.
 - Catppuccin Latte's contrast (accent 2.6:1, button label 2.8:1).

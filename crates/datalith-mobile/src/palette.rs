@@ -5,12 +5,15 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct Palette {
     pub surface: u32,
+    pub surface_sunken: u32,
     pub text: u32,
+    pub border: u32,
+    pub pressed: u32,
     pub accent: u32,
     pub text_on_accent: u32,
 }
 
-// `LIGHT` and `DARK`, read from assets/themes/datalith.json by build.rs.
+// `LIGHT` and `DARK`, resolved by build.rs.
 include!(concat!(env!("OUT_DIR"), "/palette.rs"));
 
 #[uniffi::export]
