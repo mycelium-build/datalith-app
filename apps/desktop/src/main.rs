@@ -22,11 +22,37 @@ mod server;
 mod ui;
 use datalith_vault as vault;
 
-fn main() {
+/// Inside an `AppImage`, a link named after the channel's CLI command runs the bundled CLI.
+#[cfg(target_os = "linux")]
+fn run_appimage_cli(channel: channel::Channel) -> Option<std::process::ExitCode> {
+    use std::ffi::OsStr;
+    use std::os::unix::process::CommandExt as _;
+    use std::path::Path;
+
+    let (Some(appdir), Some(argv0)) = (std::env::var_os("APPDIR"), std::env::var_os("ARGV0"))
+    else {
+        return None;
+    };
+    if Path::new(&argv0).file_name() != Some(OsStr::new(channel.stem())) {
+        return None;
+    }
+    let cli = Path::new(&appdir).join("usr/bin").join(channel.stem());
+    let error = std::process::Command::new(cli)
+        .args(std::env::args_os().skip(1))
+        .exec();
+    eprintln!("{}: failed to run the bundled CLI: {error}", channel.stem());
+    Some(std::process::ExitCode::from(1))
+}
+
+fn main() -> std::process::ExitCode {
     let channel = channel::Channel::current();
-    if std::env::args().any(|arg| arg == "--print-build-identity") {
+    #[cfg(target_os = "linux")]
+    if let Some(code) = run_appimage_cli(channel) {
+        return code;
+    }
+    if std::env::args_os().any(|arg| arg == "--print-build-identity") {
         println!("{}", app::version::build_identity());
-        return;
+        return std::process::ExitCode::SUCCESS;
     }
     app::docs::init_environment();
     let application = gpui_kit::application().with_assets(app::assets::DatalithAssets);
@@ -67,4 +93,5 @@ fn main() {
 
         ui::window::open_initial(cx, first_startup, root, pending_notifications);
     });
+    std::process::ExitCode::SUCCESS
 }

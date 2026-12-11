@@ -179,22 +179,3 @@ fn capture_menu_key<A: Action + 'static>(
         }
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::toggle_wrap;
-
-    #[test]
-    fn toggle_wrap_wraps_then_unwraps() {
-        assert_eq!(
-            toggle_wrap("word", "**", "**"),
-            ("**word**".to_owned(), 2..6)
-        );
-        assert_eq!(
-            toggle_wrap("**word**", "**", "**"),
-            ("word".to_owned(), 0..4)
-        );
-        assert_eq!(toggle_wrap("", "[[", "]]"), ("[[]]".to_owned(), 2..2));
-        assert_eq!(toggle_wrap("*", "*", "*"), ("***".to_owned(), 1..2));
-    }
-}

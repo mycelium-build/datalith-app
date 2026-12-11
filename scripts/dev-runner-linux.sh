@@ -8,8 +8,8 @@
 # ~/.local/share/icons. Tests, other binaries, Stable/Preview checkouts and CI are passed straight
 # through.
 #
-# The build runs as a `datalith-dev` hard link next to the binary: KDE Plasma matches a window's
-# executable name against StartupWMClass before its app id, so a process named `datalith` would be
+# The build runs as a `datalith-dev-app` hard link next to the binary: KDE Plasma matches a window's
+# executable name against StartupWMClass before its app id, so a process named `datalith-app` would be
 # grouped under the installed Stable entry and get its blue icon.
 #
 #   scripts/dev-runner-linux.sh --uninstall   removes the entry and the icons
@@ -19,6 +19,7 @@ set -eu
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 STEM=datalith-dev
+APP_EXEC=datalith-dev-app
 DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
 DESKTOP_FILE=$DATA_HOME/applications/$STEM.desktop
 ICONS=$DATA_HOME/icons/hicolor
@@ -71,8 +72,8 @@ uninstall_entry() {
 }
 
 is_dev_app() {
-    # Only the app itself (target/<profile>/datalith), not test binaries (target/<profile>/deps/datalith-<hash>).
-    [ "$(basename -- "$1")" = datalith ] || return 1
+    # Only the desktop app (target/<profile>/datalith-app), not test binaries (target/<profile>/deps/datalith-app-<hash>) or the CLI.
+    [ "$(basename -- "$1")" = datalith-app ] || return 1
     [ "$(basename -- "$(dirname -- "$1")")" != deps ] || return 1
     # Stable and Preview checkouts would clash with the packaged apps' entries.
     [ "$(tr -d '[:space:]' <"$ROOT/CHANNEL")" = dev ] || return 1
@@ -80,7 +81,7 @@ is_dev_app() {
 }
 
 ensure_entry() {
-    binary=$(CDPATH='' cd -- "$(dirname -- "$1")" && pwd)/$STEM
+    binary=$(CDPATH='' cd -- "$(dirname -- "$1")" && pwd)/$APP_EXEC
 
     if [ -f "$DESKTOP_FILE" ]; then
         # Never touch an entry someone else wrote.
@@ -100,7 +101,7 @@ if [ "${1:-}" = "--uninstall" ]; then
 fi
 if [ "$#" -gt 0 ] && is_dev_app "$1"; then
     # A failure here must never keep the binary from running.
-    link=$(dirname -- "$1")/$STEM
+    link=$(dirname -- "$1")/$APP_EXEC
     if ln -f -- "$1" "$link" 2>/dev/null; then
         shift
         set -- "$link" "$@"

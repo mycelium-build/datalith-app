@@ -28,14 +28,6 @@ impl ThemeDocument {
         }
     }
 
-    #[cfg(test)]
-    pub fn from_config(config: ThemeConfig) -> Self {
-        Self {
-            config,
-            fonts: FontSettings::default(),
-        }
-    }
-
     pub fn name(&self) -> &str {
         &self.config.name
     }

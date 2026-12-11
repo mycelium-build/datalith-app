@@ -1,0 +1,29 @@
+[package]
+name = "datalith-cli"
+description = "Datalith command line: every vault operation, for terminals and AI agents."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "datalith"
+path = "src/main.rs"
+
+[dependencies]
+datalith-ai.workspace = true
+datalith-core.workspace = true
+datalith-vault.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+dirs.workspace = true
+dialoguer.workspace = true
+
+[dev-dependencies]
+datalith-vault = { workspace = true, features = ["test-support"] }
+rand.workspace = true
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 pub mod actions;
+pub mod ai;
 pub mod assets;
-mod atomic_file;
 pub mod deeplink;
 #[cfg(all(target_os = "macos", datalith_dev))]
 pub mod dock_icon;
@@ -29,5 +29,5 @@ pub fn init(cx: &mut gpui_kit::App) {
 }
 
 pub fn data_dir() -> PathBuf {
-    crate::channel::Channel::current().app_data_dir()
+    crate::channel::app_data_dir(crate::channel::Channel::current())
 }

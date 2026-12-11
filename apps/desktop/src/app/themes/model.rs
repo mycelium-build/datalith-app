@@ -143,11 +143,6 @@ impl ThemeFamily {
         &self.variants
     }
 
-    #[cfg(test)]
-    pub const fn source(&self) -> &ThemeSource {
-        &self.source
-    }
-
     pub const fn status(&self) -> &SaveStatus {
         &self.status
     }

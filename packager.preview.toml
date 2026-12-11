@@ -1,5 +1,5 @@
 name = "datalith-preview"
-binaries = [{ path = "datalith-preview", main = true }]
+binaries = [{ path = "datalith-preview-app", main = true }]
 product-name = "Datalith Preview"
 identifier = "build.mycelium.datalith-preview"
 publisher = "Mycelium Build"

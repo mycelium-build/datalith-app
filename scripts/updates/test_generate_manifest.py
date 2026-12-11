@@ -9,6 +9,7 @@ from unittest.mock import patch
 import json
 
 import generate_manifest as generator
+import sign as signer
 
 from generate_manifest import bundles, generate_manifest, latest_release
 
@@ -221,6 +222,25 @@ class ManifestTests(unittest.TestCase):
         self.assertIs(latest_release([older, *ignored], "preview"), older)
         self.assertIsNone(latest_release(ignored, "preview"))
         self.assertIs(latest_release([older, newer, stable], "stable"), stable)
+
+
+class SignNormalizationTests(unittest.TestCase):
+    def test_normalizes_app_suffixed_appimage_and_nsis_names(self):
+        cases = (
+            ("datalith-app_1.2.0_x86_64.AppImage", "datalith_1.2.0_x86_64.AppImage"),
+            ("datalith-preview-app_1.2.0-rc.2_aarch64.AppImage", "datalith-preview_1.2.0-rc.2_aarch64.AppImage"),
+            ("datalith-app_1.2.0_x64-setup.exe", "datalith_1.2.0_x64-setup.exe"),
+            ("datalith-preview-app_1.2.0-rc.2_arm64-setup.exe", "datalith-preview_1.2.0-rc.2_arm64-setup.exe"),
+        )
+        for packaged_name, canonical_name in cases:
+            with self.subTest(canonical_name=canonical_name), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                (directory / packaged_name).write_bytes(b"new-bundle")
+                (directory / canonical_name).write_bytes(b"stale-bundle")
+                result = signer.normalize_bundle(directory, canonical_name)
+                self.assertEqual(result, directory / canonical_name)
+                self.assertEqual(result.read_bytes(), b"new-bundle")
+                self.assertFalse((directory / packaged_name).exists())
 
 
 if __name__ == "__main__":

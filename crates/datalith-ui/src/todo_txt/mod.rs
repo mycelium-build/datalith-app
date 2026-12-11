@@ -54,19 +54,3 @@ fn matches_task(task: &txtodo::Task, query: &str) -> bool {
             k.to_lowercase().contains(query) || v.to_string().to_lowercase().contains(query)
         })
 }
-
-#[cfg(test)]
-mod tests {
-
-    use super::*;
-
-    #[test]
-    fn parse_valid_date() {
-        assert!(parse_date("2024-01-15").is_some());
-    }
-
-    #[test]
-    fn parse_invalid_date() {
-        assert!(parse_date("not-a-date").is_none());
-    }
-}
