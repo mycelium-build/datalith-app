@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Shared Renovate rules: ordinary releases wait three days and new PRs are scheduled on Tuesdays; security fixes skip the delay; existing PRs stay current with main.",
+  "description": "Shared Renovate rules: ordinary releases wait three days and new PRs are scheduled on Tuesdays; security fixes skip the delay; PRs are only rebased on conflicts, since the merge queue tests them on the latest main.",
   "extends": [
     "config:recommended",
     "customManagers:githubActionsVersions"
@@ -19,7 +19,7 @@
     "npmrc": "min-release-age=3\n"
   },
   "internalChecksFilter": "strict",
-  "rebaseWhen": "behind-base-branch",
+  "rebaseWhen": "conflicted",
   "updateNotScheduled": true,
   "prHourlyLimit": 0,
   "semanticCommits": "enabled",
