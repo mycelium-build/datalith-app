@@ -41,7 +41,8 @@ pub fn open_initial(
             window_decorations: Some(WindowDecorations::Client),
             ..TitleBar::window_options()
         };
-        if let Err(error) = cx.open_window(options, |window, cx| {
+        // The builder must be 'static: open_window runs it once the platform window exists.
+        let opened = cx.open_window(options, move |window, cx| {
             window.set_window_title(crate::channel::Channel::current().product_name());
             let view = create_initial_view(
                 first_startup,
@@ -51,7 +52,8 @@ pub fn open_initial(
                 cx,
             );
             cx.new(|cx| Root::new(view, window, cx))
-        }) {
+        });
+        if let Err(error) = opened.await {
             eprintln!("Failed to open window: {error}");
         }
     })
