@@ -91,7 +91,7 @@ private fun FirstLaunch(perform: (Function) -> Unit) {
             border = BorderStroke(Tokens.borderWidth, rgba(colors.border)),
             interactionSource = interaction,
         ) {
-            Text(text(TextKey.OPEN_DOCUMENTATION))
+            Text(text(TextKey.OPEN_DOCUMENTATION), fontWeight = FontWeight.SemiBold)
         }
     }
 }

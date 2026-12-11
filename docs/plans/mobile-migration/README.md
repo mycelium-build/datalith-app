@@ -46,5 +46,17 @@ A slice names the mockup it implements. Before coding it:
 ## Claude Design artifacts
 
 - Design system "Datalith": https://claude.ai/artifact/6mU8F44A9QJZ3oHUMrJ1pP
+- Mockups, the canvas "Datalith mobile — maquettes":
+  https://claude.ai/artifact/7YcbT9Z2U9wzH4VogW4GV4 (slug `3500d30b-d469-495c-b748-d50b423c1c9f`).
+  Slices read their mockups there: `project/canvas.json` lists the artboards, each one a
+  `project/*.dc.html` file (Artifact tools: `list_files`, then `read_file`). Its
+  `designSystems` entry says which design system version the mockups were drawn with, and its
+  notes hold Luca's open points; a slice does not start on a mockup while its points are open.
 
-Add one line per mockup set as Luca shares them (iOS, Android, iPhone Duo, iPad).
+  On 2026-12-11 it has one page, "iOS — iPhone", in light and dark:
+  - First launch: `Main.dc.html`, `AccueilSombre.dc.html`.
+  - Files drawer: list (`Tiroir`), long-press "+" menu (`TiroirMenu`), empty (`TiroirVide`),
+    loading (`TiroirChargement`), and an empty vault with the drawer closed (`CoffreVide`);
+    each with its `…Sombre` twin.
+
+Add the other sets here as Luca shares them (Android, iPhone Duo, iPad).

@@ -40,6 +40,7 @@ and `project/components/*/README.md` are the reference; read them in the artifac
    | `FileRow` | A row of the file tree: chevron, type icon, name. |
    | `PriorityBadge` | A todo.txt priority, `(A)` to `(E)`. |
    | `Sheet` | A temporary panel over the view. |
+   | `Skeleton` | What holds the place of a list or a note while it loads. |
    | `Tag` | A `@context`, `+project`, `key:value` or note tag. |
    | `TaskRow` | A todo.txt task: checkbox, priority, text, tags, due date. |
 
@@ -75,6 +76,8 @@ and `project/components/*/README.md` are the reference; read them in the artifac
 
 ## Undecided in the design system, ask Luca
 
+- The design system calls a vault a "chest" ("Open a chest", `chest` icon); the desktop and
+  its documentation say "vault".
 - Priorities F to Z (proposed: `surface-sunken` / `text-muted`, no colour).
 - Desktop interface at 13 or 14 with Plex Sans.
 - Catppuccin Latte's contrast (accent 2.6:1, button label 2.8:1).

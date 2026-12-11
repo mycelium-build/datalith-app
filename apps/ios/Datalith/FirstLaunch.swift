@@ -19,7 +19,7 @@ struct FirstLaunch: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(true)
                 Button { perform(.openDocumentation) } label: {
-                    Text(text(key: .openDocumentation)).frame(maxWidth: .infinity)
+                    Text(text(key: .openDocumentation)).fontWeight(.semibold).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(SecondaryButtonStyle(colors: colors))
                 .accessibilityIdentifier(String(describing: Function.openDocumentation))
