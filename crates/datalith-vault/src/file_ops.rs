@@ -179,6 +179,19 @@ fn locate_frontmatter(prefix: &[u8]) -> (Option<(usize, usize)>, usize) {
 pub struct RenameResult {
     pub total_sources: usize,
     pub updated_sources: usize,
+    pub updated_source_paths: Vec<PathBuf>,
+}
+
+impl RenameResult {
+    /// Every path touched by the rename: `old_path`, `new_path`, and every rewritten backlink source.
+    #[must_use]
+    pub fn affected_paths(&self, old_path: &Path, new_path: &Path) -> Vec<PathBuf> {
+        let mut paths = Vec::with_capacity(self.updated_source_paths.len().saturating_add(2));
+        paths.push(old_path.to_path_buf());
+        paths.push(new_path.to_path_buf());
+        paths.extend(self.updated_source_paths.iter().cloned());
+        paths
+    }
 }
 
 ///
@@ -214,7 +227,7 @@ pub fn rename(catalog: &VaultCatalog, old_path: &Path, new_path: &Path) -> Resul
         )
     })?;
 
-    let updated_sources = by_source
+    let updated_source_paths: Vec<PathBuf> = by_source
         .into_iter()
         .filter_map(|(source_path, replacements)| {
             let source_path = source_path
@@ -224,12 +237,15 @@ pub fn rename(catalog: &VaultCatalog, old_path: &Path, new_path: &Path) -> Resul
                 return None;
             };
             let rewritten = links::rewrite(&content, &replacements);
-            (rewritten == content || update(&source_path, &rewritten).is_ok()).then_some(())
+            (rewritten == content || update(&source_path, &rewritten).is_ok())
+                .then_some(source_path)
         })
-        .count();
+        .collect();
+    let updated_sources = updated_source_paths.len();
     Ok(RenameResult {
         total_sources,
         updated_sources,
+        updated_source_paths,
     })
 }
 

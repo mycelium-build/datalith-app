@@ -228,9 +228,28 @@ pub fn is_dir(path: &Path) -> bool {
     }
 }
 
+/// Resolves a path to its canonical form, returning embedded paths unchanged.
+///
+/// # Errors
+/// Returns an I/O error if a disk path does not exist or cannot be canonicalized.
+pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
+    if is_read_only(path) {
+        Ok(path.to_path_buf())
+    } else {
+        path.canonicalize()
+    }
+}
+
 #[must_use]
 pub fn exists(path: &Path) -> bool {
     is_file(path) || is_dir(path)
+}
+
+/// Returns `true` when `path`'s file name starts with `.` (dotfile or hidden directory).
+#[must_use]
+pub fn is_hidden(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
 }
 
 /// Lists immediate child identities, equally for disk directories and embedded resource folders.
