@@ -1,8 +1,6 @@
 //! State assembly:
 //! what the decision model sees at one branch point.
 
-use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -12,283 +10,500 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 use rand::seq::IteratorRandom;
 
-use datalith_core::file_types::FileKind;
+use datalith_core::markdown::{FrontmatterValue, extract_frontmatter, parse_frontmatter};
+use datalith_vault::VaultCatalog;
+use datalith_vault::path::file_title;
 
 use crate::common::decision::{ChoiceOption, Question};
-use crate::common::prompt::{FolderView, NoteView};
+use crate::common::prompt::NoteView;
 use crate::sorting::purposes::Purposes;
-use crate::sorting::walk::SortSettings;
 
 /// The id of the sorting question, matched against the model's answer.
 pub const QUESTION_ID: &str = "sort";
 
 /// Lines of the note to sort shown to the model.
-const NOTE_LINES: usize = 100;
+const NOTE_LINES: usize = 64;
 
-/// Lines of each sampled note shown to the model.
-const SAMPLE_LINES: usize = 5;
+/// Longest displayed line in the note state, in characters.
+const LINE_CHARS: usize = 128;
 
-/// Longest displayed line, in characters.
-const LINE_CHARS: usize = 200;
+/// Longest one-line preview for a leaf folder without purpose or subfolders.
+const PREVIEW_CHARS: usize = 128;
+
+/// Soft character budget for the 2-level subfolder summary inside one option.
+const SUBTREE_CHAR_BUDGET: usize = 512;
+
+/// Maximum direct note titles listed inside one folder option.
+const MAX_NOTE_TITLES: usize = 8;
+
+/// Maximum leaf-folder one-line previews when no purpose or subfolders exist.
+const MAX_LEAF_PREVIEWS: usize = 4;
+
+/// Well-known attachment/asset folder names skipped unless a purpose is declared.
+const ASSET_FOLDER_NAMES: &[&str] = &["assets", "attachments", "images", "img", "media", "files"];
+
+/// Maximum directory depth scanned when checking whether a non-empty folder holds searchable notes.
+const SEARCHABLE_SCAN_DEPTH: usize = 8;
+
+/// Frontmatter keys that carry topic signal for sorting.
+const SIGNAL_FRONTMATTER_KEYS: &[&str] = &[
+    "tags", "tag", "aliases", "alias", "type", "category", "topic", "topics", "subject", "hub",
+];
 
 /// The instruction every branch point carries:
-/// the model's role, how to weigh the evidence, and the shape of a legal answer.
-#[derive(Template)]
-#[template(path = "sorting/instructions.md")]
-struct SortingInstructions;
+/// concise, decision-native, with no chat-style formatting instructions.
+const INSTRUCTIONS: &str = include_str!("../../templates/sorting/instructions.md");
 
-/// The state of one branch point:
-/// the note to sort, then the current folder and each direct child folder.
+/// The state of one branch point: only the note being filed.
 #[derive(Template)]
-#[template(path = "sorting/state.xml")]
+#[template(path = "sorting/state.md")]
 struct SortingState {
     note: NoteView,
-    folders: Vec<FolderView>,
 }
 
-/// Build the question for the branch point at `current`.
-///
-/// The sampling inside is deterministic for a fixed (walk root, note) pair,
-/// so the same sort produces the same state across runs.
-///
-/// # Errors
-///
-/// Returns an error when a folder listing or a template rendering fails.
-pub fn assemble(
-    root: &Path,
-    current: &Path,
-    vault_root: &Path,
-    purposes: &Purposes,
-    note: &Path,
-    settings: &SortSettings,
-) -> Result<Question> {
-    let children = child_folders(current)?;
-    let seed = sampling_seed(root, note);
+/// One candidate destination offered to the decision model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Candidate {
+    /// Option id sent to the model (`stay`, `enter:<child>`, or vault-relative folder path).
+    pub(crate) id: String,
+    /// Vault-relative path of the destination folder (`"."` for vault root).
+    pub(crate) folder: PathBuf,
+    /// Inline criteria description shown to the model.
+    pub(crate) description: String,
+}
 
-    let mut options = Vec::with_capacity(children.len().saturating_add(1));
-    options.push(ChoiceOption {
-        id: "stay".to_string(),
-        description: format!(
-            "The note belongs directly at this level, in {}, and in none of its child folders.",
-            datalith_vault::path::path_to_vault_relative(
-                datalith_vault::path::normalized_path(current),
-                datalith_vault::path::normalized_path(vault_root)
-            )?
-            .unwrap_or_else(|| ".".to_string())
-        ),
-    });
-    for child in &children {
-        options.push(ChoiceOption {
-            id: format!("enter:{child}"),
-            description: format!("The note belongs in the child folder {child}."),
-        });
-    }
+/// Immutable context shared across every branch step of one walk:
+/// renders the note state once and holds folder-describing parameters.
+pub(crate) struct StateContext<'a> {
+    catalog: &'a VaultCatalog,
+    vault_root: PathBuf,
+    purposes: &'a Purposes,
+    note: &'a Path,
+    source_dir: Option<&'a Path>,
+    seed: u64,
+    note_state: String,
+}
 
-    let note_view = NoteView {
-        path: datalith_vault::path::path_to_vault_relative(
-            datalith_vault::path::normalized_path(note),
-            datalith_vault::path::normalized_path(vault_root),
-        )?
-        .unwrap_or_else(|| ".".to_string()),
-        lines: meaningful_lines(note, NOTE_LINES),
-    };
-
-    let mut folders = Vec::with_capacity(children.len().saturating_add(1));
-    folders.push(folder_view(
-        current,
-        vault_root,
-        purposes,
-        settings.sample_current,
-        seed,
-        Some(note),
-        children.clone(),
-    )?);
-    for child in &children {
-        folders.push(folder_view(
-            &current.join(child),
-            vault_root,
-            purposes,
-            settings.sample_child,
-            seed,
-            Some(note),
-            Vec::new(),
-        )?);
-    }
-
-    let state = SortingState {
-        note: note_view,
-        folders,
-    }
-    .render()
-    .context("Failed to render the sorting state")?;
-    let instructions = SortingInstructions
+impl<'a> StateContext<'a> {
+    /// Prepare walk-wide state for sorting `note` under `root`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the note state template fails to render.
+    pub(crate) fn new(
+        catalog: &'a VaultCatalog,
+        root: &Path,
+        purposes: &'a Purposes,
+        note: &'a Path,
+    ) -> Result<Self> {
+        let note_state = SortingState {
+            note: read_note_view(note, NOTE_LINES),
+        }
         .render()
-        .context("Failed to render the sorting instructions")?;
+        .context("Failed to render the sorting state")?;
 
-    Ok(Question {
-        id: QUESTION_ID.to_string(),
-        instructions,
-        state,
-        options,
-    })
-}
-
-/// One folder of the state: purpose, direct children, sampled notes.
-/// Only the current folder lists its children, so the model sees direct folders and nothing deeper.
-fn folder_view(
-    folder: &Path,
-    vault_root: &Path,
-    purposes: &Purposes,
-    sample_count: usize,
-    seed: u64,
-    note: Option<&Path>,
-    children: Vec<String>,
-) -> Result<FolderView> {
-    let path = datalith_vault::path::path_to_vault_relative(
-        datalith_vault::path::normalized_path(folder),
-        datalith_vault::path::normalized_path(vault_root),
-    )?
-    .unwrap_or_else(|| ".".to_string());
-    Ok(FolderView {
-        purpose: purposes.text(&path).map(str::to_string),
-        children,
-        samples: sampled_notes(folder, sample_count, seed, note)
-            .into_iter()
-            .map(|(name, lines)| NoteView { path: name, lines })
-            .collect(),
-        path,
-    })
-}
-
-/// The folder's direct child folder names, sorted; hidden folders are skipped.
-///
-/// # Errors
-///
-/// Returns an error when the folder cannot be listed.
-fn child_folders(folder: &Path) -> Result<Vec<String>> {
-    let mut names: Vec<String> = Vec::new();
-    for entry in fs::read_dir(folder)
-        .with_context(|| format!("Failed to list {}", folder.display()))?
-        .flatten()
-    {
-        if entry.file_type().is_ok_and(|file_type| file_type.is_dir()) {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.starts_with('.') {
-                names.push(name);
-            }
-        }
-    }
-    names.sort();
-    Ok(names)
-}
-
-/// The tracked text notes of one folder, sorted by path.
-/// The note being sorted never appears in the samples.
-fn note_files(folder: &Path, exclude: Option<&Path>) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = Vec::new();
-    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if entry.file_type().is_ok_and(|file_type| file_type.is_file())
-            && Some(path.as_path()) != exclude
-            && is_text_note(&path)
-        {
-            files.push(path);
-        }
-    }
-    files.sort();
-    files
-}
-
-/// Whether the path is a note kind with text worth sampling.
-fn is_text_note(path: &Path) -> bool {
-    path.file_name().is_some_and(|name| {
-        FileKind::for_path(Path::new(name))
-            .is_some_and(|kind| matches!(kind, FileKind::Markdown | FileKind::TodoTxt))
-    })
-}
-
-/// The sampled notes of one folder:
-/// file name plus first lines, picked deterministically from the seeded RNG.
-fn sampled_notes(
-    folder: &Path,
-    count: usize,
-    seed: u64,
-    exclude: Option<&Path>,
-) -> Vec<(String, Vec<String>)> {
-    if count == 0 {
-        return Vec::new();
-    }
-    let files = note_files(folder, exclude);
-    if files.is_empty() {
-        return Vec::new();
-    }
-    let mut rng = StdRng::seed_from_u64(seed);
-    files
-        .into_iter()
-        .sample(&mut rng, count)
-        .into_iter()
-        .map(|path| {
-            let name = path.file_name().map_or_else(
-                || path.display().to_string(),
-                |name| name.to_string_lossy().into_owned(),
-            );
-            (name, meaningful_lines(&path, SAMPLE_LINES))
+        Ok(Self {
+            catalog,
+            vault_root: catalog.root(),
+            purposes,
+            note,
+            source_dir: note.parent(),
+            seed: sampling_seed(root, note),
+            note_state,
         })
-        .collect()
-}
-
-/// First meaningful lines of a note:
-/// YAML frontmatter skipped, empty lines dropped, each line capped.
-/// Read line by line and stop once `max_lines` are collected,
-/// so a large note is never held whole in memory.
-/// Never model-generated, never a network call.
-fn meaningful_lines(path: &Path, max_lines: usize) -> Vec<String> {
-    if max_lines == 0 {
-        return Vec::new();
     }
-    let Ok(file) = File::open(path) else {
-        return Vec::new();
-    };
-    let mut reader = BufReader::new(file);
-    let mut raw = String::new();
-    // Skip YAML frontmatter when the first line opens it.
-    let mut first = reader.read_line(&mut raw).unwrap_or(0) > 0;
-    if first && raw.trim() == "---" {
-        let mut closed = false;
-        loop {
-            raw.clear();
-            if reader.read_line(&mut raw).unwrap_or(0) == 0 {
-                break;
-            }
-            if raw.trim() == "---" {
-                closed = true;
-                break;
+
+    /// Build the candidate list at branch point `current`:
+    /// eligible child folders (`enter:<child>`) followed by optional `stay`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `current` cannot be listed or relativized to `vault_root`.
+    pub(crate) fn branch_candidates(&self, current: &Path) -> Result<Vec<Candidate>> {
+        let children = self.eligible_child_folders(current)?;
+        let mut candidates = Vec::with_capacity(children.len().saturating_add(1));
+
+        for child in &children {
+            let child_path = current.join(child);
+            let rel = self.vault_relative(&child_path)?;
+            let description = self.describe_folder(&child_path, child, &rel);
+            candidates.push(Candidate {
+                id: format!("enter:{child}"),
+                folder: PathBuf::from(rel),
+                description,
+            });
+        }
+
+        let rel_current = self.vault_relative(current)?;
+        let at_source = self.source_dir.is_some_and(|parent| parent == current);
+        let omit_stay = !children.is_empty()
+            && (self.purposes.is_inbox(&rel_current) || (at_source && rel_current == "."));
+
+        if !omit_stay {
+            let description = self.describe_stay(current, &rel_current, !children.is_empty());
+            candidates.push(Candidate {
+                id: "stay".to_string(),
+                folder: PathBuf::from(rel_current),
+                description,
+            });
+        }
+
+        Ok(candidates)
+    }
+
+    /// Build a candidate for any folder path (used when comparing settled beam leaves).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `folder` cannot be relativized to `vault_root`.
+    pub(crate) fn folder_candidate(&self, folder: &Path) -> Result<Candidate> {
+        let rel = self.vault_relative(folder)?;
+        let description = self.describe_folder(folder, &rel, &rel);
+        Ok(Candidate {
+            id: rel.clone(),
+            folder: PathBuf::from(rel),
+            description,
+        })
+    }
+
+    /// Turn a slice of candidates into a decision-model [`Question`].
+    pub(crate) fn question(&self, candidates: &[Candidate]) -> Question {
+        Question {
+            id: QUESTION_ID.to_string(),
+            instructions: INSTRUCTIONS.trim().to_string(),
+            state: self.note_state.clone(),
+            options: candidates
+                .iter()
+                .map(|candidate| ChoiceOption {
+                    id: candidate.id.clone(),
+                    description: candidate.description.clone(),
+                })
+                .collect(),
+        }
+    }
+
+    /// Vault-relative path using `/` separators, or `"."` for the vault root.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `path` cannot be relativized to `vault_root`.
+    pub(crate) fn vault_relative(&self, path: &Path) -> Result<String> {
+        vault_relative(path, &self.vault_root)
+    }
+
+    /// Build an inline `criteria` description for a candidate folder:
+    /// display label, declared purpose, 2-level budgeted subfolder tree, and compact note titles.
+    fn describe_folder(&self, folder: &Path, label: &str, rel: &str) -> String {
+        let mut parts: Vec<String> = vec![label.to_string()];
+
+        let purpose = self.purposes.text(rel).map(collapse_whitespace);
+        if let Some(text) = &purpose
+            && !text.is_empty()
+        {
+            parts.push(text.clone());
+        }
+
+        let subfolders = self.eligible_child_folders(folder).unwrap_or_default();
+        if !subfolders.is_empty() {
+            let summary = self.format_subtree_summary(folder, &subfolders, SUBTREE_CHAR_BUDGET);
+            if !summary.is_empty() {
+                parts.push(format!("Subfolders: {summary}"));
             }
         }
-        if !closed {
+
+        let titles = self.sampled_titles(folder);
+        if !titles.is_empty() {
+            parts.push(format!("Notes: {}", titles.join(", ")));
+        }
+        if subfolders.is_empty() && purpose.is_none() {
+            let previews = self.leaf_previews(folder);
+            if !previews.is_empty() {
+                parts.push(format!("Examples: {}", previews.join(" | ")));
+            }
+        }
+
+        parts.join(". ")
+    }
+
+    /// Build the fallback description for `stay` at `current`.
+    ///
+    /// When subfolders exist, broad parent purposes are omitted
+    /// so they do not cannibalize more specific child folders.
+    fn describe_stay(&self, current: &Path, rel: &str, has_children: bool) -> String {
+        let folder_label = if rel == "." {
+            "vault root".to_string()
+        } else {
+            current.file_name().map_or_else(
+                || rel.to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            )
+        };
+
+        let mut parts = vec![if has_children {
+            format!(
+                "Keep directly in {folder_label} (only if none of the listed subfolders fit this note)"
+            )
+        } else {
+            format!("Keep directly in {folder_label}")
+        }];
+
+        if !has_children
+            && let Some(text) = self.purposes.text(rel).map(collapse_whitespace)
+            && !text.is_empty()
+        {
+            parts.push(text);
+        }
+
+        let at_source = self.source_dir.is_some_and(|parent| parent == current);
+        if !at_source {
+            let titles = self.sampled_titles(current);
+            if !titles.is_empty() {
+                parts.push(format!("Existing notes: {}", titles.join(", ")));
+            }
+        }
+
+        parts.join(". ")
+    }
+
+    /// Format a 2-level subfolder summary that always lists every direct child folder
+    /// and distributes the remaining character budget across grandchildren.
+    fn format_subtree_summary(&self, folder: &Path, children: &[String], budget: usize) -> String {
+        if children.is_empty() {
+            return String::new();
+        }
+
+        let base_len: usize = children
+            .iter()
+            .map(String::len)
+            .sum::<usize>()
+            .saturating_add(children.len().saturating_mul(2));
+
+        let remaining = budget.saturating_sub(base_len);
+        let per_child_budget = remaining.checked_div(children.len()).unwrap_or(0);
+
+        let mut entries = Vec::with_capacity(children.len());
+        for child in children {
+            if per_child_budget < 8 {
+                entries.push(child.clone());
+                continue;
+            }
+            let grandchildren = self
+                .eligible_child_folders(&folder.join(child))
+                .unwrap_or_default();
+            if grandchildren.is_empty() {
+                entries.push(child.clone());
+                continue;
+            }
+            let mut selected = Vec::new();
+            let mut used = 0usize;
+            for grand in &grandchildren {
+                let extra = if selected.is_empty() {
+                    grand.len()
+                } else {
+                    grand.len().saturating_add(2)
+                };
+                if !selected.is_empty() && used.saturating_add(extra) > per_child_budget {
+                    break;
+                }
+                selected.push(grand.as_str());
+                used = used.saturating_add(extra);
+            }
+            if selected.is_empty() {
+                entries.push(child.clone());
+            } else if selected.len() < grandchildren.len() {
+                entries.push(format!("{child} ({}, ...)", selected.join(", ")));
+            } else {
+                entries.push(format!("{child} ({})", selected.join(", ")));
+            }
+        }
+
+        entries.join(", ")
+    }
+
+    /// Direct child folder names eligible as sort destinations, sorted.
+    ///
+    /// Skips:
+    /// - hidden folders (`.` prefix)
+    /// - folders marked `exclude` or `inbox` in `folders.toml`
+    /// - the note's own source folder (when sorting from above it, e.g. `Inbox/note.md` from root)
+    /// - well-known asset folder names (`assets`, `attachments`, ...) unless given an explicit purpose
+    /// - non-empty folders containing zero files with `text_search` capability anywhere in their
+    ///   subtree (genuinely empty folders and folders with an explicit purpose are kept)
+    fn eligible_child_folders(&self, folder: &Path) -> Result<Vec<String>> {
+        let mut names: Vec<String> = Vec::new();
+        for child_path in self.catalog.child_dirs(folder)? {
+            let Some(name) = child_path
+                .file_name()
+                .map(|file_name| file_name.to_string_lossy().into_owned())
+            else {
+                continue;
+            };
+            if self.source_dir.is_some_and(|source| source == child_path) {
+                continue;
+            }
+            let rel = self.vault_relative(&child_path)?;
+            if self.purposes.is_excluded(&rel) || self.purposes.is_inbox(&rel) {
+                continue;
+            }
+            let has_explicit_purpose = self.purposes.text(&rel).is_some();
+            if !has_explicit_purpose && is_asset_folder_name(&name) {
+                continue;
+            }
+            if !has_explicit_purpose
+                && !self
+                    .catalog
+                    .has_searchable_files_or_is_empty(&child_path, Some(SEARCHABLE_SCAN_DEPTH))
+            {
+                continue;
+            }
+            names.push(name);
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    /// Direct searchable notes inside `folder`, excluding the note being sorted.
+    fn peer_notes(&self, folder: &Path) -> Vec<PathBuf> {
+        let mut files = self
+            .catalog
+            .searchable_files(folder, Some(0))
+            .unwrap_or_default();
+        files.retain(|path| path.as_path() != self.note);
+        files
+    }
+
+    /// Deterministic sample of direct note titles (file stems) inside `folder`.
+    fn sampled_titles(&self, folder: &Path) -> Vec<String> {
+        let files = self.peer_notes(folder);
+        if files.is_empty() {
             return Vec::new();
         }
-        first = false;
+        let picked = if files.len() <= MAX_NOTE_TITLES {
+            files
+        } else {
+            let mut rng = StdRng::seed_from_u64(self.seed);
+            let mut sample = files.into_iter().sample(&mut rng, MAX_NOTE_TITLES);
+            sample.sort();
+            sample
+        };
+        picked.into_iter().map(|path| file_title(&path)).collect()
     }
-    let mut lines = Vec::new();
-    loop {
-        if !first {
-            raw.clear();
-            if reader.read_line(&mut raw).unwrap_or(0) == 0 {
-                break;
-            }
+
+    /// Short one-line previews for sparse leaf folders lacking both purpose and subfolders.
+    fn leaf_previews(&self, folder: &Path) -> Vec<String> {
+        let files = self.peer_notes(folder);
+        if files.is_empty() {
+            return Vec::new();
         }
-        first = false;
-        let line = raw.trim();
-        if line.is_empty() {
+        let mut rng = StdRng::seed_from_u64(self.seed);
+        let mut picked = files.into_iter().sample(&mut rng, MAX_LEAF_PREVIEWS);
+        picked.sort();
+        picked
+            .into_iter()
+            .filter_map(|path| {
+                let line = first_meaningful_line(&path, PREVIEW_CHARS)?;
+                Some(format!("{}: {line}", file_title(&path)))
+            })
+            .collect()
+    }
+}
+
+fn is_asset_folder_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    ASSET_FOLDER_NAMES.contains(&lower.as_str())
+}
+
+/// Read a note's title, selected frontmatter metadata, and first `max_lines` body lines.
+fn read_note_view(path: &Path, max_lines: usize) -> NoteView {
+    let title = file_title(path);
+    if max_lines == 0 {
+        return NoteView {
+            title,
+            metadata: Vec::new(),
+            lines: Vec::new(),
+        };
+    }
+    let Ok(content) = datalith_vault::source::read_to_string(path) else {
+        return NoteView {
+            title,
+            metadata: Vec::new(),
+            lines: Vec::new(),
+        };
+    };
+
+    let (frontmatter, body) = extract_frontmatter(&content);
+    let metadata = frontmatter
+        .as_deref()
+        .map_or_default(extract_signal_metadata);
+
+    let lines = body
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .take(max_lines)
+        .map(|line| line.chars().take(LINE_CHARS).collect())
+        .collect();
+
+    NoteView {
+        title,
+        metadata,
+        lines,
+    }
+}
+
+/// First non-empty body line after any YAML frontmatter, capped to `max_chars`.
+fn first_meaningful_line(path: &Path, max_chars: usize) -> Option<String> {
+    let view = read_note_view(path, 1);
+    view.lines
+        .into_iter()
+        .next()
+        .map(|line| line.chars().take(max_chars).collect())
+}
+
+/// Extract topic-relevant frontmatter properties (tags, aliases, category, hub, etc.).
+fn extract_signal_metadata(frontmatter_content: &str) -> Vec<(String, String)> {
+    let frontmatter = parse_frontmatter(frontmatter_content);
+    let mut out = Vec::new();
+    for property in frontmatter.properties {
+        let key_lower = property.key.to_ascii_lowercase();
+        if !SIGNAL_FRONTMATTER_KEYS.contains(&key_lower.as_str()) {
             continue;
         }
-        lines.push(line.chars().take(LINE_CHARS).collect());
-        if lines.len() >= max_lines {
-            break;
+        let values: Vec<String> = property
+            .values
+            .into_iter()
+            .filter_map(|value| match value {
+                FrontmatterValue::Text(text) => {
+                    let trimmed = collapse_whitespace(&text);
+                    (!trimmed.is_empty()).then_some(trimmed)
+                }
+                FrontmatterValue::Link { label, target } => {
+                    let chosen = if label.is_empty() { target } else { label };
+                    let trimmed = collapse_whitespace(&chosen);
+                    (!trimmed.is_empty()).then_some(trimmed)
+                }
+                FrontmatterValue::Boolean(_) => None,
+            })
+            .collect();
+        if !values.is_empty() {
+            out.push((property.key, values.join(", ")));
         }
     }
-    lines
+    out
+}
+
+/// Collapse runs of whitespace and newlines into single spaces.
+fn collapse_whitespace(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Vault-relative path using `/` separators, or `"."` for the vault root.
+fn vault_relative(path: &Path, vault_root: &Path) -> Result<String> {
+    Ok(datalith_vault::path::path_to_vault_relative(
+        datalith_vault::path::normalized_path(path),
+        datalith_vault::path::normalized_path(vault_root),
+    )?
+    .unwrap_or_else(|| ".".to_string()))
 }
 
 /// A stable sampling seed derived from the walk root and the note path.
@@ -308,14 +523,43 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sorting::open_test_catalog;
     use crate::sorting::purposes::{PurposeEntry, Purposes};
-    use crate::sorting::walk::SortSettings;
     use std::fs;
     use std::path::PathBuf;
+    use std::sync::LazyLock;
 
-    /// A vault with a frontmatter note at the root, three siblings to sample,
-    /// two child folders with four notes each, and a hidden folder.
-    fn state_vault(name: &str) -> PathBuf {
+    struct StateFixture {
+        root: PathBuf,
+        catalog: VaultCatalog,
+        purposes: Purposes,
+    }
+
+    static SHARED_FIXTURE: LazyLock<StateFixture> = LazyLock::new(|| {
+        let root = create_state_vault("shared");
+        let purposes = write_projects_purpose(&root);
+        let catalog = open_test_catalog(&root);
+        StateFixture {
+            root,
+            catalog,
+            purposes,
+        }
+    });
+
+    fn assemble(
+        catalog: &VaultCatalog,
+        root: &Path,
+        current: &Path,
+        purposes: &Purposes,
+        note: &Path,
+    ) -> Result<Question> {
+        let ctx = StateContext::new(catalog, root, purposes, note)?;
+        let candidates = ctx.branch_candidates(current)?;
+        Ok(ctx.question(&candidates))
+    }
+
+    /// A vault with a frontmatter note at the root, siblings, nested child folders, and `.git`.
+    fn create_state_vault(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!(
             "datalith-ai-state-{name}-{:032x}",
             rand::random::<u128>()
@@ -323,7 +567,7 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::write(
             root.join("Orphan.md"),
-            "---\ntitle: orphan\n---\n\nOrphan body line\n",
+            "---\nstatus: \"to sort\"\ntags: [rust, ai]\n---\n\nOrphan body line\n",
         )
         .unwrap();
         for note in ["A.md", "B.md", "C.md"] {
@@ -338,18 +582,21 @@ mod tests {
                 fs::write(path, format!("{folder} note {index}")).unwrap();
             }
         }
+        fs::create_dir_all(root.join("projects").join("nested").join("deep")).unwrap();
         fs::create_dir_all(root.join(".git")).unwrap();
         fs::write(root.join(".git").join("HEAD"), "ref: refs").unwrap();
         root.canonicalize().unwrap()
     }
 
     /// Purposes loaded from a store file naming the projects folder.
-    fn purposes(vault_root: &Path) -> Purposes {
+    fn write_projects_purpose(vault_root: &Path) -> Purposes {
         let store = vault_root.join(".datalith");
         fs::create_dir_all(&store).unwrap();
         let entry = PurposeEntry {
             path: "projects".to_string(),
             text: "Sharpening files for projects".to_string(),
+            exclude: false,
+            inbox: false,
         };
         let rendered = toml::to_string(&entry).unwrap();
         fs::write(
@@ -360,101 +607,258 @@ mod tests {
         Purposes::load(vault_root).unwrap()
     }
 
-    fn sampled_settings() -> SortSettings {
-        SortSettings {
-            sample_current: 2,
-            sample_child: 1,
-            ..SortSettings::default()
-        }
-    }
-
-    /// The sample names of one folder's element of the state text.
-    fn samples_of(state: &str, folder: &str) -> Vec<String> {
-        let mut in_section = false;
-        let mut samples: Vec<String> = Vec::new();
-        for line in state.lines() {
-            if let Some(rest) = line.strip_prefix("<folder path=\"") {
-                in_section = rest.strip_suffix("\">") == Some(folder);
-            } else if in_section && let Some(rest) = line.strip_prefix("<sample path=\"") {
-                samples.push(rest.strip_suffix("\">").unwrap_or(rest).to_string());
-            }
-        }
-        samples
-    }
-
     #[test]
     fn the_state_is_deterministic_for_the_same_walk() {
-        let root = state_vault("deterministic");
-        let note = root.join("Orphan.md");
-        let settings = sampled_settings();
-        let store = purposes(&root);
+        let fixture = &*SHARED_FIXTURE;
+        let note = fixture.root.join("Orphan.md");
 
-        let first = assemble(&root, &root, &root, &store, &note, &settings).unwrap();
-        let second = assemble(&root, &root, &root, &store, &note, &settings).unwrap();
+        let first = assemble(
+            &fixture.catalog,
+            &fixture.root,
+            &fixture.root,
+            &fixture.purposes,
+            &note,
+        )
+        .unwrap();
+        let second = assemble(
+            &fixture.catalog,
+            &fixture.root,
+            &fixture.root,
+            &fixture.purposes,
+            &note,
+        )
+        .unwrap();
 
         assert_eq!(first.state, second.state);
         assert_eq!(first.options, second.options);
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn sampling_respects_the_budget_and_excludes_the_sorted_note() {
-        let root = state_vault("budget");
-        let note = root.join("Orphan.md");
-        let store = Purposes::load(&root).unwrap();
-        let question = assemble(&root, &root, &root, &store, &note, &sampled_settings()).unwrap();
+    fn state_holds_only_the_note_with_signal_metadata_and_no_housekeeping() {
+        let fixture = &*SHARED_FIXTURE;
+        let note = fixture.root.join("Orphan.md");
+        let question = assemble(
+            &fixture.catalog,
+            &fixture.root,
+            &fixture.root,
+            &fixture.purposes,
+            &note,
+        )
+        .unwrap();
 
-        let current = samples_of(&question.state, ".");
-        assert_eq!(current.len(), 2);
-        assert!(
-            current.iter().all(|sample| !sample.contains("Orphan")),
-            "the sorted note must not appear in the samples: {current:?}"
-        );
-        assert_eq!(samples_of(&question.state, "projects").len(), 1);
-        assert_eq!(samples_of(&question.state, "journal").len(), 1);
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn folder_purposes_and_frontmatter_skips_reach_the_state() {
-        let root = state_vault("purposes");
-        let note = root.join("Orphan.md");
-        let store = purposes(&root);
-        let question = assemble(&root, &root, &root, &store, &note, &sampled_settings()).unwrap();
-
-        assert!(
-            question
-                .state
-                .contains("<purpose>Sharpening files for projects</purpose>")
-        );
+        assert!(question.state.contains("Note title: Orphan"));
+        assert!(question.state.contains("tags: rust, ai"));
         assert!(question.state.contains("Orphan body line"));
-        assert!(!question.state.contains("title: orphan"));
-        fs::remove_dir_all(root).unwrap();
+        assert!(!question.state.contains("status:"));
+        assert!(!question.state.contains("Sharpening files"));
+        assert!(!question.state.contains("<folder"));
     }
 
     #[test]
-    fn the_options_stay_first_then_sorted_children_without_hidden_folders() {
-        let root = state_vault("options");
-        let note = root.join("Orphan.md");
-        let store = Purposes::load(&root).unwrap();
-        let question = assemble(&root, &root, &root, &store, &note, &sampled_settings()).unwrap();
+    fn criteria_carry_purpose_two_level_subfolders_and_note_titles() {
+        let fixture = &*SHARED_FIXTURE;
+        let note = fixture.root.join("Orphan.md");
+        let question = assemble(
+            &fixture.catalog,
+            &fixture.root,
+            &fixture.root,
+            &fixture.purposes,
+            &note,
+        )
+        .unwrap();
+
+        let projects = question
+            .options
+            .iter()
+            .find(|option| option.id == "enter:projects")
+            .unwrap();
+        assert!(
+            projects
+                .description
+                .contains("Sharpening files for projects"),
+            "{}",
+            projects.description
+        );
+        assert!(
+            projects.description.contains("nested (deep)"),
+            "{}",
+            projects.description
+        );
+        assert!(
+            projects.description.contains("P1"),
+            "{}",
+            projects.description
+        );
+    }
+
+    #[test]
+    fn root_note_omits_stay_when_subfolders_exist_and_hides_dotfiles() {
+        let fixture = &*SHARED_FIXTURE;
+        let note = fixture.root.join("Orphan.md");
+        let empty = Purposes::default();
+        let question = assemble(
+            &fixture.catalog,
+            &fixture.root,
+            &fixture.root,
+            &empty,
+            &note,
+        )
+        .unwrap();
 
         let ids: Vec<&str> = question
             .options
             .iter()
             .map(|option| option.id.as_str())
             .collect();
-        assert_eq!(ids, ["stay", "enter:journal", "enter:projects"]);
-        assert!(!question.state.contains(".git"));
-        fs::remove_dir_all(root).unwrap();
+        assert_eq!(ids, ["enter:journal", "enter:projects"]);
+        assert!(
+            question
+                .options
+                .iter()
+                .all(|o| !o.description.contains(".git"))
+        );
+    }
+
+    #[test]
+    fn non_root_step_lists_sorted_children_then_stay_last() {
+        let fixture = &*SHARED_FIXTURE;
+        let note = fixture.root.join("Orphan.md");
+        let empty = Purposes::default();
+        let projects = fixture.root.join("projects");
+        let question = assemble(&fixture.catalog, &fixture.root, &projects, &empty, &note).unwrap();
+
+        let ids: Vec<&str> = question
+            .options
+            .iter()
+            .map(|option| option.id.as_str())
+            .collect();
+        assert_eq!(ids, ["enter:nested", "stay"]);
+    }
+
+    #[test]
+    fn stay_does_not_sample_sibling_notes_at_the_source_folder() {
+        let fixture = &*SHARED_FIXTURE;
+        let note = fixture.root.join("projects").join("P1.md");
+        let empty = Purposes::default();
+        let projects = fixture.root.join("projects");
+        let question = assemble(&fixture.catalog, &fixture.root, &projects, &empty, &note).unwrap();
+
+        let stay = question
+            .options
+            .iter()
+            .find(|option| option.id == "stay")
+            .unwrap();
+        assert!(
+            !stay.description.contains("Existing notes:"),
+            "{}",
+            stay.description
+        );
+    }
+
+    #[test]
+    fn excluded_inbox_source_and_non_searchable_folders_are_skipped() {
+        let root = create_state_vault("exclusions");
+        fs::create_dir_all(root.join("Inbox")).unwrap();
+        let note = root.join("Inbox").join("New.md");
+        fs::write(&note, "Something about Rust").unwrap();
+        fs::create_dir_all(root.join("assets")).unwrap();
+        fs::write(root.join("assets").join("logo.png"), "png").unwrap();
+        fs::create_dir_all(root.join("Scans")).unwrap();
+        fs::write(root.join("Scans").join("receipt.png"), "png").unwrap();
+        fs::create_dir_all(root.join("FreshEmpty")).unwrap();
+        fs::create_dir_all(root.join("Private")).unwrap();
+        fs::write(root.join("Private").join("Secret.md"), "secret").unwrap();
+
+        Purposes::set_excluded(&root, "Private", true).unwrap();
+        Purposes::set_inbox(&root, "Inbox", true).unwrap();
+        let store = Purposes::load(&root).unwrap();
+        let catalog = open_test_catalog(&root);
+
+        let question = assemble(&catalog, &root, &root, &store, &note).unwrap();
+        let ids: Vec<&str> = question
+            .options
+            .iter()
+            .map(|option| option.id.as_str())
+            .collect();
+        assert!(ids.contains(&"enter:FreshEmpty"), "{ids:?}");
+        assert!(ids.contains(&"enter:projects"), "{ids:?}");
+        assert!(!ids.contains(&"enter:Inbox"), "{ids:?}");
+        assert!(!ids.contains(&"enter:Private"), "{ids:?}");
+        assert!(!ids.contains(&"enter:assets"), "{ids:?}");
+        assert!(!ids.contains(&"enter:Scans"), "{ids:?}");
+        drop(catalog);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn large_folder_keeps_every_direct_child_including_late_alphabet_names() {
+        let root = std::env::temp_dir().join(format!(
+            "datalith-ai-state-wide-{:032x}",
+            rand::random::<u128>()
+        ));
+        let parent = root.join("04 - INTERETS");
+        for name in [
+            "Actualites",
+            "Arts",
+            "Economie",
+            "Geographie",
+            "Histoire",
+            "Langue",
+            "Litterature",
+            "Loisir",
+            "Politique",
+            "Sciences",
+            "Sciences Sociales",
+            "Spiritualite",
+            "Tech",
+        ] {
+            fs::create_dir_all(parent.join(name)).unwrap();
+        }
+        fs::create_dir_all(parent.join("Tech").join("Intelligence Artificielle")).unwrap();
+        fs::write(root.join("Note.md"), "AI note").unwrap();
+        let root = root.canonicalize().unwrap();
+        let catalog = open_test_catalog(&root);
+
+        let question = assemble(
+            &catalog,
+            &root,
+            &root,
+            &Purposes::default(),
+            &root.join("Note.md"),
+        )
+        .unwrap();
+
+        let interets = question
+            .options
+            .iter()
+            .find(|option| option.id == "enter:04 - INTERETS")
+            .unwrap();
+        assert!(
+            interets.description.contains("Tech"),
+            "{}",
+            interets.description
+        );
+        assert!(
+            interets.description.contains("Intelligence Artificielle"),
+            "{}",
+            interets.description
+        );
+        drop(catalog);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
     fn the_engine_authored_prompt_text_avoids_banned_characters() {
-        let root = state_vault("banned");
-        let note = root.join("Orphan.md");
-        let store = Purposes::load(&root).unwrap();
-        let question = assemble(&root, &root, &root, &store, &note, &sampled_settings()).unwrap();
+        let fixture = &*SHARED_FIXTURE;
+        let note = fixture.root.join("Orphan.md");
+        let question = assemble(
+            &fixture.catalog,
+            &fixture.root,
+            &fixture.root,
+            &fixture.purposes,
+            &note,
+        )
+        .unwrap();
 
         assert!(!question.instructions.contains('—'));
         assert!(!question.instructions.contains(';'));
@@ -462,77 +866,5 @@ mod tests {
             assert!(!option.description.contains('—'), "{}", option.description);
             assert!(!option.description.contains(';'), "{}", option.description);
         }
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn note_content_is_escaped_so_it_cannot_forge_tags() {
-        let root = std::env::temp_dir().join(format!(
-            "datalith-ai-state-escape-{:032x}",
-            rand::random::<u128>()
-        ));
-        fs::create_dir_all(&root).unwrap();
-        fs::write(root.join("Orphan.md"), "plain <tag> & more\n").unwrap();
-
-        let question = assemble(
-            &root,
-            &root,
-            &root,
-            &Purposes::default(),
-            &root.join("Orphan.md"),
-            &SortSettings::default(),
-        )
-        .unwrap();
-
-        assert!(question.state.contains("plain &#60;tag&#62; &#38; more"));
-        assert!(!question.state.contains("plain <tag>"));
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn the_state_template_renders_the_approved_shape() {
-        let state = SortingState {
-            note: NoteView {
-                path: "Orphan.md".to_string(),
-                lines: vec!["Orphan body line".to_string()],
-            },
-            folders: vec![
-                FolderView {
-                    path: ".".to_string(),
-                    purpose: Some("Loose notes".to_string()),
-                    children: vec!["journal".to_string(), "projects".to_string()],
-                    samples: vec![NoteView {
-                        path: "A.md".to_string(),
-                        lines: vec!["A content".to_string()],
-                    }],
-                },
-                FolderView {
-                    path: "journal".to_string(),
-                    purpose: None,
-                    children: Vec::new(),
-                    samples: Vec::new(),
-                },
-            ],
-        }
-        .render()
-        .unwrap();
-
-        assert_eq!(
-            state,
-            "<note path=\"Orphan.md\">\n\
-             Orphan body line\n\
-             </note>\n\
-             \n\
-             <folder path=\".\">\n\
-             <purpose>Loose notes</purpose>\n\
-             <child_folders>journal, projects</child_folders>\n\
-             <sample path=\"A.md\">\n\
-             A content\n\
-             </sample>\n\
-             </folder>\n\
-             \n\
-             <folder path=\"journal\">\n\
-             </folder>\n"
-        );
     }
 }

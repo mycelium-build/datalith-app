@@ -29,12 +29,10 @@ pub use common::config::{
 };
 pub use common::decision::{Choice, ChoiceOption, DecisionModel, Question};
 pub use sorting::apply::apply;
-pub use sorting::purposes::Purposes;
+pub use sorting::purposes::{PurposeEntry, Purposes};
 pub use sorting::walk::{
-    DEFAULT_MAX_DEPTH, DEFAULT_MIN_CONFIDENCE, DEFAULT_SAMPLE_CHILD, DEFAULT_SAMPLE_CURRENT,
-    MAX_CONFIDENCE, MAX_DEPTH, MAX_SAMPLE, MIN_CONFIDENCE, MIN_DEPTH,
+    BeamTrace, SortCandidate, SortOutcome, SortPlan, SortRequest, SortSettings, TraceOutcome,
+    TraceStep, Undecided, UndecidedReason, sort_walk,
 };
-pub use sorting::walk::{
-    Decision, SortOutcome, SortPlan, SortRequest, SortSettings, TraceOutcome, TraceStep, Undecided,
-    UndecidedReason, sort_walk,
-};
+pub use sorting::walk::{DEFAULT_MAX_DEPTH, MAX_DEPTH, MIN_DEPTH};
+pub use sorting::{collect_folder_notes, collect_unsorted_notes};

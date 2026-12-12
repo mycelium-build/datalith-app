@@ -168,10 +168,10 @@ impl GlobalConfig {
     ///
     /// Returns an error when the file exists but cannot be read or parsed.
     pub fn load_from(path: &Path) -> Result<Self> {
-        if !path.is_file() {
+        if !datalith_vault::source::is_file(path) {
             return Ok(Self::default());
         }
-        let content = std::fs::read_to_string(path)
+        let content = datalith_vault::source::read_to_string(path)
             .with_context(|| format!("Failed to read {}", path.display()))?;
         let parsed: GlobalFile = toml::from_str(&content)
             .with_context(|| format!("Failed to parse {}", path.display()))?;
@@ -195,7 +195,7 @@ impl GlobalConfig {
             sorting: &self.sorting,
         })
         .with_context(|| format!("Failed to render {}", path.display()))?;
-        let mut document = match std::fs::read_to_string(path) {
+        let mut document = match datalith_vault::source::read_to_string(path) {
             Ok(content) => content
                 .parse::<toml_edit::DocumentMut>()
                 .with_context(|| format!("Failed to parse {}", path.display()))?,

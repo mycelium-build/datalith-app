@@ -12,6 +12,7 @@ mod tests;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
+use datalith_vault::source;
 
 use crate::common::decision::{Choice, DecisionModel};
 use crate::sorting::state::{Candidate, StateContext};
@@ -40,13 +41,9 @@ pub fn sort_walk(
     model: &dyn DecisionModel,
 ) -> Result<SortOutcome> {
     SortSettings::new(settings.max_depth).context("Invalid sorting settings")?;
-    let root = request
-        .root
-        .canonicalize()
+    let root = source::canonicalize(request.root)
         .with_context(|| format!("Sort root {} is unavailable", request.root.display()))?;
-    let note = request
-        .note
-        .canonicalize()
+    let note = source::canonicalize(request.note)
         .with_context(|| format!("Note {} is unavailable", request.note.display()))?;
     ensure!(
         note.starts_with(&root),
@@ -54,9 +51,13 @@ pub fn sort_walk(
         note.display(),
         root.display()
     );
-    ensure!(note.is_file(), "The note {} is not a file", note.display());
+    ensure!(
+        source::is_file(&note),
+        "The note {} is not a file",
+        note.display()
+    );
 
-    let state = StateContext::new(&root, request.vault_root, request.purposes, &note)?;
+    let state = StateContext::new(request.catalog, &root, request.purposes, &note)?;
     let ctx = WalkContext {
         root: &root,
         note: &note,
@@ -296,7 +297,7 @@ impl WalkContext<'_> {
             TraceOutcome::Stay => {
                 let name = self.note.file_name().context("The note has no file name")?;
                 let destination = current.join(name);
-                if destination != self.note && destination.exists() {
+                if destination != self.note && source::exists(&destination) {
                     bail!(
                         "A file named {} already exists in {}",
                         Path::new(name).display(),

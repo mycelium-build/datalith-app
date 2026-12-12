@@ -2,7 +2,6 @@
 //! per-folder purposes, destination exclusions, and inbox markers stored in `<vault>/.datalith/folders.toml`.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -62,10 +61,10 @@ impl Purposes {
     /// Returns an error when the store exists but cannot be read or parsed.
     pub fn load(vault_root: &Path) -> Result<Self> {
         let path = Self::store_path(vault_root);
-        if !path.is_file() {
+        if !datalith_vault::source::is_file(&path) {
             return Ok(Self::default());
         }
-        let content = fs::read_to_string(&path)
+        let content = datalith_vault::source::read_to_string(&path)
             .with_context(|| format!("Failed to read {}", path.display()))?;
         let parsed: PurposesFile = toml::from_str(&content)
             .with_context(|| format!("Failed to parse {}", path.display()))?;
@@ -243,7 +242,7 @@ impl Purposes {
     /// parts of the file the entries do not cover.
     fn save(&self, vault_root: &Path) -> Result<()> {
         let path = Self::store_path(vault_root);
-        let mut document = match fs::read_to_string(&path) {
+        let mut document = match datalith_vault::source::read_to_string(&path) {
             Ok(content) => content
                 .parse::<toml_edit::DocumentMut>()
                 .with_context(|| format!("Failed to parse {}", path.display()))?,

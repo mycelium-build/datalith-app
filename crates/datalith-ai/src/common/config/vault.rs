@@ -43,10 +43,10 @@ struct VaultFile {
 /// Returns an error when the file exists but cannot be read or parsed,
 /// or it defines anything beyond the sorting table.
 pub(super) fn merge(sorting: &mut SortingTable, path: &Path) -> Result<()> {
-    if !path.is_file() {
+    if !datalith_vault::source::is_file(path) {
         return Ok(());
     }
-    let content = std::fs::read_to_string(path)
+    let content = datalith_vault::source::read_to_string(path)
         .with_context(|| format!("Failed to read {}", path.display()))?;
     let parsed: VaultFile =
         toml::from_str(&content).with_context(|| format!("Failed to parse {}", path.display()))?;

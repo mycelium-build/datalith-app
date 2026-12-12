@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 use anyhow::{Context, Result};
+use datalith_vault::VaultCatalog;
 
 use crate::common::decision::{Choice, DecisionModel, Question};
+use crate::sorting::open_test_catalog;
 use crate::sorting::purposes::Purposes;
 
 use super::*;
@@ -53,7 +55,12 @@ fn choice(id: &str) -> Choice {
     }
 }
 
-fn test_vault(name: &str) -> PathBuf {
+struct WalkFixture {
+    root: PathBuf,
+    catalog: VaultCatalog,
+}
+
+fn create_test_vault(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!(
         "datalith-ai-walk-{name}-{:032x}",
         rand::random::<u128>()
@@ -68,12 +75,18 @@ fn test_vault(name: &str) -> PathBuf {
     root.canonicalize().unwrap()
 }
 
-static PURPOSES: std::sync::LazyLock<Purposes> = std::sync::LazyLock::new(Purposes::default);
+static SHARED_VAULT: LazyLock<WalkFixture> = LazyLock::new(|| {
+    let root = create_test_vault("shared");
+    let catalog = open_test_catalog(&root);
+    WalkFixture { root, catalog }
+});
 
-fn request<'a>(root: &'a Path, note: &'a Path) -> SortRequest<'a> {
+static PURPOSES: LazyLock<Purposes> = LazyLock::new(Purposes::default);
+
+fn request<'a>(catalog: &'a VaultCatalog, root: &'a Path, note: &'a Path) -> SortRequest<'a> {
     SortRequest {
+        catalog,
         root,
-        vault_root: root,
         purposes: &PURPOSES,
         note,
     }
@@ -90,9 +103,10 @@ fn staying_at_a_leaf_root_plans_no_move() {
     fs::write(&note, "Orphan summary line").unwrap();
     let root = root.canonicalize().unwrap();
     let note = root.join("Orphan.md");
+    let catalog = open_test_catalog(&root);
 
     let outcome = sort_walk(
-        &request(&root, &note),
+        &request(&catalog, &root, &note),
         &SortSettings::default(),
         &ScriptedModel::new(Vec::new()),
     )
@@ -104,13 +118,14 @@ fn staying_at_a_leaf_root_plans_no_move() {
     assert_eq!(plan.note, root.join("Orphan.md"));
     assert_eq!(plan.destination, root.join("Orphan.md"));
     assert_eq!(plan.trace.len(), 1);
-    fs::remove_dir_all(root).unwrap();
+    drop(catalog);
+    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
 fn a_near_tie_between_stay_and_enter_resolves_downward() {
-    let root = test_vault("stay-tie");
-    let note = root.join("Orphan.md");
+    let fixture = &*SHARED_VAULT;
+    let note = fixture.root.join("Orphan.md");
     let near_tie = Choice {
         selected: None,
         probabilities: Some(BTreeMap::from([
@@ -120,7 +135,7 @@ fn a_near_tie_between_stay_and_enter_resolves_downward() {
         confidence: None,
     };
     let outcome = sort_walk(
-        &request(&root, &note),
+        &request(&fixture.catalog, &fixture.root, &note),
         &SortSettings::default(),
         &ScriptedModel::new(vec![choice("enter:projects"), near_tie]),
     )
@@ -131,20 +146,23 @@ fn a_near_tie_between_stay_and_enter_resolves_downward() {
     };
     assert_eq!(
         plan.destination,
-        root.join("projects").join("nested").join("Orphan.md")
+        fixture
+            .root
+            .join("projects")
+            .join("nested")
+            .join("Orphan.md")
     );
     assert_eq!(plan.trace.len(), 3);
     assert_eq!(
         plan.trace[1].outcome,
         TraceOutcome::Enter("nested".to_string())
     );
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn a_clear_stay_is_not_broken_by_a_distant_enter() {
-    let root = test_vault("stay-clear");
-    let note = root.join("Orphan.md");
+    let fixture = &*SHARED_VAULT;
+    let note = fixture.root.join("Orphan.md");
     let clear_stay = Choice {
         selected: None,
         probabilities: Some(BTreeMap::from([
@@ -154,7 +172,7 @@ fn a_clear_stay_is_not_broken_by_a_distant_enter() {
         confidence: None,
     };
     let outcome = sort_walk(
-        &request(&root, &note),
+        &request(&fixture.catalog, &fixture.root, &note),
         &SortSettings::default(),
         &ScriptedModel::new(vec![choice("enter:projects"), clear_stay]),
     )
@@ -163,14 +181,16 @@ fn a_clear_stay_is_not_broken_by_a_distant_enter() {
     let SortOutcome::Plan(plan) = outcome else {
         panic!("a clear stay must produce a plan");
     };
-    assert_eq!(plan.destination, root.join("projects").join("Orphan.md"));
-    fs::remove_dir_all(root).unwrap();
+    assert_eq!(
+        plan.destination,
+        fixture.root.join("projects").join("Orphan.md")
+    );
 }
 
 #[test]
 fn close_split_expands_beam_and_resolves_via_head_to_head_leaf_comparison() {
-    let root = test_vault("beam-h2h");
-    let note = root.join("Orphan.md");
+    let fixture = &*SHARED_VAULT;
+    let note = fixture.root.join("Orphan.md");
     // Close split at root: projects (0.52) vs journal (0.48)
     let close_root = Choice {
         selected: Some("enter:projects".to_string()),
@@ -191,12 +211,20 @@ fn close_split_expands_beam_and_resolves_via_head_to_head_leaf_comparison() {
         confidence: Some(0.85),
     };
     let model = ScriptedModel::new(vec![close_root, choice("enter:nested"), h2h]);
-    let outcome = sort_walk(&request(&root, &note), &SortSettings::default(), &model).unwrap();
+    let outcome = sort_walk(
+        &request(&fixture.catalog, &fixture.root, &note),
+        &SortSettings::default(),
+        &model,
+    )
+    .unwrap();
 
     let SortOutcome::Plan(plan) = outcome else {
         panic!("head-to-head winner must produce a plan");
     };
-    assert_eq!(plan.destination, root.join("journal").join("Orphan.md"));
+    assert_eq!(
+        plan.destination,
+        fixture.root.join("journal").join("Orphan.md")
+    );
     assert_eq!(model.call_count(), 3);
     let beam = plan.beam.expect("beam split must be recorded on the plan");
     assert_eq!(beam.split_at, Path::new("."));
@@ -206,13 +234,12 @@ fn close_split_expands_beam_and_resolves_via_head_to_head_leaf_comparison() {
         .expect("head-to-head comparison must be recorded");
     assert_eq!(comparison.selected.as_deref(), Some("journal"));
     assert_eq!(comparison.confidence, Some(0.85));
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn a_near_tie_with_enter_barely_ahead_of_stay_also_resolves_downward() {
-    let root = test_vault("enter-stay-tie");
-    let note = root.join("Orphan.md");
+    let fixture = &*SHARED_VAULT;
+    let note = fixture.root.join("Orphan.md");
     let enter_barely_ahead = Choice {
         selected: Some("enter:nested".to_string()),
         probabilities: Some(BTreeMap::from([
@@ -222,7 +249,7 @@ fn a_near_tie_with_enter_barely_ahead_of_stay_also_resolves_downward() {
         confidence: Some(0.51),
     };
     let outcome = sort_walk(
-        &request(&root, &note),
+        &request(&fixture.catalog, &fixture.root, &note),
         &SortSettings::default(),
         &ScriptedModel::new(vec![choice("enter:projects"), enter_barely_ahead]),
     )
@@ -233,15 +260,18 @@ fn a_near_tie_with_enter_barely_ahead_of_stay_also_resolves_downward() {
     };
     assert_eq!(
         plan.destination,
-        root.join("projects").join("nested").join("Orphan.md")
+        fixture
+            .root
+            .join("projects")
+            .join("nested")
+            .join("Orphan.md")
     );
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn binary_coin_flip_is_rejected_as_undecided() {
-    let root = test_vault("binary-coin-flip");
-    let note = root.join("Orphan.md");
+    let fixture = &*SHARED_VAULT;
+    let note = fixture.root.join("Orphan.md");
     let coin_flip = Choice {
         selected: Some("enter:projects".to_string()),
         probabilities: Some(BTreeMap::from([
@@ -260,7 +290,7 @@ fn binary_coin_flip_is_rejected_as_undecided() {
         confidence: Some(0.51),
     };
     let outcome = sort_walk(
-        &request(&root, &note),
+        &request(&fixture.catalog, &fixture.root, &note),
         &SortSettings::default(),
         &ScriptedModel::new(vec![coin_flip, choice("stay"), h2h_tie]),
     )
@@ -276,15 +306,14 @@ fn binary_coin_flip_is_rejected_as_undecided() {
         .expect("beam split must be recorded on undecided");
     assert_eq!(beam.branches.len(), 2);
     assert!(beam.comparison.is_some());
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn entering_then_staying_places_the_note_two_levels_deep_in_the_trace() {
-    let root = test_vault("enter-stay");
-    let note = root.join("Orphan.md");
+    let fixture = &*SHARED_VAULT;
+    let note = fixture.root.join("Orphan.md");
     let outcome = sort_walk(
-        &request(&root, &note),
+        &request(&fixture.catalog, &fixture.root, &note),
         &SortSettings::default(),
         &ScriptedModel::new(vec![choice("enter:journal")]),
     )
@@ -293,20 +322,22 @@ fn entering_then_staying_places_the_note_two_levels_deep_in_the_trace() {
     let SortOutcome::Plan(plan) = outcome else {
         panic!("the scripted walk must produce a plan");
     };
-    assert_eq!(plan.destination, root.join("journal").join("Orphan.md"));
+    assert_eq!(
+        plan.destination,
+        fixture.root.join("journal").join("Orphan.md")
+    );
     assert_eq!(plan.trace.len(), 2);
     assert!(matches!(
         plan.trace[0].outcome,
         TraceOutcome::Enter(ref folder) if folder == "journal"
     ));
     assert!(matches!(plan.trace[1].outcome, TraceOutcome::Stay));
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn a_confident_top_probability_answers_when_no_choice_was_selected() {
-    let root = test_vault("probability-answer");
-    let note = root.join("Orphan.md");
+    let fixture = &*SHARED_VAULT;
+    let note = fixture.root.join("Orphan.md");
     let with_probabilities = Choice {
         selected: None,
         probabilities: Some(BTreeMap::from([
@@ -316,7 +347,7 @@ fn a_confident_top_probability_answers_when_no_choice_was_selected() {
         confidence: None,
     };
     let outcome = sort_walk(
-        &request(&root, &note),
+        &request(&fixture.catalog, &fixture.root, &note),
         &SortSettings::default(),
         &ScriptedModel::new(vec![with_probabilities, choice("stay")]),
     )
@@ -325,14 +356,16 @@ fn a_confident_top_probability_answers_when_no_choice_was_selected() {
     let SortOutcome::Plan(plan) = outcome else {
         panic!("a 0.9 top probability must drive the walk");
     };
-    assert_eq!(plan.destination, root.join("projects").join("Orphan.md"));
-    fs::remove_dir_all(root).unwrap();
+    assert_eq!(
+        plan.destination,
+        fixture.root.join("projects").join("Orphan.md")
+    );
 }
 
 #[test]
 fn an_even_split_below_the_tie_margin_is_undecided_and_keeps_the_trace() {
-    let root = test_vault("low-probability");
-    let note = root.join("Orphan.md");
+    let fixture = &*SHARED_VAULT;
+    let note = fixture.root.join("Orphan.md");
     let with_probabilities = Choice {
         selected: None,
         probabilities: Some(BTreeMap::from([
@@ -350,7 +383,7 @@ fn an_even_split_below_the_tie_margin_is_undecided_and_keeps_the_trace() {
         confidence: None,
     };
     let outcome = sort_walk(
-        &request(&root, &note),
+        &request(&fixture.catalog, &fixture.root, &note),
         &SortSettings::default(),
         &ScriptedModel::new(vec![with_probabilities, choice("stay"), h2h_low]),
     )
@@ -364,16 +397,15 @@ fn an_even_split_below_the_tie_margin_is_undecided_and_keeps_the_trace() {
     assert_eq!(undecided.confidence, Some(0.5));
     assert_eq!(undecided.candidates.len(), 2);
     assert!(undecided.trace.is_empty());
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn entering_beyond_the_depth_cap_is_undecided() {
-    let root = test_vault("depth-cap");
-    let note = root.join("Orphan.md");
+    let fixture = &*SHARED_VAULT;
+    let note = fixture.root.join("Orphan.md");
     let settings = SortSettings { max_depth: 1 };
     let outcome = sort_walk(
-        &request(&root, &note),
+        &request(&fixture.catalog, &fixture.root, &note),
         &settings,
         &ScriptedModel::new(vec![choice("enter:projects"), choice("enter:nested")]),
     )
@@ -386,59 +418,58 @@ fn entering_beyond_the_depth_cap_is_undecided() {
     assert_eq!(undecided.stopped_at, Path::new("projects"));
     assert_eq!(undecided.preferred, "enter:nested");
     assert_eq!(undecided.trace.len(), 1);
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn an_unlisted_choice_is_an_error() {
-    let root = test_vault("unlisted-choice");
-    let note = root.join("Orphan.md");
+    let fixture = &*SHARED_VAULT;
+    let note = fixture.root.join("Orphan.md");
     let error = sort_walk(
-        &request(&root, &note),
+        &request(&fixture.catalog, &fixture.root, &note),
         &SortSettings::default(),
         &ScriptedModel::new(vec![choice("enter:ghost")]),
     );
 
     assert!(error.is_err());
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn a_choice_without_probabilities_is_an_error() {
-    let root = test_vault("empty-answer");
-    let note = root.join("Orphan.md");
+    let fixture = &*SHARED_VAULT;
+    let note = fixture.root.join("Orphan.md");
     let error = sort_walk(
-        &request(&root, &note),
+        &request(&fixture.catalog, &fixture.root, &note),
         &SortSettings::default(),
         &ScriptedModel::new(vec![Choice::default()]),
     );
 
     assert!(error.is_err());
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn a_name_clash_at_the_destination_is_an_error() {
-    let root = test_vault("name-clash");
+    let root = create_test_vault("name-clash");
     let note = root.join("Orphan.md");
     fs::write(root.join("projects").join("Orphan.md"), "existing").unwrap();
+    let catalog = open_test_catalog(&root);
     let error = sort_walk(
-        &request(&root, &note),
+        &request(&catalog, &root, &note),
         &SortSettings::default(),
         &ScriptedModel::new(vec![choice("enter:projects"), choice("stay")]),
     );
 
     let message = error.unwrap_err().to_string();
     assert!(message.contains("already exists"), "{message}");
-    fs::remove_dir_all(root).unwrap();
+    drop(catalog);
+    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
 fn a_note_outside_the_root_is_an_error() {
-    let root = test_vault("outside-root");
-    let outside_note = root.join("..").join("Orphan-outside.md");
+    let fixture = &*SHARED_VAULT;
+    let outside_note = fixture.root.join("..").join("Orphan-outside.md");
     fs::write(&outside_note, "outside").unwrap();
-    let outside = request(&root, &outside_note);
+    let outside = request(&fixture.catalog, &fixture.root, &outside_note);
 
     let error = sort_walk(
         &outside,
@@ -448,7 +479,6 @@ fn a_note_outside_the_root_is_an_error() {
     let message = error.unwrap_err().to_string();
     assert!(message.contains("outside the sort root"), "{message}");
     fs::remove_file(&outside_note).unwrap();
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

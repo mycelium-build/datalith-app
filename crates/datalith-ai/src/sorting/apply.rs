@@ -22,6 +22,7 @@ pub fn apply(catalog: &VaultCatalog, plan: &SortPlan) -> Result<RenameResult> {
         return Ok(RenameResult {
             total_sources: 0,
             updated_sources: 0,
+            updated_source_paths: Vec::new(),
         });
     }
     file_ops::rename(catalog, &plan.note, &plan.destination).with_context(|| {
@@ -61,6 +62,7 @@ mod tests {
             note,
             destination,
             trace: Vec::new(),
+            beam: None,
         }
     }
 
@@ -101,7 +103,7 @@ mod tests {
         assert_eq!(result.total_sources, 1);
         assert_eq!(result.updated_sources, 1);
         drop(catalog);
-        fs::remove_dir_all(root).unwrap();
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
@@ -124,6 +126,6 @@ mod tests {
         assert_eq!(result.updated_sources, 0);
         assert!(note.is_file());
         drop(catalog);
-        fs::remove_dir_all(root).unwrap();
+        let _ = fs::remove_dir_all(root);
     }
 }

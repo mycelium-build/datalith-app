@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::common::decision::Choice;
 use crate::sorting::purposes::Purposes;
+use datalith_vault::VaultCatalog;
 
 /// The shallowest walk cap.
 pub const MIN_DEPTH: usize = 1;
@@ -150,14 +151,12 @@ pub enum SortOutcome {
     Undecided(Undecided),
 }
 
-/// Everything the walk needs beside the model: paths and folder purposes.
-#[derive(Clone, Debug)]
+/// Everything the walk needs beside the model: vault catalog, walk root, and folder purposes.
 pub struct SortRequest<'a> {
+    /// Vault catalog providing storage access and vault root.
+    pub catalog: &'a VaultCatalog,
     /// Where to sort from. The walk never considers folders above it.
     pub root: &'a Path,
-    /// The vault root; at or above `root`. Relative paths in the state text
-    /// and the folder purposes are anchored here.
-    pub vault_root: &'a Path,
     /// The folder purposes of the vault.
     pub purposes: &'a Purposes,
     /// The note to sort, inside `root`.
