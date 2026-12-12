@@ -8,8 +8,9 @@ use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 mod database;
 use database::{Backlink, CatalogDatabase};
 
+use crate::DATALITH_DIR_NAME;
 use crate::search::{SearchEngine, SearchHit};
-use crate::{DATALITH_DIR_NAME, source::VaultSource};
+use crate::source::{self, VaultSource};
 use datalith_core::file_types::RegisteredFileTypes;
 use datalith_core::links::qualified_target;
 
@@ -28,6 +29,7 @@ struct CatalogInner {
     subscribers: Mutex<Vec<mpsc::Sender<CatalogEvent>>>,
     watcher: Mutex<Option<RecommendedWatcher>>,
     state: Mutex<CatalogState>,
+    reconcile_lock: Mutex<()>,
 }
 
 #[derive(Clone)]
@@ -61,6 +63,7 @@ impl VaultCatalog {
             subscribers: Mutex::new(Vec::new()),
             watcher: Mutex::new(None),
             state: Mutex::new(CatalogState::Syncing),
+            reconcile_lock: Mutex::new(()),
         });
         let catalog = Self {
             inner: inner.clone(),
@@ -79,6 +82,10 @@ impl VaultCatalog {
 
     fn sync_on_background_thread(inner: &Arc<CatalogInner>, file_types: &RegisteredFileTypes) {
         let result = (|| -> Result<()> {
+            let _reconcile_guard = inner
+                .reconcile_lock
+                .lock()
+                .map_err(|_| anyhow!("Failed to lock Vault Catalog reconciler"))?;
             let root = inner.source.root();
             let initial = walk_tracked_files(&root, file_types)?;
             let stored = pollster::block_on(inner.database.stored_paths())?;
@@ -176,6 +183,127 @@ impl VaultCatalog {
             .file_types
             .capabilities(path)
             .is_some_and(|capabilities| capabilities.yaml_frontmatter)
+    }
+
+    /// Whether `path` has a registered file type with `text_search` capability.
+    #[must_use]
+    pub fn is_searchable(&self, path: &Path) -> bool {
+        self.inner
+            .file_types
+            .capabilities(path)
+            .is_some_and(|capabilities| capabilities.text_search)
+    }
+
+    /// Lists direct non-hidden subdirectories of `folder`, sorted by path.
+    ///
+    /// # Errors
+    /// Returns an error if `folder` cannot be read.
+    pub fn child_dirs(&self, folder: &Path) -> Result<Vec<PathBuf>> {
+        let mut dirs: Vec<PathBuf> = source::read_dir(folder)
+            .with_context(|| format!("Failed to list {}", folder.display()))?
+            .into_iter()
+            .filter(|path| !source::is_hidden(path) && source::is_dir(path))
+            .collect();
+        dirs.sort();
+        Ok(dirs)
+    }
+
+    /// Lists files with `text_search` capability inside `folder`, sorted by path.
+    ///
+    /// `max_depth` controls how many subfolder levels to descend:
+    /// - `Some(0)` lists only direct files in `folder`,
+    /// - `Some(n)` descends up to `n` non-hidden subfolder levels,
+    /// - `None` scans the entire non-hidden subtree.
+    ///
+    /// # Errors
+    /// Returns an error if `folder` cannot be read.
+    pub fn searchable_files(
+        &self,
+        folder: &Path,
+        max_depth: Option<usize>,
+    ) -> Result<Vec<PathBuf>> {
+        let mut files = Vec::new();
+        self.collect_searchable_into(folder, max_depth, &mut files)?;
+        files.sort();
+        Ok(files)
+    }
+
+    /// Returns `true` when `folder` contains at least one searchable file within `max_depth`,
+    /// or contains no non-hidden files at all (genuinely empty folder).
+    ///
+    /// `max_depth` follows the same semantics as [`Self::searchable_files`]:
+    /// `Some(0)` checks only direct files, `Some(n)` descends up to `n` levels,
+    /// and `None` scans the entire non-hidden subtree.
+    #[must_use]
+    pub fn has_searchable_files_or_is_empty(
+        &self,
+        folder: &Path,
+        max_depth: Option<usize>,
+    ) -> bool {
+        let mut saw_any_file = false;
+        if self.scan_for_searchable(folder, max_depth, &mut saw_any_file) {
+            return true;
+        }
+        !saw_any_file
+    }
+
+    fn collect_searchable_into(
+        &self,
+        dir: &Path,
+        remaining_depth: Option<usize>,
+        out: &mut Vec<PathBuf>,
+    ) -> Result<()> {
+        for path in
+            source::read_dir(dir).with_context(|| format!("Failed to list {}", dir.display()))?
+        {
+            if source::is_hidden(&path) {
+                continue;
+            }
+            if source::is_file(&path) && self.is_searchable(&path) {
+                if let Ok(canonical) = source::canonicalize(&path) {
+                    out.push(canonical);
+                }
+            } else if source::is_dir(&path) && remaining_depth != Some(0) {
+                self.collect_searchable_into(
+                    &path,
+                    remaining_depth.map(|depth| depth.saturating_sub(1)),
+                    out,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn scan_for_searchable(
+        &self,
+        dir: &Path,
+        remaining_depth: Option<usize>,
+        saw_any_file: &mut bool,
+    ) -> bool {
+        let Ok(entries) = source::read_dir(dir) else {
+            return false;
+        };
+        for path in entries {
+            if source::is_hidden(&path) {
+                continue;
+            }
+            if source::is_file(&path) {
+                *saw_any_file = true;
+                if self.is_searchable(&path) {
+                    return true;
+                }
+            } else if source::is_dir(&path)
+                && remaining_depth != Some(0)
+                && self.scan_for_searchable(
+                    &path,
+                    remaining_depth.map(|depth| depth.saturating_sub(1)),
+                    saw_any_file,
+                )
+            {
+                return true;
+            }
+        }
+        false
     }
 
     #[must_use]
@@ -361,6 +489,9 @@ fn spawn_reconciler(
 }
 
 fn reconcile_paths(inner: &CatalogInner, event_paths: Vec<PathBuf>) {
+    let Ok(_reconcile_guard) = inner.reconcile_lock.lock() else {
+        return;
+    };
     let mut changed = BTreeSet::new();
     let mut removed = BTreeSet::new();
     let root = inner.source.root();
