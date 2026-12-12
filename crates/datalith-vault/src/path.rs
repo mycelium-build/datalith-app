@@ -14,6 +14,15 @@ pub fn display_name(path: &Path) -> &str {
         .unwrap_or(UNKNOWN_NAME)
 }
 
+/// Human-readable title for a file: its file stem, falling back to file name or path.
+#[must_use]
+pub fn file_title(path: &Path) -> String {
+    path.file_stem().or_else(|| path.file_name()).map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
 /// Resolves a vault id:
 /// an absolute path, or the name of a vault folder to its path,
 /// matching paths first and taking the first match.
