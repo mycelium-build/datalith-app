@@ -13,12 +13,12 @@ use gpui_kit::{
 };
 
 use datalith_ai::{
-    Capability, DEFAULT_MAX_DEPTH, DEFAULT_MIN_CONFIDENCE, GlobalConfig, MAX_CONFIDENCE, MAX_DEPTH,
-    MIN_CONFIDENCE, MIN_DEPTH, Model, Provider,
+    Capability, DEFAULT_MAX_DEPTH, GlobalConfig, MAX_DEPTH, MIN_DEPTH, Model, Provider,
 };
 
 use super::{
-    ModelTarget, ProviderTarget, cached_config, capability_label, kind_label, load_config_app,
+    FolderTarget, ModelTarget, ProviderTarget, cached_config, cached_purposes, capability_label,
+    kind_label, load_config_app,
 };
 
 use crate::app::ai;
@@ -123,30 +123,6 @@ impl SettingsView {
         .description("The decision model that sorts notes. The vault file may repoint it.")
     }
 
-    pub(super) fn min_confidence_item() -> SettingItem {
-        SettingItem::new(
-            "Minimum Confidence",
-            SettingField::number_input(
-                NumberFieldOptions {
-                    min: MIN_CONFIDENCE,
-                    max: MAX_CONFIDENCE,
-                    step: 0.05,
-                },
-                |_| {
-                    let config = cached_config();
-                    config
-                        .sorting
-                        .min_confidence
-                        .unwrap_or(DEFAULT_MIN_CONFIDENCE)
-                },
-                |value: f64, cx| {
-                    update_config(cx, |config| config.set_min_confidence(value));
-                },
-            ),
-        )
-        .description("Below this confidence the sorter leaves the note where it is.")
-    }
-
     pub(super) fn max_depth_item() -> SettingItem {
         SettingItem::new(
             "Maximum Depth",
@@ -188,6 +164,256 @@ impl SettingsView {
         })
         .description("The registry lives here. The CLI reads the same file.")
     }
+
+    /// Folders marked as inbox (notes sorted out, never sorted into).
+    pub(super) fn inbox_folders_item(cx: &Context<DatalithView>) -> SettingItem {
+        let view = cx.entity();
+        SettingItem::render(move |_options, _window, cx| {
+            let Some(vault_root) = view.read(cx).root_path.clone() else {
+                return no_vault_notice(cx);
+            };
+            let purposes = cached_purposes(&vault_root);
+            let folders: Vec<String> = purposes
+                .inbox_folders()
+                .into_iter()
+                .map(str::to_string)
+                .collect();
+            let mut list = v_flex().w_full().gap_2();
+            if folders.is_empty() {
+                list = list.child(muted_empty("No inbox folders configured.", cx));
+            }
+            for folder in &folders {
+                list = list.child(flag_folder_row("inbox", folder, &vault_root, &view, true));
+            }
+            list.child(add_folder_button(
+                "add-inbox-folder",
+                "Add inbox folder",
+                FolderTarget::AddInbox,
+                &view,
+            ))
+            .into_any_element()
+        })
+        .description("Inbox folders: notes here are sorted out and included in global sort.")
+    }
+
+    /// Folders excluded from sort destinations.
+    pub(super) fn excluded_folders_item(cx: &Context<DatalithView>) -> SettingItem {
+        let view = cx.entity();
+        SettingItem::render(move |_options, _window, cx| {
+            let Some(vault_root) = view.read(cx).root_path.clone() else {
+                return no_vault_notice(cx);
+            };
+            let purposes = cached_purposes(&vault_root);
+            let folders: Vec<String> = purposes
+                .excluded_folders()
+                .into_iter()
+                .map(str::to_string)
+                .collect();
+            let mut list = v_flex().w_full().gap_2();
+            if folders.is_empty() {
+                list = list.child(muted_empty("No excluded folders configured.", cx));
+            }
+            for folder in &folders {
+                list = list.child(flag_folder_row(
+                    "exclude",
+                    folder,
+                    &vault_root,
+                    &view,
+                    false,
+                ));
+            }
+            list.child(add_folder_button(
+                "add-excluded-folder",
+                "Add excluded folder",
+                FolderTarget::AddExclude,
+                &view,
+            ))
+            .into_any_element()
+        })
+        .description(
+            "Excluded folders and their subfolders are never offered as sort destinations.",
+        )
+    }
+
+    /// Vault folders with declared purpose descriptions.
+    pub(super) fn folder_purposes_item(cx: &Context<DatalithView>) -> SettingItem {
+        let view = cx.entity();
+        SettingItem::render(move |_options, _window, cx| {
+            let Some(vault_root) = view.read(cx).root_path.clone() else {
+                return no_vault_notice(cx);
+            };
+            let purposes = cached_purposes(&vault_root);
+            let entries: Vec<(String, String)> = purposes
+                .entries()
+                .filter(|entry| !entry.text.is_empty())
+                .map(|entry| (entry.path.clone(), entry.text.clone()))
+                .collect();
+            let mut list = v_flex().w_full().gap_2();
+            if entries.is_empty() {
+                list = list.child(muted_empty("No folder purposes yet.", cx));
+            }
+            for (path, text) in &entries {
+                list = list.child(purpose_row(path, text, &vault_root, &view, cx));
+            }
+            list.child(add_folder_button(
+                "add-folder-purpose",
+                "Add purpose",
+                FolderTarget::NewPurpose,
+                &view,
+            ))
+            .into_any_element()
+        })
+        .description("Describe what belongs in specific folders to guide the decision model.")
+    }
+}
+
+fn no_vault_notice(cx: &gpui_kit::App) -> AnyElement {
+    div()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child("Open a vault to configure folder sorting rules.")
+        .into_any_element()
+}
+
+fn muted_empty(text: &str, cx: &gpui_kit::App) -> gpui_kit::Div {
+    div()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child(text.to_string())
+}
+
+fn add_folder_button(
+    id: &'static str,
+    label: &'static str,
+    target: FolderTarget,
+    view: &Entity<DatalithView>,
+) -> Button {
+    Button::new(id)
+        .outline()
+        .small()
+        .icon(IconName::Plus)
+        .label(label)
+        .on_click({
+            let view = view.clone();
+            move |_, _, cx| {
+                view.update(cx, |view, cx| {
+                    view.settings.folder_edit_target = Some(target.clone());
+                    cx.notify();
+                });
+            }
+        })
+}
+
+fn flag_folder_row(
+    prefix: &str,
+    folder: &str,
+    vault_root: &std::path::Path,
+    view: &Entity<DatalithView>,
+    is_inbox: bool,
+) -> AnyElement {
+    h_flex()
+        .id(SharedString::from(format!("{prefix}-folder-row-{folder}")))
+        .w_full()
+        .justify_between()
+        .items_center()
+        .gap_2()
+        .child(div().flex_1().min_w_0().text_sm().child(folder.to_string()))
+        .child(
+            Button::new(SharedString::from(format!("remove-{prefix}-{folder}")))
+                .ghost()
+                .small()
+                .label("Remove")
+                .on_click({
+                    let view = view.clone();
+                    let vault_root = vault_root.to_path_buf();
+                    let folder = folder.to_string();
+                    move |_, window, cx| {
+                        view.update(cx, |_, cx| {
+                            if is_inbox {
+                                SettingsView::remove_inbox_folder(&vault_root, &folder, window, cx);
+                            } else {
+                                SettingsView::remove_excluded_folder(
+                                    &vault_root,
+                                    &folder,
+                                    window,
+                                    cx,
+                                );
+                            }
+                        });
+                    }
+                }),
+        )
+        .into_any_element()
+}
+
+fn purpose_row(
+    path: &str,
+    text: &str,
+    vault_root: &std::path::Path,
+    view: &Entity<DatalithView>,
+    cx: &gpui_kit::App,
+) -> AnyElement {
+    h_flex()
+        .id(SharedString::from(format!("purpose-row-{path}")))
+        .w_full()
+        .justify_between()
+        .items_center()
+        .gap_2()
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .child(div().text_sm().child(path.to_string()))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(text.to_string()),
+                ),
+        )
+        .child(
+            h_flex()
+                .gap_1()
+                .child(
+                    Button::new(SharedString::from(format!("edit-purpose-{path}")))
+                        .ghost()
+                        .small()
+                        .label("Edit")
+                        .on_click({
+                            let view = view.clone();
+                            let path = path.to_string();
+                            move |_, _, cx| {
+                                view.update(cx, |view, cx| {
+                                    view.settings.folder_edit_target =
+                                        Some(FolderTarget::EditPurpose(path.clone()));
+                                    cx.notify();
+                                });
+                            }
+                        }),
+                )
+                .child(
+                    Button::new(SharedString::from(format!("delete-purpose-{path}")))
+                        .ghost()
+                        .small()
+                        .label("Delete")
+                        .on_click({
+                            let view = view.clone();
+                            let vault_root = vault_root.to_path_buf();
+                            let path = path.to_string();
+                            move |_, window, cx| {
+                                view.update(cx, |_, cx| {
+                                    SettingsView::delete_folder_purpose(
+                                        &vault_root,
+                                        &path,
+                                        window,
+                                        cx,
+                                    );
+                                });
+                            }
+                        }),
+                ),
+        )
+        .into_any_element()
 }
 
 /// One provider row of the registry list.

@@ -1,9 +1,12 @@
 //! AI settings page: the provider and model registry, and the feature choices.
 
 mod dialog;
+mod folder;
 mod items;
 mod model;
 mod provider;
+
+pub(super) use folder::{FolderEdit, FolderTarget};
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::InputState;
@@ -68,9 +71,13 @@ impl SettingsView {
                 .items(vec![Self::models_item(cx)]),
             SettingGroup::new().title("Sorting").items(vec![
                 Self::sorting_model_item(),
-                Self::min_confidence_item(),
                 Self::max_depth_item(),
                 Self::config_file_item(),
+            ]),
+            SettingGroup::new().title("Vault Folders").items(vec![
+                Self::inbox_folders_item(cx),
+                Self::excluded_folders_item(cx),
+                Self::folder_purposes_item(cx),
             ]),
         ]
     }
@@ -82,6 +89,9 @@ impl SettingsView {
         }
         if let Some(edit) = &self.model_edit {
             return model::render_model_edit(edit, cx);
+        }
+        if let Some(edit) = &self.folder_edit {
+            return folder::render_folder_edit(edit, cx);
         }
         div().into_any_element()
     }
@@ -207,4 +217,44 @@ const fn capability_label(capability: Capability) -> &'static str {
         Capability::Embedding => "Embedding",
         Capability::Llm => "LLM",
     }
+}
+
+struct CachedPurposes {
+    vault_root: std::path::PathBuf,
+    stamp: Option<(std::time::SystemTime, u64)>,
+    purposes: datalith_ai::Purposes,
+}
+
+thread_local! {
+    static PURPOSES_CACHE: std::cell::RefCell<Option<CachedPurposes>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Cached vault folder rules, re-parsed only when `<vault>/.datalith/folders.toml` changes.
+pub(super) fn cached_purposes(vault_root: &std::path::Path) -> datalith_ai::Purposes {
+    let file = vault_root
+        .join(datalith_vault::DATALITH_DIR_NAME)
+        .join(datalith_ai::sorting::purposes::PURPOSES_FILE);
+    let stamp = std::fs::metadata(&file)
+        .ok()
+        .and_then(|meta| Some((meta.modified().ok()?, meta.len())));
+    PURPOSES_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let stale = cache
+            .as_ref()
+            .is_none_or(|cached| cached.vault_root != vault_root || cached.stamp != stamp);
+        if stale {
+            let purposes = datalith_ai::Purposes::load(vault_root).unwrap_or_default();
+            *cache = Some(CachedPurposes {
+                vault_root: vault_root.to_path_buf(),
+                stamp,
+                purposes,
+            });
+        }
+        cache
+            .as_ref()
+            .map_or_else(datalith_ai::Purposes::default, |cached| {
+                cached.purposes.clone()
+            })
+    })
 }

@@ -41,6 +41,8 @@ pub struct SettingsView {
     provider_edit: Option<ai::ProviderEdit>,
     model_edit_target: Option<ai::ModelTarget>,
     model_edit: Option<ai::ModelEdit>,
+    folder_edit_target: Option<ai::FolderTarget>,
+    folder_edit: Option<ai::FolderEdit>,
 }
 
 /// The settings pages, in render order; shortcuts have their own surface.
@@ -100,6 +102,8 @@ impl SettingsView {
             provider_edit: None,
             model_edit_target: None,
             model_edit: None,
+            folder_edit_target: None,
+            folder_edit: None,
         }
     }
 
@@ -162,7 +166,9 @@ impl SettingsView {
                 .render(cx),
             )
             .when(
-                self.provider_edit.is_some() || self.model_edit.is_some(),
+                self.provider_edit.is_some()
+                    || self.model_edit.is_some()
+                    || self.folder_edit.is_some(),
                 |overlay| overlay.child(self.render_ai_edit_overlay(cx)),
             )
     }
@@ -215,8 +221,14 @@ impl SettingsView {
     }
 
     /// Build the pending AI edit dialogs, like the rename and purpose flows.
-    pub(crate) fn ensure_ai_edits(&mut self, window: &mut Window, cx: &mut Context<DatalithView>) {
+    pub(crate) fn ensure_ai_edits(
+        &mut self,
+        vault_root: Option<&std::path::Path>,
+        window: &mut Window,
+        cx: &mut Context<DatalithView>,
+    ) {
         self.ensure_provider_edit(window, cx);
         self.ensure_model_edit(window, cx);
+        self.ensure_folder_edit(vault_root, window, cx);
     }
 }
