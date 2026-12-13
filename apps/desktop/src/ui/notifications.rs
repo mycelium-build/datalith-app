@@ -11,6 +11,8 @@ struct FileDeletion;
 struct ThemeDeletion;
 struct SortStarted;
 struct SortCompleted;
+struct BatchSortStatus;
+struct BatchSortApplied;
 
 fn deletion<T>(
     kind: &'static str,
@@ -163,6 +165,110 @@ pub fn sort_while_loading() -> Notification {
 
 pub fn sort_failed(note: &Path, error: &anyhow::Error) -> Notification {
     Notification::error(format!("Couldn't sort \"{}\": {error}", note_name(note))).autohide(false)
+}
+
+pub fn batch_sort_empty(label: &str) -> Notification {
+    Notification::info(format!("No sortable notes found in {label}"))
+}
+
+pub fn batch_sort_notification(
+    batch_id: u64,
+    title: impl Into<SharedString>,
+    button_label: &'static str,
+    finished: bool,
+    on_open: impl Fn(&mut Window, &mut App) + 'static,
+) -> Notification {
+    let on_open = Rc::new(on_open);
+    let base = if finished {
+        Notification::success(title)
+    } else {
+        Notification::info(title)
+    };
+    base.id1::<BatchSortStatus>(("batch-sort", batch_id))
+        .action(move |_, _, _| {
+            let on_open = Rc::clone(&on_open);
+            Button::new(("batch-sort-open", batch_id))
+                .small()
+                .label(button_label)
+                .on_click(move |_, window, cx| {
+                    on_open(window, cx);
+                })
+        })
+        .autohide(false)
+}
+
+pub fn replace_batch_sort_notification(
+    batch_id: u64,
+    title: impl Into<SharedString>,
+    button_label: &'static str,
+    finished: bool,
+    on_open: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &mut App,
+) {
+    let notification = batch_sort_notification(batch_id, title, button_label, finished, on_open);
+    cx.defer(move |cx| {
+        if let Some(window) = cx.windows().first().copied()
+            && let Err(error) = window.update(cx, |_, window, cx| {
+                window.remove_notification1::<BatchSortStatus>(("batch-sort", batch_id), cx);
+                window.push_notification(notification, cx);
+            })
+        {
+            eprintln!("Failed to update batch sort notification: {error}");
+        }
+    });
+}
+
+pub fn remove_batch_sort_notification(batch_id: u64, cx: &mut App) {
+    cx.defer(move |cx| {
+        if let Some(window) = cx.windows().first().copied()
+            && let Err(error) = window.update(cx, |_, window, cx| {
+                window.remove_notification1::<BatchSortStatus>(("batch-sort", batch_id), cx);
+            })
+        {
+            eprintln!("Failed to remove batch sort notification: {error}");
+        }
+    });
+}
+
+pub fn batch_sort_applied(
+    moved: usize,
+    failed: usize,
+    on_undo: impl Fn(&mut Window, &mut App) + 'static,
+) -> Notification {
+    let notification_id = rand::random::<u64>();
+    let message = if failed > 0 {
+        format!("Moved {moved} note(s), {failed} failed")
+    } else {
+        format!("Moved {moved} note(s)")
+    };
+    let base = if failed > 0 {
+        Notification::warning(message)
+    } else {
+        Notification::success(message)
+    };
+    if moved == 0 {
+        return base.autohide(true);
+    }
+    let on_undo = Rc::new(on_undo);
+    base.id1::<BatchSortApplied>(("batch-sort-applied", notification_id))
+        .action(move |_, _, _| {
+            let on_undo = Rc::clone(&on_undo);
+            Button::new(("undo-batch-sort", notification_id))
+                .small()
+                .label("Undo")
+                .on_click(move |_, window, cx| {
+                    window.remove_notification1::<BatchSortApplied>(
+                        ("batch-sort-applied", notification_id),
+                        cx,
+                    );
+                    on_undo(window, cx);
+                })
+        })
+        .autohide(true)
+}
+
+pub fn batch_sort_undone(restored: usize) -> Notification {
+    Notification::info(format!("Moved {restored} note(s) back"))
 }
 
 pub fn purpose_saved(folder: &Path) -> Notification {
