@@ -1,10 +1,12 @@
-//! The folder-purpose dialog: describe what belongs in a folder.
+//! The folder-purpose dialog: describe what belongs in a folder and set sorting flags.
 
 use std::path::{Path, PathBuf};
 
 use gpui_kit::component::{
-    ActiveTheme, WindowExt as _,
+    ActiveTheme, Sizable as _, WindowExt as _,
+    checkbox::Checkbox,
     input::{Textarea, TextareaState},
+    v_flex,
 };
 use gpui_kit::{
     AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement,
@@ -18,10 +20,14 @@ use super::{DatalithView, notifications};
 
 /// The open purpose dialog.
 pub struct PurposeEdit {
-    /// The folder whose purpose is being edited.
+    /// The folder whose rules are being edited.
     folder: PathBuf,
     /// The multi-line editor holding the purpose text.
     textarea: Entity<TextareaState>,
+    /// Whether the folder and its subtree are excluded as sort destinations.
+    exclude: bool,
+    /// Whether the folder is treated as an inbox (notes sorted out, never into it).
+    inbox: bool,
     /// Focus scope of the dialog panel.
     focus_handle: FocusHandle,
 }
@@ -41,18 +47,22 @@ impl DatalithView {
             self.purpose_target = None;
             return;
         };
-        let current = Purposes::load(&root).ok().and_then(|purposes| {
+        let entry = Purposes::load(&root).ok().and_then(|purposes| {
             datalith_vault::path::path_to_vault_relative(
                 datalith_vault::path::normalized_path(&folder),
                 datalith_vault::path::normalized_path(&root),
             )
             .ok()
             .map(|relative| relative.unwrap_or_else(|| ".".to_string()))
-            .and_then(|key| purposes.text(&key).map(str::to_string))
+            .and_then(|key| purposes.entry(&key).cloned())
+        });
+        let (current_text, exclude, inbox) = entry.map_or((None, false, false), |entry| {
+            let text = (!entry.text.is_empty()).then_some(entry.text);
+            (text, entry.exclude, entry.inbox)
         });
         let textarea = cx.new(|cx| {
             let state = TextareaState::new(window, cx).placeholder("What belongs in this folder");
-            match current {
+            match current_text {
                 Some(text) => state.default_value(text),
                 None => state,
             }
@@ -62,12 +72,14 @@ impl DatalithView {
         self.purpose_edit = Some(PurposeEdit {
             folder,
             textarea,
+            exclude,
+            inbox,
             focus_handle,
         });
         cx.notify();
     }
 
-    /// Write the edited purpose to the store. Empty text removes the purpose.
+    /// Write the edited purpose and flags to the store. Empty text with no flags removes the entry.
     pub(crate) fn save_purpose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(edit) = self.purpose_edit.take() else {
             return;
@@ -82,7 +94,7 @@ impl DatalithView {
             datalith_vault::path::normalized_path(&root),
         )
         .map(|relative| relative.unwrap_or_else(|| ".".to_string()))
-        .and_then(|key| Purposes::set(&root, &key, &text))
+        .and_then(|key| Purposes::set_entry(&root, &key, &text, edit.exclude, edit.inbox))
         {
             Ok(()) => notifications::purpose_saved(&edit.folder),
             Err(error) => notifications::purpose_save_failed(&error),
@@ -102,12 +114,14 @@ impl DatalithView {
         let Some(edit) = &self.purpose_edit else {
             return div().into_any_element();
         };
+        let exclude = edit.exclude;
+        let inbox = edit.inbox;
         Dialog::new(
             "purpose",
             &edit.focus_handle,
             |view: &mut Self, window, cx| view.close_purpose_edit(window, cx),
         )
-        .title("Set purpose")
+        .title("Folder sorting rules")
         .subtitle(folder_label(&edit.folder))
         .w(rems(40.))
         .child(Textarea::new(&edit.textarea).h(rems(8.)))
@@ -115,7 +129,36 @@ impl DatalithView {
             div()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
-                .child("What belongs in this folder. Leave empty to remove it."),
+                .child("Describe what belongs in this folder. Leave empty to remove the purpose."),
+        )
+        .child(
+            v_flex()
+                .gap_2()
+                .pt_1()
+                .child(
+                    Checkbox::new("purpose-exclude")
+                        .small()
+                        .checked(exclude)
+                        .label("Exclude from AI sorting")
+                        .on_click(cx.listener(|view, checked: &bool, _, cx| {
+                            if let Some(edit) = view.purpose_edit.as_mut() {
+                                edit.exclude = *checked;
+                            }
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Checkbox::new("purpose-inbox")
+                        .small()
+                        .checked(inbox)
+                        .label("Treat as inbox folder")
+                        .on_click(cx.listener(|view, checked: &bool, _, cx| {
+                            if let Some(edit) = view.purpose_edit.as_mut() {
+                                edit.inbox = *checked;
+                            }
+                            cx.notify();
+                        })),
+                ),
         )
         .save(|view: &mut Self, window, cx| view.save_purpose(window, cx))
         .render(cx)
