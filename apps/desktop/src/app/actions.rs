@@ -35,6 +35,8 @@ actions!(
         Delete,
         Duplicate,
         SortNote,
+        SortFolder,
+        SortInbox,
         SetPurpose,
         OpenInExplorer,
         CopyPath,
@@ -108,6 +110,8 @@ pub fn register(cx: &mut App) {
     cx.on_action(on_selection(handle_delete));
     cx.on_action(on_selection(handle_duplicate));
     cx.on_action(on_selection(handle_sort_note));
+    cx.on_action(on_selection(handle_sort_folder));
+    cx.on_action(handle_sort_inbox);
     cx.on_action(on_selection(handle_set_purpose));
     cx.on_action(on_selection(handle_open_in_explorer));
     cx.on_action(on_selection(handle_copy_path));
@@ -350,7 +354,26 @@ pub fn is_sortable_note(path: &std::path::Path) -> bool {
             .is_some_and(|capabilities| capabilities.text_search)
 }
 
+fn ready_catalog_or_notify(
+    view: &mut DatalithView,
+    cx: &mut gpui_kit::Context<DatalithView>,
+) -> Option<datalith_vault::VaultCatalog> {
+    let Some(catalog) = view
+        .vault_catalog
+        .as_ref()
+        .filter(|catalog| catalog.state() == CatalogState::Ready)
+        .cloned()
+    else {
+        view.pending_notifications
+            .push(notifications::sort_while_loading());
+        cx.notify();
+        return None;
+    };
+    Some(catalog)
+}
+
 pub fn handle_sort_note(_: &SortNote, target: Option<PathBuf>, cx: &mut App) {
+    let mut request = None;
     with_writable_view!(cx, |view, cx| {
         let Some(target) = target.or_else(|| view.resolve_target(cx)) else {
             return;
@@ -358,24 +381,49 @@ pub fn handle_sort_note(_: &SortNote, target: Option<PathBuf>, cx: &mut App) {
         if !is_sortable_note(&target) {
             return;
         }
-        if view
-            .vault_catalog
-            .as_ref()
-            .is_none_or(|catalog| catalog.state() != CatalogState::Ready)
-        {
-            view.pending_notifications
-                .push(notifications::sort_while_loading());
-            cx.notify();
-            return;
-        }
-        let Some(root) = view.root_path.clone() else {
+        let Some(catalog) = ready_catalog_or_notify(view, cx) else {
             return;
         };
         let Ok(note) = target.canonicalize() else {
             return;
         };
-        crate::app::ai::sort_note(note, root, cx);
+        request = Some((note, catalog));
     });
+    if let Some((note, catalog)) = request {
+        crate::app::ai::sort_note(note, catalog, cx);
+    }
+}
+
+pub fn handle_sort_folder(_: &SortFolder, target: Option<PathBuf>, cx: &mut App) {
+    let mut request = None;
+    with_writable_view!(cx, |view, cx| {
+        let Some(target) = target.or_else(|| view.resolve_target(cx)) else {
+            return;
+        };
+        if !target.is_dir() {
+            return;
+        }
+        let Some(catalog) = ready_catalog_or_notify(view, cx) else {
+            return;
+        };
+        let Ok(folder) = target.canonicalize() else {
+            return;
+        };
+        request = Some((folder, catalog));
+    });
+    if let Some((folder, catalog)) = request {
+        crate::app::ai::sort_folder(&folder, catalog, cx);
+    }
+}
+
+pub fn handle_sort_inbox(_: &SortInbox, cx: &mut App) {
+    let mut catalog = None;
+    with_writable_view!(cx, |view, cx| {
+        catalog = ready_catalog_or_notify(view, cx);
+    });
+    if let Some(catalog) = catalog {
+        crate::app::ai::sort_inbox(catalog, cx);
+    }
 }
 
 pub fn handle_set_purpose(_: &SetPurpose, target: Option<PathBuf>, cx: &mut App) {

@@ -504,6 +504,12 @@ fn file_menu(menu: PopupMenu, path: Option<&Path>, is_entry: bool, read_only: bo
                 })
                 .when(path.is_some_and(Path::is_dir), |menu| {
                     menu.item(item(
+                        "Sort folder with AI",
+                        actions::handle_sort_folder,
+                        path,
+                        read_only,
+                    ))
+                    .item(item(
                         "Set purpose",
                         actions::handle_set_purpose,
                         path,

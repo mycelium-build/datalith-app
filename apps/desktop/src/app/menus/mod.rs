@@ -6,7 +6,7 @@ use crate::app::actions::{OpenAbout, OpenDocumentation, OpenSettings, OpenShortc
 use super::actions::{
     CloseTab, CopyPath, Delete, Duplicate, FocusSidebar, GoBack, GoForward, NewBase, NewFile,
     NewFolder, NewTab, NewTodoList, NextTab, OpenInExplorer, OpenVault, PreviousTab, Quit, Rename,
-    ToggleQuickSwitcher, ToggleSearch, ToggleTheme,
+    SortInbox, ToggleQuickSwitcher, ToggleSearch, ToggleTheme,
 };
 
 #[cfg(target_os = "macos")]
@@ -73,6 +73,8 @@ fn file_menu() -> Menu {
         MenuItem::action("Rename", Rename),
         MenuItem::action("Delete", Delete),
         MenuItem::action("Duplicate", Duplicate),
+        MenuItem::separator(),
+        MenuItem::action("Sort Inbox Notes", SortInbox),
         MenuItem::separator(),
         MenuItem::action("Open in Explorer", OpenInExplorer),
         MenuItem::action("Copy Path", CopyPath),

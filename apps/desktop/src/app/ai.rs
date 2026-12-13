@@ -6,11 +6,13 @@ use gpui_kit::App;
 
 use datalith_ai::{
     AiConfig, DECISION_TIMEOUT, GlobalConfig, Overrides, Purposes, RemoteModel, SortOutcome,
-    SortRequest, sort_walk,
+    SortRequest, collect_folder_notes, collect_unsorted_notes, sort_walk,
 };
+use datalith_vault::VaultCatalog;
 
 use crate::app::state::AppState;
 use crate::ui::notifications;
+use crate::ui::sort_review::{BatchRowStatus, BatchSortState};
 
 /// The provider and model registry of the global config file.
 ///
@@ -33,7 +35,8 @@ pub fn save_config(config: &GlobalConfig) -> anyhow::Result<()> {
 /// Sort one note into the vault's folder tree and move it when the model settles.
 /// The walk runs on a background thread,
 /// the move and its notification land on the main window when it finishes.
-pub fn sort_note(note: PathBuf, vault_root: PathBuf, cx: &mut App) {
+pub fn sort_note(note: PathBuf, catalog: VaultCatalog, cx: &mut App) {
+    let vault_root = catalog.root();
     let config = match AiConfig::load(Some(&vault_root), &Overrides::default()) {
         Ok(config) => config,
         Err(error) => {
@@ -50,11 +53,11 @@ pub fn sort_note(note: PathBuf, vault_root: PathBuf, cx: &mut App) {
 
     cx.spawn(async move |cx| {
         let note_for_task = note.clone();
-        let vault_for_task = vault_root.clone();
+        let catalog_for_task = catalog.clone();
         let config_for_task = config.clone();
         let outcome = cx
             .background_executor()
-            .spawn(async move { run_walk(&config_for_task, &vault_for_task, &note_for_task) })
+            .spawn(async move { run_walk(&config_for_task, &catalog_for_task, &note_for_task) })
             .await;
         let vault_for_apply = vault_root.clone();
         cx.update(|cx| {
@@ -81,14 +84,219 @@ pub fn sort_note(note: PathBuf, vault_root: PathBuf, cx: &mut App) {
     .detach();
 }
 
+/// Sort every searchable note inside `folder` (including subfolders),
+/// staging plans in a persistent review notification and popup so the user can review, undo rows, and apply.
+pub fn sort_folder(folder: &Path, catalog: VaultCatalog, cx: &mut App) {
+    let label = folder.file_name().map_or_else(
+        || folder.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    let notes = match collect_folder_notes(&catalog, folder, true) {
+        Ok(notes) => notes,
+        Err(error) => {
+            notifications::push_window_notification(cx, notifications::sort_failed(folder, &error));
+            return;
+        }
+    };
+    if notes.is_empty() {
+        notifications::push_window_notification(
+            cx,
+            notifications::batch_sort_empty(&format!("\"{label}\"")),
+        );
+        return;
+    }
+    start_batch_sort(format!("Sort \"{label}\""), notes, catalog, cx);
+}
+
+/// Sort all notes in configured inbox folders into a review batch.
+pub fn sort_inbox(catalog: VaultCatalog, cx: &mut App) {
+    let vault_root = catalog.root();
+    let purposes = match Purposes::load(&vault_root) {
+        Ok(purposes) => purposes,
+        Err(error) => {
+            notifications::push_window_notification(
+                cx,
+                notifications::sort_failed(&vault_root, &error),
+            );
+            return;
+        }
+    };
+    let notes = match collect_unsorted_notes(&catalog, &purposes) {
+        Ok(notes) => notes,
+        Err(error) => {
+            notifications::push_window_notification(
+                cx,
+                notifications::sort_failed(&vault_root, &error),
+            );
+            return;
+        }
+    };
+    if notes.is_empty() {
+        notifications::push_window_notification(
+            cx,
+            notifications::batch_sort_empty("inbox folders"),
+        );
+        return;
+    }
+    start_batch_sort("Sort inbox notes".to_string(), notes, catalog, cx);
+}
+
+fn start_batch_sort(title: String, notes: Vec<PathBuf>, catalog: VaultCatalog, cx: &mut App) {
+    let vault_root = catalog.root();
+    let config = match AiConfig::load(Some(&vault_root), &Overrides::default()) {
+        Ok(config) => config,
+        Err(error) => {
+            notifications::push_window_notification(
+                cx,
+                notifications::sort_failed(&vault_root, &error),
+            );
+            return;
+        }
+    };
+    let Some(view) = AppState::view(cx) else {
+        return;
+    };
+    let batch_id = rand::random::<u64>();
+    let initial_title = view.update(cx, |view, cx| {
+        if let Some(previous) = view.batch_sort.take() {
+            notifications::remove_batch_sort_notification(previous.id, cx);
+        }
+        let state = BatchSortState::new(
+            batch_id,
+            title,
+            vault_root.clone(),
+            &notes,
+            cx.focus_handle(),
+        );
+        let label = state.notification_title();
+        view.batch_sort = Some(state);
+        cx.notify();
+        label
+    });
+
+    notifications::replace_batch_sort_notification(
+        batch_id,
+        initial_title,
+        "Review",
+        false,
+        open_batch_popup,
+        cx,
+    );
+
+    cx.spawn(async move |cx| {
+        for (index, note) in notes.into_iter().enumerate() {
+            let keep_going = cx.update(|cx| mark_row_sorting(batch_id, index, cx));
+            if !keep_going {
+                return;
+            }
+            let config_for_task = config.clone();
+            let catalog_for_task = catalog.clone();
+            let note_for_task = note.clone();
+            let outcome = cx
+                .background_executor()
+                .spawn(async move { run_walk(&config_for_task, &catalog_for_task, &note_for_task) })
+                .await;
+
+            cx.update(|cx| record_row_outcome(batch_id, index, outcome, cx));
+        }
+        cx.update(|cx| finish_batch_sort(batch_id, cx));
+    })
+    .detach();
+}
+
+fn open_batch_popup(window: &mut gpui_kit::Window, cx: &mut App) {
+    if let Some(view) = AppState::view(cx) {
+        view.update(cx, |view, cx| {
+            view.open_batch_sort(window, cx);
+        });
+    }
+}
+
+fn mark_row_sorting(batch_id: u64, index: usize, cx: &mut App) -> bool {
+    let Some(view) = AppState::view(cx) else {
+        return false;
+    };
+    view.update(cx, |view, cx| {
+        let Some(batch) = view.batch_sort.as_mut() else {
+            return false;
+        };
+        if batch.id != batch_id {
+            return false;
+        }
+        if let Some(row) = batch.rows.get_mut(index) {
+            row.status = BatchRowStatus::Sorting;
+        }
+        cx.notify();
+        true
+    })
+}
+
+fn record_row_outcome(
+    batch_id: u64,
+    index: usize,
+    outcome: anyhow::Result<SortOutcome>,
+    cx: &mut App,
+) {
+    let Some(view) = AppState::view(cx) else {
+        return;
+    };
+    let next_title = view.update(cx, |view, cx| {
+        let batch = view.batch_sort.as_mut()?;
+        if batch.id != batch_id {
+            return None;
+        }
+        batch.record_result(index, outcome);
+        let title = batch.notification_title();
+        cx.notify();
+        Some(title)
+    });
+    if let Some(title) = next_title {
+        notifications::replace_batch_sort_notification(
+            batch_id,
+            title,
+            "Review",
+            false,
+            open_batch_popup,
+            cx,
+        );
+    }
+}
+
+fn finish_batch_sort(batch_id: u64, cx: &mut App) {
+    let Some(view) = AppState::view(cx) else {
+        return;
+    };
+    let final_title = view.update(cx, |view, cx| {
+        let batch = view.batch_sort.as_mut()?;
+        if batch.id != batch_id {
+            return None;
+        }
+        batch.in_progress = false;
+        let title = batch.notification_title();
+        cx.notify();
+        Some(title)
+    });
+    if let Some(title) = final_title {
+        notifications::replace_batch_sort_notification(
+            batch_id,
+            title,
+            "Review",
+            true,
+            open_batch_popup,
+            cx,
+        );
+    }
+}
+
 /// The blocking walk: load the vault's purposes, reach the model, decide.
-fn run_walk(config: &AiConfig, vault_root: &Path, note: &Path) -> anyhow::Result<SortOutcome> {
-    let purposes = Purposes::load(vault_root)?;
+fn run_walk(config: &AiConfig, catalog: &VaultCatalog, note: &Path) -> anyhow::Result<SortOutcome> {
+    let vault_root = catalog.root();
+    let purposes = Purposes::load(&vault_root)?;
     let model = RemoteModel::new(config, DECISION_TIMEOUT)?;
     sort_walk(
         &SortRequest {
-            root: vault_root,
-            vault_root,
+            catalog,
+            root: &vault_root,
             purposes: &purposes,
             note,
         },

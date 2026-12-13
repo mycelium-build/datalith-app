@@ -9,6 +9,7 @@ pub mod render;
 pub mod settings;
 mod shortcuts;
 pub mod sidebar;
+pub mod sort_review;
 pub mod startup;
 pub mod tabs;
 pub mod themes;
@@ -89,6 +90,7 @@ pub struct DatalithView {
     rename_sub: Option<Subscription>,
     pub(crate) purpose_target: Option<PathBuf>,
     pub(crate) purpose_edit: Option<purpose::PurposeEdit>,
+    pub(crate) batch_sort: Option<sort_review::BatchSortState>,
     pub(crate) drag_drop_target: Option<sidebar::DragDropTarget>,
     pub(crate) expanded_tree_ids: Vec<SharedString>,
     pub(crate) focus_sidebar_requested: bool,
@@ -172,6 +174,7 @@ impl DatalithView {
             rename_state: None,
             purpose_target: None,
             purpose_edit: None,
+            batch_sort: None,
             drag_drop_target: None,
             expanded_tree_ids: Vec::new(),
             focus_sidebar_requested: false,
