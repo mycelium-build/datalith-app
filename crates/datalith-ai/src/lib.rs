@@ -25,14 +25,18 @@ pub mod sorting;
 pub use common::client::DECISION_TIMEOUT;
 pub use common::client::RemoteModel;
 pub use common::config::{
-    AiConfig, ApiKind, Capability, GlobalConfig, Model, Overrides, Provider, SortingTable, keys,
+    AiConfig, ApiKind, Capability, GlobalConfig, Model, Overrides, Provider, SortingTable,
+    VaultSortingConfig, keys,
 };
 pub use common::decision::{Choice, ChoiceOption, DecisionModel, Question};
 pub use sorting::apply::apply;
 pub use sorting::purposes::{PurposeEntry, Purposes};
 pub use sorting::walk::{
-    BeamTrace, SortCandidate, SortOutcome, SortPlan, SortRequest, SortSettings, TraceOutcome,
+    BranchTrace, SortCandidate, SortOutcome, SortPlan, SortRequest, SortSettings, TraceOutcome,
     TraceStep, Undecided, UndecidedReason, sort_walk,
 };
-pub use sorting::walk::{DEFAULT_MAX_DEPTH, MAX_DEPTH, MIN_DEPTH};
+pub use sorting::walk::{
+    DEFAULT_BRANCH_DEPTH, DEFAULT_BRANCH_MARGIN, DEFAULT_MAX_DEPTH, MAX_BRANCH_DEPTH,
+    MAX_BRANCH_MARGIN, MAX_DEPTH, MIN_BRANCH_DEPTH, MIN_BRANCH_MARGIN, MIN_DEPTH,
+};
 pub use sorting::{collect_folder_notes, collect_unsorted_notes};

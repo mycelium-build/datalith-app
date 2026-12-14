@@ -8,8 +8,6 @@ use super::types::SortCandidate;
 /// Relative margin `|p1 - p2| / (p1 + p2)` below which a step is treated as a coin flip:
 /// `{stay, enter:*}` ties resolve downward, any other tie ends `Undecided`.
 const TIE_MARGIN: f64 = 0.05;
-/// Relative margin `(p1 - p2) / (p1 + p2)` below which a branch point expands a second beam branch.
-const BEAM_SPLIT_MARGIN: f64 = 0.20;
 
 /// Convert option probabilities (or selected option) into ranked destination folder candidates.
 pub(super) fn candidates_from_choice(
@@ -41,17 +39,18 @@ pub(super) fn candidates_from_choice(
         })
 }
 
-/// Decide whether a step's top two options are close enough to expand a beam,
+/// Decide whether a step's top two options are close enough to branch,
 /// using the scale-invariant relative margin `(p1 - p2) / (p1 + p2)`.
-pub(super) fn beam_split<'c>(
+pub(super) fn branch_split<'c>(
     choice: &Choice,
     candidates: &'c [Candidate],
+    branch_margin: f64,
 ) -> Option<(&'c Candidate, &'c Candidate)> {
     let ranked = ranked_probabilities(choice);
     let [(first_id, p1), (second_id, p2), ..] = ranked.as_slice() else {
         return None;
     };
-    if relative_margin(*p1, *p2).is_none_or(|margin| margin >= BEAM_SPLIT_MARGIN) {
+    if relative_margin(*p1, *p2).is_none_or(|margin| margin >= branch_margin) {
         return None;
     }
     let first = candidates.iter().find(|item| item.id == *first_id)?;

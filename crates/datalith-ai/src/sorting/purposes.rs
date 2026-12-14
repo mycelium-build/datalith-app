@@ -1,11 +1,13 @@
 //! Folder rules for the sorter:
-//! per-folder purposes, destination exclusions, and inbox markers stored in `<vault>/.datalith/folders.toml`.
+//! per-folder purposes, destination exclusions, and inbox markers stored in `<vault>/.datalith/[<channel>/]folders.toml`.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+
+use datalith_core::channel::Channel;
 
 /// File name of the purposes store inside the vault's state folder.
 pub const PURPOSES_FILE: &str = "folders.toml";
@@ -53,14 +55,14 @@ struct PurposesFile {
 
 impl Purposes {
     /// Load the folder rules of the vault rooted at `vault_root`,
-    /// from `<root>/.datalith/folders.toml`.
+    /// from `<root>/.datalith/[<channel>/]folders.toml`.
     /// A missing file is an empty store.
     ///
     /// # Errors
     ///
     /// Returns an error when the store exists but cannot be read or parsed.
     pub fn load(vault_root: &Path) -> Result<Self> {
-        let path = Self::store_path(vault_root);
+        let path = Self::file(vault_root);
         if !datalith_vault::source::is_file(&path) {
             return Ok(Self::default());
         }
@@ -238,10 +240,10 @@ impl Purposes {
         }
     }
 
-    /// Write the store to `<root>/.datalith/folders.toml`, preserving the
+    /// Write the store to `<root>/.datalith/[<channel>/]folders.toml`, preserving the
     /// parts of the file the entries do not cover.
     fn save(&self, vault_root: &Path) -> Result<()> {
-        let path = Self::store_path(vault_root);
+        let path = Self::file(vault_root);
         let mut document = match datalith_vault::source::read_to_string(&path) {
             Ok(content) => content
                 .parse::<toml_edit::DocumentMut>()
@@ -270,10 +272,14 @@ impl Purposes {
         Ok(())
     }
 
-    /// The store file of the vault rooted at `vault_root`.
-    fn store_path(vault_root: &Path) -> std::path::PathBuf {
-        vault_root
-            .join(datalith_vault::DATALITH_DIR_NAME)
+    /// The store file of the vault rooted at `vault_root`,
+    /// inside the channel's part of the state folder.
+    #[must_use]
+    pub fn file(vault_root: &Path) -> PathBuf {
+        let state = vault_root.join(datalith_vault::DATALITH_DIR_NAME);
+        Channel::current()
+            .vault_directory()
+            .map_or_else(|| state.clone(), |channel| state.join(channel))
             .join(PURPOSES_FILE)
     }
 }
@@ -289,11 +295,10 @@ mod tests {
             "datalith-ai-purposes-{name}-{:032x}",
             rand::random::<u128>()
         ));
-        fs::create_dir_all(root.join(DATALITH_DIR)).unwrap();
+        let file = Purposes::file(&root);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
         root
     }
-
-    const DATALITH_DIR: &str = datalith_vault::DATALITH_DIR_NAME;
 
     #[test]
     fn a_missing_store_is_an_empty_purposes_set() {
@@ -309,7 +314,7 @@ mod tests {
     fn entries_are_found_by_normalized_folder_path() {
         let root = vault("lookup");
         fs::write(
-            root.join(DATALITH_DIR).join(PURPOSES_FILE),
+            Purposes::file(&root),
             "[[purpose]]\npath = \"projects\"\ntext = \"Sharpening files\"\n\n\
              [[purpose]]\npath = \"projects\\\\deep\"\ntext = \"Deep work\"\n",
         )
@@ -327,7 +332,7 @@ mod tests {
     fn an_escaping_entry_path_is_an_error() {
         let root = vault("escaping");
         fs::write(
-            root.join(DATALITH_DIR).join(PURPOSES_FILE),
+            Purposes::file(&root),
             "[[purpose]]\npath = \"../outside\"\ntext = \"Nope\"\n",
         )
         .unwrap();
@@ -339,7 +344,7 @@ mod tests {
     #[test]
     fn a_malformed_store_is_an_error() {
         let root = vault("malformed");
-        fs::write(root.join(DATALITH_DIR).join(PURPOSES_FILE), "purpose = (").unwrap();
+        fs::write(Purposes::file(&root), "purpose = (").unwrap();
 
         assert!(Purposes::load(&root).is_err());
         fs::remove_dir_all(root).unwrap();
@@ -419,7 +424,7 @@ mod tests {
     #[test]
     fn saving_preserves_comments_outside_the_entries() {
         let root = vault("preserve");
-        let file = root.join(DATALITH_DIR).join(PURPOSES_FILE);
+        let file = Purposes::file(&root);
         fs::write(&file, "# what belongs where\n").unwrap();
 
         Purposes::set(&root, "projects", "Sharpening files").unwrap();
@@ -428,5 +433,16 @@ mod tests {
         assert!(content.contains("# what belongs where"));
         assert!(content.contains("Sharpening files"));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_store_lives_in_the_channel_state_folder() {
+        let path = Purposes::file(Path::new("/vault"));
+        let state = Path::new("/vault").join(datalith_vault::DATALITH_DIR_NAME);
+        let expected = Channel::current()
+            .vault_directory()
+            .map_or_else(|| state.clone(), |channel| state.join(channel))
+            .join(PURPOSES_FILE);
+        assert_eq!(path, expected);
     }
 }

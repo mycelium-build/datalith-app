@@ -81,6 +81,7 @@ pub(crate) struct StateContext<'a> {
     note: &'a Path,
     source_dir: Option<&'a Path>,
     seed: u64,
+    instructions: String,
     note_state: String,
 }
 
@@ -95,12 +96,21 @@ impl<'a> StateContext<'a> {
         root: &Path,
         purposes: &'a Purposes,
         note: &'a Path,
+        extra_instructions: Option<&str>,
     ) -> Result<Self> {
         let note_state = SortingState {
             note: read_note_view(note, NOTE_LINES),
         }
         .render()
         .context("Failed to render the sorting state")?;
+        let base_instructions = INSTRUCTIONS.trim();
+        let instructions = extra_instructions
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map_or_else(
+                || base_instructions.to_string(),
+                |extra| format!("{base_instructions}\n\n{extra}"),
+            );
 
         Ok(Self {
             catalog,
@@ -109,6 +119,7 @@ impl<'a> StateContext<'a> {
             note,
             source_dir: note.parent(),
             seed: sampling_seed(root, note),
+            instructions,
             note_state,
         })
     }
@@ -151,7 +162,7 @@ impl<'a> StateContext<'a> {
         Ok(candidates)
     }
 
-    /// Build a candidate for any folder path (used when comparing settled beam leaves).
+    /// Build a candidate for any folder path (used when comparing settled branch leaves).
     ///
     /// # Errors
     ///
@@ -170,7 +181,7 @@ impl<'a> StateContext<'a> {
     pub(crate) fn question(&self, candidates: &[Candidate]) -> Question {
         Question {
             id: QUESTION_ID.to_string(),
-            instructions: INSTRUCTIONS.trim().to_string(),
+            instructions: self.instructions.clone(),
             state: self.note_state.clone(),
             options: candidates
                 .iter()
@@ -553,7 +564,7 @@ mod tests {
         purposes: &Purposes,
         note: &Path,
     ) -> Result<Question> {
-        let ctx = StateContext::new(catalog, root, purposes, note)?;
+        let ctx = StateContext::new(catalog, root, purposes, note, None)?;
         let candidates = ctx.branch_candidates(current)?;
         Ok(ctx.question(&candidates))
     }
@@ -590,8 +601,8 @@ mod tests {
 
     /// Purposes loaded from a store file naming the projects folder.
     fn write_projects_purpose(vault_root: &Path) -> Purposes {
-        let store = vault_root.join(".datalith");
-        fs::create_dir_all(&store).unwrap();
+        let file = Purposes::file(vault_root);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
         let entry = PurposeEntry {
             path: "projects".to_string(),
             text: "Sharpening files for projects".to_string(),
@@ -599,11 +610,7 @@ mod tests {
             inbox: false,
         };
         let rendered = toml::to_string(&entry).unwrap();
-        fs::write(
-            store.join("folders.toml"),
-            format!("[[purpose]]\n{rendered}"),
-        )
-        .unwrap();
+        fs::write(file, format!("[[purpose]]\n{rendered}")).unwrap();
         Purposes::load(vault_root).unwrap()
     }
 

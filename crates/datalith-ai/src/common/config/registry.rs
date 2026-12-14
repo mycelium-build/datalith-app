@@ -5,7 +5,9 @@
 use anyhow::{Result, bail, ensure};
 
 use super::{Capability, GlobalConfig, Model, Provider, capability_name};
-use crate::sorting::walk::{MAX_DEPTH, MIN_DEPTH};
+use crate::sorting::walk::{
+    MAX_BRANCH_DEPTH, MAX_BRANCH_MARGIN, MAX_DEPTH, MIN_BRANCH_DEPTH, MIN_BRANCH_MARGIN, MIN_DEPTH,
+};
 
 impl GlobalConfig {
     /// Add a provider, or replace `original`; a new name renames it and repoints its models.
@@ -153,6 +155,35 @@ impl GlobalConfig {
             "the maximum depth must be between {MIN_DEPTH} and {MAX_DEPTH}"
         );
         self.sorting.max_depth = Some(max_depth);
+        Ok(())
+    }
+
+    /// Set the default branch split depth `n` (`0..=3`, exploring at most `2^n` paths).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error outside `0..=3`.
+    pub fn set_branch_depth(&mut self, branch_depth: usize) -> Result<()> {
+        ensure!(
+            (MIN_BRANCH_DEPTH..=MAX_BRANCH_DEPTH).contains(&branch_depth),
+            "branch_depth must be between {MIN_BRANCH_DEPTH} and {MAX_BRANCH_DEPTH}"
+        );
+        self.sorting.branch_depth = Some(branch_depth);
+        Ok(())
+    }
+
+    /// Set the default branch margin (`0.0..=0.5`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when outside `0.0..=0.5` or non-finite.
+    pub fn set_branch_margin(&mut self, branch_margin: f64) -> Result<()> {
+        ensure!(
+            branch_margin.is_finite()
+                && (MIN_BRANCH_MARGIN..=MAX_BRANCH_MARGIN).contains(&branch_margin),
+            "branch_margin must be between {MIN_BRANCH_MARGIN} and {MAX_BRANCH_MARGIN}"
+        );
+        self.sorting.branch_margin = Some(branch_margin);
         Ok(())
     }
 }

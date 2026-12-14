@@ -1,5 +1,5 @@
 //! Walk:
-//! probability-aware tree navigation with conditional beam search,
+//! probability-aware tree navigation with conditional branching,
 //! head-to-head leaf verification,
 //! and branching-factor-aware confidence gating.
 
@@ -18,14 +18,14 @@ use crate::common::decision::{Choice, DecisionModel};
 use crate::sorting::state::{Candidate, StateContext};
 
 use scoring::{
-    beam_split, break_stay_tie, candidates_from_choice, gate_score, passes_confidence_gate,
+    branch_split, break_stay_tie, candidates_from_choice, gate_score, passes_confidence_gate,
     preferred,
 };
 
 pub use types::*;
 
 /// Walk the folder tree, one model call per branch point,
-/// expanding a conditional beam on close splits and settling distinct leaves head-to-head.
+/// expanding conditional branches on close splits and settling distinct leaves head-to-head.
 ///
 /// # Errors
 ///
@@ -40,7 +40,13 @@ pub fn sort_walk(
     settings: &SortSettings,
     model: &dyn DecisionModel,
 ) -> Result<SortOutcome> {
-    SortSettings::new(settings.max_depth).context("Invalid sorting settings")?;
+    SortSettings::new(
+        settings.max_depth,
+        settings.branch_depth,
+        settings.branch_margin,
+        settings.extra_instructions.clone(),
+    )
+    .context("Invalid sorting settings")?;
     let root = source::canonicalize(request.root)
         .with_context(|| format!("Sort root {} is unavailable", request.root.display()))?;
     let note = source::canonicalize(request.note)
@@ -57,7 +63,13 @@ pub fn sort_walk(
         note.display()
     );
 
-    let state = StateContext::new(request.catalog, &root, request.purposes, &note)?;
+    let state = StateContext::new(
+        request.catalog,
+        &root,
+        request.purposes,
+        &note,
+        settings.extra_instructions.as_deref(),
+    )?;
     let ctx = WalkContext {
         root: &root,
         note: &note,
@@ -66,7 +78,7 @@ pub fn sort_walk(
         state,
     };
 
-    ctx.walk_from(root.clone(), Vec::new(), true)
+    ctx.walk_from(root.clone(), Vec::new(), settings.branch_depth)
 }
 
 /// Shared immutable context and pre-rendered note state for one walk.
@@ -92,12 +104,13 @@ enum StepOutcome {
 
 impl WalkContext<'_> {
     /// Walk starting from `current` with an existing `trace`.
-    /// When `allow_beam` is true, one close split may expand its runner-up and settle head-to-head.
+    /// When `remaining_splits > 0`, a close split expands both top options with
+    /// `remaining_splits - 1` and settles distinct leaves head-to-head.
     fn walk_from(
         &self,
         mut current: PathBuf,
         mut trace: Vec<TraceStep>,
-        allow_beam: bool,
+        remaining_splits: usize,
     ) -> Result<SortOutcome> {
         loop {
             let candidates = self.state.branch_candidates(&current)?;
@@ -105,14 +118,18 @@ impl WalkContext<'_> {
 
             let candidate = if let Some(entered) = break_stay_tie(&choice, &candidates) {
                 entered
-            } else if allow_beam && let Some((first, second)) = beam_split(&choice, &candidates) {
-                return self.resolve_beam_split(
+            } else if remaining_splits > 0
+                && let Some((first, second)) =
+                    branch_split(&choice, &candidates, self.settings.branch_margin)
+            {
+                return self.resolve_branch_split(
                     &current,
                     &trace,
                     &candidates,
                     &choice,
                     first,
                     second,
+                    remaining_splits.saturating_sub(1),
                 );
             } else {
                 match self.settle(&candidates, &choice, &current, &trace)? {
@@ -132,7 +149,8 @@ impl WalkContext<'_> {
     }
 
     /// Expand the top two options at a close split, then compare distinct settled folders via `ask`.
-    fn resolve_beam_split(
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_branch_split(
         &self,
         current: &Path,
         prefix_trace: &[TraceStep],
@@ -140,6 +158,7 @@ impl WalkContext<'_> {
         split_choice: &Choice,
         first_candidate: &Candidate,
         second_candidate: &Candidate,
+        child_splits: usize,
     ) -> Result<SortOutcome> {
         let first = self.expand_branch(
             current,
@@ -147,6 +166,7 @@ impl WalkContext<'_> {
             candidates,
             split_choice,
             first_candidate,
+            child_splits,
         )?;
         let second = self.expand_branch(
             current,
@@ -154,6 +174,7 @@ impl WalkContext<'_> {
             candidates,
             split_choice,
             second_candidate,
+            child_splits,
         )?;
         let split_at = PathBuf::from(self.state.vault_relative(current)?);
         let branches = vec![first.clone(), second.clone()];
@@ -203,9 +224,9 @@ impl WalkContext<'_> {
             ),
         };
 
-        Ok(with_beam(
+        Ok(with_branch(
             outcome,
-            BeamTrace {
+            BranchTrace {
                 split_at,
                 branches,
                 comparison,
@@ -213,7 +234,7 @@ impl WalkContext<'_> {
         ))
     }
 
-    /// Follow one candidate (`stay` or `enter:<folder>`) greedily without further splits.
+    /// Follow one candidate (`stay` or `enter:<folder>`) with `remaining_splits` split budget.
     fn expand_branch(
         &self,
         current: &Path,
@@ -221,6 +242,7 @@ impl WalkContext<'_> {
         candidates: &[Candidate],
         split_choice: &Choice,
         candidate: &Candidate,
+        remaining_splits: usize,
     ) -> Result<SortOutcome> {
         match self.advance(
             current,
@@ -230,7 +252,7 @@ impl WalkContext<'_> {
             candidates,
         )? {
             StepOutcome::Done(outcome) => Ok(outcome),
-            StepOutcome::Descend(next, trace) => self.walk_from(next, trace, false),
+            StepOutcome::Descend(next, trace) => self.walk_from(next, trace, remaining_splits),
         }
     }
 
@@ -309,7 +331,7 @@ impl WalkContext<'_> {
                     note: self.note.to_path_buf(),
                     destination,
                     trace,
-                    beam: None,
+                    branch: None,
                 })))
             }
             TraceOutcome::Enter(folder) => {
@@ -347,16 +369,16 @@ impl WalkContext<'_> {
             confidence: gate_score(choice),
             candidates: candidates_from_choice(candidates, choice),
             trace: trace.to_vec(),
-            beam: None,
+            branch: None,
         })
     }
 }
 
-/// Attach a [`BeamTrace`] to whichever outcome a beam split produced.
-fn with_beam(mut outcome: SortOutcome, beam: BeamTrace) -> SortOutcome {
+/// Attach a [`BranchTrace`] to whichever outcome a branch split produced.
+fn with_branch(mut outcome: SortOutcome, branch: BranchTrace) -> SortOutcome {
     match &mut outcome {
-        SortOutcome::Plan(plan) => plan.beam = Some(Box::new(beam)),
-        SortOutcome::Undecided(undecided) => undecided.beam = Some(Box::new(beam)),
+        SortOutcome::Plan(plan) => plan.branch = Some(Box::new(branch)),
+        SortOutcome::Undecided(undecided) => undecided.branch = Some(Box::new(branch)),
     }
     outcome
 }

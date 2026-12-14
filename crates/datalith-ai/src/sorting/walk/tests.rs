@@ -188,7 +188,7 @@ fn a_clear_stay_is_not_broken_by_a_distant_enter() {
 }
 
 #[test]
-fn close_split_expands_beam_and_resolves_via_head_to_head_leaf_comparison() {
+fn close_split_expands_branch_and_resolves_via_head_to_head_leaf_comparison() {
     let fixture = &*SHARED_VAULT;
     let note = fixture.root.join("Orphan.md");
     // Close split at root: projects (0.52) vs journal (0.48)
@@ -226,14 +226,51 @@ fn close_split_expands_beam_and_resolves_via_head_to_head_leaf_comparison() {
         fixture.root.join("journal").join("Orphan.md")
     );
     assert_eq!(model.call_count(), 3);
-    let beam = plan.beam.expect("beam split must be recorded on the plan");
-    assert_eq!(beam.split_at, Path::new("."));
-    assert_eq!(beam.branches.len(), 2);
-    let comparison = beam
+    let branch = plan
+        .branch
+        .expect("branch split must be recorded on the plan");
+    assert_eq!(branch.split_at, Path::new("."));
+    assert_eq!(branch.branches.len(), 2);
+    let comparison = branch
         .comparison
         .expect("head-to-head comparison must be recorded");
     assert_eq!(comparison.selected.as_deref(), Some("journal"));
     assert_eq!(comparison.confidence, Some(0.85));
+}
+
+#[test]
+fn branch_depth_zero_disables_branching() {
+    let fixture = &*SHARED_VAULT;
+    let note = fixture.root.join("Orphan.md");
+    let close_root = Choice {
+        selected: Some("enter:projects".to_string()),
+        probabilities: Some(BTreeMap::from([
+            ("enter:projects".to_string(), 0.56),
+            ("enter:journal".to_string(), 0.44),
+        ])),
+        confidence: Some(0.56),
+    };
+    let model = ScriptedModel::new(vec![close_root, choice("stay")]);
+    let settings = SortSettings {
+        branch_depth: 0,
+        ..SortSettings::default()
+    };
+    let outcome = sort_walk(
+        &request(&fixture.catalog, &fixture.root, &note),
+        &settings,
+        &model,
+    )
+    .unwrap();
+
+    let SortOutcome::Plan(plan) = outcome else {
+        panic!("a 56/44 margin above TIE_MARGIN without branching must settle on a plan");
+    };
+    assert_eq!(
+        plan.destination,
+        fixture.root.join("projects").join("Orphan.md")
+    );
+    assert!(plan.branch.is_none());
+    assert_eq!(model.call_count(), 2);
 }
 
 #[test]
@@ -280,7 +317,7 @@ fn binary_coin_flip_is_rejected_as_undecided() {
         ])),
         confidence: Some(0.51),
     };
-    // Beam expands projects (stays at projects) and journal (leaf), then head-to-head is also 51/49.
+    // Branching expands projects (stays at projects) and journal (leaf), then head-to-head is also 51/49.
     let h2h_tie = Choice {
         selected: Some("projects".to_string()),
         probabilities: Some(BTreeMap::from([
@@ -301,11 +338,11 @@ fn binary_coin_flip_is_rejected_as_undecided() {
     };
     assert_eq!(undecided.reason, UndecidedReason::LowConfidence);
     assert_eq!(undecided.candidates.len(), 2);
-    let beam = undecided
-        .beam
-        .expect("beam split must be recorded on undecided");
-    assert_eq!(beam.branches.len(), 2);
-    assert!(beam.comparison.is_some());
+    let branch = undecided
+        .branch
+        .expect("branch split must be recorded on undecided");
+    assert_eq!(branch.branches.len(), 2);
+    assert!(branch.comparison.is_some());
 }
 
 #[test]
@@ -403,7 +440,10 @@ fn an_even_split_below_the_tie_margin_is_undecided_and_keeps_the_trace() {
 fn entering_beyond_the_depth_cap_is_undecided() {
     let fixture = &*SHARED_VAULT;
     let note = fixture.root.join("Orphan.md");
-    let settings = SortSettings { max_depth: 1 };
+    let settings = SortSettings {
+        max_depth: 1,
+        ..SortSettings::default()
+    };
     let outcome = sort_walk(
         &request(&fixture.catalog, &fixture.root, &note),
         &settings,
@@ -482,7 +522,7 @@ fn a_note_outside_the_root_is_an_error() {
 }
 
 #[test]
-fn wide_folder_beam_split_scales_with_branching_factor() {
+fn wide_folder_branch_split_scales_with_branching_factor() {
     let candidates: Vec<Candidate> = (0..14)
         .map(|index| Candidate {
             id: format!("enter:f{index}"),
@@ -490,7 +530,7 @@ fn wide_folder_beam_split_scales_with_branching_factor() {
             description: format!("f{index}"),
         })
         .collect();
-    // Close split well above 1/14 (~0.071): beams even though p2 < 0.15.
+    // Close split well above 1/14 (~0.071): branches even though p2 < 0.15.
     let close_wide = Choice {
         selected: Some("enter:f0".to_string()),
         probabilities: Some(BTreeMap::from([
@@ -500,13 +540,13 @@ fn wide_folder_beam_split_scales_with_branching_factor() {
         ])),
         confidence: Some(0.18),
     };
-    let split = beam_split(&close_wide, &candidates);
+    let split = branch_split(&close_wide, &candidates, DEFAULT_BRANCH_MARGIN);
     assert_eq!(
         split.map(|(a, b)| (a.id.as_str(), b.id.as_str())),
         Some(("enter:f0", "enter:f1"))
     );
 
-    // Clear 2x winner in a wide folder: relative margin 0.19 / 0.51 = 0.37 -> no beam.
+    // Clear 2x winner in a wide folder: relative margin 0.19 / 0.51 = 0.37 -> no branch.
     let clear_wide = Choice {
         selected: Some("enter:f0".to_string()),
         probabilities: Some(BTreeMap::from([
@@ -515,5 +555,5 @@ fn wide_folder_beam_split_scales_with_branching_factor() {
         ])),
         confidence: Some(0.35),
     };
-    assert!(beam_split(&clear_wide, &candidates).is_none());
+    assert!(branch_split(&clear_wide, &candidates, DEFAULT_BRANCH_MARGIN).is_none());
 }

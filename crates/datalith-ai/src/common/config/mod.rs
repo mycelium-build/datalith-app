@@ -13,7 +13,11 @@ use anyhow::{Context, Result, bail};
 
 use serde::{Deserialize, Serialize};
 
-use crate::sorting::walk::{DEFAULT_MAX_DEPTH, SortSettings};
+use crate::sorting::walk::{
+    DEFAULT_BRANCH_DEPTH, DEFAULT_BRANCH_MARGIN, DEFAULT_MAX_DEPTH, SortSettings,
+};
+
+pub use vault::VaultSortingConfig;
 
 /// Which decision-API serialization a provider speaks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -69,9 +73,8 @@ pub struct Model {
     pub capability: Capability,
 }
 
-/// One AI feature's table, the same shape in the global and the vault file.
-/// The vault may repoint the model and override behavior.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+/// One AI feature's table in the global config file.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SortingTable {
     /// The alias of the model the feature uses.
@@ -79,11 +82,17 @@ pub struct SortingTable {
     pub model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_depth: Option<usize>,
+    /// Split depth `n` (`0..=3`): explores at most `2^n` paths (`0` = 1 / off, `1` = 2, `2` = 4, `3` = 8).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch_depth: Option<usize>,
+    /// Relative margin `(p1 - p2) / (p1 + p2)` below which a step branches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch_margin: Option<f64>,
 }
 
 /// The whole global config file: the registry plus the feature defaults.
 /// This is the editor surface of the settings UI.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct GlobalConfig {
     /// The providers, keyed by name.
     pub providers: BTreeMap<String, Provider>,
@@ -100,6 +109,10 @@ pub struct Overrides {
     pub model: Option<String>,
     /// Replaces the configured maximum depth for this run.
     pub max_depth: Option<usize>,
+    /// Replaces the configured branch split depth (`0..=3`) for this run.
+    pub branch_depth: Option<usize>,
+    /// Replaces the configured branch margin (`0.0..=0.5`) for this run.
+    pub branch_margin: Option<f64>,
 }
 
 /// A feature's provider and model, resolved and validated, with the merged behavior settings.
@@ -244,8 +257,13 @@ impl GlobalConfig {
                 );
             }
         }
-        SortSettings::new(self.sorting.max_depth.unwrap_or(DEFAULT_MAX_DEPTH))
-            .with_context(|| format!("{}: invalid sorting settings", path.display()))?;
+        SortSettings::new(
+            self.sorting.max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
+            self.sorting.branch_depth.unwrap_or(DEFAULT_BRANCH_DEPTH),
+            self.sorting.branch_margin.unwrap_or(DEFAULT_BRANCH_MARGIN),
+            None,
+        )
+        .with_context(|| format!("{}: invalid sorting settings", path.display()))?;
         Ok(())
     }
 }
@@ -330,14 +348,22 @@ impl AiConfig {
             config.validate(global)?;
         }
         let mut sorting = config.sorting.clone();
-        if let Some(vault_root) = vault_root {
-            vault::merge(&mut sorting, &vault::file(vault_root))?;
-        }
+        let extra_instructions = if let Some(vault_root) = vault_root {
+            vault::merge(&mut sorting, &vault::file(vault_root))?
+        } else {
+            None
+        };
         if let Some(model) = &overrides.model {
             sorting.model = Some(model.clone());
         }
         if let Some(max_depth) = overrides.max_depth {
             sorting.max_depth = Some(max_depth);
+        }
+        if let Some(branch_depth) = overrides.branch_depth {
+            sorting.branch_depth = Some(branch_depth);
+        }
+        if let Some(branch_margin) = overrides.branch_margin {
+            sorting.branch_margin = Some(branch_margin);
         }
 
         let Some(model_alias) = sorting.model.clone() else {
@@ -360,12 +386,15 @@ impl AiConfig {
                 model.provider
             );
         };
-        let settings = SortSettings::new(sorting.max_depth.unwrap_or(DEFAULT_MAX_DEPTH))
-            .with_context(|| {
-                format!(
-                    "Invalid sorting settings in {global_path} (the vault file may also set them)"
-                )
-            })?;
+        let settings = SortSettings::new(
+            sorting.max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
+            sorting.branch_depth.unwrap_or(DEFAULT_BRANCH_DEPTH),
+            sorting.branch_margin.unwrap_or(DEFAULT_BRANCH_MARGIN),
+            extra_instructions,
+        )
+        .with_context(|| {
+            format!("Invalid sorting settings in {global_path} (the vault file may also set them)")
+        })?;
         Ok(Self {
             provider_name: model.provider.clone(),
             provider,
@@ -509,6 +538,8 @@ mod tests {
             &Overrides {
                 model: Some("cli".to_string()),
                 max_depth: Some(4),
+                branch_depth: Some(2),
+                branch_margin: Some(0.15),
             },
         )
         .unwrap();
@@ -516,6 +547,8 @@ mod tests {
         assert_eq!(config.model_alias, "cli");
         assert_eq!(config.model_id, "cli-model");
         assert_eq!(config.settings.max_depth, 4);
+        assert_eq!(config.settings.branch_depth, 2);
+        assert!((config.settings.branch_margin - 0.15).abs() < f64::EPSILON);
         let _ = fs::remove_dir_all(global);
         let _ = fs::remove_dir_all(vault_root);
     }
@@ -653,12 +686,19 @@ mod tests {
             sorting: SortingTable {
                 model: Some("d1".to_string()),
                 max_depth: Some(4),
+                branch_depth: Some(2),
+                branch_margin: Some(0.25),
             },
         };
         saved.save_to(&path).unwrap();
         assert_eq!(GlobalConfig::load_from(&path).unwrap(), saved);
         let content = fs::read_to_string(&path).unwrap();
-        for section in ["[providers.lmstudio]", "[models.d1]", "[sorting]"] {
+        for section in [
+            "[providers.lmstudio]",
+            "[models.d1]",
+            "[sorting]",
+            "branch_depth = 2",
+        ] {
             assert!(content.contains(section), "{content}");
         }
         let _ = fs::remove_dir_all(dir);

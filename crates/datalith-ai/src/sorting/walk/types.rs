@@ -17,12 +17,33 @@ pub const MAX_DEPTH: usize = 20;
 /// The walk cap used when no file names one.
 pub const DEFAULT_MAX_DEPTH: usize = 6;
 
+/// Fewest nested branch splits allowed (0 = no branching, at most 2^0 = 1 path).
+pub const MIN_BRANCH_DEPTH: usize = 0;
+/// Most nested branch splits allowed (3 = at most 2^3 = 8 explored paths).
+pub const MAX_BRANCH_DEPTH: usize = 3;
+/// Default branch split depth (1 = at most 2^1 = 2 explored paths).
+pub const DEFAULT_BRANCH_DEPTH: usize = 1;
+
+/// Lowest allowed relative margin for triggering a branch split.
+pub const MIN_BRANCH_MARGIN: f64 = 0.0;
+/// Highest allowed relative margin for triggering a branch split.
+pub const MAX_BRANCH_MARGIN: f64 = 0.5;
+/// Default relative margin `(p1 - p2) / (p1 + p2)` below which a step branches.
+pub const DEFAULT_BRANCH_MARGIN: f64 = 0.20;
+
 /// Behavior the walk honors, separate from the provider settings.
 #[derive(Clone, Debug)]
 pub struct SortSettings {
     /// How far below the walk root the walk may descend.
     /// The root counts as level zero, so at most `max_depth` descents into child folders happen.
     pub max_depth: usize,
+    /// Maximum nested branch splits (`n` in `0..=3`),
+    /// exploring at most `2^n` paths (`0` = 1 path / disabled, `1` = 2, `2` = 4, `3` = 8).
+    pub branch_depth: usize,
+    /// Relative margin `(p1 - p2) / (p1 + p2)` below which a step splits into two branches.
+    pub branch_margin: f64,
+    /// Optional vault-specific guidance appended to the sorting instructions.
+    pub extra_instructions: Option<String>,
 }
 
 impl SortSettings {
@@ -32,12 +53,34 @@ impl SortSettings {
     /// # Errors
     ///
     /// Returns an error naming the field when a value is outside its bound.
-    pub fn new(max_depth: usize) -> Result<Self> {
+    pub fn new(
+        max_depth: usize,
+        branch_depth: usize,
+        branch_margin: f64,
+        extra_instructions: Option<String>,
+    ) -> Result<Self> {
         ensure!(
             (MIN_DEPTH..=MAX_DEPTH).contains(&max_depth),
             "max_depth must be between {MIN_DEPTH} and {MAX_DEPTH}, got {max_depth}"
         );
-        Ok(Self { max_depth })
+        ensure!(
+            (MIN_BRANCH_DEPTH..=MAX_BRANCH_DEPTH).contains(&branch_depth),
+            "branch_depth must be between {MIN_BRANCH_DEPTH} and {MAX_BRANCH_DEPTH}, got {branch_depth}"
+        );
+        ensure!(
+            branch_margin.is_finite()
+                && (MIN_BRANCH_MARGIN..=MAX_BRANCH_MARGIN).contains(&branch_margin),
+            "branch_margin must be between {MIN_BRANCH_MARGIN} and {MAX_BRANCH_MARGIN}, got {branch_margin}"
+        );
+        let extra_instructions = extra_instructions
+            .map(|text| text.trim().to_string())
+            .filter(|text| !text.is_empty());
+        Ok(Self {
+            max_depth,
+            branch_depth,
+            branch_margin,
+            extra_instructions,
+        })
     }
 }
 
@@ -45,6 +88,9 @@ impl Default for SortSettings {
     fn default() -> Self {
         Self {
             max_depth: DEFAULT_MAX_DEPTH,
+            branch_depth: DEFAULT_BRANCH_DEPTH,
+            branch_margin: DEFAULT_BRANCH_MARGIN,
+            extra_instructions: None,
         }
     }
 }
@@ -72,12 +118,12 @@ pub enum TraceOutcome {
     Enter(String),
 }
 
-/// Record of a conditional beam split: both expanded branches and the final comparison (if run).
+/// Record of a conditional branch split: both expanded branches and the final comparison (if run).
 #[derive(Clone, Debug, Serialize)]
-pub struct BeamTrace {
+pub struct BranchTrace {
     /// Folder where the walk split into two branches, relative to the vault root.
     pub split_at: PathBuf,
-    /// The two expanded branch outcomes (each with its own `trace`).
+    /// The two expanded branch outcomes (each with its own `trace` and optional nested `branch`).
     pub branches: Vec<SortOutcome>,
     /// Final head-to-head model choice between two distinct settled leaves, when run.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -93,9 +139,9 @@ pub struct SortPlan {
     pub destination: PathBuf,
     /// One entry per visited folder, in walk order.
     pub trace: Vec<TraceStep>,
-    /// Conditional beam-search record when a close split expanded a second branch.
+    /// Conditional branching record when a close split expanded a second branch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub beam: Option<Box<BeamTrace>>,
+    pub branch: Option<Box<BranchTrace>>,
 }
 
 /// Why a walk stopped without a destination.
@@ -136,9 +182,9 @@ pub struct Undecided {
     pub candidates: Vec<SortCandidate>,
     /// The steps taken before the stop, in walk order.
     pub trace: Vec<TraceStep>,
-    /// Conditional beam-search record when a close split expanded a second branch.
+    /// Conditional branching record when a close split expanded a second branch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub beam: Option<Box<BeamTrace>>,
+    pub branch: Option<Box<BranchTrace>>,
 }
 
 /// The result of a walk: a plan to apply, or an explicit undecided verdict.

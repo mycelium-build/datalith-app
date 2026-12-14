@@ -62,7 +62,7 @@ mod tests {
             note,
             destination,
             trace: Vec::new(),
-            beam: None,
+            branch: None,
         }
     }
 
