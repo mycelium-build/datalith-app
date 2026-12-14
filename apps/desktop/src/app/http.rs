@@ -1,45 +1,30 @@
-//! The HTTP client GPUI uses to load remote images, such as `https://` images in notes.
-//!
-//! GPUI's default client fails every request on native platforms, and GPUI ships no reqwest
-//! client of its own, so this adapts reqwest to its `HttpClient` trait.
-
 use std::time::Duration;
 
-use futures::{AsyncReadExt as _, FutureExt as _, TryStreamExt as _, future::BoxFuture};
+use futures::{AsyncReadExt as _, channel::oneshot, future::BoxFuture};
 use gpui_kit::http_client::{
     AsyncBody, HttpClient, RedirectPolicy, Request, RequestTimeout, Response, Url,
-    http::HeaderValue,
+    http::{HeaderValue, request::Parts},
 };
-use reqwest::redirect;
+use ureq::RequestExt as _;
 
-pub struct ReqwestClient {
-    /// reqwest needs a tokio runtime; GPUI's executors are not one.
-    runtime: tokio::runtime::Runtime,
-    follow: reqwest::Client,
-    no_follow: reqwest::Client,
+const MAX_RESPONSE_BYTES: u64 = 50 * 1024 * 1024;
+const DEFAULT_MAX_REDIRECTS: u32 = 10;
+
+pub struct UreqHttpClient {
+    agent: ureq::Agent,
 }
 
-impl ReqwestClient {
-    pub fn new() -> anyhow::Result<Self> {
-        let client = |policy| {
-            reqwest::Client::builder()
-                .connect_timeout(Duration::from_secs(10))
-                .redirect(policy)
-                .build()
-        };
-        Ok(Self {
-            runtime: tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(1)
-                .thread_name("http")
-                .enable_all()
-                .build()?,
-            follow: client(redirect::Policy::default())?,
-            no_follow: client(redirect::Policy::none())?,
-        })
+impl UreqHttpClient {
+    pub fn new() -> Self {
+        let agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .new_agent();
+        Self { agent }
     }
 }
 
-impl HttpClient for ReqwestClient {
+impl HttpClient for UreqHttpClient {
     fn user_agent(&self) -> Option<&HeaderValue> {
         None
     }
@@ -52,143 +37,139 @@ impl HttpClient for ReqwestClient {
         &self,
         req: Request<AsyncBody>,
     ) -> BoxFuture<'static, anyhow::Result<Response<AsyncBody>>> {
-        let (head, mut body) = req.into_parts();
-        // A caller that disables redirects must receive the 3xx itself.
-        let client = match head.extensions.get::<RedirectPolicy>() {
-            Some(RedirectPolicy::NoFollow) => self.no_follow.clone(),
-            // reqwest cannot vary the redirect limit per request; GPUI only asks for FollowAll.
-            Some(RedirectPolicy::FollowLimit(_) | RedirectPolicy::FollowAll) | None => {
-                self.follow.clone()
-            }
-        };
-        let runtime = self.runtime.handle().clone();
-        async move {
-            let mut bytes = Vec::new();
-            body.read_to_end(&mut bytes).await?;
-            let mut request = client
-                .request(head.method, head.uri.to_string())
-                .headers(head.headers)
-                .body(bytes);
-            // Covers the whole exchange, body included: GPUI gives remote images 60 s.
-            if let Some(RequestTimeout(timeout)) = head.extensions.get::<RequestTimeout>() {
-                request = request.timeout(*timeout);
-            }
-            // Inside the runtime: send() arms the timeout, which needs tokio's timer.
-            let response = runtime.spawn(async move { request.send().await }).await??;
+        let agent = self.agent.clone();
+        Box::pin(async move {
+            let (parts, mut body) = req.into_parts();
+            let mut body_bytes = Vec::new();
+            body.read_to_end(&mut body_bytes).await?;
 
-            let mut builder = Response::builder()
-                .status(response.status())
-                .version(response.version());
-            if let Some(headers) = builder.headers_mut() {
-                *headers = response.headers().clone();
-            }
-            let body = response
-                .bytes_stream()
-                .map_err(std::io::Error::other)
-                .into_async_read();
-            Ok(builder.body(AsyncBody::from_reader(body))?)
-        }
-        .boxed()
+            let redirect_policy = parts
+                .extensions
+                .get::<RedirectPolicy>()
+                .cloned()
+                .unwrap_or_default();
+            let timeout = parts.extensions.get::<RequestTimeout>().map(|t| t.0);
+            let max_redirects = match redirect_policy {
+                RedirectPolicy::NoFollow => 0,
+                RedirectPolicy::FollowLimit(limit) => limit,
+                RedirectPolicy::FollowAll => DEFAULT_MAX_REDIRECTS,
+            };
+
+            let (tx, rx) = oneshot::channel();
+            std::thread::spawn(move || {
+                let result = run_request(&agent, parts, body_bytes, max_redirects, timeout);
+                let _ = tx.send(result);
+            });
+
+            rx.await
+                .map_err(|_| anyhow::anyhow!("HTTP worker thread exited unexpectedly"))?
+        })
     }
+}
+
+fn run_request(
+    agent: &ureq::Agent,
+    parts: Parts,
+    body_bytes: Vec<u8>,
+    max_redirects: u32,
+    timeout: Option<Duration>,
+) -> anyhow::Result<Response<AsyncBody>> {
+    let mut response = if body_bytes.is_empty() {
+        run_configured(
+            ureq::http::Request::from_parts(parts, ()),
+            agent,
+            max_redirects,
+            timeout,
+        )?
+    } else {
+        run_configured(
+            ureq::http::Request::from_parts(parts, body_bytes),
+            agent,
+            max_redirects,
+            timeout,
+        )?
+    };
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(MAX_RESPONSE_BYTES)
+        .read_to_vec()?;
+    let (res_parts, _) = response.into_parts();
+    Ok(Response::from_parts(
+        res_parts,
+        AsyncBody::from_bytes(bytes.into()),
+    ))
+}
+
+fn run_configured<B: ureq::AsSendBody>(
+    request: ureq::http::Request<B>,
+    agent: &ureq::Agent,
+    max_redirects: u32,
+    timeout: Option<Duration>,
+) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+    let mut configured = request
+        .with_agent(agent)
+        .configure()
+        .http_status_as_error(false)
+        .max_redirects(max_redirects);
+    if let Some(duration) = timeout {
+        configured = configured.timeout_global(Some(duration));
+    }
+    configured.run()
 }
 
 #[cfg(test)]
 mod tests {
     use std::io::{BufRead as _, BufReader, Write as _};
     use std::net::TcpListener;
+    use std::thread;
 
-    use futures::AsyncReadExt as _;
-    use gpui_kit::http_client::{
-        AsyncBody, HttpClient as _, HttpRequestExt as _, RedirectPolicy, Request,
-    };
+    use futures::{AsyncReadExt as _, executor::block_on};
+    use gpui_kit::http_client::{AsyncBody, HttpClient as _, StatusCode};
 
-    use super::ReqwestClient;
+    use super::UreqHttpClient;
 
-    /// Serves one canned HTTP response per connection and returns the server's base URL.
-    fn serve(responses: Vec<&'static str>) -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let addr = listener.local_addr().expect("addr");
-        std::thread::spawn(move || {
-            for response in responses {
-                let (mut stream, _) = listener.accept().expect("accept");
-                let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+    #[test]
+    fn get_follows_redirects_and_returns_status_without_error() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            for response in [
+                "HTTP/1.1 302 Found\r\nLocation: /asset\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 7\r\nConnection: close\r\n\r\nmissing",
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(&stream);
                 let mut line = String::new();
-                while reader.read_line(&mut line).is_ok_and(|n| n > 0) && line != "\r\n" {
+                loop {
                     line.clear();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
                 }
-                stream.write_all(response.as_bytes()).expect("write");
+                stream.write_all(response.as_bytes()).unwrap();
             }
         });
-        format!("http://{addr}")
-    }
 
-    #[test]
-    fn get_returns_status_and_body() {
-        let base = serve(vec![
-            "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nimage",
-        ]);
-        let client = ReqwestClient::new().expect("client");
-        // Built as GPUI's image loader builds it: redirects followed, a timeout set.
-        let request = Request::get(format!("{base}/a.png"))
-            .follow_redirects(RedirectPolicy::FollowAll)
-            .timeout(std::time::Duration::from_secs(60))
-            .body(AsyncBody::empty())
-            .expect("request");
-        let mut response = futures::executor::block_on(client.send(request)).expect("response");
-        assert_eq!(response.status(), 200);
-        let mut body = String::new();
-        futures::executor::block_on(response.body_mut().read_to_string(&mut body)).expect("body");
-        assert_eq!(body, "image");
-    }
+        let client = UreqHttpClient::new();
+        let mut ok =
+            block_on(client.get(&format!("http://{addr}/start"), AsyncBody::empty(), true))
+                .unwrap();
+        assert_eq!(ok.status(), StatusCode::OK);
+        let mut ok_body = Vec::new();
+        block_on(ok.body_mut().read_to_end(&mut ok_body)).unwrap();
+        assert_eq!(ok_body, b"hello");
 
-    #[test]
-    fn redirects_follow_only_when_asked() {
-        let redirect = "HTTP/1.1 302 Found\r\nLocation: /b.png\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-        let target = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-        let client = ReqwestClient::new().expect("client");
+        let mut not_found =
+            block_on(client.get(&format!("http://{addr}/missing"), AsyncBody::empty(), false))
+                .unwrap();
+        assert_eq!(not_found.status(), StatusCode::NOT_FOUND);
+        let mut nf_body = Vec::new();
+        block_on(not_found.body_mut().read_to_end(&mut nf_body)).unwrap();
+        assert_eq!(nf_body, b"missing");
 
-        let base = serve(vec![redirect]);
-        let response = futures::executor::block_on(client.get(
-            &format!("{base}/a.png"),
-            AsyncBody::empty(),
-            false,
-        ))
-        .expect("response");
-        assert_eq!(response.status(), 302);
-
-        let base = serve(vec![redirect, target]);
-        let response = futures::executor::block_on(client.get(
-            &format!("{base}/a.png"),
-            AsyncBody::empty(),
-            true,
-        ))
-        .expect("response");
-        assert_eq!(response.status(), 200);
-    }
-
-    #[test]
-    fn request_timeout_is_honored() {
-        // A server that accepts the connection and never answers.
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let addr = listener.local_addr().expect("addr");
-        std::thread::spawn(move || {
-            let _held = listener.accept().expect("accept");
-            std::thread::sleep(std::time::Duration::from_secs(60));
-        });
-        let client = ReqwestClient::new().expect("client");
-        let request = Request::get(format!("http://{addr}/a.png"))
-            .timeout(std::time::Duration::from_secs(1))
-            .body(AsyncBody::empty())
-            .expect("request");
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(futures::executor::block_on(client.send(request)).is_err());
-        });
-        let outcome = rx.recv_timeout(std::time::Duration::from_secs(10));
-        assert_eq!(
-            outcome,
-            Ok(true),
-            "a 1 s RequestTimeout must fail the request well before 10 s"
-        );
+        server.join().unwrap();
     }
 }

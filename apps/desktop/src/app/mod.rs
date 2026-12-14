@@ -25,10 +25,7 @@ pub use state::AppState;
 
 pub fn init(cx: &mut gpui_kit::App) {
     gpui_kit::init(cx);
-    match http::ReqwestClient::new() {
-        Ok(client) => cx.set_http_client(std::sync::Arc::new(client)),
-        Err(error) => eprintln!("HTTP client unavailable, remote images will not load: {error:#}"),
-    }
+    cx.set_http_client(std::sync::Arc::new(http::UreqHttpClient::new()));
     update::init(cx);
 }
 
