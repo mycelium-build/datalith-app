@@ -2,104 +2,49 @@
 category: guide
 ---
 
-# Sort with AI
+**Sort** places notes into your vault's folder tree with a decision model. The model walks one branch point at a time, weighing each folder's purpose, two-level subfolder tree, and existing note titles until it settles, branching and comparing leaves head-to-head when options are close.
 
-**Sort** places notes into your vault's folder tree with a decision model. The model walks one branch point at a time, weighing each candidate folder's declared purpose, subfolder tree, and existing note titles until it settles (using conditional beam search and a head-to-head comparison when two branches are close). With a local provider such as LM Studio, note excerpts are only sent to `127.0.0.1` and never leave your machine. Any provider you configure (including OpenRouter/OpenAI) receives the note excerpt and folder descriptions at its base URL, so only use a cloud provider for notes you are comfortable sharing.
+With a local provider such as LM Studio, note excerpts stay on `127.0.0.1` and never leave your machine. Cloud providers receive the note excerpt and folder descriptions at their base URL.
 
 # Recommended setup
 
 Use [LM Studio](https://lmstudio.ai/) with the recommended GGUF model: `LiquidAI/D1-2B-GGUF:Q8_0`.
 
-1. In LM Studio, search for **LiquidAI/D1-2B-GGUF**, download the **Q8_0** quantization, and load it.
-2. In Datalith, open **Settings → AI** and add an LM Studio provider pointing at `http://127.0.0.1:1234/v1`, then add the model with capability **Decision** and model id `d1-2b`.
-3. In the **Sorting** group, set **Model** to that decision model.
+1. In LM Studio, search for **LiquidAI/D1-2B-GGUF** and download the **Q8_0** quantization.
+2. Then in Library tab, verify the model reports **Decision** (override in **sidebar → info → domain control** if needed) and set **Context length**, **Evaluation batch size**, and **Physical batch size** to at least **16384** in **sidebar → load**.
+3. Open **Settings → AI** in Datalith, add an LM Studio provider (`http://127.0.0.1:1234/v1`, System One), add the model with capability **Decision** and id `d1-2b`, and pick it under **Sorting → Model**.
 
-# Configure LM Studio correctly
+# Sorting notes
 
-In LM Studio, the model must be reported as a **Decision** model. If it is not the case, then override it in **sidebar → info → domain control** at the bottom.
+- **Single note:** Right-click a note and choose **Sort with AI**. Moves immediately with an **Undo** notification.
+- **Folder:** Right-click a folder and choose **Sort folder with AI** to sort all searchable notes inside it (including subfolders).
+- **Inbox:** Click **Sort inbox notes** in the title bar (or **File → Sort Inbox Notes**) to sort direct notes in all configured inbox folders.
 
-Also, the load context must hold the note and the candidate folder descriptions together. Set all three to at least **16384** in **sidebar → load** before loading the model:
+Folder and inbox sorts stage results in a persistent notification with a **Review** button. Open it to inspect destinations, pick a folder for undecided notes, undo individual rows, then click **Apply** (which also offers batch **Undo**).
 
-- **Context length**
-- **Evaluation batch size**
-- **Physical batch size**
+For terminal usage and automation, see [[cli/Overview]], [[cli/commands/Sort]], and [[cli/commands/Purpose]].
 
-If these are not set up correctly, Sort will fail with an error.
+# Settings
 
-# Folder rules (purposes, exclusions, and inboxes)
+## Global settings
 
-Sorting works even without folder purposes thanks to two-level subfolder lookahead and note titles, and gets even sharper when you add folder rules in **Settings → AI → Vault Folders**, via right-click **Set purpose** on any folder, or with `datalith purpose`:
+Configured in **Settings → AI** and saved to `<app_data>/<channel>/ai.toml`. Provider API keys are stored in the OS keychain.
 
-- **Purpose:** A short, concrete description of what belongs in a folder (avoid repeating broad parent topics that are already covered by specific child folders).
-- **Exclude from AI sorting:** Skips a folder and its subtree as sort destinations (for example `Todo`, `Tools`, or `Personal`). Attachment folders (`assets`, `attachments`, `images`, `media`, or non-empty folders containing zero searchable notes) are skipped automatically unless you explicitly set a purpose on them.
-- **Inbox folder:** Marks a folder as a landing zone whose notes are sorted out (and included in **Sort inbox notes**), never offered as a sort destination.
+| Setting | Range / Default | Meaning |
+| --- | --- | --- |
+| **Model** | — | Decision model alias used for sorting. |
+| **Maximum Depth** | `1..=20` (default `6`) | Maximum folder descents per note. |
+| **Branching** | `1`, `2`, `4`, `8` (default `2`) | Max paths explored on close splits (`branch_depth` `0..=3` in config for `2^n` paths, `1` disables branching). |
+| **Branch Margin** | `0.0..=0.5` (default `0.20`) | Relative margin below which close options branch. |
 
-# Batch and folder sorting
+## Vault overrides
 
-In the desktop app you can:
+`<vault>/.datalith/[<channel>/]sorting.toml` can override `model`, `max_depth`, `branch_depth`, and `branch_margin` for a single vault, and holds vault-only **Extra instructions** (`extra_instructions`, editable in **Settings → AI → Vault Sorting**) appended to the sorting prompt. Providers and models are machine-local and cannot be defined in a vault file.
 
-- Right-click a folder and choose **Sort folder with AI** to sort all searchable notes inside it (including subfolders).
-- Click the **Sort inbox notes** button in the title bar (or **File → Sort Inbox Notes**) to sort notes in all configured inbox folders.
+# Folders
 
-Batch sorting stages results in a persistent notification with a **Review** button. Clicking it opens a review table showing each file, its planned destination (or quick-pick candidates for undecided notes), and a per-row **Undo** button, with **Apply** at the bottom. You can close the popup and reopen it from the notification until you apply or discard.
+Manage folder rules in **Settings → AI → Vault Sorting** or by right-clicking any folder and choosing **Set purpose**. Rules are stored in `<vault>/.datalith/[<channel>/]folders.toml`.
 
-# API keys
-
-A cloud provider needs an API key. Enter it in **Settings → AI** when you add or edit the provider. It is stored in the OS keychain, never in a file.
-
-# Command line
-
-`datalith` (`datalith-preview` on Preview) sets up the same providers, models, folder rules and sorting choices as **Settings → AI**. Run a command up to its verb and it asks for the rest, or pass the options to configure in one line.
-
-```sh
-datalith provider add openai --kind openai --base-url https://api.openai.com/v1 --key
-datalith model add luna --provider openai --id gpt-6-luna
-datalith sort config --model luna
-datalith sort Inbox/note.md --apply
-datalith sort Inbox --root . --apply
-datalith sort --unsorted --root . --apply
-```
-
-- `provider list|add|edit|remove|key` and `model list|add|edit|remove` edit the registry. `--key` and `provider key` read the key without echo, or from stdin when piped.
-- `sort config` sets the default model and maximum depth. `sort <note-or-folder>` takes `--root`, `--recursive` (for folders), `--unsorted` (configured inbox folders), `--model`, `--max-depth`, `--apply` and `--json`.
-- `purpose get|set|remove|exclude|include|inbox <folder>` manages folder purposes, exclusions, and inbox markers.
-
-## JSON output
-
-`--json` prints one object, tagged by `outcome`. A single-note plan carries the note, its destination and the walk that got there. `--apply` adds what the move did, and nothing else changes shape:
-
-```json
-{
-  "outcome": "plan",
-  "note": "/vault/Inbox/note.md",
-  "destination": "/vault/Dev/Rust/note.md",
-  "trace": [
-    { "folder": ".", "outcome": { "enter": "Dev" }, "probabilities": { "enter:Dev": 0.9, "enter:Notes": 0.1 }, "confidence": 0.9 },
-    { "folder": "Dev", "outcome": "stay", "probabilities": null, "confidence": 1.0 }
-  ],
-  "applied": true,
-  "updated_sources": 2
-}
-```
-
-A walk that could not settle exits `2` and reports why, with the option it leaned toward and ranked candidate folders:
-
-```json
-{
-  "outcome": "undecided",
-  "note": "/vault/Inbox/note.md",
-  "reason": "low_confidence",
-  "stopped_at": "Dev",
-  "preferred": "enter:Web",
-  "confidence": 0.42,
-  "candidates": [
-    { "folder": "Dev/Web", "confidence": 0.42 },
-    { "folder": "Dev/Rust", "confidence": 0.39 }
-  ],
-  "trace": []
-}
-```
-
-Batch sorting (`sort <folder>` or `sort --unsorted`) emits `{"outcome": "batch", "items": [...]}` where each element uses the same `plan`, `undecided`, or `error` shape.
-
-`reason` is `low_confidence` or `depth_exceeded`. `folder` and `stopped_at` are relative to the vault root. `note` and `destination` are absolute. `probabilities` and `confidence` are `null` when the provider returned none.
+- **Purpose:** Short description of what belongs in the folder (avoid repeating broad parent topics covered by child folders).
+- **Exclude from AI sorting:** Skips the folder and its subtree as sort destinations. Asset folders (`assets`, `attachments`, `images`, `media`, or non-empty folders with no searchable notes) are skipped automatically unless given an explicit purpose.
+- **Inbox folder:** Marks a landing zone whose notes are sorted out by **Sort inbox notes** and never offered as a destination.
