@@ -10,9 +10,10 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand};
 
 use datalith_ai::{
-    AiConfig, Capability, DECISION_TIMEOUT, DEFAULT_MAX_DEPTH, GlobalConfig, Overrides, Purposes,
-    RemoteModel, SortOutcome, SortPlan, SortRequest, SortSettings, apply as apply_in_vault,
-    collect_folder_notes, collect_unsorted_notes, sort_walk,
+    AiConfig, Capability, DECISION_TIMEOUT, DEFAULT_BRANCH_DEPTH, DEFAULT_BRANCH_MARGIN,
+    DEFAULT_MAX_DEPTH, GlobalConfig, Overrides, Purposes, RemoteModel, SortOutcome, SortPlan,
+    SortRequest, SortSettings, apply as apply_in_vault, collect_folder_notes,
+    collect_unsorted_notes, sort_walk,
 };
 use datalith_vault::VaultCatalog;
 
@@ -44,6 +45,12 @@ pub struct SortArgs {
     /// Override the configured maximum depth for this run.
     #[arg(long)]
     pub(crate) max_depth: Option<usize>,
+    /// Override branch split depth n (0..=3, exploring at most 2^n paths) for this run.
+    #[arg(long)]
+    pub(crate) branch_depth: Option<usize>,
+    /// Override relative margin (0.0..=0.5) below which a step branches for this run.
+    #[arg(long)]
+    pub(crate) branch_margin: Option<f64>,
     /// Move the note(s) and rewrite backlinks, without it, print the plan.
     #[arg(long)]
     pub(crate) apply: bool,
@@ -63,6 +70,12 @@ pub enum SortCommand {
         /// How many folders deep a sort may go.
         #[arg(long)]
         max_depth: Option<usize>,
+        /// Branch split depth n (0..=3, exploring at most 2^n paths: 0 = off, 1 = 2, 2 = 4, 3 = 8).
+        #[arg(long)]
+        branch_depth: Option<usize>,
+        /// Relative margin (0.0..=0.5) below which a step splits into two branches.
+        #[arg(long)]
+        branch_margin: Option<f64>,
     },
 }
 
@@ -153,11 +166,19 @@ pub fn run(args: SortArgs) -> Result<ExitCode> {
         root,
         model,
         max_depth,
+        branch_depth,
+        branch_margin,
         apply: wants_apply,
         json,
     } = args;
-    if let Some(SortCommand::Config { model, max_depth }) = command {
-        return configure(model, max_depth);
+    if let Some(SortCommand::Config {
+        model,
+        max_depth,
+        branch_depth,
+        branch_margin,
+    }) = command
+    {
+        return configure(model, max_depth, branch_depth, branch_margin);
     }
 
     let walk_root = root.unwrap_or_else(|| PathBuf::from("."));
@@ -171,7 +192,12 @@ Open the folder in Datalith once, or sort from inside an existing vault",
     };
     let catalog = vault::open_catalog(&vault_root)?;
 
-    let overrides = Overrides { model, max_depth };
+    let overrides = Overrides {
+        model,
+        max_depth,
+        branch_depth,
+        branch_margin,
+    };
     let config = AiConfig::load(Some(&vault_root), &overrides)?;
     let purposes = Purposes::load(&vault_root)?;
     let model = RemoteModel::new(&config, DECISION_TIMEOUT)?;
@@ -233,12 +259,18 @@ Open the folder in Datalith once, or sort from inside an existing vault",
     reporter.finish()
 }
 
-/// Save the sorting defaults: the given options, or both asked on a terminal.
-fn configure(model: Option<String>, max_depth: Option<usize>) -> Result<ExitCode> {
+/// Save the sorting defaults: the given options, or all asked on a terminal.
+fn configure(
+    model: Option<String>,
+    max_depth: Option<usize>,
+    branch_depth: Option<usize>,
+    branch_margin: Option<f64>,
+) -> Result<ExitCode> {
     let mut config = GlobalConfig::load()?;
-    let ask = model.is_none() && max_depth.is_none();
+    let ask =
+        model.is_none() && max_depth.is_none() && branch_depth.is_none() && branch_margin.is_none();
     if ask && !prompt::interactive() {
-        bail!("Nothing to change: pass --model or --max-depth");
+        bail!("Nothing to change: pass --model, --max-depth, --branch-depth, or --branch-margin");
     }
     if ask || model.is_some() {
         let model = ask_model_where(&config, model, "--model", |model| {
@@ -261,6 +293,48 @@ fn configure(model: Option<String>, max_depth: Option<usize>) -> Result<ExitCode
                 .with_context(|| format!("{value} is not a whole number"))?
         };
         config.set_max_depth(max_depth)?;
+    }
+    if ask || branch_depth.is_some() {
+        let branch_depth = if let Some(value) = branch_depth {
+            value
+        } else {
+            let current = config
+                .sorting
+                .branch_depth
+                .unwrap_or(DEFAULT_BRANCH_DEPTH)
+                .to_string();
+            let value = prompt::text(
+                None,
+                "Branch depth (0..=3, explores 2^n paths)",
+                "--branch-depth",
+                Some(&current),
+            )?;
+            value
+                .parse()
+                .with_context(|| format!("{value} is not a whole number"))?
+        };
+        config.set_branch_depth(branch_depth)?;
+    }
+    if ask || branch_margin.is_some() {
+        let branch_margin = if let Some(value) = branch_margin {
+            value
+        } else {
+            let current = config
+                .sorting
+                .branch_margin
+                .unwrap_or(DEFAULT_BRANCH_MARGIN)
+                .to_string();
+            let value = prompt::text(
+                None,
+                "Branch margin (0.0..=0.5)",
+                "--branch-margin",
+                Some(&current),
+            )?;
+            value
+                .parse()
+                .with_context(|| format!("{value} is not a number"))?
+        };
+        config.set_branch_margin(branch_margin)?;
     }
     config.save()?;
     println!("sorting settings saved");
