@@ -15,7 +15,7 @@ use gpui_kit::{
     AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, Window, div, rems,
 };
 
-use datalith_ai::{AiConfig, ApiKind, Capability, GlobalConfig, VaultSortingConfig};
+use datalith_ai::{ApiKind, Capability, GlobalConfig, VaultSortingConfig};
 use datalith_ui::modal::Dialog;
 
 use super::SettingsView;
@@ -231,7 +231,7 @@ thread_local! {
 
 /// `(mtime, len)` of `ai.toml`, `None` when the file is absent or unstatable.
 fn config_stamp() -> Option<(std::time::SystemTime, u64)> {
-    let path = AiConfig::global_file()?;
+    let path = GlobalConfig::file()?;
     let metadata = std::fs::metadata(&path).ok()?;
     let modified = metadata.modified().ok()?;
     Some((modified, metadata.len()))

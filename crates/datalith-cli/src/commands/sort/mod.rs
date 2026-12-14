@@ -10,8 +10,8 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand};
 
 use datalith_ai::{
-    AiConfig, Capability, DECISION_TIMEOUT, DEFAULT_BRANCH_DEPTH, DEFAULT_BRANCH_MARGIN,
-    DEFAULT_MAX_DEPTH, GlobalConfig, Overrides, Purposes, RemoteModel, SortOutcome, SortPlan,
+    AiClient, Capability, DECISION_TIMEOUT, DEFAULT_BRANCH_DEPTH, DEFAULT_BRANCH_MARGIN,
+    DEFAULT_MAX_DEPTH, GlobalConfig, Overrides, Purposes, SortConfig, SortOutcome, SortPlan,
     SortRequest, SortSettings, apply as apply_in_vault, collect_folder_notes,
     collect_unsorted_notes, sort_walk,
 };
@@ -85,7 +85,7 @@ struct SortRunner<'a> {
     walk_root: &'a Path,
     purposes: &'a Purposes,
     settings: &'a SortSettings,
-    model: &'a RemoteModel,
+    client: &'a AiClient,
     wants_apply: bool,
 }
 
@@ -101,7 +101,7 @@ impl SortRunner<'_> {
                 note,
             },
             self.settings,
-            self.model,
+            self.client,
         )?;
         match outcome {
             SortOutcome::Plan(plan) => {
@@ -198,16 +198,16 @@ Open the folder in Datalith once, or sort from inside an existing vault",
         branch_depth,
         branch_margin,
     };
-    let config = AiConfig::load(Some(&vault_root), &overrides)?;
+    let config = SortConfig::load(Some(&vault_root), &overrides)?;
     let purposes = Purposes::load(&vault_root)?;
-    let model = RemoteModel::new(&config, DECISION_TIMEOUT)?;
+    let client = AiClient::new(&config.model, DECISION_TIMEOUT)?;
 
     let runner = SortRunner {
         catalog: &catalog,
         walk_root: &walk_root,
         purposes: &purposes,
         settings: &config.settings,
-        model: &model,
+        client: &client,
         wants_apply,
     };
     if unsorted {

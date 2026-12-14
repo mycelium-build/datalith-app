@@ -231,7 +231,7 @@ impl SettingsView {
 
     pub(super) fn config_file_item() -> SettingItem {
         SettingItem::render(move |_options, _window, cx| {
-            let path = datalith_ai::AiConfig::global_file().map_or_else(
+            let path = GlobalConfig::file().map_or_else(
                 || "Unavailable on this platform".to_string(),
                 |path| path.display().to_string(),
             );

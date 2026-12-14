@@ -1,7 +1,8 @@
-//! Model clients: the shared HTTP plumbing, plus one file per API shape.
+//! AI HTTP client: shared transport plus per-provider wire codecs.
 //!
-//! [`RemoteModel`] owns the endpoint call, the request and response serialization of each API shape.
-//! The contract these wire shapes implement lives one level up in.
+//! [`AiClient`] owns the HTTP transport (`post_json`)
+//! and implements capability traits such as
+//! - [`DecisionModel`]
 
 mod openai;
 mod systemone;
@@ -10,100 +11,100 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 
-use crate::common::config::{AiConfig, ApiKind, Provider};
+use crate::common::config::{ApiKind, ResolvedModel};
 use crate::common::decision::{Choice, DecisionModel, Question};
 
 /// How long any single decision-model call may take.
 pub const DECISION_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The decisions endpoint of a provider:
-/// the base URL plus the path its API shape defines.
-/// The base URL carries everything up to the version segment,
-/// so no per-provider path logic exists anywhere else.
-fn decision_url(provider: &Provider) -> String {
-    let base = provider.base_url.trim_end_matches('/');
-    match provider.kind {
-        ApiKind::SystemOne => format!("{base}/systemone"),
-        ApiKind::OpenAi => format!("{base}/decisions"),
+/// Endpoint path for decision requests on each provider API shape.
+const fn decision_path(kind: ApiKind) -> &'static str {
+    match kind {
+        ApiKind::SystemOne => "/systemone",
+        ApiKind::OpenAi => "/decisions",
     }
 }
 
-/// A decision-model endpoint reached over either API shape.
-pub struct RemoteModel {
+/// Capability-agnostic HTTP client for one resolved model and provider.
+pub struct AiClient {
     kind: ApiKind,
     agent: ureq::Agent,
-    endpoint: String,
+    base_url: String,
     model: String,
     api_key: Option<String>,
 }
 
-impl RemoteModel {
-    /// Build the client for the resolved configuration:
-    /// the provider's inferred endpoint, the model's id, the provider's keychain key.
+impl AiClient {
+    /// Build a client for a resolved model and provider, loading its keychain API key.
     ///
     /// # Errors
     ///
     /// Returns an error when the keychain fails.
-    pub fn new(config: &AiConfig, timeout: Duration) -> Result<Self> {
+    pub fn new(model: &ResolvedModel, timeout: Duration) -> Result<Self> {
         let agent = ureq::Agent::new_with_config(
             ureq::config::Config::builder()
                 .timeout_global(Some(timeout))
                 .build(),
         );
         Ok(Self {
-            kind: config.provider.kind,
+            kind: model.provider.kind,
             agent,
-            endpoint: decision_url(&config.provider),
-            model: config.model_id.clone(),
-            api_key: config.provider_key()?,
+            base_url: model.provider.base_url.trim_end_matches('/').to_string(),
+            model: model.model_id.clone(),
+            api_key: model.provider_key()?,
         })
     }
 
-    /// The request body as a JSON string, preserving exact option order in `criteria` / `choices`.
+    /// The serialized decision request body, preserving exact option order in `criteria` / `choices`.
     ///
     /// # Errors
     ///
     /// Returns an error when the request cannot be serialized.
-    pub fn request_body(&self, question: &Question) -> Result<String> {
+    pub fn decision_request_body(&self, question: &Question) -> Result<String> {
         match self.kind {
-            ApiKind::SystemOne => systemone::request(&self.model, question),
-            ApiKind::OpenAi => openai::request(&self.model, question),
+            ApiKind::SystemOne => systemone::decision_request(&self.model, question),
+            ApiKind::OpenAi => openai::decision_request(&self.model, question),
         }
     }
 
-    /// Read the answer of `question` out of the response envelope.
-    fn choice_from(&self, question: &Question, body: serde_json::Value) -> Result<Choice> {
-        match self.kind {
-            ApiKind::SystemOne => systemone::choice(&question.id, body),
-            ApiKind::OpenAi => openai::choice(&question.id, body),
-        }
-    }
-}
-
-impl DecisionModel for RemoteModel {
-    fn choose(&self, question: &Question) -> Result<Choice> {
-        let body = self.request_body(question)?;
+    /// Send a JSON `POST` request to `path` under the provider's base URL and parse the JSON body.
+    fn post_json(&self, path: &str, body: String) -> Result<serde_json::Value> {
+        let endpoint = format!("{}{path}", self.base_url);
         let mut call = self
             .agent
-            .post(&self.endpoint)
+            .post(&endpoint)
             .header("Content-Type", "application/json");
         if let Some(key) = &self.api_key {
             call = call.header("Authorization", format!("Bearer {key}"));
         }
         let mut response = call
             .send(body)
-            .with_context(|| format!("Decision endpoint {} failed", self.endpoint))?;
+            .with_context(|| format!("AI endpoint {endpoint} failed"))?;
         ensure!(
             response.status().is_success(),
-            "Decision endpoint {} answered {} {}",
-            self.endpoint,
+            "AI endpoint {endpoint} answered {} {}",
             response.status(),
             response.status().canonical_reason().unwrap_or_default()
         );
-        let body = response
+        response
             .body_mut()
             .read_json::<serde_json::Value>()
-            .context("The decision endpoint returned unreadable JSON")?;
-        self.choice_from(question, body)
+            .with_context(|| format!("AI endpoint {endpoint} returned unreadable JSON"))
+    }
+
+    /// Read the answer of `question` out of a decision response envelope.
+    fn decision_choice(&self, question: &Question, body: serde_json::Value) -> Result<Choice> {
+        match self.kind {
+            ApiKind::SystemOne => systemone::decision_choice(&question.id, body),
+            ApiKind::OpenAi => openai::decision_choice(&question.id, body),
+        }
+    }
+}
+
+impl DecisionModel for AiClient {
+    fn choose(&self, question: &Question) -> Result<Choice> {
+        let body = self.decision_request_body(question)?;
+        let response = self.post_json(decision_path(self.kind), body)?;
+        self.decision_choice(question, response)
     }
 }

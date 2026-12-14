@@ -1,7 +1,6 @@
-//! `OpenAI` client
+//! `OpenAI`-compatible wire codecs
 //!
-//! - [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions)
-//! - LM Studio `/v1/decisions`
+//! - Decisions: [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions), LM Studio `/v1/decisions`
 
 use std::collections::BTreeMap;
 
@@ -17,8 +16,8 @@ use crate::common::decision::Question;
 /// # Errors
 ///
 /// Returns an error when the request cannot be serialized.
-pub(super) fn request(model: &str, question: &Question) -> Result<String> {
-    serde_json::to_string(&OpenAiRequest::build(model, question))
+pub(super) fn decision_request(model: &str, question: &Question) -> Result<String> {
+    serde_json::to_string(&DecisionRequest::build(model, question))
         .context("Failed to serialize the decision request")
 }
 
@@ -30,8 +29,8 @@ pub(super) fn request(model: &str, question: &Question) -> Result<String> {
 /// not match the shape,
 /// holds no answer for the question,
 /// or the model refused the question.
-pub(super) fn choice(id: &str, body: serde_json::Value) -> Result<Choice> {
-    let envelopes: OpenAiResponse = serde_json::from_value(body)
+pub(super) fn decision_choice(id: &str, body: serde_json::Value) -> Result<Choice> {
+    let envelopes: DecisionResponse = serde_json::from_value(body)
         .context("The decision response does not match the OpenAI shape")?;
     let answer = envelopes
         .answers
@@ -52,40 +51,40 @@ pub(super) fn choice(id: &str, body: serde_json::Value) -> Result<Choice> {
 /// The `OpenAI` Decisions request:
 /// `input` plus a questions array with `choices`.
 #[derive(Serialize)]
-struct OpenAiRequest<'a> {
+struct DecisionRequest<'a> {
     model: &'a str,
     input: &'a str,
-    questions: [OpenAiQuestion<'a>; 1],
+    questions: [DecisionQuestion<'a>; 1],
 }
 
 #[derive(Serialize)]
-struct OpenAiQuestion<'a> {
+struct DecisionQuestion<'a> {
     #[serde(rename = "type")]
     kind: &'a str,
     name: &'a str,
     instructions: &'a str,
-    choices: Vec<OpenAiChoice<'a>>,
+    choices: Vec<DecisionChoice<'a>>,
 }
 
 #[derive(Serialize)]
-struct OpenAiChoice<'a> {
+struct DecisionChoice<'a> {
     value: &'a str,
     description: &'a str,
 }
 
-impl<'a> OpenAiRequest<'a> {
+impl<'a> DecisionRequest<'a> {
     fn build(model: &'a str, question: &'a Question) -> Self {
         Self {
             model,
             input: question.state.as_str(),
-            questions: [OpenAiQuestion {
+            questions: [DecisionQuestion {
                 kind: "choice",
                 name: question.id.as_str(),
                 instructions: question.instructions.as_str(),
                 choices: question
                     .options
                     .iter()
-                    .map(|option| OpenAiChoice {
+                    .map(|option| DecisionChoice {
                         value: option.id.as_str(),
                         description: option.description.as_str(),
                     })
@@ -96,12 +95,12 @@ impl<'a> OpenAiRequest<'a> {
 }
 
 #[derive(Deserialize)]
-struct OpenAiResponse {
-    answers: Vec<OpenAiAnswer>,
+struct DecisionResponse {
+    answers: Vec<DecisionAnswer>,
 }
 
 #[derive(Deserialize)]
-struct OpenAiAnswer {
+struct DecisionAnswer {
     #[serde(rename = "type")]
     kind: Option<String>,
     name: Option<String>,
@@ -163,7 +162,7 @@ mod tests {
 
     #[test]
     fn the_openai_request_carries_input_and_choices() {
-        let raw = request("test-model", &question()).unwrap();
+        let raw = decision_request("test-model", &question()).unwrap();
         let request: serde_json::Value = serde_json::from_str(&raw).unwrap();
 
         assert_eq!(request["model"], "test-model");
@@ -183,7 +182,7 @@ mod tests {
 
     #[test]
     fn the_openai_answer_is_read_as_a_choice() {
-        let one = choice(
+        let one = decision_choice(
             "sort",
             serde_json::json!({
                 "answers": [{
@@ -211,7 +210,7 @@ mod tests {
             serde_json::json!({"name": "sort", "refusal": "no option fits"}),
             serde_json::json!({"type": "refusal", "name": "sort"}),
         ] {
-            let refusal = choice("sort", serde_json::json!({ "answers": [answer] }));
+            let refusal = decision_choice("sort", serde_json::json!({ "answers": [answer] }));
 
             assert!(refusal.is_err());
         }
@@ -219,7 +218,7 @@ mod tests {
 
     #[test]
     fn a_response_without_the_sort_answer_is_an_error() {
-        let missing = choice(
+        let missing = decision_choice(
             "sort",
             serde_json::json!({
                 "answers": [{"name": "other", "choice": "stay"}]

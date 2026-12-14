@@ -1,5 +1,5 @@
 //! Configuration: the provider and model registry, the feature tables,
-//! and the merged [`AiConfig`] a feature runs on.
+//! shared [`ResolvedModel`] lookup, and per-feature resolved configs such as [`SortConfig`].
 
 mod global;
 pub mod keys;
@@ -115,11 +115,10 @@ pub struct Overrides {
     pub branch_margin: Option<f64>,
 }
 
-/// A feature's provider and model, resolved and validated, with the merged behavior settings.
-/// What the client and the walk run on.
+/// A resolved model + provider pair, ready to build an [`crate::common::client::AiClient`].
 #[derive(Clone, Debug)]
-pub struct AiConfig {
-    /// The provider entry's name, the keychain account of its key.
+pub struct ResolvedModel {
+    /// The provider entry's name, also the keychain account of its key.
     pub provider_name: String,
     /// The provider the resolved model runs on.
     pub provider: Provider,
@@ -127,6 +126,26 @@ pub struct AiConfig {
     pub model_alias: String,
     /// The id the service knows the model by.
     pub model_id: String,
+    /// The model's capability.
+    pub capability: Capability,
+}
+
+impl ResolvedModel {
+    /// The provider's API key from the OS keychain, absent means none.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the keychain itself fails, not when the key is absent.
+    pub fn provider_key(&self) -> Result<Option<String>> {
+        keys::get(&self.provider_name)
+    }
+}
+
+/// Resolved provider, decision model, and merged behavior settings for note sorting.
+#[derive(Clone, Debug)]
+pub struct SortConfig {
+    /// The resolved decision model and provider.
+    pub model: ResolvedModel,
     /// The sorting behavior after the merge.
     pub settings: SortSettings,
 }
@@ -152,6 +171,12 @@ struct GlobalFileOut<'a> {
 }
 
 impl GlobalConfig {
+    /// Where the global config lives, or `None` outside a desktop profile.
+    #[must_use]
+    pub fn file() -> Option<PathBuf> {
+        global::file()
+    }
+
     /// Read the global config file. A missing file is an empty registry.
     ///
     /// # Errors
@@ -266,6 +291,43 @@ impl GlobalConfig {
         .with_context(|| format!("{}: invalid sorting settings", path.display()))?;
         Ok(())
     }
+
+    /// Resolve a named model and verify it matches `expected` capability.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the model or its provider is missing, or the capability mismatches.
+    pub fn resolve_model(
+        &self,
+        alias: &str,
+        expected: Capability,
+        feature: &str,
+        source_label: &str,
+    ) -> Result<ResolvedModel> {
+        let Some(model) = self.models.get(alias).cloned() else {
+            bail!("{feature} names model {alias}, which {source_label} does not define");
+        };
+        if model.capability != expected {
+            bail!(
+                "{feature} needs a {} model, but {alias} is a {} model",
+                capability_name(expected),
+                capability_name(model.capability)
+            );
+        }
+        let Some(provider) = self.providers.get(&model.provider).cloned() else {
+            bail!(
+                "Model {alias} names provider {}, which {source_label} does not define",
+                model.provider
+            );
+        };
+        Ok(ResolvedModel {
+            provider_name: model.provider,
+            provider,
+            model_alias: alias.to_string(),
+            model_id: model.model_id,
+            capability: model.capability,
+        })
+    }
 }
 
 /// `[providers.<name>]`, `[models.<alias>]` and `[sorting]` sections,
@@ -297,20 +359,14 @@ const fn capability_name(capability: Capability) -> &'static str {
     }
 }
 
-impl AiConfig {
-    /// Where the global config lives, or `None` outside a desktop profile.
-    #[must_use]
-    pub fn global_file() -> Option<PathBuf> {
-        global::file()
-    }
-
+impl SortConfig {
     /// The per-vault overrides file of the vault rooted at `vault_root`.
     #[must_use]
     pub fn vault_file(vault_root: &Path) -> PathBuf {
         vault::file(vault_root)
     }
 
-    /// Load the configuration:
+    /// Load the sorting configuration:
     /// the global registry, then the vault's behavioral overrides, then the command line.
     ///
     /// A missing file at any layer is fine, defaults apply.
@@ -366,26 +422,13 @@ impl AiConfig {
             sorting.branch_margin = Some(branch_margin);
         }
 
-        let Some(model_alias) = sorting.model.clone() else {
+        let Some(model_alias) = sorting.model.as_deref() else {
             bail!(
                 "No model chosen for sorting. Pick one in the AI settings or set model in [sorting] of {global_path}"
             );
         };
-        let Some(model) = config.models.get(&model_alias).cloned() else {
-            bail!("Sorting names model {model_alias}, which {global_path} does not define");
-        };
-        if model.capability != Capability::Decision {
-            bail!(
-                "Sorting needs a decision model, but {model_alias} is a {} model",
-                capability_name(model.capability)
-            );
-        }
-        let Some(provider) = config.providers.get(&model.provider).cloned() else {
-            bail!(
-                "Model {model_alias} names provider {}, which {global_path} does not define",
-                model.provider
-            );
-        };
+        let model =
+            config.resolve_model(model_alias, Capability::Decision, "Sorting", &global_path)?;
         let settings = SortSettings::new(
             sorting.max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
             sorting.branch_depth.unwrap_or(DEFAULT_BRANCH_DEPTH),
@@ -395,22 +438,7 @@ impl AiConfig {
         .with_context(|| {
             format!("Invalid sorting settings in {global_path} (the vault file may also set them)")
         })?;
-        Ok(Self {
-            provider_name: model.provider.clone(),
-            provider,
-            model_alias,
-            model_id: model.model_id,
-            settings,
-        })
-    }
-
-    /// The provider's API key from the OS keychain, absent means none.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the keychain itself fails, not when the key is absent.
-    pub fn provider_key(&self) -> Result<Option<String>> {
-        keys::get(&self.provider_name)
+        Ok(Self { model, settings })
     }
 }
 
@@ -452,7 +480,7 @@ mod tests {
         let global = config_file("no-file", "", false);
         let vault_root = config_file("no-vault-file", "", true);
 
-        let error = AiConfig::load_with_global(
+        let error = SortConfig::load_with_global(
             Some(&global_path(&global)),
             Some(&vault_root),
             &Overrides::default(),
@@ -476,14 +504,14 @@ mod tests {
         );
 
         let config =
-            AiConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default())
+            SortConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default())
                 .unwrap();
 
-        assert_eq!(config.provider_name, "lmstudio");
-        assert_eq!(config.provider.kind, ApiKind::SystemOne);
-        assert_eq!(config.provider.base_url, "http://localhost:1234/v1");
-        assert_eq!(config.model_alias, "d1");
-        assert_eq!(config.model_id, "d1-2b");
+        assert_eq!(config.model.provider_name, "lmstudio");
+        assert_eq!(config.model.provider.kind, ApiKind::SystemOne);
+        assert_eq!(config.model.provider.base_url, "http://localhost:1234/v1");
+        assert_eq!(config.model.model_alias, "d1");
+        assert_eq!(config.model.model_id, "d1-2b");
         assert_eq!(config.settings.max_depth, 3);
         let _ = fs::remove_dir_all(global);
     }
@@ -505,15 +533,15 @@ mod tests {
             true,
         );
 
-        let config = AiConfig::load_with_global(
+        let config = SortConfig::load_with_global(
             Some(&global_path(&global)),
             Some(&vault_root),
             &Overrides::default(),
         )
         .unwrap();
 
-        assert_eq!(config.model_alias, "other");
-        assert_eq!(config.model_id, "other");
+        assert_eq!(config.model.model_alias, "other");
+        assert_eq!(config.model.model_id, "other");
         assert_eq!(config.settings.max_depth, 2);
         let _ = fs::remove_dir_all(global);
         let _ = fs::remove_dir_all(vault_root);
@@ -532,7 +560,7 @@ mod tests {
         );
         let vault_root = config_file("cli-wins-vault", "[sorting]\nmax_depth = 2\n", true);
 
-        let config = AiConfig::load_with_global(
+        let config = SortConfig::load_with_global(
             Some(&global_path(&global)),
             Some(&vault_root),
             &Overrides {
@@ -544,8 +572,8 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(config.model_alias, "cli");
-        assert_eq!(config.model_id, "cli-model");
+        assert_eq!(config.model.model_alias, "cli");
+        assert_eq!(config.model.model_id, "cli-model");
         assert_eq!(config.settings.max_depth, 4);
         assert_eq!(config.settings.branch_depth, 2);
         assert!((config.settings.branch_margin - 0.15).abs() < f64::EPSILON);
@@ -558,7 +586,7 @@ mod tests {
         let global = config_file("missing-model", "[sorting]\nmodel = \"ghost\"\n", false);
 
         let error =
-            AiConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
+            SortConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
 
         let message = error.unwrap_err().to_string();
         assert!(message.contains("ghost"), "{message}");
@@ -575,7 +603,7 @@ mod tests {
         );
 
         let error =
-            AiConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
+            SortConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
 
         let message = error.unwrap_err().to_string();
         assert!(message.contains("ghost"), "{message}");
@@ -593,7 +621,7 @@ mod tests {
         );
 
         let error =
-            AiConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
+            SortConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
 
         let message = error.unwrap_err().to_string();
         assert!(message.contains("decision model"), "{message}");
@@ -612,7 +640,7 @@ mod tests {
         );
 
         let error =
-            AiConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
+            SortConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
 
         let message = error.unwrap_err().to_string();
         assert!(message.contains("cannot serve"), "{message}");
@@ -635,7 +663,7 @@ mod tests {
             true,
         );
 
-        let error = AiConfig::load_with_global(
+        let error = SortConfig::load_with_global(
             Some(&global_path(&global)),
             Some(&vault_root),
             &Overrides::default(),
@@ -656,7 +684,7 @@ mod tests {
         );
 
         let error =
-            AiConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
+            SortConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
 
         assert!(error.is_err());
         let _ = fs::remove_dir_all(global);
@@ -744,7 +772,7 @@ mod tests {
         );
 
         let error =
-            AiConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
+            SortConfig::load_with_global(Some(&global_path(&global)), None, &Overrides::default());
 
         assert!(error.is_err());
         let _ = fs::remove_dir_all(global);

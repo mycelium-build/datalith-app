@@ -17,7 +17,7 @@ use crate::common::decision::{Choice, ChoiceOption, Question};
 /// # Errors
 ///
 /// Returns an error when the request cannot be serialized.
-pub(super) fn request(model: &str, question: &Question) -> Result<String> {
+pub(super) fn decision_request(model: &str, question: &Question) -> Result<String> {
     serde_json::to_string(&SystemOneRequest::build(model, question))
         .context("Failed to serialize the decision request")
 }
@@ -28,7 +28,7 @@ pub(super) fn request(model: &str, question: &Question) -> Result<String> {
 ///
 /// Returns an error when the body does not match the shape
 /// or holds no answer for the question.
-pub(super) fn choice(id: &str, body: serde_json::Value) -> Result<Choice> {
+pub(super) fn decision_choice(id: &str, body: serde_json::Value) -> Result<Choice> {
     let envelopes: SystemOneResponse = serde_json::from_value(body)
         .context("The decision response does not match the System One shape")?;
     let answer = envelopes
@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn the_system_one_request_carries_state_and_criteria() {
-        let raw = request("test-model", &question()).unwrap();
+        let raw = decision_request("test-model", &question()).unwrap();
         let request: serde_json::Value = serde_json::from_str(&raw).unwrap();
 
         assert_eq!(request["model"], "test-model");
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn the_system_one_wire_body_preserves_option_order() {
-        let body = request("test-model", &question()).unwrap();
+        let body = decision_request("test-model", &question()).unwrap();
         let projects = body.find("\"enter:projects\"").unwrap();
         let stay = body.find("\"stay\"").unwrap();
         let alpha = body.find("\"enter:alpha\"").unwrap();
@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn the_system_one_answer_is_read_as_a_choice() {
-        let choice = choice(
+        let choice = decision_choice(
             "sort",
             serde_json::json!({
                 "answers": {
@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn a_response_without_the_sort_answer_is_an_error() {
-        let missing = choice(
+        let missing = decision_choice(
             "sort",
             serde_json::json!({
                 "answers": {"other": {"choice": "stay"}}

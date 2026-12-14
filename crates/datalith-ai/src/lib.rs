@@ -22,11 +22,10 @@
 pub mod common;
 pub mod sorting;
 
-pub use common::client::DECISION_TIMEOUT;
-pub use common::client::RemoteModel;
+pub use common::client::{AiClient, DECISION_TIMEOUT};
 pub use common::config::{
-    AiConfig, ApiKind, Capability, GlobalConfig, Model, Overrides, Provider, SortingTable,
-    VaultSortingConfig, keys,
+    ApiKind, Capability, GlobalConfig, Model, Overrides, Provider, ResolvedModel, SortConfig,
+    SortingTable, VaultSortingConfig, keys,
 };
 pub use common::decision::{Choice, ChoiceOption, DecisionModel, Question};
 pub use sorting::apply::apply;

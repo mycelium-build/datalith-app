@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use gpui_kit::App;
 
 use datalith_ai::{
-    AiConfig, DECISION_TIMEOUT, GlobalConfig, Overrides, Purposes, RemoteModel, SortOutcome,
+    AiClient, DECISION_TIMEOUT, GlobalConfig, Overrides, Purposes, SortConfig, SortOutcome,
     SortRequest, collect_folder_notes, collect_unsorted_notes, sort_walk,
 };
 use datalith_vault::VaultCatalog;
@@ -37,7 +37,7 @@ pub fn save_config(config: &GlobalConfig) -> anyhow::Result<()> {
 /// the move and its notification land on the main window when it finishes.
 pub fn sort_note(note: PathBuf, catalog: VaultCatalog, cx: &mut App) {
     let vault_root = catalog.root();
-    let config = match AiConfig::load(Some(&vault_root), &Overrides::default()) {
+    let config = match SortConfig::load(Some(&vault_root), &Overrides::default()) {
         Ok(config) => config,
         Err(error) => {
             notifications::push_window_notification(cx, notifications::sort_failed(&note, &error));
@@ -143,7 +143,7 @@ pub fn sort_inbox(catalog: VaultCatalog, cx: &mut App) {
 
 fn start_batch_sort(title: String, notes: Vec<PathBuf>, catalog: VaultCatalog, cx: &mut App) {
     let vault_root = catalog.root();
-    let config = match AiConfig::load(Some(&vault_root), &Overrides::default()) {
+    let config = match SortConfig::load(Some(&vault_root), &Overrides::default()) {
         Ok(config) => config,
         Err(error) => {
             notifications::push_window_notification(
@@ -289,10 +289,14 @@ fn finish_batch_sort(batch_id: u64, cx: &mut App) {
 }
 
 /// The blocking walk: load the vault's purposes, reach the model, decide.
-fn run_walk(config: &AiConfig, catalog: &VaultCatalog, note: &Path) -> anyhow::Result<SortOutcome> {
+fn run_walk(
+    config: &SortConfig,
+    catalog: &VaultCatalog,
+    note: &Path,
+) -> anyhow::Result<SortOutcome> {
     let vault_root = catalog.root();
     let purposes = Purposes::load(&vault_root)?;
-    let model = RemoteModel::new(config, DECISION_TIMEOUT)?;
+    let client = AiClient::new(&config.model, DECISION_TIMEOUT)?;
     sort_walk(
         &SortRequest {
             catalog,
@@ -301,7 +305,7 @@ fn run_walk(config: &AiConfig, catalog: &VaultCatalog, note: &Path) -> anyhow::R
             note,
         },
         &config.settings,
-        &model,
+        &client,
     )
 }
 
