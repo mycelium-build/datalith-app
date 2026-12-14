@@ -202,9 +202,9 @@ impl BatchSortState {
                         |p| relative_display(p, &self.vault_root),
                     );
                     let confidence = plan
-                        .beam
+                        .branch
                         .as_ref()
-                        .and_then(|beam| beam.comparison.as_ref())
+                        .and_then(|branch| branch.comparison.as_ref())
                         .and_then(|comparison| comparison.confidence)
                         .or_else(|| plan.trace.last().and_then(|step| step.confidence));
                     BatchRowStatus::Planned {

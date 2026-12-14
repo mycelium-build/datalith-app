@@ -13,12 +13,13 @@ use gpui_kit::{
 };
 
 use datalith_ai::{
-    Capability, DEFAULT_MAX_DEPTH, GlobalConfig, MAX_DEPTH, MIN_DEPTH, Model, Provider,
+    Capability, DEFAULT_BRANCH_DEPTH, DEFAULT_BRANCH_MARGIN, DEFAULT_MAX_DEPTH, GlobalConfig,
+    MAX_BRANCH_MARGIN, MAX_DEPTH, MIN_BRANCH_MARGIN, MIN_DEPTH, Model, Provider,
 };
 
 use super::{
-    FolderTarget, ModelTarget, ProviderTarget, cached_config, cached_purposes, capability_label,
-    kind_label, load_config_app,
+    FolderTarget, InstructionsTarget, ModelTarget, ProviderTarget, cached_config, cached_purposes,
+    cached_vault_sorting, capability_label, kind_label, load_config_app,
 };
 
 use crate::app::ai;
@@ -151,6 +152,83 @@ impl SettingsView {
         .description("How many folders deep a sort may go.")
     }
 
+    pub(super) fn branching_item() -> SettingItem {
+        SettingItem::new(
+            "Branching",
+            SettingField::dropdown(
+                vec![
+                    ("0".into(), "1 (off)".into()),
+                    ("1".into(), "2".into()),
+                    ("2".into(), "4".into()),
+                    ("3".into(), "8".into()),
+                ],
+                |_| {
+                    let config = cached_config();
+                    config
+                        .sorting
+                        .branch_depth
+                        .unwrap_or(DEFAULT_BRANCH_DEPTH)
+                        .to_string()
+                        .into()
+                },
+                |value: SharedString, cx| {
+                    if let Ok(depth) = value.as_str().parse::<usize>() {
+                        update_config(cx, |config| config.set_branch_depth(depth));
+                    }
+                },
+            ),
+        )
+        .description("Maximum paths explored on close splits.")
+    }
+
+    pub(super) fn branch_margin_item() -> SettingItem {
+        SettingItem::new(
+            "Branch Margin",
+            SettingField::number_input(
+                NumberFieldOptions {
+                    min: MIN_BRANCH_MARGIN,
+                    max: MAX_BRANCH_MARGIN,
+                    step: 0.05,
+                },
+                |_| {
+                    cached_config()
+                        .sorting
+                        .branch_margin
+                        .unwrap_or(DEFAULT_BRANCH_MARGIN)
+                },
+                |value: f64, cx| {
+                    let rounded = (value * 100.0).round() / 100.0;
+                    update_config(cx, |config| config.set_branch_margin(rounded));
+                },
+            ),
+        )
+        .description("Relative margin below which close options branch (0.0 to 0.5).")
+    }
+
+    /// Vault-specific extra sorting instructions stored in `sorting.toml`.
+    pub(super) fn extra_instructions_item(cx: &Context<DatalithView>) -> SettingItem {
+        let view = cx.entity();
+        SettingItem::render(move |_options, _window, cx| {
+            let Some(vault_root) = view.read(cx).root_path.clone() else {
+                return no_vault_notice(cx);
+            };
+            let current = cached_vault_sorting(&vault_root).extra_instructions;
+            let mut body = v_flex().w_full().gap_2();
+            if let Some(text) = &current {
+                body = body.child(div().text_sm().child(text.clone()));
+            } else {
+                body = body.child(muted_empty("No extra instructions for this vault.", cx));
+            }
+            body.child(extra_instructions_actions(
+                &view,
+                vault_root,
+                current.is_some(),
+            ))
+            .into_any_element()
+        })
+        .description("Extra guidance appended to the sorting prompt for this vault.")
+    }
+
     pub(super) fn config_file_item() -> SettingItem {
         SettingItem::render(move |_options, _window, cx| {
             let path = datalith_ai::AiConfig::global_file().map_or_else(
@@ -265,6 +343,49 @@ impl SettingsView {
         })
         .description("Describe what belongs in specific folders to guide the decision model.")
     }
+}
+
+fn extra_instructions_actions(
+    view: &Entity<DatalithView>,
+    vault_root: std::path::PathBuf,
+    has_instructions: bool,
+) -> AnyElement {
+    let mut actions = h_flex().gap_2().child(
+        Button::new("edit-extra-instructions")
+            .outline()
+            .small()
+            .label(if has_instructions {
+                "Edit instructions"
+            } else {
+                "Add instructions"
+            })
+            .on_click({
+                let view = view.clone();
+                move |_, _, cx| {
+                    view.update(cx, |view, cx| {
+                        view.settings.instructions_edit_target = Some(InstructionsTarget);
+                        cx.notify();
+                    });
+                }
+            }),
+    );
+    if has_instructions {
+        actions = actions.child(
+            Button::new("clear-extra-instructions")
+                .ghost()
+                .small()
+                .label("Clear")
+                .on_click({
+                    let view = view.clone();
+                    move |_, window, cx| {
+                        view.update(cx, |_, cx| {
+                            SettingsView::clear_extra_instructions(&vault_root, window, cx);
+                        });
+                    }
+                }),
+        );
+    }
+    actions.into_any_element()
 }
 
 fn no_vault_notice(cx: &gpui_kit::App) -> AnyElement {

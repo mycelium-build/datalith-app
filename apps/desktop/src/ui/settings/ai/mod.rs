@@ -9,11 +9,14 @@ mod provider;
 pub(super) use folder::{FolderEdit, FolderTarget};
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::{InputState, Textarea, TextareaState};
 use gpui_kit::component::setting::SettingGroup;
-use gpui_kit::{AnyElement, Context, Entity, FocusHandle, IntoElement, Window, div};
+use gpui_kit::{
+    AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, Window, div, rems,
+};
 
-use datalith_ai::{AiConfig, ApiKind, Capability, GlobalConfig};
+use datalith_ai::{AiConfig, ApiKind, Capability, GlobalConfig, VaultSortingConfig};
+use datalith_ui::modal::Dialog;
 
 use super::SettingsView;
 use crate::app::ai;
@@ -60,6 +63,17 @@ pub(super) struct ModelEdit {
     focus_handle: FocusHandle,
 }
 
+/// Marker for opening the vault extra-instructions edit dialog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct InstructionsTarget;
+
+/// The open vault extra-instructions edit dialog.
+pub(super) struct InstructionsEdit {
+    vault_root: std::path::PathBuf,
+    text: Entity<TextareaState>,
+    focus_handle: FocusHandle,
+}
+
 impl SettingsView {
     pub(super) fn ai_groups(cx: &Context<DatalithView>) -> Vec<SettingGroup> {
         vec![
@@ -72,9 +86,12 @@ impl SettingsView {
             SettingGroup::new().title("Sorting").items(vec![
                 Self::sorting_model_item(),
                 Self::max_depth_item(),
+                Self::branching_item(),
+                Self::branch_margin_item(),
                 Self::config_file_item(),
             ]),
-            SettingGroup::new().title("Vault Folders").items(vec![
+            SettingGroup::new().title("Vault Sorting").items(vec![
+                Self::extra_instructions_item(cx),
                 Self::inbox_folders_item(cx),
                 Self::excluded_folders_item(cx),
                 Self::folder_purposes_item(cx),
@@ -93,8 +110,107 @@ impl SettingsView {
         if let Some(edit) = &self.folder_edit {
             return folder::render_folder_edit(edit, cx);
         }
+        if let Some(edit) = &self.instructions_edit {
+            return render_instructions_edit(edit, cx);
+        }
         div().into_any_element()
     }
+
+    /// Build the pending extra-instructions dialog when triggered from AI settings.
+    pub(crate) fn ensure_instructions_edit(
+        &mut self,
+        vault_root: Option<&std::path::Path>,
+        window: &mut Window,
+        cx: &mut Context<DatalithView>,
+    ) {
+        if self.instructions_edit_target.is_none() {
+            self.instructions_edit = None;
+            return;
+        }
+        if self.instructions_edit.is_some() {
+            return;
+        }
+        let Some(vault_root) = vault_root.map(std::path::Path::to_path_buf) else {
+            self.instructions_edit_target = None;
+            return;
+        };
+        let initial = match VaultSortingConfig::load(&vault_root) {
+            Ok(config) => config.extra_instructions,
+            Err(error) => {
+                self.instructions_edit_target = None;
+                window.push_notification(notifications::ai_config_load_failed(&error), cx);
+                return;
+            }
+        };
+        let text = cx.new(|cx| {
+            let state = TextareaState::new(window, cx)
+                .placeholder("Vault-specific sorting rules (e.g. prefer active project folders)");
+            match initial {
+                Some(value) => state.default_value(value),
+                None => state,
+            }
+        });
+        let focus_handle = cx.focus_handle();
+        text.read(cx).focus_handle(cx).focus(window, cx);
+        self.instructions_edit = Some(InstructionsEdit {
+            vault_root,
+            text,
+            focus_handle,
+        });
+        cx.notify();
+    }
+
+    fn save_instructions_edit(&mut self, window: &mut Window, cx: &mut Context<DatalithView>) {
+        let Some(edit) = self.instructions_edit.as_ref() else {
+            return;
+        };
+        let text = edit.text.read(cx).value().to_string();
+        if let Err(error) = VaultSortingConfig::set_extra_instructions(&edit.vault_root, &text) {
+            window.push_notification(notifications::ai_config_save_failed(&error), cx);
+            return;
+        }
+        self.instructions_edit = None;
+        self.instructions_edit_target = None;
+        cx.notify();
+    }
+
+    fn close_instructions_edit(&mut self, _window: &mut Window, cx: &mut Context<DatalithView>) {
+        self.instructions_edit = None;
+        self.instructions_edit_target = None;
+        cx.notify();
+    }
+
+    pub(super) fn clear_extra_instructions(
+        vault_root: &std::path::Path,
+        window: &mut Window,
+        cx: &mut Context<DatalithView>,
+    ) {
+        if let Err(error) = VaultSortingConfig::set_extra_instructions(vault_root, "") {
+            window.push_notification(notifications::ai_config_save_failed(&error), cx);
+            return;
+        }
+        cx.notify();
+    }
+}
+
+fn render_instructions_edit(edit: &InstructionsEdit, cx: &Context<DatalithView>) -> AnyElement {
+    Dialog::new(
+        "ai-extra-instructions",
+        &edit.focus_handle,
+        |view: &mut DatalithView, window, cx| view.settings.close_instructions_edit(window, cx),
+    )
+    .title("Extra sorting instructions")
+    .w(rems(40.))
+    .child(dialog::field("Instructions"))
+    .child(Textarea::new(&edit.text).h(rems(9.)))
+    .child(dialog::hint(
+        "Appended to the sorting prompt for this vault. Leave empty to clear.",
+        cx,
+    ))
+    .save(|view: &mut DatalithView, window, cx| {
+        view.settings.save_instructions_edit(window, cx);
+    })
+    .render(cx)
 }
 
 /// The parsed registry cached by file stamp:
@@ -230,11 +346,9 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Cached vault folder rules, re-parsed only when `<vault>/.datalith/folders.toml` changes.
+/// Cached vault folder rules, re-parsed only when `folders.toml` changes.
 pub(super) fn cached_purposes(vault_root: &std::path::Path) -> datalith_ai::Purposes {
-    let file = vault_root
-        .join(datalith_vault::DATALITH_DIR_NAME)
-        .join(datalith_ai::sorting::purposes::PURPOSES_FILE);
+    let file = datalith_ai::Purposes::file(vault_root);
     let stamp = std::fs::metadata(&file)
         .ok()
         .and_then(|meta| Some((meta.modified().ok()?, meta.len())));
@@ -256,5 +370,41 @@ pub(super) fn cached_purposes(vault_root: &std::path::Path) -> datalith_ai::Purp
             .map_or_else(datalith_ai::Purposes::default, |cached| {
                 cached.purposes.clone()
             })
+    })
+}
+
+struct CachedVaultSorting {
+    vault_root: std::path::PathBuf,
+    stamp: Option<(std::time::SystemTime, u64)>,
+    config: VaultSortingConfig,
+}
+
+thread_local! {
+    static VAULT_SORTING_CACHE: std::cell::RefCell<Option<CachedVaultSorting>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Cached vault sorting overrides, re-parsed only when `sorting.toml` changes.
+pub(super) fn cached_vault_sorting(vault_root: &std::path::Path) -> VaultSortingConfig {
+    let file = VaultSortingConfig::file(vault_root);
+    let stamp = std::fs::metadata(&file)
+        .ok()
+        .and_then(|meta| Some((meta.modified().ok()?, meta.len())));
+    VAULT_SORTING_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let stale = cache
+            .as_ref()
+            .is_none_or(|cached| cached.vault_root != vault_root || cached.stamp != stamp);
+        if stale {
+            let config = VaultSortingConfig::load(vault_root).unwrap_or_default();
+            *cache = Some(CachedVaultSorting {
+                vault_root: vault_root.to_path_buf(),
+                stamp,
+                config,
+            });
+        }
+        cache
+            .as_ref()
+            .map_or_else(VaultSortingConfig::default, |cached| cached.config.clone())
     })
 }
