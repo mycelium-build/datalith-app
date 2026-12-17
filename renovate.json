@@ -46,7 +46,7 @@
       }
     },
     {
-      "description": "cargo-packager-updater still uses reqwest 0.12: 0.13 would add a second reqwest and the aws-lc-rs crypto provider (a cmake-built C library) next to ring. Lift this once cargo-packager-updater moves to reqwest 0.13.",
+      "description": "deny.toml allows a single reqwest, and cargo-packager-updater still pulls 0.12: a 0.13 PR could only fail. When the cargo-packager-updater update moving to reqwest 0.13 fails license-compliance on reqwest duplicates, drop this rule in that PR.",
       "matchPackageNames": [
         "reqwest"
       ],
