@@ -44,6 +44,13 @@
         ],
         "executionMode": "branch"
       }
+    },
+    {
+      "description": "cargo-packager-updater still uses reqwest 0.12: 0.13 would add a second reqwest and the aws-lc-rs crypto provider (a cmake-built C library) next to ring. Lift this once cargo-packager-updater moves to reqwest 0.13.",
+      "matchPackageNames": [
+        "reqwest"
+      ],
+      "allowedVersions": "<0.13"
     }
   ],
   "customManagers": [
