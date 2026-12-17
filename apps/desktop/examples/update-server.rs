@@ -64,7 +64,8 @@ fn prepare(directory: PathBuf, endpoint: String) -> anyhow::Result<(Fixture, Str
         std::fs::remove_file(&marker)?;
     }
     let bundle = prepare_bundle(&directory, &marker)?;
-    let keys = minisign::KeyPair::generate_unencrypted_keypair()?;
+    // The updater verifies with minisign-verify, which only accepts Ed25519.
+    let keys = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)?;
     let pubkey = STANDARD.encode(keys.pk.to_box()?.to_string());
     let signature =
         STANDARD.encode(minisign::sign(None, &keys.sk, bundle.as_slice(), None, None)?.to_string());

@@ -240,7 +240,9 @@ mod tests {
     }
 
     fn keypair() -> minisign::KeyPair {
-        minisign::KeyPair::generate_unencrypted_keypair().expect("keypair")
+        // The updater verifies with minisign-verify, which only accepts Ed25519.
+        minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
+            .expect("keypair")
     }
 
     fn sign(keypair: &minisign::KeyPair, bytes: &[u8]) -> String {
