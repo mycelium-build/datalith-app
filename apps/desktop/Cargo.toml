@@ -25,7 +25,8 @@ datalith-server.workspace = true
 datalith-ui.workspace = true
 datalith-vault.workspace = true
 gpui-kit.workspace = true
-reqwest_client.workspace = true
+reqwest.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 cargo-packager-updater.workspace = true
 anyhow.workspace = true
 futures.workspace = true

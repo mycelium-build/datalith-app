@@ -231,7 +231,7 @@ mod tests {
     #[test]
     fn third_party_notices_cover_gpui_components() {
         assert!(THIRD_PARTY_NOTICES.contains("Apache-2.0"));
-        assert!(THIRD_PARTY_NOTICES.contains("gpui-pre-sum-tree"));
+        assert!(THIRD_PARTY_NOTICES.contains("gpui_sum_tree"));
     }
 
     #[test]
