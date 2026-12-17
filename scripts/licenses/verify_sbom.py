@@ -4,9 +4,9 @@
 Usage: verify_sbom.py <sbom.json> <version> <Cargo.lock>
 
 Checks that the SBOM is SPDX JSON, identifies Datalith, and lists every GPUI crate
-(gpui-kit, gpui-component, gpui-pre*) that the released Cargo.lock resolves. Reading the
-list from the lockfile keeps the check in step with gpui-kit upgrades, which add and drop
-gpui-pre crates. Bundled assets are covered by assets/licenses.toml.
+(gpui, gpui-kit, gpui-component and the other gpui* crates) that the released Cargo.lock
+resolves. Reading the list from the lockfile keeps the check in step with gpui-kit upgrades,
+which add and drop GPUI crates. Bundled assets are covered by assets/licenses.toml.
 
 Exit codes follow the LICENSE-E* prefixes.
 """
@@ -17,8 +17,8 @@ import json
 import sys
 import tomllib
 
-GPUI_PREFIXES = ("gpui-kit", "gpui-component", "gpui-pre")
-ALWAYS_REQUIRED = {"gpui-kit", "gpui-component", "gpui-pre"}
+GPUI_PREFIX = "gpui"
+ALWAYS_REQUIRED = {"gpui", "gpui-kit", "gpui-component"}
 
 
 def fail(message: str) -> None:
@@ -38,7 +38,7 @@ def gpui_crates(lockfile: str) -> set[str]:
         for package in lock.get("package", [])
         if isinstance(package, dict) and isinstance(package.get("name"), str)
     }
-    return {name for name in names if name.startswith(GPUI_PREFIXES)}
+    return {name for name in names if name.startswith(GPUI_PREFIX)}
 
 
 def main() -> int:
