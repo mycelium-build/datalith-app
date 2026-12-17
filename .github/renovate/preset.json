@@ -92,10 +92,19 @@
       "commitMessagePrefix": "chore(deps):"
     },
     {
+      "description": "npm cannot move an overridden package in the lock file alone (EOVERRIDE): raise the override range instead.",
+      "matchDepTypes": [
+        "overrides"
+      ],
+      "matchCurrentValue": "/^\\^/",
+      "rangeStrategy": "bump"
+    },
+    {
       "description": "The gpui crates pin each other to exact versions: they can only move together.",
       "matchPackageNames": [
         "gpui-kit",
-        "/^gpui-pre/"
+        "gpui",
+        "/^gpui[-_]/"
       ],
       "groupName": "gpui",
       "separateMajorMinor": false,
