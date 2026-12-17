@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use futures::{AsyncReadExt as _, FutureExt as _, TryStreamExt as _, future::BoxFuture};
 use gpui_kit::http_client::{
-    AsyncBody, HttpClient, RedirectPolicy, Request, Response, Url, http::HeaderValue,
+    AsyncBody, HttpClient, RedirectPolicy, Request, RequestTimeout, Response, Url,
+    http::HeaderValue,
 };
 use reqwest::redirect;
 
@@ -55,17 +56,25 @@ impl HttpClient for ReqwestClient {
         // A caller that disables redirects must receive the 3xx itself.
         let client = match head.extensions.get::<RedirectPolicy>() {
             Some(RedirectPolicy::NoFollow) => self.no_follow.clone(),
-            _ => self.follow.clone(),
+            // reqwest cannot vary the redirect limit per request; GPUI only asks for FollowAll.
+            Some(RedirectPolicy::FollowLimit(_) | RedirectPolicy::FollowAll) | None => {
+                self.follow.clone()
+            }
         };
         let runtime = self.runtime.handle().clone();
         async move {
             let mut bytes = Vec::new();
             body.read_to_end(&mut bytes).await?;
-            let request = client
+            let mut request = client
                 .request(head.method, head.uri.to_string())
                 .headers(head.headers)
                 .body(bytes);
-            let response = runtime.spawn(request.send()).await??;
+            // Covers the whole exchange, body included: GPUI gives remote images 60 s.
+            if let Some(RequestTimeout(timeout)) = head.extensions.get::<RequestTimeout>() {
+                request = request.timeout(*timeout);
+            }
+            // Inside the runtime: send() arms the timeout, which needs tokio's timer.
+            let response = runtime.spawn(async move { request.send().await }).await??;
 
             let mut builder = Response::builder()
                 .status(response.status())
@@ -89,7 +98,9 @@ mod tests {
     use std::net::TcpListener;
 
     use futures::AsyncReadExt as _;
-    use gpui_kit::http_client::{AsyncBody, HttpClient as _};
+    use gpui_kit::http_client::{
+        AsyncBody, HttpClient as _, HttpRequestExt as _, RedirectPolicy, Request,
+    };
 
     use super::ReqwestClient;
 
@@ -117,12 +128,13 @@ mod tests {
             "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nimage",
         ]);
         let client = ReqwestClient::new().expect("client");
-        let mut response = futures::executor::block_on(client.get(
-            &format!("{base}/a.png"),
-            AsyncBody::empty(),
-            true,
-        ))
-        .expect("response");
+        // Built as GPUI's image loader builds it: redirects followed, a timeout set.
+        let request = Request::get(format!("{base}/a.png"))
+            .follow_redirects(RedirectPolicy::FollowAll)
+            .timeout(std::time::Duration::from_secs(60))
+            .body(AsyncBody::empty())
+            .expect("request");
+        let mut response = futures::executor::block_on(client.send(request)).expect("response");
         assert_eq!(response.status(), 200);
         let mut body = String::new();
         futures::executor::block_on(response.body_mut().read_to_string(&mut body)).expect("body");
@@ -152,5 +164,31 @@ mod tests {
         ))
         .expect("response");
         assert_eq!(response.status(), 200);
+    }
+
+    #[test]
+    fn request_timeout_is_honored() {
+        // A server that accepts the connection and never answers.
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        std::thread::spawn(move || {
+            let _held = listener.accept().expect("accept");
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        });
+        let client = ReqwestClient::new().expect("client");
+        let request = Request::get(format!("http://{addr}/a.png"))
+            .timeout(std::time::Duration::from_secs(1))
+            .body(AsyncBody::empty())
+            .expect("request");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(futures::executor::block_on(client.send(request)).is_err());
+        });
+        let outcome = rx.recv_timeout(std::time::Duration::from_secs(10));
+        assert_eq!(
+            outcome,
+            Ok(true),
+            "a 1 s RequestTimeout must fail the request well before 10 s"
+        );
     }
 }
