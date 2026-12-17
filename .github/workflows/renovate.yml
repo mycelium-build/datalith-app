@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 50
     env:
       # renovate: datasource=npm depName=renovate
-      RENOVATE_VERSION: 45.20.7
+      RENOVATE_VERSION: 45.34.1
       # renovate: datasource=npm depName=npm
       NPM_VERSION: 11.21.3
     steps:
@@ -60,7 +60,7 @@ jobs:
 
       # For scripts/renovate-post-upgrade.sh, which regenerates the notices in Cargo updates.
       - name: Install cargo-about
-        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-about@${{ env.CARGO_ABOUT_VERSION }}
 
