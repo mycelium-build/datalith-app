@@ -233,11 +233,15 @@ pub fn remove_batch_sort_notification(batch_id: u64, cx: &mut App) {
 pub fn batch_sort_applied(
     moved: usize,
     failed: usize,
+    first_error: Option<&str>,
     on_undo: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Notification {
     let notification_id = rand::random::<u64>();
     let message = if failed > 0 {
-        format!("Moved {moved} note(s), {failed} failed")
+        first_error.map_or_else(
+            || format!("Moved {moved} note(s), {failed} failed"),
+            |reason| format!("Moved {moved} note(s), {failed} failed, {reason}"),
+        )
     } else {
         format!("Moved {moved} note(s)")
     };
@@ -246,8 +250,9 @@ pub fn batch_sort_applied(
     } else {
         Notification::success(message)
     };
+    let autohide = failed == 0;
     if moved == 0 {
-        return base.autohide(true);
+        return base.autohide(autohide);
     }
     let on_undo = Rc::new(on_undo);
     base.id1::<BatchSortApplied>(("batch-sort-applied", notification_id))
@@ -264,11 +269,23 @@ pub fn batch_sort_applied(
                     on_undo(window, cx);
                 })
         })
-        .autohide(true)
+        .autohide(autohide)
 }
 
-pub fn batch_sort_undone(restored: usize) -> Notification {
-    Notification::info(format!("Moved {restored} note(s) back"))
+pub fn batch_sort_undone(
+    restored: usize,
+    failed: usize,
+    first_error: Option<&str>,
+) -> Notification {
+    if failed > 0 {
+        let message = first_error.map_or_else(
+            || format!("Moved {restored} note(s) back, {failed} failed"),
+            |reason| format!("Moved {restored} note(s) back, {failed} failed, {reason}"),
+        );
+        Notification::warning(message).autohide(false)
+    } else {
+        Notification::info(format!("Moved {restored} note(s) back"))
+    }
 }
 
 pub fn purpose_saved(folder: &Path) -> Notification {
