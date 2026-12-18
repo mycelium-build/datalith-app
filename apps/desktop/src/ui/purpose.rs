@@ -96,7 +96,10 @@ impl DatalithView {
         .map(|relative| relative.unwrap_or_else(|| ".".to_string()))
         .and_then(|key| Purposes::set_entry(&root, &key, &text, edit.exclude, edit.inbox))
         {
-            Ok(()) => notifications::purpose_saved(&edit.folder),
+            Ok(()) => {
+                crate::ui::settings::SettingsView::invalidate_purposes_cache();
+                notifications::purpose_saved(&edit.folder)
+            }
             Err(error) => notifications::purpose_save_failed(&error),
         };
         window.push_notification(notification, cx);
