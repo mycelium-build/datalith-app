@@ -226,6 +226,62 @@ impl Purposes {
         purposes.save(vault_root)
     }
 
+    /// Remap any folder rules under `old_folder` (the folder itself and its descendants)
+    /// to `new_folder` after a folder rename or move.
+    ///
+    /// Returns `Ok(true)` when `folders.toml` was updated,
+    /// or `Ok(false)` when the store does not exist or had no matching entries.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `folders.toml` exists but cannot be parsed or written, or when
+    /// either folder path cannot be mapped into `vault_root`.
+    pub fn rename_folder(vault_root: &Path, old_folder: &Path, new_folder: &Path) -> Result<bool> {
+        if !datalith_vault::source::is_file(&Self::file(vault_root)) {
+            return Ok(false);
+        }
+        let Some(old_key) = folder_key_for_rename(old_folder, vault_root)? else {
+            return Ok(false);
+        };
+        let Some(new_key) = folder_key_for_rename(new_folder, vault_root)? else {
+            return Ok(false);
+        };
+        if old_key == new_key {
+            return Ok(false);
+        }
+
+        let mut purposes = Self::load(vault_root)?;
+        let old_prefix = format!("{old_key}/");
+        let matching: Vec<(String, String)> = purposes
+            .entries
+            .keys()
+            .filter_map(|key| {
+                if key == &old_key {
+                    Some((key.clone(), new_key.clone()))
+                } else {
+                    key.strip_prefix(&old_prefix)
+                        .map(|suffix| (key.clone(), format!("{new_key}/{suffix}")))
+                }
+            })
+            .collect();
+        if matching.is_empty() {
+            return Ok(false);
+        }
+
+        let mut remapped = Vec::with_capacity(matching.len());
+        for (old, new) in matching {
+            if let Some(mut entry) = purposes.entries.remove(&old) {
+                entry.path.clone_from(&new);
+                remapped.push((new, entry));
+            }
+        }
+        for (new, entry) in remapped {
+            purposes.entries.insert(new, entry);
+        }
+        purposes.save(vault_root)?;
+        Ok(true)
+    }
+
     fn upsert(&mut self, folder: &str, text: &str, exclude: bool, inbox: bool) {
         let entry = PurposeEntry {
             path: folder.to_string(),
@@ -282,6 +338,23 @@ impl Purposes {
             .map_or_else(|| state.clone(), |channel| state.join(channel))
             .join(PURPOSES_FILE)
     }
+}
+
+/// Relativizes a folder path for [`Purposes::rename_folder`],
+/// handling paths that were already moved off disk (where `canonicalize` on the full path would fail).
+fn folder_key_for_rename(path: &Path, vault_root: &Path) -> Result<Option<String>> {
+    if let Ok(key) = datalith_vault::path::path_to_vault_relative(path, vault_root) {
+        return Ok(key);
+    }
+    let canonical_root = datalith_vault::path::normalized_path(vault_root);
+    let resolved = if path.exists() {
+        datalith_vault::path::normalized_path(path)
+    } else if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+        datalith_vault::path::normalized_path(parent).join(name)
+    } else {
+        datalith_vault::path::normalized_path(path)
+    };
+    datalith_vault::path::path_to_vault_relative(resolved, canonical_root)
 }
 
 #[cfg(test)]
@@ -444,5 +517,51 @@ mod tests {
             .map_or_else(|| state.clone(), |channel| state.join(channel))
             .join(PURPOSES_FILE);
         assert_eq!(path, expected);
+    }
+
+    #[test]
+    fn rename_folder_remaps_folder_and_descendants_without_touching_siblings() {
+        let root = vault("rename");
+        Purposes::set_entry(&root, "Projects", "Active projects", false, false).unwrap();
+        Purposes::set_entry(&root, "Projects/Sub", "Sub project", true, false).unwrap();
+        Purposes::set_entry(&root, "Projects/Sub/Inbox", "", false, true).unwrap();
+        Purposes::set_entry(&root, "ProjectsArchive", "Keep untouched", true, false).unwrap();
+
+        let updated =
+            Purposes::rename_folder(&root, &root.join("Projects"), &root.join("Work")).unwrap();
+        assert!(updated);
+
+        let store = Purposes::load(&root).unwrap();
+        assert!(store.entry("Projects").is_none());
+        assert!(store.entry("Projects/Sub").is_none());
+        assert!(store.entry("Projects/Sub/Inbox").is_none());
+
+        assert_eq!(store.text("Work"), Some("Active projects"));
+        let sub = store.entry("Work/Sub").unwrap();
+        assert_eq!(sub.text, "Sub project");
+        assert!(sub.exclude);
+        assert!(store.is_inbox("Work/Sub/Inbox"));
+        assert_eq!(store.text("ProjectsArchive"), Some("Keep untouched"));
+        assert!(store.is_excluded("ProjectsArchive"));
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rename_folder_is_noop_when_store_is_missing_or_unrelated() {
+        let root = std::env::temp_dir().join(format!(
+            "datalith-ai-purposes-rename-noop-{:032x}",
+            rand::random::<u128>()
+        ));
+        fs::create_dir_all(&root).unwrap();
+
+        assert!(!Purposes::rename_folder(&root, &root.join("A"), &root.join("B")).unwrap());
+        assert!(!Purposes::file(&root).exists());
+
+        Purposes::set(&root, "Other", "Keep").unwrap();
+        assert!(!Purposes::rename_folder(&root, &root.join("A"), &root.join("B")).unwrap());
+        assert_eq!(Purposes::load(&root).unwrap().text("Other"), Some("Keep"));
+
+        fs::remove_dir_all(root).unwrap();
     }
 }

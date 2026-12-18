@@ -255,6 +255,18 @@ impl DatalithView {
             return Ok(None);
         };
         let result = file_ops::rename(&catalog, old_path, new_path)?;
+        if datalith_vault::source::is_dir(new_path)
+            && let Some(root) = self.root_path.as_deref()
+        {
+            match datalith_ai::Purposes::rename_folder(root, old_path, new_path) {
+                Ok(true) => crate::ui::settings::SettingsView::invalidate_purposes_cache(),
+                Ok(false) => {}
+                Err(error) => {
+                    self.pending_notifications
+                        .push(notifications::purpose_save_failed(&error));
+                }
+            }
+        }
         self.tabs.rename_path(old_path, new_path);
         if let Some(super::PendingOpen::Open(path) | super::PendingOpen::Created(path)) =
             self.pending_open.as_mut()
