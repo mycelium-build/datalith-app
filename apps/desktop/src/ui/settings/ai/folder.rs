@@ -237,33 +237,44 @@ impl SettingsView {
             );
             return;
         }
+        let key = match canonical_folder_key(&edit.vault_root, &folder) {
+            Ok(key) => key,
+            Err(error) => {
+                window.push_notification(
+                    notifications::ai_settings_change_rejected(&error.to_string()),
+                    cx,
+                );
+                return;
+            }
+        };
         if !matches!(edit.target, FolderTarget::EditPurpose(_))
-            && folder != "."
-            && !source::is_dir(&edit.vault_root.join(&folder))
+            && key != "."
+            && !source::is_dir(&edit.vault_root.join(&key))
         {
             window.push_notification(
                 notifications::ai_settings_change_rejected(&format!(
-                    "Folder \"{folder}\" does not exist in this vault."
+                    "Folder \"{key}\" does not exist in this vault."
                 )),
                 cx,
             );
             return;
         }
         let result = match &edit.target {
-            FolderTarget::AddInbox => Purposes::set_inbox(&edit.vault_root, &folder, true),
-            FolderTarget::AddExclude => Purposes::set_excluded(&edit.vault_root, &folder, true),
+            FolderTarget::AddInbox => Purposes::set_inbox(&edit.vault_root, &key, true),
+            FolderTarget::AddExclude => Purposes::set_excluded(&edit.vault_root, &key, true),
             FolderTarget::NewPurpose | FolderTarget::EditPurpose(_) => {
                 let text = edit
                     .purpose
                     .as_ref()
                     .map_or_default(|textarea| textarea.read(cx).value().to_string());
-                Purposes::set_entry(&edit.vault_root, &folder, &text, edit.exclude, edit.inbox)
+                Purposes::set_entry(&edit.vault_root, &key, &text, edit.exclude, edit.inbox)
             }
         };
         if let Err(error) = result {
             window.push_notification(notifications::purpose_save_failed(&error), cx);
             return;
         }
+        Self::invalidate_purposes_cache();
         self.folder_edit = None;
         self.folder_edit_target = None;
         cx.notify();
@@ -291,6 +302,7 @@ impl SettingsView {
             window.push_notification(notifications::purpose_save_failed(&error), cx);
             return;
         }
+        Self::invalidate_purposes_cache();
         cx.notify();
     }
 
@@ -305,6 +317,7 @@ impl SettingsView {
             window.push_notification(notifications::purpose_save_failed(&error), cx);
             return;
         }
+        Self::invalidate_purposes_cache();
         cx.notify();
     }
 
@@ -319,6 +332,7 @@ impl SettingsView {
             window.push_notification(notifications::purpose_save_failed(&error), cx);
             return;
         }
+        Self::invalidate_purposes_cache();
         cx.notify();
     }
 }
@@ -671,6 +685,20 @@ fn highlight_in(text: &str, needle: &str) -> Option<Range<usize>> {
     })
 }
 
+/// Normalizes a typed folder rule into a canonical vault-relative key (`"."` for the root),
+/// rejecting paths that resolve outside `vault_root`.
+fn canonical_folder_key(vault_root: &Path, raw: &str) -> anyhow::Result<String> {
+    let normalized_input = raw.replace('\\', "/");
+    let candidate = vault_root.join(&normalized_input);
+    let key = datalith_vault::path::path_to_vault_relative(
+        datalith_vault::path::normalized_path(&candidate),
+        datalith_vault::path::normalized_path(vault_root),
+    )
+    .map_err(|_| anyhow::anyhow!("Folder \"{raw}\" is outside this vault."))?
+    .unwrap_or_else(|| ".".to_string());
+    Ok(key)
+}
+
 /// All non-hidden folders inside `vault_root`, sorted by vault-relative `/` path.
 fn vault_folders(vault_root: &Path) -> Vec<String> {
     let mut out = Vec::new();
@@ -697,5 +725,34 @@ fn collect_folders(dir: &Path, vault_root: &Path, remaining_depth: usize, out: &
             out.push(rel);
         }
         collect_folders(&path, vault_root, remaining_depth.saturating_sub(1), out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::canonical_folder_key;
+
+    #[test]
+    fn canonical_folder_key_normalizes_and_rejects_outside_paths() {
+        let root = std::env::temp_dir().join(format!(
+            "datalith-folder-key-{:032x}",
+            rand::random::<u128>()
+        ));
+        std::fs::create_dir_all(root.join("Notes/Sub")).unwrap();
+
+        assert_eq!(canonical_folder_key(&root, "Notes/").unwrap(), "Notes");
+        assert_eq!(
+            canonical_folder_key(&root, "./Notes/Sub/").unwrap(),
+            "Notes/Sub"
+        );
+        assert_eq!(
+            canonical_folder_key(&root, "Notes\\Sub").unwrap(),
+            "Notes/Sub"
+        );
+        assert_eq!(canonical_folder_key(&root, ".").unwrap(), ".");
+        assert!(canonical_folder_key(&root, "/tmp").is_err());
+        assert!(canonical_folder_key(&root, "../outside").is_err());
+
+        let _ = std::fs::remove_dir_all(root);
     }
 }
