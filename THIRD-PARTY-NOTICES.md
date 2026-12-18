@@ -6092,7 +6092,7 @@ Used by:
 - `ctutils` 0.4.9 — `Apache-2.0 OR MIT` — <https://github.com/RustCrypto/utils>
 - `encode_unicode` 1.0.0 — `Apache-2.0 OR MIT` — <https://github.com/tormol/encode_unicode>
 - `encoding_rs` 0.8.44 — `(Apache-2.0 OR MIT) AND BSD-3-Clause` — <https://github.com/hsivonen/encoding_rs>
-- `kurbo` 0.13.1 — `Apache-2.0 OR MIT` — <https://github.com/linebender/kurbo>
+- `kurbo` 0.13.2 — `Apache-2.0 OR MIT` — <https://github.com/linebender/kurbo>
 - `miette` 7.6.0 — `Apache-2.0` — <https://github.com/zkat/miette>
 - `multiversion-macros` 0.8.1 — `MIT OR Apache-2.0` — <https://github.com/calebzulawski/multiversion>
 - `multiversion` 0.8.1 — `MIT OR Apache-2.0` — <https://github.com/calebzulawski/multiversion>
@@ -8348,8 +8348,9 @@ Used by:
 - `sys-locale` 0.3.2 — `MIT OR Apache-2.0` — <https://github.com/1Password/sys-locale>
 - `unicode-linebreak` 0.1.5 — `Apache-2.0` — <https://github.com/axelf4/unicode-linebreak>
 - `ureq` 3.6.0 — `MIT OR Apache-2.0` — <https://github.com/algesten/ureq>
-- `zune-core` 0.5.4 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/etemesi254/zune-image>
-- `zune-jpeg` 0.5.15 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg>
+- `zune-core` 0.5.5 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/etemesi254/zune-image>
+- `zune-inflate` 0.2.55 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/etemesi254/zune-image/tree/dev/crates/zune-inflate>
+- `zune-jpeg` 0.5.17 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg>
 ```
                                  Apache License
                            Version 2.0, January 2004
@@ -8784,7 +8785,7 @@ Used by:
 - `serde_spanned` 1.1.3 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
 - `toml` 1.2.3+spec-1.1.0 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
 - `toml_datetime` 1.1.3+spec-1.1.0 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
-- `toml_edit` 0.25.21+spec-1.1.0 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
+- `toml_edit` 0.25.22+spec-1.1.0 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
 - `toml_parser` 1.1.7+spec-1.1.0 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
 - `toml_writer` 1.2.0+spec-1.1.0 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
 ```
@@ -13705,7 +13706,7 @@ Used by:
 - `async-channel` 2.5.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-channel>
 - `async-executor` 1.14.1 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-executor>
 - `async-fs` 2.3.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-fs>
-- `async-io` 2.6.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-io>
+- `async-io` 2.7.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-io>
 - `async-lock` 3.5.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-lock>
 - `async-net` 2.0.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-net>
 - `async-process` 2.6.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-process>
@@ -13721,7 +13722,7 @@ Used by:
 - `blocking` 1.7.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/blocking>
 - `bstr` 1.14.0 — `MIT OR Apache-2.0` — <https://github.com/BurntSushi/bstr>
 - `bumpalo` 3.20.4 — `MIT OR Apache-2.0` — <https://github.com/fitzgen/bumpalo>
-- `cc` 1.14.0 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/cc-rs>
+- `cc` 1.15.0 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/cc-rs>
 - `cexpr` 0.6.0 — `Apache-2.0 OR MIT` — <https://github.com/jethrogb/rust-cexpr>
 - `cfg-if` 1.0.5 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/cfg-if>
 - `cmake` 0.1.58 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/cmake-rs>
@@ -13768,7 +13769,7 @@ Used by:
 - `heck` 0.5.0 — `MIT OR Apache-2.0` — <https://github.com/withoutboats/heck>
 - `html5ever` 0.27.0 — `MIT OR Apache-2.0` — <https://github.com/servo/html5ever>
 - `httparse` 1.10.1 — `MIT OR Apache-2.0` — <https://github.com/seanmonstar/httparse>
-- `hyper-rustls` 0.27.10 — `Apache-2.0 OR ISC OR MIT` — <https://github.com/rustls/hyper-rustls>
+- `hyper-rustls` 0.27.11 — `Apache-2.0 OR ISC OR MIT` — <https://github.com/rustls/hyper-rustls>
 - `idna` 1.1.0 — `MIT OR Apache-2.0` — <https://github.com/servo/rust-url/>
 - `idna_adapter` 1.2.2 — `Apache-2.0 OR MIT` — <https://github.com/hsivonen/idna_adapter>
 - `indexmap` 2.15.0 — `Apache-2.0 OR MIT` — <https://github.com/indexmap-rs/indexmap>
@@ -13777,7 +13778,7 @@ Used by:
 - `itertools` 0.12.1 — `MIT OR Apache-2.0` — <https://github.com/rust-itertools/itertools>
 - `itertools` 0.14.0 — `MIT OR Apache-2.0` — <https://github.com/rust-itertools/itertools>
 - `itertools` 0.15.0 — `MIT OR Apache-2.0` — <https://github.com/rust-itertools/itertools>
-- `jobserver` 0.1.35 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/jobserver-rs>
+- `jobserver` 0.1.36 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/jobserver-rs>
 - `khronos-egl` 6.0.0 — `MIT OR Apache-2.0` — <https://github.com/timothee-haudebourg/khronos-egl>
 - `lazy_static` 1.5.1 — `MIT OR Apache-2.0` — <https://github.com/rust-lang-nursery/lazy-static.rs>
 - `lazycell` 1.3.0 — `MIT OR Apache-2.0` — <https://github.com/indiv0/lazycell>
@@ -14513,7 +14514,7 @@ Used by:
 - `aes` 0.8.4 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/block-ciphers>
 - `aes` 0.9.4 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/block-ciphers>
 - `block-buffer` 0.10.4 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/utils>
-- `block-buffer` 0.12.2 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/utils>
+- `block-buffer` 0.12.3 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/utils>
 - `block-padding` 0.4.2 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/utils>
 - `cbc` 0.2.1 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/block-modes>
 - `chacha20` 0.10.2 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/stream-ciphers>
@@ -18140,8 +18141,8 @@ SPDX identifier: `Apache-2.0`
 Used by:
 
 - `ctor` 0.2.9 — `Apache-2.0 OR MIT` — <https://github.com/mmastrac/rust-ctor>
-- `ctor` 1.0.14 — `Apache-2.0 OR MIT` — <https://github.com/mmastrac/linktime>
-- `link-section` 0.19.4 — `Apache-2.0 OR MIT` — <https://github.com/mmastrac/linktime>
+- `ctor` 1.0.15 — `Apache-2.0 OR MIT` — <https://github.com/mmastrac/linktime>
+- `link-section` 0.19.5 — `Apache-2.0 OR MIT` — <https://github.com/mmastrac/linktime>
 - `linktime-proc-macro` 0.2.3 — `Apache-2.0 OR MIT` — <https://github.com/mmastrac/linktime>
 ```
 Apache License
@@ -18653,8 +18654,8 @@ Used by:
 - `async-trait` 0.1.92 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/async-trait>
 - `aws-lc-sys` 0.48.0 — `ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)` — <https://github.com/aws/aws-lc-rs>
 - `basic-toml` 0.1.10 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/basic-toml>
-- `bon-macros` 3.10.3 — `MIT OR Apache-2.0` — <https://github.com/elastio/bon>
-- `bon` 3.10.3 — `MIT OR Apache-2.0` — <https://github.com/elastio/bon>
+- `bon-macros` 3.11.0 — `MIT OR Apache-2.0` — <https://github.com/elastio/bon>
+- `bon` 3.11.0 — `MIT OR Apache-2.0` — <https://github.com/elastio/bon>
 - `cargo-packager-updater` 0.2.3 — `Apache-2.0 OR MIT` — <https://github.com/crabnebula-dev/cargo-packager>
 - `cargo-packager-utils` 0.1.1 — `Apache-2.0 OR MIT` — <https://github.com/crabnebula-dev/cargo-packager>
 - `dirs-sys` 0.4.1 — `MIT OR Apache-2.0` — <https://github.com/dirs-dev/dirs-sys-rs>
@@ -18667,7 +18668,7 @@ Used by:
 - `dunce` 1.0.5 — `CC0-1.0 OR MIT-0 OR Apache-2.0` — <https://gitlab.com/kornelski/dunce>
 - `dyn-clone` 1.0.20 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/dyn-clone>
 - `enumn` 0.1.14 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/enumn>
-- `erased-serde` 0.4.11 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/erased-serde>
+- `erased-serde` 0.4.12 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/erased-serde>
 - `etagere` 0.2.15 — `MIT OR Apache-2.0` — <https://github.com/nical/etagere>
 - `fastbloom` 0.14.1 — `MIT OR Apache-2.0` — <https://github.com/tomtomwombat/fastbloom/>
 - `fdeflate` 0.3.7 — `MIT OR Apache-2.0` — <https://github.com/image-rs/fdeflate>
@@ -18681,7 +18682,7 @@ Used by:
 - `ident_case` 1.0.1 — `MIT OR Apache-2.0` — <https://github.com/TedDriggs/ident_case>
 - `image-webp` 0.2.5 — `MIT OR Apache-2.0` — <https://github.com/image-rs/image-webp>
 - `image` 0.25.10 — `MIT OR Apache-2.0` — <https://github.com/image-rs/image>
-- `inventory` 0.3.25 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/inventory>
+- `inventory` 0.3.27 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/inventory>
 - `itoa` 1.0.19 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/itoa>
 - `khronos_api` 3.1.0 — `Apache-2.0` — <https://github.com/brendanzab/gl-rs/>
 - `libc` 0.2.191 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/libc>
@@ -18737,7 +18738,7 @@ Used by:
 - `ref-cast` 1.0.27 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/ref-cast>
 - `resvg` 0.49.0 — `Apache-2.0 OR MIT` — <https://github.com/linebender/resvg>
 - `rfc7239` 0.1.3 — `MIT OR Apache-2.0` — <https://github.com/icewind1991/rfc7239>
-- `rustc-hash` 2.1.4 — `Apache-2.0 OR MIT` — <https://github.com/rust-lang/rustc-hash>
+- `rustc-hash` 2.1.5 — `Apache-2.0 OR MIT` — <https://github.com/rust-lang/rustc-hash>
 - `rustversion` 1.0.23 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/rustversion>
 - `ryu` 1.0.23 — `Apache-2.0 OR BSL-1.0` — <https://github.com/dtolnay/ryu>
 - `semver` 1.0.28 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/semver>
@@ -18787,7 +18788,6 @@ Used by:
 - `wgpu-types` 31.0.1 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
 - `wgpu` 31.0.1 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
 - `yaml_serde` 0.10.7 — `MIT OR Apache-2.0` — <https://github.com/yaml/yaml-serde>
-- `zune-inflate` 0.2.54 — `MIT OR Apache-2.0 OR Zlib`
 ```
 Apache License
 Version 2.0, January 2004
@@ -23188,7 +23188,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `tracing-appender` 0.2.5 — `MIT` — <https://github.com/tokio-rs/tracing>
+- `tracing-appender` 0.2.6 — `MIT` — <https://github.com/tokio-rs/tracing>
 - `tracing-attributes` 0.1.32 — `MIT` — <https://github.com/tokio-rs/tracing>
 - `tracing-core` 0.1.37 — `MIT` — <https://github.com/tokio-rs/tracing>
 - `tracing-log` 0.2.0 — `MIT` — <https://github.com/tokio-rs/tracing>
@@ -23461,9 +23461,9 @@ SPDX identifier: `MIT`
 Used by:
 
 - `zbus` 5.19.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
-- `zbus` 6.6.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
+- `zbus` 6.7.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
 - `zbus_macros` 5.19.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
-- `zbus_macros` 6.6.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
+- `zbus_macros` 6.7.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
 - `zbus_names` 4.3.5 — `MIT` — <https://github.com/z-galaxy/zbus/>
 - `zbus_utils` 6.2.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
 - `zbus_xml` 5.2.1 — `MIT` — <https://github.com/z-galaxy/zbus/>
@@ -26820,9 +26820,9 @@ Used by:
 - `icu_collator` 2.4.1 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
 - `icu_collator_data` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
 - `icu_collections` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
-- `icu_locale` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
+- `icu_locale` 2.4.1 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
 - `icu_locale_core` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
-- `icu_locale_data` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
+- `icu_locale_data` 2.4.1 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
 - `icu_locale_fallback` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
 - `icu_locale_fallback_data` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
 - `icu_normalizer` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
