@@ -371,15 +371,67 @@ fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+const MAX_SYMLINK_HOPS: usize = 32;
+
+/// Resolves `path` through symlinks so [`write_atomic`] writes to the target file
+/// without replacing the symlink itself.
+fn resolve_write_target(path: &Path) -> Result<std::borrow::Cow<'_, Path>> {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return Ok(std::borrow::Cow::Borrowed(path));
+    };
+    if !meta.file_type().is_symlink() {
+        return Ok(std::borrow::Cow::Borrowed(path));
+    }
+    match fs::canonicalize(path) {
+        Ok(real) => Ok(std::borrow::Cow::Owned(real)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let mut current = path.to_path_buf();
+            for _ in 0..MAX_SYMLINK_HOPS {
+                let Ok(meta) = fs::symlink_metadata(&current) else {
+                    return Ok(std::borrow::Cow::Owned(current));
+                };
+                if !meta.file_type().is_symlink() {
+                    return Ok(std::borrow::Cow::Owned(current));
+                }
+                let link_target = fs::read_link(&current)
+                    .with_context(|| format!("Failed to read symlink {}", current.display()))?;
+                current = if link_target.is_absolute() {
+                    link_target
+                } else {
+                    current
+                        .parent()
+                        .unwrap_or_else(|| Path::new(""))
+                        .join(link_target)
+                };
+            }
+            bail!("Too many levels of symbolic links: {}", path.display());
+        }
+        Err(error) => {
+            Err(error).with_context(|| format!("Failed to resolve symlink {}", path.display()))
+        }
+    }
+}
+
 /// Crash-safe replacement through a same-directory temporary file.
 ///
+/// Rejects read-only/embedded vault paths via [`source::ensure_writable`],
+/// preserves an existing target file's permissions,
+/// and writes through symlinks rather than replacing the link itself.
+/// On Unix, parent-directory fsync failures after a successful rename are logged rather than failing the write.
+///
 /// # Errors
-/// Returns an error when the file cannot be created, written or renamed into place.
+/// Returns an error when the path is read-only,
+/// a symlink cannot be resolved, or the file cannot be created, written, or renamed into place.
 pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {
-    let parent = path.parent().context("Path has no parent")?;
+    source::ensure_writable(path)?;
+    let target = resolve_write_target(path)?;
+    source::ensure_writable(&target)?;
+
+    let parent = target.parent().context("Path has no parent")?;
     fs::create_dir_all(parent)
         .with_context(|| format!("Failed to create directory: {}", parent.display()))?;
-    let file_name = path
+    let existing_permissions = fs::metadata(&target).ok().map(|meta| meta.permissions());
+    let file_name = target
         .file_name()
         .context("Path has no file name")?
         .to_string_lossy();
@@ -392,19 +444,35 @@ pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {
             .with_context(|| format!("Failed to create {}", temporary.display()))?;
         file.write_all(contents)
             .with_context(|| format!("Failed to write {}", temporary.display()))?;
+        #[cfg(unix)]
+        if let Some(permissions) = existing_permissions {
+            file.set_permissions(permissions)
+                .with_context(|| format!("Failed to set permissions on {}", temporary.display()))?;
+        }
         file.sync_all()
             .with_context(|| format!("Failed to flush {}", temporary.display()))?;
         drop(file);
-        fs::rename(&temporary, path)
-            .with_context(|| format!("Failed to replace {}", path.display()))?;
-        #[cfg(unix)]
-        fs::File::open(parent)?.sync_all()?;
+        #[cfg(not(unix))]
+        if let Some(permissions) = existing_permissions {
+            fs::set_permissions(&temporary, permissions)
+                .with_context(|| format!("Failed to set permissions on {}", temporary.display()))?;
+        }
+        fs::rename(&temporary, &target)
+            .with_context(|| format!("Failed to replace {}", target.display()))?;
         Ok(())
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
+        return result;
     }
-    result
+    #[cfg(unix)]
+    if let Err(error) = fs::File::open(parent).and_then(|dir| dir.sync_all()) {
+        eprintln!(
+            "Failed to sync parent directory {}: {error}",
+            parent.display()
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -489,6 +557,7 @@ mod tests {
         assert!(create(&root, "New Note.md", "").is_err());
         assert!(create_folder(&root).is_err());
         assert!(update(&note, "changed").is_err());
+        assert!(write_atomic(&note, b"changed").is_err());
         assert!(delete(&root, &note).is_err());
         assert!(duplicate(&note).is_err());
         assert!(rename(&catalog, &note, &root.join("Renamed.md")).is_err());
@@ -724,6 +793,35 @@ mod tests {
         let result = fs::read_to_string(&note).unwrap();
         assert!(result.contains("title: Renamed"));
         assert!(result.contains("line 4999"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_atomic_preserves_permissions_and_follows_symlinks() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+        let root = temp_vault("write-atomic");
+        let target = root.join("secret.toml");
+        fs::write(&target, "old").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+
+        let link = root.join("link.toml");
+        symlink(&target, &link).unwrap();
+
+        write_atomic(&link, b"new").unwrap();
+
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(fs::read_to_string(&target).unwrap(), "new");
+        assert_eq!(
+            fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         fs::remove_dir_all(root).unwrap();
     }
 }
