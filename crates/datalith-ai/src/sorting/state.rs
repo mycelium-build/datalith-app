@@ -364,6 +364,7 @@ impl<'a> StateContext<'a> {
                 && !self
                     .catalog
                     .has_searchable_files_or_is_empty(&child_path, Some(SEARCHABLE_SCAN_DEPTH))
+                    .unwrap_or(false)
             {
                 continue;
             }
