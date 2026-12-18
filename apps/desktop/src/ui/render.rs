@@ -140,6 +140,7 @@ impl DatalithView {
     /// Build the pending modal dialogs that need a window during render.
     fn ensure_dialogs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ensure_purpose_edit(window, cx);
+        self.ensure_batch_sort_confirm(window, cx);
         let vault_root = self.root_path.clone();
         self.settings
             .ensure_ai_edits(vault_root.as_deref(), window, cx);
@@ -160,6 +161,9 @@ impl DatalithView {
         }
         if self.batch_sort.as_ref().is_some_and(|batch| batch.open) {
             layout = layout.child(self.render_batch_sort_overlay(cx));
+        }
+        if self.pending_batch_confirm.is_some() {
+            layout = layout.child(self.render_batch_sort_confirm_overlay(cx));
         }
         layout
     }

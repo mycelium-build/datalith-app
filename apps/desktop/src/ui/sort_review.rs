@@ -4,6 +4,7 @@
 //! Closing the popup keeps the staged results
 //! and the permanent notification so the user can reopen and apply at any time.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use gpui_kit::component::{
@@ -34,6 +35,9 @@ pub enum BatchRowStatus {
         destination: PathBuf,
         relative_folder: String,
         confidence: Option<f64>,
+    },
+    Applied {
+        relative_folder: String,
     },
     AlreadyInPlace,
     Undecided {
@@ -99,6 +103,24 @@ impl BatchSortRow {
     }
 }
 
+/// Pending confirmation before starting a batch sort (shows note count and cap).
+pub struct BatchSortConfirm {
+    /// Batch title passed to [`BatchSortState`] once confirmed.
+    pub title: String,
+    /// Human-readable scope label shown in the confirmation prompt (e.g. `"Projects"`).
+    pub scope_label: String,
+    /// Total sortable notes discovered before applying the batch cap.
+    pub total_found: usize,
+    /// Capped list of notes that will be queued if confirmed.
+    pub notes: Vec<PathBuf>,
+    /// Ready vault catalog to run the batch against.
+    pub catalog: VaultCatalog,
+    /// Focus handle for the confirmation dialog.
+    pub focus_handle: FocusHandle,
+    /// Requests initial dialog focus on the next render pass.
+    pub needs_focus: bool,
+}
+
 /// State for an in-progress or completed batch sort awaiting review & apply.
 pub struct BatchSortState {
     /// Stable ID matching the persistent notification.
@@ -111,6 +133,8 @@ pub struct BatchSortState {
     pub open: bool,
     /// Whether background sorting is still running.
     pub in_progress: bool,
+    /// Whether staged moves are currently being applied on a background thread.
+    pub applying: bool,
     /// Ordered list of notes in this batch.
     pub rows: Vec<BatchSortRow>,
     /// Focus handle for the modal dialog.
@@ -141,6 +165,7 @@ impl BatchSortState {
             vault_root,
             open: false,
             in_progress: true,
+            applying: false,
             rows,
             focus_handle,
         }
@@ -223,6 +248,43 @@ impl BatchSortState {
         };
     }
 
+    /// Mark rows `Applied` or `Failed` after an apply pass finishes.
+    fn record_apply_outcome(
+        &mut self,
+        moved_pairs: &[(PathBuf, PathBuf)],
+        failures: &[(PathBuf, String)],
+    ) {
+        let moved_map: HashMap<&Path, &Path> = moved_pairs
+            .iter()
+            .map(|(src, dst)| (src.as_path(), dst.as_path()))
+            .collect();
+        let failure_map: HashMap<&Path, &str> = failures
+            .iter()
+            .map(|(src, reason)| (src.as_path(), reason.as_str()))
+            .collect();
+        self.applying = false;
+        for row in &mut self.rows {
+            if let Some(destination) = moved_map.get(row.note.as_path()) {
+                let relative_folder = destination.parent().map_or_else(
+                    || ".".to_string(),
+                    |parent| relative_display(parent, &self.vault_root),
+                );
+                row.status = BatchRowStatus::Applied { relative_folder };
+            } else if let Some(reason) = failure_map.get(row.note.as_path()) {
+                row.status = BatchRowStatus::Failed((*reason).to_string());
+            }
+        }
+    }
+
+    /// Number of rows currently in the failed state.
+    #[must_use]
+    pub fn failed_count(&self) -> usize {
+        self.rows
+            .iter()
+            .filter(|row| matches!(row.status, BatchRowStatus::Failed(_)))
+            .count()
+    }
+
     /// Summary line for the persistent notification.
     #[must_use]
     pub fn notification_title(&self) -> String {
@@ -231,15 +293,21 @@ impl BatchSortState {
             let done = self.completed_count();
             return format!("{}: sorting {done}/{total}…", self.title);
         }
+        if self.applying {
+            return format!("{}: applying moves…", self.title);
+        }
         let moves = self.active_move_count();
         let undecided = self.undecided_count();
+        let failed = self.failed_count();
         if undecided > 0 {
             format!(
-                "{}: {moves} to move, {undecided} undecided — ready to review",
+                "{}: {moves} to move, {undecided} undecided, ready to review",
                 self.title
             )
         } else if moves > 0 {
             format!("{}: {moves} note(s) ready to apply", self.title)
+        } else if failed > 0 {
+            format!("{}: {failed} failed — review errors", self.title)
         } else {
             format!("{}: finished (no moves pending)", self.title)
         }
@@ -247,6 +315,115 @@ impl BatchSortState {
 }
 
 impl DatalithView {
+    /// Focus the batch sort confirmation dialog when it first opens.
+    pub(crate) fn ensure_batch_sort_confirm(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(confirm) = self.pending_batch_confirm.as_mut()
+            && confirm.needs_focus
+        {
+            confirm.needs_focus = false;
+            confirm.focus_handle.focus(window, cx);
+        }
+    }
+
+    /// Close the pending batch sort confirmation without starting any model calls.
+    pub(crate) fn cancel_batch_sort_confirm(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.pending_batch_confirm = None;
+        cx.notify();
+    }
+
+    /// Confirm the pending batch sort and begin running the walks.
+    pub(crate) fn confirm_batch_sort(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let Some(confirm) = self.pending_batch_confirm.take() else {
+            return;
+        };
+        crate::app::ai::start_batch_sort_in_view(
+            self,
+            confirm.title,
+            confirm.notes,
+            confirm.catalog,
+            cx,
+        );
+    }
+
+    /// Render the confirmation dialog before a folder or large batch sort starts.
+    pub(crate) fn render_batch_sort_confirm_overlay(&self, cx: &Context<Self>) -> AnyElement {
+        let Some(confirm) = self.pending_batch_confirm.as_ref() else {
+            return div().into_any_element();
+        };
+        let queued = confirm.notes.len();
+        let capped = confirm.total_found > queued;
+        let title = if capped {
+            format!(
+                "Sort {queued} of {} notes in {}?",
+                confirm.total_found, confirm.scope_label
+            )
+        } else {
+            format!(
+                "Sort {} in {}?",
+                note_count_label(queued),
+                confirm.scope_label
+            )
+        };
+        let body = if capped {
+            format!(
+                "Found {} notes. Batches are capped at {queued} notes to limit model calls, only the first {queued} will be sorted. You can review every proposed move before applying.",
+                confirm.total_found
+            )
+        } else {
+            "This runs AI sorting on each note in the selection. You can review every proposed move before applying."
+                .to_string()
+        };
+        let confirm_label = format!("Sort {}", note_count_label(queued));
+
+        let footer = h_flex()
+            .w_full()
+            .justify_end()
+            .gap_2()
+            .pt_1()
+            .child(
+                Button::new("batch-sort-confirm-cancel")
+                    .ghost()
+                    .small()
+                    .label("Cancel")
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        view.cancel_batch_sort_confirm(window, cx);
+                    })),
+            )
+            .child(
+                Button::new("batch-sort-confirm-start")
+                    .primary()
+                    .small()
+                    .label(confirm_label)
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        view.confirm_batch_sort(window, cx);
+                    })),
+            );
+
+        Dialog::new(
+            "batch-sort-confirm",
+            &confirm.focus_handle,
+            |view: &mut Self, window, cx| view.cancel_batch_sort_confirm(window, cx),
+        )
+        .title(title)
+        .w(rems(32.))
+        .child(
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(body),
+        )
+        .child(footer)
+        .render(cx)
+    }
+
     /// Open (or reopen) the batch sort review popup and focus it.
     pub(crate) fn open_batch_sort(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(batch) = self.batch_sort.as_mut() {
@@ -266,6 +443,9 @@ impl DatalithView {
 
     /// Discard the staged batch sort and dismiss its permanent notification.
     pub(crate) fn discard_batch_sort(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.batch_sort.as_ref().is_some_and(|batch| batch.applying) {
+            return;
+        }
         if let Some(batch) = self.batch_sort.take() {
             notifications::remove_batch_sort_notification(batch.id, cx);
             cx.notify();
@@ -277,6 +457,9 @@ impl DatalithView {
         let Some(batch) = self.batch_sort.as_mut() else {
             return;
         };
+        if batch.applying {
+            return;
+        }
         let Some(row) = batch.rows.get_mut(index) else {
             return;
         };
@@ -303,6 +486,9 @@ impl DatalithView {
         let Some(batch) = self.batch_sort.as_mut() else {
             return;
         };
+        if batch.applying {
+            return;
+        }
         if let Some(row) = batch.rows.get_mut(index)
             && let BatchRowStatus::Undecided { picked_folder, .. } = &mut row.status
         {
@@ -327,11 +513,14 @@ impl DatalithView {
             cx.notify();
             return;
         };
-        let Some(batch) = self.batch_sort.take() else {
+        let Some(batch) = self.batch_sort.as_mut() else {
             return;
         };
-        notifications::remove_batch_sort_notification(batch.id, cx);
-
+        if batch.in_progress || batch.applying {
+            return;
+        }
+        let batch_id = batch.id;
+        let vault_root = batch.vault_root.clone();
         let planned_moves: Vec<(PathBuf, PathBuf)> = batch
             .rows
             .iter()
@@ -340,19 +529,62 @@ impl DatalithView {
                     .map(|destination| (row.note.clone(), destination))
             })
             .collect();
+        if planned_moves.is_empty() {
+            return;
+        }
+        batch.applying = true;
+        let applying_title = batch.notification_title();
+        notifications::replace_batch_sort_notification(
+            batch_id,
+            applying_title,
+            "Review",
+            false,
+            open_batch_popup,
+            cx,
+        );
+        cx.notify();
 
         cx.spawn(async move |this, cx| {
-            let (moved_pairs, failed_count) = cx
+            let outcome = cx
                 .background_executor()
                 .spawn(async move { run_batch_moves(&catalog, &planned_moves) })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                let moved_pairs = outcome.moved;
+                let failures = outcome.failures;
                 view.apply_batch_renames_to_ui(&moved_pairs, cx);
+
                 let moved_count = moved_pairs.len();
+                let failed_count = failures.len();
+                let first_error = failures.first().map(|(src, reason)| {
+                    format!("{}: {reason}", relative_display(src, &vault_root))
+                });
+
+                if let Some(batch) = view.batch_sort.as_mut()
+                    && batch.id == batch_id
+                {
+                    batch.record_apply_outcome(&moved_pairs, &failures);
+                    if failed_count == 0 {
+                        view.batch_sort = None;
+                        notifications::remove_batch_sort_notification(batch_id, cx);
+                    } else {
+                        let updated_title = batch.notification_title();
+                        notifications::replace_batch_sort_notification(
+                            batch_id,
+                            updated_title,
+                            "Review",
+                            true,
+                            open_batch_popup,
+                            cx,
+                        );
+                    }
+                }
+
                 view.pending_notifications
                     .push(notifications::batch_sort_applied(
                         moved_count,
                         failed_count,
+                        first_error.as_deref(),
                         move |_, cx| undo_batch_moves(&moved_pairs, cx),
                     ));
                 cx.notify();
@@ -373,7 +605,7 @@ impl DatalithView {
 
         let mut table_body = v_flex().w_full();
         for (index, row) in batch.rows.iter().enumerate() {
-            table_body = table_body.child(render_batch_row(index, row, cx));
+            table_body = table_body.child(render_batch_row(index, row, batch.applying, cx));
         }
 
         let table = v_flex()
@@ -403,6 +635,8 @@ impl DatalithView {
                     .text_color(cx.theme().muted_foreground)
                     .child(if batch.in_progress {
                         format!("Sorting {done}/{total}…")
+                    } else if batch.applying {
+                        "Applying moves…".to_string()
                     } else {
                         format!("{active_moves} move(s) ready")
                     }),
@@ -415,6 +649,7 @@ impl DatalithView {
                             .ghost()
                             .small()
                             .label("Discard")
+                            .disabled(batch.applying)
                             .on_click(cx.listener(|view, _, window, cx| {
                                 view.discard_batch_sort(window, cx);
                             })),
@@ -433,7 +668,7 @@ impl DatalithView {
                             .primary()
                             .small()
                             .label(format!("Apply ({active_moves})"))
-                            .disabled(batch.in_progress || active_moves == 0)
+                            .disabled(batch.in_progress || batch.applying || active_moves == 0)
                             .on_click(cx.listener(|view, _, window, cx| {
                                 view.apply_batch_sort(window, cx);
                             })),
@@ -470,9 +705,14 @@ fn render_table_header(cx: &Context<DatalithView>) -> AnyElement {
         .into_any_element()
 }
 
-fn render_batch_row(index: usize, row: &BatchSortRow, cx: &Context<DatalithView>) -> AnyElement {
-    let result_cell = render_result_cell(index, row, cx);
-    let action_cell = render_action_cell(index, row, cx);
+fn render_batch_row(
+    index: usize,
+    row: &BatchSortRow,
+    applying: bool,
+    cx: &Context<DatalithView>,
+) -> AnyElement {
+    let result_cell = render_result_cell(index, row, applying, cx);
+    let action_cell = render_action_cell(index, row, applying, cx);
     h_flex()
         .id(SharedString::from(format!(
             "batch-sort-row-{}",
@@ -508,7 +748,12 @@ fn render_batch_row(index: usize, row: &BatchSortRow, cx: &Context<DatalithView>
         .into_any_element()
 }
 
-fn render_result_cell(index: usize, row: &BatchSortRow, cx: &Context<DatalithView>) -> AnyElement {
+fn render_result_cell(
+    index: usize,
+    row: &BatchSortRow,
+    applying: bool,
+    cx: &Context<DatalithView>,
+) -> AnyElement {
     if row.excluded {
         return div()
             .text_sm()
@@ -538,6 +783,11 @@ fn render_result_cell(index: usize, row: &BatchSortRow, cx: &Context<DatalithVie
             );
             div().text_sm().child(text).into_any_element()
         }
+        BatchRowStatus::Applied { relative_folder } => div()
+            .text_sm()
+            .text_color(cx.theme().muted_foreground)
+            .child(format!("Moved to {relative_folder}"))
+            .into_any_element(),
         BatchRowStatus::AlreadyInPlace => div()
             .text_sm()
             .text_color(cx.theme().muted_foreground)
@@ -578,6 +828,7 @@ fn render_result_cell(index: usize, row: &BatchSortRow, cx: &Context<DatalithVie
                             .outline()
                             .xsmall()
                             .label(label)
+                            .disabled(applying)
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 view.pick_batch_row_candidate(index, folder.clone(), cx);
                             })),
@@ -595,7 +846,12 @@ fn render_result_cell(index: usize, row: &BatchSortRow, cx: &Context<DatalithVie
     }
 }
 
-fn render_action_cell(index: usize, row: &BatchSortRow, cx: &Context<DatalithView>) -> AnyElement {
+fn render_action_cell(
+    index: usize,
+    row: &BatchSortRow,
+    applying: bool,
+    cx: &Context<DatalithView>,
+) -> AnyElement {
     if !row.has_move_action() {
         return div().into_any_element();
     }
@@ -604,6 +860,7 @@ fn render_action_cell(index: usize, row: &BatchSortRow, cx: &Context<DatalithVie
             .ghost()
             .xsmall()
             .label("Restore")
+            .disabled(applying)
             .on_click(cx.listener(move |view, _, _, cx| {
                 view.toggle_batch_row_undo(index, cx);
             }))
@@ -614,39 +871,61 @@ fn render_action_cell(index: usize, row: &BatchSortRow, cx: &Context<DatalithVie
         .xsmall()
         .icon(IconName::Undo)
         .label("Undo")
+        .disabled(applying)
         .on_click(cx.listener(move |view, _, _, cx| {
             view.toggle_batch_row_undo(index, cx);
         }))
         .into_any_element()
 }
 
+struct BatchMoveOutcome {
+    moved: Vec<(PathBuf, PathBuf)>,
+    failures: Vec<(PathBuf, String)>,
+}
+
 /// Run a sequence of file moves through the vault catalog on a background thread,
 /// refreshing affected paths after each move so later moves see updated backlinks.
-fn run_batch_moves(
-    catalog: &VaultCatalog,
-    moves: &[(PathBuf, PathBuf)],
-) -> (Vec<(PathBuf, PathBuf)>, usize) {
-    let mut moved_pairs = Vec::new();
-    let mut failed_count = 0usize;
+/// Refuses to overwrite an existing file at a destination or move two notes to the same path.
+fn run_batch_moves(catalog: &VaultCatalog, moves: &[(PathBuf, PathBuf)]) -> BatchMoveOutcome {
+    let mut succeeded = Vec::new();
+    let mut failures = Vec::new();
+    let mut seen_destinations: HashSet<PathBuf> = HashSet::new();
     for (source, destination) in moves {
-        if source == destination
-            || datalith_vault::source::is_read_only(source)
+        if source == destination {
+            failures.push((source.clone(), "already at destination".to_string()));
+            continue;
+        }
+        if datalith_vault::source::is_read_only(source)
             || datalith_vault::source::is_read_only(destination)
         {
-            failed_count = failed_count.saturating_add(1);
+            failures.push((source.clone(), "target vault is read-only".to_string()));
+            continue;
+        }
+        if datalith_vault::source::exists(destination) {
+            failures.push((source.clone(), "a note already exists there".to_string()));
+            continue;
+        }
+        if !seen_destinations.insert(destination.clone()) {
+            failures.push((
+                source.clone(),
+                "another note in this batch targets the same path".to_string(),
+            ));
             continue;
         }
         match file_ops::rename(catalog, source, destination) {
             Ok(result) => {
                 catalog.refresh_paths(result.affected_paths(source, destination));
-                moved_pairs.push((source.clone(), destination.clone()));
+                succeeded.push((source.clone(), destination.clone()));
             }
-            Err(_) => {
-                failed_count = failed_count.saturating_add(1);
+            Err(error) => {
+                failures.push((source.clone(), error.to_string()));
             }
         }
     }
-    (moved_pairs, failed_count)
+    BatchMoveOutcome {
+        moved: succeeded,
+        failures,
+    }
 }
 
 fn undo_batch_moves(moved_pairs: &[(PathBuf, PathBuf)], cx: &gpui_kit::App) {
@@ -662,26 +941,52 @@ fn undo_batch_moves(moved_pairs: &[(PathBuf, PathBuf)], cx: &gpui_kit::App) {
     else {
         return;
     };
+    let vault_root = catalog.root();
     let reverse_moves: Vec<(PathBuf, PathBuf)> = moved_pairs
         .iter()
         .rev()
         .map(|(original, destination)| (destination.clone(), original.clone()))
         .collect();
     cx.spawn(async move |cx| {
-        let (restored_pairs, _failed) = cx
+        let outcome = cx
             .background_executor()
             .spawn(async move { run_batch_moves(&catalog, &reverse_moves) })
             .await;
         cx.update(|cx| {
             view.update(cx, |view, cx| {
-                view.apply_batch_renames_to_ui(&restored_pairs, cx);
+                view.apply_batch_renames_to_ui(&outcome.moved, cx);
+                let restored = outcome.moved.len();
+                let failed = outcome.failures.len();
+                let first_error = outcome.failures.first().map(|(src, reason)| {
+                    format!("{}: {reason}", relative_display(src, &vault_root))
+                });
                 view.pending_notifications
-                    .push(notifications::batch_sort_undone(restored_pairs.len()));
+                    .push(notifications::batch_sort_undone(
+                        restored,
+                        failed,
+                        first_error.as_deref(),
+                    ));
                 cx.notify();
             });
         });
     })
     .detach();
+}
+
+fn open_batch_popup(window: &mut Window, cx: &mut gpui_kit::App) {
+    if let Some(view) = AppState::view(cx) {
+        view.update(cx, |view, cx| {
+            view.open_batch_sort(window, cx);
+        });
+    }
+}
+
+fn note_count_label(count: usize) -> String {
+    if count == 1 {
+        "1 note".to_string()
+    } else {
+        format!("{count} notes")
+    }
 }
 
 fn relative_display(path: &Path, vault_root: &Path) -> String {
@@ -692,5 +997,74 @@ fn relative_display(path: &Path, vault_root: &Path) -> String {
         Ok(rel) if rel.as_os_str().is_empty() => ".".to_string(),
         Ok(rel) => rel.display().to_string(),
         Err(_) => path.display().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datalith_core::file_types::{FileTypeCapabilities, RegisteredFileTypes};
+    use std::fs;
+
+    fn test_catalog(root: &Path) -> VaultCatalog {
+        let file_types = RegisteredFileTypes::new([(
+            "md".into(),
+            FileTypeCapabilities {
+                text_search: true,
+                wiki_links: true,
+                yaml_frontmatter: true,
+            },
+        )]);
+        let catalog = VaultCatalog::open(root, file_types).unwrap();
+        let start = std::time::Instant::now();
+        while catalog.state() == CatalogState::Syncing {
+            assert!(
+                start.elapsed() <= std::time::Duration::from_secs(5),
+                "VaultCatalog sync did not complete within 5s"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        catalog
+    }
+
+    #[test]
+    fn batch_moves_refuse_to_overwrite_existing_or_colliding_destinations() {
+        let root = std::env::temp_dir().join(format!(
+            "datalith-batch-moves-{:032x}",
+            rand::random::<u128>()
+        ));
+        fs::create_dir_all(root.join("Projects")).unwrap();
+        fs::create_dir_all(root.join("Archive")).unwrap();
+        fs::create_dir_all(root.join("Work")).unwrap();
+
+        let first = root.join("Projects/notes.md");
+        let second = root.join("Archive/notes.md");
+        let existing_src = root.join("Projects/taken.md");
+        let existing_dst = root.join("Work/taken.md");
+        fs::write(&first, "from projects").unwrap();
+        fs::write(&second, "from archive").unwrap();
+        fs::write(&existing_src, "incoming").unwrap();
+        fs::write(&existing_dst, "keep existing").unwrap();
+
+        let catalog = test_catalog(&root);
+        let work_notes = root.join("Work/notes.md");
+        let outcome = run_batch_moves(
+            &catalog,
+            &[
+                (first.clone(), work_notes.clone()),
+                (second.clone(), work_notes.clone()),
+                (existing_src.clone(), existing_dst.clone()),
+            ],
+        );
+
+        assert_eq!(outcome.moved, vec![(first, work_notes.clone())]);
+        assert_eq!(outcome.failures.len(), 2);
+        assert_eq!(fs::read_to_string(&work_notes).unwrap(), "from projects");
+        assert_eq!(fs::read_to_string(&second).unwrap(), "from archive");
+        assert_eq!(fs::read_to_string(&existing_dst).unwrap(), "keep existing");
+        assert_eq!(fs::read_to_string(&existing_src).unwrap(), "incoming");
+
+        drop(catalog);
+        let _ = fs::remove_dir_all(root);
     }
 }
