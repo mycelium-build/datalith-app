@@ -49,8 +49,8 @@ and `project/components/*/README.md` are the reference; read them in the artifac
 
 ## Settled by Luca on 2026-12-11
 
-- **"Chest"** is the word people read for a vault, on mobile and, through a pending PR, on the
-  desktop. Code names (`datalith-vault`, `EmbeddedVault`) are not renamed for it.
+- **"Vault"** is the word people read, on mobile and on the desktop (settled on 2026-12-18,
+  replacing "chest"). The code names (`datalith-vault`, `EmbeddedVault`) already use it.
 - **Fonts.** IBM Plex Sans, Literata, JetBrains Mono and the other design-system fonts arrive in
   `assets/fonts/` with PR #106. Once it is merged, `feat/mobile` is rebased onto `origin/main` and
   the apps take the fonts from there; nothing is copied into this branch. Until then the apps
