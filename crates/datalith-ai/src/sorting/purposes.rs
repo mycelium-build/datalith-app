@@ -240,10 +240,10 @@ impl Purposes {
         if !datalith_vault::source::is_file(&Self::file(vault_root)) {
             return Ok(false);
         }
-        let Some(old_key) = folder_key_for_rename(old_folder, vault_root)? else {
+        let Some(old_key) = folder_key_for_path(old_folder, vault_root)? else {
             return Ok(false);
         };
-        let Some(new_key) = folder_key_for_rename(new_folder, vault_root)? else {
+        let Some(new_key) = folder_key_for_path(new_folder, vault_root)? else {
             return Ok(false);
         };
         if old_key == new_key {
@@ -277,6 +277,70 @@ impl Purposes {
         }
         for (new, entry) in remapped {
             purposes.entries.insert(new, entry);
+        }
+        purposes.save(vault_root)?;
+        Ok(true)
+    }
+
+    /// Remove all folder rules for `folder` and its descendants from `folders.toml`,
+    /// returning the removed entries so an undo can restore them.
+    ///
+    /// Returns an empty `Vec` without touching disk when `folders.toml` does not exist
+    /// or has no matching entries.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `folders.toml` exists
+    /// but cannot be parsed or written, or when `folder` cannot be mapped into `vault_root`.
+    pub fn remove_folder(vault_root: &Path, folder: &Path) -> Result<Vec<PurposeEntry>> {
+        if !datalith_vault::source::is_file(&Self::file(vault_root)) {
+            return Ok(Vec::new());
+        }
+        let Some(key) = folder_key_for_path(folder, vault_root)? else {
+            return Ok(Vec::new());
+        };
+
+        let mut purposes = Self::load(vault_root)?;
+        let prefix = format!("{key}/");
+        let matching: Vec<String> = purposes
+            .entries
+            .keys()
+            .filter(|candidate| *candidate == &key || candidate.starts_with(&prefix))
+            .cloned()
+            .collect();
+        if matching.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut removed = Vec::with_capacity(matching.len());
+        for path in matching {
+            if let Some(entry) = purposes.entries.remove(&path) {
+                removed.push(entry);
+            }
+        }
+        purposes.save(vault_root)?;
+        Ok(removed)
+    }
+
+    /// Re-insert previously removed entries into `folders.toml`
+    /// (for example after undoing a folder deletion),
+    /// leaving any unrelated entries untouched.
+    ///
+    /// Returns `Ok(true)` when `folders.toml` was updated,
+    /// or `Ok(false)` when `entries` had nothing non-empty to restore.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `folders.toml` exists but cannot be parsed or written.
+    pub fn restore_entries(vault_root: &Path, entries: &[PurposeEntry]) -> Result<bool> {
+        let non_empty: Vec<&PurposeEntry> =
+            entries.iter().filter(|entry| !entry.is_empty()).collect();
+        if non_empty.is_empty() {
+            return Ok(false);
+        }
+        let mut purposes = Self::load(vault_root)?;
+        for entry in non_empty {
+            purposes.upsert(&entry.path, &entry.text, entry.exclude, entry.inbox);
         }
         purposes.save(vault_root)?;
         Ok(true)
@@ -340,9 +404,9 @@ impl Purposes {
     }
 }
 
-/// Relativizes a folder path for [`Purposes::rename_folder`],
-/// handling paths that were already moved off disk (where `canonicalize` on the full path would fail).
-fn folder_key_for_rename(path: &Path, vault_root: &Path) -> Result<Option<String>> {
+/// Relativizes a folder path for [`Purposes::rename_folder`] and [`Purposes::remove_folder`],
+/// handling paths that were already moved or deleted off disk.
+fn folder_key_for_path(path: &Path, vault_root: &Path) -> Result<Option<String>> {
     if let Ok(key) = datalith_vault::path::path_to_vault_relative(path, vault_root) {
         return Ok(key);
     }
@@ -561,6 +625,61 @@ mod tests {
         Purposes::set(&root, "Other", "Keep").unwrap();
         assert!(!Purposes::rename_folder(&root, &root.join("A"), &root.join("B")).unwrap());
         assert_eq!(Purposes::load(&root).unwrap().text("Other"), Some("Keep"));
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn remove_folder_and_restore_entries_round_trip_without_touching_siblings() {
+        let root = vault("delete-restore");
+        Purposes::set_entry(&root, "Projects", "Active projects", false, false).unwrap();
+        Purposes::set_entry(&root, "Projects/Sub", "Sub project", true, false).unwrap();
+        Purposes::set_entry(&root, "Projects/Sub/Inbox", "", false, true).unwrap();
+        Purposes::set_entry(&root, "ProjectsArchive", "Keep untouched", true, false).unwrap();
+
+        let removed = Purposes::remove_folder(&root, &root.join("Projects")).unwrap();
+        assert_eq!(removed.len(), 3);
+
+        let after_delete = Purposes::load(&root).unwrap();
+        assert!(after_delete.entry("Projects").is_none());
+        assert!(after_delete.entry("Projects/Sub").is_none());
+        assert!(after_delete.entry("Projects/Sub/Inbox").is_none());
+        assert_eq!(after_delete.text("ProjectsArchive"), Some("Keep untouched"));
+
+        // An unrelated edit between delete and undo is preserved when restoring.
+        Purposes::set(&root, "Notes", "General notes").unwrap();
+
+        assert!(Purposes::restore_entries(&root, &removed).unwrap());
+        let after_restore = Purposes::load(&root).unwrap();
+        assert_eq!(after_restore.text("Projects"), Some("Active projects"));
+        let sub = after_restore.entry("Projects/Sub").unwrap();
+        assert_eq!(sub.text, "Sub project");
+        assert!(sub.exclude);
+        assert!(after_restore.is_inbox("Projects/Sub/Inbox"));
+        assert_eq!(
+            after_restore.text("ProjectsArchive"),
+            Some("Keep untouched")
+        );
+        assert_eq!(after_restore.text("Notes"), Some("General notes"));
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn remove_folder_is_noop_when_store_is_missing() {
+        let root = std::env::temp_dir().join(format!(
+            "datalith-ai-purposes-delete-noop-{:032x}",
+            rand::random::<u128>()
+        ));
+        fs::create_dir_all(&root).unwrap();
+
+        assert_eq!(
+            Purposes::remove_folder(&root, &root.join("Projects")).unwrap(),
+            Vec::new()
+        );
+        assert!(!Purposes::file(&root).exists());
+        assert!(!Purposes::restore_entries(&root, &[]).unwrap());
+        assert!(!Purposes::file(&root).exists());
 
         fs::remove_dir_all(root).unwrap();
     }

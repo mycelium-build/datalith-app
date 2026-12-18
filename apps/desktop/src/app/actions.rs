@@ -303,8 +303,28 @@ pub fn handle_delete(_: &Delete, target: Option<PathBuf>, cx: &mut App) {
         if let Some(target) = target
             && let Some(root) = view.root_path.clone()
         {
+            let was_dir = datalith_vault::source::is_dir(&target);
             match file_ops::delete(&root, &target) {
-                Ok(deleted) => view.push_deleted(deleted),
+                Ok(deleted) => {
+                    let removed_purposes = if was_dir {
+                        match datalith_ai::Purposes::remove_folder(&root, &target) {
+                            Ok(removed) => {
+                                if !removed.is_empty() {
+                                    crate::ui::settings::SettingsView::invalidate_purposes_cache();
+                                }
+                                removed
+                            }
+                            Err(error) => {
+                                view.pending_notifications
+                                    .push(notifications::purpose_save_failed(&error));
+                                Vec::new()
+                            }
+                        }
+                    } else {
+                        Vec::new()
+                    };
+                    view.push_deleted(deleted, root, removed_purposes);
+                }
                 Err(e) => {
                     eprintln!("{e}");
                     cx.notify();

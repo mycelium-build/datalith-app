@@ -8,6 +8,7 @@ use datalith_vault::path::display_name;
 
 use crate::app::AppState;
 use crate::ui::{DatalithView, PendingOpen, notifications};
+use datalith_ai::{PurposeEntry, Purposes};
 use datalith_vault::file_ops::{self, Deleted};
 
 /// How many deletions Undo keeps track of.
@@ -15,12 +16,19 @@ const DELETED_HISTORY: usize = 20;
 
 pub struct DeletedItem {
     deleted: Deleted,
+    vault_root: PathBuf,
+    removed_purposes: Vec<PurposeEntry>,
     notification_id: u64,
 }
 
 impl DatalithView {
     /// Remember a deletion and offer to undo it.
-    pub(crate) fn push_deleted(&mut self, deleted: Deleted) {
+    pub(crate) fn push_deleted(
+        &mut self,
+        deleted: Deleted,
+        vault_root: PathBuf,
+        removed_purposes: Vec<PurposeEntry>,
+    ) {
         let notification_id = rand::random::<u64>();
         let name = deleted
             .original
@@ -31,6 +39,8 @@ impl DatalithView {
         }
         self.deleted_items.push(DeletedItem {
             deleted,
+            vault_root,
+            removed_purposes,
             notification_id,
         });
         self.pending_notifications
@@ -69,6 +79,15 @@ impl DatalithView {
             window.push_notification(notifications::file_restore_failed(&error), cx);
             self.deleted_items.insert(index, item);
             return;
+        }
+        if !item.removed_purposes.is_empty() {
+            match Purposes::restore_entries(&item.vault_root, &item.removed_purposes) {
+                Ok(true) => crate::ui::settings::SettingsView::invalidate_purposes_cache(),
+                Ok(false) => {}
+                Err(error) => {
+                    window.push_notification(notifications::purpose_save_failed(&error), cx);
+                }
+            }
         }
         notifications::remove_file_deletion(item.notification_id, window, cx);
         self.refresh_tree(cx);
