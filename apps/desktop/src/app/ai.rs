@@ -11,8 +11,15 @@ use datalith_ai::{
 use datalith_vault::VaultCatalog;
 
 use crate::app::state::AppState;
+use crate::ui::DatalithView;
 use crate::ui::notifications;
-use crate::ui::sort_review::{BatchRowStatus, BatchSortState};
+use crate::ui::sort_review::{BatchRowStatus, BatchSortConfirm, BatchSortState};
+
+/// Maximum number of notes queued in a single batch sort to bound model calls.
+pub const MAX_BATCH_SORT_NOTES: usize = 256;
+
+/// Batch sorts larger than this ask for confirmation before starting model calls.
+const BATCH_CONFIRM_THRESHOLD: usize = 16;
 
 /// The provider and model registry of the global config file.
 ///
@@ -85,13 +92,16 @@ pub fn sort_note(note: PathBuf, catalog: VaultCatalog, cx: &mut App) {
 }
 
 /// Sort every searchable note inside `folder` (including subfolders),
-/// staging plans in a persistent review notification and popup so the user can review, undo rows, and apply.
+/// confirming batches larger than [`BATCH_CONFIRM_THRESHOLD`] (capped at [`MAX_BATCH_SORT_NOTES`])
+/// before queueing model calls,
+/// then staging plans in a persistent review notification
+/// and popup so the user can review, undo rows, and apply.
 pub fn sort_folder(folder: &Path, catalog: VaultCatalog, cx: &mut App) {
     let label = folder.file_name().map_or_else(
         || folder.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     );
-    let notes = match collect_folder_notes(&catalog, folder, true) {
+    let mut notes = match collect_folder_notes(&catalog, folder, true) {
         Ok(notes) => notes,
         Err(error) => {
             notifications::push_window_notification(cx, notifications::sort_failed(folder, &error));
@@ -105,7 +115,21 @@ pub fn sort_folder(folder: &Path, catalog: VaultCatalog, cx: &mut App) {
         );
         return;
     }
-    start_batch_sort(format!("Sort \"{label}\""), notes, catalog, cx);
+    let total_found = notes.len();
+    notes.truncate(MAX_BATCH_SORT_NOTES);
+    let title = format!("Sort \"{label}\"");
+    if total_found > BATCH_CONFIRM_THRESHOLD {
+        request_batch_sort_confirm(
+            title,
+            format!("\"{label}\""),
+            total_found,
+            notes,
+            catalog,
+            cx,
+        );
+    } else {
+        start_batch_sort(title, notes, catalog, cx);
+    }
 }
 
 /// Sort all notes in configured inbox folders into a review batch.
@@ -121,7 +145,7 @@ pub fn sort_inbox(catalog: VaultCatalog, cx: &mut App) {
             return;
         }
     };
-    let notes = match collect_unsorted_notes(&catalog, &purposes) {
+    let mut notes = match collect_unsorted_notes(&catalog, &purposes) {
         Ok(notes) => notes,
         Err(error) => {
             notifications::push_window_notification(
@@ -138,10 +162,71 @@ pub fn sort_inbox(catalog: VaultCatalog, cx: &mut App) {
         );
         return;
     }
-    start_batch_sort("Sort inbox notes".to_string(), notes, catalog, cx);
+    let total_found = notes.len();
+    notes.truncate(MAX_BATCH_SORT_NOTES);
+    if total_found > BATCH_CONFIRM_THRESHOLD {
+        request_batch_sort_confirm(
+            "Sort inbox notes".to_string(),
+            "inbox folders".to_string(),
+            total_found,
+            notes,
+            catalog,
+            cx,
+        );
+    } else {
+        start_batch_sort("Sort inbox notes".to_string(), notes, catalog, cx);
+    }
+}
+
+fn request_batch_sort_confirm(
+    title: String,
+    scope_label: String,
+    total_found: usize,
+    notes: Vec<PathBuf>,
+    catalog: VaultCatalog,
+    cx: &mut App,
+) {
+    let vault_root = catalog.root();
+    if let Err(error) = SortConfig::load(Some(&vault_root), &Overrides::default()) {
+        notifications::push_window_notification(
+            cx,
+            notifications::sort_failed(&vault_root, &error),
+        );
+        return;
+    }
+    let Some(view) = AppState::view(cx) else {
+        return;
+    };
+    view.update(cx, |view, cx| {
+        view.pending_batch_confirm = Some(BatchSortConfirm {
+            title,
+            scope_label,
+            total_found,
+            notes,
+            catalog,
+            focus_handle: cx.focus_handle(),
+            needs_focus: true,
+        });
+        cx.notify();
+    });
 }
 
 fn start_batch_sort(title: String, notes: Vec<PathBuf>, catalog: VaultCatalog, cx: &mut App) {
+    let Some(view) = AppState::view(cx) else {
+        return;
+    };
+    view.update(cx, |view, cx| {
+        start_batch_sort_in_view(view, title, notes, catalog, cx);
+    });
+}
+
+pub fn start_batch_sort_in_view(
+    view: &mut DatalithView,
+    title: String,
+    notes: Vec<PathBuf>,
+    catalog: VaultCatalog,
+    cx: &mut gpui_kit::Context<DatalithView>,
+) {
     let vault_root = catalog.root();
     let config = match SortConfig::load(Some(&vault_root), &Overrides::default()) {
         Ok(config) => config,
@@ -153,26 +238,14 @@ fn start_batch_sort(title: String, notes: Vec<PathBuf>, catalog: VaultCatalog, c
             return;
         }
     };
-    let Some(view) = AppState::view(cx) else {
-        return;
-    };
     let batch_id = rand::random::<u64>();
-    let initial_title = view.update(cx, |view, cx| {
-        if let Some(previous) = view.batch_sort.take() {
-            notifications::remove_batch_sort_notification(previous.id, cx);
-        }
-        let state = BatchSortState::new(
-            batch_id,
-            title,
-            vault_root.clone(),
-            &notes,
-            cx.focus_handle(),
-        );
-        let label = state.notification_title();
-        view.batch_sort = Some(state);
-        cx.notify();
-        label
-    });
+    if let Some(previous) = view.batch_sort.take() {
+        notifications::remove_batch_sort_notification(previous.id, cx);
+    }
+    let state = BatchSortState::new(batch_id, title, vault_root, &notes, cx.focus_handle());
+    let initial_title = state.notification_title();
+    view.batch_sort = Some(state);
+    cx.notify();
 
     notifications::replace_batch_sort_notification(
         batch_id,
@@ -183,7 +256,7 @@ fn start_batch_sort(title: String, notes: Vec<PathBuf>, catalog: VaultCatalog, c
         cx,
     );
 
-    cx.spawn(async move |cx| {
+    cx.spawn(async move |_, cx| {
         for (index, note) in notes.into_iter().enumerate() {
             let keep_going = cx.update(|cx| mark_row_sorting(batch_id, index, cx));
             if !keep_going {
