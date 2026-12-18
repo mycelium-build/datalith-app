@@ -12,8 +12,8 @@ use datalith_vault::VaultCatalog;
 
 use crate::app::state::AppState;
 use crate::ui::DatalithView;
+use crate::ui::ai::{BatchRowStatus, BatchSortConfirm, BatchSortState};
 use crate::ui::notifications;
-use crate::ui::sort_review::{BatchRowStatus, BatchSortConfirm, BatchSortState};
 
 /// Maximum number of notes queued in a single batch sort to bound model calls.
 pub const MAX_BATCH_SORT_NOTES: usize = 256;

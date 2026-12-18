@@ -16,7 +16,7 @@ use gpui_kit::{
 use datalith_ai::Purposes;
 use datalith_ui::modal::Dialog;
 
-use super::{DatalithView, notifications};
+use crate::ui::{DatalithView, notifications};
 
 /// The open purpose dialog.
 pub struct PurposeEdit {

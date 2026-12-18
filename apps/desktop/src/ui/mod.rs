@@ -1,15 +1,14 @@
 pub use datalith_ui::icons;
+pub mod ai;
 mod document_keys;
 pub mod licenses;
 pub mod monolith;
 pub mod notifications;
 pub mod palette;
-pub mod purpose;
 pub mod render;
 pub mod settings;
 mod shortcuts;
 pub mod sidebar;
-pub mod sort_review;
 pub mod startup;
 pub mod tabs;
 pub mod themes;
@@ -89,9 +88,9 @@ pub struct DatalithView {
     pub(crate) rename_state: Option<Entity<InputState>>,
     rename_sub: Option<Subscription>,
     pub(crate) purpose_target: Option<PathBuf>,
-    pub(crate) purpose_edit: Option<purpose::PurposeEdit>,
-    pub(crate) batch_sort: Option<sort_review::BatchSortState>,
-    pub(crate) pending_batch_confirm: Option<sort_review::BatchSortConfirm>,
+    pub(crate) purpose_edit: Option<ai::PurposeEdit>,
+    pub(crate) batch_sort: Option<ai::BatchSortState>,
+    pub(crate) pending_batch_confirm: Option<ai::BatchSortConfirm>,
     pub(crate) drag_drop_target: Option<sidebar::DragDropTarget>,
     pub(crate) expanded_tree_ids: Vec<SharedString>,
     pub(crate) focus_sidebar_requested: bool,
