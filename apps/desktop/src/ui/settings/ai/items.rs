@@ -19,7 +19,7 @@ use datalith_ai::{
 
 use super::{
     FolderTarget, InstructionsTarget, ModelTarget, ProviderTarget, cached_config, cached_purposes,
-    cached_vault_sorting, capability_label, kind_label, load_config_app,
+    cached_vault_sorting, capability_label, invalidate_config_cache, kind_label, load_config_app,
 };
 
 use crate::app::ai;
@@ -212,7 +212,12 @@ impl SettingsView {
             let Some(vault_root) = view.read(cx).root_path.clone() else {
                 return no_vault_notice(cx);
             };
-            let current = cached_vault_sorting(&vault_root).extra_instructions;
+            let current = match cached_vault_sorting(&vault_root, cx) {
+                Ok(config) => config.extra_instructions,
+                Err(error) => {
+                    return config_load_error("sorting.toml", &error, cx);
+                }
+            };
             let mut body = v_flex().w_full().gap_2();
             if let Some(text) = &current {
                 body = body.child(div().text_sm().child(text.clone()));
@@ -250,7 +255,12 @@ impl SettingsView {
             let Some(vault_root) = view.read(cx).root_path.clone() else {
                 return no_vault_notice(cx);
             };
-            let purposes = cached_purposes(&vault_root);
+            let purposes = match cached_purposes(&vault_root, cx) {
+                Ok(purposes) => purposes,
+                Err(error) => {
+                    return config_load_error("folders.toml", &error, cx);
+                }
+            };
             let folders: Vec<String> = purposes
                 .inbox_folders()
                 .into_iter()
@@ -281,7 +291,12 @@ impl SettingsView {
             let Some(vault_root) = view.read(cx).root_path.clone() else {
                 return no_vault_notice(cx);
             };
-            let purposes = cached_purposes(&vault_root);
+            let purposes = match cached_purposes(&vault_root, cx) {
+                Ok(purposes) => purposes,
+                Err(error) => {
+                    return config_load_error("folders.toml", &error, cx);
+                }
+            };
             let folders: Vec<String> = purposes
                 .excluded_folders()
                 .into_iter()
@@ -320,7 +335,12 @@ impl SettingsView {
             let Some(vault_root) = view.read(cx).root_path.clone() else {
                 return no_vault_notice(cx);
             };
-            let purposes = cached_purposes(&vault_root);
+            let purposes = match cached_purposes(&vault_root, cx) {
+                Ok(purposes) => purposes,
+                Err(error) => {
+                    return config_load_error("folders.toml", &error, cx);
+                }
+            };
             let entries: Vec<(String, String)> = purposes
                 .entries()
                 .filter(|entry| !entry.text.is_empty())
@@ -386,6 +406,14 @@ fn extra_instructions_actions(
         );
     }
     actions.into_any_element()
+}
+
+fn config_load_error(file_name: &str, error: &str, cx: &gpui_kit::App) -> AnyElement {
+    div()
+        .text_sm()
+        .text_color(cx.theme().danger_foreground)
+        .child(format!("Could not load {file_name}: {error}"))
+        .into_any_element()
 }
 
 fn no_vault_notice(cx: &gpui_kit::App) -> AnyElement {
@@ -691,6 +719,8 @@ fn update_config(
     }
     if let Err(error) = ai::save_config(&config) {
         notifications::push_window_notification(cx, notifications::ai_config_save_failed(&error));
+    } else {
+        invalidate_config_cache();
     }
 }
 
