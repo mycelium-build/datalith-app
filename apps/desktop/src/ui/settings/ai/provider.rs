@@ -14,7 +14,7 @@ use datalith_ai::{ApiKind, Provider, keys};
 use datalith_ui::modal::Dialog;
 
 use super::dialog::{field, hint};
-use super::{ProviderEdit, ProviderTarget, kind_label, load_config};
+use super::{ProviderEdit, ProviderTarget, invalidate_config_cache, kind_label, load_config};
 use crate::app::ai;
 use crate::ui::DatalithView;
 use crate::ui::notifications;
@@ -76,6 +76,7 @@ impl SettingsView {
             kind,
             base_url,
             key,
+            clear_key: false,
             focus_handle,
         });
         cx.notify();
@@ -97,6 +98,7 @@ impl SettingsView {
             return;
         };
         let original = edit.original.clone();
+        let clear_key = edit.clear_key;
         let provider = Provider {
             kind: edit.kind,
             base_url,
@@ -112,17 +114,19 @@ impl SettingsView {
             window.push_notification(notifications::ai_config_save_failed(&error), cx);
             return;
         }
+        invalidate_config_cache();
         // The keychain follows the saved file, never the other way around.
         let renamed = original.filter(|original| original != &name);
-        let keychain = renamed
-            .map_or(Ok(()), |original| keys::rename(&original, &name))
-            .and_then(|()| {
-                if key.is_empty() {
-                    Ok(())
-                } else {
-                    keys::set(&name, &key)
-                }
-            });
+        let keychain = if !key.is_empty() {
+            renamed
+                .map_or(Ok(()), |original| keys::delete(&original))
+                .and_then(|()| keys::set(&name, &key))
+        } else if clear_key {
+            let target = renamed.as_deref().unwrap_or(&name);
+            keys::delete(target)
+        } else {
+            renamed.map_or(Ok(()), |original| keys::rename(&original, &name))
+        };
         if let Err(error) = keychain {
             window.push_notification(notifications::ai_config_keychain_failed(&error), cx);
         }
@@ -131,19 +135,22 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Remove the stored key of the provider being edited.
-    pub(super) fn clear_provider_key(&self, window: &mut Window, cx: &mut Context<DatalithView>) {
-        let Some(edit) = self.provider_edit.as_ref() else {
+    /// Stage or unstage deletion of the stored key, applied only when Save runs.
+    pub(super) fn toggle_clear_provider_key(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<DatalithView>,
+    ) {
+        let Some(edit) = self.provider_edit.as_mut() else {
             return;
         };
-        let Some(original) = &edit.original else {
-            return;
-        };
-        if let Err(error) = keys::delete(original) {
-            window.push_notification(notifications::ai_config_keychain_failed(&error), cx);
+        if edit.original.is_none() {
             return;
         }
-        edit.key.update(cx, |key, cx| key.set_value("", window, cx));
+        edit.clear_key = !edit.clear_key;
+        if edit.clear_key {
+            edit.key.update(cx, |key, cx| key.set_value("", window, cx));
+        }
         cx.notify();
     }
 
@@ -174,6 +181,7 @@ impl SettingsView {
             window.push_notification(notifications::ai_config_save_failed(&error), cx);
             return;
         }
+        invalidate_config_cache();
         if let Err(error) = keys::delete(name) {
             window.push_notification(notifications::ai_config_keychain_failed(&error), cx);
         }
@@ -187,6 +195,11 @@ pub(super) fn render_provider_edit(edit: &ProviderEdit, cx: &Context<DatalithVie
         "Edit provider"
     } else {
         "Add provider"
+    };
+    let key_hint = if edit.clear_key {
+        "Stored key will be removed when you save. Enter a new key to replace it instead."
+    } else {
+        "Stored in the OS keychain."
     };
     let dialog = Dialog::new(
         "provider",
@@ -203,19 +216,21 @@ pub(super) fn render_provider_edit(edit: &ProviderEdit, cx: &Context<DatalithVie
     .child(Input::new(&edit.base_url))
     .child(field("API key"))
     .child(Input::new(&edit.key))
-    .child(hint(
-        "Stored in the OS keychain. Leave empty to keep the stored key.",
-        cx,
-    ));
+    .child(hint(key_hint, cx));
     // Only an existing provider can drop its stored key.
     let dialog = if edit.original.is_some() {
+        let label = if edit.clear_key {
+            "Keep stored key"
+        } else {
+            "Clear stored key"
+        };
         dialog.child(
             Button::new("clear-provider-key")
                 .ghost()
                 .small()
-                .label("Clear stored key")
+                .label(label)
                 .on_click(cx.listener(|view: &mut DatalithView, _, window, cx| {
-                    view.settings.clear_provider_key(window, cx);
+                    view.settings.toggle_clear_provider_key(window, cx);
                 })),
         )
     } else {

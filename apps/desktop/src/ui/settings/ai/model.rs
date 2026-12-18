@@ -15,7 +15,10 @@ use datalith_ai::{ApiKind, Capability, GlobalConfig, Model};
 use datalith_ui::modal::Dialog;
 
 use super::dialog::field;
-use super::{ModelEdit, ModelTarget, cached_config, capability_label, kind_label, load_config};
+use super::{
+    ModelEdit, ModelTarget, cached_config, capability_label, invalidate_config_cache, kind_label,
+    load_config,
+};
 use crate::app::ai;
 use crate::ui::DatalithView;
 use crate::ui::notifications;
@@ -112,6 +115,7 @@ impl SettingsView {
             window.push_notification(notifications::ai_config_save_failed(&error), cx);
             return;
         }
+        invalidate_config_cache();
         self.model_edit = None;
         self.model_edit_target = None;
         cx.notify();
@@ -144,6 +148,7 @@ impl SettingsView {
             window.push_notification(notifications::ai_config_save_failed(&error), cx);
             return;
         }
+        invalidate_config_cache();
         cx.notify();
     }
 }

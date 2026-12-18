@@ -49,6 +49,8 @@ pub(super) struct ProviderEdit {
     kind: ApiKind,
     base_url: Entity<InputState>,
     key: Entity<InputState>,
+    /// Whether saving should delete the stored keychain entry (unless a new key is typed).
+    clear_key: bool,
     focus_handle: FocusHandle,
 }
 
@@ -169,6 +171,7 @@ impl SettingsView {
             window.push_notification(notifications::ai_config_save_failed(&error), cx);
             return;
         }
+        invalidate_vault_sorting_cache();
         self.instructions_edit = None;
         self.instructions_edit_target = None;
         cx.notify();
@@ -189,7 +192,15 @@ impl SettingsView {
             window.push_notification(notifications::ai_config_save_failed(&error), cx);
             return;
         }
+        invalidate_vault_sorting_cache();
         cx.notify();
+    }
+
+    /// Drop the cached `folders.toml` after a save so same-length edits within one mtime tick are visible.
+    pub(crate) fn invalidate_purposes_cache() {
+        PURPOSES_CACHE.with(|cache| {
+            *cache.borrow_mut() = None;
+        });
     }
 }
 
@@ -227,6 +238,13 @@ struct CachedConfig {
 thread_local! {
     static CONFIG_CACHE: std::cell::RefCell<Option<CachedConfig>> =
         const { std::cell::RefCell::new(None) };
+}
+
+/// Drop the cached `ai.toml` after a save so same-length edits within one mtime tick are visible.
+fn invalidate_config_cache() {
+    CONFIG_CACHE.with(|cache| {
+        *cache.borrow_mut() = None;
+    });
 }
 
 /// `(mtime, len)` of `ai.toml`, `None` when the file is absent or unstatable.
@@ -338,7 +356,9 @@ const fn capability_label(capability: Capability) -> &'static str {
 struct CachedPurposes {
     vault_root: std::path::PathBuf,
     stamp: Option<(std::time::SystemTime, u64)>,
-    purposes: datalith_ai::Purposes,
+    purposes: Option<datalith_ai::Purposes>,
+    error: Option<String>,
+    reported: bool,
 }
 
 thread_local! {
@@ -347,36 +367,60 @@ thread_local! {
 }
 
 /// Cached vault folder rules, re-parsed only when `folders.toml` changes.
-pub(super) fn cached_purposes(vault_root: &std::path::Path) -> datalith_ai::Purposes {
+/// On a load error, reports the failure once via notification and returns `Err(message)`
+/// so callers show the error instead of pretending no rules are configured.
+pub(super) fn cached_purposes(
+    vault_root: &std::path::Path,
+    cx: &mut gpui_kit::App,
+) -> Result<datalith_ai::Purposes, String> {
     let file = datalith_ai::Purposes::file(vault_root);
     let stamp = std::fs::metadata(&file)
         .ok()
         .and_then(|meta| Some((meta.modified().ok()?, meta.len())));
-    PURPOSES_CACHE.with(|cache| {
+    let (purposes, error, report_now) = PURPOSES_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         let stale = cache
             .as_ref()
             .is_none_or(|cached| cached.vault_root != vault_root || cached.stamp != stamp);
         if stale {
-            let purposes = datalith_ai::Purposes::load(vault_root).unwrap_or_default();
+            let (purposes, error) = match datalith_ai::Purposes::load(vault_root) {
+                Ok(purposes) => (Some(purposes), None),
+                Err(error) => (None, Some(error.to_string())),
+            };
             *cache = Some(CachedPurposes {
                 vault_root: vault_root.to_path_buf(),
                 stamp,
                 purposes,
+                error,
+                reported: false,
             });
         }
-        cache
-            .as_ref()
-            .map_or_else(datalith_ai::Purposes::default, |cached| {
-                cached.purposes.clone()
-            })
-    })
+        cache.as_mut().map_or((None, None, false), |cached| {
+            let report_now = cached.error.is_some() && !cached.reported;
+            if report_now {
+                cached.reported = true;
+            }
+            (cached.purposes.clone(), cached.error.clone(), report_now)
+        })
+    });
+    if let Some(error) = error {
+        if report_now {
+            notifications::push_window_notification(
+                cx,
+                notifications::ai_config_load_failed(&anyhow::anyhow!("{error}")),
+            );
+        }
+        return Err(error);
+    }
+    Ok(purposes.unwrap_or_default())
 }
 
 struct CachedVaultSorting {
     vault_root: std::path::PathBuf,
     stamp: Option<(std::time::SystemTime, u64)>,
-    config: VaultSortingConfig,
+    config: Option<VaultSortingConfig>,
+    error: Option<String>,
+    reported: bool,
 }
 
 thread_local! {
@@ -384,27 +428,58 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+/// Drop the cached `sorting.toml` after a save so same-length edits within one mtime tick are visible.
+fn invalidate_vault_sorting_cache() {
+    VAULT_SORTING_CACHE.with(|cache| {
+        *cache.borrow_mut() = None;
+    });
+}
+
 /// Cached vault sorting overrides, re-parsed only when `sorting.toml` changes.
-pub(super) fn cached_vault_sorting(vault_root: &std::path::Path) -> VaultSortingConfig {
+/// On a load error, reports the failure once via notification and returns `Err(message)`
+/// so callers show the error instead of rendering empty defaults.
+pub(super) fn cached_vault_sorting(
+    vault_root: &std::path::Path,
+    cx: &mut gpui_kit::App,
+) -> Result<VaultSortingConfig, String> {
     let file = VaultSortingConfig::file(vault_root);
     let stamp = std::fs::metadata(&file)
         .ok()
         .and_then(|meta| Some((meta.modified().ok()?, meta.len())));
-    VAULT_SORTING_CACHE.with(|cache| {
+    let (config, error, report_now) = VAULT_SORTING_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         let stale = cache
             .as_ref()
             .is_none_or(|cached| cached.vault_root != vault_root || cached.stamp != stamp);
         if stale {
-            let config = VaultSortingConfig::load(vault_root).unwrap_or_default();
+            let (config, error) = match VaultSortingConfig::load(vault_root) {
+                Ok(config) => (Some(config), None),
+                Err(error) => (None, Some(error.to_string())),
+            };
             *cache = Some(CachedVaultSorting {
                 vault_root: vault_root.to_path_buf(),
                 stamp,
                 config,
+                error,
+                reported: false,
             });
         }
-        cache
-            .as_ref()
-            .map_or_else(VaultSortingConfig::default, |cached| cached.config.clone())
-    })
+        cache.as_mut().map_or((None, None, false), |cached| {
+            let report_now = cached.error.is_some() && !cached.reported;
+            if report_now {
+                cached.reported = true;
+            }
+            (cached.config.clone(), cached.error.clone(), report_now)
+        })
+    });
+    if let Some(error) = error {
+        if report_now {
+            notifications::push_window_notification(
+                cx,
+                notifications::ai_config_load_failed(&anyhow::anyhow!("{error}")),
+            );
+        }
+        return Err(error);
+    }
+    Ok(config.unwrap_or_default())
 }
