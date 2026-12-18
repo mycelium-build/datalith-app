@@ -1,7 +1,5 @@
 import XCTest
 
-/// One test per function of the core, along the path a person takes. scripts/mobile/prove.sh runs
-/// one and keeps its screenshots as evidence.
 final class FunctionTests: XCTestCase {
     private let app = XCUIApplication()
 

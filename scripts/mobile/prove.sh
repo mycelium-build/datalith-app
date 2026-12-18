@@ -5,7 +5,7 @@
 #   scripts/mobile/prove.sh ios <Function> <simulator UDID> <evidence dir>
 #   scripts/mobile/prove.sh android <Function> <emulator serial> <evidence dir>
 #
-# <Function> is a case of the core's Function enum, such as OpenDocumentation. The device is the
+# <Function> names a UI scenario, such as OpenDocumentation. The device is the
 # caller's own, already booted: this script never creates, boots or deletes one.
 set -euo pipefail
 

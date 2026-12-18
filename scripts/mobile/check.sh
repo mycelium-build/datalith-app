@@ -2,7 +2,7 @@
 # Every check of the mobile app, in one command:
 # - the core: format, lint, tests, and its dependencies (never the desktop UI, the server or GPUI);
 # - the apps' sources against the rules that never bend (crates/datalith-mobile/tests/apps.rs);
-# - the generated design tokens are those of assets/design/tokens.toml;
+# - the generated design tokens are those of assets/design/tokens.json;
 # - both apps build with warnings as errors, with their UI tests, and Android lint passes.
 #
 #   scripts/mobile/check.sh          # everything

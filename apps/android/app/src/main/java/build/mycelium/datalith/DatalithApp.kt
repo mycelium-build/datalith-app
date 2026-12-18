@@ -27,9 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import build.mycelium.datalith.core.Function
 import build.mycelium.datalith.core.Note
 import build.mycelium.datalith.core.TextKey
 import build.mycelium.datalith.core.openDocumentation
@@ -38,16 +36,11 @@ import build.mycelium.datalith.core.text
 @Composable
 fun DatalithApp() {
     var note by remember { mutableStateOf<Note?>(null) }
-    fun perform(function: Function) {
-        when (function) {
-            Function.OPEN_DOCUMENTATION -> note = openDocumentation()
-        }
-    }
     MaterialTheme(colorScheme = colorScheme()) {
         Surface(Modifier.fillMaxSize()) {
             val current = note
             if (current == null) {
-                FirstLaunch(::perform)
+                FirstLaunch { note = openDocumentation() }
             } else {
                 BackHandler { note = null }
                 NoteScreen(current)
@@ -58,7 +51,7 @@ fun DatalithApp() {
 
 /** The first launch: open a folder as a vault, or the documentation. */
 @Composable
-private fun FirstLaunch(perform: (Function) -> Unit) {
+private fun FirstLaunch(onOpenDocumentation: () -> Unit) {
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(Tokens.space4),
         verticalArrangement = Arrangement.spacedBy(Tokens.space4),
@@ -81,9 +74,8 @@ private fun FirstLaunch(perform: (Function) -> Unit) {
         val interaction = remember { MutableInteractionSource() }
         val pressed by interaction.collectIsPressedAsState()
         OutlinedButton(
-            onClick = { perform(Function.OPEN_DOCUMENTATION) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid)
-                .testTag(Function.OPEN_DOCUMENTATION.name),
+            onClick = onOpenDocumentation,
+            modifier = Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid),
             colors = ButtonDefaults.outlinedButtonColors(
                 containerColor = rgba(if (pressed) colors.pressed else colors.surfaceSunken),
                 contentColor = rgba(colors.text),

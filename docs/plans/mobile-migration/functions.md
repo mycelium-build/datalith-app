@@ -1,20 +1,18 @@
 # v1 function list (context, not a contract)
 
 Copied on 2026-12-10 from the handbook's `restart/functions-and-mockups.md` §1, keeping the
-functions marked *oui* (v1) or *peut-être* (to decide). Luca decides; a slice that needs to add,
-remove or change a function asks him first. The status is never written here as "done": a
-function is done when it is a case of the core's `Function` enum and `scripts/mobile/prove.sh`
-passes for it on both platforms.
+functions marked *oui* (v1) or *peut-être* (to decide). The handbook tracks progress per
+journey and platform. Mockups and later decisions take precedence over this inventory.
 
 The handbook's `restart/decisions.md` wins over this list: the first launch has two buttons,
-"Open folder…" then "Open documentation", and the app opens only the desktop's file types
+"Open a folder" then "Open documentation", and the app opens only the desktop's file types
 (VF-25 is left out).
 
 ## 1.1 Coffres et fichiers (26)
 
 | ID | Function | v1 |
 |---|---|---|
-| VF-01 | Premier lancement sans coffre : un écran, un bouton « Open folder… » | oui |
+| VF-01 | Premier lancement sans coffre : « Open a folder » puis « Open documentation » | oui |
 | VF-02 | Ouvrir un dossier comme coffre, accès gardé d'un lancement à l'autre | oui |
 | VF-03 | Changer de coffre : le nom du coffre, en haut de la sidebar, ouvre les récents | oui |
 | VF-04 | Retirer un coffre des récents | oui |
@@ -203,7 +201,7 @@ The handbook's `restart/decisions.md` wins over this list: the first launch has 
 
 | ID | Function | v1 |
 |---|---|---|
-| NA-01 | Sidebar en tiroir : balayage à droite depuis le contenu ; balayage à gauche ou tap sur le voile pour fermer | oui |
+| NA-01 | Sidebar en tiroir : sur iPhone, balayage à droite depuis le bord gauche uniquement ; balayage à gauche ou tap sur le voile pour fermer | oui |
 | NA-02 | Grand écran : sidebar ancrée, bouton pour la masquer à côté de ← → | oui |
 | NA-03 | Barre du bas selon le contenu : 5 éléments au plus, jamais de menu « ⋯ » | oui |
 | NA-04 | Toasts : pile de 3 ; 5 s, ou 8 s avec une action ou une erreur ; balayer pour fermer | oui |

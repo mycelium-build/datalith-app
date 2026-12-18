@@ -18,11 +18,11 @@ struct FirstLaunch: View {
                 Button {} label: { PrimaryLabel(key: .openFolder, colors: colors) }
                     .buttonStyle(.borderedProminent)
                     .disabled(true)
-                Button { perform(.openDocumentation) } label: {
+                Button { note = openDocumentation() } label: {
                     Text(text(key: .openDocumentation)).fontWeight(.semibold).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(SecondaryButtonStyle(colors: colors))
-                .accessibilityIdentifier(String(describing: Function.openDocumentation))
+                .accessibilityIdentifier("openDocumentation")
             }
             .controlSize(.large)
             .tint(Color(rgba: colors.accent))
@@ -30,13 +30,6 @@ struct FirstLaunch: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(rgba: colors.surface))
             .navigationDestination(item: $note) { NoteView(note: $0) }
-        }
-    }
-
-    private func perform(_ function: Function) {
-        switch function {
-        case .openDocumentation:
-            note = openDocumentation()
         }
     }
 }

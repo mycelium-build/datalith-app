@@ -11,7 +11,7 @@ pub enum TextKey {
 pub fn text(key: TextKey) -> String {
     match key {
         TextKey::AppName => "Datalith",
-        TextKey::OpenFolder => "Open folder…",
+        TextKey::OpenFolder => "Open a folder",
         TextKey::OpenDocumentation => "Open documentation",
     }
     .to_owned()

@@ -17,16 +17,18 @@ Temporary: this folder is deleted when the migration ends. Decisions live in the
 | `scripts/mobile/check.sh` | Every check. `--fast` skips the two app builds. |
 | `scripts/mobile/prove.sh` | Runs one function's UI test on a device and keeps its screenshots. |
 
-## A function, from start to proof
+## Working on a user journey
 
-1. Add a case to `Function` (`crates/datalith-mobile/src/function.rs`) and the rule behind it in
-   the core, with a test of what a user observes.
-2. Perform the case in each app's exhaustive `switch` / `when`: an app that misses it does not
-   build.
-3. Add a UI test named after it in each app (`testOpenDocumentation`, `openDocumentation`) that
-   takes the user's path and saves a screenshot before and after.
-4. `scripts/mobile/check.sh` passes, then `scripts/mobile/prove.sh` passes on both platforms, on
-   a simulator and an emulator of your own. Show the two pairs of screenshots in the report.
+1. Check the latest mockup and the current decisions. Track progress separately for iOS
+   and Android in the handbook. Each can ship a change independently.
+2. Keep rules, file formats and content in Rust. Reuse desktop logic where possible.
+   Only expose what a current caller needs. Keep navigation, gestures, keyboards and
+   operating system access in the native apps.
+3. Test the risky rule once in Rust. Keep native UI tests for important paths that need
+   a running app. Use `scripts/mobile/prove.sh` for a named scenario such as
+   `OpenDocumentation` on the platform concerned.
+4. Run `scripts/mobile/check.sh`. Record what was actually tested, outstanding differences
+   and decisions. Remove replaced code as part of the change.
 
 For anything else on a device (a gesture, a posture, a setting), drive it with T3's device tools
 (`device_open`, then the `agent-device` command it returns).

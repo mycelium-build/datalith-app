@@ -6,12 +6,10 @@
 #![deny(warnings)]
 
 mod documentation;
-mod function;
 mod palette;
 mod text;
 
 pub use documentation::{Note, open_documentation, start};
-pub use function::Function;
 pub use palette::{Palette, palette};
 pub use text::{TextKey, text};
 
