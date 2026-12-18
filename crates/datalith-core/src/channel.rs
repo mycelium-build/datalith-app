@@ -3,23 +3,37 @@
 //! Every binary built from one checkout shares it, so the app and the CLI of a channel
 //! read and write the same data, apart from the other channels.
 
+/// A Datalith release channel.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Channel {
+    /// The production release channel.
     Stable,
+    /// The pre-release preview channel.
     Preview,
+    /// The local development channel.
     Dev,
 }
 
 impl Channel {
+    /// The release channel baked into this binary at build time.
     #[must_use]
-    pub fn current() -> Self {
-        match include_str!("../../../CHANNEL").trim() {
-            "stable" => Self::Stable,
-            "preview" => Self::Preview,
-            _ => Self::Dev,
+    pub const fn current() -> Self {
+        const CURRENT: Channel = Channel::parse(include_str!("../../../CHANNEL"));
+        CURRENT
+    }
+
+    // Evaluated at compile time for the baked-in `CHANNEL` file so a typo fails the build rather than silently shipping a Dev binary.
+    #[allow(clippy::panic)]
+    const fn parse(raw: &str) -> Self {
+        match raw.trim_ascii().as_bytes() {
+            b"stable" => Self::Stable,
+            b"preview" => Self::Preview,
+            b"dev" => Self::Dev,
+            _ => panic!("unknown release channel in CHANNEL, expected stable, preview, or dev"),
         }
     }
 
+    /// The lowercase channel slug (`stable`, `preview`, or `dev`).
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -29,6 +43,7 @@ impl Channel {
         }
     }
 
+    /// The user-facing application name for this channel.
     #[must_use]
     pub const fn product_name(self) -> &'static str {
         match self {
@@ -38,6 +53,7 @@ impl Channel {
         }
     }
 
+    /// The reverse-DNS bundle / application identifier for this channel.
     #[must_use]
     pub const fn identifier(self) -> &'static str {
         match self {
@@ -69,10 +85,14 @@ impl Channel {
 
     /// The directory a channel keeps in the vault's `.datalith` folder, none for Stable.
     #[must_use]
-    pub fn vault_directory(self) -> Option<&'static str> {
-        (self != Self::Stable).then(|| self.name())
+    pub const fn vault_directory(self) -> Option<&'static str> {
+        match self {
+            Self::Stable => None,
+            Self::Preview | Self::Dev => Some(self.name()),
+        }
     }
 
+    /// The auto-updater endpoint URL for this channel, or `None` for Dev builds.
     #[must_use]
     pub const fn update_endpoint(self) -> Option<&'static str> {
         match self {
@@ -80,5 +100,23 @@ impl Channel {
             Self::Preview => Some("https://updates.datalith.work/preview"),
             Self::Dev => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Channel;
+
+    #[test]
+    fn parses_known_channels() {
+        assert_eq!(Channel::parse("stable\n"), Channel::Stable);
+        assert_eq!(Channel::parse(" preview "), Channel::Preview);
+        assert_eq!(Channel::parse("dev"), Channel::Dev);
+    }
+
+    #[test]
+    #[should_panic(expected = "unknown release channel")]
+    fn rejects_unknown_channel() {
+        let _ = Channel::parse("Stable");
     }
 }
