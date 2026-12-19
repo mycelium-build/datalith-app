@@ -95,6 +95,18 @@ jobs:
           done
           echo "verified=$verified" >> "$GITHUB_OUTPUT"
 
+      # Installs the toolchain pinned in rust-toolchain.toml, which Renovate bumps.
+      - name: Install Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install
+          active=$(rustup show active-toolchain | awk '{print $1}')
+          for tc in $(rustup toolchain list | awk '{print $1}'); do
+            if [ "$tc" != "$active" ]; then
+              rustup toolchain uninstall "$tc"
+            fi
+          done
+
       - name: Load tool versions
         shell: bash
         run: grep -E '^[A-Z_]+=' scripts/tool-versions.env >> "$GITHUB_ENV"
@@ -107,21 +119,7 @@ jobs:
 
       - name: Check advisories
         if: steps.ci-check.outputs.verified == 'true'
-        env:
-          RUSTUP_TOOLCHAIN: stable
         run: cargo deny --manifest-path Cargo.toml check advisories
-
-      - name: Install Rust toolchain
-        if: steps.ci-check.outputs.verified != 'true'
-        shell: bash
-        run: |
-          rustup toolchain install
-          active=$(rustup show active-toolchain | awk '{print $1}')
-          for tc in $(rustup toolchain list | awk '{print $1}'); do
-            if [ "$tc" != "$active" ]; then
-              rustup toolchain uninstall "$tc"
-            fi
-          done
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.ci-check.outputs.verified != 'true'
@@ -353,8 +351,11 @@ jobs:
         shell: bash
         run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - name: Install Rust toolchain for cargo-packager fallback build
-        if: matrix.target == 'aarch64-unknown-linux-gnu' && steps.packager-cache.outputs.cache-hit != 'true'
+      # macOS compiles the legacy restart launcher in prepare-release.py,
+      # and Linux aarch64 needs rustc if cargo-packager is not yet cached.
+      # Other targets never invoke rustc here.
+      - name: Install Rust toolchain
+        if: runner.os == 'macOS' || (matrix.target == 'aarch64-unknown-linux-gnu' && steps.packager-cache.outputs.cache-hit != 'true')
         shell: bash
         run: rustup toolchain install
 
@@ -445,17 +446,11 @@ jobs:
           (umask 077 && printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$key_path")
           echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
 
-      # On macOS, prepare-release.py compiles the 15-line legacy restart launcher with rustc,
-      # use the runner's preinstalled stable toolchain instead of downloading rust-toolchain.toml.
       - name: Verify build identity and prepare packaging
         shell: bash
         env:
           APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then
-            export RUSTUP_TOOLCHAIN=stable
-          fi
-          python scripts/prepare-release.py --tag "$RELEASE_TAG" --target ${{ matrix.target }}
+        run: python scripts/prepare-release.py --tag "$RELEASE_TAG" --target ${{ matrix.target }}
 
       # The arm64 linker ad-hoc signs every binary, the x86_64 one does not. codesign then refuses
       # to sign the app around the unsigned cli and legacy launcher ("code object is not signed
