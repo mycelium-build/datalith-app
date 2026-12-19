@@ -26,6 +26,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # Installs the toolchain pinned in rust-toolchain.toml, which Renovate bumps.
+      - name: Install Rust toolchain
+        shell: bash
+        run: rustup toolchain install
+
       - name: Load tool versions
         shell: bash
         run: grep -E '^[A-Z_]+=' scripts/tool-versions.env >> "$GITHUB_ENV"
@@ -39,8 +44,6 @@ jobs:
         id: deny
         continue-on-error: true
         shell: bash
-        env:
-          RUSTUP_TOOLCHAIN: stable
         run: |
           set -o pipefail
           cargo deny --manifest-path Cargo.toml --color never check advisories 2>&1 | tee deny.log
