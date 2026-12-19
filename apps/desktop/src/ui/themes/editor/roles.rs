@@ -17,8 +17,8 @@ use gpui_kit::{
 use crate::app::themes::ThemeLibrary;
 
 use super::{
-    ThemeEditor, colors,
-    render::{ESSENTIAL_COLORS, EssentialColor},
+    ThemeEditor,
+    colors::{self, ESSENTIAL_COLORS, EssentialColor},
 };
 
 /// Samples drawn for one core color group.
