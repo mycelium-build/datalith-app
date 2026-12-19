@@ -89,5 +89,11 @@ panic = "deny"
 exit = "deny"
 as_conversions = "deny"
 
-[profile.dev.package."*"]
+[profile.dev]
 debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+strip = true
