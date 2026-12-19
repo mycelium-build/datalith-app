@@ -63,10 +63,10 @@ class ManifestTests(unittest.TestCase):
         cls.public_key = cls.directory / "public-key.txt"
         cls.public_key.write_text(base64.b64encode(raw_key.read_bytes()).decode())
         cls.release = {
-            "tag_name": "v0.2.0", "draft": False, "prerelease": False,
+            "tag_name": "v1.2.0", "draft": False, "prerelease": False,
             "published_at": "2026-09-11T12:00:00Z", "assets": [],
         }
-        for name, _ in bundles("0.2.0").values():
+        for name, _ in bundles("1.2.0").values():
             bundle = cls.directory / name
             bundle.write_bytes(f"Fixture for {name}".encode())
             raw_signature = cls.directory / "signature"
@@ -78,7 +78,7 @@ class ManifestTests(unittest.TestCase):
             for asset in (bundle, signature):
                 cls.release["assets"].append({
                     "name": asset.name, "size": asset.stat().st_size,
-                    "browser_download_url": f"https://github.com/example/app/releases/download/v0.2.0/{asset.name}",
+                    "browser_download_url": f"https://github.com/example/app/releases/download/v1.2.0/{asset.name}",
                 })
 
     @classmethod
@@ -88,22 +88,22 @@ class ManifestTests(unittest.TestCase):
     def generate(self, release=None):
         return generate_manifest(release or self.release, self.directory, self.public_key)
 
-    def test_signed_six_platform_manifest(self):
+    def test_signed_five_platform_manifest(self):
         manifest = self.generate()
-        self.assertEqual(manifest["version"], "0.2.0")
+        self.assertEqual(manifest["version"], "1.2.0")
         self.assertEqual(manifest["pub_date"], self.release["published_at"])
         self.assertEqual({key: value["format"] for key, value in manifest["platforms"].items()}, {
             "linux-x86_64": "appimage", "linux-aarch64": "appimage",
-            "macos-x86_64": "app", "macos-aarch64": "app",
+            "macos-aarch64": "app",
             "windows-x86_64": "nsis", "windows-aarch64": "nsis",
         })
 
     def test_signed_preview_bundles_use_the_full_rc_version(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            release = dict(self.release, tag_name="v0.2.0-rc.3", prerelease=True, assets=[])
-            for name, _ in bundles("0.2.0-rc.3").values():
-                self.assertTrue(name.startswith("datalith-preview_0.2.0-rc.3_"))
+            release = dict(self.release, tag_name="v1.2.0-rc.2", prerelease=True, assets=[])
+            for name, _ in bundles("1.2.0-rc.2").values():
+                self.assertTrue(name.startswith("datalith-preview_1.2.0-rc.2_"))
                 bundle = directory / name
                 bundle.write_bytes(f"Preview fixture {name}".encode())
                 raw = directory / "signature"
@@ -116,12 +116,12 @@ class ManifestTests(unittest.TestCase):
                     release["assets"].append(dict(name=asset.name, size=asset.stat().st_size,
                                                  browser_download_url=f"https://example.com/{asset.name}"))
             manifest = generate_manifest(release, directory, self.public_key)
-            self.assertEqual(manifest["version"], "0.2.0-rc.3")
-            self.assertEqual(len(manifest["platforms"]), 6)
+            self.assertEqual(manifest["version"], "1.2.0-rc.2")
+            self.assertEqual(len(manifest["platforms"]), 5)
             self.assertIsNone(latest_release([release], "stable"))
 
     def test_missing_bundle_or_signature(self):
-        for index in range(12):
+        for index in range(len(self.release["assets"])):
             with self.subTest(index=index):
                 release = copy.deepcopy(self.release)
                 release["assets"].pop(index)
@@ -135,10 +135,10 @@ class ManifestTests(unittest.TestCase):
             self.generate(release)
 
     def test_wrong_version_or_target(self):
-        for replacement in ("0.3.0", "i686"):
+        for replacement in ("1.3.0", "i686"):
             release = copy.deepcopy(self.release)
             release["assets"][0]["name"] = release["assets"][0]["name"].replace(
-                "0.2.0" if replacement == "0.3.0" else "x86_64", replacement)
+                "1.2.0" if replacement == "1.3.0" else "x86_64", replacement)
             with self.assertRaises(ValueError):
                 self.generate(release)
 
