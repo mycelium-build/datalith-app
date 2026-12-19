@@ -24557,11 +24557,11 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `datalith-desktop` 1.1.2 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
-- `datalith-core` 1.1.2 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
-- `datalith-server` 1.1.2 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
-- `datalith-ui` 1.1.2 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
-- `datalith-vault` 1.1.2 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
+- `datalith-desktop` 1.2.0 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
+- `datalith-core` 1.2.0 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
+- `datalith-server` 1.2.0 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
+- `datalith-ui` 1.2.0 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
+- `datalith-vault` 1.2.0 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
 ```
 MIT License
 
@@ -24625,8 +24625,8 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `datalith-ai` 1.1.2 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
-- `datalith-cli` 1.1.2 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
+- `datalith-ai` 1.2.0 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
+- `datalith-cli` 1.2.0 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
 - `aristo-macros` 0.4.1 — `MIT` — <https://github.com/aretta-ai/aristo>
 - `aristo` 0.4.1 — `MIT` — <https://github.com/aretta-ai/aristo>
 - `block2` 0.6.2 — `MIT` — <https://github.com/madsmtm/objc2>
