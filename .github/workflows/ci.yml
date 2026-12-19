@@ -210,12 +210,12 @@ jobs:
       - name: Test update manifest validation
         run: |
           sudo apt-get update
-          sudo apt-get install -y minisign
+          sudo apt-get install --yes --no-install-recommends --no-upgrade minisign
           python3 -B -m unittest discover -s scripts/updates -v
           python3 -B -m unittest discover -s scripts -p test_prepare_release.py -v
 
-  # Modes: full (fmt, clippy, tests), light (cargo check, for version-bump-only release PRs),
-  # warm (clippy only, to refresh main's Rust cache after an already-verified merge).
+  # Modes: full (fmt, tests, clippy), light (cargo check, for version-bump-only release PRs),
+  # warm (test --no-run + clippy, to refresh main's Rust cache with both .rlib and .rmeta).
   ci:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.ci-mode != 'skip' }}
@@ -223,6 +223,10 @@ jobs:
     timeout-minutes: 30
     env:
       CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
       CARGO_TERM_COLOR: always
       MODE: ${{ needs.plan.outputs.ci-mode || 'full' }}
       INTERNAL_PR: ${{ github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
@@ -233,10 +237,27 @@ jobs:
           persist-credentials: false
 
       - name: Install Linux dependencies
-        run: scripts/install-linux-build-dependencies.sh
+        uses: awalsh128/cache-apt-pkgs-action@9b0ebd2696a96af6cadc7d8863f1facc97353a82 # v2.0.4
+        with:
+          packages: clang cmake libasound2-dev libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev libxcursor-dev libxi-dev libxrandr-dev lld pkg-config
+          version: "1.0"
+          execute_install_scripts: true
+
+      # Installs the toolchain pinned in rust-toolchain.toml and drops unused preinstalled toolchains.
+      - name: Install Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install
+          active=$(rustup show active-toolchain | awk '{print $1}')
+          for tc in $(rustup toolchain list | awk '{print $1}'); do
+            if [ "$tc" != "$active" ]; then
+              rustup toolchain uninstall "$tc"
+            fi
+          done
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          prefix-key: v1-rust-ci
           save-if: ${{ github.event_name == 'push' }}
 
       - name: Apply formatting
@@ -248,14 +269,22 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::Formatting changed: committing it and stopping here. The run on the formatted commit runs clippy and the tests."
+            echo "::notice::Formatting changed: committing it and stopping here. The run on the formatted commit runs the tests and clippy."
           fi
 
       - name: Check formatting
         if: env.INTERNAL_PR != 'true' && env.MODE == 'full'
         run: cargo fmt --all --check
 
+      - name: Warm test dependencies
+        if: env.MODE == 'warm'
+        run: cargo test --workspace --locked --no-run
+
       # Skipped when formatting changed: this tree will never be merged.
+      - name: Run tests
+        if: env.MODE == 'full' && steps.fmt.outputs.changed != 'true'
+        run: cargo test --workspace --locked
+
       - name: Run clippy
         if: (env.MODE == 'full' || env.MODE == 'warm') && steps.fmt.outputs.changed != 'true'
         run: cargo clippy --workspace --locked --all-targets
@@ -263,10 +292,6 @@ jobs:
       - name: Check the version bump compiles
         if: env.MODE == 'light'
         run: cargo check --workspace --locked --all-targets
-
-      - name: Run tests
-        if: env.MODE == 'full' && steps.fmt.outputs.changed != 'true'
-        run: cargo test --workspace --locked
 
       # Mint the write token only after project code has finished running.
       - name: Create formatter token
@@ -310,7 +335,22 @@ jobs:
       # Installs the toolchain pinned in rust-toolchain.toml, which Renovate bumps.
       - name: Install Rust toolchain
         shell: bash
-        run: rustup toolchain install
+        run: |
+          rustup toolchain install
+          active=$(rustup show active-toolchain | awk '{print $1}')
+          for tc in $(rustup toolchain list | awk '{print $1}'); do
+            if [ "$tc" != "$active" ]; then
+              rustup toolchain uninstall "$tc"
+            fi
+          done
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: licenses-registry
+          cache-targets: false
+          cache-bin: false
+          cache-all-crates: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Load tool versions
         shell: bash
