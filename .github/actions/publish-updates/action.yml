@@ -13,7 +13,7 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
       run: |
         sudo apt-get update
-        sudo apt-get install -y minisign
+        sudo apt-get install --yes --no-install-recommends --no-upgrade minisign
         for channel in stable preview; do
           python3 scripts/updates/generate_manifest.py --repository "$GITHUB_REPOSITORY" --channel "$channel" --output "update-site/$channel"
         done
