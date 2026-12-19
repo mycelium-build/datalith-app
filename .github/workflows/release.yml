@@ -367,6 +367,13 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
         run: python scripts/prepare-release.py --tag "$RELEASE_TAG" --target ${{ matrix.target }}
 
+      # The arm64 linker ad-hoc signs every binary, the x86_64 one does not. codesign then refuses
+      # to sign the app around the unsigned cli and legacy launcher ("code object is not signed
+      # at all, In subcomponent"). cargo-packager replaces these signatures with the Developer ID.
+      - name: Ad-hoc sign staged macOS executables
+        if: runner.os == 'macOS'
+        run: codesign --force --sign - target/${{ matrix.target }}/release/package-binaries/*
+
       - name: Package desktop application
         if: runner.os != 'macOS'
         env:
