@@ -1,0 +1,118 @@
+//! Paths are relative to the granted folder. Native adapters retain the actual provider handles.
+use crate::TextKey;
+use datalith_core::file_types::FileKind;
+use datalith_core::links::{normalized_target, qualified_target};
+use std::path::Path;
+
+/// One row of the directory tree, in display order.
+#[derive(uniffi::Record, Debug)]
+pub struct Entry {
+    pub path: String,
+    pub parent: String,
+    pub title: String,
+    pub icon: String,
+    pub folder: bool,
+    pub readable: bool,
+}
+
+/// Include implicit directories (embedded documents) and empty ones (provider folders).
+#[uniffi::export]
+#[must_use]
+pub fn file_tree(files: Vec<String>, folders: Vec<String>) -> Vec<Entry> {
+    let mut dirs: std::collections::BTreeSet<_> = folders.into_iter().collect();
+    for file in &files {
+        for parent in Path::new(file)
+            .ancestors()
+            .skip(1)
+            .filter(|p| !p.as_os_str().is_empty())
+        {
+            dirs.insert(parent.to_string_lossy().into_owned());
+        }
+    }
+    let mut entries: Vec<_> = dirs
+        .into_iter()
+        .map(|p| entry(p, true))
+        .chain(files.into_iter().map(|p| entry(p, false)))
+        .collect();
+    entries.sort_by_cached_key(|e| (!e.folder, e.title.to_lowercase()));
+    entries
+}
+
+fn entry(path: String, folder: bool) -> Entry {
+    let p = Path::new(&path);
+    let name = p.file_name().unwrap_or_default().to_string_lossy();
+    let icon = if folder {
+        "folder"
+    } else if name.eq_ignore_ascii_case("todo.txt") {
+        "todo"
+    } else {
+        match FileKind::for_path(p) {
+            Some(FileKind::Markdown) => "note",
+            Some(FileKind::TodoTxt) => "todo",
+            Some(FileKind::Base) => "base",
+            Some(FileKind::Image) => "image",
+            None => "file",
+        }
+    };
+    let title = if icon == "note" {
+        qualified_target(&name)
+    } else {
+        name.into_owned()
+    };
+    let parent = p
+        .parent()
+        .unwrap_or_else(|| Path::new(""))
+        .to_string_lossy()
+        .into_owned();
+    Entry {
+        path,
+        parent,
+        title,
+        icon: icon.to_owned(),
+        folder,
+        readable: matches!(icon, "note" | "todo" | "base"),
+    }
+}
+
+/// Resolve against known files only. Ambiguous names cannot pick an arbitrary document.
+#[uniffi::export]
+#[must_use]
+pub fn link_path(files: &[String], current: &str, target: &str) -> Option<String> {
+    let name = qualified_target(&normalized_target(target));
+    let local = Path::new(&current).parent()?.join(&name);
+    let mut matches = files.iter().filter(|file| {
+        let path = qualified_target(file);
+        path == name || (!name.contains('/') && Path::new(&path).file_name() == Some(name.as_ref()))
+    });
+    let first = matches.next()?;
+    if let Some(second) = matches.next() {
+        return std::iter::once(first)
+            .chain(std::iter::once(second))
+            .chain(matches)
+            .find(|f| Path::new(&qualified_target(f)) == local)
+            .cloned();
+    }
+    Some(first.clone())
+}
+
+/// A single safe child name, with the appropriate extension for the creation menu.
+#[uniffi::export]
+#[must_use]
+pub fn child_name(kind: TextKey, input: &str) -> Option<String> {
+    let name = input.trim();
+    if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\', '\0']) {
+        return None;
+    }
+    let ext = match kind {
+        TextKey::NewNote => ".md",
+        TextKey::NewTasks => ".todotxt",
+        TextKey::NewBase => ".base",
+        TextKey::NewFolder => "",
+        _ => return None,
+    };
+    Some(if name.to_lowercase().ends_with(ext) {
+        name.to_owned()
+    } else {
+        format!("{name}{ext}")
+    })
+}

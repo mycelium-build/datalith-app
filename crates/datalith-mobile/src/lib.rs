@@ -14,3 +14,11 @@ pub use palette::{Palette, palette};
 pub use text::{TextKey, text};
 
 uniffi::setup_scaffolding!();
+
+mod files;
+mod reader;
+mod tasks;
+pub use documentation::{documentation_file, documentation_paths};
+pub use files::*;
+pub use reader::*;
+pub use tasks::*;

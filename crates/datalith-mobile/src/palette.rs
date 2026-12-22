@@ -11,6 +11,16 @@ pub struct Palette {
     pub pressed: u32,
     pub accent: u32,
     pub text_on_accent: u32,
+    pub surface_bar: u32,
+    pub text_muted: u32,
+    pub text_link: u32,
+    pub hairline: u32,
+    pub selection: u32,
+    pub prio_a_ink: u32,
+    pub prio_b_ink: u32,
+    pub prio_c_ink: u32,
+    pub prio_d_ink: u32,
+    pub prio_e_ink: u32,
 }
 
 // `LIGHT` and `DARK`, resolved by build.rs.

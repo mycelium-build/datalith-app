@@ -1,0 +1,144 @@
+//! Keep line identities through filtering and sorting. Never rewrite unrelated task lines.
+use crate::TextKey;
+use txtodo::TodoTxtParser;
+
+#[derive(uniffi::Record, Debug)]
+pub struct TaskRow {
+    pub line: u64,
+    pub nested: bool,
+    pub done: bool,
+    pub priority: String,
+    pub date: String,
+    pub description: String,
+    pub tags: String,
+}
+
+#[derive(uniffi::Record)]
+pub struct TaskList {
+    pub progress: String,
+    pub rows: Vec<TaskRow>,
+}
+
+/// Filter and sort a snapshot without changing the order in the file.
+#[uniffi::export]
+#[must_use]
+pub fn tasks(
+    source: &str,
+    filter: TextKey,
+    priority: &str,
+    sort: TextKey,
+    reverse: bool,
+    query: &str,
+) -> TaskList {
+    let parser = TodoTxtParser::new();
+    let mut rows = Vec::new();
+    let mut done = 0usize;
+    let mut total = 0usize;
+    let query = query.to_lowercase();
+    for (line, raw) in source
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty())
+    {
+        let Ok(task) = parser.parse_line(raw) else {
+            continue;
+        };
+        total = total.saturating_add(1);
+        done = done.saturating_add(usize::from(task.completed));
+        let letter = task.priority.map_or_default(|p| p.as_char().to_string());
+        if (filter == TextKey::Incomplete && task.completed)
+            || (filter == TextKey::Completed && !task.completed)
+            || (filter == TextKey::Priority && letter != priority)
+            || !raw.to_lowercase().contains(&query)
+        {
+            continue;
+        }
+        let (tags, words): (Vec<_>, Vec<_>) = task
+            .description
+            .split_whitespace()
+            .partition(|w| w.starts_with(['+', '@']) && w.len() > 1);
+        rows.push(TaskRow {
+            line: u64::try_from(line).unwrap_or_default(),
+            nested: task.indent_level > 0,
+            done: task.completed,
+            priority: letter,
+            date: task.creation_date.map_or_default(|d| d.to_string()),
+            description: words.join(" "),
+            tags: tags.join(" "),
+        });
+    }
+    if sort != TextKey::FileOrder {
+        rows.sort_by_cached_key(|r| {
+            let key = match sort {
+                TextKey::Priority => &r.priority,
+                TextKey::Date => &r.date,
+                TextKey::Project | TextKey::Context => r
+                    .tags
+                    .split_whitespace()
+                    .find(|t| t.starts_with(if sort == TextKey::Project { '+' } else { '@' }))
+                    .unwrap_or_default(),
+                _ => &r.description,
+            };
+            (key.is_empty(), key.to_lowercase())
+        });
+    }
+    if reverse {
+        rows.reverse();
+    }
+    TaskList {
+        progress: format!("{done} of {total} complete"),
+        rows,
+    }
+}
+
+/// Supply today's local ISO date to disambiguate creation and completion dates.
+#[uniffi::export]
+#[must_use]
+pub fn toggle_task(source: &str, line: u64, today: &str) -> String {
+    let mut out = String::new();
+    for (index, raw) in source.split_inclusive('\n').enumerate() {
+        if u64::try_from(index).unwrap_or_default() != line {
+            out.push_str(raw);
+            continue;
+        }
+        let body = raw.trim_start_matches([' ', '\t']);
+        if let Some(indent) = raw.strip_suffix(body) {
+            out.push_str(indent);
+        }
+        if let Some(rest) = body.strip_prefix("x ") {
+            let has_date = TodoTxtParser::new()
+                .parse_line(body)
+                .is_ok_and(|t| t.completion_date.is_some());
+            out.push_str(if has_date {
+                rest.split_once(' ').map_or(rest, |(_, s)| s)
+            } else {
+                rest
+            });
+        } else {
+            out.push_str("x ");
+            out.push_str(today);
+            out.push(' ');
+            out.push_str(body);
+        }
+    }
+    out
+}
+
+/// Append with the document's own line ending.
+#[uniffi::export]
+#[must_use]
+pub fn add_task(mut source: String, input: &str) -> String {
+    let eol = if source.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    if !input.trim().is_empty() {
+        if !source.is_empty() && !source.ends_with('\n') {
+            source.push_str(eol);
+        }
+        source.push_str(input.trim());
+        source.push_str(eol);
+    }
+    source
+}

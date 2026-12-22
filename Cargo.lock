@@ -1861,9 +1861,11 @@ dependencies = [
 name = "datalith-mobile"
 version = "1.1.2"
 dependencies = [
+ "datalith-core",
  "datalith-vault",
  "regex",
  "serde_json",
+ "txtodo",
  "uniffi",
 ]
 

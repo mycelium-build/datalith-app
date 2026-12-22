@@ -42,6 +42,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let field = role.replace('-', "_");
             write!(output, " {field}: 0x{high:04X}_{low:04X},")?;
         }
+        let theme_id = format!("datalith-{}", name.to_lowercase());
+        for role in [
+            "surface-bar",
+            "text-muted",
+            "text-link",
+            "hairline",
+            "selection",
+            "prio-a-ink",
+            "prio-b-ink",
+            "prio-c-ink",
+            "prio-d-ink",
+            "prio-e-ink",
+        ] {
+            let value = tokens
+                .pointer("/color/tokens")
+                .ok_or("missing colors")?
+                .as_array()
+                .and_then(|list| list.iter().find(|t| t["name"] == role))
+                .and_then(|t| t.get("value")?.get(&theme_id)?.as_str())
+                .ok_or_else(|| format!("missing {role}"))?;
+            let color = rgba(value)?;
+            let field = role.replace('-', "_");
+            write!(
+                output,
+                " {field}: 0x{:04X}_{:04X},",
+                color >> 16,
+                color & 0xFFFF
+            )?;
+        }
         output.push_str(" };\n");
     }
     std::fs::write(

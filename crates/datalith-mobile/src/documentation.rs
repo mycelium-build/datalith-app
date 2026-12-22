@@ -42,3 +42,21 @@ pub fn open_documentation() -> Note {
         text: source::read_to_string(&path).unwrap_or_else(|error| error.to_string()),
     }
 }
+
+/// Relative file names in the bundled, immutable vault.
+#[uniffi::export]
+#[must_use]
+pub fn documentation_paths() -> Vec<String> {
+    DOCS_FILES
+        .iter()
+        .map(|(name, _)| (*name).to_owned())
+        .collect()
+}
+
+/// Reads only a named member of the embedded vault, never an arbitrary path.
+#[uniffi::export]
+#[must_use]
+pub fn documentation_file(name: &str) -> Option<String> {
+    let (_, bytes) = DOCS_FILES.iter().find(|(path, _)| *path == name)?;
+    std::str::from_utf8(bytes).ok().map(str::to_owned)
+}
