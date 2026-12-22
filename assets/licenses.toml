@@ -379,3 +379,144 @@ revision = "see gpui-kit-assets v0.6.1"
 license = "MIT"
 license_file = "assets/licenses/texts/Lucide-LICENSE.txt"
 distribution = "dependency"
+
+[[asset]]
+id = "font-ibm-plex-sans"
+kind = "font"
+name = "IBM Plex Sans"
+author = "IBM Corp."
+copyright = "Copyright © 2017 IBM Corp."
+source = "https://github.com/IBM/plex"
+revision = "@ibm/plex-sans@1.3.6"
+license = "OFL-1.1"
+license_file = "assets/fonts/IBMPlexSans/OFL.txt"
+reserved_names = ["Plex"]
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/IBM/plex/releases/download/%40ibm%2Fplex-sans%401.3.6/ibm-plex-sans.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ibmplexsans/OFL.txt. Catalog family name: IBM Plex Sans."
+distribution = "embedded"
+paths = [
+    "assets/fonts/IBMPlexSans/IBMPlexSans-Regular.ttf",
+    "assets/fonts/IBMPlexSans/IBMPlexSans-Medium.ttf",
+    "assets/fonts/IBMPlexSans/IBMPlexSans-SemiBold.ttf",
+    "assets/fonts/IBMPlexSans/IBMPlexSans-Bold.ttf",
+    "assets/fonts/IBMPlexSans/OFL.txt",
+]
+
+[[asset]]
+id = "font-literata"
+kind = "font"
+name = "Literata"
+author = "The Literata Project Authors"
+copyright = "Copyright 2017 The Literata Project Authors"
+source = "https://github.com/googlefonts/literata"
+revision = "3.103"
+license = "OFL-1.1"
+license_file = "assets/fonts/Literata/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/googlefonts/literata/releases/download/3.103/3.103.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/literata/OFL.txt. Catalog family name: Literata."
+distribution = "embedded"
+paths = [
+    "assets/fonts/Literata/Literata-Regular.ttf",
+    "assets/fonts/Literata/Literata-Medium.ttf",
+    "assets/fonts/Literata/Literata-SemiBold.ttf",
+    "assets/fonts/Literata/Literata-Bold.ttf",
+    "assets/fonts/Literata/OFL.txt",
+]
+
+[[asset]]
+id = "font-jetbrains-mono"
+kind = "font"
+name = "JetBrains Mono"
+author = "The JetBrains Mono Project Authors"
+copyright = "Copyright 2020 The JetBrains Mono Project Authors"
+source = "https://github.com/JetBrains/JetBrainsMono"
+revision = "v2.304"
+license = "OFL-1.1"
+license_file = "assets/fonts/JetBrainsMono/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/jetbrainsmono/OFL.txt. Catalog family name: JetBrains Mono."
+distribution = "embedded"
+paths = [
+    "assets/fonts/JetBrainsMono/JetBrainsMono-Regular.ttf",
+    "assets/fonts/JetBrainsMono/JetBrainsMono-Medium.ttf",
+    "assets/fonts/JetBrainsMono/JetBrainsMono-SemiBold.ttf",
+    "assets/fonts/JetBrainsMono/JetBrainsMono-Bold.ttf",
+    "assets/fonts/JetBrainsMono/OFL.txt",
+]
+
+[[asset]]
+id = "font-ibm-plex-serif"
+kind = "font"
+name = "IBM Plex Serif"
+author = "IBM Corp."
+copyright = "Copyright © 2017 IBM Corp."
+source = "https://github.com/google/fonts/tree/main/ofl/ibmplexserif"
+revision = "google/fonts@1179807583d55291a13604e30b6affd988d08bb4"
+license = "OFL-1.1"
+license_file = "assets/fonts/IBMPlexSerif/OFL.txt"
+reserved_names = ["Plex"]
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream google/fonts. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ibmplexserif/OFL.txt. Catalog family name: IBM Plex Serif."
+distribution = "embedded"
+paths = [
+    "assets/fonts/IBMPlexSerif/IBMPlexSerif-Regular.ttf",
+    "assets/fonts/IBMPlexSerif/IBMPlexSerif-Medium.ttf",
+    "assets/fonts/IBMPlexSerif/IBMPlexSerif-SemiBold.ttf",
+    "assets/fonts/IBMPlexSerif/IBMPlexSerif-Bold.ttf",
+    "assets/fonts/IBMPlexSerif/OFL.txt",
+]
+
+[[asset]]
+id = "font-newsreader"
+kind = "font"
+name = "Newsreader 16pt"
+author = "The Newsreader Project Authors"
+copyright = "Copyright 2020 The Newsreader Project Authors"
+source = "https://github.com/productiontype/Newsreader"
+revision = "cfcb4f7af0e52c25e8df2a2431814c8e5fe2e155"
+license = "OFL-1.1"
+license_file = "assets/fonts/Newsreader/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream repository files under fonts/static/ttf/. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/newsreader/OFL.txt. Catalog family name: Newsreader 16pt."
+distribution = "embedded"
+paths = [
+    "assets/fonts/Newsreader/Newsreader16pt-Regular.ttf",
+    "assets/fonts/Newsreader/Newsreader16pt-Medium.ttf",
+    "assets/fonts/Newsreader/Newsreader16pt-SemiBold.ttf",
+    "assets/fonts/Newsreader/Newsreader16pt-Bold.ttf",
+    "assets/fonts/Newsreader/OFL.txt",
+]
+
+[[asset]]
+id = "font-source-serif-4"
+kind = "font"
+name = "Source Serif 4"
+author = "The Source Serif 4 Project Authors"
+copyright = "Copyright 2014 The Source Serif 4 Project Authors"
+source = "https://github.com/adobe-fonts/source-serif"
+revision = "4.005R"
+license = "OFL-1.1"
+license_file = "assets/fonts/SourceSerif4/OFL.txt"
+notes = "Upright static TTFs (Regular, Semibold, Bold) from the official upstream release archive https://github.com/adobe-fonts/source-serif/releases/download/4.005R/source-serif-4.005_Desktop.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/sourceserif4/OFL.txt. Catalog family name: Source Serif 4."
+distribution = "embedded"
+paths = [
+    "assets/fonts/SourceSerif4/SourceSerif4-Regular.ttf",
+    "assets/fonts/SourceSerif4/SourceSerif4-Semibold.ttf",
+    "assets/fonts/SourceSerif4/SourceSerif4-Bold.ttf",
+    "assets/fonts/SourceSerif4/OFL.txt",
+]
+
+[[asset]]
+id = "font-spectral"
+kind = "font"
+name = "Spectral"
+author = "The Spectral Project Authors"
+copyright = "Copyright 2017 The Spectral Project Authors"
+source = "https://github.com/google/fonts/tree/main/ofl/spectral"
+revision = "google/fonts@1179807583d55291a13604e30b6affd988d08bb4"
+license = "OFL-1.1"
+license_file = "assets/fonts/Spectral/OFL.txt"
+notes = "Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream google/fonts. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/spectral/OFL.txt. Catalog family name: Spectral."
+distribution = "embedded"
+paths = [
+    "assets/fonts/Spectral/Spectral-Regular.ttf",
+    "assets/fonts/Spectral/Spectral-Medium.ttf",
+    "assets/fonts/Spectral/Spectral-SemiBold.ttf",
+    "assets/fonts/Spectral/Spectral-Bold.ttf",
+    "assets/fonts/Spectral/OFL.txt",
+]
