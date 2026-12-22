@@ -142,3 +142,28 @@ pub fn add_task(mut source: String, input: &str) -> String {
     }
     source
 }
+
+/// Replace a single task's authored content, retaining its indent and terminator.
+#[uniffi::export]
+#[must_use]
+pub fn edit_task(source: &str, line: u64, input: &str) -> String {
+    let mut result = String::new();
+    for (index, raw) in source.split_inclusive('\n').enumerate() {
+        if u64::try_from(index).ok() != Some(line)
+            || input.trim().is_empty()
+            || input.contains(['\n', '\r'])
+        {
+            result.push_str(raw);
+            continue;
+        }
+        let value = raw.trim_start_matches([' ', '\t']);
+        result.push_str(raw.strip_suffix(value).unwrap_or_default());
+        result.push_str(input.trim());
+        result.push_str(
+            value
+                .strip_prefix(value.trim_end_matches(['\r', '\n']))
+                .unwrap_or_default(),
+        );
+    }
+    result
+}

@@ -55,3 +55,13 @@ fn task_identity_survives_sort_filter_and_round_trip() {
         format!("{original}More\r\n")
     );
 }
+
+#[test]
+fn edit_keeps_the_parent_and_line_endings() {
+    let source = "Parent\r\n    Child\r\nLast";
+    assert_eq!(
+        datalith_mobile::edit_task(source, 1, "Changed"),
+        "Parent\r\n    Changed\r\nLast"
+    );
+    assert_eq!(datalith_mobile::edit_task(source, 1, "one\ntwo"), source);
+}
