@@ -9,7 +9,7 @@ fun coreOutput(mode: String) = layout.buildDirectory.dir("generated/core/$mode")
 
 android {
     namespace = "build.mycelium.datalith"
-    compileSdk = 35
+    compileSdk = 37
     defaultConfig {
         applicationId = "build.mycelium.datalith"
         minSdk = 29
@@ -19,6 +19,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
     }
+    sourceSets["main"].assets.directories.add(layout.buildDirectory.dir("generated/brand").get().asFile.path)
     buildFeatures { compose = true }
     // build-core.sh already stripped the library's debug info.
     packaging.jniLibs.keepDebugSymbols += "**/libdatalith_mobile.so"
@@ -46,15 +47,24 @@ android {
     }
 }
 
+val bundleBrand by tasks.registering(Sync::class) {
+    from(workspace.resolve("assets")) {
+        include("fonts/**/*.ttf", "fonts/**/*.txt", "icons/*.txt", "logo/stable/datalith.png")
+    }
+    into(layout.buildDirectory.dir("generated/brand"))
+}
+tasks.named("preBuild") { dependsOn(bundleBrand) }
+
 kotlin { compilerOptions { allWarningsAsErrors = true } }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2025.05.01"))
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    implementation("androidx.compose.material3:material3:1.5.0")
+    implementation("androidx.activity:activity-compose:1.13.1")
     implementation("net.java.dev.jna:jna:5.17.0@aar")
-    androidTestImplementation(platform("androidx.compose:compose-bom:2025.05.01"))
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.11.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test:runner:1.6.2")
+    testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

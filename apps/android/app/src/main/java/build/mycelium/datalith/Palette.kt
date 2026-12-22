@@ -6,6 +6,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import build.mycelium.datalith.core.Palette
 import build.mycelium.datalith.core.palette
 
@@ -21,13 +22,14 @@ fun colorScheme(): ColorScheme {
     val text = rgba(colors.text)
     val accent = rgba(colors.accent)
     val onAccent = rgba(colors.textOnAccent)
-    return if (isSystemInDarkTheme()) {
-        darkColorScheme(primary = accent, onPrimary = onAccent, background = surface,
-            onBackground = text, surface = surface, onSurface = text)
-    } else {
-        lightColorScheme(primary = accent, onPrimary = onAccent, background = surface,
-            onBackground = text, surface = surface, onSurface = text)
-    }
+    val standard = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
+    val tinted = rgba(colors.selection).compositeOver(surface)
+    return standard.copy(
+        primary = accent, onPrimary = onAccent, background = surface, onBackground = text,
+        surface = surface, onSurface = text, surfaceContainer = tinted,
+        surfaceContainerHigh = tinted, surfaceContainerHighest = tinted, secondaryContainer = tinted,
+        onSecondaryContainer = text, onSurfaceVariant = text, surfaceTint = accent,
+    )
 }
 
 /** A colour of the core's palette, given as 0xRRGGBBAA. */

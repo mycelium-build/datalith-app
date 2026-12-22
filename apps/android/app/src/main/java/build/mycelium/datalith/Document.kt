@@ -1,0 +1,167 @@
+package build.mycelium.datalith
+
+import android.content.Intent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
+import androidx.compose.foundation.text.input.TextFieldState
+import build.mycelium.datalith.core.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@Composable
+fun Document(vault: Vault) {
+    val file = vault.current
+    val isList = file?.icon == "todo"
+    val state = rememberLazyListState()
+    val behavior = FloatingToolbarDefaults.exitAlwaysScrollBehavior(FloatingToolbarExitDirection.Bottom)
+    val options = remember { TaskOptions() }
+    val fonts = LocalFonts.current
+    val reading = remember(vault.source) { if (file?.icon == "note") readNote(vault.source) else null }
+    val context = LocalContext.current
+    var searching by remember { mutableStateOf(false) }
+    var reveal by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf(TextFieldState()) }
+    val scope = rememberCoroutineScope()
+    val list = if (isList) options.list(vault.source) else null
+    LaunchedEffect(reveal, list?.rows?.size) {
+        if (reveal && list != null) {
+            state.scrollToItem(list.rows.size + 1)
+            reveal = false
+        }
+    }
+    val scroll = if (isList || vault.editing) null else behavior
+    val margin = Tokens.space4 + Tokens.space1
+    val inset = Tokens.space12 * 2
+    Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+        .then(if (scroll != null) Modifier.nestedScroll(scroll) else Modifier)) {
+        if (vault.editing) {
+            val focus = remember { FocusRequester() }
+            BasicTextField(draft, Modifier.fillMaxSize().padding(horizontal = margin)
+                .padding(bottom = inset).focusRequester(focus),
+                textStyle = fonts.body(role = TextKey.CODE).copy(color = rgba(colors().text)))
+            LaunchedEffect(Unit) { focus.requestFocus() }
+        } else {
+            LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(top = Tokens.space6, bottom = inset)) {
+                if (vault.readOnly) item { Text(vault.name, Modifier.padding(horizontal = margin), style = fonts.body(14)) }
+                item {
+                    Text(file?.title ?: text(TextKey.CHOOSE), Modifier.padding(horizontal = margin, vertical = Tokens.space2),
+                        style = fonts.title(if ((file?.title?.length ?: 0) > 16) 1 else 0))
+                }
+                when {
+                    list != null -> checklist(vault, options, list)
+                    reading != null -> note(vault, reading)
+                    file != null -> item { Text(vault.source, Modifier.padding(margin), style = fonts.body(role = TextKey.CODE)) }
+                }
+            }
+        }
+        val bottom = Modifier.align(Alignment.BottomCenter)
+        if (adding) {
+            TaskInput(bottom, close = { adding = false }) { value, clear ->
+                vault.save(addTask(vault.source, value)) {
+                    clear()
+                    options.reset()
+                    reveal = true
+                }
+            }
+        } else {
+            val actions: @Composable RowScope.() -> Unit = {
+                if (vault.editing) {
+                    Tool(TextKey.CANCEL, "close") { vault.editing = false }
+                    Spacer(Modifier.width(Tokens.rowAndroid * 3))
+                } else {
+                    Tool(TextKey.FILES, "menu") { vault.showFiles = true }
+                    Tool(TextKey.FORWARD, "arrow-right", vault.forward.isNotEmpty(), vault::next)
+                    Tool(TextKey.SEARCH, "search") { searching = true }
+                    if (isList) {
+                        TaskMenus(options) { scope.launch { state.scrollToItem(0) } }
+                    } else if (file != null) {
+                        Tool(TextKey.SHARE, "download") {
+                            val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, vault.source)
+                            context.startActivity(Intent.createChooser(share, text(TextKey.SHARE)))
+                        }
+                    }
+                }
+            }
+            val padding = PaddingValues(horizontal = Tokens.space2)
+            if (vault.readOnly || file == null) {
+                HorizontalFloatingToolbar(true, modifier = bottom.padding(bottom = Tokens.space4),
+                    contentPadding = padding, scrollBehavior = scroll, content = actions)
+            } else {
+                val primary = when {
+                    isList -> TextKey.ADD
+                    vault.editing -> TextKey.SAVE
+                    else -> TextKey.EDIT
+                }
+                HorizontalFloatingToolbar(true, modifier = bottom, contentPadding = padding,
+                    scrollBehavior = scroll, content = actions, floatingActionButton = {
+                        FloatingActionButton(modifier = Modifier.named(primary),
+                            containerColor = rgba(colors().accent), contentColor = rgba(colors().textOnAccent),
+                            onClick = {
+                                when {
+                                    isList -> adding = true
+                                    vault.editing -> vault.save(draft.text.toString())
+                                    else -> {
+                                        val headers = if (reading?.properties.isNullOrEmpty()) 1 else 2
+                                        val index = state.firstVisibleItemIndex - headers
+                                        val run = reading?.paragraphs?.getOrNull(index)?.runs?.firstOrNull()
+                                        val anchor = run?.let { vault.source.indexOf(it.value) } ?: 0
+                                        draft = TextFieldState(vault.source, TextRange(anchor.coerceAtLeast(0)))
+                                        vault.editing = true
+                                    }
+                                }
+                            }) { Pixel(if (isList) "plus" else if (vault.editing) "check" else "pen") }
+                    })
+            }
+        }
+    }
+    if (searching) Search(vault) { searching = false }
+}
+
+@Composable
+fun Tool(key: TextKey, icon: String, enabled: Boolean = true, action: () -> Unit) {
+    IconButton(action, Modifier.named(key).size(Tokens.rowAndroid), enabled = enabled) {
+        Box(if (key == TextKey.SHARE) Modifier.rotate(180f) else Modifier) { Pixel(icon) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Search(vault: Vault, close: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf(emptyList<Entry>()) }
+    LaunchedEffect(query) {
+        try {
+            results = vault.search(query)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            vault.error = e.localizedMessage
+            close()
+        }
+    }
+    ModalBottomSheet(onDismissRequest = close) {
+        Row(Modifier.padding(horizontal = Tokens.space4), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(query, { query = it }, Modifier.weight(1f), shape = RectangleShape,
+                placeholder = { Text(text(TextKey.SEARCH)) })
+            Tool(TextKey.CLOSE, "close", action = close)
+        }
+        LazyColumn {
+            items(results, key = { it.path }) {
+                TextButton({ vault.select(it); close() }, shape = RectangleShape) { Text(it.path) }
+            }
+        }
+    }
+}
