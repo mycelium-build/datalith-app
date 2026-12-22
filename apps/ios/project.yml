@@ -2,7 +2,7 @@
 name: Datalith
 options:
   deploymentTarget:
-    iOS: "18.0"
+    iOS: "27.0"
 settings:
   base:
     # The core's static library is linked in place from the worktree's target directory.
@@ -24,6 +24,14 @@ targets:
     platform: iOS
     sources:
       - Datalith
+      - path: ../../assets/fonts
+        type: folder
+        buildPhase: resources
+      - path: ../../assets/icons
+        type: folder
+        buildPhase: resources
+      - path: ../../assets/logo/stable/datalith.png
+        buildPhase: resources
       - path: build/core/DatalithMobile.swift
         optional: true
     preBuildScripts:
@@ -43,6 +51,23 @@ targets:
       properties:
         CFBundleDisplayName: Datalith
         UILaunchScreen: {}
+        UIAppFonts:
+          - fonts/IBMPlexSans/IBMPlexSans-Bold.ttf
+          - fonts/IBMPlexSans/IBMPlexSans-Regular.ttf
+          - fonts/IBMPlexSerif/IBMPlexSerif-Bold.ttf
+          - fonts/IBMPlexSerif/IBMPlexSerif-Regular.ttf
+          - fonts/JetBrainsMono/JetBrainsMono-Bold.ttf
+          - fonts/JetBrainsMono/JetBrainsMono-Regular.ttf
+          - fonts/Literata/Literata-Bold.ttf
+          - fonts/Literata/Literata-Regular.ttf
+          - fonts/Newsreader/Newsreader16pt-Bold.ttf
+          - fonts/Newsreader/Newsreader16pt-Regular.ttf
+          - fonts/Pixeloid/PixeloidSans-Bold.ttf
+          - fonts/Pixeloid/PixeloidSans.ttf
+          - fonts/SourceSerif4/SourceSerif4-Bold.ttf
+          - fonts/SourceSerif4/SourceSerif4-Regular.ttf
+          - fonts/Spectral/Spectral-Bold.ttf
+          - fonts/Spectral/Spectral-Regular.ttf
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith

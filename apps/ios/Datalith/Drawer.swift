@@ -1,0 +1,104 @@
+import SwiftUI
+
+struct Drawer: View {
+  @Environment(Vault.self) var vault
+  @Environment(Typography.self) var fonts
+  @Environment(\.colors) var colors
+  @Binding var picking: Bool
+  @Binding var settings: Bool
+  @State private var kind: TextKey = .newNote
+  @State private var creating = false
+  @State private var name = ""
+
+  private func rows(_ parent: String) -> [Entry] {
+    vault.entries.filter { $0.parent == parent }.flatMap { item in
+      [item] + (vault.expanded.contains(item.path) ? rows(item.path) : [])
+    }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(text(key: .files)).font(fonts.heading()).padding(.vertical, Tokens.space6)
+      ScrollView {
+        LazyVStack(spacing: 0) {
+          ForEach(rows(""), id: \.path) { item in
+            let open = vault.expanded.contains(item.path)
+            let selected = item == vault.current
+            Button {
+              if item.folder {
+                if open {
+                  vault.expanded.remove(item.path)
+                } else {
+                  vault.expanded.insert(item.path)
+                }
+              } else {
+                vault.select(item)
+              }
+            } label: {
+              HStack(spacing: Tokens.space3) {
+                Pixel(open ? "folder-open" : item.icon).foregroundStyle(
+                  Color(rgba: colors.textLink))
+                Text(item.title).foregroundStyle(
+                  Color(rgba: selected ? colors.textLink : colors.text))
+                Spacer()
+                if item.folder {
+                  Pixel(open ? "chevron-down" : "chevron-right", Tokens.iconSm).foregroundStyle(
+                    .tint)
+                }
+              }.padding(.leading, CGFloat(item.path.filter { $0 == "/" }.count) * Tokens.iconMd)
+                .padding(.horizontal, Tokens.space3).frame(
+                  minHeight: Tokens.space12 + Tokens.space1
+                )
+                .background(selected ? Color(rgba: colors.selection) : .clear).contentShape(
+                  Rectangle())
+            }.disabled(!item.folder && !item.readable)
+          }
+        }
+      }
+      Divider()
+      HStack(spacing: 0) {
+        Menu {
+          Button(text(key: .home)) { vault.close() }
+          ForEach(vault.recents) { item in Button(item.name) { vault.reopen(item) } }
+          Button(text(key: .openFolder)) { picking = true }
+          Button(text(key: .openDocumentation)) { vault.documentation() }
+        } label: {
+          HStack {
+            Pixel("folder").foregroundStyle(.tint)
+            Text(vault.name).lineLimit(2)
+            Spacer()
+            VStack {
+              Pixel("chevron-up", Tokens.iconSm)
+              Pixel("chevron-down", Tokens.iconSm)
+            }.foregroundStyle(.tint)
+          }
+        }
+        Menu {
+          ForEach([TextKey.newNote, .newFolder, .newTasks, .newBase], id: \.self) { key in
+            Button(text(key: key)) {
+              kind = key
+              name = ""
+              creating = true
+            }
+          }
+        } label: {
+          Pixel("plus").frame(width: Tokens.rowIos, height: Tokens.rowIos)
+        }
+        .menuOrder(.fixed).disabled(vault.readOnly).accessibilityLabel(text(key: .create))
+        Button {
+          settings = true
+        } label: {
+          Pixel("gear").frame(width: Tokens.rowIos, height: Tokens.rowIos)
+        }
+        .accessibilityLabel(text(key: .settings))
+      }.padding(.vertical, Tokens.space2)
+    }.padding(.horizontal, Tokens.space4).background(Color(rgba: colors.surface).ignoresSafeArea())
+      .font(fonts.interface.font()).buttonStyle(.plain)
+      .alert(text(key: kind), isPresented: $creating) {
+        TextField(text(key: .name), text: $name)
+        Button(text(key: .create)) { vault.create(kind, name: name) }.disabled(
+          childName(kind: kind, input: name) == nil)
+        Button(text(key: .cancel), role: .cancel) {}
+      }
+  }
+}

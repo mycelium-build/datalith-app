@@ -1,86 +1,112 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// The first launch: open a folder as a vault, or the documentation.
 struct FirstLaunch: View {
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var note: Note?
-
-    var body: some View {
-        let colors = palette(dark: colorScheme == .dark)
-        NavigationStack {
-            VStack(spacing: Tokens.space4) {
-                Spacer()
-                Text(text(key: .appName))
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(Color(rgba: colors.text))
-                Spacer()
-                // The primary button. Opening a folder arrives with the vault slice.
-                Button {} label: { PrimaryLabel(key: .openFolder, colors: colors) }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(true)
-                Button { note = openDocumentation() } label: {
-                    Text(text(key: .openDocumentation)).fontWeight(.semibold).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(SecondaryButtonStyle(colors: colors))
-                .accessibilityIdentifier("openDocumentation")
+  @Environment(\.colorScheme) var scheme
+  @State private var vault = Vault()
+  @State private var fonts = Typography()
+  @State private var picking = false
+  @State private var settings = false
+  var body: some View {
+    let colors = palette(dark: scheme == .dark)
+    ZStack(alignment: .leading) {
+      if vault.name.isEmpty {
+        Home(picking: $picking)
+      } else {
+        NavigationStack { Document().id(vault.current?.path) }
+        if vault.drawer {
+          Color.primary.opacity(0.35).ignoresSafeArea().onTapGesture { vault.drawer = false }
+          Drawer(picking: $picking, settings: $settings)
+            .containerRelativeFrame(.horizontal) { width, _ in min(width * 0.86, Tokens.measure / 2)
             }
-            .controlSize(.large)
-            .tint(Color(rgba: colors.accent))
-            .padding(Tokens.space4)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(rgba: colors.surface))
-            .navigationDestination(item: $note) { NoteView(note: $0) }
+            .transition(.move(edge: .leading))
         }
+      }
     }
+    .animation(.snappy, value: vault.drawer)
+    .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+      do { vault.open(try result.get()) } catch { vault.error = error.localizedDescription }
+    }
+    .sheet(isPresented: $settings) { Settings() }
+    .alert(
+      text(key: .error),
+      isPresented: Binding(get: { vault.error != nil }, set: { if !$0 { vault.error = nil } })
+    ) {
+      Button(text(key: .close), role: .cancel) {}
+    } message: {
+      Text(vault.error ?? "")
+    }
+    .environment(vault).environment(fonts).environment(\.colors, colors)
+    .tint(Color(rgba: colors.accent))
+  }
 }
 
-/// The label of the design system's primary Button: semibold, in `text-on-accent`, or in the
-/// system's disabled look.
-private struct PrimaryLabel: View {
-    let key: TextKey
-    let colors: Palette
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        let label = Text(text(key: key)).fontWeight(.semibold).frame(maxWidth: .infinity)
-        if isEnabled {
-            label.foregroundStyle(Color(rgba: colors.textOnAccent))
-        } else {
-            label
-        }
+private struct Home: View {
+  @Environment(Vault.self) var vault
+  @Environment(Typography.self) var fonts
+  @Environment(\.colors) var colors
+  @Binding var picking: Bool
+  var body: some View {
+    GeometryReader { geo in
+      ScrollView {
+        VStack(spacing: Tokens.space4) {
+          Spacer(minLength: Tokens.space6)
+          Image("datalith").resizable().interpolation(.none).scaledToFit().frame(
+            height: Tokens.space12 + Tokens.space12)
+          Text(text(key: .appName)).font(fonts.heading(brand: true))
+          Spacer(minLength: Tokens.space8)
+          if !vault.recents.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+              Text(text(key: .recents)).font(fonts.interface.font(21, bold: true))
+              ForEach(vault.recents) { recent in
+                HStack {
+                  Button {
+                    vault.reopen(recent)
+                  } label: {
+                    HStack(spacing: Tokens.space3) {
+                      Pixel("folder", Tokens.iconLg).foregroundStyle(.tint)
+                      VStack(alignment: .leading) {
+                        Text(recent.name).bold()
+                        Text(recent.location).font(fonts.interface.font(14)).foregroundStyle(
+                          .secondary)
+                      }
+                      Spacer()
+                    }.contentShape(Rectangle())
+                  }
+                  Button {
+                    vault.recents.removeAll { $0.id == recent.id }
+                  } label: {
+                    Pixel("close", Tokens.iconSm).frame(width: Tokens.rowIos, height: Tokens.rowIos)
+                  }.accessibilityLabel(text(key: .remove))
+                }.frame(minHeight: Tokens.space12 + Tokens.space6)
+                Divider()
+              }
+            }.padding(.bottom, Tokens.space4)
+          }
+          Button {
+            picking = true
+          } label: {
+            HStack {
+              Pixel("folder")
+              Text(text(key: .openFolder))
+            }
+            .frame(maxWidth: .infinity, minHeight: Tokens.space12 + Tokens.space2)
+            .foregroundStyle(Color(rgba: colors.textOnAccent)).background(
+              Color(rgba: colors.accent))
+          }
+          Button {
+            vault.documentation()
+          } label: {
+            HStack {
+              Pixel("book")
+              Text(text(key: .openDocumentation))
+            }
+            .frame(maxWidth: .infinity, minHeight: Tokens.rowIos).foregroundStyle(
+              Color(rgba: colors.textLink))
+          }.accessibilityIdentifier("openDocumentation")
+        }.font(fonts.interface.font(18, bold: true)).buttonStyle(.plain)
+          .padding(Tokens.space6).frame(maxWidth: Tokens.measure, minHeight: geo.size.height)
+      }.frame(maxWidth: .infinity).background(Color(rgba: colors.surfaceBar))
     }
-}
-
-/// The design system's secondary Button: `surface-sunken` (`pressed` while held), a `border`
-/// outline and a `text` label, in the system's capsule and at least `row-ios` high.
-private struct SecondaryButtonStyle: ButtonStyle {
-    let colors: Palette
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(Color(rgba: colors.text))
-            .frame(maxWidth: .infinity, minHeight: Tokens.rowIos)
-            .background(
-                Capsule().fill(Color(rgba: configuration.isPressed ? colors.pressed : colors.surfaceSunken))
-            )
-            .overlay(Capsule().strokeBorder(Color(rgba: colors.border), lineWidth: Tokens.borderWidth))
-    }
-}
-
-/// A note, as plain text until the reader arrives.
-struct NoteView: View {
-    let note: Note
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        let colors = palette(dark: colorScheme == .dark)
-        ScrollView {
-            Text(note.text)
-                .foregroundStyle(Color(rgba: colors.text))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Tokens.space4)
-        }
-        .background(Color(rgba: colors.surface))
-        .navigationTitle(note.vault)
-    }
+  }
 }

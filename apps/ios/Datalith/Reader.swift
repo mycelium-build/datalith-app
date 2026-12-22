@@ -1,0 +1,63 @@
+import SwiftUI
+
+struct Reader: View {
+  @Environment(Vault.self) var vault
+  @Environment(Typography.self) var fonts
+  @Environment(\.colors) var colors
+  let reading: Reading
+  init(source: String) { reading = readNote(source: source) }
+
+  var body: some View {
+    LazyVStack(alignment: .leading, spacing: Tokens.space4) {
+      if !reading.properties.isEmpty {
+        VStack(spacing: 0) {
+          ForEach(reading.properties, id: \.name) { property in
+            HStack(alignment: .firstTextBaseline) {
+              Text(property.name).foregroundStyle(.secondary)
+              Spacer()
+              Text(property.value).multilineTextAlignment(.trailing)
+            }.frame(minHeight: Tokens.rowIos)
+          }
+        }.padding(.horizontal, Tokens.space4).font(fonts.interface.font(15)).background(
+          Color(rgba: colors.surfaceSunken))
+      }
+      ForEach(Array(reading.paragraphs.enumerated()), id: \.offset) { _, paragraph in
+        Text(formatted(paragraph))
+          .font(paragraph.heading > 0 ? fonts.heading(paragraph.heading) : fonts.reading.font())
+          .lineSpacing(Tokens.space1).textSelection(.enabled)
+          .padding(paragraph.code ? Tokens.space3 : 0)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(paragraph.code ? Color(rgba: colors.surfaceSunken) : .clear)
+      }
+    }
+    .environment(
+      \.openURL,
+      OpenURLAction { url in
+        if url.scheme == "https" || url.scheme == "http" { return .systemAction }
+        guard url.scheme == "vault" else { return .discarded }
+        vault.follow(
+          String(url.absoluteString.dropFirst("vault:".count)).removingPercentEncoding ?? "")
+        return .handled
+      })
+  }
+
+  private func formatted(_ paragraph: Paragraph) -> AttributedString {
+    var result = AttributedString(paragraph.prefix)
+    for run in paragraph.runs {
+      var part = AttributedString(run.value)
+      if run.strong { part.inlinePresentationIntent = .stronglyEmphasized }
+      if run.emphasis { part.inlinePresentationIntent = .emphasized }
+      if run.code {
+        part.font = fonts.code.font(15)
+        part.backgroundColor = Color(rgba: colors.surfaceSunken)
+      }
+      if let link = run.link {
+        part.link = URL(
+          string: link.hasPrefix("https://") || link.hasPrefix("http://") ? link : "vault:" + link)
+        part.underlineStyle = .single
+      }
+      result.append(part)
+    }
+    return result
+  }
+}

@@ -1,0 +1,119 @@
+import SwiftUI
+
+enum Face: String, CaseIterable {
+  case plex = "IBM Plex Sans"
+  case mono = "JetBrains Mono"
+  case literata = "Literata"
+  case ibm = "IBM Plex Serif"
+  case news = "Newsreader"
+  case source = "Source Serif 4"
+  case spectral = "Spectral"
+
+  static let serifs: [Self] = [.literata, .ibm, .news, .source, .spectral]
+
+  func font(_ points: CGFloat = 17, bold: Bool = false, style: Font.TextStyle = .body) -> Font {
+    let base = self == .news ? "Newsreader16pt" : rawValue.replacingOccurrences(of: " ", with: "")
+    let suffix = bold ? "-Bold" : (self == .plex ? "" : "-Regular")
+    return .custom(base + suffix, size: points, relativeTo: style)
+  }
+}
+
+@Observable final class Typography {
+  private static func face(_ key: String, _ fallback: Face) -> Face {
+    Face(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? fallback
+  }
+  var serif = UserDefaults.standard.bool(forKey: "serif") {
+    didSet { UserDefaults.standard.set(serif, forKey: "serif") }
+  }
+  var title = face("title", .literata) { didSet { store(title, "title") } }
+  var interface = face("interface", .plex) { didSet { store(interface, "interface") } }
+  var reading = face("reading", .plex) { didSet { store(reading, "reading") } }
+  var code = face("code", .mono) { didSet { store(code, "code") } }
+  private func store(_ face: Face, _ key: String) {
+    UserDefaults.standard.set(face.rawValue, forKey: key)
+  }
+
+  func heading(_ level: UInt32 = 0, brand: Bool = false) -> Font {
+    let style: Font.TextStyle = level == 0 ? .largeTitle : .title2
+    if serif && !brand {
+      return title.font(level == 0 ? 34 : (level == 1 ? 26 : 17), bold: true, style: style)
+    }
+    let points: CGFloat = level == 0 ? 36 : (level == 1 ? 27 : 18)
+    return .custom("PixeloidSans-Bold", size: points, relativeTo: style)
+  }
+}
+
+struct Settings: View {
+  @Environment(Typography.self) var fonts
+  @Environment(\.dismiss) var dismiss
+  var body: some View {
+    NavigationStack {
+      List {
+        NavigationLink {
+          FontSettings()
+        } label: {
+          HStack {
+            Pixel("variables")
+            Text(text(key: .fonts)).font(fonts.interface.font())
+          }
+        }
+      }
+      .listStyle(.plain)
+      .navigationTitle(text(key: .settings)).navigationBarTitleDisplayMode(.inline)
+      .toolbar { Button(text(key: .done)) { dismiss() } }
+    }
+  }
+}
+
+private struct FontSettings: View {
+  @Environment(Typography.self) var fonts
+  @Environment(\.colors) var colors
+  var body: some View {
+    @Bindable var fonts = fonts
+    ScrollView {
+      VStack(alignment: .leading, spacing: Tokens.space4) {
+        Text(text(key: .headings)).bold()
+        HStack(spacing: 0) {
+          ForEach([false, true], id: \.self) { serif in
+            Button {
+              fonts.serif = serif
+            } label: {
+              HStack {
+                if fonts.serif == serif { Pixel("check", Tokens.iconSm) }
+                Text(text(key: serif ? .serif : .pixel))
+              }.frame(maxWidth: .infinity, minHeight: Tokens.rowIos)
+            }.accessibilityAddTraits(fonts.serif == serif ? .isSelected : [])
+          }
+        }.background(Color(rgba: colors.surfaceSunken))
+        if fonts.serif { row(.serif, $fonts.title, choices: Face.serifs) }
+        row(.interface, $fonts.interface)
+        row(.reading, $fonts.reading)
+        row(.code, $fonts.code)
+      }.font(fonts.interface.font()).padding(Tokens.space6)
+    }.navigationTitle(text(key: .fonts)).navigationBarTitleDisplayMode(.inline)
+  }
+  func row(_ key: TextKey, _ face: Binding<Face>, choices: [Face] = Face.allCases) -> some View {
+    NavigationLink {
+      List(choices, id: \.self) { item in
+        Button {
+          face.wrappedValue = item
+        } label: {
+          HStack {
+            Text(item.rawValue).font(item.font()).foregroundStyle(.primary)
+            Spacer()
+            if item == face.wrappedValue { Pixel("check", Tokens.iconSm) }
+          }.frame(minHeight: Tokens.rowIos)
+        }
+      }.listStyle(.plain).navigationTitle(text(key: key))
+    } label: {
+      HStack {
+        VStack(alignment: .leading) {
+          Text(text(key: key)).foregroundStyle(.secondary)
+          Text(face.wrappedValue.rawValue).font(face.wrappedValue.font())
+        }
+        Spacer()
+        Pixel("chevron-right", Tokens.iconSm).foregroundStyle(.secondary)
+      }.padding(.vertical, Tokens.space2)
+    }.buttonStyle(.plain)
+  }
+}
