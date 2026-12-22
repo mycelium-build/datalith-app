@@ -84,7 +84,8 @@ private fun Workspace(vault: Vault, open: () -> Unit) {
 @Composable
 private fun Home(vault: Vault, open: () -> Unit) {
     val fonts = LocalFonts.current
-    val assets = LocalContext.current.assets
+    val context = LocalContext.current
+    val assets = context.assets
     val logo = remember { assets.open("logo/stable/datalith.png").use { BitmapFactory.decodeStream(it).asImageBitmap() } }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = Tokens.measure).fillMaxWidth().verticalScroll(rememberScrollState())
@@ -104,7 +105,14 @@ private fun Home(vault: Vault, open: () -> Unit) {
                             Pixel("folder", Tokens.iconLg, rgba(colors().accent))
                             Column(Modifier.padding(start = Tokens.space3)) {
                                 Text(recent.name, style = fonts.body(bold = true))
-                                Text(recent.tree.lastPathSegment.orEmpty(), style = fonts.body(14), color = rgba(colors().textMuted))
+                                val provider = remember(context, recent.tree.authority) {
+                                    val packages = context.packageManager
+                                    recent.tree.authority?.let { packages.resolveContentProvider(it, 0) }
+                                        ?.loadLabel(packages)?.toString()
+                                }
+                                if (!provider.isNullOrBlank()) {
+                                    Text(provider, style = fonts.body(14), color = rgba(colors().textMuted))
+                                }
                             }
                         }
                         IconButton({ vault.remove(recent) }, Modifier.named(TextKey.REMOVE)) { Pixel("close", Tokens.iconSm) }
