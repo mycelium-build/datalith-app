@@ -7,6 +7,8 @@ struct Drawer: View {
   @Binding var picking: Bool
   @Binding var settings: Bool
   @State private var kind: TextKey = .newNote
+  @State private var switching = false
+  @State private var importAfterDismiss = false
   @State private var creating = false
   @State private var name = ""
 
@@ -57,11 +59,8 @@ struct Drawer: View {
       }
       Divider()
       HStack(spacing: 0) {
-        Menu {
-          Button(text(key: .home)) { vault.close() }
-          ForEach(vault.recents) { item in Button(item.name) { vault.reopen(item) } }
-          Button(text(key: .openFolder)) { picking = true }
-          Button(text(key: .openDocumentation)) { vault.documentation() }
+        Button {
+          switching = true
         } label: {
           HStack {
             Pixel("folder").foregroundStyle(.tint)
@@ -71,7 +70,7 @@ struct Drawer: View {
               Pixel("chevron-up", Tokens.iconSm)
               Pixel("chevron-down", Tokens.iconSm)
             }.foregroundStyle(.tint)
-          }
+          }.frame(minHeight: Tokens.rowIos).contentShape(Rectangle())
         }
         Menu {
           ForEach([TextKey.newNote, .newFolder, .newTasks, .newBase], id: \.self) { key in
@@ -103,6 +102,38 @@ struct Drawer: View {
       }.padding(.vertical, Tokens.space2)
     }.padding(.horizontal, Tokens.space4).background(Color(rgba: colors.surface).ignoresSafeArea())
       .font(fonts.interface.font()).buttonStyle(.plain)
+      .sheet(
+        isPresented: $switching,
+        onDismiss: {
+          if importAfterDismiss {
+            importAfterDismiss = false
+            picking = true
+          }
+        }
+      ) {
+        NavigationStack {
+          VaultChooser {
+            importAfterDismiss = true
+            switching = false
+          }
+          .navigationTitle(text(key: .vaults)).navigationBarTitleDisplayMode(.inline)
+          .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+              Button {
+                switching = false
+              } label: {
+                Pixel("close")
+              }.accessibilityLabel(text(key: .close))
+            }
+            ToolbarItem(placement: .primaryAction) {
+              Button(text(key: .home)) {
+                switching = false
+                vault.close()
+              }
+            }
+          }
+        }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+      }
       .alert(text(key: kind), isPresented: $creating) {
         TextField(text(key: .name), text: $name)
         Button(text(key: .create)) { vault.create(kind, name: name) }.disabled(

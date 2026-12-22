@@ -26,7 +26,9 @@ struct Document: View {
       } else if let file = vault.current {
         ScrollView {
           VStack(alignment: .leading, spacing: Tokens.space3) {
-            Text(file.title).font(fonts.heading(file.title.count > 16 ? 1 : 0))
+            Text(file.title).foregroundStyle(
+              vault.readOnly ? Color(rgba: colors.textMuted) : .primary
+            ).font(fonts.heading(file.title.count > 16 ? 1 : 0))
               .padding(.horizontal, Tokens.space6)
             if isList {
               Checklist(options: $options)
@@ -139,7 +141,7 @@ struct Document: View {
             }
           }.buttonStyle(.plain).tint(.primary)
         }
-        if !vault.readOnly && vault.current != nil {
+        if vault.current != nil {
           ToolbarSpacer(.flexible, placement: .bottomBar)
           ToolbarItem(placement: .bottomBar) {
             Button {
@@ -157,7 +159,8 @@ struct Document: View {
             } label: {
               Pixel(isList ? "plus" : "pen")
             }
-            .buttonStyle(.glassProminent).accessibilityLabel(text(key: isList ? .add : .edit))
+            .disabled(vault.readOnly).buttonStyle(.glassProminent).accessibilityLabel(
+              text(key: isList ? .add : .edit))
           }
         }
       }

@@ -60,6 +60,12 @@ pub enum TextKey {
     Heading,
     Indent,
     SerifFont,
+    Vaults,
+    Documentation,
+    PreviewHeading,
+    PreviewBody,
+    Expand,
+    Collapse,
     Unavailable,
 }
 
@@ -126,6 +132,12 @@ pub fn text(key: TextKey) -> String {
         TextKey::Heading => "Heading",
         TextKey::Indent => "Indent",
         TextKey::SerifFont => "Serif font",
+        TextKey::Vaults => "Vaults",
+        TextKey::Documentation => "Documentation",
+        TextKey::PreviewHeading => "Core syntax",
+        TextKey::PreviewBody => "A file may start with properties.",
+        TextKey::Expand => "Expand",
+        TextKey::Collapse => "Collapse",
         TextKey::Unavailable => "Unable to open this item.",
     }
     .to_owned()

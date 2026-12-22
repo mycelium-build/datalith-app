@@ -70,7 +70,18 @@ struct Checklist: View {
   @Binding var options: TaskOptions
   @Environment(\.dynamicTypeSize) var typeSize
   @State private var changing: TaskRow?
+  @State private var collapsed: Set<UInt64> = []
   @State private var haptic = 0
+  private func parents(in rows: [TaskRow]) -> [UInt64: UInt64] {
+    guard !options.active, options.sort == .fileOrder, !options.reverse else { return [:] }
+    var parents: [UInt64: UInt64] = [:]
+    var parent: UInt64?
+    for row in rows {
+      if row.nested { parents[row.line] = parent } else { parent = row.line }
+    }
+    return parents
+  }
+
   private var inks: [String: UInt32] {
     [
       "A": colors.prioAInk, "B": colors.prioBInk, "C": colors.prioCInk, "D": colors.prioDInk,
@@ -81,6 +92,12 @@ struct Checklist: View {
     let list = tasks(
       source: vault.source, filter: options.filter, priority: options.priority, sort: options.sort,
       reverse: options.reverse, query: options.query)
+    let parents = parents(in: list.rows)
+    let groups = Set(parents.values)
+    let visible = list.rows.filter { row in
+      guard let parent = parents[row.line] else { return true }
+      return !collapsed.contains(parent)
+    }
     Text(list.progress).font(fonts.interface.font(14)).foregroundStyle(.secondary).padding(
       .horizontal, Tokens.space6)
     if options.active {
@@ -90,7 +107,7 @@ struct Checklist: View {
     if options.search { TextField(text(key: .search), text: $options.query).padding(Tokens.space4) }
     if list.rows.isEmpty { Text(text(key: .noTasks)).padding(Tokens.space6) }
     LazyVStack(spacing: 0) {
-      ForEach(list.rows, id: \.line) { row in
+      ForEach(visible, id: \.line) { row in
         HStack(alignment: .top, spacing: Tokens.space2) {
           Toggle(
             row.description,
@@ -127,6 +144,15 @@ struct Checklist: View {
           }.padding(.vertical, Tokens.space2).frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture { if !vault.readOnly { changing = row } }
+          if groups.contains(row.line) {
+            let folded = collapsed.contains(row.line)
+            Button {
+              if folded { collapsed.remove(row.line) } else { collapsed.insert(row.line) }
+            } label: {
+              Pixel(folded ? "chevron-right" : "chevron-down", Tokens.iconSm)
+                .frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel(text(key: folded ? .expand : .collapse))
+          }
           if !typeSize.isAccessibilitySize && !row.date.isEmpty {
             Text(row.date).font(fonts.interface.font(14)).foregroundStyle(.secondary)
               .fixedSize().padding(.top, Tokens.space3)

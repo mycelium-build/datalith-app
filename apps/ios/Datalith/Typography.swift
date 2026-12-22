@@ -100,8 +100,8 @@ private struct FontSettings: View {
   private var preview: some View {
     VStack(alignment: .leading, spacing: Tokens.space3) {
       Text(vault.current?.title ?? vault.name).font(fonts.heading())
-      Text(text(key: .heading)).font(fonts.heading(1))
-      Text(text(key: .openDocumentation)).font(fonts.reading.font())
+      Text(text(key: .previewHeading)).font(fonts.heading(1))
+      Text(text(key: .previewBody)).font(fonts.reading.font())
     }.padding(.top, Tokens.space4)
   }
 

@@ -35,6 +35,7 @@ struct Recent: Codable, Identifiable {
     didSet { UserDefaults.standard.set(try? JSONEncoder().encode(recents), forKey: "recents") }
   }
   private var root: URL?
+  var activeID: String? { root?.path }
   var readOnly: Bool { root == nil }
   var files: [String] { entries.filter(\.readable).map(\.path) }
 

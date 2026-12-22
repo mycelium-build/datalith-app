@@ -12,7 +12,7 @@ struct FirstLaunch: View {
     let colors = palette(dark: scheme == .dark)
     ZStack(alignment: .leading) {
       if vault.name.isEmpty {
-        Home(picking: $picking)
+        VaultChooser { picking = true }
       } else {
         SlidingDrawer(picking: $picking, settings: $settings)
       }
@@ -38,33 +38,50 @@ struct FirstLaunch: View {
   }
 }
 
-private struct Home: View {
+struct VaultChooser: View {
+  @Environment(\.dismiss) var dismiss
   @Environment(Vault.self) var vault
   @Environment(Typography.self) var fonts
   @Environment(\.colors) var colors
-  @Binding var picking: Bool
+  let pick: () -> Void
+  private var home: Bool { vault.name.isEmpty }
   var body: some View {
     GeometryReader { geo in
       ScrollView {
         VStack(spacing: Tokens.space4) {
-          Spacer(minLength: Tokens.space6)
-          if let path = Bundle.main.path(forResource: "datalith", ofType: "png"),
-            let logo = UIImage(contentsOfFile: path)
-          {
-            Image(uiImage: logo).resizable().interpolation(.none)
-              .frame(
-                width: Tokens.space12 + Tokens.space12, height: Tokens.space12 + Tokens.space12
-              )
-              .accessibilityHidden(true)
+          if home {
+            Spacer(minLength: Tokens.space6)
+            if let path = Bundle.main.path(forResource: "datalith", ofType: "png"),
+              let logo = UIImage(contentsOfFile: path)
+            {
+              Image(uiImage: logo).resizable().interpolation(.none)
+                .frame(
+                  width: Tokens.space12 + Tokens.space12, height: Tokens.space12 + Tokens.space12
+                )
+                .accessibilityHidden(true)
+            }
+            Text(text(key: .appName)).font(fonts.heading(brand: true))
+            Spacer(minLength: Tokens.space8)
+          } else {
+            Button {
+              dismiss()
+              vault.documentation()
+            } label: {
+              HStack(spacing: Tokens.space3) {
+                Pixel("book")
+                Text(text(key: .documentation)).font(fonts.interface.font())
+                Spacer()
+                if vault.readOnly { Pixel("check", Tokens.iconSm).foregroundStyle(.tint) }
+              }.frame(minHeight: Tokens.rowIos).contentShape(Rectangle())
+            }
           }
-          Text(text(key: .appName)).font(fonts.heading(brand: true))
-          Spacer(minLength: Tokens.space8)
           if !vault.recents.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
               Text(text(key: .recents)).font(fonts.interface.font(21, bold: true))
               ForEach(vault.recents) { recent in
                 HStack {
                   Button {
+                    if !home { dismiss() }
                     vault.reopen(recent)
                   } label: {
                     HStack(spacing: Tokens.space3) {
@@ -77,18 +94,24 @@ private struct Home: View {
                       Spacer()
                     }.contentShape(Rectangle())
                   }
-                  Button {
-                    vault.recents.removeAll { $0.id == recent.id }
-                  } label: {
-                    Pixel("close", Tokens.iconSm).frame(width: Tokens.rowIos, height: Tokens.rowIos)
-                  }.accessibilityLabel(text(key: .remove))
+                  if recent.id == vault.activeID {
+                    Pixel("check", Tokens.iconSm).foregroundStyle(.tint).frame(width: Tokens.rowIos)
+                  } else {
+                    Button {
+                      vault.recents.removeAll { $0.id == recent.id }
+                    } label: {
+                      Pixel("close", Tokens.iconSm).frame(
+                        width: Tokens.rowIos, height: Tokens.rowIos)
+                    }.accessibilityLabel(text(key: .remove))
+                  }
                 }.frame(minHeight: Tokens.space12 + Tokens.space6)
                 Divider()
               }
             }.padding(.bottom, Tokens.space4)
           }
+          if !home { Spacer(minLength: 0) }
           Button {
-            picking = true
+            pick()
           } label: {
             HStack {
               Pixel("folder")
@@ -98,16 +121,18 @@ private struct Home: View {
             .foregroundStyle(Color(rgba: colors.textOnAccent)).background(
               Color(rgba: colors.accent))
           }
-          Button {
-            vault.documentation()
-          } label: {
-            HStack {
-              Pixel("book")
-              Text(text(key: .openDocumentation))
-            }
-            .frame(maxWidth: .infinity, minHeight: Tokens.rowIos).foregroundStyle(
-              Color(rgba: colors.textLink))
-          }.accessibilityIdentifier("openDocumentation")
+          if home {
+            Button {
+              vault.documentation()
+            } label: {
+              HStack {
+                Pixel("book")
+                Text(text(key: .openDocumentation))
+              }
+              .frame(maxWidth: .infinity, minHeight: Tokens.rowIos).foregroundStyle(
+                Color(rgba: colors.textLink))
+            }.accessibilityIdentifier("openDocumentation")
+          }
         }.font(fonts.interface.font(18, bold: true)).buttonStyle(.plain)
           .padding(Tokens.space6).frame(maxWidth: Tokens.measure, minHeight: geo.size.height)
       }.frame(maxWidth: .infinity).background(Color(rgba: colors.surfaceBar))
