@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct FirstLaunch: View {
   @Environment(\.colorScheme) var scheme
   @State private var vault = Vault()
+  @ScaledMetric(relativeTo: .body) private var bodyPoints: CGFloat = 17
   @State private var fonts = Typography()
   @State private var picking = false
   @State private var settings = false
@@ -32,6 +33,7 @@ struct FirstLaunch: View {
       Text(vault.error ?? "")
     }
     .environment(vault).environment(fonts).environment(\.colors, colors)
+    .onChange(of: bodyPoints, initial: true) { fonts.bodyPoints = bodyPoints }
     .tint(Color(rgba: colors.accent))
   }
 }

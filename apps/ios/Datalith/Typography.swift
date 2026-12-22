@@ -33,13 +33,19 @@ enum Face: String, CaseIterable {
     UserDefaults.standard.set(face.rawValue, forKey: key)
   }
 
+  var bodyPoints: CGFloat = 17
+
   func heading(_ level: UInt32 = 0, brand: Bool = false) -> Font {
-    let style: Font.TextStyle = level == 0 ? .largeTitle : .title2
+    let gain = max(0, bodyPoints - 17)
+    // The font is relative to body. Compensate for that scaling after snapping to the pixel grid.
+    let scale = bodyPoints / 17
     if serif && !brand {
-      return title.font(level == 0 ? 34 : (level == 1 ? 26 : 17), bold: true, style: style)
+      let base: CGFloat = level == 0 ? 34 : (level == 1 ? 26 : 17)
+      return title.font(max(bodyPoints, base + gain) / scale, bold: true)
     }
-    let points: CGFloat = level == 0 ? 36 : (level == 1 ? 27 : 18)
-    return .custom("PixeloidSans-Bold", size: points, relativeTo: style)
+    let base: CGFloat = level == 0 ? 36 : (level == 1 ? 27 : 18)
+    let points = max(base + min(27, (gain / 9).rounded() * 9), ceil(bodyPoints / 9) * 9)
+    return .custom("PixeloidSans-Bold", size: points / scale, relativeTo: .body)
   }
 }
 
