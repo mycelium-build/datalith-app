@@ -48,8 +48,15 @@ private struct Home: View {
       ScrollView {
         VStack(spacing: Tokens.space4) {
           Spacer(minLength: Tokens.space6)
-          Image("datalith").resizable().interpolation(.none).scaledToFit().frame(
-            height: Tokens.space12 + Tokens.space12)
+          if let path = Bundle.main.path(forResource: "datalith", ofType: "png"),
+            let logo = UIImage(contentsOfFile: path)
+          {
+            Image(uiImage: logo).resizable().interpolation(.none)
+              .frame(
+                width: Tokens.space12 + Tokens.space12, height: Tokens.space12 + Tokens.space12
+              )
+              .accessibilityHidden(true)
+          }
           Text(text(key: .appName)).font(fonts.heading(brand: true))
           Spacer(minLength: Tokens.space8)
           if !vault.recents.isEmpty {
@@ -63,8 +70,8 @@ private struct Home: View {
                     HStack(spacing: Tokens.space3) {
                       Pixel("folder", Tokens.iconLg).foregroundStyle(.tint)
                       VStack(alignment: .leading) {
-                        Text(recent.name).bold()
-                        Text(recent.location).font(fonts.interface.font(14)).foregroundStyle(
+                        Text(recent.name).font(fonts.interface.font(17, bold: true))
+                        Text(recent.displayLocation).font(fonts.interface.font(14)).foregroundStyle(
                           .secondary)
                       }
                       Spacer()

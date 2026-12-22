@@ -65,7 +65,7 @@ struct Drawer: View {
         } label: {
           HStack {
             Pixel("folder").foregroundStyle(.tint)
-            Text(vault.name).lineLimit(2)
+            Text(vault.name).fixedSize(horizontal: false, vertical: true)
             Spacer()
             VStack {
               Pixel("chevron-up", Tokens.iconSm)
@@ -85,7 +85,8 @@ struct Drawer: View {
               } icon: {
                 Pixel(
                   key == .newFolder
-                    ? "folder" : key == .newBase ? "base" : key == .newTasks ? "todo" : "note")
+                    ? "folder" : key == .newBase ? "base" : key == .newTasks ? "todo" : "note"
+                ).image
               }
             }
           }
@@ -127,15 +128,16 @@ struct SlidingDrawer: View {
       ZStack(alignment: .leading) {
         NavigationStack { Document().id(vault.current?.path) }
           .accessibilityHidden(vault.drawer)
-        Color.primary.opacity(0.35 * position / width).ignoresSafeArea()
+        Color(rgba: palette(dark: false).text).opacity(0.35 * position / width).ignoresSafeArea()
           .onTapGesture { vault.drawer = false }.accessibilityHidden(true)
         Drawer(picking: $picking, settings: $settings)
           .frame(width: width)
           .offset(x: fade ? 0 : position - width)
           .opacity(fade && !vault.drawer ? 0 : 1)
           .allowsHitTesting(vault.drawer)
+          .accessibilityElement(children: .contain)
+          .accessibilityAddTraits(vault.drawer ? .isModal : [])
           .accessibilityHidden(!vault.drawer)
-          .accessibilityAddTraits(.isModal)
           .accessibilityAction(.escape) { vault.drawer = false }
       }
       .animation(translation == nil ? .smooth : nil, value: vault.drawer)

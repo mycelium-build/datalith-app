@@ -1,11 +1,19 @@
 import Foundation
 import Observation
+import UIKit
 
 struct Recent: Codable, Identifiable {
   let id: String
   let name: String
   let location: String
   let bookmark: Data
+
+  var displayLocation: String {
+    if location == "File Provider Storage" {
+      return text(key: UIDevice.current.userInterfaceIdiom == .pad ? .localTablet : .localPhone)
+    }
+    return UUID(uuidString: location) == nil && !location.isEmpty ? location : text(key: .files)
+  }
 }
 
 @Observable final class Vault {
@@ -66,9 +74,10 @@ struct Recent: Codable, Identifiable {
       return
     }
     do {
+      let parent = url.deletingLastPathComponent()
       let recent = Recent(
         id: url.path, name: url.lastPathComponent,
-        location: url.deletingLastPathComponent().lastPathComponent,
+        location: FileManager.default.displayName(atPath: parent.path),
         bookmark: try url.bookmarkData(options: .minimalBookmark))
       let tree = try scan(url)
       close()

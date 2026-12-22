@@ -29,19 +29,23 @@ struct Pixel: View {
       })
   }()
 
-  var body: some View {
-    Canvas { context, bounds in
-      let unit = bounds.width / 7
+  // UIKit menus require an Image to carry the icon across the SwiftUI boundary.
+  var image: Image {
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side))
+    let icon = renderer.image { context in
+      let unit = side / 7
       for (y, row) in (Self.artwork[name] ?? "").split(
         separator: "\n", omittingEmptySubsequences: false
       ).enumerated() {
         for (x, cell) in row.enumerated() where cell != " " {
-          context.opacity = cell == "s" ? 0.25 : 1
+          context.cgContext.setAlpha(cell == "s" ? 0.25 : 1)
           context.fill(
-            Path(CGRect(x: CGFloat(x) * unit, y: CGFloat(y) * unit, width: unit, height: unit)),
-            with: .foreground)
+            CGRect(x: CGFloat(x) * unit, y: CGFloat(y) * unit, width: unit, height: unit))
         }
       }
-    }.frame(width: side, height: side).accessibilityHidden(true)
+    }
+    return Image(uiImage: icon.withRenderingMode(.alwaysTemplate))
   }
+
+  var body: some View { image.accessibilityHidden(true) }
 }

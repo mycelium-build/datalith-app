@@ -36,7 +36,7 @@ struct SquareToggle: ToggleStyle {
       configuration.isOn.toggle()
     } label: {
       ZStack {
-        Rectangle().strokeBorder(.secondary, lineWidth: Tokens.borderWidth)
+        Rectangle().strokeBorder(Color(rgba: colors.textMuted), lineWidth: Tokens.borderWidth)
         if configuration.isOn {
           Rectangle().fill(.tint)
           Pixel("check", Tokens.iconSm).foregroundStyle(Color(rgba: colors.textOnAccent))
@@ -44,6 +44,7 @@ struct SquareToggle: ToggleStyle {
       }.frame(width: Tokens.iconMd + Tokens.borderWidth, height: Tokens.iconMd + Tokens.borderWidth)
         .frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(Rectangle())
     }
-      .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
   }
 }

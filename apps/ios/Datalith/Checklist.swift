@@ -41,7 +41,9 @@ struct TaskMenus: View {
         }
       }
     } label: {
-      Pixel("funnel")
+      Pixel("funnel").foregroundStyle(options.active ? Color(rgba: colors.accent) : .primary).frame(
+        width: Tokens.rowIos, height: Tokens.rowIos
+      ).contentShape(Rectangle())
     }.menuOrder(.fixed).tint(options.active ? Color(rgba: colors.accent) : .primary)
       .accessibilityLabel(text(key: .filter)).accessibilityValue(options.label)
     Menu {
@@ -54,7 +56,8 @@ struct TaskMenus: View {
       }
       Toggle(text(key: .reverse), isOn: $options.reverse)
     } label: {
-      Pixel("arrow-down-a-z")
+      Pixel("arrow-down-a-z").frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(
+        Rectangle())
     }.menuOrder(.fixed).accessibilityLabel(text(key: .sort)).accessibilityValue(
       text(key: options.sort))
   }
@@ -65,6 +68,7 @@ struct Checklist: View {
   @Environment(Typography.self) var fonts
   @Environment(\.colors) var colors
   @Binding var options: TaskOptions
+  @Environment(\.dynamicTypeSize) var typeSize
   @State private var changing: TaskRow?
   @State private var haptic = 0
   private var inks: [String: UInt32] {
@@ -99,28 +103,34 @@ struct Checklist: View {
                   haptic += 1
                 }
               })
-          ).toggleStyle(SquareToggle()).accessibilityLabel(row.description).disabled(vault.readOnly).opacity(
-            vault.readOnly ? Tokens.opacityDisabled : 1)
-          Text(row.priority.isEmpty ? "" : "(\(row.priority))").font(
-            fonts.interface.font(14, bold: true)
-          )
-          .foregroundStyle(Color(rgba: inks[row.priority] ?? colors.textLink)).frame(
-            minWidth: Tokens.iconLg
-          )
-          .padding(.top, Tokens.space3)
+          ).toggleStyle(SquareToggle()).accessibilityLabel(row.description).disabled(vault.readOnly)
+            .opacity(
+              vault.readOnly ? Tokens.opacityDisabled : 1)
+          if !row.priority.isEmpty || !row.done {
+            Text(row.priority.isEmpty ? "" : "(\(row.priority))").font(
+              fonts.interface.font(14, bold: true)
+            )
+            .foregroundStyle(Color(rgba: inks[row.priority] ?? colors.textLink)).frame(
+              minWidth: Tokens.iconLg
+            )
+            .padding(.top, Tokens.space3)
+          }
           VStack(alignment: .leading, spacing: Tokens.space1) {
             Text(row.description).strikethrough(row.done).opacity(row.done ? Tokens.opacityDone : 1)
             if !row.tags.isEmpty {
               Text(row.tags).font(fonts.interface.font(14)).foregroundStyle(
                 Color(rgba: colors.textLink))
             }
-            if !row.date.isEmpty {
+            if typeSize.isAccessibilitySize && !row.date.isEmpty {
               Text(row.date).font(fonts.interface.font(14)).foregroundStyle(.secondary)
             }
           }.padding(.vertical, Tokens.space2).frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture { if !vault.readOnly { changing = row } }
-          Spacer()
+          if !typeSize.isAccessibilitySize && !row.date.isEmpty {
+            Text(row.date).font(fonts.interface.font(14)).foregroundStyle(.secondary)
+              .fixedSize().padding(.top, Tokens.space3)
+          }
         }.padding(.leading, row.nested ? Tokens.space6 : Tokens.space1).padding(
           .trailing, Tokens.space4
         )

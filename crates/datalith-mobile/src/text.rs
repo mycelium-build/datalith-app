@@ -52,6 +52,14 @@ pub enum TextKey {
     NoTasks,
     ReadOnly,
     Conflict,
+    LocalPhone,
+    LocalTablet,
+    Bold,
+    Italic,
+    Link,
+    Heading,
+    Indent,
+    SerifFont,
     Unavailable,
 }
 
@@ -110,6 +118,14 @@ pub fn text(key: TextKey) -> String {
         TextKey::NoTasks => "No tasks to display",
         TextKey::ReadOnly => "Read only",
         TextKey::Conflict => "The file changed on disk. Reopen it before saving.",
+        TextKey::LocalPhone => "On My iPhone",
+        TextKey::LocalTablet => "On My iPad",
+        TextKey::Bold => "Bold",
+        TextKey::Italic => "Italic",
+        TextKey::Link => "Link",
+        TextKey::Heading => "Heading",
+        TextKey::Indent => "Indent",
+        TextKey::SerifFont => "Serif font",
         TextKey::Unavailable => "Unable to open this item.",
     }
     .to_owned()

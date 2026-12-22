@@ -78,6 +78,7 @@ struct Settings: View {
 }
 
 private struct FontSettings: View {
+  @Environment(Vault.self) var vault
   @Environment(Typography.self) var fonts
   var body: some View {
     @Bindable var fonts = fonts
@@ -88,26 +89,39 @@ private struct FontSettings: View {
           Text(text(key: .pixel)).tag(false)
           Text(text(key: .serif)).tag(true)
         }.pickerStyle(.segmented)
-        Text(text(key: .headings)).font(fonts.heading(1))
-        if fonts.serif { row(.serif, $fonts.title, choices: Face.serifs) }
+        if fonts.serif { row(.serifFont, $fonts.title, choices: Face.serifs) }
         row(.interface, $fonts.interface)
         row(.reading, $fonts.reading)
         row(.code, $fonts.code)
+        preview
       }.font(fonts.interface.font()).padding(Tokens.space6)
     }.navigationTitle(text(key: .fonts)).navigationBarTitleDisplayMode(.inline)
   }
+  private var preview: some View {
+    VStack(alignment: .leading, spacing: Tokens.space3) {
+      Text(vault.current?.title ?? vault.name).font(fonts.heading())
+      Text(text(key: .heading)).font(fonts.heading(1))
+      Text(text(key: .openDocumentation)).font(fonts.reading.font())
+    }.padding(.top, Tokens.space4)
+  }
+
   func row(_ key: TextKey, _ face: Binding<Face>, choices: [Face] = Face.allCases) -> some View {
     NavigationLink {
-      List(choices, id: \.self) { item in
-        Button {
-          face.wrappedValue = item
-        } label: {
-          HStack {
-            Text(item.rawValue).font(item.font()).foregroundStyle(.primary)
-            Spacer()
-            if item == face.wrappedValue { Pixel("check", Tokens.iconSm) }
-          }.frame(minHeight: Tokens.rowIos)
+      List {
+        ForEach(choices, id: \.self) { item in
+          Button {
+            face.wrappedValue = item
+          } label: {
+            HStack {
+              Text(item.rawValue).font(item.font(key == .serifFont ? 21 : 17)).foregroundStyle(
+                .primary)
+              Spacer()
+              if item == face.wrappedValue { Pixel("check", Tokens.iconSm).foregroundStyle(.tint) }
+            }.frame(minHeight: Tokens.rowIos)
+          }.accessibilityAddTraits(item == face.wrappedValue ? .isSelected : [])
+            .listRowSeparator(.hidden)
         }
+        if key == .serifFont { preview.listRowSeparator(.hidden) }
       }.listStyle(.plain).navigationTitle(text(key: key))
     } label: {
       HStack {
@@ -117,7 +131,7 @@ private struct FontSettings: View {
         }
         Spacer()
         Pixel("chevron-right", Tokens.iconSm).foregroundStyle(.secondary)
-      }.padding(.vertical, Tokens.space2)
+      }.padding(.vertical, Tokens.space2).contentShape(Rectangle())
     }.buttonStyle(.plain)
   }
 }
