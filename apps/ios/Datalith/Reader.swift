@@ -5,7 +5,11 @@ struct Reader: View {
   @Environment(Typography.self) var fonts
   @Environment(\.colors) var colors
   let reading: Reading
-  init(source: String) { reading = readNote(source: source) }
+  @Binding var visible: String
+  init(source: String, visible: Binding<String>) {
+    reading = readNote(source: source)
+    self._visible = visible
+  }
 
   var body: some View {
     LazyVStack(alignment: .leading, spacing: Tokens.space4) {
@@ -24,6 +28,9 @@ struct Reader: View {
       ForEach(Array(reading.paragraphs.enumerated()), id: \.offset) { _, paragraph in
         Text(formatted(paragraph))
           .font(paragraph.heading > 0 ? fonts.heading(paragraph.heading) : fonts.reading.font())
+          .onScrollVisibilityChange { shown in
+            if shown, let value = paragraph.runs.first?.value { visible = value }
+          }
           .lineSpacing(Tokens.space1).textSelection(.enabled)
           .padding(paragraph.code ? Tokens.space3 : 0)
           .frame(maxWidth: .infinity, alignment: .leading)

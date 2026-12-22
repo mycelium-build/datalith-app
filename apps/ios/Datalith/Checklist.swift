@@ -1,15 +1,21 @@
 import SwiftUI
 
-struct TaskOptions {
+struct TaskOptions: Equatable {
   var filter = TextKey.all
   var priority = ""
   var sort = TextKey.fileOrder
   var reverse = false
   var query = ""
   var search = false
+  var active: Bool { filter != .all || !query.isEmpty }
+  var label: String {
+    text(key: filter) + (filter == .priority ? " " + priority : "")
+      + (query.isEmpty ? "" : " · " + query)
+  }
 }
 
 struct TaskMenus: View {
+  @Environment(\.colors) var colors
   @Binding var options: TaskOptions
   var body: some View {
     Menu {
@@ -17,18 +23,27 @@ struct TaskMenus: View {
         options.search.toggle()
         options.query = ""
       }
-      ForEach([TextKey.all, .incomplete, .completed], id: \.self) { key in
-        Button(text(key: key)) { options.filter = key }
-      }
-      ForEach(["A", "B", "C", "D", "E"], id: \.self) { letter in
-        Button(text(key: .priority) + " " + letter) {
-          options.filter = .priority
-          options.priority = letter
+      Picker(
+        text(key: .filter),
+        selection: Binding(
+          get: { options.filter == .priority ? options.priority : text(key: options.filter) },
+          set: { value in
+            let basic = [TextKey.all, .incomplete, .completed].first { text(key: $0) == value }
+            options.filter = basic ?? .priority
+            options.priority = basic == nil ? value : ""
+          })
+      ) {
+        ForEach([TextKey.all, .incomplete, .completed], id: \.self) { key in
+          Text(text(key: key)).tag(text(key: key))
+        }
+        ForEach(["A", "B", "C", "D", "E"], id: \.self) { letter in
+          Text(text(key: .priority) + " " + letter).tag(letter)
         }
       }
     } label: {
       Pixel("funnel")
-    }.accessibilityLabel(text(key: .filter))
+    }.menuOrder(.fixed).tint(options.active ? Color(rgba: colors.accent) : .primary)
+      .accessibilityLabel(text(key: .filter)).accessibilityValue(options.label)
     Menu {
       Picker(text(key: .sort), selection: $options.sort) {
         ForEach(
@@ -40,7 +55,8 @@ struct TaskMenus: View {
       Toggle(text(key: .reverse), isOn: $options.reverse)
     } label: {
       Pixel("arrow-down-a-z")
-    }.accessibilityLabel(text(key: .sort))
+    }.menuOrder(.fixed).accessibilityLabel(text(key: .sort)).accessibilityValue(
+      text(key: options.sort))
   }
 }
 
@@ -49,6 +65,8 @@ struct Checklist: View {
   @Environment(Typography.self) var fonts
   @Environment(\.colors) var colors
   @Binding var options: TaskOptions
+  @State private var changing: TaskRow?
+  @State private var haptic = 0
   private var inks: [String: UInt32] {
     [
       "A": colors.prioAInk, "B": colors.prioBInk, "C": colors.prioCInk, "D": colors.prioDInk,
@@ -61,25 +79,28 @@ struct Checklist: View {
       reverse: options.reverse, query: options.query)
     Text(list.progress).font(fonts.interface.font(14)).foregroundStyle(.secondary).padding(
       .horizontal, Tokens.space6)
+    if options.active {
+      Text(text(key: .filtered) + options.label).foregroundStyle(.tint).padding(
+        .horizontal, Tokens.space6)
+    }
     if options.search { TextField(text(key: .search), text: $options.query).padding(Tokens.space4) }
     if list.rows.isEmpty { Text(text(key: .noTasks)).padding(Tokens.space6) }
     LazyVStack(spacing: 0) {
       ForEach(list.rows, id: \.line) { row in
         HStack(alignment: .top, spacing: Tokens.space2) {
-          Button {
-            let today = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
-            vault.save(toggleTask(source: vault.source, line: row.line, today: today))
-          } label: {
-            ZStack {
-              Rectangle().strokeBorder(.secondary, lineWidth: Tokens.borderWidth)
-              if row.done {
-                Rectangle().fill(.tint)
-                Pixel("check", Tokens.iconSm).foregroundStyle(Color(rgba: colors.textOnAccent))
-              }
-            }.frame(width: Tokens.iconMd, height: Tokens.iconMd).frame(
-              width: Tokens.rowIos, height: Tokens.rowIos)
-          }.disabled(vault.readOnly).accessibilityLabel(row.description).accessibilityAddTraits(
-            row.done ? .isSelected : [])
+          Toggle(
+            row.description,
+            isOn: Binding(
+              get: { row.done },
+              set: { _ in
+                let today = Date.now.formatted(
+                  Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+                if vault.save(toggleTask(source: vault.source, line: row.line, today: today)) {
+                  haptic += 1
+                }
+              })
+          ).toggleStyle(SquareToggle()).accessibilityLabel(row.description).disabled(vault.readOnly).opacity(
+            vault.readOnly ? Tokens.opacityDisabled : 1)
           Text(row.priority.isEmpty ? "" : "(\(row.priority))").font(
             fonts.interface.font(14, bold: true)
           )
@@ -96,14 +117,26 @@ struct Checklist: View {
             if !row.date.isEmpty {
               Text(row.date).font(fonts.interface.font(14)).foregroundStyle(.secondary)
             }
-          }.padding(.vertical, Tokens.space2)
+          }.padding(.vertical, Tokens.space2).frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { if !vault.readOnly { changing = row } }
           Spacer()
         }.padding(.leading, row.nested ? Tokens.space6 : Tokens.space1).padding(
           .trailing, Tokens.space4
         )
         .frame(minHeight: Tokens.rowIos)
-        Divider()
+        Divider().id(row.line)
       }
-    }
+    }.sensoryFeedback(.selection, trigger: haptic)
+      .sheet(item: $changing) { row in
+        TaskEditor(
+          line: row.line,
+          value: vault.source.components(separatedBy: "\n")[Int(row.line)].trimmingCharacters(
+            in: .whitespacesAndNewlines))
+      }
   }
+}
+
+extension TaskRow: Identifiable {
+  public var id: UInt64 { line }
 }

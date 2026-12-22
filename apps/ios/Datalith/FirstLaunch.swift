@@ -13,19 +13,14 @@ struct FirstLaunch: View {
       if vault.name.isEmpty {
         Home(picking: $picking)
       } else {
-        NavigationStack { Document().id(vault.current?.path) }
-        if vault.drawer {
-          Color.primary.opacity(0.35).ignoresSafeArea().onTapGesture { vault.drawer = false }
-          Drawer(picking: $picking, settings: $settings)
-            .containerRelativeFrame(.horizontal) { width, _ in min(width * 0.86, Tokens.measure / 2)
-            }
-            .transition(.move(edge: .leading))
-        }
+        SlidingDrawer(picking: $picking, settings: $settings)
       }
     }
-    .animation(.snappy, value: vault.drawer)
+    .sensoryFeedback(.error, trigger: vault.failedSave)
     .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
-      do { vault.open(try result.get()) } catch { vault.error = error.localizedDescription }
+      do { vault.open(try result.get()) } catch CocoaError.userCancelled { return } catch {
+        vault.error = error.localizedDescription
+      }
     }
     .sheet(isPresented: $settings) { Settings() }
     .alert(

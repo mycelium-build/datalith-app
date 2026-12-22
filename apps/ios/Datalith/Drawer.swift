@@ -75,10 +75,18 @@ struct Drawer: View {
         }
         Menu {
           ForEach([TextKey.newNote, .newFolder, .newTasks, .newBase], id: \.self) { key in
-            Button(text(key: key)) {
+            Button {
               kind = key
               name = ""
               creating = true
+            } label: {
+              Label {
+                Text(text(key: key))
+              } icon: {
+                Pixel(
+                  key == .newFolder
+                    ? "folder" : key == .newBase ? "base" : key == .newTasks ? "todo" : "note")
+              }
             }
           }
         } label: {
@@ -100,5 +108,50 @@ struct Drawer: View {
           childName(kind: kind, input: name) == nil)
         Button(text(key: .cancel), role: .cancel) {}
       }
+  }
+}
+
+struct SlidingDrawer: View {
+  @Environment(Vault.self) var vault
+  @Environment(\.accessibilityReduceMotion) var reduceMotion
+  @Binding var picking: Bool
+  @Binding var settings: Bool
+  @State private var translation: CGFloat?
+
+  var body: some View {
+    GeometryReader { geo in
+      let width = min(geo.size.width * 0.86, Tokens.measure / 2)
+      let start = vault.drawer ? width : 0
+      let position = min(width, max(0, start + (translation ?? 0)))
+      let fade = reduceMotion && translation == nil
+      ZStack(alignment: .leading) {
+        NavigationStack { Document().id(vault.current?.path) }
+          .accessibilityHidden(vault.drawer)
+        Color.primary.opacity(0.35 * position / width).ignoresSafeArea()
+          .onTapGesture { vault.drawer = false }.accessibilityHidden(true)
+        Drawer(picking: $picking, settings: $settings)
+          .frame(width: width)
+          .offset(x: fade ? 0 : position - width)
+          .opacity(fade && !vault.drawer ? 0 : 1)
+          .allowsHitTesting(vault.drawer)
+          .accessibilityHidden(!vault.drawer)
+          .accessibilityAddTraits(.isModal)
+          .accessibilityAction(.escape) { vault.drawer = false }
+      }
+      .animation(translation == nil ? .smooth : nil, value: vault.drawer)
+      .simultaneousGesture(
+        DragGesture().onChanged { drag in
+          guard !vault.editing, vault.drawer || drag.startLocation.x < Tokens.space6,
+            abs(drag.translation.width) > abs(drag.translation.height)
+          else { return }
+          translation = drag.translation.width
+        }.onEnded { drag in
+          guard translation != nil else { return }
+          withAnimation(.smooth) {
+            vault.drawer = start + drag.predictedEndTranslation.width > width / 2
+            translation = nil
+          }
+        })
+    }
   }
 }

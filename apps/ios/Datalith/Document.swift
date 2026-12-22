@@ -5,7 +5,10 @@ struct Document: View {
   @Environment(Typography.self) var fonts
   @Environment(\.colors) var colors
   @State private var draft = ""
-  @State private var editing = false
+  @FocusState private var focused: Bool
+  @State private var position = ScrollPosition()
+  @State private var selection: TextSelection?
+  @State private var visible = ""
   @State private var adding = false
   @State private var searching = false
   @State private var options = TaskOptions()
@@ -13,8 +16,9 @@ struct Document: View {
 
   var body: some View {
     Group {
-      if editing {
-        TextEditor(text: $draft).font(fonts.code.font()).padding(.horizontal, Tokens.space4)
+      if vault.editing {
+        TextEditor(text: $draft, selection: $selection).focused($focused).font(fonts.code.font())
+          .padding(.horizontal, Tokens.space4)
       } else if let file = vault.current {
         ScrollView {
           VStack(alignment: .leading, spacing: Tokens.space3) {
@@ -25,10 +29,11 @@ struct Document: View {
             } else if file.icon == "base" {
               Text(vault.source).font(fonts.code.font()).padding(Tokens.space6)
             } else {
-              Reader(source: vault.source).padding(.horizontal, Tokens.space6)
+              Reader(source: vault.source, visible: $visible).padding(.horizontal, Tokens.space6)
             }
           }.frame(maxWidth: Tokens.measure, alignment: .leading).padding(.vertical, Tokens.space6)
-        }.frame(maxWidth: .infinity)
+        }.scrollPosition($position).frame(maxWidth: .infinity)
+          .onChange(of: options) { position.scrollTo(edge: .top) }
       } else {
         Text(text(key: .choose)).frame(maxWidth: .infinity, maxHeight: .infinity)
       }
@@ -36,12 +41,17 @@ struct Document: View {
     .background(Color(rgba: colors.surfaceBar)).font(fonts.interface.font())
     .navigationTitle(vault.readOnly ? vault.name : "").navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      if editing {
+      if vault.editing {
         ToolbarItem(placement: .cancellationAction) {
-          Button(text(key: .cancel)) { editing = false }
+          Button(text(key: .cancel)) { vault.editing = false }
         }
-        ToolbarItem(placement: .confirmationAction) {
-          Button(text(key: .save)) { if vault.save(draft) { editing = false } }
+        ToolbarItem(placement: .bottomBar) {
+          Button {
+            if vault.save(draft) { vault.editing = false }
+          } label: {
+            Pixel("check")
+          }
+          .buttonStyle(.glassProminent).accessibilityLabel(text(key: .save))
         }
       } else {
         ToolbarItemGroup(placement: .bottomBar) {
@@ -83,9 +93,13 @@ struct Document: View {
               if isList {
                 draft = ""
                 adding = true
+                focused = true
               } else {
                 draft = vault.source
-                editing = true
+                selection = TextSelection(
+                  insertionPoint: draft.range(of: visible)?.lowerBound ?? draft.startIndex)
+                vault.editing = true
+                focused = true
               }
             } label: {
               Pixel(isList ? "plus" : "pen")
@@ -96,10 +110,31 @@ struct Document: View {
       }
     }
     .sheet(isPresented: $searching) { Search() }
-    .alert(text(key: .addTask), isPresented: $adding) {
-      TextField(text(key: .description), text: $draft)
-      Button(text(key: .add)) { vault.save(addTask(source: vault.source, input: draft)) }
-      Button(text(key: .cancel), role: .cancel) {}
+    .safeAreaInset(edge: .bottom) {
+      if adding {
+        HStack {
+          Button {
+            adding = false
+          } label: {
+            Pixel("close")
+          }.accessibilityLabel(text(key: .close))
+          TextField(text(key: .addTask), text: $draft).focused($focused).onSubmit(appendTask)
+          Button(action: appendTask) { Pixel("plus") }.accessibilityLabel(text(key: .add))
+        }.padding(Tokens.space4).background(Color(rgba: colors.surfaceBar))
+      }
+    }
+  }
+  private func appendTask() {
+    guard !draft.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+    if vault.save(addTask(source: vault.source, input: draft)) {
+      let line = UInt64(vault.source.components(separatedBy: "\n").count - 2)
+      options = TaskOptions()
+      draft = ""
+      focused = true
+      Task { @MainActor in
+        await Task.yield()
+        position.scrollTo(id: line, anchor: .bottom)
+      }
     }
   }
 }

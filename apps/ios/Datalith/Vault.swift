@@ -18,6 +18,8 @@ struct Recent: Codable, Identifiable {
   var expanded: Set<String> = []
   var drawer = false
   var error: String?
+  var failedSave = 0
+  var editing = false
   var recents =
     (try? JSONDecoder().decode(
       [Recent].self, from: UserDefaults.standard.data(forKey: "recents") ?? Data())) ?? []
@@ -148,6 +150,7 @@ struct Recent: Codable, Identifiable {
     guard let root, let current else { return false }
     do {
       guard try read(current) == source else {
+        failedSave += 1
         error = text(key: .conflict)
         return false
       }
@@ -155,6 +158,7 @@ struct Recent: Codable, Identifiable {
       source = value
       return true
     } catch {
+      failedSave += 1
       self.error = error.localizedDescription
       return false
     }

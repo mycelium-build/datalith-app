@@ -60,31 +60,29 @@ struct Settings: View {
       }
       .listStyle(.plain)
       .navigationTitle(text(key: .settings)).navigationBarTitleDisplayMode(.inline)
-      .toolbar { Button(text(key: .done)) { dismiss() } }
+      .toolbar {
+        Button {
+          dismiss()
+        } label: {
+          Pixel("close")
+        }.accessibilityLabel(text(key: .close))
+      }
     }
   }
 }
 
 private struct FontSettings: View {
   @Environment(Typography.self) var fonts
-  @Environment(\.colors) var colors
   var body: some View {
     @Bindable var fonts = fonts
     ScrollView {
       VStack(alignment: .leading, spacing: Tokens.space4) {
         Text(text(key: .headings)).bold()
-        HStack(spacing: 0) {
-          ForEach([false, true], id: \.self) { serif in
-            Button {
-              fonts.serif = serif
-            } label: {
-              HStack {
-                if fonts.serif == serif { Pixel("check", Tokens.iconSm) }
-                Text(text(key: serif ? .serif : .pixel))
-              }.frame(maxWidth: .infinity, minHeight: Tokens.rowIos)
-            }.accessibilityAddTraits(fonts.serif == serif ? .isSelected : [])
-          }
-        }.background(Color(rgba: colors.surfaceSunken))
+        Picker(text(key: .headings), selection: $fonts.serif) {
+          Text(text(key: .pixel)).tag(false)
+          Text(text(key: .serif)).tag(true)
+        }.pickerStyle(.segmented)
+        Text(text(key: .headings)).font(fonts.heading(1))
         if fonts.serif { row(.serif, $fonts.title, choices: Face.serifs) }
         row(.interface, $fonts.interface)
         row(.reading, $fonts.reading)
