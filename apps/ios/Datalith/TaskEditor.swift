@@ -64,7 +64,8 @@ extension Vault {
     else { error = text(key: .taskEditFailed); return }
     taskDraft?.template = template
     taskDraft?.value = value
-    writer.edit(edited)
+    // A blank field is transient. Even the restart journal must keep the parent task.
+    writer.edit(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? template : edited)
   }
 
   func closeTask(then action: (() -> Void)? = nil) {

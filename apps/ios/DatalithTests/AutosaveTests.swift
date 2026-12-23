@@ -1121,7 +1121,7 @@ extension AutosaveTests {
     while vault.busy { await Task.yield() }
     XCTAssertNil(vault.autosave)
     XCTAssertFalse(vault.taskEditing)
-    XCTAssertEqual(try session.readText(path: "List.todotxt"), "\tx 2026-12-24 (C) 2026-12-23 id:007  \r\nLast")
+    XCTAssertEqual(try session.readText(path: "List.todotxt"), "\tx 2026-12-24 (C) 2026-12-23 Plan +project @desk  id:007  \r\nLast")
   }
 
   @MainActor func testTaskRestartFromLastKeystrokeBeforeWriterRuns() async throws {
@@ -1184,5 +1184,34 @@ extension AutosaveTests {
     let list = tasks(source: "No date\n2026-12-01 Late\n2026-01-01 First\n  2026-12-30 Child",
                      filter: options.filter, priority: "", sort: options.sort, reverse: options.reverse, query: "")
     XCTAssertEqual(list.rows.map(\.line), [2, 3, 1, 0])
+  }
+}
+
+extension AutosaveTests {
+  @MainActor func testBlankTaskKeepsOpeningTextOnDiskAndInRestartJournal() async throws {
+    let identity = UUID().uuidString
+    let original = "Plan\n  Child\nPeer\n"
+    let vault = try taskSheet(original, identity: identity)
+    let writer = try XCTUnwrap(vault.autosave)
+    vault.taskText = "Temporary"
+    _ = await writer.flush()
+    vault.taskText = "   "
+    let journal = Autosave.journalURL(
+      identity: identity, path: "List.todotxt", directory: .applicationSupportDirectory)
+    let pending = try JSONDecoder().decode(Autosave.Draft.self, from: Data(contentsOf: journal))
+    XCTAssertEqual(pending.value, original)
+    XCTAssertEqual(vault.taskText, "   ")
+    _ = await writer.flush()
+    XCTAssertEqual(try session.readText(path: "List.todotxt"), original)
+    let dated = try XCTUnwrap(setTaskDate(source: original, line: 0, date: "2026-12-23"))
+    vault.editDescription("", in: dated)
+    vault.closeTask()
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(try session.readText(path: "List.todotxt"), dated)
+    let completed = try taskSheet("x Plan\n")
+    completed.taskText = ""
+    completed.closeTask()
+    while completed.busy { await Task.yield() }
+    XCTAssertEqual(try session.readText(path: "List.todotxt"), "x Plan\n")
   }
 }
