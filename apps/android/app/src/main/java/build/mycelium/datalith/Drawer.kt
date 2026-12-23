@@ -102,6 +102,7 @@ internal fun FileDrawer(vault: Vault, files: @Composable () -> Unit, page: @Comp
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 if (down.position.x !in edge..(size.width - edge) || !vault.canDrag()) return@awaitEachGesture
+                vault.childDrag = false
                 val startedOpen = vault.showFiles
                 val tracker = VelocityTracker()
                 tracker.addPosition(down.uptimeMillis, down.position)
@@ -117,7 +118,7 @@ internal fun FileDrawer(vault: Vault, files: @Composable () -> Unit, page: @Comp
                             tracker.addPosition(change.uptimeMillis, change.position)
                         }
                         if (origin == null) {
-                            if (!change.pressed || change.uptimeMillis - down.uptimeMillis >= 400 || !vault.canDrag()) break
+                            if (vault.childDrag || !change.pressed || change.uptimeMillis - down.uptimeMillis >= 400 || !vault.canDrag()) break
                             if (abs(delta.x) < viewConfiguration.touchSlop && abs(delta.y) < viewConfiguration.touchSlop) continue
                             if (abs(delta.x) <= 1.2f * abs(delta.y)) break
                             if ((panel.position == 0f && delta.x < 0) || (panel.position == 1f && delta.x > 0)) break
@@ -177,3 +178,12 @@ internal fun FileDrawer(vault: Vault, files: @Composable () -> Unit, page: @Comp
         }
     }
 }
+
+// The initial pass visits the drawer before this child. Decide ownership once per touch.
+internal fun Modifier.reserveDrag(vault: Vault, scroll: androidx.compose.foundation.ScrollState? = null) =
+    pointerInput(vault, scroll) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (scroll == null || scroll.canScrollBackward) vault.childDrag = true
+        }
+    }

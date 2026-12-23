@@ -35,6 +35,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     private var foreground = true
     private val pauseChecks = MutableStateFlow(false)
     private var idle: Job? = null
+    internal var childDrag = false
     var touching = false
         set(value) {
             field = value
@@ -555,7 +556,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
 
     private fun startEditor(value: String, anchor: Int) {
         lateinit var bound: Editor
-        bound = Editor(value, TextRange(anchor.coerceIn(0, value.length))) {
+        bound = Editor(value, TextRange(anchor.coerceIn(0, value.length)), current?.icon == "note") {
             if (editor === bound) changeInput(it)
         }
         editor = bound

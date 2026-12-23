@@ -1,0 +1,111 @@
+package build.mycelium.datalith
+
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.text.TextRange
+import androidx.core.net.toUri
+import androidx.test.platform.app.InstrumentationRegistry
+import build.mycelium.datalith.core.*
+import java.util.UUID
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+class WritingTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun formattingAndNestedLists() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val context = compose.activity
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val vault = Vault(context, scope)
+        val folder = Folder(context, tree)
+        val path = "${UUID.randomUUID()}.md"
+        val initial = "🌿 blue\n\n- first\n- parent\n  - child"
+        val link = "Starlight" + UUID.randomUUID().toString().take(8)
+        folder.create("$link.md", false, byteArrayOf())
+        folder.create(path, false, initial.toByteArray())
+        try {
+            compose.runOnIdle { vault.open(tree) }
+            compose.waitUntil(20_000) { !vault.busy && vault.entries.isNotEmpty() }
+            compose.runOnIdle { vault.select(vault.entries.single { it.path == path }) }
+            compose.waitUntil(10_000) { !vault.busy && vault.current?.path == path }
+            compose.runOnIdle { vault.beginEditing(0) }
+            val fonts = Fonts(context)
+            compose.setContent {
+                CompositionLocalProvider(LocalFonts provides fonts) {
+                    MaterialExpressiveTheme { Document(vault) }
+                }
+            }
+            fun command(key: TextKey) = compose.onNodeWithContentDescription(text(key))
+            fun waitFor(key: TextKey, state: SemanticsMatcher) {
+                val match = hasContentDescription(text(key)) and state
+                compose.waitUntil(5_000) { compose.onAllNodes(match).fetchSemanticsNodes().isNotEmpty() }
+            }
+            fun expect(source: String) {
+                compose.waitUntil(5_000) { vault.editor?.field?.text.toString() == source }
+                assertEquals(source, vault.draft?.value)
+            }
+            val field = compose.onNode(hasSetTextAction())
+            command(TextKey.UNDO).assertIsNotEnabled()
+            field.performTextInputSelection(TextRange(3, 7))
+            command(TextKey.BOLD).performClick()
+            expect(initial.replace("blue", "**blue**"))
+            waitFor(TextKey.BOLD, isSelected())
+            command(TextKey.UNDO).performClick()
+            expect(initial)
+            command(TextKey.REDO).performClick()
+            expect(initial.replace("blue", "**blue**"))
+            command(TextKey.UNDO).performClick()
+            field.performTextInputSelection(TextRange(3, 7))
+            command(TextKey.ITALIC).performClick()
+            expect(initial.replace("blue", "*blue*"))
+            waitFor(TextKey.ITALIC, isSelected())
+            command(TextKey.UNDO).performClick()
+            expect(initial)
+            field.performTextInputSelection(TextRange(0))
+            compose.waitUntil(20_000) { vault.indexState == IndexState.READY }
+            command(TextKey.LINK).performClick()
+            expect("[[]]$initial")
+            field.performTextInput("Starlight")
+            compose.waitUntil(10_000) { compose.onAllNodesWithText(link).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(link).performClick()
+            expect("[[$link]]$initial")
+            command(TextKey.UNDO).performClick()
+            expect("[[Starlight]]$initial")
+            command(TextKey.UNDO).performClick()
+            expect("[[]]$initial")
+            command(TextKey.UNDO).performClick()
+            expect(initial)
+            field.performTextInputSelection(TextRange(initial.indexOf("parent")))
+            waitFor(TextKey.INDENT, isEnabled())
+            command(TextKey.OUTDENT).assertIsNotEnabled()
+            command(TextKey.INDENT).performClick()
+            expect(initial.replace("- parent\n  - child", "  - parent\n    - child"))
+            command(TextKey.UNDO).performClick()
+            expect(initial)
+            field.performTextInputSelection(TextRange(initial.length))
+            field.performTextInput("\n")
+            expect("$initial\n  - ")
+            field.performTextInput("\n")
+            // continueList removes the marker but preserves leading whitespace.
+            expect("$initial\n  ")
+            command(TextKey.SAVE).performClick()
+            compose.waitUntil(15_000) { !vault.busy && !vault.editing }
+            folder.list()
+            assertEquals("$initial\n  ", String(folder.read(path)))
+            compose.runOnIdle { vault.home() }
+            compose.waitUntil(5_000) { vault.name.isEmpty() }
+            folder.delete(path, "$initial\n  ".toByteArray())
+            folder.delete("$link.md", byteArrayOf())
+        } finally {
+            compose.runOnUiThread { vault.close(); scope.cancel() }
+        }
+    }
+}

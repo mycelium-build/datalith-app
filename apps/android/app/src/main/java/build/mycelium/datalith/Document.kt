@@ -23,7 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.text.input.*
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.launch
@@ -89,28 +89,27 @@ fun Document(vault: Vault) {
     }
     val scroll = if (isList || vault.editing) null else behavior
     val margin = Tokens.space4 + Tokens.space1
-    val inset = Tokens.space12 * 2
+    var height by remember { mutableIntStateOf(0) }
+    val overflow by remember(state) { derivedStateOf {
+        val info = state.layoutInfo
+        state.firstVisibleItemIndex > 0 || info.totalItemsCount > info.visibleItemsInfo.size ||
+            (info.visibleItemsInfo.lastOrNull()?.let { it.offset + it.size } ?: 0) > info.viewportEndOffset
+    } }
+    val inset = with(androidx.compose.ui.platform.LocalDensity.current) {
+        if (isList || !overflow) Tokens.space12 * 2 else maxOf(Tokens.space12 * 2, height.toDp() * .45f)
+    }
     Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
         .then(if (scroll != null) Modifier.nestedScroll(scroll) else Modifier)) {
         if (editor != null) {
             val focus = remember { FocusRequester() }
-            Column(Modifier.fillMaxSize()) {
-                BasicTextField(editor.field, Modifier.fillMaxWidth().weight(1f)
-                    .padding(horizontal = margin).focusRequester(focus),
-                    inputTransformation = editor.input, readOnly = vault.busy || !vault.canEdit, textStyle = fonts.body(role = TextKey.READING).copy(color = rgba(colors().text)))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Tool(TextKey.UNDO, "undo", editor.canUndo && !vault.busy, editor::undo)
-                    Box(Modifier.scale(-1f, 1f)) { Tool(TextKey.REDO, "undo", editor.canRedo && !vault.busy, editor::redo) }
-                    Spacer(Modifier.weight(1f))
-                    IconButton(vault::finishEditing, Modifier.named(TextKey.SAVE), enabled = !vault.busy) {
-                        Pixel("check", tint = rgba(colors().accent))
-                    }
-                }
+            WritingPage(vault, editor, focus)
+            LaunchedEffect(editor) {
+                focus.requestFocus()
+                snapshotFlow { editor.field.text.toString() }.collect { editor.sync() }
             }
-            LaunchedEffect(editor) { focus.requestFocus() }
             return@Box
         } else {
-            LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(top = Tokens.space6, bottom = inset)) {
+            LazyColumn(Modifier.fillMaxSize().onSizeChanged { height = it.height }, state = state, contentPadding = PaddingValues(top = Tokens.space6, bottom = inset)) {
                 item {
                     Title(file?.title ?: text(when (vault.indexState) {
                         IndexState.LOADING -> TextKey.LOADING

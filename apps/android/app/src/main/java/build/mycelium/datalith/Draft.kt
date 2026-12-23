@@ -47,21 +47,43 @@ internal class DraftFile(root: File, tree: Uri) {
     }
 }
 
-internal class Editor(initial: String, selection: TextRange, private val changed: (String) -> Unit) {
+internal class Editor(initial: String, selection: TextRange, val markdown: Boolean, private val changed: (String) -> Unit) {
     val field = TextFieldState(initial, selection)
     val canUndo get() = field.undoState.canUndo
     val canRedo get() = field.undoState.canRedo
     val input = InputTransformation {
-        if (changes.changeCount > 0) changed(asCharSequence().toString())
+        if (changes.changeCount > 0) {
+            if (markdown && originalSelection.collapsed && changes.changeCount == 1) {
+                val range = changes.getRange(0)
+                val old = changes.getOriginalRange(0)
+                if (old == originalSelection && range.length == 1 && asCharSequence()[range.start] == '\n') {
+                    continueList(originalText.toString(), originalSelection.start.toUInt())?.let { change ->
+                        replace(0, length, change.source)
+                        this.selection = TextRange(change.start.toInt(), change.end.toInt())
+                    }
+                }
+            }
+            changed(asCharSequence().toString())
+        }
     }
+
+    fun sync() = changed(field.text.toString())
 
     fun undo() {
         field.undoState.undo()
-        changed(field.text.toString())
+        sync()
     }
 
     fun redo() {
         field.undoState.redo()
-        changed(field.text.toString())
+        sync()
+    }
+
+    fun apply(change: EditorChange) {
+        field.edit {
+            replace(0, length, change.source)
+            this.selection = TextRange(change.start.toInt(), change.end.toInt())
+        }
+        sync()
     }
 }

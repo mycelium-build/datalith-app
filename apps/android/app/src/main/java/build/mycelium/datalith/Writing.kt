@@ -1,0 +1,254 @@
+package build.mycelium.datalith
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextLayoutResult
+import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.input.ImeAction
+import build.mycelium.datalith.core.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private data class Selection(val source: String, val range: TextRange) {
+    val start = range.min.toUInt()
+    val end = range.max.toUInt()
+
+    fun prefix(marker: String): EditorChange {
+        val offset = source.lastIndexOf('\n', range.min - 1) + 1
+        val count = marker.length.toUInt()
+        return EditorChange(source.substring(0, offset) + marker + source.substring(offset), start + count, end + count)
+    }
+
+    fun edit(key: TextKey): EditorChange? = when (key) {
+        TextKey.BOLD -> formatSelection(source, start, end, NoteFormat.BOLD)
+        TextKey.ITALIC -> formatSelection(source, start, end, NoteFormat.ITALIC)
+        TextKey.LINK -> formatSelection(source, start, end, NoteFormat.WIKI_LINK)
+        TextKey.INDENT, TextKey.OUTDENT -> indentList(source, start, end, key == TextKey.OUTDENT)
+        TextKey.HEADING -> prefix("# ")
+        TextKey.ADD_TASK -> prefix("- [ ] ")
+        else -> null
+    }
+}
+
+private data class Commands(
+    val styles: ActiveStyles,
+    val indentation: ListIndentation?,
+    val links: List<LinkSuggestion>,
+)
+
+@Composable
+internal fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester) {
+    val field = editor.field
+    val current = Selection(field.text.toString(), field.selection)
+    val scope = rememberCoroutineScope()
+    val path = vault.current?.path ?: return
+    var finding by remember { mutableStateOf(false) }
+    val catalog = vault.catalog
+    val commands = produceState<Commands?>(null, current, vault.indexState, vault.generation) {
+        if (editor.markdown) value = withContext(Dispatchers.Default) {
+            val styles = activeStyles(current.source, current.start, current.end)
+            val indentation = if (styles.list) listIndentation(current.source, current.start, current.end) else null
+            val links = if (current.range.collapsed && "[[" in current.source) {
+                runCatching { catalog?.linkSuggestions(path, current.source, current.start) }.getOrNull().orEmpty()
+            } else emptyList()
+            Commands(styles, indentation, links)
+        }
+    }.value
+    val active = commands?.styles
+    val list = commands?.indentation
+    val enabled = !vault.busy && !vault.showFiles && vault.canEdit
+    fun perform(key: TextKey, link: LinkSuggestion? = null) {
+        when (key) {
+            TextKey.UNDO -> editor.undo()
+            TextKey.REDO -> editor.redo()
+            TextKey.FIND_IN_NOTE -> finding = true
+            TextKey.SAVE -> vault.finishEditing()
+            else -> scope.launch {
+                val change = withContext(Dispatchers.Default) {
+                    if (link != null) runCatching { catalog?.acceptLink(path, current.source, current.start, link.path) }.getOrNull()
+                    else current.edit(key)
+                }
+                if (change != null && vault.editor === editor && !vault.busy && vault.canEdit &&
+                    field.selection == current.range && field.text.toString() == current.source) editor.apply(change)
+            }
+        }
+    }
+    if (finding) {
+        FindText(field) { finding = false; focus.requestFocus() }
+    } else if (enabled && !commands?.links.isNullOrEmpty()) {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = Tokens.rowAndroid * 3)) {
+            items(commands?.links.orEmpty(), key = { it.path }) { item ->
+                ListItem(onClick = { perform(TextKey.LINK, item) },
+                    supportingContent = { item.detail?.let { Text(it) } }) { Text(item.label) }
+            }
+        }
+    }
+    val scroll = rememberScrollState()
+    val surface = rgba(colors().surface)
+    Row(Modifier.fillMaxWidth().reserveDrag(vault).background(surface).padding(vertical = Tokens.space2),
+        verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).drawWithContent {
+            drawContent()
+            val fade = Tokens.space4.toPx()
+            fun shade(x: Float, left: Boolean) {
+                val colors = listOf(surface, Color.Transparent)
+                drawRect(Brush.horizontalGradient(if (left) colors else colors.reversed(), x, x + fade),
+                    Offset(x, 0f), Size(fade, size.height))
+            }
+            if (scroll.canScrollForward) shade(size.width - fade, false)
+            if (scroll.canScrollBackward) shade(0f, true)
+        }.horizontalScroll(scroll), horizontalArrangement = Arrangement.Center) {
+            @Composable fun command(key: TextKey, icon: String? = null, selected: Boolean = false, possible: Boolean = true) {
+                val usable = possible && (enabled || key == TextKey.SAVE && !vault.busy)
+                val tint = rgba(if (selected) colors().accent else colors().text).copy(
+                    alpha = if (usable) 1f else Tokens.opacityDisabled)
+                IconButton({ perform(key) }, Modifier.size(Tokens.rowAndroid).named(key)
+                    .focusProperties { canFocus = false }.semantics { this.selected = selected }
+                    .background(if (selected) rgba(colors().selection) else Color.Transparent)
+                    .then(if (selected) Modifier.border(Tokens.focusWidth, tint) else Modifier),
+                    enabled = usable) {
+                    if (icon != null) Box(if (key == TextKey.REDO) Modifier.scale(-1f, 1f) else Modifier) {
+                        Pixel(icon, tint = tint)
+                    } else {
+                        val italic = key == TextKey.ITALIC
+                        val label = when (key) { TextKey.BOLD -> "B"; TextKey.ITALIC -> "I"; else -> "H" }
+                        Text(label, color = tint, style = LocalFonts.current.body(bold = !italic),
+                            fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal)
+                    }
+                }
+            }
+            command(TextKey.UNDO, "undo", possible = editor.canUndo)
+            command(TextKey.REDO, "undo", possible = editor.canRedo)
+            if (editor.markdown) {
+                command(TextKey.BOLD, selected = active?.bold == true)
+                command(TextKey.ITALIC, selected = active?.italic == true)
+                command(TextKey.LINK, "link", active?.link == true)
+                if (list != null) {
+                    command(TextKey.INDENT, "arrow-right", possible = list.canIndent)
+                    command(TextKey.OUTDENT, "arrow-left", possible = list.canOutdent)
+                } else {
+                    command(TextKey.HEADING, selected = active?.heading == true)
+                    command(TextKey.ADD_TASK, "todo", active?.task == true)
+                }
+            }
+            command(TextKey.FIND_IN_NOTE, "search")
+        }
+        IconButton(vault::finishEditing, Modifier.size(Tokens.rowAndroid).named(TextKey.SAVE)
+            .focusProperties { canFocus = false }, enabled = !vault.busy) {
+            Pixel("check", tint = rgba(colors().accent))
+        }
+    }
+}
+
+@Composable
+private fun FindText(field: TextFieldState, close: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val source = field.text.toString()
+    val matches = remember(source, query) {
+        if (query.isEmpty()) emptyList() else buildList {
+            var i = source.indexOf(query, ignoreCase = true)
+            while (i >= 0) {
+                add(TextRange(i, i + query.length))
+                i = source.indexOf(query, i + query.length, true)
+            }
+        }
+    }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    fun show(delta: Int) {
+        if (matches.isEmpty()) return
+        val index = matches.indexOf(field.selection)
+        val next = if (index >= 0) (index + delta).mod(matches.size)
+            else matches.indexOfFirst { it.start >= field.selection.min }.coerceAtLeast(0)
+        field.edit { selection = matches[next] }
+    }
+    LaunchedEffect(matches) { show(0) }
+    BackHandler(onBack = close)
+    Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.space2), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(query, { query = it }, Modifier.weight(1f).named(TextKey.FIND_IN_NOTE).focusRequester(focus),
+            singleLine = true, shape = RectangleShape, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { show(1) }))
+        val count = "${matches.indexOf(field.selection) + 1}/${matches.size}"
+        Text(count, Modifier.padding(horizontal = Tokens.space1))
+        Tool(TextKey.BACK, "arrow-up", matches.isNotEmpty()) { show(-1) }
+        Tool(TextKey.FORWARD, "arrow-down", matches.isNotEmpty()) { show(1) }
+        Tool(TextKey.CLOSE, "close", action = close)
+    }
+}
+
+@Composable
+internal fun WritingPage(vault: Vault, editor: Editor, focus: FocusRequester) {
+    val scroll = rememberScrollState()
+    val field = editor.field
+    val style = LocalFonts.current.body(role = TextKey.READING).copy(color = rgba(colors().text))
+    var layout by remember(editor) { mutableStateOf<TextLayoutResult?>(null) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val margin = Tokens.space4 + Tokens.space1
+    val density = LocalDensity.current
+    val selection = field.selection
+    val reserve = with(density) { (Tokens.rowAndroid + Tokens.space4).toPx() }
+    LaunchedEffect(layout, selection, scroll.viewportSize) {
+        val result = layout ?: return@LaunchedEffect
+        if (result.layoutInput.text.text != field.text.toString() || scroll.viewportSize == 0) return@LaunchedEffect
+        val caret = result.getCursorRect(selection.end)
+        val room = if (selection.collapsed) caret.height else maxOf(reserve, caret.height)
+        val lower = (caret.bottom + room - scroll.viewportSize).roundToInt()
+        val upper = caret.top.roundToInt()
+        val target = scroll.value.coerceIn(minOf(upper, lower), upper)
+        if (target != scroll.value) scroll.scrollTo(target)
+    }
+    Column(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val viewport = maxHeight
+            val height = with(density) { (layout?.size?.height ?: 0).toDp() }
+            val space = if (height > viewport) maxOf(viewport * .45f, Tokens.rowAndroid + with(density) {
+                style.lineHeight.toDp()
+            }) else viewport - height
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = margin)) {
+                BasicTextField(field, Modifier.fillMaxWidth().focusRequester(focus),
+                    inputTransformation = editor.input, readOnly = vault.busy || !vault.canEdit,
+                    onTextLayout = { layout = it() }, textStyle = style)
+                Spacer(Modifier.fillMaxWidth().height(space).pointerInput(editor) {
+                    detectTapGestures {
+                        if (!vault.busy && vault.canEdit) {
+                            field.edit { this.selection = TextRange(length) }
+                            focus.requestFocus()
+                            keyboard?.show()
+                        }
+                    }
+                })
+            }
+        }
+        WritingBar(vault, editor, focus)
+    }
+}
