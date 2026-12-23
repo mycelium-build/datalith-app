@@ -202,6 +202,55 @@ class BasesTest {
         }
     }
 
+    @Test fun unchangedCellPreservesThePreviousUndo() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val folder = Folder(compose.activity, tree)
+        val id = UUID.randomUUID().toString()
+        val path = "$id.md"
+        val base = "$id.base"
+        val field = "stage" + id.take(8)
+        val note = "---\n$field: \"Open\"\n---\nOriginal"
+        val definition = """
+            filters: '$field != null'
+            views:
+              - type: table
+                name: Stages
+                order: [file.name, $field]
+        """.trimIndent()
+        folder.create(path, false, note.toByteArray())
+        folder.create(base, false, definition.toByteArray())
+        try {
+            session { vault ->
+                compose.runOnIdle { vault.open(tree) }
+                show(vault, base)
+                fun submit(old: String, input: String) {
+                    visible(old)
+                    compose.onNodeWithText(old).performClick()
+                    await { vault.cell != null }
+                    compose.onNode(hasSetTextAction()).performTextReplacement(input)
+                    button(TextKey.SAVE).performClick()
+                    await { !vault.busy && !vault.composing }
+                    assertNull(DraftFile(compose.activity, tree).read())
+                }
+                submit("Open", "Open ")
+                assertNull(vault.lastEdit)
+                assertEquals(note, String(folder.read(path)))
+                submit("Open", "Closed")
+                val undo = requireNotNull(vault.lastEdit)
+                submit("Closed", "Closed ")
+                assertSame(undo, vault.lastEdit)
+                compose.onNodeWithText(text(TextKey.UNDO)).performClick()
+                await { !vault.busy && vault.lastEdit == null }
+                folder.list()
+                assertEquals(note, String(folder.read(path)))
+            }
+        } finally {
+            folder.list()
+            folder.delete(path, folder.read(path))
+            folder.delete(base, definition.toByteArray())
+        }
+    }
+
     @Test fun unfinishedCellIsNotANoteConflict() {
         val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
         val folder = Folder(compose.activity, tree)

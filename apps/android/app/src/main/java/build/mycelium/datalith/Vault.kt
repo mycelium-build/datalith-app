@@ -816,7 +816,6 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         val input = CellInput(page, row.index, column, row.cells[column].raw, page.info.columns[column].label)
         draft = Draft(row.path, expected, input.initial, Input.CELL, property = input.label)
         cell = input
-        lastEdit = null
     }
 
     internal fun submitCell() = perform(leave = false) {
@@ -852,7 +851,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
             conflict = true
             return
         }
-        lastEdit = edit
+        if (prepared.value != prepared.expected || edit.relocation() != null) lastEdit = edit
         endInput()
         generation++
         settle()
