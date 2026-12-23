@@ -5,6 +5,7 @@ struct BaseReader: View {
   @Environment(\.colors) var colors
   @Environment(\.openURL) private var openURL
   @ScaledMetric private var unit = Tokens.rowIos
+  @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.horizontalSizeClass) private var sizeClass
   @State private var approvedImages = Set<Destination>()
   @State private var media = NSCache<NSString, UIImage>()
@@ -41,15 +42,13 @@ struct BaseReader: View {
               }
             }.accessibilityAddTraits(view.name == current ? .isSelected : [])
           }
-          if !vault.readOnly {
-            Divider()
-            Button {
-              name = (file.path as NSString).lastPathComponent
-              rename = true
-            } label: {
-              commandLabel(.rename, "pen")
-            }
-          }
+          Divider()
+          Button {
+            name = (file.path as NSString).lastPathComponent
+            rename = true
+          } label: {
+            commandLabel(.rename, "pen")
+          }.disabled(vault.readOnly || vault.pendingCell != nil)
         } label: {
           HStack {
             Text(current).bold()
@@ -202,31 +201,49 @@ struct BaseReader: View {
   }
 
   private func records(_ pages: BasePages, table: Bool, start: UInt32, count: UInt32) -> some View {
-    ForEach(Int(start)..<Int(start + count), id: \.self) { index in
-      if let row = pages.row(UInt32(index)) {
-        let info = pages.info
-        VStack(spacing: 0) {
+    let info = pages.info
+    let stack =
+      !table
+      && (info.indentProperties || typeSize.isAccessibilitySize
+        || (sizeClass == .compact && info.columns.count > 3))
+    let layout =
+      stack
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+      : AnyLayout(HStackLayout(spacing: 0))
+    let height: CGFloat =
+      switch info.rowHeight {
+      case "extra tall": unit * 2
+      case "tall": unit + Tokens.space6
+      case "medium": unit + Tokens.space2
+      default: Tokens.rowIos
+      }
+    return ForEach(Int(start)..<Int(start + count), id: \.self) { index in
+      VStack(spacing: 0) {
+        if let row = pages.row(UInt32(index)) {
           HStack(alignment: .top, spacing: table ? 0 : Tokens.space2) {
             if !table, info.markers != "none" {
-              Text(info.markers == "numbers" ? String(index + 1) + "." : "•")
+              Text(info.markers == "numbers" ? String(index - Int(start) + 1) + "." : "•")
                 .padding(.vertical, Tokens.space3)
             }
-            let layout =
-              !table && info.indentProperties
-              ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-              : AnyLayout(HStackLayout(spacing: 0))
             layout {
               ForEach(row.cells.indices, id: \.self) { i in
                 let column = info.columns[i]
                 let title = column.source == "file.name"
-                cellView(pages, row: row, column: i, title: title)
-                  .font(title ? .body.bold() : table ? .body : .callout)
-                  .padding(.horizontal, Tokens.space2)
-                  .frame(width: table ? width(column) : nil, alignment: .leading)
-                  .frame(
-                    maxWidth: table ? nil : .infinity, minHeight: Tokens.rowIos, alignment: .leading
-                  )
-                  .overlay(alignment: .trailing) { if table { Divider() } }
+                if !table, !stack, i > 0, let separator = info.separators {
+                  Text(separator).foregroundStyle(.secondary)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: Tokens.space1) {
+                  if stack, i > 0 {
+                    Text(column.label).font(.caption).foregroundStyle(.secondary)
+                  }
+                  cellView(pages, row: row, column: i, title: title)
+                    .font(title ? .body.bold() : table ? .body : .callout)
+                }
+                .padding(.leading, stack && i > 0 ? Tokens.space4 : 0)
+                .padding(.horizontal, table ? Tokens.space2 : 0)
+                .frame(width: table ? width(column) : nil, alignment: .leading)
+                .frame(maxWidth: table ? nil : .infinity, minHeight: height, alignment: .leading)
+                .overlay(alignment: .trailing) { if table { Divider() } }
               }
             }
           }.padding(.horizontal, table ? 0 : Tokens.space3)

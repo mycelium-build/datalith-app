@@ -187,7 +187,7 @@ struct Document: View {
             }
           }
         }
-        if let file = vault.current, file.icon != "image", !vault.readOnly {
+        if let file = vault.current, file.icon != "image", !vault.readOnly || file.icon == "base" {
           ToolbarSpacer(vertical ? .fixed : .flexible, placement: .bottomBar)
           ToolbarItem(placement: .bottomBar) {
             Button {
@@ -202,6 +202,7 @@ struct Document: View {
             } label: {
               commandLabel(isList ? .add : .edit, isList ? "plus" : "pen")
             }
+            .disabled(vault.readOnly)
             .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent))
           }.visibilityPriority(.high)
         }
