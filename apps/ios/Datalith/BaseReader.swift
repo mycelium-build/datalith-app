@@ -53,8 +53,15 @@ struct BaseReader: View {
             Pixel("chevron-down", Tokens.iconSm)
           }
           .frame(minHeight: Tokens.rowIos)
-        }.padding(.horizontal, Tokens.space4)
+        }.disabled(vault.cell != nil).padding(.horizontal, Tokens.space4)
           .accessibilityHint(text(key: .views))
+      }
+      if let backup = vault.pendingCell {
+        VStack(alignment: .leading) {
+          Text(backup.path + " · " + backup.label)
+          Text(backup.text).lineLimit(2).textSelection(.enabled)
+          Button(text(key: .keepCopy)) { vault.keepCellCopy(open: true) }
+        }.padding(Tokens.space2).background(.regularMaterial)
       }
       if let failure {
         ScrollView { Text(failure).textSelection(.enabled).padding(Tokens.space4) }
@@ -88,7 +95,8 @@ struct BaseReader: View {
     .task(id: Query(input: input, name: selected, failed: vault.indexState == .error)) {
       await load(input)
     }
-    .onDisappear { request?.cancel() }
+    .onAppear { vault.restoreCell() }
+    .onDisappear { if vault.cell == nil { request?.cancel() } }
   }
 
   private struct Query: Equatable {
@@ -98,6 +106,15 @@ struct BaseReader: View {
   }
 
   private func load(_ input: NoteRequest) async {
+    if let cell = vault.cell {
+      if pages == nil, let info = cell.request.info() {
+        request = cell.request
+        views = cell.request.views()
+        selected = views[Int(info.selected)].name
+        pages = BasePages(cell.request, info: info)
+      }
+      return
+    }
     request?.cancel()
     pages = nil
     failure = nil
@@ -197,7 +214,7 @@ struct BaseReader: View {
               ForEach(row.cells.indices, id: \.self) { i in
                 let column = info.columns[i]
                 let title = column.source == "file.name"
-                value(row.cells[i], title: title)
+                cellView(pages, row: row, column: i, title: title)
                   .font(title ? .body.bold() : table ? .body : .callout)
                   .padding(.horizontal, Tokens.space2)
                   .frame(width: table ? width(column) : nil, alignment: .leading)
@@ -211,6 +228,37 @@ struct BaseReader: View {
           Divider()
         }
       }
+    }
+  }
+
+  @ViewBuilder private func cellView(_ pages: BasePages, row: BaseRecord, column: Int, title: Bool)
+    -> some View
+  {
+    let cell = row.cells[column]
+    if let draft = vault.cell, draft.request === pages.request,
+      draft.row == row.index, draft.column == UInt32(column)
+    {
+      CellField(draft: draft)
+    } else if cell.links.isEmpty {
+      Button {
+        vault.beginCell(pages.request, record: row, column: column)
+      } label: {
+        value(cell, title: title).frame(
+          maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading
+        )
+        .contentShape(Rectangle())
+      }.buttonStyle(.plain).disabled(vault.cell != nil)
+    } else {
+      HStack {
+        value(cell, title: title)
+        if cell.editable {
+          Button {
+            vault.beginCell(pages.request, record: row, column: column)
+          } label: {
+            commandLabel(.edit, "pen")
+          }.labelStyle(.iconOnly)
+        }
+      }.disabled(vault.cell != nil)
     }
   }
 
@@ -250,5 +298,30 @@ struct BaseReader: View {
     case .loading: vault.error = text(key: .stillLoading)
     case .failed: vault.error = text(key: .unavailable)
     }
+  }
+}
+
+private struct CellField: View {
+  @Environment(Vault.self) var vault
+  @Environment(\.colors) var colors
+  @FocusState private var focused: Bool
+  let draft: CellDraft
+
+  var body: some View {
+    TextField(
+      draft.label,
+      text: Binding(
+        get: { draft.value },
+        set: { value in
+          do { try draft.edit(value) } catch { vault.error = text(key: .unavailable) }
+        })
+    )
+    .focused($focused)
+    .tint(Color(rgba: colors.accent))
+    .padding(Tokens.space2)
+    .overlay(Rectangle().strokeBorder(Color(rgba: colors.accent), lineWidth: Tokens.focusWidth))
+    .onSubmit { vault.saveCell() }
+    .onAppear { focused = true }
+    .onChange(of: vault.busy) { if !vault.busy { focused = true } }
   }
 }

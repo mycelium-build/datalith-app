@@ -166,6 +166,8 @@ extension Entry {
       if oldValue != current {
         olderCopy = false
         taskDeletion = nil
+        baseUndo = nil
+        pendingCell = nil
       }
       if !name.isEmpty { UserDefaults.standard.set(current?.path, forKey: fileKey) }
     }
@@ -212,8 +214,118 @@ extension Entry {
   }
   var filesPosition = ScrollPosition(idType: String.self)
   var lastDrawerFile: String?
+  var cell: CellDraft?
+  var baseUndo: BaseEdit?
+  var pendingCell: CellBackup?
+  private var cellJournal: URL? {
+    guard let activeID, let current, current.icon == "base" else { return nil }
+    return Autosave.journalURL(identity: activeID, path: current.path, directory: .applicationSupportDirectory)
+      .deletingPathExtension().appendingPathExtension("cell")
+  }
+
+  func restoreCell() {
+    guard cell == nil, let journal = cellJournal, FileManager.default.fileExists(atPath: journal.path) else { return }
+    do { pendingCell = try JSONDecoder().decode(CellBackup.self, from: Data(contentsOf: journal)) }
+    catch { self.error = text(key: .unavailable) }
+  }
+
+  func beginCell(_ request: BaseRequest, record: BaseRecord, column: Int) {
+    guard !busy, cell == nil, pendingCell == nil else { return }
+    guard record.cells.indices.contains(column), record.cells[column].editable, !readOnly, let core, let journal = cellJournal else {
+      error = text(key: .readOnlyCell)
+      return
+    }
+    guard !FileManager.default.fileExists(atPath: journal.path) else { restoreCell(); return }
+    cancelDownload()
+    busy = true
+    Task {
+      defer { busy = false }
+      guard await prepare([record.path]), self.core === core, journal == cellJournal else { return }
+      do {
+        let expected = try await Task.detached { try core.readText(path: record.path) }.value
+        guard self.core === core, journal == cellJournal, request.state() == .ready else { return }
+        cell = try CellDraft(request: request, record: record, column: column, expected: expected, journal: journal)
+      } catch { self.error = text(key: .currentUnavailable) }
+    }
+  }
+
+  func cancelCell() {
+    guard !busy, let cell else { return }
+    do {
+      try cell.clear()
+      self.cell = nil
+    } catch { self.error = text(key: .unavailable) }
+  }
+
+  func saveCell() {
+    guard !busy, let cell, cell.validation == nil, let core else { return }
+    guard cell.changed else { cancelCell(); return }
+    busy = true
+    Task {
+      defer { busy = false }
+      guard await prepare([cell.path]), self.core === core, self.cell === cell else { return }
+      do {
+        let submitted = cell.value
+        let edit = try await Task.detached {
+          let edit = try cell.prepared(value: submitted)
+          try edit.save()
+          return edit
+        }.value
+        guard self.core === core, self.cell === cell else { return }
+        baseUndo = edit
+        guard cell.value.utf8.elementsEqual(submitted.utf8) else {
+          cell.conflict = true
+          return
+        }
+        try cell.clear()
+        self.cell = nil
+        generation += 1
+      } catch VaultError.Conflict { cell.conflict = true }
+      catch { self.error = text(key: .unavailable) }
+    }
+  }
+
+  func keepCellCopy(open: Bool) {
+    guard !busy, let core, let journal = cellJournal, let backup = pendingCell ?? cell?.backup else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        let path = try await Task.detached { try backup.saveCopy(in: core) }.value
+        let tree = try await Task.detached { try core.entries() }.value
+        guard self.core === core, journal == cellJournal else { return }
+        if FileManager.default.fileExists(atPath: journal.path) { try FileManager.default.removeItem(at: journal) }
+        entries = tree
+        cell = nil
+        pendingCell = nil
+        if open, let copy = tree.first(where: { $0.path.utf8.elementsEqual(path.utf8) }) {
+          select(copy)
+        } else {
+          conflictCopies = [path]
+          refreshIndex()
+        }
+      } catch { self.error = text(key: .unavailable) }
+    }
+  }
+
+  func undoBase(_ edit: BaseEdit) {
+    guard !busy, let core, edit === baseUndo else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      guard await prepare([edit.path()]), self.core === core, edit === baseUndo else { return }
+      do {
+        try await Task.detached { try edit.undo() }.value
+        guard self.core === core, edit === baseUndo else { return }
+        baseUndo = nil
+        generation += 1
+      } catch VaultError.Conflict { self.error = text(key: .conflict) }
+      catch { self.error = text(key: .unavailable) }
+    }
+  }
+
   var canOpenDrawer: Bool {
-    !busy && taskDraft == nil && newTitle == nil && (autosave?.selection.length ?? 0) == 0
+    !busy && cell == nil && taskDraft == nil && newTitle == nil && (autosave?.selection.length ?? 0) == 0
       && autosave?.editor?.markedTextRange == nil
   }
 
@@ -455,7 +567,7 @@ extension Entry {
     set { taskDraft?.value = newValue }
   }
   var adding: Bool { taskDraft != nil && !taskEditing }
-  var composing: Bool { editing || adding }
+  var composing: Bool { editing || adding || cell != nil }
   private var knownVaults =
     (try? JSONDecoder().decode(
       [Recent].self, from: UserDefaults.standard.data(forKey: "recents") ?? Data())) ?? []
@@ -829,6 +941,7 @@ extension Entry {
   }
 
   func select(_ entry: Entry, travel: Int = 0, hit: RankedHit? = nil, creating: Bool = false) {
+    guard cell == nil else { return }
     guard entry.canOpen else {
       error = text(key: .unsupported)
       return

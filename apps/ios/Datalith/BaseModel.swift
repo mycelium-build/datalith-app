@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 final class BasePages {
   let request: BaseRequest
@@ -37,5 +38,76 @@ extension BaseIssue {
     guard line > 0 else { return message }
     return positionText(line: UInt64(line), column: column == 0 ? nil : UInt64(column))
       + "\n" + message
+  }
+}
+
+struct CellBackup: Codable {
+  let path: String
+  let label: String
+  let text: String
+  let note: String?
+
+  func saveCopy(in vault: MobileVault) throws -> String {
+    try vault.saveCopy(path: path, data: note ?? (label + "\n\n" + text))
+  }
+}
+
+@Observable final class CellDraft {
+  let request: BaseRequest
+  let row: UInt32
+  let column: UInt32
+  let path: String
+  let label: String
+  let original: String
+  let initial: String
+  let journal: URL
+  private(set) var value: String
+  var conflict = false
+  var discarding = false
+
+  init(request: BaseRequest, record: BaseRecord, column: Int, expected: String, journal: URL) throws
+  {
+    guard record.cells.indices.contains(column), record.cells[column].editable,
+      let columns = request.info()?.columns, columns.indices.contains(column)
+    else { throw VaultError.ReadOnly }
+    self.request = request
+    row = record.index
+    self.column = UInt32(column)
+    path = record.path
+    label = columns[column].label
+    original = expected
+    initial = record.cells[column].raw
+    value = initial
+    self.journal = journal
+  }
+
+  var validation: String? { request.cellError(row: row, column: column, text: value) }
+  var changed: Bool { !initial.utf8.elementsEqual(value.utf8) }
+
+  func edit(_ text: String) throws {
+    value = text
+    guard changed else {
+      try clear()
+      return
+    }
+    try JSONEncoder().encode(backup).write(to: journal, options: .atomic)
+  }
+
+  var backup: CellBackup {
+    CellBackup(path: path, label: label, text: value, note: try? prepared().source())
+  }
+
+  func clear() throws {
+    if FileManager.default.fileExists(atPath: journal.path) {
+      try FileManager.default.removeItem(at: journal)
+    }
+  }
+
+  func prepared(value submitted: String? = nil) throws -> BaseEdit {
+    let edit = try request.editCell(row: row, column: column, expected: original, text: submitted ?? value)
+    guard edit.path().utf8.elementsEqual(path.utf8),
+      edit.original().utf8.elementsEqual(original.utf8)
+    else { throw VaultError.Conflict }
+    return edit
   }
 }

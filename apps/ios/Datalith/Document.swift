@@ -120,7 +120,22 @@ struct Document: View {
     .navigationTitle(vault.editing && vault.newTitle == nil ? vault.current?.title ?? "" : "")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      if vault.editing {
+      if let cell = vault.cell {
+        if vertical, #available(iOS 27.1, *) {
+          ToolbarItem(placement: .topBarLeading) { cancelCell(cell) }
+            .axisBehavior(.verticalPreferred).visibilityPriority(.high)
+          ToolbarItem(placement: .topBarTrailing) { saveCell(cell) }
+            .axisBehavior(.verticalPreferred).visibilityPriority(.high)
+        } else {
+          ToolbarItemGroup(placement: .keyboard) {
+            cancelCell(cell)
+            Spacer()
+            Text(cell.label)
+            Spacer()
+            saveCell(cell)
+          }
+        }
+      } else if vault.editing {
         if vertical, #available(iOS 27.1, *) {
           ToolbarItem(placement: .topBarTrailing) {
             done
@@ -191,7 +206,16 @@ struct Document: View {
     .tint(Color(rgba: colors.text))
     .sheet(isPresented: $searching) { Search() }
     .safeAreaInset(edge: .bottom) {
-      if isList, let deletion = vault.taskDeletion, !vault.composing {
+      if let cell = vault.cell {
+        CellFeedback(cell: cell)
+      } else if vault.current?.icon == "base", let edit = vault.baseUndo, !vault.composing {
+        HStack {
+          Text(text(key: .changeSaved))
+          Spacer()
+          Button(text(key: .undo)) { vault.undoBase(edit) }
+          Button { vault.baseUndo = nil } label: { commandLabel(.close, "close") }
+        }.padding(Tokens.space4).background(.regularMaterial)
+      } else if isList, let deletion = vault.taskDeletion, !vault.composing {
         HStack {
           Text(text(key: .taskDeleted))
           Spacer()
@@ -258,6 +282,17 @@ struct Document: View {
       Button(text(key: .keepEditing), role: .cancel) { focused = true }
       Button(text(key: .discard), role: .destructive, action: discard)
     }
+  }
+
+  private func cancelCell(_ cell: CellDraft) -> some View {
+    Button {
+      if cell.changed { cell.discarding = true } else { vault.cancelCell() }
+    } label: { commandLabel(.cancel, "close") }
+  }
+
+  private func saveCell(_ cell: CellDraft) -> some View {
+    Button { vault.saveCell() } label: { commandLabel(.done, "check") }
+      .tint(Color(rgba: colors.accent)).disabled(cell.validation != nil)
   }
 
   private var done: some View {
@@ -408,5 +443,28 @@ private struct VaultImage: View {
         bitmap = image
         failed = image == nil
       }
+  }
+}
+
+private struct CellFeedback: View {
+  @Environment(Vault.self) private var vault
+  @Bindable var cell: CellDraft
+
+  var body: some View {
+    VStack {
+      if let error = cell.validation {
+        Label { Text(error) } icon: { Pixel("triangle-alert") }
+          .padding(Tokens.space2).frame(maxWidth: .infinity).background(.regularMaterial)
+      }
+    }
+    .alert(text(key: .conflict), isPresented: $cell.conflict) {
+      Button(text(key: .keepCopy)) { vault.keepCellCopy(open: true) }
+      Button(text(key: .reload)) { vault.keepCellCopy(open: false) }
+      Button(text(key: .keepEditing), role: .cancel) {}
+    }
+    .alert(text(key: .discardChanges), isPresented: $cell.discarding) {
+      Button(text(key: .discard), role: .destructive) { vault.cancelCell() }
+      Button(text(key: .keepEditing), role: .cancel) {}
+    }
   }
 }

@@ -320,7 +320,7 @@ struct SlidingDrawer: View {
             ) {
               if !compact {
                 Drawer(switching: $switching, settings: $settings)
-                  .disabled(vault.adding || vault.newTitle != nil || settings)
+                  .disabled(vault.cell != nil || vault.adding || vault.newTitle != nil || settings)
                   .navigationSplitViewColumnWidth(
                     min: fold?.midX ?? Tokens.measure / 3, ideal: sidebar,
                     max: fold?.midX ?? Tokens.measure / 2
