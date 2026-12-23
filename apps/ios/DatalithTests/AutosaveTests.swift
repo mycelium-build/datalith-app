@@ -210,6 +210,34 @@ final class AutosaveTests: XCTestCase {
     XCTAssertNotEqual(vault.source, latest)
   }
 
+  private final class Notices: MobileCatalog, @unchecked Sendable {
+    var pending = [["Old", "New", "Link"], ["From", "To"]]
+    var received = [[String]]()
+    var active = false
+
+    override func pendingRelocation() throws -> [String] { pending.first ?? [] }
+    override func acknowledgeRelocation(paths: [String]) throws -> Bool {
+      received.append(paths)
+      guard !active, pending.first == paths else { return false }
+      pending.removeFirst()
+      return true
+    }
+  }
+
+  func testAcknowledgeOnlyDisplayedRelocation() throws {
+    let index = Notices(noHandle: .init())
+    let shown = try index.pendingRelocation()
+    let next = try index.nextRelocation(after: shown)
+    XCTAssertEqual(index.received, [shown])
+    XCTAssertEqual(next, ["From", "To"])
+    index.active = true
+    XCTAssertEqual(try index.nextRelocation(after: next), [])
+    XCTAssertEqual(index.pending.first, next)
+    index.pending = [["Changed", "Again"]]
+    XCTAssertEqual(try index.nextRelocation(after: next), ["Changed", "Again"])
+    XCTAssertEqual(index.received, [shown, next, next])
+  }
+
   func testTaskDraftRecovery() throws {
     let url = root.appending(component: "task.draft")
     let edit = TaskDraft(line: 1, original: "Train", value: "Train de nuit")

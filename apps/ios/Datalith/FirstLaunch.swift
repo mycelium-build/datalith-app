@@ -45,6 +45,15 @@ struct FirstLaunch: View {
         Button(text(key: .close), role: .cancel) {}
       }
       .alert(
+        text(key: .partialFailure),
+        isPresented: Binding(get: { !vault.relocationPaths.isEmpty }, set: { _ in }),
+        presenting: vault.relocationPaths
+      ) { paths in
+        Button(text(key: .close), role: .cancel) { vault.acknowledge(paths) }
+      } message: { paths in
+        Text(paths.joined(separator: "\n"))
+      }
+      .alert(
         text(key: .conflictCopies),
         isPresented: Binding(
           get: { !vault.conflictCopies.isEmpty },

@@ -38,6 +38,17 @@ struct Recent: Codable, Identifiable {
   }
 }
 
+extension MobileCatalog {
+  func nextRelocation(after shown: [String]) throws -> [String] {
+    let cleared = try acknowledgeRelocation(paths: shown)
+    let next = try pendingRelocation()
+    if !cleared && next.elementsEqual(shown, by: { $0.utf8.elementsEqual($1.utf8) }) {
+      return []
+    }
+    return next
+  }
+}
+
 @MainActor @Observable final class Vault {
   var name = ""
   var entries: [Entry] = []
@@ -241,6 +252,21 @@ struct Recent: Codable, Identifiable {
   private(set) var undoOptions: [UndoOption] = []
   private(set) var recoveryCopies: [RecoveryCopy] = []
 
+  private(set) var relocationPaths: [String] = []
+
+  func acknowledge(_ shown: [String]) {
+    relocationPaths = []
+    guard let catalog, !readOnly else { return }
+    Task {
+      do {
+        let next = try await Task.detached { try catalog.nextRelocation(after: shown) }.value
+        if catalog === self.catalog { relocationPaths = next }
+      } catch {
+        if catalog === self.catalog { self.error = text(key: .unavailable) }
+      }
+    }
+  }
+
   private func updateRecovery(_ index: MobileCatalog) async {
     do {
       let writable = !readOnly
@@ -251,9 +277,7 @@ struct Recent: Codable, Identifiable {
       guard !Task.isCancelled, index === catalog else { return }
       recoveryCopies = copies
       undoOptions = undo
-      if !pending.isEmpty {
-        error = ([text(key: .partialFailure)] + pending).joined(separator: "\n")
-      }
+      if relocationPaths.isEmpty { relocationPaths = pending }
     } catch {
       if index === catalog { self.error = text(key: .unavailable) }
     }
@@ -402,6 +426,7 @@ struct Recent: Codable, Identifiable {
     conflictCopies = []
     recoveryCopies = []
     undoOptions = []
+    relocationPaths = []
     name = ""
     current = nil
     source = ""
@@ -675,7 +700,7 @@ struct Recent: Codable, Identifiable {
         if case .delete(let item) = action { deleted = item.title }
         if case .restore = action { deleted = nil }
         await updateRecovery(catalog)
-        if !failures.isEmpty {
+        if !failures.isEmpty && relocationPaths.isEmpty {
           error = ([text(key: .partialFailure)] + failures).joined(separator: "\n")
         }
         let tree = try await Task.detached { try core.entries() }.value
