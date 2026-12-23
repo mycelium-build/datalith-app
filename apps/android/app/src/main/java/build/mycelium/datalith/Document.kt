@@ -51,12 +51,16 @@ fun Document(vault: Vault) {
     val model = sourceModel(vault, raw)
     val blocks = remember(model) { model?.bodyBlocks().orEmpty() }
     val blockPadding = with(androidx.compose.ui.platform.LocalDensity.current) { Tokens.space2.roundToPx() }
-    val reading = produceState<Reading?>(null, source, editor) {
-        if (file?.icon == "note" && editor == null) value = withContext(Dispatchers.Default) { readNote(source) }
-    }.value
-    val headers = if (reading?.properties.isNullOrEmpty()) 1 else 2
+    val images = remember(file?.path) { Images() }
+    val rows = remember(model) { model?.rows().orEmpty() }
+    val reading = key(source) { produceState<Reading?>(null, editor, vault.passage, vault.catalog) {
+        if (file?.icon == "note" && editor == null && (vault.catalog == null || vault.passage != null)) {
+            value = withContext(Dispatchers.Default) { readNote(source) }
+        }
+    }.value }
+    val headers = if (model?.hasProperties == true || !reading?.properties.isNullOrEmpty()) 2 else 1
     LaunchedEffect(editor, model, reading) {
-        if (editor == null && reading != null && model != null && position.entry != null) {
+        if (editor == null && model != null && position.entry != null) {
             withFrameNanos { }
             position.leave(state, blocks, headers, blockPadding)
         }
@@ -89,8 +93,11 @@ fun Document(vault: Vault) {
         return
     }
     val hit = vault.passage
-    val highlighted = remember(hit, reading, list) {
-        if (list == null && reading == null) null else hit?.let { passageIndex(it, vault.query, reading, list) }
+    val highlighted = remember(hit, reading, list, model) {
+        if (list == null && reading == null) null else hit?.let {
+            val index = passageIndex(it, vault.query, reading, list)
+            if (model == null || index < headers) index else model.readerIndex(index - headers) + headers
+        }
     }
     LaunchedEffect(hit, highlighted) {
         if (highlighted != null) {
@@ -120,7 +127,7 @@ fun Document(vault: Vault) {
                 snapshotFlow { editor.field.text.toString() }.collect { editor.sync() }
             }
             return@Box
-        } else {
+        } else if (file?.icon != "note" || model != null || reading != null) {
             LazyColumn(Modifier.fillMaxSize().onSizeChanged { height = it.height }, state = state, contentPadding = PaddingValues(top = Tokens.space6, bottom = inset)) {
                 item {
                     Title(file?.title ?: text(when (vault.indexState) {
@@ -134,6 +141,7 @@ fun Document(vault: Vault) {
                 }
                 when {
                     list != null -> checklist(vault, source, options, list, highlighted)
+                    model != null -> structured(vault, source, model, rows, images, highlighted)
                     reading != null -> note(vault, reading, highlighted)
                     file?.icon == "base" -> item { Text(vault.source, Modifier.padding(margin), style = fonts.body(role = TextKey.CODE)) }
                 }

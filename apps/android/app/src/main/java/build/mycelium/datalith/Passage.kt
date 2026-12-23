@@ -51,20 +51,16 @@ internal class Passage {
     }
 }
 
-internal fun ReaderModel.bodyBlocks() = blocks.flatMap { block ->
-    when (val item = block.content) {
-        is BlockContent.Items, is BlockContent.Item, is BlockContent.Quote -> emptyList()
-        is BlockContent.Table -> List(item.rows.size + 1) { block }
-        else -> listOf(block)
-    }
+internal fun ReaderModel.bodyBlocks() = blocks.filterNot {
+    it.content is BlockContent.Items || it.content is BlockContent.Item || it.content is BlockContent.Quote
 }
 
 @Composable
 internal fun sourceModel(vault: Vault, source: String): ReaderModel? {
     val index = vault.catalog ?: return null
     val current = vault.current?.takeIf { it.icon == "note" } ?: return null
-    return key(index, current.path, source, vault.generation) {
-        produceState<ReaderModel?>(null) {
+    return key(index, current.path, source) {
+        produceState<ReaderModel?>(null, vault.generation) {
             value = withContext(Dispatchers.Default) { index.reader(current.path, source) }
         }.value
     }

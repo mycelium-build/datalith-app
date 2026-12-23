@@ -1,0 +1,158 @@
+package build.mycelium.datalith
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.SystemClock
+import android.util.LruCache
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import build.mycelium.datalith.core.*
+import java.io.ByteArrayOutputStream
+import java.net.CookieHandler
+import java.net.URI
+import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private const val MAX_BYTES = 12 * 1024 * 1024
+private const val MAX_DIMENSION = 2048
+
+internal class Images {
+    private val cache = object : LruCache<Destination, Bitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: Destination, value: Bitmap) = value.allocationByteCount
+    }
+    val requested = mutableStateMapOf<Destination, Int>()
+
+    suspend fun load(index: MobileCatalog, target: Destination): Bitmap = withContext(Dispatchers.IO) {
+        cache.get(target)?.let { return@withContext it }
+        val bytes = when (target) {
+            is Destination.Local -> index.imageBytes(target.path)
+            is Destination.External -> download(target.url)
+            else -> throw VaultException.Unavailable()
+        }
+        require(bytes.size <= MAX_BYTES)
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        require(options.outWidth in 1..16384 && options.outHeight in 1..16384)
+        while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize.coerceAtLeast(1) > MAX_DIMENSION) {
+            options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
+        }
+        options.inJustDecodeBounds = false
+        val bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
+        cache.put(target, bitmap)
+        bitmap
+    }
+
+    private fun download(address: String): ByteArray {
+        var url = URI(address)
+        val deadline = SystemClock.elapsedRealtime() + 15_000
+        fun remaining() = (deadline - SystemClock.elapsedRealtime()).toInt().also { require(it > 0) }
+        repeat(5) {
+            require(url.scheme.equals("https", true) && url.host != null && url.userInfo == null)
+            require(CookieHandler.getDefault() == null)
+            val connection = url.toURL().openConnection() as HttpsURLConnection
+            try {
+                connection.instanceFollowRedirects = false
+                connection.useCaches = false
+                connection.connectTimeout = minOf(5000, remaining())
+                connection.readTimeout = minOf(5000, remaining())
+                connection.setRequestProperty("User-Agent", "Image")
+                connection.setRequestProperty("Accept", "image/*")
+                when (connection.responseCode) {
+                    301, 302, 303, 307, 308 -> url = url.resolve(requireNotNull(connection.getHeaderField("Location")))
+                    200 -> {
+                        require(connection.contentLengthLong <= MAX_BYTES)
+                        val result = ByteArrayOutputStream()
+                        connection.inputStream.use { input ->
+                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                            while (true) {
+                                remaining()
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                require(result.size() + count <= MAX_BYTES)
+                                result.write(buffer, 0, count)
+                            }
+                        }
+                        return result.toByteArray()
+                    }
+                    else -> throw VaultException.Unavailable()
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }
+        throw VaultException.Unavailable()
+    }
+}
+
+@Composable
+internal fun Media(vault: Vault, images: Images, target: Destination, label: String) {
+    val external = target as? Destination.External
+    val uri = remember(external) { external?.let { runCatching { URI(it.url) }.getOrNull() } }
+    val attempt = images.requested[target] ?: 0
+    val index = vault.catalog ?: return
+    val load = external == null || attempt > 0
+    val result = key(images, target, attempt) {
+        produceState<Result<Bitmap>?>(null) {
+            if (load) value = try {
+                Result.success(images.load(index, target))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }.value
+    }
+    val handler = LocalUriHandler.current
+    val bitmap = result?.getOrNull()
+    var full by remember(target) { mutableStateOf(false) }
+    val description = label.ifBlank { uri?.host ?: (target as? Destination.Local)?.path.orEmpty() }
+    val action = Modifier.fillMaxWidth().clickable(role = Role.Button) {
+        when {
+            bitmap != null -> full = true
+            uri?.scheme.equals("http", true) -> runCatching { handler.openUri(external!!.url) }
+                .onFailure { vault.error = text(TextKey.IMAGE_UNAVAILABLE) }
+            target is Destination.Missing || target is Destination.Failed -> vault.refreshIndex()
+            else -> images.requested[target] = attempt + 1
+        }
+    }
+    if (bitmap == null) {
+        Column(action.background(rgba(colors().surfaceSunken)).padding(Tokens.space4)) {
+            if (description.isNotEmpty()) Text(description)
+            uri?.host?.takeIf { it != description }?.let { Text(it, color = rgba(colors().textMuted)) }
+            if (result?.isFailure == true) Text(text(TextKey.IMAGE_UNAVAILABLE))
+            else if (load) LinearProgressIndicator()
+        }
+        return
+    }
+    Image(bitmap.asImageBitmap(), description, action.aspectRatio(bitmap.width.toFloat() / bitmap.height))
+    if (full) Dialog({ full = false }, DialogProperties(usePlatformDefaultWidth = false)) {
+        var scale by remember { mutableFloatStateOf(1f) }
+        var offset by remember { mutableStateOf(Offset.Zero) }
+        val state = rememberTransformableState { _, zoom, pan, _ ->
+            scale = (scale * zoom).coerceIn(1f, 6f)
+            offset = if (scale == 1f) Offset.Zero else offset + pan
+        }
+        Box(Modifier.fillMaxSize().background(rgba(colors().surface))) {
+            Image(bitmap.asImageBitmap(), description, Modifier.fillMaxSize().transformable(state)
+                .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y })
+            Box(Modifier.align(Alignment.TopEnd).safeDrawingPadding()) {
+                Tool(TextKey.CLOSE, "close") { full = false }
+            }
+        }
+    }
+}
