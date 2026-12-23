@@ -127,10 +127,10 @@ class BasesTest {
     @Test fun wideDocumentationAtMaximumText() = session { vault ->
         compose.runOnIdle { vault.documentation() }
         show(vault, "Overview.base", expanded = true)
-        visible("Wiki")
+        visible("Notes")
         compose.onNodeWithText(text(TextKey.FILES)).assertIsDisplayed()
         button(TextKey.VIEWS).performClick()
-        compose.onNodeWithText("Notes").performClick()
+        compose.onNode(hasText("Notes") and hasClickAction() and !hasContentDescription(text(TextKey.VIEWS))).performClick()
         visible("category")
         button(TextKey.EDIT).assertDoesNotExist()
     }
