@@ -237,4 +237,56 @@ class ProviderTest(private val tree: Uri) {
         val other = DocumentsContract.buildTreeDocumentUri(requireNotNull(tree.authority), UUID.randomUUID().toString())
         assertNotSame(treeLock(tree), treeLock(other))
     }
+
+    @Test fun imageLoadsShareTwoSlotsAcrossNotesAndCovers() {
+        start(context.filesDir.path)
+        val active = java.util.concurrent.atomic.AtomicInteger()
+        val maximum = java.util.concurrent.atomic.AtomicInteger()
+        val gate = java.util.concurrent.CountDownLatch(3)
+        val pool = Executors.newFixedThreadPool(6)
+        val paths = List(6) { UUID.randomUUID().toString() + ".png" }
+        val bytes = java.io.ByteArrayOutputStream().use { output ->
+            val image = android.graphics.Bitmap.createBitmap(128, 64, android.graphics.Bitmap.Config.ARGB_8888)
+            check(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output))
+            output.toByteArray()
+        }
+        val provider = object : DocumentProvider by folder {
+            override fun read(path: String): ByteArray {
+                if (path !in paths) return folder.read(path)
+                val count = active.incrementAndGet()
+                try {
+                    maximum.updateAndGet { maxOf(it, count) }
+                    gate.countDown()
+                    gate.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    return folder.read(path)
+                } finally {
+                    active.decrementAndGet()
+                }
+            }
+        }
+        try {
+            paths.forEach { folder.create(it, false, bytes) }
+            MobileVault(provider, false).use { session ->
+                session.openCatalog(tree.toString()).use { index ->
+                    while (index.state() == IndexState.LOADING) Thread.sleep(5)
+                    val notes = listOf(Images(), Images())
+                    assertThrows(VaultException.Unavailable::class.java) {
+                        kotlinx.coroutines.runBlocking {
+                            notes.first().load(Destination.Local(paths.first())) { throw OutOfMemoryError() }
+                        }
+                    }
+                    val widths = paths.mapIndexed { i, path ->
+                        pool.submit<Int> {
+                            kotlinx.coroutines.runBlocking { notes[i % 2].load(index, Destination.Local(path)).width }
+                        }
+                    }
+                    widths.forEach { assertEquals(128, it.get(10, java.util.concurrent.TimeUnit.SECONDS)) }
+                    assertTrue("Concurrent image loads: " + maximum.get(), maximum.get() in 1..2)
+                }
+            }
+        } finally {
+            pool.shutdownNow()
+            folder.list().filter { it.path in paths }.forEach { folder.delete(it.path, bytes) }
+        }
+    }
 }

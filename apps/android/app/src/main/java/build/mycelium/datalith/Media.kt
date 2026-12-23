@@ -33,9 +33,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 private const val MAX_BYTES = 12 * 1024 * 1024
 private const val MAX_DIMENSION = 2048
+
+private val imageSlots = Semaphore(2)
 
 internal class Images {
     private val cache = object : LruCache<Destination, Bitmap>(24 * 1024 * 1024) {
@@ -43,13 +47,27 @@ internal class Images {
     }
     val requested = mutableStateMapOf<Destination, Int>()
 
-    suspend fun load(index: MobileCatalog, target: Destination): Bitmap = withContext(Dispatchers.IO) {
-        cache.get(target)?.let { return@withContext it }
-        val bytes = when (target) {
+    suspend fun load(index: MobileCatalog, target: Destination): Bitmap = load(target) {
+        when (target) {
             is Destination.Local -> index.imageBytes(target.path)
             is Destination.External -> download(target.url)
             else -> throw VaultException.Unavailable()
         }
+    }
+
+    internal suspend fun load(target: Destination, read: suspend () -> ByteArray): Bitmap = withContext(Dispatchers.IO) {
+        cache.get(target)?.let { return@withContext it }
+        imageSlots.withPermit {
+            try {
+                cache.get(target) ?: decode(read()).also { cache.put(target, it) }
+            } catch (_: OutOfMemoryError) {
+                cache.evictAll()
+                throw VaultException.Unavailable()
+            }
+        }
+    }
+
+    private fun decode(bytes: ByteArray): Bitmap {
         require(bytes.size <= MAX_BYTES)
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
@@ -58,9 +76,7 @@ internal class Images {
             options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
         }
         options.inJustDecodeBounds = false
-        val bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
-        cache.put(target, bitmap)
-        bitmap
+        return requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
     }
 
     private suspend fun download(address: String): ByteArray {
