@@ -851,13 +851,13 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         conflict = false
     }
 
-    fun enterTitle() {
+    fun enterTitle(keepTemporary: Boolean = false) {
         val name = draft?.takeIf { it.input == Input.NAME }?.value ?: return
         val item = current ?: return
         when {
-            name == item.title -> { endInput(); beginEditing(0) }
+            keepTemporary || name == item.title -> { endInput(); beginEditing(0) }
             validName(name) -> relocate(item, name)
-            else -> error = text(TextKey.UNAVAILABLE)
+            else -> error = nameError(name)
         }
     }
 

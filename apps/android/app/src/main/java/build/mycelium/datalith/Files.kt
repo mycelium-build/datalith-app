@@ -200,7 +200,12 @@ internal fun InputDialog(key: TextKey, action: TextKey, close: () -> Unit, initi
     val focus = remember { FocusRequester() }
     AlertDialog(onDismissRequest = cancel, title = { Text(text(key)) },
         text = {
-            OutlinedTextField(value, { value = it }, Modifier.focusRequester(focus), singleLine = true, shape = RectangleShape)
+            Column {
+                OutlinedTextField(value, { value = it }, Modifier.focusRequester(focus), singleLine = true, shape = RectangleShape)
+                if (value.text.isNotEmpty() && !validName(value.text)) {
+                    Text(nameError(value.text), color = MaterialTheme.colorScheme.error)
+                }
+            }
             LaunchedEffect(Unit) { focus.requestFocus() }
         },
         confirmButton = {
@@ -211,7 +216,13 @@ internal fun InputDialog(key: TextKey, action: TextKey, close: () -> Unit, initi
 }
 
 fun validName(value: String) = value.isNotBlank() && !value.trimStart().startsWith('.') &&
-    value.none { it == '/' || it == '\\' || it.code == 0 }
+    !value.endsWith('.') && !value.endsWith(' ') && refusedCharacter(value) == null
+
+internal fun nameError(value: String): String {
+    val bad = refusedCharacter(value) ?: if (value.trimStart().startsWith('.')) '.' else value.lastOrNull()
+    val shown = if (bad == null) "" else if (bad.isISOControl()) "U+" + bad.code.toString(16).padStart(4, '0') else bad.toString()
+    return text(TextKey.NAME) + " · " + text(TextKey.ERROR) + " «" + shown + "»"
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

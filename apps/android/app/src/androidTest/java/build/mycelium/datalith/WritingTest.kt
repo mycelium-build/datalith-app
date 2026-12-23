@@ -155,4 +155,48 @@ class WritingTest {
             compose.runOnUiThread { vault.close(); scope.cancel() }
         }
     }
+
+    @Test fun invalidTitleReportsCharacterAndBackKeepsTemporaryName() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val context = compose.activity
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val vault = Vault(context, scope)
+        val folder = Folder(context, tree)
+        val name = UUID.randomUUID().toString()
+        val path = "$name.md"
+        try {
+            compose.runOnIdle { vault.open(tree) }
+            compose.waitUntil(20_000) { !vault.busy && vault.indexState == IndexState.READY }
+            compose.runOnIdle { vault.create(TextKey.NEW_NOTE, name, "") }
+            compose.waitUntil(10_000) { !vault.busy && vault.naming && vault.current?.path == path }
+            val fonts = Fonts(context)
+            compose.setContent {
+                CompositionLocalProvider(LocalFonts provides fonts) {
+                    MaterialExpressiveTheme { Document(vault) }
+                }
+            }
+            for (bad in listOf("Pourquoi ?", "Courses : lundi")) {
+                compose.onNodeWithContentDescription(text(TextKey.TITLE)).performTextReplacement(bad)
+                compose.onNodeWithContentDescription(text(TextKey.DONE)).performClick()
+                compose.waitUntil(5_000) { !vault.busy }
+                assertTrue(vault.naming)
+                val offending = bad.first { it == '?' || it == ':' }
+                assertTrue(vault.error.orEmpty(), offending in vault.error.orEmpty())
+                assertEquals(path, vault.current?.path)
+                compose.runOnIdle { vault.error = null }
+            }
+            compose.runOnIdle { context.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntil(5_000) { !vault.naming && vault.editing }
+            assertEquals(path, vault.current?.path)
+            compose.onNode(hasSetTextAction()).performTextInput("body")
+            compose.runOnIdle { vault.home() }
+            compose.waitUntil(10_000) { !vault.busy && vault.name.isEmpty() }
+            folder.list()
+            assertEquals("body", String(folder.read(path)))
+        } finally {
+            compose.runOnUiThread { if (vault.draft?.path == path) vault.endInput(); vault.close(); scope.cancel() }
+            if (folder.list().any { it.path == path }) folder.delete(path, folder.read(path))
+        }
+    }
 }

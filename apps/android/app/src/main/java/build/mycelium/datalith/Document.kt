@@ -296,7 +296,7 @@ private fun NewNoteTitle(vault: Vault, file: Entry) {
     val value = requireNotNull(vault.draft).value
     val name = remember { TextFieldState(value, TextRange(0, value.length)) }
     val focus = remember { FocusRequester() }
-    BackHandler { if (!vault.busy) vault.enterTitle() }
+    BackHandler { if (!vault.busy) vault.enterTitle(keepTemporary = true) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(Tokens.space4)) {
         BasicTextField(name, Modifier.fillMaxWidth().named(TextKey.TITLE).focusRequester(focus),
             lineLimits = TextFieldLineLimits.SingleLine, readOnly = vault.busy,
