@@ -111,7 +111,6 @@ class ReleaseIdentityTests(unittest.TestCase):
         identity_name = "Developer ID Application: Example (TEAMID1234)"
         for triple, expected_signing, is_apple in (
             ("aarch64-apple-darwin", identity_name, True),
-            ("x86_64-apple-darwin", identity_name, True),
             ("x86_64-unknown-linux-gnu", None, False),
             ("x86_64-pc-windows-msvc", None, False),
         ):

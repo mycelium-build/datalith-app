@@ -3,7 +3,7 @@
 set -euo pipefail
 
 sudo apt-get update
-sudo apt-get install --yes --no-install-recommends \
+sudo apt-get install --yes --no-install-recommends --no-upgrade \
   clang \
   cmake \
   libasound2-dev \
@@ -16,4 +16,5 @@ sudo apt-get install --yes --no-install-recommends \
   libxcursor-dev \
   libxi-dev \
   libxrandr-dev \
+  lld \
   pkg-config

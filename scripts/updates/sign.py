@@ -41,7 +41,7 @@ def main():
         bundle = normalize_bundle(directory, name)
     if not bundle.is_file():
         raise FileNotFoundError(bundle)
-    subprocess.run(["cargo", "packager", "signer", "sign", str(bundle)], check=True)
+    subprocess.run(["cargo-packager", "signer", "sign", str(bundle)], check=True)
 
 
 if __name__ == "__main__":

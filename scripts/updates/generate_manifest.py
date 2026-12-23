@@ -19,13 +19,11 @@ PREVIEW_TAG = re.compile(STABLE_TAG.pattern + r"-rc\.(0|[1-9][0-9]*)")
 def bundles(version):
     stem = "datalith-preview" if "-rc" in version else "datalith"
     return {
-        f"{system}-{arch}": (name, format_name)
-        for arch in ("x86_64", "aarch64")
-        for system, name, format_name in (
-            ("linux", f"{stem}_{version}_{arch}.AppImage", "appimage"),
-            ("macos", f"{stem}_{version}_{arch}.app.tar.gz", "app"),
-            ("windows", f"{stem}_{version}_{'x64' if arch == 'x86_64' else 'arm64'}-setup.exe", "nsis"),
-        )
+        "linux-x86_64": (f"{stem}_{version}_x86_64.AppImage", "appimage"),
+        "linux-aarch64": (f"{stem}_{version}_aarch64.AppImage", "appimage"),
+        "macos-aarch64": (f"{stem}_{version}_aarch64.app.tar.gz", "app"),
+        "windows-x86_64": (f"{stem}_{version}_x64-setup.exe", "nsis"),
+        "windows-aarch64": (f"{stem}_{version}_arm64-setup.exe", "nsis"),
     }
 
 
