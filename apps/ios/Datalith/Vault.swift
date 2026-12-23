@@ -554,16 +554,19 @@ struct Recent: Codable, Identifiable {
           self.error = text(key: .stillLoading)
           return
         }
-        if case .delete(let entry) = action,
-          let remaining = try? await Task.detached(operation: { try core.entries() }).value
+        if let remaining = try? await Task.detached(operation: { try core.entries() }).value,
+          self.core === core
         {
-          let paths = Set(remaining.map(\.path))
-          if entries.contains(where: {
-            ($0.path == entry.path || $0.path.hasPrefix(entry.path + "/"))
-              && !paths.contains($0.path)
-          }) {
-            deleted = entry.title
+          if case .delete(let entry) = action {
+            let paths = Set(remaining.map(\.path))
+            if entries.contains(where: {
+              ($0.path == entry.path || $0.path.hasPrefix(entry.path + "/"))
+                && !paths.contains($0.path)
+            }) {
+              deleted = entry.title
+            }
           }
+          entries = remaining
         }
         self.error = text(
           key: (error as? VaultError) == .UnlistedChildren ? .unlistedChildren : .unavailable)
@@ -685,15 +688,26 @@ final class Folder: DocumentProvider {
     var result: Result<Void, Error> = .failure(VaultError.Unavailable)
     NSFileCoordinator().coordinate(writingItemAt: try url(path), options: [], error: &coordination)
     { item in
-      result = Result { try publish(item, folder: folder, data: data) }
+      result = Result { try publish(item, path: path, folder: folder, data: data) }
     }
     if let coordination { throw coordination }
     try result.get()
   }
 
-  private func publish(_ item: URL, folder: Bool, data: Data) throws {
+  // URL.path can decompose accents. Keep the requested bytes for new directory entries.
+  private func destination(_ item: URL, path: String) throws -> String {
+    guard let leaf = path.split(separator: "/").last, item.lastPathComponent == leaf else {
+      throw VaultError.Conflict
+    }
+    return item.deletingLastPathComponent().path + "/" + leaf
+  }
+
+  private func publish(_ item: URL, path: String, folder: Bool, data: Data) throws {
+    let target = try destination(item, path: path)
     if folder {
-      try FileManager.default.createDirectory(at: item, withIntermediateDirectories: false)
+      guard mkdir(target, 0o755) == 0 else {
+        throw errno == EEXIST ? VaultError.Conflict : VaultError.Unavailable
+      }
     } else {
       // Publish only complete bytes. A killed writer can leave a hidden staging file,
       // but never a partial document occupying the name required by Undo.
@@ -708,7 +722,7 @@ final class Folder: DocumentProvider {
       try handle.write(contentsOf: data)
       try handle.synchronize()
       try handle.close()
-      guard renamex_np(staged, item.path, UInt32(RENAME_EXCL)) == 0 else {
+      guard renamex_np(staged, target, UInt32(RENAME_EXCL)) == 0 else {
         throw errno == EEXIST ? VaultError.Conflict : VaultError.Unavailable
       }
       published = true
@@ -724,8 +738,9 @@ final class Folder: DocumentProvider {
       writingItemAt: try url(to), options: [], error: &coordination
     ) { source, destination in
       result = Result {
+        let target = try self.destination(destination, path: to)
         coordinator.item(at: source, willMoveTo: destination)
-        guard renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
+        guard renamex_np(source.path, target, UInt32(RENAME_EXCL)) == 0 else {
           throw errno == EEXIST ? VaultError.Conflict : VaultError.Unavailable
         }
         coordinator.item(at: source, didMoveTo: destination)

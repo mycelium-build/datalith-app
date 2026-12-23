@@ -3,6 +3,54 @@ import XCTest
 @testable import Datalith
 
 final class VaultTests: XCTestCase {
+  func testAccentedOperations() async throws {
+    for name in ["Été", "E\u{301}te\u{301}"] {
+      let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+      try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+      defer { try? FileManager.default.removeItem(at: root) }
+      let folder = Folder(root: root)
+      let session = MobileVault(provider: folder, readOnly: false)
+      let original = name + ".md"
+      let destination = name + " Réunion.md"
+      try folder.create(path: original, folder: false, data: Data("Notes".utf8))
+      try folder.create(path: "Links.md", folder: false, data: Data("[[\(name)]]".utf8))
+      try folder.create(path: name, folder: true, data: Data())
+      func listed(_ path: String) throws -> Bool {
+        try folder.list().contains { $0.path.utf8.elementsEqual(path.utf8) }
+      }
+      XCTAssertTrue(try listed(original))
+      XCTAssertTrue(try listed(name))
+      let catalog = try session.openCatalog(identity: root.path)
+      let deadline = ContinuousClock.now + .seconds(10)
+      while catalog.state() == .loading && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      let (created, _) = try FileOperation.create(.newNote, "", "Untitled").apply(
+        to: session, catalog: catalog)
+      let untitled = try XCTUnwrap(try session.entries().first { $0.path == created })
+      let title = "Réunion " + name
+      let (titled, _) = try FileOperation.rename(untitled, title + ".md").apply(
+        to: session, catalog: catalog)
+      XCTAssertTrue(try listed(title + ".md"))
+      try session.save(path: try XCTUnwrap(titled), expected: "", data: "Body")
+      XCTAssertTrue(try listed(title + ".md"))
+      let entry = try XCTUnwrap(try session.entries().first { $0.path == original })
+      let (renamed, _) = try FileOperation.rename(entry, destination).apply(
+        to: session, catalog: catalog)
+      XCTAssertEqual(renamed, destination)
+      XCTAssertTrue(try listed(destination))
+      XCTAssertTrue(try session.readText(path: "Links.md").contains("Réunion"))
+      let moved = try catalog.moveItem(path: destination, parent: name).path
+      XCTAssertTrue(try listed(name + "/" + destination))
+      let copy = try catalog.duplicate(path: moved)
+      XCTAssertTrue(try listed(copy))
+      try catalog.deleteItem(path: moved)
+      XCTAssertEqual(try catalog.undoDelete(), moved)
+      XCTAssertTrue(try listed(moved))
+      XCTAssertEqual(try session.readText(path: moved), "Notes")
+    }
+  }
+
   func testMissingLeafUnderPrivateVar() throws {
     let root = URL(fileURLWithPath: "/private/var/tmp").appending(component: UUID().uuidString)
     let manager = FileManager.default
