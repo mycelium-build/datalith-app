@@ -13,6 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import build.mycelium.datalith.core.*
 
@@ -90,7 +92,8 @@ private fun BoardColumnView(
         item { GroupHeading(group) }
         if (!vault.readOnly && !vault.editing) item {
             val reason = target.createReason
-            TextButton({ vault.createCard(page, column) }, Modifier.fillMaxWidth().named(TextKey.NEW_CARD),
+            val label = text(TextKey.NEW_CARD) + ", " + group.label
+            TextButton({ vault.createCard(page, column) }, Modifier.fillMaxWidth().semantics { contentDescription = label },
                 colors = neutralButtonColors(), enabled = !vault.busy && reason == null) {
                 Pixel("plus", Tokens.iconSm)
                 Text(text(TextKey.NEW_CARD), Modifier.padding(start = Tokens.space2))
@@ -101,22 +104,6 @@ private fun BoardColumnView(
             page.row(group.offset.toInt() + position)?.let { RecordCard(vault, page, it, layout, images, column) }
         }
         if (group.summaries.isNotEmpty()) item { Summaries(group.summaries) }
-    }
-}
-
-@Composable
-internal fun AddCard(vault: Vault, page: BaseRows) {
-    var open by remember(page) { mutableStateOf(false) }
-    Box {
-        Tool(TextKey.NEW_CARD, "plus", !vault.busy) { open = true }
-        DropdownMenu(open, { open = false }) {
-            page.groups.forEachIndexed { index, group ->
-                val reason = page.request.boardColumn(index.toUInt())?.createReason
-                DropdownMenuItem({ Text(group.label) }, { open = false; vault.createCard(page, index) },
-                    enabled = reason == null)
-                if (reason != null) Text(reason, Modifier.padding(Tokens.space2))
-            }
-        }
     }
 }
 

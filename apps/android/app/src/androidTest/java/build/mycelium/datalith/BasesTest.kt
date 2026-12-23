@@ -430,6 +430,43 @@ class BasesTest {
         visible(text(TextKey.MOVE_TO))
     }
 
+    @Test fun boardAtMaximumTextKeepsFullTitleAndOnlyColumnActions() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val folder = Folder(compose.activity, tree)
+        val id = UUID.randomUUID().toString()
+        val key = "phase" + id.take(8)
+        val base = "Project plans for the next expedition $id.base"
+        val first = "$id.md"
+        val note = "---\n$key: Planned\n---\n"
+        val definition = """
+            filters: '$key != null'
+            views:
+              - type: kanban
+                name: Project board
+                order: [file.name]
+                groupBy:
+                  property: $key
+        """.trimIndent()
+        folder.create(first, false, note.toByteArray())
+        folder.create(base, false, definition.toByteArray())
+        try {
+            session { vault ->
+                compose.runOnIdle { vault.open(tree) }
+                show(vault, base, expanded = true)
+                visible(text(TextKey.NEW_CARD))
+                val title = compose.onNode(hasText(base) and !hasClickAction()).assertIsDisplayed()
+                val selector = button(TextKey.VIEWS).assertIsDisplayed()
+                assertTrue(selector.fetchSemanticsNode().boundsInRoot.top >= title.fetchSemanticsNode().boundsInRoot.bottom)
+                button(TextKey.NEW_CARD).assertDoesNotExist()
+                compose.onNodeWithContentDescription(text(TextKey.NEW_CARD) + ", Planned")
+                    .assertHasClickAction().assertIsEnabled().assertIsDisplayed()
+            }
+        } finally {
+            folder.delete(first, note.toByteArray())
+            folder.delete(base, definition.toByteArray())
+        }
+    }
+
     @Test fun moveUndoAndCreateInBoard() {
         val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
         val folder = Folder(compose.activity, tree)

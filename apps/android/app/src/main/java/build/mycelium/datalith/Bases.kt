@@ -53,7 +53,7 @@ internal fun BaseIssue.description(): String {
 }
 
 @Composable
-internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source, board: (BaseRows?) -> Unit = {}) {
+internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) {
     val catalog = vault.catalog
     var name by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
@@ -86,10 +86,10 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source, 
     val selected = views.getOrNull(rows?.info?.selected?.toInt() ?: 0)?.name
     val label = name ?: selected ?: text(TextKey.VIEWS)
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = Tokens.space4, top = Tokens.space4, end = Tokens.space2),
-            verticalAlignment = Alignment.CenterVertically) {
-            Title(file.title.substringBeforeLast('.'), Modifier.weight(1f).padding(vertical = Tokens.space2), serif = LocalFonts.current.serifTitle)
-            Box(Modifier.fillMaxWidth(.45f), contentAlignment = Alignment.CenterEnd) {
+        FlowRow(Modifier.fillMaxWidth().padding(start = Tokens.space4, top = Tokens.space4, end = Tokens.space2),
+            horizontalArrangement = Arrangement.End, itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(file.title, Modifier.weight(1f).padding(vertical = Tokens.space2), style = LocalFonts.current.title())
+            Box {
                 TextButton({ menu = true }, Modifier.named(TextKey.VIEWS), enabled = views.isNotEmpty() && current == null && !vault.busy,
                     colors = neutralButtonColors()) {
                     Text(label, Modifier.weight(1f, fill = false))
@@ -144,13 +144,7 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source, 
                     Modifier.padding(Tokens.space3))
                 when (val kind = views[page.info.selected.toInt()].kind) {
                     BaseKind.CARDS -> CardGrid(vault, page)
-                    BaseKind.KANBAN -> {
-                        DisposableEffect(page) {
-                            board(page)
-                            onDispose { board(null) }
-                        }
-                        Board(vault, page, boardPosition) { boardPosition = it }
-                    }
+                    BaseKind.KANBAN -> Board(vault, page, boardPosition) { boardPosition = it }
                     else -> BaseRecords(vault, page, kind == BaseKind.TABLE, list, horizontal)
                 }
             }

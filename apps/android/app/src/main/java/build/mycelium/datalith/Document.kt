@@ -33,7 +33,6 @@ import kotlinx.coroutines.withContext
 @Composable
 fun Document(vault: Vault) {
     val file = vault.current
-    var board by remember { mutableStateOf<BaseRows?>(null) }
     val isList = file?.icon == "todo"
     val offset = vault.positions[file?.path]
     val state = rememberLazyListState(offset?.first ?: 0, offset?.second ?: 0)
@@ -131,7 +130,7 @@ fun Document(vault: Vault) {
     Box(Modifier.fillMaxSize().windowInsetsPadding(pageInsets).imePadding()
         .then(if (scroll != null) Modifier.nestedScroll(scroll) else Modifier)) {
         if (file?.icon == "base" && editor == null) {
-            BasePage(vault, file) { board = it }
+            BasePage(vault, file)
         } else if (file?.icon == "image") {
             val scrollImage = androidx.compose.foundation.rememberScrollState()
             Box(Modifier.fillMaxSize().padding(bottom = Tokens.rowAndroid * 2)
@@ -208,11 +207,7 @@ fun Document(vault: Vault) {
                     Tool(TextKey.SEARCH, "search") { vault.searching = true }
                     if (isList) {
                         TaskMenus(options) { scope.launch { state.scrollToItem(0) } }
-                    } else if (file?.icon == "base") {
-                        if (!vault.readOnly) {
-                            board?.let { AddCard(vault, it) }
-                        }
-                    } else if (file != null) {
+                    } else if (file != null && file.icon != "base") {
                         Tool(TextKey.SHARE, "download") {
                             vault.share(context, file)
                         }
