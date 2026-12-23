@@ -109,3 +109,52 @@ extension BaseTests {
     XCTAssertEqual(Int(restored.end), NSMaxRange(range))
   }
 }
+
+extension BaseTests {
+  func testCardCoverMoveUndoAndCreation() async throws {
+    let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    let folder = root.appending(component: "Books")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = "---\r\nstatus: Todo # keep\r\ncover: 'Art.png'\r\n---\r\n🌙"
+    try Data(source.utf8).write(to: folder.appending(component: "A.md"))
+    try Data("art".utf8).write(to: folder.appending(component: "Art.png"))
+    try Data("---\nstatus: Done\n---\n".utf8).write(to: root.appending(component: "B.md"))
+    let session = MobileVault(provider: Folder(root: root), readOnly: false)
+    let index = try session.openCatalog(identity: root.path)
+    let yaml = """
+      filters: 'file.ext == "md"'
+      views:
+        - {type: kanban, name: Board, groupBy: {property: status}, image: cover}
+        - {type: kanban, name: Folders, groupBy: {property: file.folder}}
+        - {type: cards, name: Books, image: cover, imageFit: contain, cardSize: 211}
+      """
+    let board = index.baseView(source: yaml, selectedName: nil)
+    try await waitForResult(board)
+    let pages = BasePages(board, info: try XCTUnwrap(board.info()))
+    let row = try XCTUnwrap(pages.row(1))
+    XCTAssertEqual(row.image, .local(path: "Books/Art.png"))
+    XCTAssertEqual(pages.groups.first?.label, "Done")
+    let edit = try pages.move(row, to: 0, in: session)
+    XCTAssertEqual(
+      try session.readText(path: row.path),
+      source.replacingOccurrences(of: "Todo", with: "\"Done\""))
+    try edit.undo()
+    XCTAssertEqual(Data(try session.readText(path: row.path).utf8), Data(source.utf8))
+    let created = try pages.create(in: 0)
+    XCTAssertTrue(try session.readText(path: created).contains("Done"))
+    let folders = index.baseView(source: yaml, selectedName: "Folders")
+    try await waitForResult(folders)
+    let grouped = BasePages(folders, info: try XCTUnwrap(folders.info()))
+    let books = try XCTUnwrap(
+      grouped.groups.indices.first { folders.boardColumn(column: UInt32($0))?.folder == "Books" })
+    let first = try XCTUnwrap(grouped.row(0))
+    XCTAssertNotNil(folders.moveCardError(row: first.index, column: UInt32(books)))
+    XCTAssertThrowsError(try grouped.move(first, to: UInt32(books), in: session))
+    XCTAssertEqual(try grouped.create(in: UInt32(books)), "Books/New Note.md")
+    let cards = index.baseView(source: yaml, selectedName: "Books")
+    try await waitForResult(cards)
+    XCTAssertEqual(cards.cardLayout()?.width, 211)
+    XCTAssertEqual(cards.cardLayout()?.contain, true)
+  }
+}

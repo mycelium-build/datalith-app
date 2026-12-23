@@ -308,6 +308,49 @@ extension Entry {
     }
   }
 
+  func changeBoard(_ pages: BasePages, column: UInt32, moving row: BaseRecord? = nil) {
+    guard !busy, !composing, let core, let catalog, let current, current.icon == "base" else { return }
+    let request = pages.request
+    let reason: String?
+    if let row {
+      reason = request.moveCardError(row: row.index, column: column)
+    } else {
+      reason = pages.createReason(column)
+    }
+    if let reason { error = reason; return }
+    guard !readOnly else { error = text(key: .cannotMoveCard); return }
+    busy = true
+    Task {
+      defer { busy = false }
+      if let row, !(await prepare([row.path])) { return }
+      guard self.core === core, self.catalog === catalog, self.current == current,
+        request.state() == .ready || request.state() == .empty else { return }
+      do {
+        if let row {
+          let edit = try await Task.detached {
+            try pages.move(row, to: column, in: core)
+          }.value
+          guard self.core === core, self.current == current else { return }
+          baseUndo = edit
+        } else {
+          _ = try await Task.detached { try pages.create(in: column) }.value
+          guard self.core === core, self.current == current else { return }
+          baseUndo = nil
+          let tree = try await Task.detached { try core.entries() }.value
+          guard self.core === core, self.current == current else { return }
+          entries = tree
+        }
+        generation += 1
+      } catch VaultError.Conflict {
+        self.error = text(key: .conflict)
+        refreshIndex()
+      } catch VaultError.ReadOnly {
+        let detail = row.flatMap { request.moveCardError(row: $0.index, column: column) }
+        self.error = detail ?? pages.createReason(column) ?? text(key: .cannotMoveCard)
+      } catch { self.error = text(key: .unavailable) }
+    }
+  }
+
   func undoBase(_ edit: BaseEdit) {
     guard !busy, let core, edit === baseUndo else { return }
     busy = true

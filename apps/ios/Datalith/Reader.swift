@@ -407,6 +407,7 @@ struct NoteImage: View {
   let request: NoteRequest
   let cache: NSCache<NSString, UIImage>
   @Binding var approved: Set<Destination>
+  var cover: BaseCardLayout? = nil
   @Environment(\.openURL) private var openURL
   @State private var ratio: CGFloat?
   @State private var bitmap: UIImage?
@@ -452,20 +453,37 @@ struct NoteImage: View {
     Group {
       if let bitmap {
         Button { preview = true } label: {
-          Image(uiImage: bitmap).resizable().scaledToFit().accessibilityLabel(label)
+          let image = Image(uiImage: bitmap).resizable().accessibilityLabel(label)
+          if let cover {
+            Color(rgba: colors.surfaceSunken)
+              .aspectRatio(CGFloat(cover.aspectRatio), contentMode: .fit)
+              .overlay { image.aspectRatio(contentMode: cover.contain ? .fit : .fill) }
+              .clipped().contentShape(Rectangle())
+          } else {
+            image.scaledToFit()
+          }
         }.buttonStyle(.plain)
         .fullScreenCover(isPresented: $preview) {
           NavigationStack {
             Image(uiImage: bitmap).resizable().scaledToFit().accessibilityLabel(label)
+              .frame(maxWidth: .infinity, maxHeight: .infinity)
+              .background(Color(rgba: palette(dark: true).surface).ignoresSafeArea())
+              .gesture(DragGesture().onEnded { drag in
+                if drag.translation.height > max(Tokens.rowIos, abs(drag.translation.width)) {
+                  preview = false
+                }
+              })
               .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                   Button { preview = false } label: { commandLabel(.close, "close") }
                 }
               }
-          }
+          }.preferredColorScheme(.dark)
         }
       } else if !permitted || failed {
         placeholder
+      } else if let cover {
+        Color(rgba: colors.surfaceSunken).aspectRatio(CGFloat(cover.aspectRatio), contentMode: .fit)
       } else if let ratio {
         Color.clear.aspectRatio(ratio, contentMode: .fit)
       } else {

@@ -5,6 +5,9 @@ struct BaseReader: View {
   @Environment(\.colors) var colors
   @Environment(\.openURL) private var openURL
   @ScaledMetric private var unit = Tokens.rowIos
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  @State private var approvedImages = Set<Destination>()
+  @State private var media = NSCache<NSString, UIImage>()
   let file: Entry
   @State private var selected: String?
   @State private var views: [BaseViewName] = []
@@ -71,11 +74,15 @@ struct BaseReader: View {
           Text(showingText(shown: UInt64(info.count), total: info.total))
             .font(.caption).padding(.horizontal, Tokens.space4)
         }
-        if info.count == 0 {
+        let kind = views[Int(info.selected)].kind
+        if kind == .kanban, !pages.groups.isEmpty, let layout = pages.request.cardLayout() {
+          board(pages, layout: layout, input: input).id(selected)
+        } else if info.count == 0 {
           Text(text(key: .noMatchingFiles)).padding(Tokens.space4)
+        } else if kind == .cards, let layout = pages.request.cardLayout() {
+          cardGrid(pages, layout: layout, input: input).id(selected)
         } else {
-          rows(pages, table: views[Int(info.selected)].kind == .table)
-            .id(selected)
+          rows(pages, table: kind == .table).id(selected)
         }
       } else {
         ProgressView(text(key: .loadingBase)).padding(Tokens.space4)
@@ -116,6 +123,8 @@ struct BaseReader: View {
       return
     }
     request?.cancel()
+    media = NSCache()
+    media.totalCostLimit = 32 * 1024 * 1024
     pages = nil
     failure = nil
     skeleton = false
@@ -170,11 +179,7 @@ struct BaseReader: View {
         } else {
           ForEach(pages.groups.indices, id: \.self) { i in
             let group = pages.groups[i]
-            HStack(alignment: .firstTextBaseline) {
-              Text(group.label).font(.headline)
-              Text(group.count.formatted()).font(.caption).foregroundStyle(.secondary)
-            }.padding(Tokens.space2).frame(maxWidth: .infinity, alignment: .leading)
-              .background(Color(rgba: colors.surfaceSunken))
+            groupTitle(group)
             records(pages, table: table, start: group.offset, count: group.count)
             summary(group.summaries)
           }
@@ -278,6 +283,192 @@ struct BaseReader: View {
         }
       }
     }
+  }
+
+  private func cardGrid(_ pages: BasePages, layout: BaseCardLayout, input: NoteRequest) -> some View
+  {
+    ScrollView {
+      LazyVGrid(
+        columns: [
+          GridItem(
+            .adaptive(minimum: max(unit * 3, CGFloat(layout.width))), spacing: Tokens.space3,
+            alignment: .top)
+        ],
+        alignment: .leading, spacing: Tokens.space3
+      ) {
+        if pages.groups.isEmpty {
+          cards(pages, layout: layout, input: input, start: 0, count: pages.info.count)
+        } else {
+          ForEach(pages.groups.indices, id: \.self) { i in
+            let group = pages.groups[i]
+            Section {
+              cards(pages, layout: layout, input: input, start: group.offset, count: group.count)
+            } header: {
+              groupTitle(group)
+            } footer: {
+              summary(group.summaries)
+            }
+          }
+        }
+      }
+      summary(pages.info.summaries)
+    }.padding(.horizontal, Tokens.space4)
+  }
+
+  private func groupTitle(_ group: BaseGroup) -> some View {
+    HStack(alignment: .firstTextBaseline) {
+      Text(group.label).font(.headline)
+      Text(group.count.formatted()).font(.caption).foregroundStyle(.secondary)
+    }
+    .padding(Tokens.space2).frame(maxWidth: .infinity, alignment: .leading)
+    .background(Color(rgba: colors.surfaceSunken))
+  }
+
+  private func board(_ pages: BasePages, layout: BaseCardLayout, input: NoteRequest) -> some View {
+    GeometryReader { proxy in
+      let single = sizeClass != .regular || proxy.size.width < unit * 7
+      let width =
+        single ? proxy.size.width : min(proxy.size.width, max(unit * 3, CGFloat(layout.width)))
+      ScrollView(.horizontal) {
+        LazyHStack(alignment: .top, spacing: 0) {
+          ForEach(pages.groups.indices, id: \.self) { i in
+            let group = pages.groups[i]
+            let target = UInt32(i)
+            VStack(alignment: .leading, spacing: Tokens.space2) {
+              groupTitle(group)
+              let reason = pages.createReason(target)
+              Button {
+                vault.changeBoard(pages, column: target)
+              } label: {
+                commandLabel(.new, "plus")
+              }.frame(minHeight: Tokens.rowIos).disabled(reason != nil)
+              if let reason { Text(reason).foregroundStyle(.secondary).font(.caption) }
+              ScrollView {
+                LazyVStack(alignment: .leading, spacing: Tokens.space3) {
+                  cards(
+                    pages, layout: layout, input: input, start: group.offset, count: group.count,
+                    column: i)
+                  summary(group.summaries)
+                }
+              }
+            }
+            .padding(.horizontal, Tokens.space2).frame(width: width)
+          }
+        }.scrollTargetLayout()
+      }.scrollTargetBehavior(.viewAligned(limitBehavior: single ? .alwaysByOne : .automatic))
+    }
+    .toolbar {
+      ToolbarItem(placement: .bottomBar) {
+        Menu {
+          ForEach(pages.groups.indices, id: \.self) { i in
+            let reason = pages.createReason(UInt32(i))
+            Button {
+              vault.changeBoard(pages, column: UInt32(i))
+            } label: {
+              Text(pages.groups[i].label)
+              if let reason { Text(reason) }
+            }.disabled(reason != nil)
+          }
+        } label: {
+          commandLabel(.newCard, "plus")
+        }
+      }
+    }
+  }
+
+  private func cards(
+    _ pages: BasePages, layout: BaseCardLayout, input: NoteRequest, start: UInt32, count: UInt32,
+    column: Int? = nil
+  ) -> some View {
+    ForEach(Int(start)..<Int(start + count), id: \.self) { i in
+      if let row = pages.row(UInt32(i)) {
+        let card = cardView(pages, row: row, layout: layout, input: input)
+        if let column {
+          card.contextMenu {
+            moveMenu(pages, row: row, current: column)
+          }
+        } else {
+          card
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private func moveMenu(_ pages: BasePages, row: BaseRecord, current: Int) -> some View
+  {
+    let request = pages.request
+    let blocked = pages.groups.indices.allSatisfy {
+      request.moveCardError(row: row.index, column: UInt32($0)) != nil
+    }
+    if blocked {
+      let target = pages.groups.indices.first { $0 != current } ?? current
+      let reason = request.moveCardError(row: row.index, column: UInt32(target))
+      Button {
+      } label: {
+        Text(text(key: .moveTo))
+        Text(reason ?? text(key: .cannotMoveCard))
+      }.disabled(true)
+    } else {
+      Menu(text(key: .moveTo)) {
+        ForEach(pages.groups.indices, id: \.self) { i in
+          let reason = request.moveCardError(row: row.index, column: UInt32(i))
+          Button {
+            vault.changeBoard(pages, column: UInt32(i), moving: row)
+          } label: {
+            if current == i {
+              Label {
+                Text(pages.groups[i].label)
+              } icon: {
+                Pixel("check").image
+              }
+            } else {
+              Text(pages.groups[i].label)
+              if let reason { Text(reason) }
+            }
+          }.disabled(reason != nil)
+        }
+      }
+    }
+  }
+
+  private func cardView(
+    _ pages: BasePages, row: BaseRecord, layout: BaseCardLayout, input: NoteRequest
+  ) -> some View {
+    let columns = pages.info.columns
+    let title = columns.firstIndex { $0.source == "file.name" }
+    let name = title.map { row.cells[$0].text } ?? (row.path as NSString).lastPathComponent
+    return VStack(alignment: .leading, spacing: 0) {
+      if let destination = row.image {
+        NoteImage(
+          destination: destination, label: name, request: input, cache: media,
+          approved: $approvedImages, cover: layout
+        )
+        .id(destination)
+      }
+      VStack(alignment: .leading, spacing: Tokens.space2) {
+        Button {
+          open(.local(path: row.path))
+        } label: {
+          Text(name).font(.headline).multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        ForEach(row.cells.indices, id: \.self) { i in
+          if i != title, columns[i].source != layout.imageProperty {
+            VStack(alignment: .leading, spacing: Tokens.spaceHalf) {
+              Text(columns[i].label).foregroundStyle(.secondary).font(.caption)
+              value(row.cells[i], title: false).font(.callout)
+            }
+          }
+        }
+      }
+      .padding(Tokens.space3)
+      .frame(
+        maxWidth: .infinity, minHeight: layout.bodyHeight.map { CGFloat($0) },
+        alignment: .topLeading)
+    }
+    .background(Color(rgba: colors.surface))
+    .overlay(Rectangle().strokeBorder(Color(rgba: colors.border), lineWidth: Tokens.borderWidth))
   }
 
   private func open(_ destination: Destination) {

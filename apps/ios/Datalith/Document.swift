@@ -61,7 +61,7 @@ struct Document: View {
           .padding(.horizontal, Tokens.space4)
           .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
       } else if let file = vault.current, file.icon == "base" {
-        BaseReader(file: file)
+        BaseReader(file: file).id(Data(file.path.utf8))
       } else if let file = vault.current {
         ScrollView {
           VStack(alignment: .leading, spacing: Tokens.space3) {

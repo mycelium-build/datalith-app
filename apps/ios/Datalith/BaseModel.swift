@@ -104,7 +104,8 @@ struct CellBackup: Codable {
   }
 
   func prepared(value submitted: String? = nil) throws -> BaseEdit {
-    let edit = try request.editCell(row: row, column: column, expected: original, text: submitted ?? value)
+    let edit = try request.editCell(
+      row: row, column: column, expected: original, text: submitted ?? value)
     guard edit.path().utf8.elementsEqual(path.utf8),
       edit.original().utf8.elementsEqual(original.utf8)
     else { throw VaultError.Conflict }
@@ -129,7 +130,8 @@ enum BaseSource {
     repeat {
       let line = text.lineRange(for: NSRange(location: cursor, length: 0))
       let prefix = text.substring(with: NSRange(location: cursor, length: min(2, line.length)))
-      let length = prefix.hasPrefix("  ") ? 2 : prefix.hasPrefix(" ") || prefix.hasPrefix("\t") ? 1 : 0
+      let length =
+        prefix.hasPrefix("  ") ? 2 : prefix.hasPrefix(" ") || prefix.hasPrefix("\t") ? 1 : 0
       if !outdent || length > 0 {
         edits.append(NSRange(location: cursor, length: outdent ? length : 0))
       }
@@ -146,5 +148,32 @@ enum BaseSource {
       end = max(edit.location, end + delta)
     }
     return EditorChange(source: result as String, start: UInt32(start), end: UInt32(end))
+  }
+}
+
+extension BasePages {
+  func createReason(_ column: UInt32) -> String? {
+    guard let target = request.boardColumn(column: column) else {
+      return text(key: .cannotMoveCard)
+    }
+    return target.createReason
+  }
+
+  func move(_ row: BaseRecord, to column: UInt32, in vault: MobileVault) throws -> BaseEdit {
+    guard request.moveCardError(row: row.index, column: column) == nil else {
+      throw VaultError.ReadOnly
+    }
+    let source = try vault.readText(path: row.path)
+    let edit = try request.moveCard(row: row.index, column: column, expected: source)
+    guard edit.path().utf8.elementsEqual(row.path.utf8),
+      edit.original().utf8.elementsEqual(source.utf8)
+    else { throw VaultError.Conflict }
+    try edit.save()
+    return edit
+  }
+
+  func create(in column: UInt32) throws -> String {
+    guard createReason(column) == nil else { throw VaultError.ReadOnly }
+    return try request.createCard(column: column)
   }
 }
