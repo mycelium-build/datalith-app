@@ -15,6 +15,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -147,7 +150,8 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source, 
 private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: LazyListState, horizontal: ScrollState) {
     val info = page.info
     val columns = info.columns
-    val needsLink = columns.none { it.source == "file.name" }
+    val nameIndex = columns.indexOfFirst { it.source == "file.name" }
+    val needsLink = nameIndex < 0
     val minHeight = when (info.rowHeight) {
         "medium" -> Tokens.rowAndroid + Tokens.space4
         "tall" -> Tokens.rowAndroid + Tokens.space8
@@ -156,7 +160,7 @@ private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: Lazy
     }
     val fonts = LocalFonts.current
     val em = with(LocalDensity.current) { fonts.body(16).fontSize.toDp() }
-    val widths = remember(columns, em) { columns.map {
+    val natural = remember(columns, em) { columns.map {
         if (it.source == "file.name" || it.source == "title") maxOf(Tokens.measure / 4, em * 11)
         else maxOf(Tokens.rowAndroid * 2, em * 6)
     } }
@@ -165,19 +169,19 @@ private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: Lazy
     val muted = rgba(colors().textMuted)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screen = maxWidth
+        val widths = remember(natural, screen, nameIndex) {
+            natural.mapIndexed { i, width -> if (i == nameIndex) minOf(screen * .42f, width) else width }
+        }
         val content = if (table) Modifier.reserveDrag(vault, horizontal).horizontalScroll(horizontal)
             .width(maxOf(screen, widths.fold(if (needsLink) Tokens.rowAndroid else Tokens.space0) { a, b -> a + b })) else Modifier.fillMaxWidth()
-        val pinned = if (table) Modifier.offset { androidx.compose.ui.unit.IntOffset(horizontal.value, 0) }.width(screen)
+        val pinned = if (table) Modifier.offset { IntOffset(horizontal.value, 0) }.width(screen)
             else Modifier.fillMaxWidth()
         Box(content.fillMaxHeight()) {
             LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = Tokens.rowAndroid * 2)) {
                 if (table) item {
-                    Row(Modifier.fillMaxWidth().background(color)) {
-                        if (needsLink) Spacer(Modifier.width(Tokens.rowAndroid))
-                        columns.forEachIndexed { index, column ->
-                            Text(column.label, Modifier.width(widths[index]).padding(Tokens.space2),
-                                style = fonts.body(14, bold = true), color = muted)
-                        }
+                    TableLine(vault, horizontal, nameIndex, widths, Modifier.background(color)) { i ->
+                        if (i >= 0) Text(columns[i].label, Modifier.padding(Tokens.space2),
+                            style = fonts.body(14, bold = true), color = muted)
                     }
                 }
                 fun section(start: Int, size: Int) {
@@ -187,35 +191,21 @@ private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: Lazy
                         if (index % PAGE == 0) LaunchedEffect(page, index) {
                             withContext(Dispatchers.Default) { page.prefetch(index) }
                         }
-                        Row(Modifier.fillMaxWidth().heightIn(min = minHeight).drawBehind {
-                            if (table) {
-                                var x = if (needsLink) Tokens.rowAndroid.toPx() else 0f
-                                for (width in widths) {
-                                    x += width.roundToPx()
-                                    drawLine(line, Offset(x, 0f), Offset(x, this.size.height), Tokens.borderWidth.toPx())
-                                }
+                        if (table) {
+                            TableLine(vault, horizontal, nameIndex, widths, Modifier.heightIn(min = minHeight)) { i ->
+                                if (i < 0) NoteLink(vault, row)
+                                else BaseValue(vault, page, row, i, row.cells[i], pinned = i == nameIndex)
                             }
-                        },
+                        } else Row(Modifier.fillMaxWidth().heightIn(min = minHeight),
                             verticalAlignment = Alignment.CenterVertically) {
-                            if (needsLink) {
-                                IconButton({ vault.openRow(row) }, Modifier.semantics { contentDescription = row.path }, enabled = !vault.composing) { Pixel("note") }
+                            if (needsLink) NoteLink(vault, row)
+                            val marker = when (info.markers) {
+                                "numbers" -> (position + 1).toString() + "."
+                                "none" -> ""
+                                else -> "•"
                             }
-                            if (!table) {
-                                val marker = when (info.markers) {
-                                    "numbers" -> (position + 1).toString() + "."
-                                    "none" -> ""
-                                    else -> "•"
-                                }
-                                Text(marker, Modifier.padding(horizontal = Tokens.space3), color = muted)
-                            }
-                            if (table) {
-                                row.cells.forEachIndexed { i, cell ->
-                                    Box(Modifier.width(widths[i]),
-                                        contentAlignment = Alignment.CenterStart) {
-                                        BaseValue(vault, page, row, i, cell)
-                                    }
-                                }
-                            } else if (columns.size == 2 && !info.indentProperties && screen >= em * 18) {
+                            Text(marker, Modifier.padding(horizontal = Tokens.space3), color = muted)
+                            if (columns.size == 2 && !info.indentProperties && screen >= em * 18) {
                                 row.cells.forEachIndexed { i, cell ->
                                     Box(Modifier.weight(if (i == 0) 2f else 1f)) { BaseValue(vault, page, row, i, cell) }
                                 }
@@ -253,6 +243,39 @@ private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: Lazy
 }
 
 @Composable
+private fun NoteLink(vault: Vault, row: BaseRecord) {
+    IconButton({ vault.openRow(row) }, Modifier.semantics { contentDescription = row.path },
+        enabled = !vault.composing) { Pixel("note") }
+}
+
+@Composable
+private fun TableLine(
+    vault: Vault, scroll: ScrollState, name: Int, widths: List<androidx.compose.ui.unit.Dp>,
+    modifier: Modifier, cell: @Composable (Int) -> Unit,
+) {
+    val line = rgba(colors().hairline)
+    val left = widths.getOrNull(name) ?: Tokens.rowAndroid
+    // Keep the first cell over the viewport and clip the moving cells at its trailing edge.
+    Row(modifier.fillMaxWidth().offset { IntOffset(scroll.value, 0) }.drawBehind {
+        val x = left.roundToPx().toFloat()
+        drawLine(line, Offset(x, 0f), Offset(x, size.height), Tokens.borderWidth.toPx())
+    }, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(left).reserveDrag(vault)) { cell(name) }
+        Box(Modifier.weight(1f).clipToBounds()) {
+            Row(Modifier.fillMaxWidth().offset { IntOffset(-scroll.value, 0) }.drawBehind {
+                var x = 0f
+                for (i in widths.indices) if (i != name) {
+                    x += widths[i].roundToPx()
+                    drawLine(line, Offset(x, 0f), Offset(x, size.height), Tokens.borderWidth.toPx())
+                }
+            }, verticalAlignment = Alignment.CenterVertically) {
+                for (i in widths.indices) if (i != name) Box(Modifier.width(widths[i])) { cell(i) }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun GroupHeading(group: BaseGroup, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().background(rgba(colors().surfaceSunken)).padding(Tokens.space3),
         verticalAlignment = Alignment.CenterVertically) {
@@ -273,7 +296,7 @@ internal fun Vault.openRow(row: BaseRecord) {
 }
 
 @Composable
-private fun BaseValue(vault: Vault, page: BaseRows, row: BaseRecord, index: Int, cell: BaseCell) {
+private fun BaseValue(vault: Vault, page: BaseRows, row: BaseRecord, index: Int, cell: BaseCell, pinned: Boolean = false) {
     val column = page.info.columns[index]
     val input = vault.cell
     if (input != null && input.page == page && input.row == row.index && input.column == index) {
@@ -295,7 +318,8 @@ private fun BaseValue(vault: Vault, page: BaseRows, row: BaseRecord, index: Int,
         if (name) vault.openRow(row)
         else vault.beginCell(page, row, index)
     }.padding(Tokens.space2).wrapContentHeight()
-    if (name || cell.links.isEmpty()) Text(cell.text.ifEmpty { "—" }, modifier, style = style)
+    if (name || cell.links.isEmpty()) Text(cell.text.ifEmpty { "—" }, modifier, style = style,
+        maxLines = if (pinned) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
     else {
         val links = cell.links.map { annotation(vault, it.destination) }
         Text(buildAnnotatedString {

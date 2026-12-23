@@ -313,4 +313,41 @@ class BasesTest {
             for (file in listOfNotNull(first, second, base, created)) folder.delete(file, folder.read(file))
         }
     }
+
+    @Test fun dragOnNameScrollsTheRestAndNeverOpensTheDrawer() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val folder = Folder(compose.activity, tree)
+        val id = UUID.randomUUID().toString()
+        val note = "---\nrating: 98765\n---\n"
+        val definition = """
+            filters: 'rating == 98765'
+            views:
+              - type: table
+                name: Pinned
+                order: [rating, file.name, file.ctime, file.mtime, file.size, file.ext]
+        """.trimIndent()
+        folder.create("$id.md", false, note.toByteArray())
+        folder.create("$id.base", false, definition.toByteArray())
+        try {
+            session { vault ->
+                compose.runOnIdle { vault.open(tree) }
+                show(vault, "$id.base")
+                visible("98765")
+                val name = compose.onNodeWithText(id)
+                val before = name.fetchSemanticsNode().positionInRoot
+                name.performTouchInput { swipeLeft() }
+                compose.waitForIdle()
+                name.assertIsDisplayed()
+                assertEquals(before, name.fetchSemanticsNode().positionInRoot)
+                compose.onNodeWithText("98765").assertIsNotDisplayed()
+                repeat(2) { name.performTouchInput { swipeRight() }; compose.waitForIdle() }
+                compose.onNodeWithText("98765").assertIsDisplayed()
+                assertFalse(vault.showFiles)
+            }
+        } finally {
+            folder.list()
+            folder.delete("$id.md", note.toByteArray())
+            folder.delete("$id.base", definition.toByteArray())
+        }
+    }
 }
