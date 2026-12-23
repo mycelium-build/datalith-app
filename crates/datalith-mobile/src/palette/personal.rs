@@ -289,6 +289,7 @@ fn resolve(family: &str, name: &str, item: &Value, ignored: &mut Vec<String>) ->
             })
             .unwrap_or(text)
     };
+    let yellow = base("base.yellow");
     Inputs {
         family,
         name,
@@ -311,7 +312,8 @@ fn resolve(family: &str, name: &str, item: &Value, ignored: &mut Vec<String>) ->
         secondary: fallback("secondary.background", 0xe5e5_e5ff, 0x2626_26ff),
         pressed: get("secondary.active.background"),
         red: base("base.red"),
-        yellow: base("base.yellow"),
+        yellow,
+        warning: get("warning.background").unwrap_or(yellow),
         green: base("base.green"),
         blue: base("base.blue"),
         cyan: base("base.cyan"),
@@ -461,6 +463,19 @@ fn named(name: &str, scale: usize) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn warning_uses_the_desktop_background_override() {
+        let mut item = serde_json::json!({"colors": {"base.yellow": "#fa0"}});
+        let warning = |item: &Value| {
+            resolve("Example", "Light", item, &mut Vec::new())
+                .colors
+                .warning
+        };
+        assert_eq!(warning(&item), 0xffaa_00ff);
+        item["colors"]["warning.background"] = serde_json::json!("#fedcba");
+        assert_eq!(warning(&item), 0xfedc_baff);
+    }
+
     #[test]
     #[allow(clippy::unwrap_used)]
     fn desktop_import_defaults() {
