@@ -184,7 +184,7 @@ internal fun FileDrawer(vault: Vault, files: @Composable () -> Unit, page: @Comp
 }
 
 // The initial pass visits the drawer before this child. Decide ownership once per touch.
-internal fun Modifier.reserveDrag(vault: Vault, scroll: androidx.compose.foundation.ScrollState? = null) =
+internal fun Modifier.reserveDrag(vault: Vault, scroll: androidx.compose.foundation.gestures.ScrollableState? = null) =
     pointerInput(vault, scroll) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

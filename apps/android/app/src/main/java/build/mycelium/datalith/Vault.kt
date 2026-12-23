@@ -730,6 +730,23 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         settle()
     }
 
+    internal fun moveCard(page: BaseRows, row: BaseRecord, target: Int) = perform {
+        if (!canEdit || page.request.state() != BaseState.READY) return@perform
+        val edit = withContext(Dispatchers.IO) {
+            val original = read(row.path)
+            page.request.moveCard(row.index, target.toUInt(), original).also {
+                check(it.path() == row.path && it.original() == original)
+            }
+        }
+        saveBaseChange(edit)
+    }
+
+    internal fun createCard(page: BaseRows, column: Int) = perform {
+        if (!canEdit || page.request.state() != BaseState.READY) return@perform
+        mutateIndexed { page.request.createCard(column.toUInt()) }
+        lastEdit = null
+    }
+
     internal fun undoBaseChange() = perform {
         val edit = lastEdit ?: return@perform
         withContext(Dispatchers.IO) { edit.undo() }

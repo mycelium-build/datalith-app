@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -222,6 +223,94 @@ class BasesTest {
         } finally {
             folder.list()
             folder.delete(path, folder.read(path))
+        }
+    }
+
+    @Test fun wideCoversAndReadOnlyBoard() = session { vault ->
+        compose.runOnIdle { vault.documentation() }
+        show(vault, "examples/bases/Library.base", expanded = true)
+        visible("Library by status")
+        button(TextKey.VIEWS).performClick()
+        compose.onNodeWithText("Covers").performClick()
+        val image = compose.onNodeWithContentDescription("Slow Productivity")
+        await { compose.onAllNodesWithContentDescription("Slow Productivity").fetchSemanticsNodes().isNotEmpty() }
+        image.performClick()
+        button(TextKey.CLOSE).performClick()
+        button(TextKey.VIEWS).performClick()
+        compose.onNodeWithText("Reading board").performClick()
+        fun card(title: String) = hasText(title) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick)
+        await { compose.onAllNodes(card("Slow Productivity")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(card("Atomic Habits")).assertIsDisplayed()
+        button(TextKey.NEW_CARD).assertDoesNotExist()
+        compose.onNode(card("Slow Productivity")).performSemanticsAction(SemanticsActions.OnLongClick)
+        visible(text(TextKey.MOVE_TO))
+    }
+
+    @Test fun moveUndoAndCreateInBoard() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val folder = Folder(compose.activity, tree)
+        val id = UUID.randomUUID().toString()
+        val key = "phase" + id.take(8)
+        val base = "$id.base"
+        val first = "$id-a.md"
+        val second = "$id-b.md"
+        val note = "---\n$key: Alpha\n---\nOriginal 🌿"
+        val definition = """
+            filters: '$key != null'
+            views:
+              - type: kanban
+                name: Project
+                order: [file.name]
+                groupBy:
+                  property: $key
+                  direction: ASC
+              - type: kanban
+                name: By folder
+                order: [file.name]
+                groupBy:
+                  property: file.folder
+        """.trimIndent()
+        folder.create(first, false, note.toByteArray())
+        folder.create(second, false, note.replace("Alpha", "Beta").toByteArray())
+        folder.create(base, false, definition.toByteArray())
+        var created: String? = null
+        try {
+            session { vault ->
+                compose.runOnIdle { vault.open(tree) }
+                show(vault, base)
+                val title = first.removeSuffix(".md")
+                fun menu() {
+                    visible(title)
+                    compose.onNodeWithText(title).performSemanticsAction(SemanticsActions.OnLongClick)
+                    visible(text(TextKey.MOVE_TO))
+                }
+                menu()
+                compose.onNodeWithText("Beta").performClick()
+                await { !vault.busy && vault.lastEdit != null }
+                folder.list()
+                assertEquals(note.replace("Alpha", "\"Beta\""), String(folder.read(first)))
+                compose.onNodeWithText(text(TextKey.UNDO)).performClick()
+                await { !vault.busy && vault.lastEdit == null }
+                folder.list()
+                assertEquals(note, String(folder.read(first)))
+                visible("Alpha")
+                val before = vault.entries.map { it.path }.toSet()
+                compose.onNodeWithText(text(TextKey.NEW_CARD)).performClick()
+                await { !vault.busy && vault.entries.any { it.path !in before } }
+                val path = vault.entries.single { it.path !in before }.path
+                created = path
+                folder.list()
+                assertEquals("---\n\"$key\": \"Alpha\"\n---\n", String(folder.read(path)))
+                assertEquals(base, vault.current?.path)
+                button(TextKey.VIEWS).performClick()
+                compose.onNodeWithText("By folder").performClick()
+                menu()
+                assertNull(vault.lastEdit)
+                assertEquals(note, String(folder.read(first)))
+            }
+        } finally {
+            folder.list()
+            for (file in listOfNotNull(first, second, base, created)) folder.delete(file, folder.read(file))
         }
     }
 }

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
@@ -100,7 +102,8 @@ internal class Images {
 }
 
 @Composable
-internal fun Media(vault: Vault, images: Images, target: Destination, label: String) {
+internal fun Media(vault: Vault, images: Images, target: Destination, label: String,
+    layout: BaseCardLayout? = null, longPress: (() -> Unit)? = null) {
     val external = target as? Destination.External
     val uri = remember(external) { external?.let { runCatching { URI(it.url) }.getOrNull() } }
     val attempt = images.requested[target] ?: 0
@@ -121,7 +124,8 @@ internal fun Media(vault: Vault, images: Images, target: Destination, label: Str
     val bitmap = result?.getOrNull()
     var full by remember(target) { mutableStateOf(false) }
     val description = label.ifBlank { uri?.host ?: (target as? Destination.Local)?.path.orEmpty() }
-    val action = Modifier.fillMaxWidth().clickable(role = Role.Button) {
+    val frame = if (layout == null) Modifier else Modifier.aspectRatio(layout.aspectRatio)
+    val action = Modifier.fillMaxWidth().then(frame).combinedClickable(role = Role.Button, onLongClick = longPress) {
         when {
             bitmap != null -> full = true
             uri?.scheme.equals("http", true) -> runCatching { handler.openUri(external!!.url) }
@@ -139,19 +143,31 @@ internal fun Media(vault: Vault, images: Images, target: Destination, label: Str
         }
         return
     }
-    Image(bitmap.asImageBitmap(), description, action.aspectRatio(bitmap.width.toFloat() / bitmap.height))
+    Image(bitmap.asImageBitmap(), description,
+        if (layout == null) action.aspectRatio(bitmap.width.toFloat() / bitmap.height) else action,
+        contentScale = if (layout?.contain == false) ContentScale.Crop else ContentScale.Fit)
     if (full) Dialog({ full = false }, DialogProperties(usePlatformDefaultWidth = false)) {
         var scale by remember { mutableFloatStateOf(1f) }
         var offset by remember { mutableStateOf(Offset.Zero) }
         val state = rememberTransformableState { _, zoom, pan, _ ->
             scale = (scale * zoom).coerceIn(1f, 6f)
-            offset = if (scale == 1f) Offset.Zero else offset + pan
+            offset = if (scale == 1f) Offset(0f, (offset.y + pan.y).coerceAtLeast(0f)) else offset + pan
         }
-        Box(Modifier.fillMaxSize().background(rgba(colors().surface))) {
+        val threshold = with(LocalDensity.current) { (Tokens.rowAndroid * 2).toPx() }
+        LaunchedEffect(state.isTransformInProgress) {
+            if (!state.isTransformInProgress && scale == 1f) {
+                if (offset.y > threshold) full = false
+                offset = Offset.Zero
+            }
+        }
+        val dark = palette(true)
+        Box(Modifier.fillMaxSize().background(rgba(dark.surface))) {
             Image(bitmap.asImageBitmap(), description, Modifier.fillMaxSize().transformable(state)
                 .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y })
             Box(Modifier.align(Alignment.TopEnd).safeDrawingPadding()) {
-                Tool(TextKey.CLOSE, "close") { full = false }
+                IconButton({ full = false }, Modifier.named(TextKey.CLOSE).background(rgba(dark.surfaceSunken))) {
+                    Pixel("close", tint = rgba(dark.text))
+                }
             }
         }
     }

@@ -21,7 +21,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.*
 
@@ -53,10 +53,11 @@ internal fun RenameBase(vault: Vault, file: Entry) {
 }
 
 @Composable
-internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) {
+internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source, board: (BaseRows?) -> Unit = {}) {
     val catalog = vault.catalog
     var name by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
+    var boardPosition by remember(name) { mutableIntStateOf(0) }
     val list = key(name) { rememberLazyListState() }
     val horizontal = key(name) { rememberScrollState() }
     val generation = if (vault.editing) 0 else vault.generation
@@ -120,13 +121,23 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) 
                         .height(Tokens.space3).background(rgba(colors().hairline)))
                 }
             }
-            page.info.count == 0u -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            page.info.count == 0u && page.groups.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(text(TextKey.NO_MATCHING_FILES))
             }
             else -> key(name) {
                 if (page.info.omitted > 0uL) Text(showingText(page.info.count.toULong(), page.info.total),
                     Modifier.padding(Tokens.space3))
-                BaseRecords(vault, page, views[page.info.selected.toInt()].kind == BaseKind.TABLE, list, horizontal)
+                when (val kind = views[page.info.selected.toInt()].kind) {
+                    BaseKind.CARDS -> CardGrid(vault, page)
+                    BaseKind.KANBAN -> {
+                        DisposableEffect(page) {
+                            board(page)
+                            onDispose { board(null) }
+                        }
+                        Board(vault, page, boardPosition) { boardPosition = it }
+                    }
+                    else -> BaseRecords(vault, page, kind == BaseKind.TABLE, list, horizontal)
+                }
             }
         }
     }
@@ -143,17 +154,19 @@ private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: Lazy
         "extra tall" -> Tokens.rowAndroid * 2
         else -> Tokens.rowAndroid
     }
-    val widths = remember(columns) { columns.map {
-        if (it.source == "file.name" || it.source == "title") Tokens.measure / 4 else Tokens.rowAndroid * 2
-    } }
     val fonts = LocalFonts.current
+    val em = with(LocalDensity.current) { fonts.body(16).fontSize.toDp() }
+    val widths = remember(columns, em) { columns.map {
+        if (it.source == "file.name" || it.source == "title") maxOf(Tokens.measure / 4, em * 11)
+        else maxOf(Tokens.rowAndroid * 2, em * 6)
+    } }
     val line = rgba(colors().hairline)
     val color = rgba(colors().surfaceSunken)
     val muted = rgba(colors().textMuted)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screen = maxWidth
         val content = if (table) Modifier.reserveDrag(vault, horizontal).horizontalScroll(horizontal)
-            .width(maxOf(screen, widths.fold(if (needsLink) Tokens.rowAndroid else 0.dp) { a, b -> a + b })) else Modifier.fillMaxWidth()
+            .width(maxOf(screen, widths.fold(if (needsLink) Tokens.rowAndroid else Tokens.space0) { a, b -> a + b })) else Modifier.fillMaxWidth()
         val pinned = if (table) Modifier.offset { androidx.compose.ui.unit.IntOffset(horizontal.value, 0) }.width(screen)
             else Modifier.fillMaxWidth()
         Box(content.fillMaxHeight()) {
@@ -202,7 +215,7 @@ private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: Lazy
                                         BaseValue(vault, page, row, i, cell)
                                     }
                                 }
-                            } else if (columns.size == 2 && !info.indentProperties) {
+                            } else if (columns.size == 2 && !info.indentProperties && screen >= em * 18) {
                                 row.cells.forEachIndexed { i, cell ->
                                     Box(Modifier.weight(if (i == 0) 2f else 1f)) { BaseValue(vault, page, row, i, cell) }
                                 }
