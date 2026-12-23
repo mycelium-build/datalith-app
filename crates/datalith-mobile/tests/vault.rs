@@ -10,6 +10,7 @@ struct Directory {
     root: PathBuf,
     revisions: bool,
     offline: Option<String>,
+    placeholder: Option<String>,
     deferred: Arc<std::sync::atomic::AtomicBool>,
     hang: Option<Arc<std::sync::Barrier>>,
 
@@ -50,7 +51,8 @@ impl DocumentProvider for Directory {
                         .as_ref()
                         .filter(|name| item.ends_with(name))
                         .map(|_| false),
-                    available: !self.deferred.load(std::sync::atomic::Ordering::Relaxed),
+                    available: !self.deferred.load(std::sync::atomic::Ordering::Relaxed)
+                        && !self.placeholder.as_ref().is_some_and(|p| item.ends_with(p)),
                     size_bytes: metadata.as_ref().map(fs::Metadata::len),
                     modified_ns: modified,
                     #[cfg(unix)]
@@ -1348,4 +1350,238 @@ fn check_case_rename() {
     assert_eq!(fs::read_to_string(&links).unwrap(), "[[folder/Note]]");
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
+}
+
+// start() installs a process-wide data directory. Relaunch the same test binary
+// so no in-memory state, open file or old environment survives the move.
+#[test]
+fn private_container_moves() {
+    if let Some(data) = std::env::var_os("DATALITH_TEST_CONTAINER") {
+        let data = PathBuf::from(data);
+        let before = data.ends_with("before");
+        let base = data.parent().unwrap();
+        start(data.to_string_lossy().into_owned());
+        if !data.ends_with("upgrade") {
+            check_moved_scores(base, before);
+            check_moved_documentation();
+            check_moved_journals(base, &data, before, false);
+            check_moved_journals(base, &data, before, true);
+        }
+        for revisions in [false, true] {
+            check_moved_index(&data, before, revisions);
+        }
+        return;
+    }
+    let base = scratch("container");
+    let launch = |name| {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "private_container_moves", "--nocapture"])
+            .env("DATALITH_TEST_CONTAINER", base.join(name))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{name}: {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    launch("before");
+    // Previous releases wrote [stamp, versions] and absolute search keys.
+    // Even a perfectly matching stamp must not bypass migration.
+    for id in ["plain", "trusted"] {
+        let path = provider_cache(&base.join("before"), id).join("versions.json");
+        let (_, stamp, versions): (u8, u64, serde_json::Value) =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        fs::write(path, serde_json::to_vec(&(stamp, versions)).unwrap()).unwrap();
+    }
+    fs::rename(base.join("before"), base.join("upgrade")).unwrap();
+    launch("upgrade");
+    fs::rename(base.join("upgrade"), base.join("after")).unwrap();
+    launch("after");
+    fs::remove_dir_all(base).unwrap();
+}
+
+fn check_moved_documentation() {
+    let docs = datalith_mobile::documentation_catalog().unwrap();
+    assert_eq!(wait(&docs), IndexState::Ready);
+    let hits = docs.search("Welcome").unwrap();
+    assert!(hits.iter().any(|hit| hit.item.path == "Welcome.md"));
+    assert_eq!(hits.first().unwrap().display_score, 100);
+    check_local_link(&docs, "Welcome.md", "Basics", "Basics.md");
+}
+
+fn check_local_link(catalog: &MobileCatalog, current: &str, name: &str, expected: &str) {
+    use datalith_mobile::{BlockContent, Destination};
+    let model = catalog.reader(current, &format!("[[{name}]]"));
+    let link = match &model.blocks.first().unwrap().content {
+        BlockContent::Paragraph { spans } => spans.first().and_then(|span| span.link.as_ref()),
+        _ => None,
+    };
+    assert!(matches!(link, Some(Destination::Local{path}) if path==expected));
+    let query = format!("[[{name}");
+    let cursor = u32::try_from(query.encode_utf16().count()).unwrap();
+    assert!(
+        catalog
+            .link_suggestions(current, &query, cursor)
+            .iter()
+            .any(|c| c.path == expected && c.label == name)
+    );
+}
+
+fn provider_cache(data: &Path, id: &str) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
+    let mut key = String::new();
+    for byte in Sha256::digest(id) {
+        write!(key, "{byte:02x}").unwrap();
+    }
+    data.join("mobile-vaults").join(key)
+}
+
+fn check_moved_index(data: &Path, before: bool, revisions: bool) {
+    let base = data.parent().unwrap();
+    let id = if revisions { "trusted" } else { "plain" };
+    let root = base.join(id);
+    if before {
+        fs::create_dir_all(root.join("Notes")).unwrap();
+        fs::write(root.join("Notes/Cedar.md"), "orchard").unwrap();
+        fs::write(root.join("Links.md"), "[[Cedar]]").unwrap();
+        fs::write(root.join("Cloud.md"), "orchard").unwrap();
+    }
+    let reads = Arc::default();
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: root.clone(),
+            revisions,
+            reads: Arc::clone(&reads),
+            placeholder: Some("Cloud.md".into()),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.clone().open_catalog(id).unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    assert_eq!(
+        reads.load(std::sync::atomic::Ordering::Relaxed),
+        if before || !revisions || data.ends_with("upgrade") {
+            2
+        } else {
+            0
+        }
+    );
+    assert_eq!(catalog.skipped_files(), ["Cloud.md"]);
+    check_local_link(&catalog, "Links.md", "Cedar", "Notes/Cedar.md");
+    let hits = catalog.search("orchard").unwrap();
+    // Inspect the actual index without rescanning. A duplicate under the old
+    // absolute path can be invisible to the mobile result filter.
+    let cache = provider_cache(data, id);
+    let raw = datalith_vault::VaultCatalog::prepare_provider(
+        cache.clone(),
+        Arc::new(|| Err(std::io::ErrorKind::Unsupported.into())),
+        datalith_core::file_types::registered_file_types(),
+    )
+    .unwrap();
+    let indexed = raw.search("orchard");
+    assert_eq!(indexed.len(), 1);
+    assert_eq!(indexed.first().unwrap().path, cache.join("Notes/Cedar.md"));
+    assert_eq!(hits.len(), 1);
+    let first = hits.first().unwrap();
+    assert_eq!(
+        (&*first.item.path, &*first.item.title, first.display_score),
+        ("Notes/Cedar.md", "Cedar", 100)
+    );
+    if data.ends_with("after") {
+        vault
+            .save("Notes/Cedar.md".into(), "orchard".into(), "grove")
+            .unwrap();
+        assert!(catalog.search("orchard").unwrap().is_empty());
+        assert_eq!(catalog.search("grove").unwrap().len(), 1);
+        fs::remove_file(root.join("Notes/Cedar.md")).unwrap();
+        catalog.refresh().unwrap();
+        assert!(catalog.search("grove").unwrap().is_empty());
+        assert_eq!(raw.search("orchard").len(), 0);
+        assert_eq!(raw.search("grove").len(), 0);
+    }
+}
+
+fn check_moved_journals(base: &Path, data: &Path, before: bool, revisions: bool) {
+    let id = if revisions {
+        "interrupted-trusted"
+    } else {
+        "interrupted"
+    };
+    let root = base.join(id);
+    if before {
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("Keep.md"), "bytes\r\n").unwrap();
+        fs::write(root.join("Old.md"), "original").unwrap();
+        fs::write(root.join("Links.md"), "[[Old]]").unwrap();
+    }
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: root.clone(),
+            revisions,
+            refuse_create: before,
+            lost_reply: before.into(),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.open_catalog(id).unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    if before {
+        catalog.delete_item("Keep.md").unwrap();
+        assert!(catalog.undo_delete().is_err());
+        assert!(catalog.rename_item("Old.md", "lost").is_err());
+        fs::write(root.join("Links.md"), "[[Other]]").unwrap();
+    }
+    assert_eq!(
+        catalog.pending_relocation().unwrap(),
+        ["Old.md", "lost.md", "Links.md"]
+    );
+    assert_eq!(catalog.undo_paths().unwrap(), ["Keep.md"]);
+    let copies = catalog.recovery_copies().unwrap();
+    assert_eq!(copies.len(), 1);
+    let copy = copies.first().unwrap();
+    assert_eq!(copy.original_path, "Keep.md");
+    assert!(Path::new(&copy.backup_path).starts_with(data));
+    assert_eq!(fs::read(&copy.backup_path).unwrap(), b"bytes\r\n");
+    if !before {
+        assert_eq!(
+            fs::read_to_string(root.join("Links.md")).unwrap(),
+            "[[Other]]"
+        );
+        fs::write(root.join("Links.md"), "[[Old]]").unwrap();
+        catalog.refresh().unwrap();
+        assert_eq!(catalog.pending_relocation().unwrap(), Vec::<String>::new());
+        assert_eq!(
+            fs::read_to_string(root.join("Links.md")).unwrap(),
+            "[[lost]]"
+        );
+        assert_eq!(catalog.undo_delete().unwrap(), "Keep.md");
+        assert_eq!(fs::read(root.join("Keep.md")).unwrap(), b"bytes\r\n");
+        assert_eq!(catalog.recovery_copies().unwrap().len(), 0);
+    }
+}
+
+fn check_moved_scores(base: &Path, before: bool) {
+    let dir = base.join("scores");
+    if before {
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("Orchard.md"), "orchard orchard orchard").unwrap();
+    } else {
+        fs::remove_file(dir.join("Orchard.md")).unwrap();
+        fs::write(dir.join("Fruit.md"), "an orchard").unwrap();
+    }
+    let catalog = Arc::new(open(&dir, false)).open_catalog("scores").unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    let results = catalog.search("orchard").unwrap();
+    assert_eq!(results.len(), 1);
+    let first = results.first().unwrap();
+    assert_eq!(
+        first.item.path,
+        if before { "Orchard.md" } else { "Fruit.md" }
+    );
+    assert_eq!(first.display_score, 100);
 }

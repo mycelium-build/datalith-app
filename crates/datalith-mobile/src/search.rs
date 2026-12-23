@@ -28,35 +28,48 @@ impl MobileCatalog {
             IndexState::Ready => {}
             _ => return Err(VaultError::Unavailable),
         }
-        let root = self.index.root();
-        let hits = self.index.search(query);
-        let best = hits.iter().map(|hit| hit.score).fold(0.0_f32, f32::max);
-        Ok(hits
-            .into_iter()
-            .filter_map(|hit| {
-                let path = hit.path.strip_prefix(&root).ok()?.to_str()?.to_owned();
-                let offset =
-                    |end| u32::try_from(hit.snippet.get(..end)?.encode_utf16().count()).ok();
-                let highlights = hit
-                    .highlights
-                    .iter()
-                    .filter_map(|range| {
-                        Some(MatchRange {
-                            start: offset(range.start)?,
-                            end: offset(range.end)?,
-                        })
-                    })
-                    .collect();
-                Some(RankedHit {
-                    item: entry(path, false),
-                    score: hit.score,
-                    display_score: display_score(hit.score, best),
-                    snippet: hit.snippet,
-                    highlights,
-                })
-            })
-            .collect())
+        Ok(ranked_hits(&self.index.root(), self.index.search(query)))
     }
+}
+
+fn ranked_hits(
+    root: &std::path::Path,
+    hits: Vec<datalith_vault::search::SearchHit>,
+) -> Vec<RankedHit> {
+    let visible: Vec<_> = hits
+        .into_iter()
+        .filter_map(|hit| {
+            let path = hit.path.strip_prefix(root).ok()?.to_str()?.to_owned();
+            Some((path, hit))
+        })
+        .collect();
+    let best = visible
+        .iter()
+        .map(|(_, hit)| hit.score)
+        .fold(0.0_f32, f32::max);
+    visible
+        .into_iter()
+        .map(|(path, hit)| {
+            let offset = |end| u32::try_from(hit.snippet.get(..end)?.encode_utf16().count()).ok();
+            let highlights = hit
+                .highlights
+                .iter()
+                .filter_map(|range| {
+                    Some(MatchRange {
+                        start: offset(range.start)?,
+                        end: offset(range.end)?,
+                    })
+                })
+                .collect();
+            RankedHit {
+                item: entry(path, false),
+                score: hit.score,
+                display_score: display_score(hit.score, best),
+                snippet: hit.snippet,
+                highlights,
+            }
+        })
+        .collect()
 }
 
 fn display_score(score: f32, best: f32) -> u32 {
@@ -78,7 +91,32 @@ fn display_score(score: f32, best: f32) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::display_score;
+    use super::{display_score, ranked_hits};
+
+    #[test]
+    fn only_visible_hits_set_the_scale() {
+        let hit = |path: &str, score| datalith_vault::search::SearchHit {
+            path: path.into(),
+            score,
+            snippet: String::new(),
+            highlights: Vec::new(),
+        };
+        let results = ranked_hits(
+            std::path::Path::new("new"),
+            vec![
+                hit("old/removed.md", 100.0),
+                hit("new/one.md", 4.0),
+                hit("new/two.md", 1.0),
+            ],
+        );
+        assert_eq!(
+            results
+                .iter()
+                .map(|hit| hit.display_score)
+                .collect::<Vec<_>>(),
+            [100, 25]
+        );
+    }
 
     #[test]
     fn scores_are_relative_and_bounded() {

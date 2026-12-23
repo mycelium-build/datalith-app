@@ -131,17 +131,15 @@ impl VaultCatalog {
                 .lock()
                 .map_err(|_| anyhow!("Catalog lock poisoned"))?;
             let root = inner.source.root();
-            let removed: Vec<_> = removed.into_iter().map(|p| root.join(p)).collect();
-            let files: crate::source::Snapshot = updates
-                .into_iter()
-                .map(|(p, body)| (root.join(p), body))
-                .collect();
-            let changed: Vec<_> = files.keys().cloned().collect();
+            // The database API uses paths under the current root. Provider
+            // snapshots and search terms keep their portable relative keys.
+            let changed: Vec<_> = updates.keys().cloned().collect();
+            let rooted = |paths: &[PathBuf]| paths.iter().map(|p| root.join(p)).collect::<Vec<_>>();
             pollster::block_on(inner.database.synchronize_snapshot(
-                &removed,
-                &changed,
+                &rooted(&removed),
+                &rooted(&changed),
                 &inner.file_types,
-                Some(&files),
+                Some(&updates),
             ))?;
             let indexer = inner
                 .search
@@ -149,7 +147,7 @@ impl VaultCatalog {
                 .map_err(|_| anyhow!("Search lock poisoned"))?
                 .indexer
                 .clone();
-            indexer.apply_snapshot(&removed, &changed, Some(&files))?;
+            indexer.apply_snapshot(&removed, &changed, Some(&updates))?;
             Ok(())
         })?
     }
@@ -322,10 +320,17 @@ impl VaultCatalog {
 
     #[must_use]
     pub fn search(&self, query: &str) -> Vec<SearchHit> {
-        self.inner
+        let mut hits = self
+            .inner
             .search
             .lock()
-            .map_or_default(|search| search.search(query))
+            .map_or_default(|search| search.search(query));
+        if let VaultSource::Provider(root, _) = &self.inner.source {
+            for hit in &mut hits {
+                hit.path = root.join(&hit.path);
+            }
+        }
+        hits
     }
 
     #[must_use]

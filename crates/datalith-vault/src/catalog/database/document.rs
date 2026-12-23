@@ -49,7 +49,11 @@ impl TrackedDocument {
         let relative = path.strip_prefix(root).ok()?.to_path_buf();
         let embedded_bytes = if let Some(files) = snapshot {
             Some(std::borrow::Cow::Borrowed(
-                files.get(path)?.as_deref().unwrap_or_default().as_bytes(),
+                files
+                    .get(&relative)?
+                    .as_deref()
+                    .unwrap_or_default()
+                    .as_bytes(),
             ))
         } else if source::is_read_only(path) {
             Some(source::read(path).ok()?)

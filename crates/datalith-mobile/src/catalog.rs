@@ -21,6 +21,9 @@ pub enum IndexState {
     Error,
 }
 
+// The original two-element checkpoint referred to absolute Tantivy keys.
+// Reject it once so a full sync removes those keys, including old containers.
+const CACHE_VERSION: u8 = 2;
 type Revision = (u64, i64, String);
 type Versions = HashMap<PathBuf, Option<Revision>>;
 
@@ -333,7 +336,7 @@ impl MobileCatalog {
 
     fn checkpoint(&self, path: &Path, versions: &Versions) {
         if let Ok(stamp) = self.index.provider_stamp()
-            && let Ok(data) = serde_json::to_vec(&(stamp, versions))
+            && let Ok(data) = serde_json::to_vec(&(CACHE_VERSION, stamp, versions))
         {
             let _ = datalith_vault::file_ops::write_atomic(path, &data);
         }
@@ -423,7 +426,11 @@ fn cache_lock(root: &Path) -> Result<fs::File, VaultError> {
 fn take_versions(path: &Path) -> Result<Option<(u64, Versions)>, VaultError> {
     let bytes = fs::read(path);
     match fs::remove_file(path) {
-        Ok(()) => Ok(bytes.ok().and_then(|b| serde_json::from_slice(&b).ok())),
+        Ok(()) => Ok(bytes.ok().and_then(|b| {
+            let (version, stamp, versions): (u8, u64, Versions) =
+                serde_json::from_slice(&b).ok()?;
+            (version == CACHE_VERSION).then_some((stamp, versions))
+        })),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err(VaultError::Unavailable),
     }

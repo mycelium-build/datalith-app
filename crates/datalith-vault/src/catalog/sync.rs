@@ -32,12 +32,7 @@ pub(super) fn sync_on_background_thread(
             if let Ok(mut state) = inner.state.lock() {
                 *state = CatalogState::Syncing;
             }
-            Some(
-                scan()?
-                    .into_iter()
-                    .map(|(path, text)| (root.join(path), text))
-                    .collect::<crate::source::Snapshot>(),
-            )
+            Some(scan()?)
         } else {
             None
         };
@@ -45,7 +40,7 @@ pub(super) fn sync_on_background_thread(
             Some(files) => files
                 .keys()
                 .filter(|path| file_types.is_tracked(path))
-                .cloned()
+                .map(|path| root.join(path))
                 .collect(),
             None => walk_tracked_files(&root, file_types)?,
         };
@@ -66,9 +61,16 @@ pub(super) fn sync_on_background_thread(
             .search
             .lock()
             .map_err(|_| anyhow!("Failed to lock Vault Search Index"))?;
-        search
-            .indexer
-            .synchronize(&sync_result.all, snapshot.as_ref())?;
+        if let Some(files) = &snapshot {
+            let paths = sync_result
+                .all
+                .iter()
+                .map(|path| path.strip_prefix(&root).map(Path::to_path_buf))
+                .collect::<Result<Vec<_>, _>>()?;
+            search.indexer.synchronize(&paths, Some(files))?;
+        } else {
+            search.indexer.synchronize(&sync_result.all, None)?;
+        }
         drop(search);
 
         if matches!(&inner.source, VaultSource::Directory(_)) {
