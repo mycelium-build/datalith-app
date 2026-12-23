@@ -82,7 +82,13 @@ struct Heading: View {
   var brand: Bool
   var centered = false
 
-  init(_ value: AttributedString, level: UInt32 = 0, brand: Bool = false, centered: Bool = false) {
+  var write: ((Int, CGFloat) -> Void)?
+
+  init(
+    _ value: AttributedString, level: UInt32 = 0, brand: Bool = false, centered: Bool = false,
+    write: ((Int, CGFloat) -> Void)? = nil
+  ) {
+    self.write = write
     self.centered = centered
     self.value = value
     self.level = level
@@ -100,6 +106,17 @@ struct Heading: View {
     let heading = Text(lines.text).font(Font(font))
       .lineHeight(serif ? nil : .exact(points: font.pointSize / 9 * (lines.wrapped ? 13 : 11)))
       .fixedSize(horizontal: true, vertical: true)
+      .writeOnTap(write.map { action in
+        { hit, y in
+          let display = String(lines.text.characters)
+          let original = String(value.characters)
+          if let offset = NoteAnchor.sourceOffset(
+            in: original, start: 0, end: UInt32(original.utf16.count), display: display, hit: hit)
+          {
+            action(offset, y)
+          }
+        }
+      })
     Group {
       if lines.overflow {
         ScrollView(.horizontal) { heading }

@@ -5,6 +5,87 @@ struct NoteAnchor: Equatable {
   let y: CGFloat
 }
 
+extension NoteAnchor {
+  static func sourceOffset(in source: String, spans: [NoteSpan], hit: Int) -> Int? {
+    guard hit >= 0 else { return nil }
+    var cursor = hit
+    for span in spans {
+      let length = span.value.utf16.count
+      if cursor >= length { cursor -= length; continue }
+      guard span.link == nil, span.media == nil else { return nil }
+      return sourceOffset(
+        in: source, start: span.sourceStart, end: span.sourceEnd, display: span.value, hit: cursor)
+    }
+    return nil
+  }
+
+  static func sourceOffset(in source: String, start: UInt32, end: UInt32, display: String, hit: Int)
+    -> Int?
+  {
+    let raw = source as NSString
+    guard let range = NSRange(sourceStart: start, sourceEnd: end, limit: raw.length),
+      (0..<display.utf16.count).contains(hit) else { return nil }
+    let exact = raw.range(of: display, options: .literal, range: range)
+    if exact.location != NSNotFound {
+      return raw.rangeOfComposedCharacterSequence(at: exact.location + hit).location
+    }
+    // Markdown escapes and CRLF can change the number of visible UTF-16 units.
+    var remaining = range
+    var offset = 0
+    for character in display {
+      let value = String(character)
+      let found = raw.range(of: value, options: .literal, range: remaining)
+      offset += value.utf16.count
+      if found.location == NSNotFound {
+        if hit < offset { return remaining.location }
+        continue
+      }
+      if hit < offset { return found.location }
+      remaining = NSRange(location: NSMaxRange(found), length: NSMaxRange(range) - NSMaxRange(found))
+    }
+    return nil
+  }
+}
+
+private struct WriteOnTap: ViewModifier {
+  let write: ((Int, CGFloat) -> Void)?
+  private final class HitTest {
+    var layout: Text.Layout?
+    var top: CGFloat = 0
+  }
+  @State private var hitTest = HitTest()
+
+  @ViewBuilder func body(content: Content) -> some View {
+    if let write {
+      content
+        .onPreferenceChange(Text.LayoutKey.self) { hitTest.layout = $0.first?.layout }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { hitTest.top = $0 }
+        .simultaneousGesture(
+          SpatialTapGesture(count: 2).exclusively(before: SpatialTapGesture())
+            .onEnded { event in
+              guard case .second(let tap) = event, let layout = hitTest.layout else { return }
+              let runs = layout.flatMap { $0 }
+              guard let first = runs.flatMap(\.characterIndices).min() else { return }
+              for run in runs where run.typographicBounds.rect.contains(tap.location) {
+                for glyph in run where glyph.typographicBounds.rect.contains(tap.location) {
+                  guard let index = glyph.characterIndices.first else { return }
+                  write(first.distance(to: index), hitTest.top + glyph.typographicBounds.rect.minY)
+                  return
+                }
+              }
+            })
+    } else {
+      content
+    }
+  }
+}
+
+extension View {
+  func writeOnTap(_ write: ((Int, CGFloat) -> Void)?) -> some View {
+    modifier(WriteOnTap(write: write))
+  }
+}
+
 struct BlockFrames: PreferenceKey {
   static let defaultValue: [Int: CGRect] = [:]
   static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
@@ -204,7 +285,7 @@ struct Reader: View {
           } else if !row.marker.isEmpty {
             Text(row.marker)
           }
-          block(row.block.content, rendered: rendered)
+          block(row.block, rendered: rendered)
             .frame(minHeight: row.checkbox == nil ? 0 : Tokens.rowIos, alignment: .leading)
         }
         .textSelection(.enabled)
@@ -281,9 +362,26 @@ struct Reader: View {
     return result
   }
 
+  private func write(_ rendered: NoteRequest, offset: Int?, y: CGFloat) {
+    guard !vault.busy, !vault.readOnly, !vault.composing, !vault.drawer,
+      let offset, let current = vault.current, current.icon == "note",
+      rendered.path.utf8.elementsEqual(current.path.utf8), rendered.index === vault.catalog,
+      rendered.source.utf8.elementsEqual(vault.source.utf8) else { return }
+    vault.beginEditing(near: NoteAnchor(offset: offset, y: y))
+  }
+
+  private func action(_ parts: [NoteSpan], rendered: NoteRequest, table: Bool)
+    -> ((Int, CGFloat) -> Void)?
+  {
+    guard !vault.readOnly, !table || !parts.contains(where: { $0.link != nil }) else { return nil }
+    return { hit, y in
+      write(rendered, offset: NoteAnchor.sourceOffset(in: rendered.source, spans: parts, hit: hit), y: y)
+    }
+  }
+
   @ViewBuilder private func inlineContent<Label: View>(
     _ parts: [NoteSpan], rendered: NoteRequest, table: Bool = false,
-    @ViewBuilder label: @escaping (AttributedString) -> Label
+    @ViewBuilder label: @escaping (AttributedString, ((Int, CGFloat) -> Void)?) -> Label
   ) -> some View {
     if parts.contains(where: { $0.media != nil }) {
       VStack(alignment: .leading, spacing: Tokens.space2) {
@@ -296,22 +394,22 @@ struct Reader: View {
               .id(ImageKey(destination: destination, cache: ObjectIdentifier(media)))
           } else if i == 0 || parts[i - 1].media != nil {
             let run = parts[i...].prefix { $0.media == nil }
-            label(formatted(Array(run)))
+            label(formatted(Array(run)), action(Array(run), rendered: rendered, table: table))
           }
         }
       }
     } else {
-      label(formatted(parts))
+      label(formatted(parts), action(parts, rendered: rendered, table: table))
     }
   }
 
-  @ViewBuilder private func block(_ content: BlockContent, rendered: NoteRequest) -> some View {
-    switch content {
+  @ViewBuilder private func block(_ block: NoteBlock, rendered: NoteRequest) -> some View {
+    switch block.content {
     case .heading(let level, let parts):
-      inlineContent(parts, rendered: rendered) { Heading($0, level: level) }
+      inlineContent(parts, rendered: rendered) { Heading($0, level: level, write: $1) }
     case .paragraph(let parts):
       inlineContent(parts, rendered: rendered) {
-        Text($0).font(fonts.reading.font()).lineSpacing(Tokens.space1)
+        Text($0).font(fonts.reading.font()).lineSpacing(Tokens.space1).writeOnTap($1)
       }
     case .quote(let callout):
       Text(callout ?? "").bold().foregroundStyle(Color(rgba: colors.textLink))
@@ -324,7 +422,7 @@ struct Reader: View {
               ForEach(line.indices, id: \.self) { j in
                 inlineContent(line[j], rendered: rendered, table: true) {
                   Text($0).font(fonts.reading.font(17, bold: i == 0))
-                    .fixedSize(horizontal: true, vertical: false)
+                    .fixedSize(horizontal: true, vertical: false).writeOnTap($1)
                 }
               }
             }
@@ -332,7 +430,13 @@ struct Reader: View {
         }.padding(Tokens.space3)
       }.background(Color(rgba: colors.surfaceSunken))
     case .code(_, let value):
-      Text(value).font(fonts.code.font(15)).padding(Tokens.space3)
+      Text(value).font(fonts.code.font(15))
+        .writeOnTap(vault.readOnly ? nil : { hit, y in
+          write(rendered, offset: NoteAnchor.sourceOffset(
+            in: rendered.source, start: block.sourceStart, end: block.sourceEnd,
+            display: value, hit: hit), y: y)
+        })
+        .padding(Tokens.space3)
         .frame(maxWidth: .infinity, alignment: .leading).background(
           Color(rgba: colors.surfaceSunken))
     case .rule: Divider()

@@ -505,3 +505,48 @@ extension ReviewTests {
     XCTAssertEqual(try Data(contentsOf: file), Data("Pending".utf8))
   }
 }
+
+extension ReviewTests {
+  func testTapMapsRepeatedWordsAndFormattingToTheirSource() throws {
+    let source = "🌙 Word **Word** and [Word](https://example.org)\r\n\r\nWord"
+    let note = try documentationCatalog().reader(current: "Test.md", source: source)
+    guard case .paragraph(let first) = note.blocks.first?.content,
+      case .paragraph(let last) = note.blocks.last?.content
+    else { return XCTFail("Missing paragraphs") }
+    let raw = source as NSString
+    let strong = raw.range(of: "**Word**").location + 2
+    XCTAssertEqual(NoteAnchor.sourceOffset(in: source, spans: first, hit: 1), 0)
+    XCTAssertEqual(NoteAnchor.sourceOffset(in: source, spans: first, hit: 4), 4)
+    XCTAssertEqual(NoteAnchor.sourceOffset(in: source, spans: first, hit: 9), strong + 1)
+    XCTAssertNil(NoteAnchor.sourceOffset(in: source, spans: first, hit: 18))
+    XCTAssertNil(NoteAnchor.sourceOffset(in: source, spans: first, hit: -1))
+    XCTAssertEqual(NoteAnchor.sourceOffset(in: source, spans: last, hit: 0), raw.length - 4)
+    XCTAssertNil(NoteAnchor.sourceOffset(in: "", spans: first, hit: 0))
+  }
+
+  func testTapSkipsMarkdownAndFollowsWrappedLines() {
+    let source = "~~~\r\nlet a = 1\r\nlet b = 2\r\n~~~"
+    let code = "let a = 1\nlet b = 2\n"
+    XCTAssertEqual(
+      NoteAnchor.sourceOffset(
+        in: source, start: 0, end: UInt32(source.utf16.count), display: code, hit: 14),
+      (source as NSString).range(of: "b").location)
+    XCTAssertEqual(
+      NoteAnchor.sourceOffset(in: "Duo-Pro", start: 0, end: 7, display: "Duo-\nPro", hit: 5), 4)
+    XCTAssertNil(NoteAnchor.sourceOffset(in: "bad", start: 3, end: 2, display: "b", hit: 0))
+  }
+
+  @MainActor func testTappedAnchorSurvivesEditorPreparation() async throws {
+    let folder = Folder(root: root)
+    let session = MobileVault(provider: folder, readOnly: false)
+    let vault = Vault(core: session, identity: identity, folder: folder)
+    vault.current = try XCTUnwrap(try session.entries().first { $0.path == "Note.md" })
+    vault.source = "Original"
+    let anchor = NoteAnchor(offset: 4, y: 188)
+    vault.beginEditing(near: anchor)
+    while vault.busy { await Task.yield() }
+    let writer = try XCTUnwrap(vault.autosave)
+    XCTAssertEqual(writer.entryAnchor, anchor)
+    XCTAssertEqual(writer.selection, NSRange(location: 4, length: 0))
+  }
+}
