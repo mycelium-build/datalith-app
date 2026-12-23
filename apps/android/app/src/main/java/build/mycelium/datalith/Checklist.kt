@@ -117,7 +117,8 @@ internal fun TaskSheet(vault: Vault, draft: Draft, options: TaskOptions) {
     val value = if (child) draft.value else vault.taskText
     val cancel by rememberUpdatedState(if (child) confirmDiscard({ value.isNotEmpty() }, vault::endInput)
         else vault::finishEditing)
-    val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden, confirmValueChange = { target ->
+    val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded), confirmValueChange = { target ->
         if (target == SheetValue.Hidden && vault.busy) false
         else if (target == SheetValue.Hidden && (!child || vault.draft?.value?.isNotEmpty() == true)) {
             cancel()
