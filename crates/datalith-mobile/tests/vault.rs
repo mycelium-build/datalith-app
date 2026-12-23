@@ -232,6 +232,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_hidden_descendants();
     check_skipped_documents();
     check_provider_names();
+    check_dotted_titles();
     fs::remove_dir_all(dir).unwrap();
     fs::remove_dir_all(data).unwrap();
 }
@@ -413,6 +414,23 @@ fn check_provider_names() {
     ));
     assert!(dir.join("B.md.adjusted").exists());
     assert_eq!(fs::read_to_string(dir.join("Links.md")).unwrap(), "[[A]]");
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_dotted_titles() {
+    let dir = scratch("titles");
+    fs::write(dir.join("Notes.md"), "visible").unwrap();
+    let catalog = Arc::new(open(&dir, false))
+        .open_catalog(&dir.to_string_lossy())
+        .unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    let note = catalog.rename_item("Notes.md", "Meeting 12.05").unwrap();
+    assert_eq!(note.path, "Meeting 12.05.md");
+    let list = catalog
+        .rename_item(&note.path, "Meeting 12.05.TODOTXT")
+        .unwrap();
+    assert_eq!(list.path, "Meeting 12.05.TODOTXT");
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

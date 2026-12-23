@@ -97,8 +97,9 @@ impl MobileCatalog {
         if !valid_name(&leaf) || name.is_some_and(|s| s.contains(char::is_control)) {
             return Err(VaultError::Unavailable);
         }
-        if !item.folder
-            && Path::new(&leaf).extension().is_none()
+        if name.is_some()
+            && !item.folder
+            && datalith_core::file_types::FileKind::for_path(Path::new(&leaf)).is_none()
             && let Some(ext) = old.extension()
         {
             leaf.push('.');
