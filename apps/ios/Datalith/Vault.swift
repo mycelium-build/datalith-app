@@ -260,8 +260,9 @@ struct Recent: Codable, Identifiable {
   }
   private var core: MobileVault?
 
-  init(core: MobileVault? = nil) {
+  init(core: MobileVault? = nil, identity: String? = nil) {
     self.core = core
+    activeID = identity
   }
   private(set) var catalog: MobileCatalog?
   private(set) var indexState = IndexState.loading
@@ -316,11 +317,7 @@ struct Recent: Codable, Identifiable {
     indexState = .loading
     indexing = Task {
       do {
-        if let previous, let session {
-          let tree = try await Task.detached { try session.entries() }.value
-          guard !Task.isCancelled else { return }
-          await reconcile(tree, session: session)
-          guard !Task.isCancelled else { return }
+        if let previous {
           try await Task.detached { try previous.refresh() }.value
         }
         let index = try await Task.detached {
@@ -337,6 +334,12 @@ struct Recent: Codable, Identifiable {
         }
         let unavailable = await Task.detached { index.skippedFiles() }.value
         guard !Task.isCancelled else { return }
+        if let session {
+          let tree = try await Task.detached { try session.entries() }.value
+          guard !Task.isCancelled else { return }
+          await reconcile(tree, session: session)
+          guard !Task.isCancelled else { return }
+        }
         indexState = state
         skipped = unavailable
         if session != nil { await updateRecovery(index) }
@@ -517,6 +520,10 @@ struct Recent: Codable, Identifiable {
             try Task.checkCancellation()
             foreground()
           }
+        }
+        if let activeID, Autosave.hasDraft(identity: activeID, path: entry.path) {
+          await indexing?.value
+          try Task.checkCancellation()
         }
         let value = try await Task.detached { try Self.read(entry, core: session) }.value
         guard !Task.isCancelled, !composing else { return }

@@ -139,6 +139,58 @@ final class AutosaveTests: XCTestCase {
     XCTAssertEqual(try catalog.undoOptions().first?.id, options.first?.id)
   }
 
+  @MainActor func testRecoveryAfterWriteBeforeAcknowledgement() async throws {
+    let slow = SlowSave(provider: Folder(root: root), readOnly: false)
+    session = slow
+    let save = try writer()
+    save.edit("first")
+    let started = await Task.detached { slow.started() }.value
+    XCTAssertTrue(started)
+    save.edit("first and last")
+    try Data("first".utf8).write(to: file)
+    let recovered = try writer()
+    slow.resume.signal()
+    slow.resume.signal()
+    let saved = await save.flush()
+    XCTAssertNil(recovered.failure)
+    XCTAssertEqual(recovered.expected, "first")
+    XCTAssertEqual(recovered.value, "first and last")
+    XCTAssertTrue(saved)
+    XCTAssertEqual(try session.readText(path: "Note.md"), "first and last")
+  }
+
+  private final class LostReply: MobileVault, @unchecked Sendable {
+    override func save(path: String, expected: String, data: String) throws {
+      try super.save(path: path, expected: expected, data: data)
+      throw VaultError.Unavailable
+    }
+  }
+
+  @MainActor func testLostSaveReply() async throws {
+    session = LostReply(provider: Folder(root: root), readOnly: false)
+    let save = try writer()
+    save.edit("already written")
+    let saved = await save.flush()
+    XCTAssertTrue(saved)
+    XCTAssertNil(save.failure)
+    XCTAssertEqual(save.expected, "already written")
+  }
+
+  @MainActor func testOpenDocumentIsRereadAfterIndexing() async throws {
+    let vault = Vault(core: session, identity: root.path)
+    vault.current = try XCTUnwrap(try session.entries().first)
+    vault.name = "Test"
+    vault.source = "Before link repair"
+    try Data("After link repair".utf8).write(to: file)
+    vault.foreground()
+    let deadline = ContinuousClock.now + .seconds(10)
+    while vault.indexState == .loading && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertEqual(vault.indexState, .ready)
+    XCTAssertEqual(vault.source, "After link repair")
+  }
+
   func testTaskDraftRecovery() throws {
     let url = root.appending(component: "task.draft")
     let edit = TaskDraft(line: 1, original: "Train", value: "Train de nuit")

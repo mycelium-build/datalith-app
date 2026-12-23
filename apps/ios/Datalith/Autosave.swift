@@ -6,6 +6,7 @@ import Observation
   struct Draft: Codable {
     let expected: String
     let value: String
+    var saving: String?
   }
 
   var selection = NSRange(location: 0, length: 0)
@@ -25,6 +26,7 @@ import Observation
   var session: MobileVault
   private let path: String
   private let journal: URL
+  private var saving: String?
   private var writer: Task<Void, Never>?
   private(set) var expected: String
   private(set) var value: String
@@ -46,7 +48,11 @@ import Observation
         try discard()
       } else {
         value = draft.value
-        expected = draft.expected
+        if !missing, let saving = draft.saving, saving.utf8.elementsEqual(source.utf8) {
+          expected = source
+        } else {
+          expected = draft.expected
+        }
         if missing || !source.utf8.elementsEqual(expected.utf8) { failure = .Conflict }
       }
     }
@@ -59,7 +65,7 @@ import Observation
   }
 
   private func checkpoint() throws {
-    try JSONEncoder().encode(Draft(expected: expected, value: value)).write(
+    try JSONEncoder().encode(Draft(expected: expected, value: value, saving: saving)).write(
       to: journal, options: .atomic)
   }
 
@@ -76,17 +82,23 @@ import Observation
       do {
         while !expected.utf8.elementsEqual(value.utf8) {
           let next = value
+          saving = next
+          try checkpoint()
           try await Task.detached { [session, path, expected] in
             do {
               try session.save(path: path, expected: expected, data: next)
-            } catch VaultError.Unavailable {
+            } catch {
+              if let current = try? session.readText(path: path),
+                current.utf8.elementsEqual(next.utf8)
+              { return }
+              guard (error as? VaultError) == .Unavailable else { throw error }
               let tree = try session.entries()
               guard tree.contains(where: { $0.path == path }) else { throw VaultError.Conflict }
               throw VaultError.Unavailable
             }
           }.value
           expected = next
-          if !expected.utf8.elementsEqual(value.utf8) { try checkpoint() }
+          saving = nil
         }
         try discard()
       } catch {
