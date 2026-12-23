@@ -146,6 +146,11 @@ impl MobileCatalog {
                 result.failed.push(target);
             }
         }
+        result
+            .failed
+            .extend(self.skipped_files().iter().map(|p| rebase(p, path, &new)));
+        result.failed.sort();
+        result.failed.dedup();
         result.path = new;
         Ok(result)
     }

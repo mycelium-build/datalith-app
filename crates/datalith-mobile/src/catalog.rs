@@ -4,11 +4,12 @@ use crate::{MobileVault, VaultError};
 use datalith_core::file_types::{FileKind, registered_file_types};
 use datalith_vault::{CatalogState, VaultCatalog, source::Snapshot};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::io;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Eq, PartialEq, uniffi::Enum)]
 pub enum IndexState {
@@ -22,14 +23,20 @@ pub enum IndexState {
 pub struct MobileCatalog {
     pub(crate) index: VaultCatalog,
     empty: Arc<AtomicBool>,
+    skipped: Arc<Mutex<BTreeSet<String>>>,
     pub(crate) session: Option<Arc<MobileVault>>,
     pub(crate) undo: std::sync::Mutex<Vec<crate::operations::Deleted>>,
 }
 
 impl MobileVault {
-    fn snapshot(&self) -> Result<Snapshot, VaultError> {
+    fn snapshot(&self, skipped: &Mutex<BTreeSet<String>>) -> Result<Snapshot, VaultError> {
         let mut files = Snapshot::new();
-        for entry in self.entries()? {
+        let (entries, excluded) = self.listing()?;
+        let mut missed: BTreeSet<_> = excluded
+            .into_iter()
+            .filter(|p| !p.split('/').any(|part| part.starts_with('.')))
+            .collect();
+        for entry in entries {
             let path = Path::new(&entry.path);
             if entry.folder {
                 continue;
@@ -38,7 +45,11 @@ impl MobileVault {
                 continue;
             };
             let text = if kind.capabilities().text_search {
-                Some(self.read_text(entry.path.clone())?)
+                self.read_text(entry.path.clone())
+                    .map_err(|_| {
+                        missed.insert(entry.path.clone());
+                    })
+                    .ok()
             } else {
                 None
             };
@@ -46,6 +57,7 @@ impl MobileVault {
                 return Err(VaultError::Conflict);
             }
         }
+        *skipped.lock().map_err(|_| VaultError::Unavailable)? = missed;
         Ok(files)
     }
 }
@@ -66,9 +78,11 @@ impl MobileVault {
         let root = data.join("mobile-vaults").join(key);
         let empty = Arc::new(AtomicBool::new(true));
         let flag = empty.clone();
+        let skipped = Arc::new(Mutex::default());
+        let missed = skipped.clone();
         let session = self.clone();
         let scan = Arc::new(move || {
-            let files = self.snapshot().map_err(io::Error::other)?;
+            let files = self.snapshot(&missed).map_err(io::Error::other)?;
             flag.store(files.is_empty(), Ordering::Release);
             Ok(files)
         });
@@ -77,6 +91,7 @@ impl MobileVault {
         Ok(MobileCatalog {
             index,
             empty,
+            skipped,
             session: Some(session),
             undo: std::sync::Mutex::default(),
         })
@@ -97,6 +112,7 @@ pub fn documentation_catalog() -> Result<MobileCatalog, VaultError> {
     Ok(MobileCatalog {
         index,
         empty: Arc::new(AtomicBool::new(false)),
+        skipped: Arc::default(),
         session: None,
         undo: std::sync::Mutex::default(),
     })
@@ -104,6 +120,13 @@ pub fn documentation_catalog() -> Result<MobileCatalog, VaultError> {
 
 #[uniffi::export]
 impl MobileCatalog {
+    #[must_use]
+    pub fn skipped_files(&self) -> Vec<String> {
+        self.skipped
+            .lock()
+            .map_or_default(|paths| paths.iter().cloned().collect())
+    }
+
     #[must_use]
     pub fn state(&self) -> IndexState {
         match self.index.state() {

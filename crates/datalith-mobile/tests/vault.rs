@@ -5,7 +5,11 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-struct Directory(PathBuf);
+#[derive(Default)]
+struct Directory {
+    root: PathBuf,
+    offline: Option<String>,
+}
 
 fn unavailable(_: std::io::Error) -> VaultError {
     VaultError::Unavailable
@@ -13,7 +17,7 @@ fn unavailable(_: std::io::Error) -> VaultError {
 
 impl DocumentProvider for Directory {
     fn list(&self) -> Result<Vec<DocumentInfo>, VaultError> {
-        let mut pending = vec![self.0.clone()];
+        let mut pending = vec![self.root.clone()];
         let mut items = Vec::new();
         while let Some(dir) = pending.pop() {
             for item in fs::read_dir(dir).map_err(unavailable)? {
@@ -21,7 +25,7 @@ impl DocumentProvider for Directory {
                 let folder = item.is_dir();
                 items.push(DocumentInfo {
                     path: item
-                        .strip_prefix(&self.0)
+                        .strip_prefix(&self.root)
                         .unwrap()
                         .to_string_lossy()
                         .into_owned(),
@@ -36,18 +40,21 @@ impl DocumentProvider for Directory {
     }
 
     fn read(&self, path: String) -> Result<Vec<u8>, VaultError> {
-        fs::read(self.0.join(path)).map_err(unavailable)
+        if self.offline.as_ref() == Some(&path) {
+            return Err(VaultError::Unavailable);
+        }
+        fs::read(self.root.join(path)).map_err(unavailable)
     }
 
     fn write(&self, path: String, expected: Vec<u8>, data: Vec<u8>) -> Result<(), VaultError> {
         if self.read(path.clone())? != expected {
             return Err(VaultError::Conflict);
         }
-        fs::write(self.0.join(path), data).map_err(unavailable)
+        fs::write(self.root.join(path), data).map_err(unavailable)
     }
 
     fn create(&self, path: String, folder: bool, data: Vec<u8>) -> Result<(), VaultError> {
-        let path = self.0.join(path);
+        let path = self.root.join(path);
         if folder {
             fs::create_dir(path)
         } else {
@@ -57,10 +64,10 @@ impl DocumentProvider for Directory {
     }
 
     fn rename(&self, from: String, to: String) -> Result<(), VaultError> {
-        if self.0.join(&to).exists() {
+        if self.root.join(&to).exists() {
             return Err(VaultError::Conflict);
         }
-        fs::rename(self.0.join(from), self.0.join(to)).map_err(unavailable)
+        fs::rename(self.root.join(from), self.root.join(to)).map_err(unavailable)
     }
 
     fn delete(&self, path: String, expected: Option<Vec<u8>>) -> Result<(), VaultError> {
@@ -68,10 +75,10 @@ impl DocumentProvider for Directory {
             if self.read(path.clone())? != expected {
                 return Err(VaultError::Conflict);
             }
-        } else if !self.0.join(&path).is_dir() {
+        } else if !self.root.join(&path).is_dir() {
             return Err(VaultError::Conflict);
         }
-        let path = self.0.join(path);
+        let path = self.root.join(path);
         if path.is_dir() {
             fs::remove_dir(path)
         } else {
@@ -88,7 +95,13 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 fn open(dir: &Path, read_only: bool) -> MobileVault {
-    MobileVault::new(Box::new(Directory(dir.to_owned())), read_only)
+    MobileVault::new(
+        Box::new(Directory {
+            root: dir.to_owned(),
+            ..Directory::default()
+        }),
+        read_only,
+    )
 }
 
 #[test]
@@ -211,6 +224,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     drop(catalog);
     check_operations(&dir);
     check_hidden_descendants();
+    check_skipped_documents();
     fs::remove_dir_all(dir).unwrap();
     fs::remove_dir_all(data).unwrap();
 }
@@ -308,6 +322,43 @@ fn check_hidden_descendants() {
         "hidden"
     );
     assert!(catalog.undo_delete().is_err());
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+fn check_skipped_documents() {
+    let dir = scratch("skip");
+    fs::create_dir(dir.join("Work")).unwrap();
+    fs::write(dir.join("Work/A.md"), "orchard").unwrap();
+    fs::write(dir.join("Links.md"), "[[Work/A]]").unwrap();
+    fs::write(dir.join("Work/bad.md"), [255]).unwrap();
+    fs::write(dir.join("odd\\path.md"), "ignored").unwrap();
+    fs::write(dir.join("offline.md"), "cloud").unwrap();
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            offline: Some("offline.md".into()),
+        }),
+        false,
+    ));
+    let entries = vault.entries().unwrap();
+    assert!(entries.iter().any(|e| e.path == "Work/A.md"));
+    assert!(!entries.iter().any(|e| e.path.contains('\\')));
+    let catalog = vault.open_catalog(&dir.to_string_lossy()).unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    assert_eq!(
+        catalog.skipped_files(),
+        ["Work/bad.md", "odd\\path.md", "offline.md"]
+    );
+    assert_eq!(catalog.search("orchard").unwrap().len(), 1);
+    let renamed = catalog.rename_item("Work", "Home").unwrap();
+    assert_eq!(renamed.updated, ["Links.md"]);
+    assert_eq!(
+        renamed.failed,
+        ["Home/bad.md", "odd\\path.md", "offline.md"]
+    );
+    let moved = catalog.move_item("Home/A.md", "").unwrap();
+    assert_eq!(moved.failed, renamed.failed);
+    assert_eq!(fs::read_to_string(dir.join("Links.md")).unwrap(), "[[A]]");
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }
