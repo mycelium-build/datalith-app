@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.Process
 import androidx.core.net.toUri
 import androidx.test.platform.app.InstrumentationRegistry
+import build.mycelium.datalith.core.*
 import java.io.File
 import java.util.UUID
 import org.junit.Assert.*
@@ -12,7 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 
-/** A save or a delete that stops at any step. kill-test.sh runs [killed] and [reopened] in separate processes. */
+/** A save or a delete that stops at any step. kill-test.sh runs the killed and reopened tests in separate processes. */
 @RunWith(Parameterized::class)
 class InterruptionTest(private val tree: Uri) {
     companion object {
@@ -87,7 +88,12 @@ class InterruptionTest(private val tree: Uri) {
         discard(parent)
     }
 
-    private fun killing(step: String): (String) -> Unit = { if (it == step) Process.killProcess(Process.myPid()) }
+    /** At "removed#2", the second time that step is reached. */
+    private fun killing(at: String): (String) -> Unit {
+        val step = at.substringBefore('#')
+        var count = at.substringAfter('#', "1").toInt()
+        return { if (it == step && --count == 0) Process.killProcess(Process.myPid()) }
+    }
 
     @Test fun killed() {
         val step = arguments.getString("killAt")
@@ -109,6 +115,57 @@ class InterruptionTest(private val tree: Uri) {
         assumeTrue(expected != null)
         val parent = arguments.getString("folder")!!
         assertEquals(expected, contents(parent).toSortedMap().entries.joinToString(",") { "${it.key}=${it.value}" })
+        discard(parent)
+    }
+
+    private fun <T> withCatalog(folder: Folder, action: (MobileVault, MobileCatalog) -> T): T {
+        start(context.filesDir.path)
+        return MobileVault(folder, false).use { session ->
+            session.openCatalog(tree.toString()).use { catalog ->
+                while (catalog.state() == IndexState.LOADING) Thread.sleep(5)
+                action(session, catalog)
+            }
+        }
+    }
+
+    /** The same inside operations of the core, which keeps a journal of its own above this one. */
+    @Test fun killedInTheCore() {
+        val step = arguments.getString("killAt")
+        assumeTrue(step != null)
+        val parent = arguments.getString("folder")!!
+        var hook: (String) -> Unit = {}
+        val folder = Folder(context, tree) { hook(it) }
+        folder.create(parent, true, byteArrayOf())
+        folder.create("$parent/$parent.md", false, old)
+        folder.create("$parent/Links.md", false, "See [[$parent]].".toByteArray())
+        withCatalog(folder) { session, catalog ->
+            val kill = killing(step!!)
+            when (arguments.getString("operation")) {
+                "delete" -> { hook = kill; catalog.deleteItem(parent) }
+                "undo" -> { catalog.deleteItem(parent); hook = kill; catalog.undoDelete() }
+                "rename" -> { hook = kill; catalog.renameItem("$parent/$parent.md", "$parent moved") }
+                else -> { hook = kill; session.save("$parent/$parent.md", String(old), String(new)) }
+            }
+        }
+    }
+
+    @Test fun reopenedInTheCore() {
+        val expected = arguments.getString("expected")
+        assumeTrue(expected != null)
+        val parent = arguments.getString("folder")!!
+        val folder = Folder(context, tree)
+        withCatalog(folder) { session, catalog ->
+            assertEquals(emptyList<String>(), catalog.pendingRelocation())
+            while (parent in catalog.undoPaths()) catalog.undoDelete()
+            val name = if (expected == "renamed") "$parent moved" else parent
+            assertEquals(
+                setOf(parent, "$parent/$name.md", "$parent/Links.md"),
+                session.entries().map { it.path }.filter { parent in it || "Datalith-" in it }.toSet(),
+            )
+            assertEquals("See [[$name]].", session.readText("$parent/Links.md"))
+            assertArrayEquals(if (expected == "new") new else old, folder.read("$parent/$name.md"))
+        }
+        assertEquals(2, contents(parent).size)
         discard(parent)
     }
 }

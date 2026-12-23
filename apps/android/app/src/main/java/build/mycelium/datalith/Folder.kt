@@ -315,6 +315,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
             }
             there
         }
+        checkpoint("renamed")
         children.relocate(from, to, moved) { lookup(it) ?: throw VaultException.Unavailable() }
     }
 

@@ -37,6 +37,7 @@ interrupted() {
     fi
     [[ ${4:-} != mv* && ${4:-} != *"; mv"* ]] || folder=$folder-moved
     output=$(run reopened folder "$folder" expected "$3")
+    device "rm -rf '$shared/$folder'"
     cases=$((cases + 1))
     if [[ -z $note && $output == *"OK (1 test)"* ]]; then
         echo "ok   $1 killed at $2$repair${4:+, $4}: $3"
@@ -63,6 +64,33 @@ interrupted save backed-up "Note.md=new" 'rm $f/Datalith-backup-*'
 interrupted save backed-up "Note.md=old" 'mv $f $f-moved'
 interrupted delete moved "Note 1.md=old,Note.md=outside" "$write"
 interrupted delete removed "Note.md=outside" "$write"
+
+# The core's own operations: it resumes above the repair, which must come first.
+core() {
+    local folder output killed
+    folder=$(uuidgen)
+    killed=$(run killedInTheCore folder "$folder" operation "$1" killAt "$2")
+    output=$(run reopenedInTheCore folder "$folder" expected "$3")
+    device "rm -rf '$shared/$folder'"
+    cases=$((cases + 1))
+    if [[ $killed == *"Process crashed"* && $output == *"OK (1 test)"* ]]; then
+        echo "ok   core $1 killed at $2: $3"
+    else
+        failures=$((failures + 1))
+        echo "FAIL core $1 killed at $2: expected $3"
+        grep -m4 -E "Error|Exception|crashed|^OK" <<<"$killed"$'\n'"$output" || true
+    fi
+}
+# Three deletions: the note, the links, the folder.
+for number in 1 2 3; do
+    for step in prepared moved removed; do core delete "$step#$number" old; done
+done
+# Three restorations, each created under a temporary name, then renamed.
+for step in created#1 renamed#1 created#2 renamed#2 renamed#3; do core undo $step old; done
+core rename renamed renamed
+for step in prepared created staged backed-up; do core rename $step renamed; done
+for step in prepared created staged backed-up; do core save $step old; done
+for step in installed replay-restored cleaned; do core save $step new; done
 
 echo "$cases cases, $failures failures"
 [[ $failures -eq 0 ]]
