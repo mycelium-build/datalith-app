@@ -49,7 +49,7 @@ struct Search: View {
         Button {
           open(hit)
         } label: {
-          SearchResult(hit: hit, bestScore: matches.first?.score ?? hit.score)
+          SearchResult(hit: hit)
         }.buttonStyle(.plain)
       }.listStyle(.plain).scrollDismissesKeyboard(.never)
         .overlay {
@@ -114,11 +114,6 @@ struct Search: View {
 private struct SearchResult: View {
   @Environment(\.colors) var colors
   let hit: RankedHit
-  let bestScore: Float
-
-  private var relativeScore: Float {
-    bestScore > 0 ? hit.score / bestScore * 100 : 100
-  }
 
   private var excerpt: AttributedString {
     var value = AttributedString(hit.snippet)
@@ -139,7 +134,7 @@ private struct SearchResult: View {
         HStack(alignment: .firstTextBaseline) {
           Text(hit.item.title).bold()
           Spacer()
-          Text(relativeScore, format: .number.precision(.fractionLength(0)))
+          Text(hit.displayScore, format: .number)
             .fixedSize()
             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             .padding(.horizontal, Tokens.space2).background(.quaternary, in: Capsule())
