@@ -399,6 +399,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_concurrent_reopen(&data);
     check_superseded_move();
     check_dismissed_move();
+    check_deleted_backlink();
     check_undo_selection(&data);
     check_stage_cleanup();
     check_retained_copy(&data);
@@ -3034,5 +3035,35 @@ fn check_concurrent_reopen(data: &Path) {
     assert_eq!(wait(&second), IndexState::Ready);
     drop(first);
     drop(second);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_deleted_backlink() {
+    let dir = scratch("deleted-backlink");
+    fs::write(dir.join("Old.md"), "original").unwrap();
+    let links = dir.join("Links.md");
+    fs::write(&links, "[[Old]]").unwrap();
+    let reopen = || {
+        let catalog = Arc::new(MobileVault::new(
+            Box::new(Directory {
+                root: dir.clone(),
+                lost_reply: true.into(),
+                ..Directory::default()
+            }),
+            false,
+        ))
+        .open_catalog("deleted-backlink")
+        .unwrap();
+        assert_eq!(wait(&catalog), IndexState::Ready);
+        catalog
+    };
+    let catalog = reopen();
+    assert!(catalog.rename_item("Old.md", "lost").is_err());
+    let pending = catalog.pending_relocation().unwrap();
+    assert_eq!(pending, ["Old.md", "lost.md", "Links.md"]);
+    fs::remove_file(links).unwrap();
+    assert!(catalog.acknowledge_relocation(&pending).unwrap());
+    drop(catalog);
+    assert_eq!(reopen().pending_relocation().unwrap(), Vec::<String>::new());
     fs::remove_dir_all(dir).unwrap();
 }

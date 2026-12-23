@@ -429,7 +429,10 @@ impl MobileCatalog {
         }
         for (target, expected, replacements) in changes {
             let path = super::rebase(&target, &to, &after);
-            let Ok(content) = vault.read_text(path) else {
+            let Some(listed) = super::listed_path(&entries, &path, false)? else {
+                continue;
+            };
+            let Ok(content) = vault.read_text(listed) else {
                 return Ok(false);
             };
             let occurrences = links::occurrences(&content);
