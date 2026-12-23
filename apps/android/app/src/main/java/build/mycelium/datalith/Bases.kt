@@ -73,6 +73,11 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source, 
         if (request == null) return@LaunchedEffect
         while (request.state() == BaseState.LOADING) delay(25)
         views = request.views()
+        val requested = views.firstOrNull { name == null || it.name == name }
+        if (requested?.kind == BaseKind.GRAPH) {
+            name = views.firstOrNull { it.kind != BaseKind.GRAPH }?.name
+            return@LaunchedEffect
+        }
         problem = request.issue()?.description()
         rows = withContext(Dispatchers.Default) {
             request.info()?.let { BaseRows(request, it).also { page -> page.row(0) } }
@@ -92,14 +97,20 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source, 
                 }
                 DropdownMenu(menu, { menu = false }) {
                     views.forEach { view ->
-                        DropdownMenuItem({ Text(view.name) }, { name = view.name; menu = false },
+                        val supported = view.kind != BaseKind.GRAPH
+                        DropdownMenuItem({
+                            Column {
+                                Text(view.name)
+                                if (!supported) Text(text(TextKey.GRAPH_NOT_AVAILABLE), style = LocalFonts.current.body(15))
+                            }
+                        }, { name = view.name; menu = false }, enabled = supported,
                             leadingIcon = { Pixel(when (view.kind) {
                                 BaseKind.TABLE -> "base"
                                 BaseKind.LIST -> "todo"
                                 BaseKind.CARDS -> "layout-dashboard"
                                 BaseKind.KANBAN -> "inbox"
                                 BaseKind.GRAPH -> "graph"
-                            }) }, trailingIcon = { if (label == view.name) Pixel("check", tint = rgba(colors().accent)) })
+                            }) }, trailingIcon = { if (supported && label == view.name) Pixel("check", tint = rgba(colors().accent)) })
                     }
                 }
             }
@@ -108,6 +119,9 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source, 
         val page = rows
         when {
             vault.cacheWaiting || catalog?.cacheBusy() == true -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            views.isNotEmpty() && views.all { it.kind == BaseKind.GRAPH } -> {
+                Text(text(TextKey.GRAPH_NOT_AVAILABLE), Modifier.padding(Tokens.space4))
+            }
             problem != null || vault.indexState == IndexState.ERROR -> Column(Modifier.verticalScroll(rememberScrollState())
                 .padding(Tokens.space4).padding(bottom = Tokens.rowAndroid * 2)) {
                 Text(problem ?: text(TextKey.NO_CATALOG), Modifier.fillMaxWidth()

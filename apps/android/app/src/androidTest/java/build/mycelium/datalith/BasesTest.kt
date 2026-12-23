@@ -55,6 +55,34 @@ class BasesTest {
         }
     }
 
+    @Test fun graphFirstUsesNotesAndExplainsTheDisabledView() = session { vault ->
+        compose.runOnIdle { vault.documentation() }
+        show(vault, "Overview.base")
+        val selected = hasText("Notes") and hasContentDescription(text(TextKey.VIEWS)) and isEnabled()
+        await { compose.onAllNodes(selected).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(selected).performClick()
+        visible("Wiki")
+        compose.onNodeWithText("Wiki").assertIsNotEnabled()
+        compose.onNodeWithText(text(TextKey.GRAPH_NOT_AVAILABLE)).assertIsDisplayed()
+        compose.onNode(hasText("Notes") and hasClickAction() and !hasContentDescription(text(TextKey.VIEWS))).assertIsEnabled()
+    }
+
+    @Test fun graphAloneHasAnExplanationInsteadOfAnError() = session { vault ->
+        compose.runOnIdle { vault.documentation() }
+        await { !vault.busy && vault.indexState == IndexState.READY }
+        val file = vault.entries.single { it.path == "Overview.base" }
+        val fonts = Fonts(compose.activity)
+        compose.setContent {
+            CompositionLocalProvider(LocalFonts provides fonts) {
+                MaterialExpressiveTheme { BasePage(vault, file, "views:\n  - type: graph\n    name: Wiki") }
+            }
+        }
+        visible(text(TextKey.GRAPH_NOT_AVAILABLE))
+        compose.onNodeWithText("Graph view").assertDoesNotExist()
+        button(TextKey.VIEWS).performClick()
+        compose.onNode(hasText("Wiki") and !isEnabled()).assertIsDisplayed()
+    }
+
     @Test fun documentationViewsAndHorizontalScroll() = session { vault ->
         compose.runOnIdle { vault.documentation() }
         show(vault, "examples/bases/Library.base")
