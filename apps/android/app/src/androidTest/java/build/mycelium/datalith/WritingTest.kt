@@ -199,4 +199,46 @@ class WritingTest {
             if (folder.list().any { it.path == path }) folder.delete(path, folder.read(path))
         }
     }
+
+    @Test fun cancelOpeningWhileAnotherSessionIsSaving() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val context = compose.activity
+        start(context.filesDir.path)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val resume = java.util.concurrent.CountDownLatch(1)
+        val folder = Folder(context, tree) {
+            if (it == "prepared") {
+                entered.countDown()
+                check(resume.await(40, java.util.concurrent.TimeUnit.SECONDS))
+            }
+        }
+        val path = UUID.randomUUID().toString() + ".md"
+        folder.create(path, false, byteArrayOf())
+        val prefs = context.getSharedPreferences("vaults", android.content.Context.MODE_PRIVATE)
+        val before = prefs.getString("last", null)
+        val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val writing = worker.submit { folder.write(path, byteArrayOf(), "saved".toByteArray()) }
+        try {
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            prefs.edit().putString("last", tree.toString()).apply()
+            compose.setContent { DatalithApp(context.lifecycle) }
+            val loading = text(TextKey.LOADING)
+            compose.waitUntil(10_000) { compose.onAllNodesWithText(loading).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(text(TextKey.CANCEL)).assertIsDisplayed().performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(loading).fetchSemanticsNodes().isEmpty() }
+            assertNull(prefs.getString("last", null))
+            assertFalse(writing.isDone)
+            resume.countDown()
+            writing.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("saved", String(folder.read(path)))
+            compose.waitForIdle()
+            assertNull(prefs.getString("last", null))
+        } finally {
+            resume.countDown()
+            worker.shutdown()
+            worker.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)
+            prefs.edit().putString("last", before).apply()
+            folder.delete(path, folder.read(path))
+        }
+    }
 }

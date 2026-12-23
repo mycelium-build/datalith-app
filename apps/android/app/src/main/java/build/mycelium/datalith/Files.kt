@@ -78,6 +78,7 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
             items(rows, key = { it.path }) { item ->
                 val expanded = item.path in vault.expanded
                 val selected = vault.current == item
+                val ambiguous = vault.ambiguous(item.path)
                 val toggle = {
                     if (expanded) vault.expanded.remove(item.path) else vault.expanded.add(item.path)
                     vault.rememberFolders()
@@ -86,24 +87,24 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
                 var menu by remember { mutableStateOf(false) }
                 Box {
                 Surface(modifier = Modifier.animateItem().combinedClickable(
-                    enabled = enabled,
-                    onLongClick = if (vault.readOnly) null else ({ menu = true }),
+                    enabled = enabled && !ambiguous,
+                    onLongClick = if (vault.readOnly || ambiguous) null else ({ menu = true }),
                     onClick = { if (item.folder) toggle() else vault.select(item) },
                 ).semantics {
                     this.selected = selected
-                    if (item.folder) {
+                    if (item.folder && !ambiguous) {
                         if (expanded) collapse(action = toggle) else expand(action = toggle)
                     }
                 }, shape = RectangleShape,
                     color = if (selected) rgba(colors().selection) else Color.Transparent,
-                    contentColor = if (selected) accent else if (!item.folder && !item.openable) rgba(colors().textMuted)
+                    contentColor = if (selected) accent else if (ambiguous || !item.folder && !item.openable) rgba(colors().textMuted)
                         else rgba(colors().text),
                 ) {
                     Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid + Tokens.space1)
                         .padding(horizontal = Tokens.space3).padding(start = minOf(indentLimit, Tokens.iconMd * item.path.count { it == '/' })),
                         verticalAlignment = Alignment.CenterVertically) {
                         Pixel(if (expanded) "folder-open" else item.icon)
-                        Text(item.title, Modifier.padding(start = Tokens.space3).weight(1f), style = fonts.body())
+                        Text(if (ambiguous) text(TextKey.OCCUPIED_PATH) + item.title else item.title, Modifier.padding(start = Tokens.space3).weight(1f), style = fonts.body())
                         if (item.folder) Pixel(if (expanded) "chevron-down" else "chevron-right", Tokens.iconSm)
                     }
                 }

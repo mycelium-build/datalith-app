@@ -217,4 +217,24 @@ class ProviderTest(private val tree: Uri) {
             folder.delete(root, null)
         }
     }
+
+    @Test fun ambiguousPathsLoseBothHandlesAndLocksAreScopedToTheTree() {
+        val listing = DocumentListing()
+        val path = "Mixed.md"
+        val first = DocumentsContract.buildDocumentUriUsingTree(tree, "one")
+        val second = DocumentsContract.buildDocumentUriUsingTree(tree, "two")
+        listing.add(described(path, false, 0, true), first)
+        listing.add(described("Readable.md", false, 0, true), DocumentsContract.buildDocumentUriUsingTree(tree, "other"))
+        listing.add(described(path, false, 0, true), second)
+        listing.add(described(path, false, 0, true), DocumentsContract.buildDocumentUriUsingTree(tree, "three"))
+        assertEquals(2, listing.entries.size)
+        assertFalse(listing.entries.getValue(path).available)
+        assertEquals(false, listing.entries.getValue(path).canRecreate)
+        assertEquals(setOf(path), listing.duplicates)
+        assertEquals(setOf("Readable.md"), listing.files.keys)
+        assertTrue(listing.entries.getValue("Readable.md").available)
+        assertSame(treeLock(tree), treeLock(tree.toString().toUri()))
+        val other = DocumentsContract.buildTreeDocumentUri(requireNotNull(tree.authority), UUID.randomUUID().toString())
+        assertNotSame(treeLock(tree), treeLock(other))
+    }
 }

@@ -209,6 +209,19 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     var failedSave by mutableIntStateOf(0)
     val hasHistory get() = back.isNotEmpty()
     var busy by mutableStateOf(false)
+    private var opening by mutableStateOf<Job?>(null)
+    val loadingFolder get() = opening != null
+
+    fun ambiguous(path: String) = folder?.ambiguous(path) == true
+
+    fun cancelOpening() {
+        val job = opening ?: return
+        opening = null
+        job.cancel()
+        prefs.edit { remove("last") }
+        close()
+        busy = false
+    }
     var query by mutableStateOf("")
     var passage by mutableStateOf<RankedHit?>(null)
     var results by mutableStateOf<List<RankedHit>?>(null)
@@ -359,8 +372,11 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
             } catch (e: Exception) {
                 error = e.localizedMessage ?: text(TextKey.UNAVAILABLE)
             } finally {
-                busy = false
-                if (resumePending && foreground && name.isNotEmpty()) resume()
+                if (opening === coroutineContext.job) opening = null
+                if (isActive) {
+                    busy = false
+                    if (resumePending && foreground && name.isNotEmpty()) resume()
+                }
             }
         }
     }
@@ -433,6 +449,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
             if (canEdit) background()
             return@perform
         }
+        opening = currentCoroutineContext().job
+        var pendingSession: MobileVault? = null
         val (newFolder, session, loaded) = try {
             withContext(Dispatchers.IO) {
                 try {
@@ -440,16 +458,16 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
                 } catch (_: SecurityException) {
                     resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
+                ensureActive()
                 val value = Folder(context, tree)
+                ensureActive()
                 val opened = MobileVault(value, !value.writable)
-                try {
-                    Triple(value, opened, opened.entries())
-                } catch (e: Exception) {
-                    opened.close()
-                    throw e
-                }
+                pendingSession = opened
+                Triple(value, opened, opened.entries())
             }
         } catch (e: Exception) {
+            pendingSession?.close()
+            currentCoroutineContext().ensureActive()
             if (e is CancellationException) throw e
             if (!hasGrant(tree) || recents.any { it.tree == tree }) lostAccess = tree
             else error = text(TextKey.UNAVAILABLE)
@@ -466,7 +484,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         try {
             restore(null)
         } finally {
-            refreshIndex()
+            if (currentCoroutineContext().isActive) refreshIndex()
         }
     }
 
@@ -568,6 +586,10 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     fun select(entry: Entry, travel: Int = 0) = perform { display(entry, travel) }
 
     private suspend fun display(entry: Entry, travel: Int) {
+        if (ambiguous(entry.path)) {
+            error = text(TextKey.OCCUPIED_PATH) + entry.path
+            return
+        }
         if (!entry.openable || folder?.partial?.contains(entry.path) == true) {
             error = text(if (entry.openable) TextKey.DOWNLOADING else TextKey.UNSUPPORTED)
             return

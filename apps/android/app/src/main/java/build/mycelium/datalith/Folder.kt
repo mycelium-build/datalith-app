@@ -9,20 +9,16 @@ import android.provider.DocumentsContract.Document
 import build.mycelium.datalith.core.*
 import java.io.IOException
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.text.Normalizer
 import org.json.JSONObject
 
 /** Keep provider document IDs opaque. Relative paths are only for display and link resolution. */
 class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -> Unit = {}) : DocumentProvider {
-    // Calls overlap, and a vault can reopen while an earlier instance still writes. One mutation
-    // runs at a time. Slow reads and listings stay outside the lock, so that they never delay a save.
-    private companion object {
-        val lock = Any()
-        var mutations = 0
-    }
+    private val lock = treeLock(tree)
 
     private inline fun <T> mutating(action: () -> T) = synchronized(lock) {
-        mutations++
+        lock.mutations++
         recover()
         action()
     }
@@ -49,24 +45,28 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         while (true) {
             val before = synchronized(lock) {
                 tryRecover()
-                mutations
+                lock.mutations
             }
             val listing = runCatching { walk() }
             // A listing that crossed a mutation can hold its temporary names.
-            synchronized(lock) { if (mutations == before) return publish(listing.getOrThrow()) }
+            synchronized(lock) { if (lock.mutations == before) return publish(listing.getOrThrow()) }
         }
     }
 
-    private fun publish(listing: Pair<List<DocumentInfo>, Map<String, Uri>>): List<DocumentInfo> {
-        partial = listing.first.filterNot { it.available }.mapTo(mutableSetOf()) { it.path }
+    private val duplicates = androidx.compose.runtime.mutableStateOf(emptySet<String>())
+    fun ambiguous(path: String) = path in duplicates.value
+
+    private fun publish(listing: DocumentListing): List<DocumentInfo> {
+        val entries = listing.entries.values.toList()
+        partial = entries.filterNot { it.available }.mapTo(mutableSetOf()) { it.path }
+        duplicates.value = listing.duplicates
         children.clear()
-        children.putAll(listing.second)
-        return listing.first
+        children.putAll(listing.files)
+        return entries
     }
 
-    private fun walk(): Pair<List<DocumentInfo>, Map<String, Uri>> {
-        val entries = mutableListOf<DocumentInfo>()
-        val files = mutableMapOf<String, Uri>()
+    private fun walk(): DocumentListing {
+        val listing = DocumentListing()
         val visited = mutableSetOf<String>()
         fun visit(id: String, prefix: String, creatable: Boolean) {
             if (!visited.add(id)) throw VaultException.Unavailable()
@@ -86,14 +86,19 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
                     val size = if (it.isNull(4)) null else it.getLong(4).takeIf { n -> n >= 0 }?.toULong()
                     val time = if (it.isNull(5)) null else it.getLong(5).takeIf { n -> n in 1..Long.MAX_VALUE / 1_000_000 }
                     // SAF timestamps are hints, never proof that two documents contain the same bytes.
-                    entries.add(described(path, directory, flags, creatable).copy(
+                    val entry = described(path, directory, flags, creatable).copy(
                         sizeBytes = size, modifiedNs = time?.times(1_000_000),
-                        weakMetadata = !directory && size != null && time != null))
-                    if (name.isNullOrEmpty() || '/' in name) continue
-                    if (files.put(path, document(child)) != null) throw VaultException.Conflict()
+                        weakMetadata = !directory && size != null && time != null)
+                    if (name.isNullOrEmpty() || '/' in name) {
+                        listing.add(entry, null)
+                        continue
+                    }
+                    listing.add(entry, document(child))
                     if (name.startsWith('.') || '\\' in name) continue
                     if (directory) {
-                        pending.add { visit(child, "$path/", flags and Document.FLAG_DIR_SUPPORTS_CREATE != 0) }
+                        pending.add {
+                            if (path in listing.files) visit(child, "$path/", flags and Document.FLAG_DIR_SUPPORTS_CREATE != 0)
+                        }
                     }
                 }
                 if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) || it.extras.containsKey(DocumentsContract.EXTRA_ERROR)) throw VaultException.Unavailable()
@@ -101,7 +106,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
             pending.forEach { it() }
         }
         visit(rootId, "", true)
-        return entries to files
+        return listing
     }
 
     private fun parent(path: String) = path.substringBeforeLast('/', "").let {
@@ -260,7 +265,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         val op = journal.pending()
         if (op != null) {
             if (!writable) throw VaultException.ReadOnly()
-            mutations++
+            lock.mutations++
             replay(op)
         }
         journal.finish()
@@ -332,7 +337,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
             val listing = siblings(expected)
             if (listing.any { it.first in technical }) return expected to listing
         }
-        val files = walk().second
+        val files = walk().files
         val found = files.keys.firstOrNull { it.substringAfterLast('/') in technical }
         val directory = found?.substringBeforeLast('/', "")?.let { if (it.isEmpty()) root else files.getValue(it) }
             ?: expected ?: return null
@@ -463,6 +468,33 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         }
         children.remove(path)
         Unit
+    }
+}
+
+internal class TreeLock { var mutations = 0 }
+
+private val treeLocks = ConcurrentHashMap<String, TreeLock>()
+
+internal fun treeLock(tree: Uri): TreeLock {
+    val key = tree.authority.orEmpty() + "/" + DocumentsContract.getTreeDocumentId(tree)
+    return treeLocks.computeIfAbsent(digest(key.toByteArray())) { TreeLock() }
+}
+
+internal class DocumentListing {
+    val entries = linkedMapOf<String, DocumentInfo>()
+    val files = mutableMapOf<String, Uri>()
+    val duplicates = mutableSetOf<String>()
+
+    fun add(entry: DocumentInfo, uri: Uri?) {
+        val path = entry.path
+        if (path in entries) {
+            files.remove(path)
+            duplicates.add(path)
+            entries[path] = entry.copy(available = false, canRecreate = false)
+        } else {
+            if (uri != null) files[path] = uri
+            entries[path] = entry
+        }
     }
 }
 

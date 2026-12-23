@@ -68,8 +68,14 @@ fun DatalithApp(lifecycle: Lifecycle) {
                 }
             }) {
                 ProvideTextStyle(fonts.body()) {
-                    if (vault.name.isEmpty() && vault.busy) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(text(TextKey.LOADING))
+                    if (vault.loadingFolder || vault.name.isEmpty() && vault.busy) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(text(TextKey.LOADING))
+                            if (vault.loadingFolder) {
+                                androidx.activity.compose.BackHandler { vault.cancelOpening() }
+                                TextButton(vault::cancelOpening) { Text(text(TextKey.CANCEL)) }
+                            }
+                        }
                     } else if (vault.name.isEmpty()) Home(vault, open)
                     else key(vault.activeTree) { Workspace(vault, open) }
                     if (vault.cacheWaiting) {
