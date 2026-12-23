@@ -9,6 +9,8 @@ pub enum VaultError {
     Unavailable,
     UnlistedChildren,
     Indexing,
+    /// Deletion refused: the volume could not put the item back. Nothing was removed.
+    CannotRestore,
 }
 
 impl std::fmt::Display for VaultError {
@@ -18,6 +20,7 @@ impl std::fmt::Display for VaultError {
             Self::ReadOnly => TextKey::ReadOnly,
             Self::Indexing => TextKey::StillLoading,
             Self::UnlistedChildren => TextKey::UnlistedChildren,
+            Self::CannotRestore => TextKey::CannotRestore,
             Self::Unavailable => TextKey::Unavailable,
         }))
     }
@@ -112,7 +115,7 @@ impl MobileVault {
             if item.can_recreate == Some(false)
                 && deleting.is_some_and(|root| std::path::Path::new(&item.path).starts_with(root))
             {
-                return Err(VaultError::Unavailable);
+                return Err(VaultError::CannotRestore);
             }
             if item.folder {
                 folders.push(item.path);

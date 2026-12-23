@@ -101,6 +101,9 @@ pub enum TextKey {
     ToggleSidebar,
     Format,
     ConflictCopies,
+    RecoveryCopies,
+    CannotRestore,
+    Downloading,
 }
 
 #[uniffi::export]
@@ -208,5 +211,8 @@ pub fn text(key: TextKey) -> String {
         TextKey::ToggleSidebar => "Show or hide files",
         TextKey::Format => "Format",
         TextKey::ConflictCopies => "Conflicting versions saved as copies: ",
+        TextKey::RecoveryCopies => "Export recovery copies",
+        TextKey::CannotRestore => "This volume cannot restore files safely. Nothing was deleted.",
+        TextKey::Downloading => "Downloading…",
     })
 }

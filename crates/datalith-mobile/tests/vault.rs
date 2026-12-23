@@ -1122,7 +1122,10 @@ fn check_retained_copy(data: &Path) {
     ));
     let catalog = vault.open_catalog(&dir.to_string_lossy()).unwrap();
     assert_eq!(wait(&catalog), IndexState::Ready);
-    assert!(catalog.delete_item("F").is_err());
+    assert!(matches!(
+        catalog.delete_item("F"),
+        Err(VaultError::CannotRestore)
+    ));
     assert_eq!(fs::read_dir(dir.join("F")).unwrap().count(), 2);
     let copies = catalog.recovery_copies().unwrap();
     assert_eq!(copies.len(), 1);
