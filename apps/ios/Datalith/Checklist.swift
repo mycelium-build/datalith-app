@@ -63,6 +63,15 @@ struct TaskMenus: ToolbarContent {
   }
 }
 
+extension Vault {
+  func tick(line: UInt64, rendered: String, success: @escaping () -> Void) {
+    guard rendered.utf8.elementsEqual(source.utf8) else { return }
+    let today = Date.now.formatted(
+      Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+    save({ toggleTask(source: $0, line: line, today: today) }, success: success)
+  }
+}
+
 struct Checklist: View {
   @Environment(Vault.self) var vault
   @Environment(Typography.self) var fonts
@@ -89,16 +98,21 @@ struct Checklist: View {
   }
   @Binding var position: ScrollPosition
   @State private var marked: UInt64?
-  @State private var result: TaskList?
+  @State private var result: (request: Request, list: TaskList)?
   private struct Request: Equatable {
+    let path: String?
     let source: String
     let options: TaskOptions
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.path == rhs.path && lhs.options == rhs.options && lhs.source.utf8.elementsEqual(rhs.source.utf8)
+    }
   }
 
   var body: some View {
-    let request = Request(source: vault.source, options: options)
+    let request = Request(path: vault.current?.path, source: vault.source, options: options)
     VStack(alignment: .leading, spacing: 0) {
-      if let result { content(result) } else { ProgressView() }
+      if let result { content(result.list, rendered: result.request) } else { ProgressView() }
     }
     .task(id: request) {
       let list = await Task.detached {
@@ -107,11 +121,11 @@ struct Checklist: View {
           source: request.source, filter: options.filter, priority: options.priority,
           sort: options.sort, reverse: options.reverse, query: options.query)
       }.value
-      if !Task.isCancelled { result = list }
+      if !Task.isCancelled { result = (request, list) }
     }
   }
 
-  @ViewBuilder private func content(_ list: TaskList) -> some View {
+  @ViewBuilder private func content(_ list: TaskList, rendered: Request) -> some View {
     let parents = parents(in: list.rows)
     let groups = Set(parents.values)
     let visible = list.rows.filter { row in
@@ -138,9 +152,8 @@ struct Checklist: View {
             isOn: Binding(
               get: { row.done },
               set: { _ in
-                let today = Date.now.formatted(
-                  Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
-                vault.save({ toggleTask(source: $0, line: row.line, today: today) }) {
+                guard rendered.path == vault.current?.path else { return }
+                vault.tick(line: row.line, rendered: rendered.source) {
                   haptic += 1
                 }
               })
@@ -168,7 +181,9 @@ struct Checklist: View {
           }.padding(.vertical, Tokens.space2).frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture {
-              guard !vault.readOnly, vault.taskDraft == nil else { return }
+              guard !vault.readOnly, vault.taskDraft == nil, rendered.path == vault.current?.path,
+                rendered.source.utf8.elementsEqual(vault.source.utf8)
+              else { return }
               let lines = vault.source.components(separatedBy: "\n")
               guard row.line < lines.count else { return }
               let original = lines[Int(row.line)].trimmingCharacters(in: .whitespacesAndNewlines)

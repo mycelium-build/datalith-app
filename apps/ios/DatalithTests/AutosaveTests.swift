@@ -191,6 +191,25 @@ final class AutosaveTests: XCTestCase {
     XCTAssertEqual(vault.source, "After link repair")
   }
 
+  @MainActor func testStaleTickCannotChangeAnotherRow() async throws {
+    let list = root.appending(component: "List.todotxt")
+    let latest = "Inserted\nOriginal\n"
+    try Data(latest.utf8).write(to: list)
+    let vault = Vault(core: session)
+    vault.current = try XCTUnwrap(try session.entries().first { $0.path == "List.todotxt" })
+    vault.source = latest
+    vault.tick(line: 0, rendered: "Original\n") { XCTFail("Stale tick accepted") }
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(try session.readText(path: "List.todotxt"), latest)
+    var ticked = false
+    vault.tick(line: 1, rendered: latest) { ticked = true }
+    while vault.busy { await Task.yield() }
+    XCTAssertTrue(ticked)
+    XCTAssertEqual(try session.readText(path: "List.todotxt"), vault.source)
+    XCTAssertTrue(vault.source.hasPrefix("Inserted\n"))
+    XCTAssertNotEqual(vault.source, latest)
+  }
+
   func testTaskDraftRecovery() throws {
     let url = root.appending(component: "task.draft")
     let edit = TaskDraft(line: 1, original: "Train", value: "Train de nuit")
