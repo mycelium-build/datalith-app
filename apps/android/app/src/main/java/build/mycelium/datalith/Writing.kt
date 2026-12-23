@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -235,7 +236,11 @@ internal fun WritingPage(
     val density = LocalDensity.current
     val selection = field.selection
     val source = field.text.toString()
-    val transform = styledSource(source, model, !editor.markdown)
+    // Replacing the transformation restarts the IME, even when only the styles changed.
+    val styled by rememberUpdatedState(styledSource(source, model, !editor.markdown))
+    val transform = remember(editor) {
+        OutputTransformation { styled?.let { with(it) { transformOutput() } } }
+    }
     var placed by remember(editor) { mutableStateOf(position.entry == null) }
     var top by remember(editor) { mutableIntStateOf(0) }
     LaunchedEffect(layout, placed, selection, blocks, top) {
@@ -249,7 +254,7 @@ internal fun WritingPage(
     val reserve = with(density) { (Tokens.rowAndroid + Tokens.space4).toPx() }
     LaunchedEffect(layout, selection, scroll.viewportSize) {
         val result = layout ?: return@LaunchedEffect
-        if (result.layoutInput.text.text != field.text.toString() || scroll.viewportSize == 0) return@LaunchedEffect
+        if (result.layoutInput.text.text != source || scroll.viewportSize == 0) return@LaunchedEffect
         val caret = result.getCursorRect(selection.end)
         if (!placed) {
             val anchor = position.entry ?: return@LaunchedEffect

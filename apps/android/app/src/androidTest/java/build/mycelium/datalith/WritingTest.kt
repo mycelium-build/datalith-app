@@ -1,10 +1,15 @@
 package build.mycelium.datalith
 
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -14,6 +19,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import build.mycelium.datalith.core.*
 import java.util.UUID
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import org.junit.Assert.*
 import org.junit.Rule
@@ -21,6 +27,68 @@ import org.junit.Test
 
 class WritingTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun stylingKeepsOneKeyboardSession() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val context = compose.activity
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val vault = Vault(context, scope)
+        val folder = Folder(context, tree)
+        val path = "${UUID.randomUUID()}.md"
+        val initial = "# A"
+        folder.create(path, false, initial.toByteArray())
+        try {
+            compose.runOnIdle { vault.open(tree) }
+            compose.waitUntil(20_000) { !vault.busy && vault.indexState == IndexState.READY }
+            compose.runOnIdle { vault.select(vault.entries.single { it.path == path }) }
+            compose.waitUntil(10_000) { !vault.busy && vault.current?.path == path }
+            compose.runOnIdle { vault.beginEditing(initial.length) }
+            val fonts = Fonts(context)
+            val connections = mutableListOf<InputConnection>()
+            compose.setContent {
+                InterceptPlatformTextInput({ request, _ ->
+                    connections.add(request.createInputConnection(EditorInfo()))
+                    awaitCancellation()
+                }) {
+                    CompositionLocalProvider(LocalFonts provides fonts) {
+                        MaterialExpressiveTheme { Document(vault) }
+                    }
+                }
+            }
+            val field = compose.onNode(hasSetTextAction())
+            field.assertIsFocused()
+            val input = compose.runOnIdle { connections.last() }
+            var expected = initial
+            for (key in "ndroid") {
+                compose.runOnIdle { assertTrue(input.commitText(key.toString(), 1)) }
+                expected += key
+                compose.waitUntil(5_000) {
+                    val results = mutableListOf<TextLayoutResult>()
+                    field.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+                    val styled = results.single().layoutInput.text
+                    styled.text == expected && styled.spanStyles.any { it.end == expected.length }
+                }
+                compose.runOnIdle {
+                    assertEquals(1, connections.size)
+                    assertEquals(TextRange(expected.length), vault.editor?.field?.selection)
+                }
+            }
+            compose.onNodeWithContentDescription(text(TextKey.SAVE)).performClick()
+            compose.waitUntil(15_000) { !vault.busy && !vault.editing }
+            folder.list()
+            assertEquals(expected, String(folder.read(path)))
+        } finally {
+            compose.runOnUiThread {
+                if (vault.draft?.path == path) vault.endInput()
+                vault.close()
+                scope.cancel()
+            }
+            folder.list()
+            folder.delete(path, folder.read(path))
+        }
+    }
 
     @Test fun oneSwipeReachesTheLastKeyAt360dp() {
         val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
