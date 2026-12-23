@@ -14,7 +14,7 @@ internal enum class Input { NOTE, NAME, TASK, ADD, SUBTASK, CELL, CHANGE }
 
 internal data class Draft(
     val path: String, val expected: String, val value: String, val input: Input,
-    val line: ULong? = null, val date: String? = null, val property: String? = null,
+    val line: ULong? = null, val date: String? = null, val property: String? = null, val saving: String? = null,
 ) {
     // A task sheet uses the notes writer with a source line. TASK is the old raw-line journal.
     val taskSheet get() = input == Input.NOTE && line != null
@@ -87,7 +87,8 @@ internal class DraftFile(context: Context, tree: Uri) {
         val data = JSONObject(file.readBytes().decodeToString(throwOnInvalidSequence = true))
         return Draft(data.getString("path"), data.getString("expected"), data.getString("value"),
             Input.valueOf(data.getString("input")), data.optString("line").toULongOrNull(),
-            data.optString("date").ifEmpty { null }, data.optString("property").ifEmpty { null })
+            data.optString("date").ifEmpty { null }, data.optString("property").ifEmpty { null },
+            if (data.has("saving")) data.getString("saving") else null)
     }
 
     fun write(draft: Draft) = synchronized(Companion) {
@@ -95,7 +96,8 @@ internal class DraftFile(context: Context, tree: Uri) {
         if (!local.exists() && !file.exists()) local.createNewFile()
         val bytes = JSONObject().put("path", draft.path).put("expected", draft.expected)
             .put("input", draft.input.name).put("line", draft.line?.toString()).put("date", draft.date)
-            .put("property", draft.property).put("value", draft.value).toString().toByteArray()
+            .put("property", draft.property).put("saving", draft.saving?.takeUnless { it == draft.value })
+            .put("value", draft.value).toString().toByteArray()
         temp.outputStream().use {
             it.write(bytes)
             it.fd.sync()

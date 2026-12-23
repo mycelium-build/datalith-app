@@ -26,7 +26,7 @@ class TasksTest {
         val folder = Folder(context, tree)
         val id = UUID.randomUUID().toString()
         val path = "$id.todotxt"
-        val draft = Draft(path, "Original", "Typed locally", Input.NOTE, 0u)
+        val draft = Draft(path, "Original", "Typed locally", Input.NOTE, 0u, saving = "Intermediate")
         val journal = DraftFile(context, tree)
         assertNull(journal.read())
         folder.create(path, false, "External".toByteArray())

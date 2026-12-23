@@ -261,13 +261,21 @@ class VaultTest(private val tree: Uri) {
         start(context.filesDir.path)
         val folder = Folder(context, tree)
         val scope = MainScope()
-        val vault = onMain { Vault(context, scope) }
         val tasks = item.endsWith(".todotxt")
         val blank = item.endsWith(".blank.todotxt")
         val typed = if (blank) "original" else "café 🍊 $item"
         val original = if (tasks) "(B) 2026-01-03 original id:1\r\n\tChild\r\nOther" else "original"
         val expected = if (blank) original.replace("(B)", "(A)") else original.replace("original", typed)
-        if (args.getString("killAt") != null) {
+        val killAt = args.getString("killAt")
+        fun kill() = android.os.Process.killProcess(android.os.Process.myPid())
+        lateinit var vault: Vault
+        vault = onMain {
+            Vault(context, scope) { step ->
+                if (killAt != null && step == "prepared") onMain { vault.changeInput(typed) }
+                if (step == killAt) kill()
+            }
+        }
+        if (killAt != null) {
             folder.create(item, false, original.toByteArray())
             onMain { vault.open(tree) }
             await("open") { !vault.busy && vault.indexState == IndexState.READY }
@@ -278,12 +286,17 @@ class VaultTest(private val tree: Uri) {
                 if (blank) {
                     vault.changeTask(setTaskPriority(vault.taskTemplate, 0u, "A"), "Changed")
                     vault.changeInput("  ")
-                } else vault.changeInput(typed)
-                android.os.Process.killProcess(android.os.Process.myPid())
+                } else vault.changeInput(if (killAt == "input") typed else "intermediate")
+                if (killAt == "input") kill()
+                vault.background()
             }
+            await("first save") { vault.source == original.replace("original", "intermediate") }
+            if (killAt == "journaled") kill()
+            fail("Did not reach $killAt")
         } else {
             onMain { vault.resume() }
             await("restored") { !vault.busy && vault.current?.path == item }
+            assertFalse(onMain { vault.conflict })
             if (tasks) {
                 assertEquals(typed, onMain { vault.taskText })
                 assertEquals(expected, onMain { vault.draft?.value })

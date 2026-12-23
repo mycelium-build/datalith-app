@@ -23,7 +23,8 @@ import kotlinx.coroutines.sync.withLock
 
 data class Recent(val tree: Uri, val name: String)
 
-class Vault(private val context: Context, private val scope: CoroutineScope) {
+class Vault(private val context: Context, private val scope: CoroutineScope,
+    private val providerStep: (String) -> Unit = {}) {
     private val resolver = context.contentResolver
     private val prefs = context.getSharedPreferences("vaults", Context.MODE_PRIVATE)
     private var folder by mutableStateOf<Folder?>(null)
@@ -478,7 +479,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
                 }
                 ensureActive()
                 DraftFile.migrate(context)
-                val value = Folder(context, tree)
+                val value = Folder(context, tree, providerStep)
                 ensureActive()
                 val opened = MobileVault(value, !value.writable)
                 pendingSession = opened
@@ -560,13 +561,18 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
             return
         }
         // Old task journals contain just one raw line. Reconstruct only against their own snapshot.
-        val restored = if (saved.input == Input.TASK && value != null && saved.line != null &&
-            taskDescription(value, saved.line) != null) saved.copy(input = Input.NOTE, value = value) else saved
+        val restored = when {
+            saved.input == Input.TASK && value != null && saved.line != null && taskDescription(value, saved.line) != null ->
+                saved.copy(input = Input.NOTE, value = value)
+            saved.input == Input.NOTE && latest != null && latest == saved.saving ->
+                saved.copy(expected = latest, saving = null)
+            else -> saved
+        }
         draft = restored
         if (restored.taskSheet) startTask(restored)
         else if (restored.input == Input.NOTE) startEditor(restored.value, restored.value.length)
         restoredDraft = file?.restored == true
-        if (restoredDraft || value == null || latest != saved.expected || readOnly ||
+        if (restoredDraft || value == null || latest != restored.expected || readOnly ||
             restored.input == Input.TASK || restored.input == Input.CHANGE) conflict = true
         else if (editing) background()
     }
@@ -770,6 +776,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
                 }
                 break
             }
+            // The journal already holds this value. A keystroke during the write must retain it too.
+            draft = active.copy(saving = active.value)
             if (!write(active, active.value)) return false
             // A newer change already has its own timer. Only navigation has to drain it.
             if (!drain && draft?.value != active.value) break
@@ -811,7 +819,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         generation++
         val latest = requireNotNull(draft)
         if (active.input == Input.NOTE) {
-            draft = latest.copy(expected = value)
+            draft = latest.copy(expected = value, saving = null)
             if (value != latest.value) checkpoint(requireNotNull(draft))
         }
         settle()
