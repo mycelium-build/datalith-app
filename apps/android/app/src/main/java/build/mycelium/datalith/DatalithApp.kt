@@ -210,7 +210,7 @@ fun confirmDiscard(changed: () -> Boolean, close: () -> Unit): () -> Unit {
         val keep = { confirming = false }
         AlertDialog(onDismissRequest = keep, title = { Text(text(TextKey.DISCARD_CHANGES)) },
             confirmButton = {
-                TextButton({ confirming = false; close() }, colors = neutralButtonColors()) { Text(text(TextKey.DISCARD)) }
+                TextButton({ confirming = false; close() }, colors = destructiveButtonColors()) { Text(text(TextKey.DISCARD)) }
             },
             dismissButton = {
                 TextButton(keep, colors = neutralButtonColors()) { Text(text(TextKey.KEEP_EDITING)) }

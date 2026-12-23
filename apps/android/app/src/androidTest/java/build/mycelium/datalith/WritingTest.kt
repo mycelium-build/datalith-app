@@ -4,6 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextRange
 import androidx.core.net.toUri
@@ -18,6 +21,50 @@ import org.junit.Test
 
 class WritingTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun oneSwipeReachesTheLastKeyAt360dp() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val context = compose.activity
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val vault = Vault(context, scope)
+        val folder = Folder(context, tree)
+        val path = "${UUID.randomUUID()}.md"
+        val initial = "🌿 blue\n\n- first\n- parent\n  - child"
+        folder.create(path, false, initial.toByteArray())
+        try {
+            compose.runOnIdle { vault.open(tree) }
+            compose.waitUntil(20_000) { !vault.busy && vault.entries.isNotEmpty() }
+            compose.runOnIdle { vault.select(vault.entries.single { it.path == path }) }
+            compose.waitUntil(10_000) { !vault.busy && vault.current?.path == path }
+            compose.runOnIdle { vault.beginEditing(0) }
+            val fonts = Fonts(context)
+            compose.setContent {
+                val density = Density(context.resources.displayMetrics.widthPixels / 360f)
+                CompositionLocalProvider(LocalFonts provides fonts, LocalDensity provides density) {
+                    MaterialExpressiveTheme { Document(vault) }
+                }
+            }
+            fun button(key: TextKey) = compose.onNodeWithContentDescription(text(key))
+            val fixed = listOf(TextKey.UNDO, TextKey.REDO, TextKey.SAVE)
+            val before = fixed.map { button(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+            button(TextKey.BOLD).assertIsDisplayed()
+            button(TextKey.ITALIC).assertIsDisplayed()
+            button(TextKey.LINK).assertIsDisplayed()
+            button(TextKey.HEADING).assertIsDisplayed().performTouchInput {
+                swipe(center, center - Offset(width * 2f, 0f), 250)
+            }
+            button(TextKey.ADD_TASK).assertIsDisplayed()
+            val last = button(TextKey.FIND_IN_NOTE).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertEquals(before.last().width, last.width, 1f)
+            assertEquals(before, fixed.map { button(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot })
+            compose.runOnIdle { vault.home() }
+            compose.waitUntil(10_000) { !vault.busy && vault.name.isEmpty() }
+        } finally {
+            compose.runOnUiThread { vault.close(); scope.cancel() }
+            folder.delete(path, initial.toByteArray())
+        }
+    }
 
     @Test fun formattingAndNestedLists() {
         val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return

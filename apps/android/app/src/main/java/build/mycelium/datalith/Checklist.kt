@@ -192,10 +192,10 @@ private fun TaskActions(vault: Vault, source: String, row: TaskRow, options: Tas
                 }, enabled = selected.selectedDateMillis != null) { Text(text(TextKey.SAVE)) }
             }, dismissButton = {
                 Row {
-                    if (row.date.isNotEmpty()) TextButton({ change { setTaskDate(it, line, "") } }) {
+                    if (row.date.isNotEmpty()) TextButton({ change { setTaskDate(it, line, "") } }, colors = destructiveButtonColors()) {
                         Text(text(TextKey.REMOVE))
                     }
-                    TextButton({ menu = null }) { Text(text(TextKey.CANCEL)) }
+                    TextButton({ menu = null }, colors = neutralButtonColors()) { Text(text(TextKey.CANCEL)) }
                 }
             }) { DatePicker(selected) }
     }
@@ -213,9 +213,9 @@ private fun TaskActions(vault: Vault, source: String, row: TaskRow, options: Tas
                     options.deletion = deletion
                     options.collapsed.clear()
                 }
-            }) { Text(text(TextKey.DELETE)) }
+            }, colors = destructiveButtonColors()) { Text(text(TextKey.DELETE)) }
         },
-        dismissButton = { TextButton({ menu = null }) { Text(text(TextKey.CANCEL)) } })
+        dismissButton = { TextButton({ menu = null }, colors = neutralButtonColors()) { Text(text(TextKey.CANCEL)) } })
 }
 
 private const val MILLIS_PER_DAY = 86_400_000L

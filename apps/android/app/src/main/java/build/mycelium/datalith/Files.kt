@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.style.TextOverflow
 import build.mycelium.datalith.core.*
 
+internal val Entry.openable get() = readable || icon == "image"
+
 fun visibleEntries(entries: List<Entry>, expanded: Collection<String>): List<Entry> {
     val children = entries.groupBy { it.parent }
     fun visit(parent: String): List<Entry> = children[parent].orEmpty().flatMap {
@@ -62,7 +64,8 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
     val accent = rgba(colors().accent)
     Column(Modifier.fillMaxSize().padding(horizontal = Tokens.space4)) {
         Title(text(TextKey.FILES), Modifier.padding(vertical = Tokens.space6, horizontal = Tokens.space2))
-        RecoveryMenu(vault)
+        var recovery by remember { mutableStateOf(false) }
+        if (recovery) RecoveryMenu(vault) { recovery = false }
         val enabled = !vault.busy && (!vault.composing || vault.editing)
         LazyColumn(Modifier.weight(1f), state = state) {
             if (vault.entries.isEmpty() || vault.indexState == IndexState.ERROR) item {
@@ -93,7 +96,7 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
                     }
                 }, shape = RectangleShape,
                     color = if (selected) rgba(colors().selection) else Color.Transparent,
-                    contentColor = if (selected) accent else if (!item.folder && !item.readable) rgba(colors().textMuted)
+                    contentColor = if (selected) accent else if (!item.folder && !item.openable) rgba(colors().textMuted)
                         else rgba(colors().text),
                 ) {
                     Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid + Tokens.space1)
@@ -140,6 +143,18 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
                         mapOf(TextKey.NEW_NOTE to "note", TextKey.NEW_FOLDER to "folder", TextKey.NEW_TASKS to "todo",
                             TextKey.NEW_BASE to "base").forEach { (type, icon) ->
                             DropdownMenuItem({ Text(text(type)) }, { create = false; choose(type) }, leadingIcon = { Pixel(icon) })
+                        }
+                        val newest = vault.undoOptions.firstOrNull()
+                        if (newest != null || vault.recoveryCopies.isNotEmpty()) {
+                            HorizontalDivider()
+                            if (newest != null) DropdownMenuItem({
+                                Text(text(TextKey.UNDO) + " " + newest.path.substringAfterLast('/'))
+                            }, { create = false; vault.undoDelete(newest) }, enabled = !vault.composing &&
+                                newest.occupiedPath == null && newest.missingParent == null,
+                                leadingIcon = { Pixel("undo") })
+                            val label = if (newest == null) TextKey.RECOVERY_COPIES else TextKey.UNDO_OPTIONS
+                            DropdownMenuItem({ Text(text(label)) }, { create = false; recovery = true },
+                                enabled = !vault.composing, leadingIcon = { Pixel("trash") })
                         }
                     }
                 }
@@ -189,7 +204,7 @@ private fun InputDialog(key: TextKey, action: TextKey, close: () -> Unit, initia
             LaunchedEffect(Unit) { focus.requestFocus() }
         },
         confirmButton = {
-            TextButton({ submit(value.text); close() }, colors = neutralButtonColors(),
+            TextButton({ submit(value.text); close() },
                 enabled = validName(value.text)) { Text(text(action)) }
         },
         dismissButton = { TextButton(cancel, colors = neutralButtonColors()) { Text(text(TextKey.CANCEL)) } })

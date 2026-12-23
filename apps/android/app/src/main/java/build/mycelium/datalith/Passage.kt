@@ -67,18 +67,28 @@ internal fun sourceModel(vault: Vault, source: String): ReaderModel? {
 }
 
 @Composable
-internal fun styledSource(source: String, model: ReaderModel?): OutputTransformation? {
-    if (model == null) return null
+internal fun styledSource(source: String, model: ReaderModel?, yaml: Boolean): OutputTransformation? {
+    if (model == null && !yaml) return null
     val fonts = LocalFonts.current
     val first = fonts.title(1, fonts.serifHeadings).toSpanStyle()
     val heading = fonts.title(2, fonts.serifHeadings).toSpanStyle()
     val muted = SpanStyle(color = rgba(colors().textMuted))
     val code = SpanStyle(fontFamily = fonts.family(TextKey.CODE), background = rgba(colors().surfaceSunken))
     val link = SpanStyle(color = rgba(colors().textLink))
-    return remember(model, first, heading, muted, code, link) {
+    return remember(source, model, first, heading, muted, code, link) {
         OutputTransformation {
             if (asCharSequence().toString() != source) return@OutputTransformation
-            for (block in model.blocks) {
+            val limit = if (yaml) source.length else if (source.startsWith("---\n") || source.startsWith("---\r\n"))
+                frontEnd.find(source, 4)?.range?.first ?: 0 else 0
+            if (limit > 0) {
+                val header = source.substring(0, limit)
+                for (match in yamlKey.findAll(header)) {
+                    val key = requireNotNull(match.groups[1]).range
+                    addStyle(link, key.first, key.last + 1)
+                }
+                for (comment in yamlComment.findAll(header)) addStyle(muted, comment.range.first, comment.range.last + 1)
+            }
+            for (block in model?.blocks.orEmpty()) {
                 val start = block.sourceStart.toInt()
                 val end = block.sourceEnd.toInt()
                 val spans = when (val content = block.content) {
@@ -109,3 +119,7 @@ internal fun styledSource(source: String, model: ReaderModel?): OutputTransforma
         }
     }
 }
+
+private val yamlKey = Regex("""(?m)^[ \t]*(?:-[ \t]+)?([^\s:#][^:\n\r]*?:)(?=\s|$)""")
+private val yamlComment = Regex("""(?m)^[ \t]*#.*$""")
+private val frontEnd = Regex("""(?m)^(?:---|\.\.\.)[ \t]*\r?$""")

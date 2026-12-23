@@ -102,7 +102,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     var lostAccess by mutableStateOf<Uri?>(null)
     var removing by mutableStateOf<Recent?>(null)
     private var unavailable by mutableStateOf<String?>(null)
-    val canEdit get() = !readOnly && current?.path != unavailable && current?.path !in folder?.partial.orEmpty()
+    val canEdit get() = current?.readable == true && !readOnly && current?.path != unavailable && current?.path !in folder?.partial.orEmpty()
     var generation by mutableIntStateOf(0)
     private var recoveryVersion = 0
 
@@ -229,6 +229,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     }
     // A previous scan may still be loading. Only the displayed document gates input.
     private suspend fun reread(item: Entry) {
+        if (item.icon == "image") return
         val latest = try {
             withContext(Dispatchers.IO) { read(item.path) }
         } catch (e: CancellationException) {
@@ -453,7 +454,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         val path = saved?.path ?: if (reopen) prefs.getString("file:$identity", default) else default
         prefs.edit { putString("last", identity) }
         if (path == null) return
-        val entry = entries.find { it.readable && it.path == path }
+        val entry = entries.find { it.openable && it.path == path }
         if (saved == null) {
             if (entry != null) display(entry, 0)
             return
@@ -493,7 +494,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
 
     fun follow(target: String) = perform {
         val path = withContext(Dispatchers.Default) {
-            linkPath(entries.filter { it.readable }.map { it.path }, current?.path.orEmpty(), target)
+            linkPath(entries.filter { it.openable }.map { it.path }, current?.path.orEmpty(), target)
         }
         entries.find { it.path == path }?.let { display(it, 0) } ?: run { error = text(TextKey.UNAVAILABLE) }
     }
@@ -504,11 +505,11 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     fun select(entry: Entry, travel: Int = 0) = perform { display(entry, travel) }
 
     private suspend fun display(entry: Entry, travel: Int) {
-        if (!entry.readable || folder?.partial?.contains(entry.path) == true) {
-            error = text(if (entry.readable) TextKey.DOWNLOADING else TextKey.UNSUPPORTED)
+        if (!entry.openable || folder?.partial?.contains(entry.path) == true) {
+            error = text(if (entry.openable) TextKey.DOWNLOADING else TextKey.UNSUPPORTED)
             return
         }
-        val content = withContext(Dispatchers.IO) { read(entry.path) }
+        val content = if (entry.icon == "image") "" else withContext(Dispatchers.IO) { read(entry.path) }
         unavailable = null
         current?.takeIf { it != entry }?.let {
             if (travel == 0) {
@@ -854,7 +855,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
             val updated = byPath[newPath(active.path)]
             current = updated
             if (updated != null) {
-                source = withContext(Dispatchers.IO) { read(updated.path) }
+                source = if (updated.icon == "image") "" else withContext(Dispatchers.IO) { read(updated.path) }
                 reveal(updated)
             }
         }
@@ -867,7 +868,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
 
     fun duplicate(item: Entry) = perform {
         val path = mutateIndexed { index -> index.duplicate(item.path) }
-        entries.find { it.path == path && it.readable }?.let { display(it, 0) }
+        entries.find { it.path == path && it.openable }?.let { display(it, 0) }
     }
 
     fun delete(item: Entry) = perform {

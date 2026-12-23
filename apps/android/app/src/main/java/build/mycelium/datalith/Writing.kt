@@ -117,38 +117,38 @@ internal fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester) {
     val surface = rgba(colors().surface)
     Row(Modifier.fillMaxWidth().reserveDrag(vault).background(surface).padding(vertical = Tokens.space2),
         verticalAlignment = Alignment.CenterVertically) {
+        @Composable fun command(key: TextKey, icon: String? = null, selected: Boolean = false, possible: Boolean = true) {
+            val usable = possible && (enabled || key == TextKey.SAVE && !vault.busy)
+            val tint = rgba(if (selected) colors().accent else colors().text).copy(
+                alpha = if (usable) 1f else Tokens.opacityDisabled)
+            IconButton({ perform(key) }, Modifier.size(Tokens.rowAndroid).named(key)
+                .focusProperties { canFocus = false }.semantics { this.selected = selected }
+                .background(if (selected) rgba(colors().selection) else Color.Transparent)
+                .then(if (selected) Modifier.border(Tokens.focusWidth, tint) else Modifier),
+                enabled = usable) {
+                if (icon != null) Box(if (key == TextKey.REDO) Modifier.scale(-1f, 1f) else Modifier) {
+                    Pixel(icon, tint = tint)
+                } else {
+                    val italic = key == TextKey.ITALIC
+                    val label = when (key) { TextKey.BOLD -> "B"; TextKey.ITALIC -> "I"; else -> "H" }
+                    Text(label, color = tint, style = LocalFonts.current.body(bold = !italic),
+                        fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal)
+                }
+            }
+        }
+        command(TextKey.UNDO, "undo", possible = editor.canUndo)
+        command(TextKey.REDO, "undo", possible = editor.canRedo)
         Row(Modifier.weight(1f).drawWithContent {
             drawContent()
-            val fade = Tokens.space4.toPx()
+            val fade = Tokens.space8.toPx()
             fun shade(x: Float, left: Boolean) {
-                val colors = listOf(surface, Color.Transparent)
+                val colors = listOf(surface, surface.copy(alpha = .92f), surface.copy(alpha = 0f))
                 drawRect(Brush.horizontalGradient(if (left) colors else colors.reversed(), x, x + fade),
                     Offset(x, 0f), Size(fade, size.height))
             }
             if (scroll.canScrollForward) shade(size.width - fade, false)
             if (scroll.canScrollBackward) shade(0f, true)
         }.horizontalScroll(scroll), horizontalArrangement = Arrangement.Center) {
-            @Composable fun command(key: TextKey, icon: String? = null, selected: Boolean = false, possible: Boolean = true) {
-                val usable = possible && (enabled || key == TextKey.SAVE && !vault.busy)
-                val tint = rgba(if (selected) colors().accent else colors().text).copy(
-                    alpha = if (usable) 1f else Tokens.opacityDisabled)
-                IconButton({ perform(key) }, Modifier.size(Tokens.rowAndroid).named(key)
-                    .focusProperties { canFocus = false }.semantics { this.selected = selected }
-                    .background(if (selected) rgba(colors().selection) else Color.Transparent)
-                    .then(if (selected) Modifier.border(Tokens.focusWidth, tint) else Modifier),
-                    enabled = usable) {
-                    if (icon != null) Box(if (key == TextKey.REDO) Modifier.scale(-1f, 1f) else Modifier) {
-                        Pixel(icon, tint = tint)
-                    } else {
-                        val italic = key == TextKey.ITALIC
-                        val label = when (key) { TextKey.BOLD -> "B"; TextKey.ITALIC -> "I"; else -> "H" }
-                        Text(label, color = tint, style = LocalFonts.current.body(bold = !italic),
-                            fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal)
-                    }
-                }
-            }
-            command(TextKey.UNDO, "undo", possible = editor.canUndo)
-            command(TextKey.REDO, "undo", possible = editor.canRedo)
             if (editor.markdown) {
                 command(TextKey.BOLD, selected = active?.bold == true)
                 command(TextKey.ITALIC, selected = active?.italic == true)
@@ -219,7 +219,7 @@ internal fun WritingPage(
     val density = LocalDensity.current
     val selection = field.selection
     val source = field.text.toString()
-    val transform = styledSource(source, model)
+    val transform = styledSource(source, model, !editor.markdown)
     var placed by remember(editor) { mutableStateOf(position.entry == null) }
     var top by remember(editor) { mutableIntStateOf(0) }
     LaunchedEffect(layout, placed, selection, blocks, top) {

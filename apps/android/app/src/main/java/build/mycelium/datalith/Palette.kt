@@ -37,3 +37,7 @@ fun rgba(value: UInt): Color {
     fun channel(shift: Int) = (value shr shift and 0xFFu).toInt()
     return Color(channel(24), channel(16), channel(8), channel(0))
 }
+
+@Composable
+internal fun destructiveButtonColors() = androidx.compose.material3.ButtonDefaults.textButtonColors(
+    contentColor = androidx.compose.material3.MaterialTheme.colorScheme.error)

@@ -3,6 +3,7 @@ package build.mycelium.datalith
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -131,7 +132,13 @@ fun Document(vault: Vault) {
     val pageInsets = if (readingPage) safe.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) else safe
     Box(Modifier.fillMaxSize().windowInsetsPadding(pageInsets).imePadding()
         .then(if (scroll != null) Modifier.nestedScroll(scroll) else Modifier)) {
-        if (editor != null) {
+        if (file?.icon == "image") {
+            val scrollImage = androidx.compose.foundation.rememberScrollState()
+            Box(Modifier.fillMaxSize().padding(bottom = Tokens.rowAndroid * 2)
+                .verticalScroll(scrollImage), contentAlignment = Alignment.Center) {
+                Media(vault, remember(file.path, vault.generation) { Images() }, Destination.Local(file.path), file.title)
+            }
+        } else if (editor != null) {
             val focus = remember { FocusRequester() }
             WritingPage(vault, editor, focus, model, blocks, position)
             LaunchedEffect(editor) {
@@ -194,7 +201,7 @@ fun Document(vault: Vault) {
             }
             val padding = PaddingValues(horizontal = Tokens.space2)
             if (!vault.canEdit || file == null) {
-                HorizontalFloatingToolbar(true, modifier = bottom.padding(bottom = Tokens.space4),
+                HorizontalFloatingToolbar(true, modifier = bottom.padding(bottom = Tokens.space4).height(Tokens.rowAndroid + Tokens.space4),
                     contentPadding = padding, scrollBehavior = scroll, content = actions)
             } else {
                 val primary = if (isList) TextKey.ADD else TextKey.EDIT

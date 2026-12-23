@@ -30,17 +30,18 @@ fun Recovery(vault: Vault) {
         (vault.conflict || vault.saveError) && active != null -> AlertDialog(onDismissRequest = {},
             text = { Text(text(if (vault.conflict) TextKey.CONFLICT else TextKey.UNAVAILABLE) + "\n" + active.path) },
             confirmButton = {
-                Column {
-                    if (!vault.conflict) TextButton({ vault.saveError = false }) { Text(text(TextKey.KEEP_EDITING)) }
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (!vault.conflict) TextButton({ vault.saveError = false }, colors = neutralButtonColors()) { Text(text(TextKey.KEEP_EDITING)) }
                     TextButton({ vault.resolveConflict(true) }, enabled = !vault.busy && !vault.readOnly) {
                         Text(text(TextKey.KEEP_COPY))
                     }
-                    TextButton({ vault.resolveConflict(false) }, enabled = !vault.busy) { Text(text(TextKey.RELOAD)) }
-                    TextButton({ export.launch(active.path.substringAfterLast('/')) }, enabled = !vault.busy) {
+                    TextButton({ vault.resolveConflict(false) }, colors = neutralButtonColors(), enabled = !vault.busy) { Text(text(TextKey.RELOAD)) }
+                    TextButton({ export.launch(active.path.substringAfterLast('/')) }, colors = neutralButtonColors(), enabled = !vault.busy) {
                         Text(text(TextKey.EXPORT_DRAFT))
                     }
                     val discard = confirmDiscard({ true }) { vault.endInput(); vault.refreshIndex() }
-                    TextButton(discard, enabled = !vault.busy) { Text(text(TextKey.DISCARD)) }
+                    HorizontalDivider(Modifier.padding(vertical = Tokens.space2))
+                    TextButton(discard, colors = destructiveButtonColors(), enabled = !vault.busy) { Text(text(TextKey.DISCARD)) }
                 }
             })
         paths.isNotEmpty() && paths != shown && !vault.busy -> {
@@ -54,27 +55,21 @@ fun Recovery(vault: Vault) {
 }
 
 @Composable
-fun RecoveryMenu(vault: Vault) {
+fun RecoveryMenu(vault: Vault, close: () -> Unit) {
     if (vault.undoOptions.isEmpty() && vault.recoveryCopies.isEmpty()) return
-    var showing by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<RecoveryCopy?>(null) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) selected?.let { vault.export(uri, it) }
         selected = null
     }
     val label = if (vault.undoOptions.isEmpty()) TextKey.RECOVERY_COPIES else TextKey.UNDO_OPTIONS
-    TextButton({ showing = true }, colors = neutralButtonColors(), enabled = !vault.busy && !vault.composing) {
-        Pixel("undo")
-        Spacer(Modifier.width(Tokens.space2))
-        Text(text(label))
-    }
-    if (showing) AlertDialog(onDismissRequest = { showing = false },
+    AlertDialog(onDismissRequest = close,
         title = { Text(text(label)) }, text = {
             LazyColumn {
                 items(vault.undoOptions, key = { it.id }) { item ->
                     val obstacle = item.occupiedPath?.let { text(TextKey.OCCUPIED_PATH) + it }
                         ?: item.missingParent?.let { text(TextKey.MISSING_PARENT) + it }
-                    ListItem(onClick = { showing = false; vault.undoDelete(item) },
+                    ListItem(onClick = { close(); vault.undoDelete(item) },
                         leadingContent = { Pixel("undo") },
                         supportingContent = { if (obstacle != null) Text(obstacle) }) { Text(item.path) }
                 }
@@ -86,7 +81,7 @@ fun RecoveryMenu(vault: Vault) {
                     }, leadingContent = { Pixel("download") }) { Text(copy.originalPath) }
                 }
             }
-        }, confirmButton = { TextButton({ showing = false }) { Text(text(TextKey.CLOSE)) } })
+        }, confirmButton = { TextButton(close, colors = neutralButtonColors()) { Text(text(TextKey.CLOSE)) } })
 }
 
 internal data class Offline(val tree: Uri, val draft: Draft?, val copies: List<RecoveryCopy>, val failed: Boolean)
@@ -128,7 +123,7 @@ private fun OfflineDialog(vault: Vault, tree: Uri, removing: Recent?) = key(tree
                 if (data?.failed == true) Text(text(TextKey.UNAVAILABLE))
                 data?.draft?.let { draft ->
                     Text(draft.path)
-                    TextButton({ selected = null; export.launch(draft.path.substringAfterLast('/')) }) {
+                    TextButton({ selected = null; export.launch(draft.path.substringAfterLast('/')) }, colors = neutralButtonColors()) {
                         Text(text(TextKey.EXPORT_DRAFT))
                     }
                 }
@@ -137,7 +132,7 @@ private fun OfflineDialog(vault: Vault, tree: Uri, removing: Recent?) = key(tree
                     TextButton({
                         selected = copy
                         export.launch(copy.exportName())
-                    }) {
+                    }, colors = neutralButtonColors()) {
                         Pixel("download")
                         Text(copy.originalPath)
                     }
@@ -147,7 +142,7 @@ private fun OfflineDialog(vault: Vault, tree: Uri, removing: Recent?) = key(tree
         confirmButton = {
             val result = chosen
             when {
-                removing != null -> TextButton({ vault.forget(removing) }, enabled = !vault.busy && data?.failed == false) {
+                removing != null -> TextButton({ vault.forget(removing) }, colors = destructiveButtonColors(), enabled = !vault.busy && data?.failed == false) {
                     Text(text(TextKey.REMOVE))
                 }
                 result != null && sameTree(tree, result) -> TextButton({ vault.reconnect(result) }, enabled = !vault.busy) {
@@ -156,7 +151,7 @@ private fun OfflineDialog(vault: Vault, tree: Uri, removing: Recent?) = key(tree
                 else -> TextButton({ chosen = null; picker.launch(tree) }) { Text(text(TextKey.PICK_AGAIN)) }
             }
         },
-        dismissButton = { TextButton(dismiss) { Text(text(TextKey.CLOSE)) } })
+        dismissButton = { TextButton(dismiss, colors = neutralButtonColors()) { Text(text(TextKey.CLOSE)) } })
 }
 
 
