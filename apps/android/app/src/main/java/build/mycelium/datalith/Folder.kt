@@ -136,7 +136,10 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
     // across replacement. Never parse document IDs or infer that for cloud providers.
     internal val local = tree.authority == "com.android.externalstorage.documents"
 
+    internal fun preservesName(path: String) = !local || refusedCharacter(path.substringAfterLast('/')) == null
+
     private fun saveTarget(path: String): Uri {
+        if (!preservesName(path)) throw VaultException.ReadOnly()
         if (!local) return checked(path)
         val original = uri(path)
         val ids = DocumentsContract.findDocumentPath(resolver, original)?.path ?: return checked(path)
@@ -299,7 +302,11 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
             draft = null
         }
         checkpoint("replay-restored")
-        if (note != null) children[path] = note
+        if (note != null) {
+            val actual = path.dropLast(name.length) + nameOf(note)
+            if (actual != path) children.remove(path)
+            children[actual] = note
+        }
         // Another app can have written here meanwhile. Its text stays, and ours goes beside it.
         val current = note?.let { runCatching { digest(it) }.getOrNull() }
         val foreign = note != null && op.has("old") &&
@@ -308,10 +315,10 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         if (backup != null) {
             val spent = if (op.has("old")) digest(backup) == op.getString("old") && (unsaved || !foreign)
                 else siblings(backup).isEmpty()
-            if (spent) remove(backup) else renamed(backup, freeName(directory, name))
+            if (spent) remove(backup) else restored(backup, directory, freeName(directory, name))
         }
         when {
-            unsaved -> renamed(draft!!, freeName(directory, name))
+            unsaved -> restored(draft!!, directory, freeName(directory, name))
             draft != null -> remove(draft)
         }
         checkpoint("cleaned")
@@ -332,10 +339,15 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         return directory to siblings(directory)
     }
 
-    private fun restored(uri: Uri, directory: Uri, name: String) = try {
-        renamed(uri, name)
-    } catch (_: VaultException.Conflict) {
-        renamed(uri, freeName(directory, name))
+    private fun restored(uri: Uri, directory: Uri, name: String): Uri {
+        // A legacy journal may request a name the provider always sanitizes. Only recovery
+        // accepts its actual name. A normal save must still publish at exactly the requested path.
+        val requested = if (child(directory, name) == null) name else freeName(directory, name)
+        val previous = nameOf(uri)
+        val moved = DocumentsContract.renameDocument(resolver, uri, requested) ?: throw VaultException.Unavailable()
+        val actual = nameOf(moved)
+        if (actual == previous || child(directory, actual) != moved) throw VaultException.Conflict()
+        return moved
     }
 
     /** The core's rule for a taken name. Shared storage ignores case and Unicode composition. */
@@ -432,6 +444,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
     }
 
     override fun delete(path: String, expected: ByteArray?) = mutating {
+        if (!preservesName(path)) throw VaultException.CannotRestore()
         val uri = checked(path)
         val op = journal.begin(path, expected, null)
         try {
@@ -451,6 +464,10 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         children.remove(path)
         Unit
     }
+}
+
+internal fun refusedCharacter(name: String) = name.firstOrNull {
+    it.isISOControl() || it in "/\\\"*:<>?|"
 }
 
 /** Restoring creates a file beside its final name, then renames it. Say so when the provider supports neither. */

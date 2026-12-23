@@ -108,7 +108,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     var lostAccess by mutableStateOf<Uri?>(null)
     var removing by mutableStateOf<Recent?>(null)
     private var unavailable by mutableStateOf<String?>(null)
-    val canEdit get() = current?.readable == true && !readOnly && current?.path != unavailable && current?.path !in folder?.partial.orEmpty()
+    val canEdit get() = current?.readable == true && !readOnly &&
+        folder?.preservesName(current?.path.orEmpty()) != false && current?.path != unavailable && current?.path !in folder?.partial.orEmpty()
     var generation by mutableIntStateOf(0)
     private var recoveryVersion = 0
 
@@ -574,6 +575,9 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         passage = null
         source = content
         current = entry
+        if (entry.readable && !readOnly && folder?.preservesName(entry.path) == false) {
+            error = text(TextKey.READ_ONLY) + "\n" + text(TextKey.RENAME) + " · " + entry.path
+        }
         showOutline = false
         lastEdit = null
         reveal(entry)

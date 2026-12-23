@@ -179,4 +179,42 @@ class ProviderTest(private val tree: Uri) {
         folder.delete(path, texts[0])
         folder.delete(parent, null)
     }
+
+    @Test fun changedNameIsRefusedBeforeStaging() {
+        if (!folder.local) return
+        val steps = mutableListOf<String>()
+        val writer = Folder(context, tree) { steps.add(it) }
+        val invalid = "Pourquoi ${UUID.randomUUID()}?.md"
+        assertThrows(VaultException.ReadOnly::class.java) {
+            writer.write(invalid, byteArrayOf(), "new".toByteArray())
+        }
+        assertTrue(steps.isEmpty())
+    }
+
+    @Test fun oldBackupRecoversUnderTheNameAssignedByStorage() {
+        if (!folder.local) return
+        val root = UUID.randomUUID().toString()
+        val path = "$root/Pourquoi ?.md"
+        val bytes = "original".toByteArray()
+        val journal = FileJournal(java.io.File(context.noBackupFilesDir, "provider-journal"), tree)
+        folder.create(root, true, byteArrayOf())
+        val op = journal.begin(path, bytes, "draft".toByteArray())
+        try {
+            val resolver = context.contentResolver
+            val backup = requireNotNull(DocumentsContract.createDocument(
+                resolver, folder.uri(root), "application/octet-stream", op.getString("backup")))
+            requireNotNull(resolver.openOutputStream(backup, "wt")).use { it.write(bytes) }
+            val reopened = Folder(context, tree)
+            val actual = reopened.list().single { it.path.startsWith("$root/") }
+            assertEquals("$root/Pourquoi _.md", actual.path)
+            assertArrayEquals(bytes, reopened.read(actual.path))
+            assertNull(journal.pending())
+            reopened.write(actual.path, bytes, "recovered".toByteArray())
+            assertEquals("recovered", String(reopened.read(actual.path)))
+        } finally {
+            if (journal.pending()?.getString("backup") == op.getString("backup")) journal.finish()
+            folder.list().filter { it.path.startsWith("$root/") }.forEach { folder.delete(it.path, folder.read(it.path)) }
+            folder.delete(root, null)
+        }
+    }
 }
