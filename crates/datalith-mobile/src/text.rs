@@ -104,6 +104,10 @@ pub enum TextKey {
     RecoveryCopies,
     CannotRestore,
     Downloading,
+    ContinueVault,
+    Reconnect,
+    ExportDraft,
+    CopyFailed,
 }
 
 #[uniffi::export]
@@ -214,5 +218,9 @@ pub fn text(key: TextKey) -> String {
         TextKey::RecoveryCopies => "Export recovery copies",
         TextKey::CannotRestore => "This volume cannot restore files safely. Nothing was deleted.",
         TextKey::Downloading => "Downloading…",
+        TextKey::ContinueVault => "Continue with this vault?",
+        TextKey::Reconnect => "Use previous drafts and undo history",
+        TextKey::ExportDraft => "Export draft",
+        TextKey::CopyFailed => "Could not save a copy. Export your draft or discard your changes.",
     })
 }
