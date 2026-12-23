@@ -204,7 +204,7 @@ struct Checklist: View {
       ).sensoryFeedback(.selection, trigger: haptic)
       .sheet(
         isPresented: Binding(
-          get: { vault.taskEditing }, set: { if !$0 { vault.taskDraft = nil } })
+          get: { vault.taskEditing }, set: { if !$0 && vault.taskEditing { vault.taskDraft = nil } })
       ) {
         if let draft = vault.taskDraft, let line = draft.line {
           TaskEditor(line: line, original: draft.original)

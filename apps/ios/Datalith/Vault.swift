@@ -259,6 +259,10 @@ struct Recent: Codable, Identifiable {
     }
   }
   private var core: MobileVault?
+
+  init(core: MobileVault? = nil) {
+    self.core = core
+  }
   private(set) var catalog: MobileCatalog?
   private(set) var indexState = IndexState.loading
   private(set) var skipped: [String] = []
@@ -585,22 +589,41 @@ struct Recent: Codable, Identifiable {
     }
   }
 
-  func save(_ transform: @escaping (String) -> String, success: @escaping () -> Void) {
+  func save(
+    retryAddition: Bool = false, _ transform: @escaping (String) -> String,
+    success: @escaping () -> Void
+  ) {
     guard let core, let current, !busy else { return }
     cancelDownload()
     busy = true
-    let expected = source
-    Task { @MainActor in
+    Task {
       defer { busy = false }
+      var retry = retryAddition
       do {
-        let value = try await Task.detached {
-          let value = transform(expected)
-          try core.save(path: current.path, expected: expected, data: value)
-          return value
-        }.value
-        source = value
-        success()
-        updateState()
+        while true {
+          let expected = source
+          do {
+            let value = try await Task.detached {
+              let value = transform(expected)
+              try core.save(path: current.path, expected: expected, data: value)
+              return value
+            }.value
+            guard self.current == current, self.core === core else { return }
+            source = value
+            success()
+            updateState()
+            return
+          } catch VaultError.Conflict {
+            let latest = try await Task.detached { try core.readText(path: current.path) }.value
+            guard self.current == current, self.core === core else { return }
+            source = latest
+            if let draft = taskDraft, draft.line != nil {
+              taskDraft = draft.reconciled(with: latest)
+            }
+            guard retry else { throw VaultError.Conflict }
+            retry = false
+          }
+        }
       } catch {
         failedSave += 1
         self.error = text(key: (error as? VaultError) == .Conflict ? .conflict : .unavailable)

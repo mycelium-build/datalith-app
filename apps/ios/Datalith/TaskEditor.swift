@@ -16,14 +16,18 @@ struct TaskDraft: Codable, Equatable {
   static func read(at url: URL, source: String) throws -> TaskDraft? {
     guard FileManager.default.fileExists(atPath: url.path) else { return nil }
     let draft = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
-    if let line = draft.line {
+    return draft.reconciled(with: source)
+  }
+
+  func reconciled(with source: String) -> TaskDraft {
+    if let line {
       let lines = source.components(separatedBy: "\n")
       guard line < lines.count,
         lines[Int(line)].trimmingCharacters(in: .whitespacesAndNewlines).utf8.elementsEqual(
-          draft.original.utf8)
-      else { return TaskDraft(value: draft.value) }
+          original.utf8)
+      else { return TaskDraft(value: value) }
     }
-    return draft
+    return self
   }
 }
 

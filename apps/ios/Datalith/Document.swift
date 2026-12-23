@@ -219,10 +219,10 @@ struct Document: View {
   private func appendTask() {
     guard !draft.trimmingCharacters(in: .whitespaces).isEmpty else { return }
     let input = draft
-    vault.save({ addTask(source: $0, input: input) }) {
+    vault.save(retryAddition: true, { addTask(source: $0, input: input) }) {
       let line = UInt64(vault.source.components(separatedBy: "\n").count - 2)
       options = TaskOptions()
-      vault.taskText = ""
+      if vault.taskText == input { vault.taskText = "" }
       focused = true
       Task { @MainActor in
         await Task.yield()

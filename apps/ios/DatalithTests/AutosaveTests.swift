@@ -85,6 +85,33 @@ final class AutosaveTests: XCTestCase {
     XCTAssertThrowsError(try Recent.identify(other, among: [separate], reopening: recent.id))
   }
 
+  @MainActor func testTaskConflictRefreshesAndRetriesOnlyAdditions() async throws {
+    let list = root.appending(component: "List.todotxt")
+    try Data("Outside\n".utf8).write(to: list)
+    let vault = Vault(core: session)
+    vault.current = try XCTUnwrap(try session.entries().first { $0.path == "List.todotxt" })
+    vault.source = "Old\n"
+    vault.save({ toggleTask(source: $0, line: 0, today: "") }) {
+      XCTFail("An obsolete tick must not be replayed")
+    }
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(vault.source, "Outside\n")
+    try Data("Changed\n".utf8).write(to: list)
+    vault.taskDraft = TaskDraft(value: "Added")
+    var appended = false
+    vault.save(retryAddition: true, { addTask(source: $0, input: "Added") }) { appended = true }
+    while vault.busy { await Task.yield() }
+    XCTAssertTrue(appended)
+    XCTAssertEqual(vault.source, addTask(source: "Changed\n", input: "Added"))
+    XCTAssertEqual(try session.readText(path: "List.todotxt"), vault.source)
+    vault.taskDraft = TaskDraft(line: 0, original: "Changed", value: "Edited")
+    try Data("Different\n".utf8).write(to: list)
+    vault.save({ editTask(source: $0, line: 0, input: "Edited") }) { XCTFail() }
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(vault.source, "Different\n")
+    XCTAssertEqual(vault.taskDraft, TaskDraft(value: "Edited"))
+  }
+
   func testTaskDraftRecovery() throws {
     let url = root.appending(component: "task.draft")
     let edit = TaskDraft(line: 1, original: "Train", value: "Train de nuit")
