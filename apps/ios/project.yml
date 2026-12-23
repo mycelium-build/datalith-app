@@ -1,8 +1,17 @@
 # XcodeGen spec: `xcodegen generate` writes Datalith.xcodeproj, which is not committed.
 name: Datalith
 options:
+  preGenCommand: |
+    set -eu
+    mkdir -p build
+    metadata="$(cargo metadata --no-deps --format-version 1 --locked)"
+    version="$(printf '%s' "$metadata" | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "datalith-mobile"))')"
+    printf 'MARKETING_VERSION = %s\n' "$version" > build/Version.xcconfig
   deploymentTarget:
     iOS: "27.0"
+configFiles:
+  Debug: build/Version.xcconfig
+  Release: build/Version.xcconfig
 settings:
   base:
     # The core's static library is linked in place from the worktree's target directory.
@@ -52,6 +61,7 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: Datalith
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         UILaunchScreen: {}
         UIAppFonts:
           - fonts/IBMPlexSans/IBMPlexSans-Bold.ttf

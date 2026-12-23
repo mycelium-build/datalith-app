@@ -277,3 +277,11 @@ extension VaultTests {
     XCTAssertEqual(try session.readText(path: "Note.md"), "external")
   }
 }
+
+extension VaultTests {
+  func testInstalledVersionMatchesDesktopWorkspace() throws {
+    let installed = try XCTUnwrap(
+      Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+    XCTAssertEqual(installed, workspaceVersion())
+  }
+}
