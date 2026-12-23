@@ -84,6 +84,7 @@ struct Recent: Codable, Identifiable {
   func close() {
     indexing?.cancel()
     opening?.cancel()
+    deleted = nil
     query = ""
     passage = nil
     catalog = nil
@@ -155,7 +156,7 @@ struct Recent: Codable, Identifiable {
     return value
   }
 
-  func select(_ entry: Entry, travel: Int = 0, hit: RankedHit? = nil) {
+  func select(_ entry: Entry, travel: Int = 0, hit: RankedHit? = nil, creating: Bool = false) {
     opening?.cancel()
     let session = core
     opening = Task { @MainActor in
@@ -174,6 +175,10 @@ struct Recent: Codable, Identifiable {
         }
         source = value
         current = entry
+        if creating {
+          newTitle = entry.title
+          editing = true
+        }
         var parent = entry.parent
         while !parent.isEmpty {
           expanded.insert(parent)
@@ -207,15 +212,97 @@ struct Recent: Codable, Identifiable {
     }
   }
 
-  func create(_ kind: TextKey, name: String) {
-    guard let core else { return }
-    do {
-      let child = try core.createItem(parent: "", kind: kind, name: name)
-      entries = try core.entries()
-      refreshIndex()
-      if let entry = entries.first(where: { $0.path == child && $0.readable }) { select(entry) }
-    } catch { self.error = text(key: .unavailable) }
+  var busy = false
+  var deleted: String?
+  var newTitle: String?
+
+  func shareURL(_ entry: Entry) -> URL? {
+    guard !entry.folder, let root else { return nil }
+    return root.appending(path: entry.path)
   }
+
+  func perform(_ action: FileOperation) {
+    guard !busy, !readOnly, let core, let catalog else {
+      error = text(key: .unavailable)
+      return
+    }
+    busy = true
+    opening?.cancel()
+    let pending = indexing
+    Task { @MainActor in
+      defer { busy = false }
+      await pending?.value
+      guard self.core === core else { return }
+      defer { refreshIndex() }
+      do {
+        let (path, failures) = try await Task.detached {
+          try action.apply(to: core, catalog: catalog)
+        }.value
+        guard self.core === core else { return }
+        if case .delete(let item) = action { deleted = item.title }
+        if case .restore = action { deleted = nil }
+        if !failures.isEmpty {
+          error = ([text(key: .partialFailure)] + failures).joined(separator: "\n")
+        }
+        let tree = try await Task.detached { try core.entries() }.value
+        guard self.core === core else { return }
+        entries = tree
+        let child = tree.first { $0.path == path }
+        switch action {
+        case .create(let kind, _, _):
+          if let child, child.readable { select(child, creating: kind == .newNote) }
+          if let child, child.folder {
+            expanded.insert(child.path)
+            expanded.insert(child.parent)
+          }
+        case .duplicate, .restore:
+          if let child, child.readable { select(child) }
+        case .delete, .rename, .move:
+          func rebase(_ path: String) -> String {
+            switch action {
+            case .rename(let old, _), .move(let old, _):
+              if let child, path == old.path || path.hasPrefix(old.path + "/") {
+                return child.path + path.dropFirst(old.path.count)
+              }
+            default: break
+            }
+            return path
+          }
+          let items = Dictionary(
+            tree.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+          history = history.compactMap { items[rebase($0.path)] }
+          forward = forward.compactMap { items[rebase($0.path)] }
+          expanded = Set(expanded.map(rebase).filter { items[$0] != nil })
+          guard let current else { return }
+          guard let item = items[rebase(current.path)], item.readable else {
+            self.current = nil
+            source = ""
+            return
+          }
+          self.current = item
+          if newTitle != nil {
+            newTitle = nil
+          } else {
+            select(item)
+          }
+        }
+      } catch {
+        if case .delete(let entry) = action,
+          let remaining = try? await Task.detached(operation: { try core.entries() }).value
+        {
+          let paths = Set(remaining.map(\.path))
+          if entries.contains(where: {
+            ($0.path == entry.path || $0.path.hasPrefix(entry.path + "/"))
+              && !paths.contains($0.path)
+          }) {
+            deleted = entry.title
+          }
+        }
+        self.error = text(key: .unavailable)
+      }
+    }
+  }
+
 }
 
 private final class Folder: DocumentProvider {

@@ -10,6 +10,73 @@ struct Drawer: View {
   @State private var kind: TextKey = .newNote
   @State private var creating = false
   @State private var name = ""
+  @State private var parent = ""
+  @State private var renaming: Entry?
+  @State private var moving: Entry?
+
+  private func create(_ key: TextKey, at folder: String) {
+    if key == .newNote {
+      vault.perform(.create(key, folder, text(key: key)))
+    } else {
+      renaming = nil
+      parent = folder
+      kind = key
+      name = ""
+      creating = true
+    }
+  }
+
+  @ViewBuilder private func actions(_ entry: Entry) -> some View {
+    if !vault.readOnly && !vault.composing {
+      let folder = entry.folder ? entry.path : entry.parent
+      Button {
+        create(.newNote, at: folder)
+      } label: {
+        commandLabel(.newNote, "note")
+      }
+      Button {
+        create(.newFolder, at: folder)
+      } label: {
+        commandLabel(.newFolder, "folder-plus")
+      }
+      Divider()
+      Button {
+        renaming = entry
+        name =
+          entry.folder
+          ? entry.title
+          : ((entry.path as NSString).lastPathComponent as NSString).deletingPathExtension
+        creating = true
+      } label: {
+        commandLabel(.rename, "pen")
+      }
+      Button {
+        moving = entry
+      } label: {
+        commandLabel(.moveTo, "folder")
+      }
+      Button {
+        vault.perform(.duplicate(entry))
+      } label: {
+        commandLabel(.duplicate, "copy")
+      }
+      Button {
+        UIPasteboard.general.string = (vault.activeID as NSString?)?.appendingPathComponent(
+          entry.path)
+      } label: {
+        commandLabel(.copyPath, "link")
+      }
+      if let url = vault.shareURL(entry) {
+        ShareLink(item: url) { commandLabel(.share, "share") }
+      }
+      Divider()
+      Button(role: .destructive) {
+        vault.perform(.delete(entry))
+      } label: {
+        commandLabel(.delete, "trash")
+      }
+    }
+  }
 
   private func rows(_ parent: String) -> [Entry] {
     vault.entries.filter { $0.parent == parent }.flatMap { item in
@@ -52,7 +119,7 @@ struct Drawer: View {
                 )
                 .background(selected ? Color(rgba: colors.selection) : .clear).contentShape(
                   Rectangle())
-            }.disabled(!item.folder && !item.readable)
+            }.contextMenu { actions(item) }.menuOrder(.fixed)
           }
         }
       }
@@ -71,27 +138,27 @@ struct Drawer: View {
             }
           }.frame(minHeight: Tokens.rowIos).contentShape(Rectangle())
         }
-        Menu {
-          ForEach([TextKey.newNote, .newFolder, .newTasks, .newBase], id: \.self) { key in
-            Button {
-              kind = key
-              name = ""
-              creating = true
-            } label: {
-              Label {
-                Text(text(key: key))
-              } icon: {
-                Pixel(
-                  key == .newFolder
-                    ? "folder" : key == .newBase ? "base" : key == .newTasks ? "todo" : "note"
-                ).image
+        if !vault.readOnly {
+          Menu {
+            ForEach([TextKey.newNote, .newFolder, .newTasks, .newBase], id: \.self) { key in
+              Button {
+                create(key, at: "")
+              } label: {
+                Label {
+                  Text(text(key: key))
+                } icon: {
+                  Pixel(
+                    key == .newFolder
+                      ? "folder" : key == .newBase ? "base" : key == .newTasks ? "todo" : "note"
+                  ).image
+                }
               }
             }
+          } label: {
+            Pixel("plus").frame(width: Tokens.rowIos, height: Tokens.rowIos)
           }
-        } label: {
-          Pixel("plus").frame(width: Tokens.rowIos, height: Tokens.rowIos)
+          .menuOrder(.fixed).accessibilityLabel(text(key: .create))
         }
-        .menuOrder(.fixed).disabled(vault.readOnly).accessibilityLabel(text(key: .create))
         Button {
           vault.drawer = false
           settings = true
@@ -102,10 +169,16 @@ struct Drawer: View {
       }.padding(.vertical, Tokens.space2)
     }.padding(.horizontal, Tokens.space4).background(Color(rgba: colors.surface).ignoresSafeArea())
       .font(fonts.interface.font()).buttonStyle(.plain)
-      .alert(text(key: kind), isPresented: $creating) {
+      .sheet(item: $moving) { MoveSheet(entry: $0) }
+      .alert(text(key: renaming == nil ? kind : .rename), isPresented: $creating) {
         TextField(text(key: .name), text: $name)
-        Button(text(key: .create)) { vault.create(kind, name: name) }.disabled(
-          childName(kind: kind, input: name) == nil)
+        Button(text(key: renaming == nil ? .create : .rename)) {
+          if let renaming {
+            vault.perform(.rename(renaming, name))
+          } else {
+            vault.perform(.create(kind, parent, name))
+          }
+        }.disabled(childName(kind: .newFolder, input: name) == nil)
         Button(text(key: .cancel), role: .cancel) {}
       }
   }
@@ -208,6 +281,21 @@ struct SlidingDrawer: View {
         translation = nil
         compactColumn = .detail
         vault.drawer = false
+      }
+    }
+    .disabled(vault.busy)
+    .safeAreaInset(edge: .bottom) {
+      if let title = vault.deleted {
+        HStack {
+          Text(title + text(key: .deleted))
+          Spacer()
+          Button(text(key: .undo)) { vault.perform(.restore) }
+          Button {
+            vault.deleted = nil
+          } label: {
+            commandLabel(.close, "close")
+          }.labelStyle(.iconOnly)
+        }.padding(Tokens.space4).background(.regularMaterial)
       }
     }
     .sheet(

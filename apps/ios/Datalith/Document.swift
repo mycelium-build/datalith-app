@@ -20,7 +20,9 @@ struct Document: View {
 
   var body: some View {
     Group {
-      if vault.editing {
+      if let title = vault.newTitle {
+        NewTitle(initial: title)
+      } else if vault.editing {
         TextEditor(text: $draft, selection: $selection).focused($focused).font(
           vault.current?.icon == "note" ? fonts.reading.font() : fonts.code.font()
         )
@@ -28,6 +30,7 @@ struct Document: View {
         .frame(maxWidth: Tokens.measure)
         .scrollEdgeEffectStyle(.hard, for: .vertical)
         .findNavigator(isPresented: $finding)
+        .onAppear { focused = true }
         .padding(.horizontal, Tokens.space4)
       } else if let file = vault.current {
         ScrollView {
@@ -56,10 +59,11 @@ struct Document: View {
       }
     }
     .background(Color(rgba: colors.surfaceBar)).font(fonts.interface.font())
-    .navigationTitle(vault.editing ? vault.current?.title ?? "" : "")
+    .navigationTitle(vault.editing && vault.newTitle == nil ? vault.current?.title ?? "" : "")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      if vault.composing {
+      if vault.newTitle != nil {
+      } else if vault.composing {
         ToolbarItem(placement: .cancellationAction) {
           Button {
             cancel()
@@ -114,7 +118,11 @@ struct Document: View {
           TaskMenus(options: $options)
         } else if vault.current != nil {
           ToolbarItem(placement: .bottomBar) {
-            ShareLink(item: vault.source) { commandLabel(.share, "share") }
+            if let file = vault.current, let url = vault.shareURL(file) {
+              ShareLink(item: url) { commandLabel(.share, "share") }
+            } else {
+              ShareLink(item: vault.source) { commandLabel(.share, "share") }
+            }
           }
         }
         if vault.current != nil && !vault.readOnly {
@@ -241,6 +249,38 @@ struct Document: View {
         await Task.yield()
         position.scrollTo(id: line, anchor: .bottom)
       }
+    }
+  }
+}
+
+private struct NewTitle: View {
+  @Environment(Vault.self) var vault
+  @Environment(\.colors) var colors
+  @FocusState private var focused: Bool
+  @State private var selection: TextSelection?
+  let initial: String
+
+  var body: some View {
+    TextField(
+      text(key: .title), text: Binding(get: { vault.newTitle ?? "" }, set: { vault.newTitle = $0 }),
+      selection: $selection
+    )
+    .font(.title.bold()).tint(Color(rgba: colors.accent)).focused($focused)
+    .submitLabel(.next).onSubmit {
+      guard let entry = vault.current, let value = vault.newTitle else { return }
+      if value == entry.title || value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        vault.newTitle = nil
+      } else {
+        vault.perform(.rename(entry, value.lowercased().hasSuffix(".md") ? value : value + ".md"))
+      }
+    }
+    .padding(Tokens.space6).frame(
+      maxWidth: Tokens.measure, maxHeight: .infinity, alignment: .topLeading
+    )
+    .task {
+      focused = true
+      await Task.yield()
+      selection = TextSelection(range: initial.startIndex..<initial.endIndex)
     }
   }
 }
