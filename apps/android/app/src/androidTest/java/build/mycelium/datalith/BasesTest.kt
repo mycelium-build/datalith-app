@@ -310,6 +310,51 @@ class BasesTest {
         }
     }
 
+    @Test fun folderBoardReportsAnOccupiedNameWithoutChangingEitherNote() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val folder = Folder(compose.activity, tree)
+        val root = UUID.randomUUID().toString()
+        val base = "$root/Books.base"
+        val original = "$root/A/Book.md"
+        val occupied = "$root/B/Book.md"
+        val definition = """
+            filters: 'file.inFolder("$root") && visible == true'
+            views:
+              - type: kanban
+                name: Shelves
+                order: [file.name]
+                groupBy:
+                  property: file.folder
+        """.trimIndent()
+        val note = "---\nvisible: true\n---\nSource"
+        for (dir in listOf(root, "$root/A", "$root/B")) folder.create(dir, true, byteArrayOf())
+        folder.create(original, false, note.toByteArray())
+        folder.create(occupied, false, "Destination".toByteArray())
+        folder.create("$root/B/Other.md", false, note.toByteArray())
+        folder.create(base, false, definition.toByteArray())
+        try {
+            session { vault ->
+                compose.runOnIdle { vault.open(tree) }
+                show(vault, base)
+                visible("Book")
+                compose.onNodeWithText("Book").performSemanticsAction(SemanticsActions.OnLongClick)
+                visible(text(TextKey.MOVE_TO))
+                compose.onNodeWithText("$root/B").performClick()
+                await { !vault.busy && vault.error != null }
+                assertEquals(text(TextKey.OCCUPIED_PATH) + occupied, vault.error)
+                assertNull(vault.lastEdit)
+                folder.list()
+                assertEquals(note, String(folder.read(original)))
+                assertEquals("Destination", String(folder.read(occupied)))
+            }
+        } finally {
+            folder.list().filter { it.path.startsWith("$root/") }.sortedByDescending { it.path.length }.forEach {
+                folder.delete(it.path, if (it.folder) null else folder.read(it.path))
+            }
+            folder.delete(root, null)
+        }
+    }
+
     @Test fun invalidDefinitionCanBeSavedReopenedAndUndone() {
         val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
         val folder = Folder(compose.activity, tree)

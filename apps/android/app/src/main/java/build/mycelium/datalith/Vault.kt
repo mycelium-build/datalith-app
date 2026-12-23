@@ -831,13 +831,14 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
                 check(it.path() == row.path && it.original() == original)
             }
         }
-        if (page.request.boardColumn(target.toUInt())?.folder == null) saveBaseChange(edit)
-        else relocateCard(edit, undo = false)
+        val folder = page.request.boardColumn(target.toUInt())?.folder
+        if (folder == null) saveBaseChange(edit)
+        else relocateCard(edit, undo = false, folder = folder)
     }
 
-    private suspend fun relocateCard(edit: BaseEdit, undo: Boolean) {
+    private suspend fun relocateCard(edit: BaseEdit, undo: Boolean, folder: String? = null) {
         val from = edit.path()
-        val path = mutateIndexed {
+        val path = mutateIndexed(folder?.let { moveTarget(from, it) }) {
             if (undo) edit.undo() else edit.save()
             edit.path()
         }
@@ -1005,7 +1006,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    private suspend fun mutate(operation: (MobileVault) -> String): String {
+    private suspend fun mutate(moveTo: String? = null, operation: (MobileVault) -> String): String {
         val session = core ?: throw VaultException.Unavailable()
         val index = catalog
         val result = runCatching {
@@ -1020,12 +1021,20 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         } finally {
             generation++
             settle(uncertain = failure != null)
-            catalog?.let { recovery(it) }
+            // The refresh already reads recovery data. A second read can mask the move failure.
+            if (moveTo == null || failure == null) catalog?.let { recovery(it) }
+        }
+        if (failure is VaultException.Conflict && moveTo != null) {
+            val occupied = entries.firstOrNull { it.path.equals(moveTo, ignoreCase = true) }
+            if (occupied != null) throw IOException(text(TextKey.OCCUPIED_PATH) + occupied.path, failure)
         }
         return result.getOrThrow()
     }
 
-    private suspend fun mutateIndexed(operation: (MobileCatalog) -> String) = mutate {
+    private fun moveTarget(from: String, folder: String) =
+        (if (folder.isEmpty()) "" else "$folder/") + from.substringAfterLast('/')
+
+    private suspend fun mutateIndexed(moveTo: String? = null, operation: (MobileCatalog) -> String) = mutate(moveTo) {
         operation(catalog ?: throw if (indexState == IndexState.LOADING) VaultException.Indexing() else VaultException.Unavailable())
     }
 
@@ -1048,7 +1057,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
 
     fun relocate(item: Entry, value: String, move: Boolean = false) = perform(leave = !naming) {
         var failures = emptyList<String>()
-        val path = mutateIndexed { index ->
+        val path = mutateIndexed(if (move) moveTarget(item.path, value) else null) { index ->
             val result = if (move) index.moveItem(item.path, value) else index.renameItem(item.path, value)
             failures = result.failed
             result.path
