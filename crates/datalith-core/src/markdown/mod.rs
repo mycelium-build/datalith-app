@@ -6,6 +6,7 @@ mod parse;
 pub use self::frontmatter::{
     Frontmatter, FrontmatterValue, build_note_document, extract_frontmatter, parse_frontmatter,
 };
+pub use frontmatter::{PropertyValue, TypedProperty};
 pub use links::{find_link_at_offset, is_external_url};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -57,19 +58,118 @@ pub enum MarkdownInline {
 #[must_use]
 pub fn parse_markdown(text: &str) -> MarkdownDocument {
     let (frontmatter, body) = frontmatter::extract_frontmatter(text);
-    let body = blockquote::normalize_blockquote_depth(&body);
-    let body = links::convert_wiki_links(&body);
-
-    let mut options = pulldown_cmark::Options::empty();
-    options.insert(pulldown_cmark::Options::ENABLE_STRIKETHROUGH);
-    options.insert(pulldown_cmark::Options::ENABLE_TABLES);
-    options.insert(pulldown_cmark::Options::ENABLE_TASKLISTS);
-
-    let mut events = pulldown_cmark::Parser::new_ext(&body, options).peekable();
     MarkdownDocument {
         frontmatter: frontmatter.map(|content| frontmatter::parse_frontmatter(&content)),
-        blocks: parse::parse_blocks(&mut events, None),
+        blocks: body_blocks(&body, None),
     }
+}
+
+/// Byte boundaries immediately after preprocessing edits, in output and input order.
+#[derive(Default)]
+struct Offsets(Vec<(usize, usize)>);
+
+impl Offsets {
+    fn record(&mut self, out: usize, input: usize) {
+        self.0.push((out, input));
+    }
+
+    fn original(&self, byte: usize) -> usize {
+        let n = self.0.partition_point(|(out, _)| *out <= byte);
+        self.0
+            .get(..n)
+            .and_then(|v| v.last())
+            .map_or(byte, |(out, input)| {
+                input.saturating_add(byte.saturating_sub(*out))
+            })
+    }
+}
+
+#[derive(Default)]
+pub struct SourcePositions {
+    /// Original byte offset of the opening bracket, one slot per list item in preorder.
+    pub markers: Vec<Option<usize>>,
+    /// Link and media destinations in preorder, with their original wiki syntax flag.
+    pub targets: Vec<(String, bool)>,
+}
+
+pub struct PositionedNote {
+    pub properties: Vec<TypedProperty>,
+    pub error: Option<String>,
+    pub blocks: Vec<MarkdownBlock>,
+    pub positions: SourcePositions,
+}
+
+#[must_use]
+pub fn positioned_note(text: &str) -> PositionedNote {
+    let (frontmatter, body) = extract_frontmatter(text);
+    let mut positions = SourcePositions::default();
+    let blocks = body_blocks(&body, Some(&mut positions));
+    let prefix = text.len().saturating_sub(body.len());
+    for offset in positions.markers.iter_mut().flatten() {
+        *offset = offset.saturating_add(prefix);
+    }
+    let properties =
+        frontmatter.map_or_else(|| Ok(Vec::new()), |s| frontmatter::typed_properties(&s));
+    let (properties, error) = match properties {
+        Ok(values) => (values, None),
+        Err(message) => (Vec::new(), Some(message)),
+    };
+    PositionedNote {
+        properties,
+        error,
+        blocks,
+        positions,
+    }
+}
+
+fn body_blocks(body: &str, mut positions: Option<&mut SourcePositions>) -> Vec<MarkdownBlock> {
+    use pulldown_cmark::{Event, Tag};
+    let mut quotes = Offsets::default();
+    let mut links = Offsets::default();
+    let normalized = blockquote::normalize(body, &mut quotes);
+    let converted = links::convert(&normalized, &mut links);
+    let options = pulldown_cmark::Options::ENABLE_STRIKETHROUGH
+        | pulldown_cmark::Options::ENABLE_TABLES
+        | pulldown_cmark::Options::ENABLE_TASKLISTS;
+    let mut image_depth = 0usize;
+    let mut events = pulldown_cmark::Parser::new_ext(&converted, options)
+        .into_offset_iter()
+        .map(|(event, range)| {
+            if let Some(info) = positions.as_deref_mut() {
+                match &event {
+                    Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) => {
+                        if image_depth == 0 {
+                            let original = normalized
+                                .get(links.original(range.start)..)
+                                .unwrap_or_default();
+                            info.targets.push((
+                                dest_url.to_string(),
+                                original.starts_with("[[") || original.starts_with("![["),
+                            ));
+                        }
+                        if matches!(event, Event::Start(Tag::Image { .. })) {
+                            image_depth = image_depth.saturating_add(1);
+                        }
+                    }
+                    Event::End(pulldown_cmark::TagEnd::Image) => {
+                        image_depth = image_depth.saturating_sub(1);
+                    }
+                    Event::Start(Tag::Item) => info.markers.push(None),
+                    Event::TaskListMarker(_) => {
+                        let pos = quotes.original(links.original(range.start));
+                        if let Some(slot) = info.markers.last_mut()
+                            && body.get(pos..pos.saturating_add(3)) == converted.get(range)
+                        {
+                            *slot = Some(pos);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            event
+        })
+        .peekable();
+    parse::parse_blocks(&mut events, None)
 }
 
 #[cfg(test)]

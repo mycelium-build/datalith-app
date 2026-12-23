@@ -72,10 +72,7 @@ pub fn entry(path: String, folder: bool) -> Entry {
     }
 }
 
-/// Resolve against known files only. Ambiguous names cannot pick an arbitrary document.
-#[uniffi::export]
-#[must_use]
-pub fn link_path(files: &[String], current: &str, target: &str) -> Option<String> {
+pub fn link_names(current: &str, target: &str) -> Option<(String, Option<String>)> {
     use datalith_vault::path::resolve_relative_link;
     use percent_encoding::percent_decode_str;
 
@@ -108,16 +105,21 @@ pub fn link_path(files: &[String], current: &str, target: &str) -> Option<String
     if !safe(local.to_str()?) {
         return None;
     }
-    let candidates = files.iter().filter(|file| safe(file));
-    if let Some(file) = candidates
-        .clone()
-        .find(|f| Path::new(&qualified_target(f)) == local)
-    {
+    Some((local.to_str()?.to_owned(), safe(&name).then_some(name)))
+}
+
+/// Resolve against known files only. Ambiguous names cannot pick an arbitrary document.
+#[uniffi::export]
+#[must_use]
+pub fn link_path(files: &[String], current: &str, target: &str) -> Option<String> {
+    let (local, fallback) = link_names(current, target)?;
+    let candidates = files
+        .iter()
+        .filter(|file| crate::storage::validate(file).is_ok());
+    if let Some(file) = candidates.clone().find(|f| qualified_target(f) == local) {
         return Some(file.clone());
     }
-    if !safe(&name) {
-        return None;
-    }
+    let name = fallback?;
     let mut matches = candidates.filter(|file| {
         let path = qualified_target(file);
         path == name || (!name.contains('/') && Path::new(&path).file_name() == Some(name.as_ref()))

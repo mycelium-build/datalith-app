@@ -270,6 +270,15 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
         Err(VaultError::ReadOnly)
     ));
     drop(catalog);
+    let docs = datalith_mobile::documentation_catalog().unwrap();
+    assert_eq!(wait(&docs), IndexState::Ready);
+    assert!(
+        docs.image_bytes("examples/bases/notes/covers/deep-work.png".into())
+            .unwrap()
+            .starts_with(b"\x89PNG")
+    );
+    drop(docs);
+    check_reader();
     check_operations(&dir);
     check_hidden_descendants();
     check_skipped_documents();
@@ -718,6 +727,103 @@ fn check_scan_cost() {
     fs::remove_file(path).unwrap();
     catalog.refresh().unwrap();
     assert!(catalog.search("peaches").unwrap().is_empty());
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_reader() {
+    use datalith_mobile::{BlockContent as B, Destination as D, NoteValue as V, toggle_checkbox};
+    let dir = scratch("reader");
+    fs::create_dir(dir.join("notes")).unwrap();
+    fs::write(dir.join("Page One.md"), "body").unwrap();
+    fs::write(dir.join("notes/pic.png"), [0, 255, 42]).unwrap();
+    let catalog = Arc::new(open(&dir, true))
+        .open_catalog(&dir.to_string_lossy())
+        .unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    let source = "---\r\nflags: [true, 23, '23', '[[Page One|see]]']\r\n---\r\n# 🌲 [[Page One|x]]\r\n\r\n> > deep\r\n> shallow\r\n\r\n> [!NOTE] Tip\r\n\r\n1. [ ] **first**\r\n   - [X] child\r\n\r\n---\r\n\r\n| abc | z |\r\n| --- | --- |\r\n| *a* | `b` |\r\n\r\n![alt](pic.png) ![[Page One]] ![no](missing.png) [ext](https://example.com) [[gone]]\r\n\r\n```rust\r\n- [ ] literal\r\n```";
+    let doc = catalog.reader("notes/from.md", source);
+    let prop = doc.properties.first().unwrap();
+    assert!(
+        prop.list
+            && matches!(prop.values.as_slice(),[V::Boolean{value:true},V::Number{..},V::Text{..},V::Link{label,destination:D::Local{path}}] if label=="see" && path=="Page One.md")
+    );
+    let mut checks = Vec::new();
+    let mut spans = Vec::new();
+    for block in &doc.blocks {
+        match &block.content {
+            B::Item { checkbox: Some(c) } => checks.push((c.offset, c.checked, block.depth)),
+            B::Paragraph { spans: s } | B::Heading { spans: s, .. } => spans.extend(s),
+            _ => {}
+        }
+    }
+    let pos = |text: &str| {
+        u32::try_from(source.split_once(text).unwrap().0.encode_utf16().count()).unwrap()
+    };
+    assert_eq!(
+        checks,
+        [(pos("[ ] **"), false, 1), (pos("[X]"), true, 3)],
+        "{doc:#?}"
+    );
+    assert_eq!(
+        toggle_checkbox(source.into(), pos("[X]")).unwrap(),
+        source.replace("[X]", "[ ]")
+    );
+    assert!(toggle_checkbox(source.into(), pos("[ ] literal")).is_none());
+    assert!(
+        doc.blocks
+            .iter()
+            .any(|b| matches!(&b.content,B::Quote{callout:Some(s)} if s=="NOTE"))
+    );
+    assert!(
+        doc.blocks.iter().any(
+            |b| matches!(&b.content,B::Table{headers,rows} if headers.len()==2 && rows.len()==1)
+        )
+    );
+    assert!(
+        doc.blocks
+            .iter()
+            .any(|b| matches!(&b.content,B::Code{language:Some(l),..} if l=="rust"))
+    );
+    assert!(doc.blocks.iter().any(|b| matches!(&b.content, B::Rule)));
+    assert!(spans.iter().any(|s| s.styles.contains(&datalith_mobile::InlineStyle::Strong) && s.value == "first"));
+    assert!(
+        spans
+            .iter()
+            .any(|s| s.wiki && s.value == "x" && matches!(&s.link, Some(D::Local { .. })))
+    );
+    assert!(
+        spans
+            .iter()
+            .any(|s| s.embed && matches!(&s.media,Some(D::Local{path}) if path=="Page One.md"))
+    );
+    assert!(
+        spans
+            .iter()
+            .any(|s| matches!(&s.media, Some(D::Missing { .. })))
+    );
+    assert!(
+        spans
+            .iter()
+            .any(|s| matches!(&s.media,Some(D::Local{path}) if path=="notes/pic.png"))
+    );
+    assert!(
+        spans
+            .iter()
+            .any(|s| matches!(&s.link, Some(D::External { .. })))
+    );
+    assert!(
+        spans
+            .iter()
+            .any(|s| matches!(&s.link, Some(D::Missing { .. })))
+    );
+    assert_eq!(
+        catalog.image_bytes("notes/pic.png".into()).unwrap(),
+        [0, 255, 42]
+    );
+    assert!(catalog.image_bytes("../pic.png".into()).is_err());
+    let broken = catalog.reader("a.md", "---\nkey: [\n---\nbody");
+    assert!(broken.property_error.is_some() && !broken.blocks.is_empty());
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

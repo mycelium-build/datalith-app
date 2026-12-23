@@ -199,7 +199,12 @@ fn scan_inline_code(content: &str, line_start: usize, mask: &mut [bool]) {
     }
 }
 
-pub(super) fn convert_wiki_links(text: &str) -> String {
+#[cfg(test)]
+fn convert_wiki_links(text: &str) -> String {
+    convert(text, &mut super::Offsets::default())
+}
+
+pub(super) fn convert(text: &str, map: &mut super::Offsets) -> String {
     let mask = code_mask(text);
     let mut result = String::with_capacity(text.len());
     let mut chars = text.char_indices().peekable();
@@ -213,6 +218,7 @@ pub(super) fn convert_wiki_links(text: &str) -> String {
             if chars.peek().is_some_and(|&(_, next)| next == '[') {
                 chars.next();
                 consume_wiki_link(&mut chars, true, &mut result);
+                map.record(result.len(), chars.peek().map_or(text.len(), |(i, _)| *i));
             } else {
                 result.push('!');
                 result.push('[');
@@ -220,6 +226,7 @@ pub(super) fn convert_wiki_links(text: &str) -> String {
         } else if c == '[' && chars.peek().is_some_and(|&(_, next)| next == '[') {
             chars.next();
             consume_wiki_link(&mut chars, false, &mut result);
+            map.record(result.len(), chars.peek().map_or(text.len(), |(i, _)| *i));
         } else {
             result.push(c);
         }
