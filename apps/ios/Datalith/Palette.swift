@@ -9,6 +9,10 @@ extension Color {
 }
 
 extension EnvironmentValues {
+  var usesVerticalBar: Bool {
+    if #available(iOS 27.1, *) { return toolbarVerticalEdge != nil }
+    return false
+  }
   @Entry var colors = palette(dark: false)
 }
 
@@ -34,7 +38,11 @@ struct Pixel: View {
     let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side))
     let icon = renderer.image { context in
       let unit = side / 7
-      for (y, row) in (Self.artwork[name] ?? "").split(
+      let grid =
+        name == "share"
+        ? (Self.artwork["download"] ?? "").split(separator: "\n").reversed().joined(separator: "\n")
+        : Self.artwork[name] ?? ""
+      for (y, row) in grid.split(
         separator: "\n", omittingEmptySubsequences: false
       ).enumerated() {
         for (x, cell) in row.enumerated() where cell != " " {
@@ -48,4 +56,22 @@ struct Pixel: View {
   }
 
   var body: some View { image.accessibilityHidden(true) }
+}
+
+func commandLabel(_ key: TextKey, _ icon: String) -> some View {
+  Label {
+    Text(text(key: key))
+  } icon: {
+    Pixel(icon).image
+  }
+}
+
+extension View {
+  @ViewBuilder func preferDocumentActions() -> some View {
+    if #available(iOS 27.1, *) {
+      toolbarVerticalCompressionBehavior(.prefersToolbarItems)
+    } else {
+      self
+    }
+  }
 }

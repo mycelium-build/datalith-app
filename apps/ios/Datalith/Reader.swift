@@ -37,6 +37,7 @@ struct Reader: View {
           .background(paragraph.code ? Color(rgba: colors.surfaceSunken) : .clear)
       }
     }
+    .tint(Color(rgba: colors.textLink))
     .environment(
       \.openURL,
       OpenURLAction { url in

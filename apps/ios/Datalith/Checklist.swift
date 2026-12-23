@@ -14,52 +14,52 @@ struct TaskOptions: Equatable {
   }
 }
 
-struct TaskMenus: View {
+struct TaskMenus: ToolbarContent {
   @Environment(\.colors) var colors
   @Binding var options: TaskOptions
-  var body: some View {
-    Menu {
-      Button(text(key: .search)) {
-        options.search.toggle()
-        options.query = ""
-      }
-      Picker(
-        text(key: .filter),
-        selection: Binding(
-          get: { options.filter == .priority ? options.priority : text(key: options.filter) },
-          set: { value in
-            let basic = [TextKey.all, .incomplete, .completed].first { text(key: $0) == value }
-            options.filter = basic ?? .priority
-            options.priority = basic == nil ? value : ""
-          })
-      ) {
-        ForEach([TextKey.all, .incomplete, .completed], id: \.self) { key in
-          Text(text(key: key)).tag(text(key: key))
+  var body: some ToolbarContent {
+    ToolbarItem(placement: .bottomBar) {
+      Menu {
+        Button(text(key: .search)) {
+          options.search.toggle()
+          options.query = ""
         }
-        ForEach(["A", "B", "C", "D", "E"], id: \.self) { letter in
-          Text(text(key: .priority) + " " + letter).tag(letter)
+        Picker(
+          text(key: .filter),
+          selection: Binding(
+            get: { options.filter == .priority ? options.priority : text(key: options.filter) },
+            set: { value in
+              let basic = [TextKey.all, .incomplete, .completed].first { text(key: $0) == value }
+              options.filter = basic ?? .priority
+              options.priority = basic == nil ? value : ""
+            })
+        ) {
+          ForEach([TextKey.all, .incomplete, .completed], id: \.self) { key in
+            Text(text(key: key)).tag(text(key: key))
+          }
+          ForEach(["A", "B", "C", "D", "E"], id: \.self) { letter in
+            Text(text(key: .priority) + " " + letter).tag(letter)
+          }
         }
-      }
-    } label: {
-      Pixel("funnel").foregroundStyle(options.active ? Color(rgba: colors.accent) : .primary).frame(
-        width: Tokens.rowIos, height: Tokens.rowIos
-      ).contentShape(Rectangle())
-    }.menuOrder(.fixed).tint(options.active ? Color(rgba: colors.accent) : .primary)
-      .accessibilityLabel(text(key: .filter)).accessibilityValue(options.label)
-    Menu {
-      Picker(text(key: .sort), selection: $options.sort) {
-        ForEach(
-          [TextKey.fileOrder, .priority, .date, .description, .project, .context], id: \.self
-        ) { key in
-          Text(text(key: key)).tag(key)
+      } label: {
+        commandLabel(.filter, "funnel")
+      }.menuOrder(.fixed).tint(Color(rgba: options.active ? colors.accent : colors.text))
+        .accessibilityValue(options.label)
+    }
+    ToolbarItem(placement: .bottomBar) {
+      Menu {
+        Picker(text(key: .sort), selection: $options.sort) {
+          ForEach(
+            [TextKey.fileOrder, .priority, .date, .description, .project, .context], id: \.self
+          ) { key in
+            Text(text(key: key)).tag(key)
+          }
         }
-      }
-      Toggle(text(key: .reverse), isOn: $options.reverse)
-    } label: {
-      Pixel("arrow-down-a-z").frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(
-        Rectangle())
-    }.menuOrder(.fixed).accessibilityLabel(text(key: .sort)).accessibilityValue(
-      text(key: options.sort))
+        Toggle(text(key: .reverse), isOn: $options.reverse)
+      } label: {
+        commandLabel(.sort, "arrow-down-a-z")
+      }.menuOrder(.fixed).accessibilityValue(text(key: options.sort))
+    }
   }
 }
 
