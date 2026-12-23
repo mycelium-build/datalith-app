@@ -158,9 +158,20 @@ extension BaseTests {
     let grouped = BasePages(folders, info: try XCTUnwrap(folders.info()))
     let books = try XCTUnwrap(
       grouped.groups.indices.first { folders.boardColumn(column: UInt32($0))?.folder == "Books" })
-    let first = try XCTUnwrap(grouped.row(0))
+    let first = try XCTUnwrap(grouped.row(grouped.groups[books].offset))
     XCTAssertNotNil(folders.moveCardError(row: first.index, column: UInt32(books)))
     XCTAssertThrowsError(try grouped.move(first, to: UInt32(books), in: session))
+    let movable = try XCTUnwrap(
+      (0..<grouped.info.count).compactMap { grouped.row($0) }.first { $0.path == "B.md" })
+    XCTAssertNil(folders.moveCardError(row: movable.index, column: UInt32(books)))
+    let relocation = try grouped.move(movable, to: UInt32(books), in: session)
+    XCTAssertEqual(relocation.path(), "Books/B.md")
+    XCTAssertEqual(relocation.relocation()?.path, "Books/B.md")
+    XCTAssertEqual(try session.readText(path: relocation.path()), "---\nstatus: Done\n---\n")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(component: "B.md").path))
+    try relocation.undo()
+    XCTAssertEqual(relocation.path(), "B.md")
+    XCTAssertEqual(try session.readText(path: "B.md"), "---\nstatus: Done\n---\n")
     XCTAssertEqual(try grouped.create(in: UInt32(books)), "Books/New Note.md")
     let cards = index.baseView(source: yaml, selectedName: "Books")
     try await waitForResult(cards)
@@ -183,5 +194,59 @@ extension BaseTests {
     XCTAssertEqual(try owner.drafts(directory: root).first?.value, "🌙")
     XCTAssertTrue(try other.drafts(directory: root).isEmpty)
     XCTAssertFalse(try Recent.hasDraft(identity: other.id, known: [owner, other], directory: root))
+  }
+}
+
+extension BaseTests {
+  @MainActor func testFolderBoardUpdatesHistoryBacklinksAndUndo() async throws {
+    let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    let manager = FileManager.default
+    for name in ["Old", "Books"] {
+      try manager.createDirectory(at: root.appending(component: name), withIntermediateDirectories: true)
+    }
+    defer { try? manager.removeItem(at: root) }
+    let source = "views: [{type: kanban, name: Folder, groupBy: {property: file.folder}}]"
+    let files = ["Old/A.md": "[[Old/A]]", "Books/Z.md": "Body", "Links.md": "[[Old/A]]", "Board.base": source]
+    for (name, value) in files { try Data(value.utf8).write(to: root.appending(path: name)) }
+    let folder = Folder(root: root)
+    let core = MobileVault(provider: folder, readOnly: false)
+    let vault = Vault(core: core, identity: root.path, folder: folder)
+    vault.name = "Folder"
+    vault.foreground()
+    let deadline = ContinuousClock.now + .seconds(10)
+    while vault.indexState == .loading && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    let catalog = try XCTUnwrap(vault.catalog)
+    vault.current = try XCTUnwrap(vault.entries.first { $0.path == "Board.base" })
+    vault.source = source
+    vault.history = [try XCTUnwrap(vault.entries.first { $0.path == "Old/A.md" })]
+    vault.forward = vault.history
+    vault.lastDrawerFile = "Old/A.md"
+    let request = catalog.baseView(source: source, selectedName: nil)
+    try await waitForResult(request)
+    let pages = BasePages(request, info: try XCTUnwrap(request.info()))
+    let row = try XCTUnwrap(request.rows(offset: 0, count: 10).first { $0.path == "Old/A.md" })
+    let books = try XCTUnwrap(
+      pages.groups.indices.first { request.boardColumn(column: UInt32($0))?.folder == "Books" })
+    vault.changeBoard(pages, column: UInt32(books), moving: row)
+    while vault.busy { await Task.yield() }
+    XCTAssertNil(vault.error)
+    let edit = try XCTUnwrap(vault.baseUndo)
+    XCTAssertEqual(vault.history.first?.path, "Books/A.md")
+    XCTAssertEqual(vault.forward.first?.path, "Books/A.md")
+    XCTAssertEqual(vault.lastDrawerFile, "Books/A.md")
+    XCTAssertTrue(vault.entries.contains { $0.path == "Books/A.md" })
+    XCTAssertEqual(try core.readText(path: "Links.md"), "[[Books/A]]")
+    XCTAssertEqual(try core.readText(path: "Books/A.md"), "[[Books/A]]")
+    vault.undoBase(edit)
+    while vault.busy { await Task.yield() }
+    XCTAssertNil(vault.error)
+    XCTAssertNil(vault.baseUndo)
+    XCTAssertEqual(vault.history.first?.path, "Old/A.md")
+    XCTAssertEqual(vault.forward.first?.path, "Old/A.md")
+    XCTAssertEqual(vault.lastDrawerFile, "Old/A.md")
+    XCTAssertEqual(try core.readText(path: "Links.md"), "[[Old/A]]")
+    XCTAssertEqual(try core.readText(path: "Old/A.md"), "[[Old/A]]")
   }
 }

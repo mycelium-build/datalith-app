@@ -313,6 +313,26 @@ extension Entry {
     }
   }
 
+  private func finishBoardMove(_ edit: BaseEdit, from oldPath: String, in core: MobileVault)
+    async throws
+  {
+    guard let move = edit.relocation(), let catalog else { return }
+    let tree = try await Task.detached { try core.entries() }.value
+    guard self.core === core, self.catalog === catalog else { return }
+    entries = tree
+    if let moved = tree.first(where: { $0.path == move.path }) {
+      history = history.map { $0.path == oldPath ? moved : $0 }
+      forward = forward.map { $0.path == oldPath ? moved : $0 }
+      if lastDrawerFile == oldPath { lastDrawerFile = moved.path }
+    }
+    await updateRecovery(catalog)
+    guard self.core === core, self.catalog === catalog else { return }
+    if !move.failed.isEmpty && relocationPaths.isEmpty {
+      error = ([text(key: .partialFailure)] + move.failed).joined(separator: "\n")
+    }
+    updateState()
+  }
+
   func changeBoard(_ pages: BasePages, column: UInt32, moving row: BaseRecord? = nil) {
     guard !busy, !composing, let core, let catalog, let current, current.icon == "base" else { return }
     let request = pages.request
@@ -337,6 +357,7 @@ extension Entry {
           }.value
           guard self.core === core, self.current == current else { return }
           baseUndo = edit
+          try await finishBoardMove(edit, from: row.path, in: core)
         } else {
           _ = try await Task.detached { try pages.create(in: column) }.value
           guard self.core === core, self.current == current else { return }
@@ -346,6 +367,11 @@ extension Entry {
           entries = tree
         }
         generation += 1
+      } catch VaultError.CacheBusy {
+        self.error = text(key: .stillLoading)
+        foreground()
+      } catch VaultError.Indexing {
+        self.error = text(key: .stillLoading)
       } catch VaultError.Conflict {
         self.error = text(key: .conflict)
         foreground()
@@ -361,7 +387,8 @@ extension Entry {
     busy = true
     Task {
       defer { busy = false }
-      guard await prepare([edit.path()]), self.core === core, edit === baseUndo else { return }
+      let oldPath = edit.path()
+      guard await prepare([oldPath]), self.core === core, edit === baseUndo else { return }
       do {
         try await Task.detached { try edit.undo() }.value
         guard self.core === core, edit === baseUndo else { return }
@@ -369,7 +396,13 @@ extension Entry {
           source = edit.original()
         }
         baseUndo = nil
+        try await finishBoardMove(edit, from: oldPath, in: core)
         generation += 1
+      } catch VaultError.CacheBusy {
+        self.error = text(key: .stillLoading)
+        foreground()
+      } catch VaultError.Indexing {
+        self.error = text(key: .stillLoading)
       } catch VaultError.Conflict { self.error = text(key: .conflict) }
       catch { self.error = text(key: .unavailable) }
     }
