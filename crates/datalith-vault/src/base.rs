@@ -694,4 +694,121 @@ mod tests {
             ListItem::Summary{group:Some(label)},ListItem::Row{..},ListItem::Row{..}
         ] if label=="A"));
     }
+
+    fn desktop_notes() -> PathBuf {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("base-desktop-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        for (name, body) in [
+            (
+                "A",
+                "status: open\nrating: 4\nday: 2020-03-05\nref: \"[[B|alias]]\"\nmix: true",
+            ),
+            (
+                "B",
+                "status: open\nrating: 2\nday: 2021-08-03\nmix: [hi, there]",
+            ),
+            ("C", "status: closed\nrating: 3\nmix: 1.234567"),
+            ("D", "mix: \"\""),
+            ("E", "mix: null"),
+            ("F", "mix: {key: true}"),
+            ("G", ""),
+        ] {
+            let link = if name == "A" { "[[B]]" } else { "" };
+            fs::write(
+                root.join(format!("{name}.md")),
+                format!("---\n{body}\n---\n{link}"),
+            )
+            .unwrap();
+        }
+        root
+    }
+
+    // Expected values captured from the pre-extraction desktop viewer (22433701).
+    #[test]
+    fn desktop_snapshot_results() {
+        let root = desktop_notes();
+        let catalog =
+            VaultCatalog::open(&root, datalith_core::file_types::registered_file_types()).unwrap();
+        catalog.wait_until_ready(std::time::Duration::from_secs(10));
+        let query = |kind: &str, extra: &str| {
+            let source = format!(
+                r"views:
+  - type: {kind}
+    name: Case
+    order: [file.name, rating, status, mix, day, ref, absent, file.links]
+    sort: [{{property: rating, direction: DESC}}, {{property: file.name}}]
+    {extra}
+"
+            );
+            pollster::block_on(load_snapshot(
+                BaseDefinition::parse(&source).unwrap(),
+                None,
+                &catalog,
+            ))
+            .unwrap()
+        };
+        let list = query(
+            "list",
+            "groupBy: {property: status}\n    summaries: {rating: Sum}",
+        );
+        let rendered: Vec<_> = list
+            .rows
+            .iter()
+            .map(|row| {
+                list.definition.views[0]
+                    .order
+                    .iter()
+                    .map(|p| cell_display_text(&list, row, p))
+                    .collect::<Vec<_>>()
+                    .join("|")
+            })
+            .collect();
+        assert_eq!(
+            rendered,
+            [
+                "C|3|closed|1.235||||",
+                "A|4|open|1|2020-03-05|[[B|alias]]||B.md, B.md",
+                "B|2|open|hi, there|2021-08-03|||",
+                "D|||||||",
+                "E|||||||",
+                "F|||key: true||||",
+                "G|||||||",
+            ]
+        );
+        assert_eq!(list.rows[1].links, ["B.md"]);
+        assert_eq!(list.rows[3].values[3], json!(""));
+        assert_eq!(list.rows[4].values[3], json!(null));
+        assert_eq!(
+            summary_inline_line(&list.summaries).as_deref(),
+            Some("rating Sum: 9")
+        );
+        assert_eq!(list.group_summaries_for("open")[0].text, "6");
+        assert_eq!(list.group_summaries_for("closed")[0].text, "3");
+        assert!(list.group_summaries_for("Empty").is_empty());
+        let board = query("kanban", "groupBy: {property: status}");
+        let columns = build_columns(&board, &board.definition.views[0]);
+        assert_eq!(
+            columns
+                .into_iter()
+                .map(|c| (c.label, c.rows, c.raw))
+                .collect::<Vec<_>>(),
+            [
+                ("closed".into(), vec![0], json!("closed")),
+                ("open".into(), vec![1, 2], json!("open")),
+                ("Empty".into(), vec![3, 4, 5, 6], json!(null))
+            ]
+        );
+        let limited = query("table", "limit: 2");
+        assert_eq!((limited.total, limited.omitted), (7, 5));
+        assert_eq!(limited.rows[0].path, PathBuf::from("A.md"));
+        assert_eq!(limited.rows[1].path, PathBuf::from("C.md"));
+        assert_eq!(
+            query("table", "filters: 'day > \"2021-01-01\"'").rows[0].path,
+            PathBuf::from("B.md")
+        );
+        assert!(query("table", "filters: 'rating > 90'").rows.is_empty());
+        drop(catalog);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
