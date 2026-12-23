@@ -3,8 +3,8 @@
     <!-- Only HTTPS images in the visible note contact the network. All other app features are local. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="Datalith"
-        android:allowBackup="false"
-        android:fullBackupContent="false"
+        android:allowBackup="true"
+        android:fullBackupContent="@xml/backup"
         android:dataExtractionRules="@xml/private_data"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"

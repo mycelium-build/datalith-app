@@ -7,26 +7,30 @@ import org.junit.Test
 import org.w3c.dom.Element
 
 class BackupTest {
-    @Test fun noPrivateDataIsTransferable() {
+    @Test fun onlyRecoveryIsTransferable() {
         val parser = DocumentBuilderFactory.newInstance().newDocumentBuilder()
         val app = parser.parse(File("src/main/AndroidManifest.xml"))
             .getElementsByTagName("application").item(0) as Element
-        assertEquals("false", app.getAttribute("android:allowBackup"))
-        assertEquals("false", app.getAttribute("android:fullBackupContent"))
-        val rules = app.getAttribute("android:dataExtractionRules").removePrefix("@xml/")
-        val xml = parser.parse(File("src/main/res/xml/$rules.xml"))
-        val domains = setOf("root", "file", "database", "sharedpref", "external",
-            "device_root", "device_file", "device_database", "device_sharedpref")
+        assertEquals("true", app.getAttribute("android:allowBackup"))
+        assertFalse(app.hasAttribute("android:backupAgent"))
+        fun rules(key: String) = parser.parse(File("src/main/res/xml/" +
+            app.getAttribute(key).removePrefix("@xml/") + ".xml")).documentElement
+        fun verify(policy: Element) {
+            val children = policy.getElementsByTagName("*")
+            assertEquals(1, children.length)
+            val rule = children.item(0) as Element
+            assertEquals("include", rule.tagName)
+            assertEquals(2, rule.attributes.length)
+            assertEquals("file", rule.getAttribute("domain"))
+            assertEquals("mobile-recovery", rule.getAttribute("path"))
+        }
+        verify(rules("android:fullBackupContent"))
+        val xml = rules("android:dataExtractionRules")
+        assertEquals(6, xml.getElementsByTagName("*").length)
         for (transport in listOf("cloud-backup", "device-transfer", "cross-platform-transfer")) {
-            val policy = xml.getElementsByTagName(transport).item(0) as Element
-            assertEquals(0, policy.getElementsByTagName("include").length)
-            val ruleset = policy.getElementsByTagName("exclude")
-            val excluded = (0 until ruleset.length).map {
-                val rule = ruleset.item(it) as Element
-                assertEquals(".", rule.getAttribute("path"))
-                rule.getAttribute("domain")
-            }
-            assertEquals(transport, domains, excluded.toSet())
+            val policies = xml.getElementsByTagName(transport)
+            assertEquals(1, policies.length)
+            verify(policies.item(0) as Element)
         }
     }
 }

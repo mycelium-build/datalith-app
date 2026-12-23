@@ -197,33 +197,24 @@ private fun FileMenu(item: Entry, close: () -> Unit, choose: (TextKey) -> Unit) 
 @Composable
 internal fun InputDialog(key: TextKey, action: TextKey, close: () -> Unit, initial: String, submit: (String) -> Unit) {
     var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
-    val name = value.text.trim()
+    val invalid = remember(value.text) { invalidNameText(value.text) }
     val cancel = confirmDiscard({ value.text != initial }, close)
     val focus = remember { FocusRequester() }
     AlertDialog(onDismissRequest = cancel, title = { Text(text(key)) },
         text = {
             Column {
                 OutlinedTextField(value, { value = it }, Modifier.focusRequester(focus), singleLine = true, shape = RectangleShape)
-                if (name.isNotEmpty() && !validName(name)) {
-                    Text(nameError(name), color = MaterialTheme.colorScheme.error)
+                if (value.text.isNotEmpty() && invalid != null) {
+                    Text(invalid, color = MaterialTheme.colorScheme.error)
                 }
             }
             LaunchedEffect(Unit) { focus.requestFocus() }
         },
         confirmButton = {
-            TextButton({ submit(name); close() },
-                enabled = validName(name)) { Text(text(action)) }
+            TextButton({ submit(value.text.trim()); close() },
+                enabled = invalid == null) { Text(text(action)) }
         },
         dismissButton = { TextButton(cancel, colors = neutralButtonColors()) { Text(text(TextKey.CANCEL)) } })
-}
-
-fun validName(value: String) = value.isNotBlank() && !value.trimStart().startsWith('.') &&
-    !value.endsWith('.') && !value.endsWith(' ') && refusedCharacter(value) == null
-
-internal fun nameError(value: String): String {
-    val bad = refusedCharacter(value) ?: if (value.trimStart().startsWith('.')) '.' else value.lastOrNull()
-    val shown = if (bad == null) "" else if (bad.isISOControl()) "U+" + bad.code.toString(16).padStart(4, '0') else bad.toString()
-    return text(TextKey.NAME) + " · " + text(TextKey.ERROR) + " «" + shown + "»"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

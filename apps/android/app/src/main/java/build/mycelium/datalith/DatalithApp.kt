@@ -4,6 +4,8 @@ import android.graphics.BitmapFactory
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,6 +32,10 @@ fun DatalithApp(lifecycle: Lifecycle) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val vault = remember { Vault(context, scope) }
+    LaunchedEffect(context) {
+        val migrated = withContext(Dispatchers.IO) { runCatching { DraftFile.migrate(context) } }
+        if (migrated.isFailure) vault.error = text(TextKey.UNAVAILABLE)
+    }
     DisposableEffect(vault) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) vault.resume()

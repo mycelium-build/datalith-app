@@ -136,7 +136,7 @@ class BasesTest {
                 val field = compose.onNode(hasSetTextAction())
                 field.performTextReplacement("4x")
                 button(TextKey.SAVE).assertIsNotEnabled()
-                val saved = requireNotNull(DraftFile(compose.activity.noBackupFilesDir, tree).read())
+                val saved = requireNotNull(DraftFile(compose.activity, tree).read())
                 assertEquals(path, saved.path)
                 assertEquals("4x", saved.value)
                 assertEquals(note, String(folder.read(path)))

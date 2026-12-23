@@ -141,7 +141,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
     // across replacement. Never parse document IDs or infer that for cloud providers.
     internal val local = tree.authority == "com.android.externalstorage.documents"
 
-    internal fun preservesName(path: String) = !local || refusedCharacter(path.substringAfterLast('/')) == null
+    internal fun preservesName(path: String) = !local || !hasRefusedNameCharacter(path.substringAfterLast('/'))
 
     private fun saveTarget(path: String): Uri {
         if (!preservesName(path)) throw VaultException.ReadOnly()
@@ -496,10 +496,6 @@ internal class DocumentListing {
             entries[path] = entry
         }
     }
-}
-
-internal fun refusedCharacter(name: String) = name.firstOrNull {
-    it.isISOControl() || it in "/\\\"*:<>?|"
 }
 
 /** Restoring creates a file beside its final name, then renames it. Say so when the provider supports neither. */

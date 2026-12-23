@@ -238,6 +238,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         private set
     internal var lastEdit by mutableStateOf<BaseEdit?>(null)
     var conflict by mutableStateOf(false)
+    var restoredDraft by mutableStateOf(false)
+        private set
     private var file: DraftFile? = null
     private var timer: Job? = null
     private var deadline: Long? = null
@@ -323,12 +325,13 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     }
 
     internal suspend fun offline(tree: Uri) = withContext(Dispatchers.IO) {
-        val local = DraftFile(context.noBackupFilesDir, tree)
+        val migration = runCatching { DraftFile.migrate(context) }
+        val local = DraftFile(context, tree)
         val draft = runCatching { local.read() }
         val backups = runCatching { privateRecoveryCopies(tree.toString()) }
         val damaged = runCatching { local.damaged(includeCurrent = draft.isFailure) }
         Offline(tree, draft.getOrNull(), backups.getOrDefault(emptyList()) + damaged.getOrDefault(emptyList()),
-            damaged.isFailure || backups.isFailure)
+            migration.isFailure || damaged.isFailure || backups.isFailure)
     }
 
     fun remove(item: Recent) = perform(leave = false) {
@@ -391,6 +394,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         deadline = null
         file = null
         draft = null
+        restoredDraft = false
         cell = null
         conflict = false
         editor = null
@@ -459,6 +463,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
                     resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 ensureActive()
+                DraftFile.migrate(context)
                 val value = Folder(context, tree)
                 ensureActive()
                 val opened = MobileVault(value, !value.writable)
@@ -479,7 +484,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         name = newFolder.name
         entries = loaded
         update(listOf(Recent(tree, name)) + recents.filterNot { it.tree == tree })
-        file = DraftFile(context.noBackupFilesDir, tree)
+        file = DraftFile(context, tree)
         showFiles = true
         try {
             restore(null)
@@ -514,7 +519,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
                 close()
                 throw failure
             }
-            error = text(TextKey.ERROR) + " · .draft\n" + text(TextKey.RECOVERY_COPIES)
+            error = text(TextKey.DAMAGED_DRAFT)
             null
         }
         val path = saved?.path ?: if (reopen) prefs.getString("file:$identity", default) else default
@@ -538,7 +543,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         }
         draft = saved
         if (saved.input == Input.NOTE) startEditor(saved.value, saved.value.length)
-        if (value == null || latest != saved.expected || readOnly || saved.input == Input.CHANGE || saved.input == Input.CELL) conflict = true
+        restoredDraft = file?.restored == true
+        if (restoredDraft || value == null || latest != saved.expected || readOnly || saved.input == Input.CHANGE || saved.input == Input.CELL) conflict = true
         else if (editing) background()
     }
 
@@ -868,19 +874,22 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         }
         saveError = false
         draft = null
+        restoredDraft = false
         cell = null
         editor = null
         conflict = false
     }
 
     fun enterTitle(onBack: Boolean = false) {
-        val name = draft?.takeIf { it.input == Input.NAME }?.value?.trim() ?: return
+        val name = draft?.takeIf { it.input == Input.NAME }?.value ?: return
         val item = current ?: return
-        when {
-            name == item.title || (onBack && !validName(name)) -> { endInput(); beginEditing(0) }
-            validName(name) -> relocate(item, name)
-            else -> error = nameError(name)
+        val invalid = invalidNameText(name)
+        if (name.trim() == item.title || (onBack && invalid != null)) {
+            endInput()
+            beginEditing(0)
+            return
         }
+        if (invalid == null) relocate(item, name.trim()) else error = invalid
     }
 
     fun submitTask(addChild: Boolean = false, saved: () -> Unit) = perform(leave = false) {

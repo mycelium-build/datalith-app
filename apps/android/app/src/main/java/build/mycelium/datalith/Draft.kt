@@ -1,5 +1,6 @@
 package build.mycelium.datalith
 
+import android.content.Context
 import android.net.Uri
 import androidx.compose.ui.text.TextRange
 import androidx.compose.foundation.text.input.InputTransformation
@@ -28,19 +29,51 @@ internal data class Draft(
 
 // One editor per tree. A new editor can take its place only after a flush or explicit discard.
 // Commit locally before returning from the input callback, even when the provider is still saving.
-internal class DraftFile(root: File, tree: Uri) {
-    private val file = File(root, digest(tree.toString().toByteArray()) + ".draft")
+internal class DraftFile(context: Context, tree: Uri) {
+    private val root = File(context.filesDir, "mobile-recovery")
+    private val conflicts = File(root, "conflicts")
+    private val file = File(root, "drafts/" + digest(tree.toString().toByteArray()) + ".draft")
+    private val local = File(context.noBackupFilesDir, file.name + ".local")
+    val restored get() = !local.exists()
+
+    companion object {
+        private val legacy = Regex("[0-9a-f]{64}[.]draft([.]new|[.].+[.]json)?")
+
+        @Synchronized
+        fun migrate(context: Context) {
+            val root = File(context.filesDir, "mobile-recovery")
+            val drafts = File(root, "drafts")
+            val conflicts = File(root, "conflicts")
+            for (dir in listOf(drafts, conflicts)) {
+                if (!dir.mkdirs() && !dir.isDirectory) throw IOException(dir.name)
+            }
+            val old = context.noBackupFilesDir
+            for (source in old.listFiles() ?: throw IOException(old.name)) {
+                if (!legacy.matches(source.name) || !source.isFile) continue
+                val active = File(drafts, source.name)
+                val destination = if (source.extension == "draft" && !active.exists()) {
+                    File(old, source.name + ".local").createNewFile()
+                    active
+                } else {
+                    val original = source.name.substringBefore(".draft") + ".draft."
+                    File(conflicts, original + java.util.UUID.randomUUID() + ".json")
+                }
+                // Atomic within the private data volume. On interruption the next pass sees either location.
+                if (destination.exists() || !source.renameTo(destination)) throw IOException(source.name)
+            }
+        }
+    }
     private val prefix = file.name + "."
 
     fun quarantine() {
-        val copy = File(file.parentFile, prefix + java.util.UUID.randomUUID() + ".json")
+        val copy = File(conflicts, prefix + java.util.UUID.randomUUID() + ".json")
         if (!file.renameTo(copy)) throw IOException(file.name)
     }
 
     fun damaged(includeCurrent: Boolean = false): List<RecoveryCopy> {
-        val files = file.parentFile?.listFiles() ?: throw IOException(file.name)
-        return files.filter { (includeCurrent && it == file) || (it.name.startsWith(prefix) && it.extension == "json") }
-            .map { RecoveryCopy(it.name, it.path, true) }
+        val files = conflicts.listFiles() ?: throw IOException(conflicts.name)
+        return (files.filter { it.name.startsWith(prefix) && it.extension == "json" } +
+            listOfNotNull(file.takeIf { includeCurrent && it.exists() })).map { RecoveryCopy(it.name, it.path, true) }
     }
 
     fun read(): Draft? {
@@ -51,8 +84,9 @@ internal class DraftFile(root: File, tree: Uri) {
             data.optString("date").ifEmpty { null }, data.optString("property").ifEmpty { null })
     }
 
-    fun write(draft: Draft) {
-        val temp = File(file.path + ".new")
+    fun write(draft: Draft) = synchronized(Companion) {
+        val temp = File(local.parentFile, file.name + ".new")
+        if (!local.exists() && !file.exists()) local.createNewFile()
         val bytes = JSONObject().put("path", draft.path).put("expected", draft.expected)
             .put("input", draft.input.name).put("line", draft.line?.toString()).put("date", draft.date)
             .put("property", draft.property).put("value", draft.value).toString().toByteArray()
@@ -65,6 +99,7 @@ internal class DraftFile(root: File, tree: Uri) {
 
     fun clear() {
         if (!file.delete() && file.exists()) throw IOException(file.name)
+        if (!local.delete() && local.exists()) throw IOException(local.name)
     }
 }
 

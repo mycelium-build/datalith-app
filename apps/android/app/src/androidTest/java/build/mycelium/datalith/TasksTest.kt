@@ -84,7 +84,7 @@ class TasksTest {
             expect(undated)
             action(TextKey.ADD_SUBTASK)
             compose.onNode(hasSetTextAction()).performTextInput("New child")
-            val draft = requireNotNull(DraftFile(context.noBackupFilesDir, tree).read())
+            val draft = requireNotNull(DraftFile(context, tree).read())
             assertEquals(Input.SUBTASK, draft.input)
             assertEquals("New child", draft.value)
             val withChild = draft.document()

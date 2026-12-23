@@ -101,13 +101,13 @@ class VaultTest(private val tree: Uri) {
             onMain { vault.changeInput("mine"); vault.select(vault.entries.single { it.path == other }) }
             await("conflict") { vault.conflict && !vault.busy }
             assertEquals(first, onMain { vault.current?.path })
-            assertEquals("mine", DraftFile(context.noBackupFilesDir, tree).read()?.value)
+            assertEquals("mine", DraftFile(context, tree).read()?.value)
             onMain { vault.resolveConflict(false) }
             await("reload") { !vault.busy && vault.source == "outside" && !vault.conflict }
             folder.list()
             assertEquals("mine", String(folder.read("$name/A 1.md")))
             assertEquals("outside", String(folder.read(first)))
-            assertNull(DraftFile(context.noBackupFilesDir, tree).read())
+            assertNull(DraftFile(context, tree).read())
             val original = onMain { vault.current!! }
             onMain { vault.delete(original) }
             await("deleted") { !vault.busy && vault.undoOptions.any { it.path == first } }
@@ -136,7 +136,7 @@ class VaultTest(private val tree: Uri) {
         val first = "$name.md"
         val output = "$name.txt"
         val saved = Draft(first, "old", "new 🍂", Input.NOTE)
-        val draft = DraftFile(context.noBackupFilesDir, tree)
+        val draft = DraftFile(context, tree)
         assertNull(draft.read())
         folder.create(first, false, "old".toByteArray())
         folder.create(output, false, byteArrayOf())
@@ -207,7 +207,7 @@ class VaultTest(private val tree: Uri) {
             folder.write(path, "later".toByteArray(), "latest".toByteArray())
             onMain { vault.changeInput("local"); vault.resume() }
             await("conflict") { vault.conflict && !vault.busy }
-            assertEquals("local", DraftFile(context.noBackupFilesDir, tree).read()?.value)
+            assertEquals("local", DraftFile(context, tree).read()?.value)
             assertEquals("latest", String(folder.read(path)))
             onMain { vault.endInput(); vault.home() }
             await("home") { !vault.busy && vault.name.isEmpty() }
@@ -348,13 +348,67 @@ class VaultTest(private val tree: Uri) {
         }
     }
 
+    @Test fun restoredDraftRequiresConfirmationEvenWhenTheFileMatches() {
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        DraftFile.migrate(context)
+        val local = DraftFile(context, tree)
+        val folder = Folder(context, tree)
+        val path = "${UUID.randomUUID()}.md"
+        val draft = Draft(path, "original", "restored 🍂", Input.NOTE)
+        val name = digest(tree.toString().toByteArray()) + ".draft"
+        val old = java.io.File(context.noBackupFilesDir, name)
+        val recovery = java.io.File(context.filesDir, "mobile-recovery")
+        val active = java.io.File(recovery, "drafts/$name")
+        val marker = java.io.File(context.noBackupFilesDir, "$name.local")
+        val other = UUID.randomUUID().toString().toByteArray()
+        val scope = MainScope()
+        val vault = onMain { Vault(context, scope) }
+        assertNull(local.read())
+        folder.create(path, false, draft.expected.toByteArray())
+        try {
+            local.write(draft)
+            check(active.renameTo(old))
+            DraftFile.migrate(context)
+            assertFalse(old.exists())
+            assertEquals(draft, local.read())
+            val pending = java.io.File(context.noBackupFilesDir, "$name.new")
+            check(pending.createNewFile())
+            pending.writeBytes(other)
+            DraftFile.migrate(context)
+            val staged = local.damaged().single { java.io.File(it.backupPath).readBytes().contentEquals(other) }
+            assertTrue(java.io.File(staged.backupPath).delete())
+            check(old.createNewFile())
+            old.writeBytes(other)
+            DraftFile.migrate(context)
+            DraftFile.migrate(context)
+            assertEquals(draft, local.read())
+            val extra = local.damaged().single { java.io.File(it.backupPath).readBytes().contentEquals(other) }
+            assertTrue(java.io.File(extra.backupPath).delete())
+            // The phone restores only mobile-recovery, never the local marker.
+            check(marker.delete())
+            onMain { vault.open(tree) }
+            await("restored draft") { !vault.busy && vault.conflict }
+            assertTrue(onMain { vault.restoredDraft })
+            assertEquals(draft, onMain { vault.draft })
+            assertEquals(draft.value, onMain { vault.editor?.field?.text.toString() })
+            assertEquals(draft.expected, String(folder.read(path)))
+            assertEquals(draft, local.read())
+        } finally {
+            onMain { vault.close(); scope.cancel() }
+            if (local.read() == draft) local.clear()
+            folder.delete(path, draft.expected.toByteArray())
+        }
+    }
+
     @Test fun damagedDraftIsQuarantinedAndExportable() {
         val context = instrumentation.targetContext
         start(context.filesDir.path)
         val folder = Folder(context, tree)
         val draft = java.io.File(context.noBackupFilesDir, digest(tree.toString().toByteArray()) + ".draft")
         val export = UUID.randomUUID().toString() + ".bin"
-        val existing = context.noBackupFilesDir.listFiles().orEmpty().toSet()
+        val conflicts = java.io.File(context.filesDir, "mobile-recovery/conflicts")
+        val existing = conflicts.listFiles().orEmpty().toSet()
         check(!draft.exists())
         folder.create(export, false, "before".toByteArray())
         try {
@@ -367,12 +421,12 @@ class VaultTest(private val tree: Uri) {
                     onMain { vault.open(tree) }
                     await("open complete") { !vault.busy }
                     assertEquals(tree, onMain { vault.activeTree })
-                    assertNotNull(onMain { vault.error })
+                    assertEquals(text(TextKey.DAMAGED_DRAFT), onMain { vault.error })
                     assertFalse(draft.exists())
                     val copy = kotlinx.coroutines.runBlocking { vault.offline(tree) }.also { assertFalse(it.failed) }
                         .copies.single {
                             val saved = java.io.File(it.backupPath)
-                            saved.parentFile == context.noBackupFilesDir && saved !in existing && saved.isFile &&
+                            saved.parentFile == conflicts && saved !in existing && saved.isFile &&
                                 saved.name.startsWith(draft.name + ".") && saved.readBytes().contentEquals(bytes)
                         }
                     await("damaged draft in recovery menu") { copy in vault.recoveryCopies }

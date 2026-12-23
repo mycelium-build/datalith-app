@@ -28,7 +28,14 @@ fun Recovery(vault: Vault) {
         vault.lostAccess != null -> OfflineDialog(vault, requireNotNull(vault.lostAccess), null)
         vault.removing != null -> vault.removing?.let { OfflineDialog(vault, it.tree, it) }
         (vault.conflict || vault.saveError) && active != null -> AlertDialog(onDismissRequest = {},
-            text = { Text(text(if (vault.conflict) TextKey.CONFLICT else TextKey.UNAVAILABLE) + "\n" + active.path) },
+            text = {
+                val reason = when {
+                    vault.restoredDraft -> TextKey.RESTORED_DRAFT
+                    vault.conflict -> TextKey.CONFLICT
+                    else -> TextKey.UNAVAILABLE
+                }
+                Text(text(reason) + "\n" + active.path, Modifier.verticalScroll(rememberScrollState()))
+            },
             confirmButton = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (!vault.conflict) TextButton({ vault.saveError = false }, colors = neutralButtonColors()) { Text(text(TextKey.KEEP_EDITING)) }

@@ -123,7 +123,7 @@ class PassageTest {
             field.performTextReplacement(mine)
             compose.onNodeWithContentDescription(text(TextKey.SAVE)).performClick()
             compose.waitUntil(15_000) { !vault.busy && vault.conflict }
-            assertEquals(mine, DraftFile(context.noBackupFilesDir, tree).read()?.value)
+            assertEquals(mine, DraftFile(context, tree).read()?.value)
             compose.runOnIdle { vault.resolveConflict(true) }
             compose.waitUntil(15_000) { !vault.busy && !vault.composing && !vault.conflict }
             folder.list()
