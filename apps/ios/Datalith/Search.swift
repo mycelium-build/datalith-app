@@ -128,8 +128,8 @@ private struct SearchResult: View {
     for match in hit.highlights {
       let range = NSRange(location: Int(match.start), length: Int(match.end - match.start))
       if let indices = Range(range, in: hit.snippet), let span = Range(indices, in: value) {
-        value[span].inlinePresentationIntent = .stronglyEmphasized
-        value[span].backgroundColor = Color(rgba: colors.selection)
+        value[span].font = .subheadline.weight(.semibold)
+        value[span].backgroundColor = Color(rgba: colors.warning).opacity(0.3)
       }
     }
     return value
