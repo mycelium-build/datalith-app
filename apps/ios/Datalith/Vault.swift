@@ -1611,18 +1611,17 @@ final class Folder: DocumentProvider {
 
   func dependencies(of action: FileOperation) throws -> [String] {
     let entry: Entry
-    let links: Bool
     switch action {
-    case .move(let file, _), .rename(let file, _): entry = file; links = true
-    case .delete(let file), .duplicate(let file): entry = file; links = false
+    case .move(let file, _), .rename(let file, _), .delete(let file), .duplicate(let file):
+      entry = file
     case .create, .restore: return []
     }
-    if !links && !entry.folder { return [entry.path] }
+    guard entry.folder else { return [entry.path] }
     return try list().compactMap { item in
-      guard !item.path.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { return nil }
-      let within = item.path == entry.path || item.path.hasPrefix(entry.path + "/")
-      let linked = links && item.path.lowercased().hasSuffix(".md")
-      return !item.folder && (within || linked) ? item.path : nil
+      guard !item.folder, item.path.hasPrefix(entry.path + "/"),
+        !item.path.split(separator: "/").contains(where: { $0.hasPrefix(".") })
+      else { return nil }
+      return item.path
     }
   }
 

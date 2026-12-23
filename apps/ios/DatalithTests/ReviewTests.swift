@@ -121,3 +121,30 @@ extension ReviewTests {
     XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: result.path + "/.DS_Store").path))
   }
 }
+
+extension ReviewTests {
+  func testRenameSkipsUnrelatedDownloadsAndReportsUnchangedLinks() async throws {
+    let unavailable = root.appending(component: "Offline.md")
+    try Data("[[Note]]".utf8).write(to: unavailable)
+    let sub = root.appending(component: "Folder")
+    try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: false)
+    try Data().write(to: sub.appending(component: "Nested.md"))
+    let provider = Folder(
+      root: root, cloud: { url in
+        CloudItem(status: url.lastPathComponent == "Offline.md" ? .notDownloaded : .current)
+      }, requestDownload: { url in XCTFail("Unrelated download: \(url.lastPathComponent)") })
+    let core = MobileVault(provider: provider, readOnly: false)
+    let catalog = try await index(core)
+    let tree = try core.entries()
+    let note = try XCTUnwrap(tree.first { $0.path == "Note.md" })
+    let folder = try XCTUnwrap(tree.first { $0.path == "Folder" })
+    let rename = FileOperation.rename(note, "Title.md")
+    XCTAssertEqual(try provider.dependencies(of: rename), [note.path])
+    XCTAssertEqual(try provider.dependencies(of: .move(note, "Folder")), [note.path])
+    XCTAssertEqual(try provider.dependencies(of: .rename(folder, "Next")), ["Folder/Nested.md"])
+    let (path, failures) = try rename.apply(to: core, catalog: catalog)
+    XCTAssertEqual(path, "Title.md")
+    XCTAssertTrue(failures.contains("Offline.md"))
+    XCTAssertEqual(try Data(contentsOf: unavailable), Data("[[Note]]".utf8))
+  }
+}
