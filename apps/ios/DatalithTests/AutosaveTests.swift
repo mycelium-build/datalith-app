@@ -48,6 +48,22 @@ final class AutosaveTests: XCTestCase {
     XCTAssertNil(recovered.failure)
   }
 
+  @MainActor func testDraftAfterRenamingVault() throws {
+    let old = root.appending(component: "Original")
+    let moved = root.appending(component: "Renamed")
+    try FileManager.default.createDirectory(at: old, withIntermediateDirectories: false)
+    let original = try Recent.identify(old, among: [])
+    let journal = Autosave.journalURL(identity: original.id, path: "Note.md", directory: root)
+    try JSONEncoder().encode(Autosave.Draft(expected: "Original", value: "Pending")).write(to: journal)
+    try FileManager.default.moveItem(at: old, to: moved)
+    let reopened = try Recent.identify(moved, among: [original])
+    let save = try Autosave(
+      session: session, identity: reopened.id, path: "Note.md", source: "Original", directory: root)
+    XCTAssertEqual(save.value, "Pending")
+    try FileManager.default.createDirectory(at: old, withIntermediateDirectories: false)
+    XCTAssertNotEqual(try Recent.identify(old, among: [reopened]).id, original.id)
+  }
+
   func testCatalogTimings() async throws {
     for number in 1..<2000 {
       let value =

@@ -22,7 +22,7 @@ import Observation
         .path)
   }
 
-  private let session: MobileVault
+  var session: MobileVault
   private let path: String
   private let journal: URL
   private var writer: Task<Void, Never>?

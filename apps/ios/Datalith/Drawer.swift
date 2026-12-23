@@ -61,7 +61,7 @@ struct Drawer: View {
         commandLabel(.duplicate, "copy")
       }
       Button {
-        UIPasteboard.general.string = (vault.activeID as NSString?)?.appendingPathComponent(
+        UIPasteboard.general.string = (vault.rootPath as NSString?)?.appendingPathComponent(
           entry.path)
       } label: {
         commandLabel(.copyPath, "link")

@@ -8,6 +8,22 @@ struct Recent: Codable, Identifiable {
   let location: String
   let bookmark: Data
 
+  func resolve() throws -> URL {
+    var stale = false
+    return try URL(resolvingBookmarkData: bookmark, options: .withoutUI, bookmarkDataIsStale: &stale)
+  }
+
+  static func identify(_ url: URL, among recents: [Recent], reopening: String? = nil) throws -> Recent {
+    let identity = reopening ?? recents.first { recent in
+      guard let previous = try? recent.resolve() else { return false }
+      return previous.standardizedFileURL == url.standardizedFileURL
+    }?.id
+    return Recent(
+      id: identity ?? UUID().uuidString, name: url.lastPathComponent,
+      location: FileManager.default.displayName(atPath: url.deletingLastPathComponent().path),
+      bookmark: try url.bookmarkData())
+  }
+
   var displayLocation: String {
     if location == "File Provider Storage" {
       return text(key: UIDevice.current.userInterfaceIdiom == .pad ? .localTablet : .localPhone)
@@ -22,7 +38,6 @@ struct Recent: Codable, Identifiable {
   var loading = false
   var lostAccess = false
   var taskEditing = false
-  private var renewedGrant: Folder?
   private var sessionKey: String { activeID ?? "documentation" }
   private var fileKey: String { "lastFile:" + sessionKey }
   var current: Entry? {
@@ -83,7 +98,7 @@ struct Recent: Codable, Identifiable {
         if reason == .Conflict {
           self?.conflict = true
         } else {
-          self?.checkAccess(core)
+          if let current = self?.core { self?.checkAccess(current) }
         }
       }
       autosave = writer
@@ -256,13 +271,14 @@ struct Recent: Codable, Identifiable {
   }
 
   private(set) var readOnly = true
-  var activeID: String? { root?.path }
+  private(set) var activeID: String?
+  var rootPath: String? { root?.path }
   var files: [String] { entries.filter(\.readable).map(\.path) }
 
   func close() {
     UserDefaults.standard.removeObject(forKey: "lastVault")
     skipped = []
-    renewedGrant = nil
+    activeID = nil
     lostAccess = false
     loading = false
     indexing?.cancel()
@@ -302,15 +318,12 @@ struct Recent: Codable, Identifiable {
   }
 
   func reopen(_ recent: Recent) {
-    load {
-      var stale = false
-      return try URL(resolvingBookmarkData: recent.bookmark, bookmarkDataIsStale: &stale)
-    }
+    load(reopening: recent.id) { try recent.resolve() }
   }
 
   func open(_ url: URL) { load { url } }
 
-  private func load(_ resolve: @escaping () throws -> URL) {
+  private func load(reopening: String? = nil, _ resolve: @escaping () throws -> URL) {
     guard !busy else { return }
     busy = true
     Task { @MainActor in
@@ -320,31 +333,35 @@ struct Recent: Codable, Identifiable {
         loading = false
       }
       do {
+        let known = recents
         let (url, recent, locked, session, tree) = try await Task.detached {
           let url = try resolve()
           guard url.startAccessingSecurityScopedResource() else { throw VaultError.Unavailable }
           let provider = Folder(root: url)
-          let parent = url.deletingLastPathComponent()
-          let recent = Recent(
-            id: url.path, name: url.lastPathComponent,
-            location: FileManager.default.displayName(atPath: parent.path),
-            bookmark: try url.bookmarkData(options: .minimalBookmark))
+          let recent = try Recent.identify(url, among: known, reopening: reopening)
           let locked = try url.resourceValues(forKeys: [.isWritableKey]).isWritable == false
           let session = MobileVault(provider: provider, readOnly: locked)
           return (url, recent, locked, session, try session.entries())
         }.value
         if composing || taskEditing {
           guard recent.id == activeID else { throw VaultError.Unavailable }
-          guard url.startAccessingSecurityScopedResource() else { throw VaultError.Unavailable }
-          renewedGrant = Folder(root: url)
+          guard !locked else { throw VaultError.Unavailable }
+          core = session
+          root = url
+          name = recent.name
+          entries = tree
+          catalog = nil
           recents = [recent] + recents.filter { $0.id != recent.id }
+          autosave?.session = session
           flushBackground()
+          refreshIndex()
           return
         }
         close()
         core = session
         readOnly = locked
         root = url
+        activeID = recent.id
         name = recent.name
         entries = tree
         recents = [recent] + recents.filter { $0.id != recent.id }
