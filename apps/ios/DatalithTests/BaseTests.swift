@@ -23,6 +23,20 @@ final class BaseTests: XCTestCase {
     XCTAssertEqual(pages.row(info.count - 1)?.index, info.count - 1)
   }
 
+  @MainActor func testGraphFirstOpensTheFirstSupportedViewAndGraphOnlyHasNoRows() async throws {
+    let source = try XCTUnwrap(documentationFile(name: "Overview.base"))
+    let catalog = try documentationCatalog()
+    let result = await catalog.readableBase(source: source, selectedName: nil)
+    let request = try XCTUnwrap(result)
+    let info = try XCTUnwrap(request.info())
+    XCTAssertEqual(request.views()[Int(info.selected)].name, "Notes")
+    XCTAssertEqual(request.views().first?.kind, .graph)
+    let graph = await catalog.readableBase(
+      source: "views: [{type: graph, name: Map}]", selectedName: nil)
+    XCTAssertEqual(graph?.views().map(\.kind), [.graph])
+    XCTAssertNil(graph?.info())
+  }
+
   private func waitForResult(_ request: BaseRequest) async throws {
     let limit = ContinuousClock.now + .seconds(30)
     while request.state() == .loading && ContinuousClock.now < limit {

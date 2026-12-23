@@ -29,7 +29,7 @@ struct BaseReader: View {
         HStack(spacing: Tokens.space2) {
           Heading(AttributedString(file.title), compactTitle: true)
             .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
-          if let current = selected ?? views.first?.name {
+          if let current = pages.map({ views[Int($0.info.selected)].name }) ?? selected ?? views.first?.name {
             Menu {
               ForEach(views.indices, id: \.self) { i in
                 let view = views[i]
@@ -39,9 +39,12 @@ struct BaseReader: View {
                   Label {
                     Text(view.name)
                   } icon: {
-                    Pixel(view.name == current ? "check" : view.kind == .graph ? "graph" : "base").image
+                    Pixel(view.kind == .graph ? "graph" : view.name == current ? "check" : "base").image
                   }
-                }.accessibilityAddTraits(view.name == current ? .isSelected : [])
+                  if view.kind == .graph { Text(text(key: .graphNotAvailable)) }
+                }
+                .disabled(view.kind == .graph)
+                .accessibilityAddTraits(view.name == current && view.kind != .graph ? .isSelected : [])
               }
               Divider()
               Button {
@@ -68,7 +71,9 @@ struct BaseReader: View {
           Button(text(key: .keepCopy)) { vault.keepCellCopy(open: true) }
         }.padding(Tokens.space2).background(.regularMaterial)
       }
-      if let failure {
+      if views.graphOnly {
+        Text(text(key: .graphNotAvailable)).padding(Tokens.space4)
+      } else if let failure {
         ScrollView { Text(failure).textSelection(.enabled).padding(Tokens.space4) }
       } else if let pages {
         let info = pages.info
@@ -131,25 +136,20 @@ struct BaseReader: View {
     failure = nil
     skeleton = false
     guard let index = input.index else {
+      views = []
       if vault.indexState == .error { failure = text(key: .noCatalog) }
       return
     }
-    let next = index.baseView(source: input.source, selectedName: selected)
+    guard let next = await index.readableBase(
+      source: input.source, selectedName: selected, showProgress: { skeleton = true }
+    ) else { return }
     request = next
-    let threshold = ContinuousClock.now + .milliseconds(300)
-    while next.state() == .loading && !Task.isCancelled {
-      if ContinuousClock.now >= threshold { skeleton = true }
-      try? await Task.sleep(for: .milliseconds(20))
-    }
-    guard !Task.isCancelled, next.state() != .cancelled else {
-      next.cancel()
-      return
-    }
     views = next.views()
     if let selected, !views.contains(where: { $0.name == selected }) {
       self.selected = nil
       return
     }
+    if views.graphOnly { return }
     guard let info = next.info(), views.indices.contains(Int(info.selected)) else {
       failure = next.issue()?.explanation ?? text(key: .noCatalog)
       return

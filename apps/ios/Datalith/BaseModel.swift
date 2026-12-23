@@ -1,6 +1,39 @@
 import Foundation
 import Observation
 
+extension Array where Element == BaseViewName {
+  var graphOnly: Bool { !isEmpty && allSatisfy { $0.kind == .graph } }
+}
+
+extension MobileCatalog {
+  @MainActor
+  func readableBase(
+    source: String, selectedName: String?, showProgress: () -> Void = {}
+  ) async -> BaseRequest? {
+    let threshold = ContinuousClock.now + .milliseconds(300)
+    func load(_ name: String?) async -> BaseRequest? {
+      let request = baseView(source: source, selectedName: name)
+      while request.state() == .loading && !Task.isCancelled {
+        if ContinuousClock.now >= threshold { showProgress() }
+        try? await Task.sleep(for: .milliseconds(20))
+      }
+      guard !Task.isCancelled, request.state() != .cancelled else {
+        request.cancel()
+        return nil
+      }
+      return request
+    }
+    guard let request = await load(selectedName) else { return nil }
+    guard request.state() == .unknownView else { return request }
+    let views = request.views()
+    let current = selectedName.map { name in views.first { $0.name == name } } ?? views.first
+    guard current?.kind == .graph, let fallback = views.first(where: { $0.kind != .graph })
+    else { return request }
+    request.cancel()
+    return await load(fallback.name)
+  }
+}
+
 final class BasePages {
   let request: BaseRequest
   let info: BaseInfo
