@@ -70,7 +70,7 @@ class Fonts(context: Context) {
     }
 
     val serifTitle get() = values["serifTitle"]?.toBooleanStrictOrNull() ?: preferences.getBoolean("serif", false)
-    val serifHeadings get() = values["serifHeadings"]?.toBooleanStrictOrNull() ?: preferences.getBoolean("serifHeadings", true)
+    val serifHeadings get() = values["serifHeadings"]?.toBooleanStrictOrNull() ?: preferences.getBoolean("serifHeadings", false)
 
     fun titles(enabled: Boolean) = store("serifTitle", enabled.toString())
     fun headings(enabled: Boolean) = store("serifHeadings", enabled.toString())
