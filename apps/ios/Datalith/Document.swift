@@ -208,7 +208,7 @@ struct Document: View {
     .preferDocumentActions()
     .tint(Color(rgba: colors.text))
     .sheet(isPresented: $searching) { Search() }
-    .safeAreaInset(edge: .bottom) {
+    .safeAreaInset(edge: vault.cell == nil ? .bottom : .top) {
       if let cell = vault.cell {
         CellFeedback(cell: cell)
       } else if vault.current?.icon == "base", let edit = vault.baseUndo, !vault.composing {
