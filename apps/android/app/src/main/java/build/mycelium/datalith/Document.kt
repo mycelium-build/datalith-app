@@ -112,7 +112,7 @@ fun Document(vault: Vault) {
             vault.passage = null
         }
     }
-    val readingPage = !isList && !vault.editing
+    val readingPage = !isList && !vault.editing && vault.cell == null
     val atEnd = !state.canScrollForward
     LaunchedEffect(atEnd) { if (atEnd) behavior.state.offset = 0f }
     val scroll = if (readingPage && !atEnd) behavior else null
@@ -183,6 +183,19 @@ fun Document(vault: Vault) {
                     }, dismissAction = { Tool(TextKey.CLOSE, "close") { options.deletion = null } }) {
                     Text(text(TextKey.TASK_DELETED))
                 }
+            }
+        }
+        val input = vault.cell
+        if (input != null) {
+            CellBar(vault, input, bottom)
+            return@Box
+        }
+        if (vault.lastEdit != null && !vault.composing) {
+            Snackbar(Modifier.align(Alignment.BottomCenter).padding(bottom = Tokens.rowAndroid * 2 + Tokens.space4,
+                start = margin, end = margin), action = {
+                TextButton(vault::undoBaseChange, enabled = !vault.busy) { Text(text(TextKey.UNDO)) }
+            }, dismissAction = { Tool(TextKey.CLOSE, "close") { vault.lastEdit = null } }) {
+                Text(text(TextKey.CHANGE_SAVED))
             }
         }
         if (vault.adding) {

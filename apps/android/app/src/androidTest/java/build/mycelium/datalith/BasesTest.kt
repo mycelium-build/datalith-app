@@ -105,4 +105,71 @@ class BasesTest {
         visible("category")
         button(TextKey.EDIT).assertDoesNotExist()
     }
+
+    @Test fun cellValidationSaveUndoAndConflict() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val folder = Folder(compose.activity, tree)
+        val id = UUID.randomUUID().toString()
+        val path = "$id.md"
+        val base = "$id.base"
+        val note = "---\nrating: 4321\n---\nOriginal"
+        val definition = """
+            filters: 'rating != null'
+            views:
+              - type: table
+                name: Ratings
+                order: [file.name, rating]
+        """.trimIndent()
+        folder.create(path, false, note.toByteArray())
+        folder.create(base, false, definition.toByteArray())
+        try {
+            session { vault ->
+                compose.runOnIdle { vault.open(tree) }
+                show(vault, base)
+                fun edit() {
+                    visible("4321")
+                    compose.onNodeWithText("4321").performClick()
+                    await { vault.cell != null }
+                }
+                edit()
+                val field = compose.onNode(hasSetTextAction())
+                field.performTextReplacement("4x")
+                button(TextKey.SAVE).assertIsNotEnabled()
+                val saved = requireNotNull(DraftFile(compose.activity.noBackupFilesDir, tree).read())
+                assertEquals(path, saved.path)
+                assertEquals("4x", saved.value)
+                assertEquals(note, String(folder.read(path)))
+                field.performTextReplacement("5678")
+                button(TextKey.SAVE).performClick()
+                visible("5678")
+                folder.list()
+                assertEquals(note.replace("4321", "5678"), String(folder.read(path)))
+                compose.onNodeWithText(text(TextKey.UNDO)).performClick()
+                visible("4321")
+                folder.list()
+                assertEquals(note, String(folder.read(path)))
+                edit()
+                field.performTextReplacement("6789")
+                val external = note + " elsewhere"
+                folder.write(path, note.toByteArray(), external.toByteArray())
+                button(TextKey.SAVE).performClick()
+                await { vault.conflict && !vault.busy }
+                assertEquals(external, String(folder.read(path)))
+                assertEquals(note.replace("4321", "6789"), vault.draft?.document())
+                compose.runOnIdle { vault.resolveConflict(true) }
+                await { !vault.busy && !vault.composing }
+                val copy = requireNotNull(vault.current).path
+                assertNotEquals(path, copy)
+                folder.list()
+                val bytes = folder.read(copy)
+                assertEquals(note.replace("4321", "6789"), String(bytes))
+                assertEquals(external, String(folder.read(path)))
+                folder.delete(copy, bytes)
+            }
+        } finally {
+            folder.list()
+            folder.delete(path, folder.read(path))
+            folder.delete(base, definition.toByteArray())
+        }
+    }
 }

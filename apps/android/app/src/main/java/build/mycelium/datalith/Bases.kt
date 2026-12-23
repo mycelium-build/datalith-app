@@ -1,12 +1,21 @@
 package build.mycelium.datalith
 
 import android.util.LruCache
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -49,7 +58,13 @@ internal fun BasePage(vault: Vault, file: Entry) {
     var name by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
     val source = vault.source
-    val request = remember(catalog, name, source, vault.generation) { catalog?.baseView(source, name) }
+    val list = key(name) { rememberLazyListState() }
+    val horizontal = key(name) { rememberScrollState() }
+    val generation = vault.generation
+    val current = vault.cell
+    val request = remember(catalog, name, source, generation) {
+        current?.page?.request ?: catalog?.baseView(source, name)
+    }
     DisposableEffect(request) { onDispose { request?.cancel() } }
     var views by remember(request) { mutableStateOf(emptyList<BaseViewName>()) }
     var rows by remember(request) { mutableStateOf<BaseRows?>(null) }
@@ -70,7 +85,7 @@ internal fun BasePage(vault: Vault, file: Entry) {
             verticalAlignment = Alignment.CenterVertically) {
             Title(file.title.substringBeforeLast('.'), Modifier.weight(1f).padding(vertical = Tokens.space2), serif = LocalFonts.current.serifTitle)
             Box(Modifier.fillMaxWidth(.45f), contentAlignment = Alignment.CenterEnd) {
-                TextButton({ menu = true }, Modifier.named(TextKey.VIEWS), enabled = views.isNotEmpty(),
+                TextButton({ menu = true }, Modifier.named(TextKey.VIEWS), enabled = views.isNotEmpty() && current == null && !vault.busy,
                     colors = neutralButtonColors()) {
                     Text(label, Modifier.weight(1f, fill = false))
                     Pixel("chevron-down", Tokens.iconSm)
@@ -112,16 +127,14 @@ internal fun BasePage(vault: Vault, file: Entry) {
             else -> key(name) {
                 if (page.info.omitted > 0uL) Text(showingText(page.info.count.toULong(), page.info.total),
                     Modifier.padding(Tokens.space3))
-                BaseRecords(vault, page, views[page.info.selected.toInt()].kind == BaseKind.TABLE)
+                BaseRecords(vault, page, views[page.info.selected.toInt()].kind == BaseKind.TABLE, list, horizontal)
             }
         }
     }
 }
 
 @Composable
-private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean) {
-    val horizontal = rememberScrollState()
-    val list = rememberLazyListState()
+private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: LazyListState, horizontal: ScrollState) {
     val info = page.info
     val columns = info.columns
     val needsLink = columns.none { it.source == "file.name" }
@@ -162,7 +175,15 @@ private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean) {
                         if (index % PAGE == 0) LaunchedEffect(page, index) {
                             withContext(Dispatchers.Default) { page.prefetch(index) }
                         }
-                        Row(Modifier.fillMaxWidth().heightIn(min = minHeight).height(IntrinsicSize.Min),
+                        Row(Modifier.fillMaxWidth().heightIn(min = minHeight).drawBehind {
+                            if (table) {
+                                var x = if (needsLink) Tokens.rowAndroid.toPx() else 0f
+                                for (width in widths) {
+                                    x += width.roundToPx()
+                                    drawLine(line, Offset(x, 0f), Offset(x, this.size.height), Tokens.borderWidth.toPx())
+                                }
+                            }
+                        },
                             verticalAlignment = Alignment.CenterVertically) {
                             if (needsLink) {
                                 IconButton({ vault.openRow(row) }, Modifier.semantics { contentDescription = row.path }) { Pixel("note") }
@@ -177,26 +198,26 @@ private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean) {
                             }
                             if (table) {
                                 row.cells.forEachIndexed { i, cell ->
-                                    Box(Modifier.width(widths[i]).fillMaxHeight().border(Tokens.spaceHalf / 4, line),
+                                    Box(Modifier.width(widths[i]),
                                         contentAlignment = Alignment.CenterStart) {
-                                        BaseValue(vault, row, columns[i], cell)
+                                        BaseValue(vault, page, row, i, cell)
                                     }
                                 }
                             } else if (columns.size == 2 && !info.indentProperties) {
                                 row.cells.forEachIndexed { i, cell ->
-                                    Box(Modifier.weight(if (i == 0) 2f else 1f)) { BaseValue(vault, row, columns[i], cell) }
+                                    Box(Modifier.weight(if (i == 0) 2f else 1f)) { BaseValue(vault, page, row, i, cell) }
                                 }
                             } else {
                                 Column(Modifier.weight(1f)) {
                                     val first = columns.indexOfFirst { it.source == "file.name" }.coerceAtLeast(0)
-                                    row.cells.getOrNull(first)?.let { BaseValue(vault, row, columns[first], it) }
+                                    row.cells.getOrNull(first)?.let { BaseValue(vault, page, row, first, it) }
                                     FlowRow(Modifier.fillMaxWidth().padding(start = if (info.indentProperties) Tokens.space4 else Tokens.space0),
                                         itemVerticalAlignment = Alignment.CenterVertically) {
                                         var separator = ""
                                         row.cells.forEachIndexed { i, cell ->
                                             if (i != first) {
                                                 if (separator.isNotEmpty()) Text(separator, color = muted)
-                                                BaseValue(vault, row, columns[i], cell)
+                                                BaseValue(vault, page, row, i, cell)
                                                 separator = info.separators.orEmpty()
                                             }
                                         }
@@ -204,7 +225,7 @@ private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean) {
                                 }
                             }
                         }
-                        if (!table) HorizontalDivider(color = line)
+                        HorizontalDivider(color = line)
                     }
                 }
                 if (page.groups.isEmpty()) section(0, info.count.toInt())
@@ -240,13 +261,28 @@ internal fun Vault.openRow(row: BaseRecord) {
 }
 
 @Composable
-private fun BaseValue(vault: Vault, row: BaseRecord, column: BaseColumn, cell: BaseCell) {
+private fun BaseValue(vault: Vault, page: BaseRows, row: BaseRecord, index: Int, cell: BaseCell) {
+    val column = page.info.columns[index]
+    val input = vault.cell
+    if (input != null && input.page == page && input.row == row.index && input.column == index) {
+        val focus = remember { FocusRequester() }
+        val active = vault.draft ?: return
+        OutlinedTextField(if (active.input == Input.CELL) active.value else input.initial,
+            { if (!vault.busy && !vault.conflict) vault.changeInput(it) },
+            Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = input.label },
+            shape = RectangleShape, singleLine = true, readOnly = vault.busy || vault.conflict,
+            isError = input.issue(active.value) != null,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { vault.submitCell() }))
+        LaunchedEffect(input) { focus.requestFocus() }
+        return
+    }
     val name = column.source == "file.name"
     val style = LocalFonts.current.body(16, bold = name)
-    val modifier = Modifier.fillMaxWidth().clickable {
+    val modifier = Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid).clickable(enabled = input == null && !vault.busy) {
         if (name) vault.openRow(row)
-        else vault.error = text(TextKey.READ_ONLY_CELL)
-    }.padding(Tokens.space2)
+        else vault.beginCell(page, row, index)
+    }.padding(Tokens.space2).wrapContentHeight()
     if (name || cell.links.isEmpty()) Text(cell.text.ifEmpty { "—" }, modifier, style = style)
     else {
         val links = cell.links.map { annotation(vault, it.destination) }
@@ -256,5 +292,30 @@ private fun BaseValue(vault: Vault, row: BaseRecord, column: BaseColumn, cell: B
                 withLink(links[i]) { append(link.label) }
             }
         }, modifier, style = style)
+    }
+}
+
+internal class CellInput(val page: BaseRows, val row: UInt, val column: Int, val initial: String, val label: String) {
+    fun issue(value: String) = page.request.cellError(row, column.toUInt(), value)
+}
+
+@Composable
+internal fun CellBar(vault: Vault, input: CellInput, modifier: Modifier) {
+    val active = vault.draft ?: return
+    if (active.input != Input.CELL) return
+    val error = input.issue(active.value)
+    val cancel = confirmDiscard({ active.value != input.initial }) { vault.endInput() }
+    BackHandler(enabled = !vault.busy && !vault.conflict, onBack = cancel)
+    Column(modifier.fillMaxWidth().background(rgba(colors().surface))) {
+        if (error != null) Text(error, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer)
+            .padding(Tokens.space3), color = MaterialTheme.colorScheme.onErrorContainer)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Tool(TextKey.CANCEL, "close", !vault.busy, cancel)
+            Text(input.label, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            val enabled = error == null && !vault.busy && !vault.conflict && vault.canEdit
+            IconButton(vault::submitCell, Modifier.named(TextKey.SAVE), enabled = enabled) {
+                Pixel("check", tint = rgba(if (enabled) colors().accent else colors().textMuted))
+            }
+        }
     }
 }

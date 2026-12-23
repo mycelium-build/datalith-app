@@ -193,6 +193,9 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     val editing get() = editor != null
     val adding get() = draft?.input == Input.ADD
     val composing get() = draft != null
+    internal var cell by mutableStateOf<CellInput?>(null)
+        private set
+    internal var lastEdit by mutableStateOf<BaseEdit?>(null)
     var conflict by mutableStateOf(false)
     private var file: DraftFile? = null
     private var timer: Job? = null
@@ -341,8 +344,10 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         deadline = null
         file = null
         draft = null
+        cell = null
         conflict = false
         editor = null
+        lastEdit = null
         positions.clear()
         lastRevealed = null
         generation++
@@ -472,7 +477,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         }
         draft = saved
         if (saved.input == Input.NOTE) startEditor(saved.value, saved.value.length)
-        if (value == null || latest != saved.expected || readOnly || saved.input == Input.CHANGE) conflict = true
+        if (value == null || latest != saved.expected || readOnly || saved.input == Input.CHANGE || saved.input == Input.CELL) conflict = true
         else if (editing) background()
     }
 
@@ -526,6 +531,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         passage = null
         source = content
         current = entry
+        lastEdit = null
         reveal(entry)
         rememberFolders()
         rememberFile()
@@ -664,6 +670,65 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         return true
     }
 
+    internal fun beginCell(page: BaseRows, row: BaseRecord, column: Int) = perform(leave = false) {
+        if (composing || !canEdit || !row.cells[column].editable) {
+            error = text(TextKey.READ_ONLY_CELL)
+            return@perform
+        }
+        val expected = withContext(Dispatchers.IO) { read(row.path) }
+        if (page.request.state() != BaseState.READY) return@perform
+        val input = CellInput(page, row.index, column, row.cells[column].raw, page.info.columns[column].label)
+        draft = Draft(row.path, expected, input.initial, Input.CELL, property = input.label)
+        cell = input
+        lastEdit = null
+    }
+
+    internal fun submitCell() = perform(leave = false) {
+        val input = cell ?: return@perform
+        val active = draft ?: return@perform
+        if (active.value == input.initial) {
+            endInput()
+            return@perform
+        }
+        if (input.issue(active.value) != null || !canEdit || conflict) return@perform
+        try {
+            val edit = withContext(Dispatchers.IO) {
+                input.page.request.editCell(input.row, input.column.toUInt(), active.expected, active.value)
+            }
+            check(edit.path() == active.path && edit.original() == active.expected)
+            saveBaseChange(edit)
+        } catch (_: VaultException.Conflict) {
+            conflict = true
+        }
+    }
+
+    private suspend fun saveBaseChange(edit: BaseEdit) {
+        val prepared = Draft(edit.path(), edit.original(), edit.source(), Input.CHANGE)
+        draft = prepared
+        checkpoint(prepared)
+        try {
+            withContext(Dispatchers.IO) { edit.save() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failedSave++
+            conflict = true
+            return
+        }
+        lastEdit = edit
+        endInput()
+        generation++
+        settle()
+    }
+
+    internal fun undoBaseChange() = perform {
+        val edit = lastEdit ?: return@perform
+        withContext(Dispatchers.IO) { edit.undo() }
+        lastEdit = null
+        generation++
+        settle()
+    }
+
     fun finishEditing() = perform { }
 
     fun flushDrawer(open: () -> Unit) = perform(leave = false) {
@@ -680,6 +745,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         }
         saveError = false
         draft = null
+        cell = null
         editor = null
         conflict = false
     }
