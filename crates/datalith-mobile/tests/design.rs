@@ -48,3 +48,129 @@ fn the_palette_matches_the_design_system_in_datalith_light_and_dark() {
         );
     }
 }
+
+#[test]
+fn runtime_variants_match_every_reference_role() {
+    let variants = datalith_mobile::built_in_themes();
+    assert_eq!(variants.len(), 30);
+    assert_eq!(
+        variants
+            .iter()
+            .map(|t| &t.family)
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        16
+    );
+    let design: serde_json::Value =
+        serde_json::from_str(include_str!("../../../assets/design/tokens.json")).unwrap();
+    // Frozen from an independent evaluation of tokens.json on every bundled theme,
+    // with the missing secondary active colour read from GPUI's applied config.
+    let mut fixtures = include_str!("themes.tsv").lines();
+    let roles = fixtures.next().unwrap();
+    assert_eq!(fixtures.clone().count(), variants.len());
+    for line in fixtures {
+        let (name, expected) = line.split_once('\t').unwrap();
+        let p = variants.iter().find(|t| t.name == name).unwrap().colors;
+        let actual = [
+            p.surface,
+            p.surface_sunken,
+            p.text,
+            p.border,
+            p.pressed,
+            p.accent,
+            p.text_on_accent,
+            p.surface_bar,
+            p.text_muted,
+            p.text_link,
+            p.hairline,
+            p.selection,
+            p.prio_a_ink,
+            p.prio_b_ink,
+            p.prio_c_ink,
+            p.prio_d_ink,
+            p.prio_e_ink,
+        ];
+        assert_eq!(actual.len(), expected.split_whitespace().count());
+        for ((key, color), hex) in roles
+            .split_whitespace()
+            .skip(1)
+            .zip(actual)
+            .zip(expected.split_whitespace())
+        {
+            assert_eq!(format!("{color:08x}"), hex, "{name} {key}");
+        }
+    }
+    for reference in design["color"]["themes"].as_array().unwrap() {
+        let name = reference["name"].as_str().unwrap().replace('é', "e");
+        let p = variants.iter().find(|t| t.name == name).unwrap().colors;
+        for (role, value) in [
+            ("surface", p.surface),
+            ("surface-sunken", p.surface_sunken),
+            ("surface-bar", p.surface_bar),
+            ("text", p.text),
+            ("text-muted", p.text_muted),
+            ("text-link", p.text_link),
+            ("text-on-accent", p.text_on_accent),
+            ("accent", p.accent),
+            ("selection", p.selection),
+            ("pressed", p.pressed),
+            ("border", p.border),
+            ("hairline", p.hairline),
+            ("prio-a-ink", p.prio_a_ink),
+            ("prio-b-ink", p.prio_b_ink),
+            ("prio-c-ink", p.prio_c_ink),
+            ("prio-d-ink", p.prio_d_ink),
+            ("prio-e-ink", p.prio_e_ink),
+        ] {
+            let token = design["color"]["tokens"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["name"] == role)
+                .unwrap();
+            let hex = token["value"][reference["id"].as_str().unwrap()]
+                .as_str()
+                .unwrap();
+            let mut expected = hex.trim_start_matches('#').to_owned();
+            if expected.len() == 6 {
+                expected.push_str("ff");
+            }
+            assert_eq!(format!("{value:08x}"), expected, "{name} {role}");
+        }
+    }
+}
+
+#[test]
+fn choices_are_independent_guarded_and_keep_global_fonts() {
+    use datalith_mobile::{
+        VaultError, choose_theme, current_theme, read_settings, set_setting, start,
+    };
+    let dir = std::env::temp_dir().join(format!("mobile-theme-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    start(dir.to_string_lossy().into_owned());
+    set_setting("reading".into(), None, "Spectral".into()).unwrap();
+    choose_theme(true, None, "Matrix".into()).unwrap();
+    assert!(current_theme(true).unwrap().variant.square);
+    assert!(matches!(
+        choose_theme(true, None, "Catppuccin Mocha".into()),
+        Err(VaultError::Conflict)
+    ));
+    choose_theme(true, Some("Matrix".into()), "Catppuccin Mocha".into()).unwrap();
+    assert!(!current_theme(true).unwrap().variant.square);
+    assert!(choose_theme(false, None, "Matrix".into()).is_err());
+    set_setting("lightTheme".into(), None, "Lost".into()).unwrap();
+    let choice = current_theme(false).unwrap();
+    assert_eq!(choice.variant.colors, palette(false));
+    assert!(choice.message.unwrap().contains("Lost"));
+    choose_theme(false, choice.saved, "Catppuccin Latte".into()).unwrap();
+    assert_eq!(
+        current_theme(false).unwrap().variant.name,
+        "Catppuccin Latte"
+    );
+    assert_eq!(
+        current_theme(true).unwrap().variant.name,
+        "Catppuccin Mocha"
+    );
+    assert_eq!(read_settings().unwrap()["reading"], "Spectral");
+    std::fs::remove_dir_all(dir).unwrap();
+}
