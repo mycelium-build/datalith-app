@@ -65,30 +65,33 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         val entries = mutableListOf<DocumentInfo>()
         val files = mutableMapOf<String, Uri>()
         val visited = mutableSetOf<String>()
-        fun visit(id: String, prefix: String) {
+        fun visit(id: String, prefix: String, creatable: Boolean) {
             if (!visited.add(id)) throw VaultException.Unavailable()
             val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
-            val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
-            val pending = mutableListOf<Pair<String, String>>()
+            val columns = arrayOf(
+                Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS,
+            )
+            val pending = mutableListOf<() -> Unit>()
             resolver.query(uri, columns, null, null, null)?.use {
                 while (it.moveToNext()) {
                     val child = it.getString(0)
                     val name = it.getString(1)
                     val directory = it.getString(2) == Document.MIME_TYPE_DIR
                     val path = prefix + if (name.isNullOrEmpty() || '/' in name) ".unlisted" else name
-                    entries.add(DocumentInfo(path, directory))
+                    val flags = it.getInt(3)
+                    entries.add(described(path, directory, flags, creatable))
                     if (name.isNullOrEmpty() || '/' in name) continue
                     if (files.put(path, document(child)) != null) throw VaultException.Conflict()
                     if (name.startsWith('.') || '\\' in name) continue
                     if (directory) {
-                        pending.add(child to "$path/")
+                        pending.add { visit(child, "$path/", flags and Document.FLAG_DIR_SUPPORTS_CREATE != 0) }
                     }
                 }
                 if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING)) throw VaultException.Unavailable()
             } ?: throw IOException(text(TextKey.UNAVAILABLE))
-            pending.forEach { (child, path) -> visit(child, path) }
+            pending.forEach { it() }
         }
-        visit(rootId, "")
+        visit(rootId, "", true)
         return entries to files
     }
 
@@ -335,6 +338,13 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         Unit
     }
 }
+
+/** Restoring creates a file beside its final name, then renames it. Say so when the provider supports neither. */
+internal fun described(path: String, directory: Boolean, flags: Int, creatable: Boolean) = DocumentInfo(
+    path, directory,
+    available = flags and Document.FLAG_PARTIAL == 0,
+    canRecreate = if (creatable && flags and Document.FLAG_SUPPORTS_RENAME != 0) null else false,
+)
 
 // A directory move can invalidate every opaque handle below it.
 internal fun <T> MutableMap<String, T>.relocate(from: String, to: String, moved: T, resolve: (String) -> T) {

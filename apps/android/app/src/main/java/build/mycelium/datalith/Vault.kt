@@ -112,6 +112,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
                 error = text(when (e) {
                     is VaultException.Conflict -> TextKey.CONFLICT
                     is VaultException.UnlistedChildren -> TextKey.UNLISTED_CHILDREN
+                    is VaultException.CannotRestore -> TextKey.CANNOT_RESTORE
                     is VaultException.ReadOnly -> TextKey.READ_ONLY
                     is VaultException.Indexing -> TextKey.STILL_LOADING
                     else -> TextKey.UNAVAILABLE
