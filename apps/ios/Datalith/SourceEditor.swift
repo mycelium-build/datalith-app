@@ -4,22 +4,25 @@ struct SourceEditor: UIViewRepresentable {
   @Environment(Typography.self) var fonts
   @Environment(\.colors) var colors
   @Environment(\.isEnabled) var enabled
+  @Environment(\.usesVerticalBar) private var vertical
+  @ScaledMetric(relativeTo: .body) private var bodyPoints: CGFloat = 17
+  let keys: Keys
   let document: Autosave
   let note: Bool
 
-  func makeCoordinator() -> Coordinator { Coordinator(document, note: note) }
+  func makeCoordinator() -> Coordinator { Coordinator(document, note: note, keys: keys) }
 
   func makeUIView(context: Context) -> UITextView {
     let view = UITextView(usingTextLayoutManager: true)
     view.text = document.value
     view.isFindInteractionEnabled = true
-    view.adjustsFontForContentSizeCategory = true
     view.backgroundColor = .clear
     view.alwaysBounceVertical = true
     view.selectedRange = document.selection
     let coordinator = context.coordinator
     view.delegate = coordinator
-    view.inputAccessoryView = coordinator.toolbar
+    keys.view = view
+    view.inputAccessoryView = vertical ? nil : coordinator.toolbar
     coordinator.toolbar.sizeToFit()
     coordinator.update(view)
     DispatchQueue.main.async {
@@ -31,9 +34,14 @@ struct SourceEditor: UIViewRepresentable {
 
   func updateUIView(_ view: UITextView, context: Context) {
     if view.isEditable != enabled { view.isEditable = enabled }
+    if vertical != (view.inputAccessoryView == nil) {
+      view.inputAccessoryView = vertical ? nil : context.coordinator.toolbar
+      view.reloadInputViews()
+    }
     let face = note ? fonts.reading : fonts.code
-    let base = UIFont.preferredFont(forTextStyle: .body)
-    view.font = UIFont(name: face.postScriptName(bold: false), size: base.pointSize) ?? base
+    view.font =
+      UIFont(name: face.postScriptName(bold: false), size: bodyPoints)
+      ?? .preferredFont(forTextStyle: .body)
     view.tintColor = UIColor(Color(rgba: colors.accent))
     view.textColor = UIColor(Color(rgba: colors.text))
     context.coordinator.toolbar.tintColor = view.textColor
@@ -41,14 +49,15 @@ struct SourceEditor: UIViewRepresentable {
   }
 
   @MainActor final class Coordinator: NSObject, UITextViewDelegate {
-    let document: Autosave
-    let note: Bool
     let toolbar = UIToolbar()
+    let note: Bool
+    let document: Autosave
     private var list: Bool?
-    private var compact = false
-    init(_ document: Autosave, note: Bool) {
-      self.document = document
+    let keys: Keys
+    init(_ document: Autosave, note: Bool, keys: Keys) {
       self.note = note
+      self.keys = keys
+      self.document = document
     }
 
     func textViewDidChange(_ view: UITextView) {
@@ -68,68 +77,83 @@ struct SourceEditor: UIViewRepresentable {
       let current = source.substring(with: line)
       let inList =
         current.range(of: #"^\s*(?:[-*+]|\d+[.)])\s"#, options: .regularExpression) != nil
-      let narrow = view.traitCollection.horizontalSizeClass != .regular
-      guard list != inList || compact != narrow else { return }
-      compact = narrow
+      guard list != inList else { return }
       list = inList
-      func action(
-        _ key: TextKey, _ icon: String? = nil, title: String = "",
-        run: @escaping (UITextView) -> Void
-      ) -> UIAction {
-        let button = UIAction(title: title, image: icon.map { Pixel($0).artworkImage }) {
-          [weak view] _ in
-          if let view { run(view) }
+      keys.inList = inList
+      func action(_ command: TextKey) -> UIAction {
+        var title = text(key: command)
+        var icon: UIImage?
+        switch command {
+        case .bold: title = "B"
+        case .italic: title = "I"
+        case .heading: title = "H"
+        case .redo: icon = Pixel("undo").artworkImage.withHorizontallyFlippedOrientation()
+        default: icon = Pixel(Keys.icon(command)).artworkImage
         }
-        button.accessibilityLabel = text(key: key)
-        return button
+        icon?.accessibilityLabel = text(key: command)
+        let action = UIAction(title: title, image: icon) { [weak keys] _ in keys?.perform(command) }
+        action.accessibilityLabel = text(key: command)
+        return action
       }
-      func key(_ key: TextKey, _ icon: String, run: @escaping (UITextView) -> Void)
-        -> UIBarButtonItem
-      {
-        let item = UIBarButtonItem(primaryAction: action(key, icon, run: run))
-        item.accessibilityLabel = text(key: key)
+      func group(_ commands: [TextKey]) -> UIBarButtonItem {
+        let control = UISegmentedControl(frame: .zero, actions: commands.map(action))
+        control.isMomentary = true
+        for index in commands.indices {
+          control.setWidth(Tokens.rowIos - Tokens.space1, forSegmentAt: index)
+        }
+        let item = UIBarButtonItem(customView: control)
+        item.hidesSharedBackground = true
+        item.isPaddingRemoved = true
         return item
       }
-      var items = [
-        key(.undo, "undo") { $0.undoManager?.undo() },
-        key(.redo, "undo") { $0.undoManager?.redo() },
-      ]
-      items[1].image = Pixel("undo").artworkImage.withHorizontallyFlippedOrientation()
+      var items = [group([.undo, .redo])]
       if note {
-        let format = [
-          action(.bold, title: compact ? text(key: .bold) : "B") { Self.wrap($0, "**", "**") },
-          action(.italic, title: compact ? text(key: .italic) : "I") { Self.wrap($0, "*", "*") },
-          action(.link, "link", title: compact ? text(key: .link) : "") {
-            Self.wrap($0, "[[", "]]")
-          },
-        ]
-        if compact {
-          let menu = UIBarButtonItem(
-            image: Pixel("ellipsis").artworkImage, menu: UIMenu(children: format))
-          menu.accessibilityLabel = format.map(\.title).joined(separator: ", ")
-          items.append(menu)
-        } else {
-          items += format.map { UIBarButtonItem(primaryAction: $0) }
-        }
-        if inList {
-          items.append(key(.indent, "arrow-right") { Self.prefix($0, "    ") })
-          items.append(key(.outdent, "arrow-left") { Self.prefix($0, "") })
-        } else {
-          items.append(
-            UIBarButtonItem(primaryAction: action(.heading, title: "H") { Self.prefix($0, "# ") }))
-          items.last?.accessibilityLabel = text(key: .heading)
-          items.append(key(.addTask, "todo") { Self.prefix($0, "- [ ] ") })
-        }
+        items.append(group([.bold, .italic, .link]))
+        items.append(group(inList ? [.outdent, .indent] : [.heading, .addTask]))
       }
-      items.append(
-        key(.findInNote, "search") {
-          $0.findInteraction?.presentFindNavigator(showingReplace: false)
-        })
-      if #available(iOS 27, *) {
-        items.first?.visibilityPriority = .high
-        items.last?.visibilityPriority = .high
-      }
+      items.append(UIBarButtonItem(primaryAction: action(.findInNote)))
       toolbar.items = items
+    }
+  }
+
+  @MainActor @Observable final class Keys {
+    @ObservationIgnored weak var view: UITextView?
+    var inList = false
+    func commands(note: Bool) -> [TextKey] {
+      var commands: [TextKey] = [.undo, .redo]
+      if note {
+        commands += [.bold, .italic, .link]
+        commands += inList ? [.outdent, .indent] : [.heading, .addTask]
+      }
+      return commands + [.findInNote]
+    }
+
+    static func icon(_ key: TextKey) -> String {
+      switch key {
+      case .undo, .redo: return "undo"
+      case .link: return "link"
+      case .addTask: return "todo"
+      case .indent: return "arrow-right"
+      case .outdent: return "arrow-left"
+      default: return "search"
+      }
+    }
+
+    func perform(_ key: TextKey) {
+      guard let view, view.isEditable else { return }
+      switch key {
+      case .undo: view.undoManager?.undo()
+      case .redo: view.undoManager?.redo()
+      case .bold: Self.wrap(view, "**", "**")
+      case .italic: Self.wrap(view, "*", "*")
+      case .link: Self.wrap(view, "[[", "]]")
+      case .heading: Self.prefix(view, "# ")
+      case .addTask: Self.prefix(view, "- [ ] ")
+      case .indent: Self.prefix(view, "    ")
+      case .outdent: Self.prefix(view, "")
+      case .findInNote: view.findInteraction?.presentFindNavigator(showingReplace: false)
+      default: break
+      }
     }
 
     private static func wrap(_ view: UITextView, _ left: String, _ right: String) {

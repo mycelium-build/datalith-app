@@ -6,6 +6,7 @@ struct Document: View {
   @Environment(\.colors) var colors
   @Environment(\.usesVerticalBar) var vertical
   @Environment(\.horizontalSizeClass) private var sizeClass
+  @State private var keys = SourceEditor.Keys()
   @State private var draft = ""
   @FocusState private var focused: Bool
   @State private var position = ScrollPosition(idType: UInt64.self)
@@ -20,7 +21,7 @@ struct Document: View {
       if let title = vault.newTitle {
         NewTitle(initial: title) { if let file = vault.current { submitTitle(file) } }
       } else if let writer = vault.autosave {
-        SourceEditor(document: writer, note: vault.current?.icon == "note")
+        SourceEditor(keys: keys, document: writer, note: vault.current?.icon == "note")
           .frame(maxWidth: Tokens.measure)
           .padding(.horizontal, Tokens.space4)
       } else if let file = vault.current {
@@ -65,24 +66,37 @@ struct Document: View {
             }
           }
         } else {
-          if !vault.history.isEmpty {
-            ToolbarItem(placement: .topBarLeading) { travel(back: true) }
-          }
-          ToolbarItem(placement: .topBarTrailing) {
-            Button {
-              searching = true
-            } label: {
-              commandLabel(.search, "search")
+          if vertical, #available(iOS 27.1, *) {
+            ToolbarItemGroup(placement: .topBarLeading) {
+              Button {
+                keys.perform(.undo)
+              } label: {
+                commandLabel(.undo, "undo")
+              }
+              Menu {
+                ForEach(keys.commands(note: vault.current?.icon == "note").dropFirst(), id: \.self)
+                { command in
+                  Button(text(key: command)) { keys.perform(command) }
+                }
+              } label: {
+                Text(verbatim: "Aa")
+              }.menuOrder(.fixed).accessibilityLabel(text(key: .format))
+            }.axisBehavior(.verticalPreferred)
+            ToolbarItem(placement: .topBarTrailing) {
+              done
+            }.axisBehavior(.verticalPreferred).visibilityPriority(.high)
+          } else {
+            if !vault.history.isEmpty {
+              ToolbarItem(placement: .topBarLeading) { travel(back: true) }
             }
-          }
-          if vertical { ToolbarSpacer(.flexible, placement: .bottomBar) }
-          ToolbarItem(placement: vertical ? .bottomBar : .confirmationAction) {
-            Button {
-              vault.finishEditing()
-            } label: {
-              commandLabel(.done, "check")
+            ToolbarItem(placement: .topBarTrailing) {
+              Button {
+                searching = true
+              } label: {
+                commandLabel(.search, "search")
+              }
             }
-            .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent))
+            ToolbarItem(placement: .confirmationAction) { done }
           }
         }
       } else if vault.adding {
@@ -171,6 +185,15 @@ struct Document: View {
       Button(text(key: .keepEditing), role: .cancel) { focused = true }
       Button(text(key: .discard), role: .destructive, action: discard)
     }
+  }
+
+  private var done: some View {
+    Button {
+      vault.finishEditing()
+    } label: {
+      commandLabel(.done, "check")
+    }
+    .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent))
   }
 
   private func travel(back: Bool) -> some View {
