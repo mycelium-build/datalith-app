@@ -20,8 +20,10 @@ ictool into:
 This needs macOS with Xcode 26 or later, which ships Icon Composer; the script checks for it first.
 
 Usage: uv run scripts/macos_icon.py
+       uv run scripts/macos_icon.py --ios  (only the stable document for XcodeGen)
 """
 
+import argparse
 import importlib.util
 import json
 import pathlib
@@ -166,7 +168,7 @@ def layer_svg(rows: list[str], bbox, chars: str, color) -> str:
     )
 
 
-def icon_document(background) -> dict:
+def icon_document(background, platform_name: str = "macOS") -> dict:
     def layer(name: str) -> dict:
         return {"name": name, "image-name": f"{name}.svg", "glass": True}
 
@@ -189,11 +191,11 @@ def icon_document(background) -> dict:
                 "specular": True,
             },
         ],
-        "supported-platforms": {"squares": ["macOS"]},
+        "supported-platforms": {"squares": [platform_name]},
     }
 
 
-def write_document(directory: pathlib.Path, primary, background) -> pathlib.Path:
+def write_document(directory: pathlib.Path, primary, background, platform_name: str = "macOS") -> pathlib.Path:
     document = directory / f"{ICON_NAME}.icon"
     if document.exists():
         shutil.rmtree(document)
@@ -204,7 +206,7 @@ def write_document(directory: pathlib.Path, primary, background) -> pathlib.Path
             layer_svg(rows, bbox, chars, color(primary)), encoding="utf-8"
         )
     (document / "icon.json").write_text(
-        json.dumps(icon_document(background), indent=2) + "\n", encoding="utf-8"
+        json.dumps(icon_document(background, platform_name), indent=2) + "\n", encoding="utf-8"
     )
     print(f"wrote {document.relative_to(ROOT)}")
     return document
@@ -254,6 +256,12 @@ def export_png(ictool: pathlib.Path, document: pathlib.Path, path: pathlib.Path)
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--ios", action="store_true", help="generate only the iOS document")
+    if parser.parse_args().ios:
+        write_document(ROOT / "apps" / "ios", app_icon.PRIMARY, app_icon.MACOS_BG, "iOS")
+        return 0
+
     try:
         ictool, actool = find_tools()
         for channel, primary, background in CHANNELS:
