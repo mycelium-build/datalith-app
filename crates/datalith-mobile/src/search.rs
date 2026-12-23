@@ -27,6 +27,7 @@ impl MobileCatalog {
         match self.state() {
             IndexState::Empty => return Ok(Vec::new()),
             IndexState::Ready => {}
+            IndexState::Error if self.cache_busy() => return Err(VaultError::CacheBusy),
             _ => return Err(VaultError::Unavailable),
         }
         Ok(ranked_hits(&self.index.root(), self.index.search(query)))

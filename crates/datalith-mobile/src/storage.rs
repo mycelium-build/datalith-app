@@ -11,6 +11,7 @@ pub enum VaultError {
     Indexing,
     /// Deletion refused: the volume could not put the item back. Nothing was removed.
     CannotRestore,
+    CacheBusy,
 }
 
 impl std::fmt::Display for VaultError {
@@ -18,7 +19,7 @@ impl std::fmt::Display for VaultError {
         f.write_str(&text(match self {
             Self::Conflict => TextKey::Conflict,
             Self::ReadOnly => TextKey::ReadOnly,
-            Self::Indexing => TextKey::StillLoading,
+            Self::Indexing | Self::CacheBusy => TextKey::StillLoading,
             Self::UnlistedChildren => TextKey::UnlistedChildren,
             Self::CannotRestore => TextKey::CannotRestore,
             Self::Unavailable => TextKey::Unavailable,

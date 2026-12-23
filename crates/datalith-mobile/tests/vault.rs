@@ -396,6 +396,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_dotted_titles();
     check_interrupted_restore();
     check_reopening();
+    check_concurrent_reopen(&data);
     check_superseded_move();
     check_dismissed_move();
     check_undo_selection(&data);
@@ -2991,4 +2992,47 @@ fn check_note_priority() {
         drop(catalog);
         fs::remove_dir_all(dir).unwrap();
     }
+}
+
+fn check_concurrent_reopen(data: &Path) {
+    let dir = scratch("concurrent-reopen");
+    let id = "concurrent-reopen";
+    fs::write(dir.join("Note.md"), "ready").unwrap();
+    let barrier = Arc::new(std::sync::Barrier::new(2));
+    let probe = Arc::new(ReadProbe::default());
+    *probe.hold.lock().unwrap() = Some(barrier.clone());
+    let first = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            probe: Some(probe),
+            ..Directory::default()
+        }),
+        false,
+    ))
+    .open_catalog(id)
+    .unwrap();
+    barrier.wait();
+    let second = Arc::new(open(&dir, false)).open_catalog(id).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    barrier.wait();
+    assert_eq!(wait(&first), IndexState::Ready);
+    assert_eq!(wait(&second), IndexState::Ready);
+    let lock = fs::File::open(provider_cache(data, id).join("scan.lock")).unwrap();
+    lock.try_lock().unwrap();
+    let now = std::time::Instant::now();
+    assert!(matches!(second.refresh(), Err(VaultError::CacheBusy)));
+    assert!((3..10).contains(&now.elapsed().as_secs()));
+    assert!(second.cache_busy());
+    assert!(matches!(second.search("ready"), Err(VaultError::CacheBusy)));
+    assert!(matches!(
+        second.rename_item("Note.md", "Later"),
+        Err(VaultError::CacheBusy)
+    ));
+    drop(lock);
+    second.refresh().unwrap();
+    assert!(!second.cache_busy());
+    assert_eq!(wait(&second), IndexState::Ready);
+    drop(first);
+    drop(second);
+    fs::remove_dir_all(dir).unwrap();
 }

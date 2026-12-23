@@ -310,6 +310,9 @@ impl MobileCatalog {
         {
             return Err(VaultError::Indexing);
         }
+        if self.cache_busy() {
+            return Err(VaultError::CacheBusy);
+        }
         if self.state() == IndexState::Error {
             return Err(VaultError::Unavailable);
         }

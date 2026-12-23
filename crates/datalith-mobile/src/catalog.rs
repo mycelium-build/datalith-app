@@ -53,6 +53,7 @@ pub struct MobileCatalog {
     inventory: Arc<Mutex<Inventory>>,
     pending: Mutex<Option<Snapshot>>,
     failed: AtomicBool,
+    cache_busy: AtomicBool,
     verification: Mutex<Verification>,
     owner: Weak<Self>,
     pub(crate) session: Option<Arc<MobileVault>>,
@@ -346,6 +347,7 @@ impl MobileVault {
             inventory,
             pending: Mutex::new(Some(Snapshot::new())),
             failed: AtomicBool::new(false),
+            cache_busy: AtomicBool::new(false),
             session: Some(self.clone()),
         });
         let _guard = self.mutation.lock().map_err(|_| VaultError::Unavailable)?;
@@ -382,6 +384,7 @@ pub fn documentation_catalog() -> Result<MobileCatalog, VaultError> {
         inventory: Arc::default(),
         pending: Mutex::default(),
         failed: AtomicBool::new(false),
+        cache_busy: AtomicBool::new(false),
         session: None,
     })
 }
@@ -433,7 +436,7 @@ impl MobileCatalog {
         }
         drop(inventory);
         let root = self.index.root();
-        let _lock = cache_lock(&root)?;
+        let _lock = cache_lock(&root, Duration::ZERO)?;
         let path = root.join("versions.json");
         let previous = take_versions(&path)?;
         let stamp = self.index.provider_stamp().ok();
@@ -466,7 +469,9 @@ impl MobileCatalog {
             return;
         }
         // A cache error must never make the caller retry a committed provider write.
-        if self.apply(removed, changes, None).is_err() {
+        if let Err(error) = self.apply(removed, changes, None) {
+            self.cache_busy
+                .store(matches!(error, VaultError::CacheBusy), Ordering::Release);
             self.failed.store(true, Ordering::Release);
         }
     }
@@ -475,7 +480,7 @@ impl MobileCatalog {
     // or lost index then forces full reconciliation, including deletion of stale hits.
     fn reconcile(&self) -> Result<(), VaultError> {
         let root = self.index.root();
-        let _lock = cache_lock(&root)?;
+        let _lock = cache_lock(&root, Duration::from_secs(3))?;
         let checkpoint = root.join("versions.json");
         let mut reset = true;
         let versions = if let Some((stamp, stored)) = take_versions(&checkpoint)?
@@ -542,6 +547,10 @@ impl MobileCatalog {
             let mut pending = self.pending.lock().map_err(|_| VaultError::Unavailable)?;
             let writes = pending.take().unwrap_or_default();
             if writes.is_empty() || result.is_err() {
+                self.cache_busy.store(
+                    matches!(&result, Err(VaultError::CacheBusy)),
+                    Ordering::Release,
+                );
                 self.failed.store(result.is_err(), Ordering::Release);
                 if result.is_ok() {
                     self.begin_verification()?;
@@ -569,6 +578,11 @@ impl MobileCatalog {
         self.inventory
             .lock()
             .map_or_default(|inventory| inventory.skipped.iter().cloned().collect())
+    }
+
+    #[must_use]
+    pub fn cache_busy(&self) -> bool {
+        self.state() == IndexState::Error && self.cache_busy.load(Ordering::Acquire)
     }
 
     #[must_use]
@@ -612,10 +626,22 @@ impl MobileCatalog {
     }
 }
 
-fn cache_lock(root: &Path) -> Result<fs::File, VaultError> {
+fn cache_lock(root: &Path, timeout: Duration) -> Result<fs::File, VaultError> {
     let file = fs::File::create(root.join("scan.lock")).map_err(|_| VaultError::Unavailable)?;
-    file.try_lock().map_err(|_| VaultError::Unavailable)?;
-    Ok(file)
+    let start = std::time::Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(fs::TryLockError::WouldBlock) => {
+                let remaining = timeout.saturating_sub(start.elapsed());
+                if remaining.is_zero() {
+                    return Err(VaultError::CacheBusy);
+                }
+                std::thread::sleep(remaining.min(Duration::from_millis(25)));
+            }
+            Err(fs::TryLockError::Error(_)) => return Err(VaultError::Unavailable),
+        }
+    }
 }
 
 fn take_versions(path: &Path) -> Result<Option<(u64, Versions)>, VaultError> {
