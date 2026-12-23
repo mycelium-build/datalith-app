@@ -99,10 +99,12 @@ pub enum TextKey {
     History,
     OpenDrawer,
     ToggleSidebar,
+    Format,
 }
 
 #[uniffi::export]
 #[must_use]
+#[allow(clippy::too_many_lines)] // One line per text.
 pub fn text(key: TextKey) -> String {
     String::from(match key {
         TextKey::AppName => "Datalith",
@@ -203,5 +205,6 @@ pub fn text(key: TextKey) -> String {
         TextKey::History => "History",
         TextKey::OpenDrawer => "Open drawer",
         TextKey::ToggleSidebar => "Show or hide files",
+        TextKey::Format => "Format",
     })
 }
