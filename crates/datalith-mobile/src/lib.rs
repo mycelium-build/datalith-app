@@ -19,7 +19,7 @@ mod files;
 mod reader;
 mod tasks;
 pub use documentation::{documentation_file, documentation_paths};
-pub use files::*;
+pub use files::{Entry, child_name, file_tree, link_path};
 pub use reader::*;
 pub use tasks::*;
 
@@ -28,3 +28,6 @@ pub use storage::*;
 
 mod catalog;
 pub use catalog::*;
+
+mod search;
+pub use search::*;

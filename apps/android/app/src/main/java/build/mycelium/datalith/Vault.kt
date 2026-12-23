@@ -168,11 +168,9 @@ class Vault(context: Context, private val scope: CoroutineScope) {
     private fun read(path: String) = core?.readText(path) ?: documentationFile(path)
         ?: throw IOException(text(TextKey.UNAVAILABLE))
 
-    suspend fun search(query: String): List<Entry> = withContext(Dispatchers.IO) {
-        entries.filter {
-            ensureActive()
-            it.readable && (it.path.contains(query, true) || read(it.path).contains(query, true))
-        }
+    suspend fun search(query: String): List<RankedHit> {
+        val index = catalog ?: return emptyList()
+        return withContext(Dispatchers.Default) { index.search(query) }
     }
 
     fun follow(target: String) {

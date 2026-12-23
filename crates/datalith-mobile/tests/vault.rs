@@ -169,6 +169,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
             .iter()
             .any(|e| e.path == "a.bin" && !e.readable)
     );
+    check_ranked_search(&catalog, &dir);
     let moved = dir.with_extension("moved");
     fs::rename(&dir, &moved).unwrap();
     assert!(catalog.refresh().is_err());
@@ -180,4 +181,30 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
     fs::remove_dir_all(data).unwrap();
+}
+
+fn check_ranked_search(catalog: &MobileCatalog, dir: &Path) {
+    let note = dir.join("A.md");
+    let other = dir.join("Café.todotxt");
+    fs::write(&note, "🎵 déjà Café").unwrap();
+    fs::write(&other, "plan").unwrap();
+    catalog.refresh().unwrap();
+    assert!(catalog.search("apple").unwrap().is_empty());
+    let hits = catalog.search("café").unwrap();
+    assert_eq!(hits.len(), 2);
+    let first = hits.first().unwrap();
+    let last = hits.last().unwrap();
+    assert!(first.score > last.score && last.score > 0.0);
+    assert_eq!(first.item.icon, "todo");
+    assert_eq!(last.item.path, "A.md");
+    assert_eq!(last.item.title, "A");
+    assert_eq!(last.item.icon, "note");
+    assert_eq!(last.snippet, "🎵 déjà Café");
+    let range = last.highlights.first().unwrap();
+    assert_eq!((range.start, range.end), (8, 12));
+    fs::remove_file(other).unwrap();
+    fs::write(note, "🎵 déjà Théé").unwrap();
+    catalog.refresh().unwrap();
+    assert!(catalog.search("café").unwrap().is_empty());
+    assert_eq!(catalog.search("théé").unwrap().len(), 1);
 }

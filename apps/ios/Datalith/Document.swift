@@ -250,13 +250,11 @@ private struct Search: View {
   @State private var query = ""
   @FocusState private var focused: Bool
 
-  private var matches: [Entry] {
-    guard !query.isEmpty else { return [] }
-    return vault.entries.filter { item in
-      item.readable
-        && (item.path.localizedCaseInsensitiveContains(query)
-          || (try? vault.read(item).localizedCaseInsensitiveContains(query)) == true)
-    }
+  @State private var matches: [RankedHit] = []
+
+  private struct Request: Equatable {
+    let query: String
+    let state: IndexState
   }
 
   var body: some View {
@@ -265,12 +263,12 @@ private struct Search: View {
         TextField(text(key: .search), text: $query)
           .focused($focused).textFieldStyle(.roundedBorder)
           .tint(Color(rgba: colors.accent)).padding(Tokens.space4)
-        List(matches, id: \.path) { item in
+        List(matches, id: \.item.path) { hit in
           Button {
             dismiss()
-            vault.select(item)
+            vault.select(hit.item)
           } label: {
-            SearchResult(item: item)
+            SearchResult(hit: hit)
           }.buttonStyle(.plain)
         }.listStyle(.plain).scrollDismissesKeyboard(.never)
       }
@@ -285,13 +283,52 @@ private struct Search: View {
         }
       }
       .onAppear { focused = true }
+      .task(id: Request(query: query, state: vault.indexState)) {
+        matches = []
+        let term = query
+        guard !term.isEmpty else { return }
+        if vault.indexState == .error {
+          vault.error = text(key: .unavailable)
+          return
+        }
+        guard vault.indexState == .ready, let index = vault.catalog else { return }
+        do {
+          let hits = try await Task.detached { try index.search(query: term) }.value
+          guard !Task.isCancelled, term == query, index === vault.catalog,
+            vault.indexState == .ready else { return }
+          matches = hits
+        } catch {
+          if !Task.isCancelled && vault.indexState == .ready { vault.error = text(key: .unavailable) }
+        }
+      }
     }
   }
 }
 
 private struct SearchResult: View {
-  let item: Entry
+  let hit: RankedHit
+
+  private var excerpt: AttributedString {
+    var value = AttributedString(hit.snippet)
+    for match in hit.highlights {
+      let range = NSRange(location: Int(match.start), length: Int(match.end - match.start))
+      if let indices = Range(range, in: hit.snippet), let span = Range(indices, in: value) {
+        value[span].inlinePresentationIntent = .stronglyEmphasized
+      }
+    }
+    return value
+  }
+
   var body: some View {
-    Text(item.path).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+    VStack(alignment: .leading, spacing: Tokens.space1) {
+      HStack {
+        Text(hit.item.path)
+        Spacer()
+        Text(hit.score, format: .number.precision(.fractionLength(2)))
+          .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+          .padding(.horizontal, Tokens.space2).background(.quaternary, in: Capsule())
+      }
+      Text(excerpt).font(.subheadline).lineLimit(3)
+    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
   }
 }

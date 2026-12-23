@@ -38,7 +38,7 @@ pub fn file_tree(files: Vec<String>, folders: Vec<String>) -> Vec<Entry> {
     entries
 }
 
-fn entry(path: String, folder: bool) -> Entry {
+pub fn entry(path: String, folder: bool) -> Entry {
     let p = Path::new(&path);
     let name = p.file_name().unwrap_or_default().to_string_lossy();
     let icon = if folder {

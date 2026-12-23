@@ -20,6 +20,10 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.CancellationException
@@ -158,7 +162,7 @@ fun Tool(key: TextKey, icon: String, enabled: Boolean = true, action: () -> Unit
 @Composable
 private fun Search(vault: Vault, close: () -> Unit) {
     var query by remember { mutableStateOf("") }
-    var results by remember(query) { mutableStateOf(emptyList<Entry>()) }
+    var results by remember(query, vault.indexState) { mutableStateOf(emptyList<RankedHit>()) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     BackHandler(onBack = close)
@@ -166,10 +170,14 @@ private fun Search(vault: Vault, close: () -> Unit) {
         focus.requestFocus()
         keyboard?.show()
     }
-    LaunchedEffect(query) {
-        if (query.isBlank()) return@LaunchedEffect
+    LaunchedEffect(query, vault.indexState) {
+        val term = query
+        if (term.isBlank()) return@LaunchedEffect
+        if (vault.indexState == IndexState.ERROR) vault.error = text(TextKey.UNAVAILABLE)
+        if (vault.indexState != IndexState.READY) return@LaunchedEffect
         try {
-            results = vault.search(query)
+            val hits = vault.search(term)
+            if (query == term && vault.indexState == IndexState.READY) results = hits
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -184,9 +192,9 @@ private fun Search(vault: Vault, close: () -> Unit) {
             Tool(TextKey.CLOSE, "close", action = close)
         }
         LazyColumn(Modifier.weight(1f), state = key(query) { rememberLazyListState() }) {
-            items(results, key = { it.path }) { result ->
+            items(results, key = { it.item.path }) { result ->
                 SearchResult(result) {
-                    vault.select(result)
+                    vault.select(result.item)
                     close()
                 }
             }
@@ -195,8 +203,24 @@ private fun Search(vault: Vault, close: () -> Unit) {
 }
 
 @Composable
-private fun SearchResult(entry: Entry, open: () -> Unit) {
-    ListItem(onClick = open, leadingContent = { Pixel(entry.icon) }) {
-        Text(entry.path, style = LocalFonts.current.body())
+private fun SearchResult(hit: RankedHit, open: () -> Unit) {
+    val snippet = remember(hit) {
+        buildAnnotatedString {
+            append(hit.snippet)
+            hit.highlights.forEach {
+                addStyle(SpanStyle(fontWeight = FontWeight.Bold), it.start.toInt(), it.end.toInt())
+            }
+        }
+    }
+    ListItem(onClick = open, leadingContent = { Pixel(hit.item.icon) },
+        trailingContent = {
+            Surface(shape = CircleShape, color = rgba(colors().surfaceSunken)) {
+                Text(java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }.format(hit.score), Modifier.padding(horizontal = Tokens.space2),
+                    style = MaterialTheme.typography.labelSmall)
+            }
+        },
+        supportingContent = { Text(snippet, maxLines = 3) }
+    ) {
+        Text(hit.item.path, style = LocalFonts.current.body())
     }
 }
