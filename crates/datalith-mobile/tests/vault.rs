@@ -2603,3 +2603,65 @@ fn check_cell_edits(request: &BaseRequest, dir: &Path) {
     assert!(matches!(flag.undo(), Err(VaultError::Conflict)));
     assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
 }
+
+#[test]
+fn locates_yaml_and_semantic_errors() {
+    use datalith_mobile::validate_base;
+    let source = "views:\n  - type: table\n    name: One\n    limit: 1\n  - type: list\n    name: Two\n    limit: 0";
+    let issue = validate_base(source).unwrap();
+    assert_eq!((issue.line, issue.column), (7, 5));
+    assert!(issue.message.contains("limit"));
+    assert_eq!(
+        validate_base("views:\n  - type: nope\n    name: T")
+            .unwrap()
+            .line,
+        2
+    );
+    let invalid = "views:\n  - type: table\n    name: T\n    order: [file.name, formula.missing]";
+    assert_eq!(validate_base(invalid).unwrap().line, 4);
+    assert!(
+        validate_base(include_str!(
+            "../../../docs/vault/examples/bases/Library.base"
+        ))
+        .is_none()
+    );
+    assert!(validate_base(include_str!("../../../docs/vault/Overview.base")).is_none());
+}
+
+#[test]
+fn guarded_definition_preserves_drafts_and_recovers_invalid_original() {
+    let dir = scratch("definition");
+    let file = dir.join("View.base");
+    let original = "views: [\r\n# draft";
+    let edited = "# keep é\r\nviews: [{type: list, name: 'Books'}]\r\n";
+    fs::write(&file, original).unwrap();
+    let vault = Arc::new(open(&dir, false));
+    let prepare = |source: &str| {
+        vault
+            .clone()
+            .edit_base("View.base".into(), original.into(), source.into())
+    };
+    assert!(prepare("").is_err());
+    assert!(prepare("views: [").is_err());
+    assert!(
+        vault
+            .clone()
+            .edit_base("A.md".into(), original.into(), edited.into())
+            .is_err()
+    );
+    assert!(matches!(
+        Arc::new(open(&dir, true)).edit_base("View.base".into(), original.into(), edited.into()),
+        Err(VaultError::ReadOnly)
+    ));
+    let change = prepare(edited).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    change.save().unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), edited);
+    change.undo().unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    fs::write(&file, "external").unwrap();
+    assert!(matches!(change.save(), Err(VaultError::Conflict)));
+    assert_eq!(change.source(), edited);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "external");
+    fs::remove_dir_all(dir).unwrap();
+}

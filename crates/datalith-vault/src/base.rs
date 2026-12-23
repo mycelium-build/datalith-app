@@ -115,7 +115,7 @@ impl BaseSnapshot {
 /// Collects every property source the view needs projected; this list is the
 /// single source of truth shared by the query and the row values. Graph views
 /// project nothing: labels come from paths and class membership from columns.
-fn collect_projection_sources(view: &BaseView) -> Vec<String> {
+pub(crate) fn collect_projection_sources(view: &BaseView) -> Vec<String> {
     if view.view_type == ViewType::Graph {
         return Vec::new();
     }

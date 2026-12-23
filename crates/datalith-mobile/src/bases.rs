@@ -189,10 +189,10 @@ fn compute(
     selected: Option<&str>,
     cancelled: &AtomicBool,
 ) -> Outcome {
-    let definition = match BaseDefinition::parse(source) {
+    let definition = match datalith_vault::VaultCatalog::parse_base(source) {
         Ok(d) => d,
         Err(error) => {
-            let message = error.to_string();
+            let message = format!("{error:#}");
             let state = if message.contains(".type: unknown variant") {
                 BaseState::UnknownView
             } else {
@@ -271,36 +271,6 @@ fn load(
         paths: catalog.link_paths(),
         writable: catalog.session.as_ref().is_some_and(|s| !s.read_only),
     })
-}
-
-fn issue(source: &str, message: String) -> BaseIssue {
-    let position = message
-        .strip_prefix("line ")
-        .and_then(|s| s.split_once(", column "))
-        .and_then(|(l, r)| Some((l.parse().ok()?, r.split_once(':')?.0.parse().ok()?)));
-    let (line, column) = position.unwrap_or_else(|| {
-        let token = message
-            .split_once("\".")
-            .and_then(|(_, s)| s.split_whitespace().next())
-            .or_else(|| message.split('"').nth(1))
-            .unwrap_or("views");
-        source
-            .lines()
-            .enumerate()
-            .filter_map(|(i, line)| {
-                Some((
-                    number(i).saturating_add(1),
-                    number(line.find(token)?).saturating_add(1),
-                ))
-            })
-            .last()
-            .unwrap_or((1, 1))
-    });
-    BaseIssue {
-        line,
-        column,
-        message,
-    }
 }
 
 fn number(n: usize) -> u32 {
@@ -528,3 +498,7 @@ impl ResultSet {
 
 mod edit;
 pub use edit::BaseEdit;
+
+mod definition;
+use definition::issue;
+pub use definition::validate_base;
