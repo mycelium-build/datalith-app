@@ -53,6 +53,11 @@ final class VaultTests: XCTestCase {
     let session = MobileVault(provider: folder, readOnly: false)
     XCTAssertEqual(try session.entries().map(\.path), ["W", "W/A.md"])
     let index = try session.openCatalog(identity: root.path)
+    let deadline = ContinuousClock.now + .seconds(10)
+    while index.state() == .loading && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertEqual(index.state(), .ready)
     XCTAssertThrowsError(try index.deleteItem(path: "W")) {
       XCTAssertEqual($0 as? VaultError, .UnlistedChildren)
     }

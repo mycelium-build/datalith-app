@@ -1,0 +1,105 @@
+import CryptoKit
+import Foundation
+import Observation
+
+@MainActor @Observable final class Autosave {
+  struct Draft: Codable {
+    let expected: String
+    let value: String
+  }
+
+  var selection = NSRange(location: 0, length: 0)
+
+  static func journalURL(identity: String, path: String, directory: URL) -> URL {
+    let digest = SHA256.hash(data: Data((identity + "\0" + path).utf8))
+    return directory.appending(
+      component: digest.map { String(format: "%02x", $0) }.joined() + ".draft")
+  }
+
+  static func hasDraft(identity: String, path: String) -> Bool {
+    FileManager.default.fileExists(
+      atPath: journalURL(identity: identity, path: path, directory: .applicationSupportDirectory)
+        .path)
+  }
+
+  private let session: MobileVault
+  private let path: String
+  private let journal: URL
+  private var writer: Task<Void, Never>?
+  private(set) var expected: String
+  private(set) var value: String
+  private(set) var failure: VaultError?
+  var notify: ((VaultError) -> Void)?
+
+  init(
+    session: MobileVault, identity: String, path: String, source: String,
+    directory: URL = .applicationSupportDirectory
+  ) throws {
+    self.session = session
+    self.path = path
+    journal = Self.journalURL(identity: identity, path: path, directory: directory)
+    expected = source
+    value = source
+    if FileManager.default.fileExists(atPath: journal.path) {
+      let draft = try JSONDecoder().decode(Draft.self, from: Data(contentsOf: journal))
+      if draft.value.utf8.elementsEqual(source.utf8) {
+        try discard()
+      } else {
+        value = draft.value
+        expected = draft.expected
+        if !source.utf8.elementsEqual(expected.utf8) { failure = .Conflict }
+      }
+    }
+  }
+
+  func discard() throws {
+    if FileManager.default.fileExists(atPath: journal.path) {
+      try FileManager.default.removeItem(at: journal)
+    }
+  }
+
+  func edit(_ text: String) {
+    value = text
+    do {
+      try JSONEncoder().encode(Draft(expected: expected, value: text)).write(
+        to: journal, options: .atomic)
+    } catch { notify?(.Unavailable) }
+    start()
+  }
+
+  private func start() {
+    guard writer == nil, failure == nil else { return }
+    writer = Task {
+      defer { writer = nil }
+      do {
+        while !expected.utf8.elementsEqual(value.utf8) {
+          let next = value
+          try await Task.detached { [session, path, expected] in
+            try session.save(path: path, expected: expected, data: next)
+          }.value
+          expected = next
+        }
+        try discard()
+      } catch {
+        let reason = error as? VaultError ?? .Unavailable
+        failure = reason
+        notify?(reason)
+      }
+    }
+  }
+
+  func flush() async -> Bool {
+    if failure == .Unavailable { failure = nil }
+    start()
+    await writer?.value
+    return failure == nil && expected.utf8.elementsEqual(value.utf8)
+  }
+
+  func copy() async throws -> String {
+    let copy = try await Task.detached { [session, path, value] in
+      try session.saveCopy(path: path, data: value)
+    }.value
+    try discard()
+    return copy
+  }
+}

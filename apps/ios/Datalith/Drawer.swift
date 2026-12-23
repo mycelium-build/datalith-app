@@ -138,7 +138,7 @@ struct Drawer: View {
             }
           }.frame(minHeight: Tokens.rowIos).contentShape(Rectangle())
         }
-        if !vault.readOnly {
+        if !vault.readOnly && !vault.editing {
           Menu {
             ForEach([TextKey.newNote, .newFolder, .newTasks, .newBase], id: \.self) { key in
               Button {
@@ -166,7 +166,7 @@ struct Drawer: View {
           Pixel("gear").frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(Rectangle())
         }
         .accessibilityLabel(text(key: .settings))
-      }.padding(.vertical, Tokens.space2)
+      }.disabled(vault.editing).padding(.vertical, Tokens.space2)
     }.padding(.horizontal, Tokens.space4).background(Color(rgba: colors.surface).ignoresSafeArea())
       .font(fonts.interface.font()).buttonStyle(.plain)
       .sheet(item: $moving) { MoveSheet(entry: $0) }
@@ -223,7 +223,7 @@ struct SlidingDrawer: View {
             ) {
               if !compact {
                 Drawer(switching: $switching, settings: $settings)
-                  .disabled(vault.composing || settings)
+                  .disabled(vault.adding || vault.newTitle != nil || settings)
                   .navigationSplitViewColumnWidth(
                     min: fold?.midX ?? Tokens.measure / 3, ideal: sidebar,
                     max: fold?.midX ?? Tokens.measure / 2
@@ -285,7 +285,7 @@ struct SlidingDrawer: View {
     }
     .disabled(vault.busy)
     .safeAreaInset(edge: .bottom) {
-      if let title = vault.deleted {
+      if let title = vault.deleted, !vault.composing {
         HStack {
           Text(title + text(key: .deleted))
           Spacer()

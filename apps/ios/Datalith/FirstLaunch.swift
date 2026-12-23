@@ -10,7 +10,9 @@ struct FirstLaunch: View {
   var body: some View {
     let colors = palette(dark: scheme == .dark)
     SlidingDrawer(picking: $picking)
-      .onChange(of: phase) { if phase == .active { vault.refreshIndex() } }
+      .onChange(of: phase) {
+        if phase == .active { vault.refreshIndex() } else { vault.flushBackground() }
+      }
       .onChange(of: fonts.error, initial: true) {
         if let message = fonts.error {
           vault.error = message

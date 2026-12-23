@@ -16,7 +16,7 @@ struct Recent: Codable, Identifiable {
   }
 }
 
-@Observable final class Vault {
+@MainActor @Observable final class Vault {
   var name = ""
   var entries: [Entry] = []
   var current: Entry?
@@ -31,6 +31,93 @@ struct Recent: Codable, Identifiable {
   var error: String?
   var failedSave = 0
   var editing = false
+  var autosave: Autosave?
+  var conflict = false
+
+  func beginEditing(near visible: String = "") {
+    guard !readOnly, let core, let current, let activeID else { return }
+    opening?.cancel()
+    do {
+      let writer = try Autosave(
+        session: core, identity: activeID, path: current.path, source: source)
+      if let range = writer.value.range(of: visible), !visible.isEmpty {
+        writer.selection = NSRange(location: NSRange(range, in: writer.value).location, length: 0)
+      }
+      writer.notify = { [weak self] reason in
+        self?.failedSave += 1
+        if reason == .Conflict {
+          self?.conflict = true
+        } else {
+          self?.error = text(key: .unavailable)
+        }
+      }
+      autosave = writer
+      editing = true
+      if writer.failure == .Conflict {
+        conflict = true
+      } else if !writer.value.utf8.elementsEqual(source.utf8) {
+        writer.edit(writer.value)
+      }
+    } catch { self.error = text(key: .unavailable) }
+  }
+
+  func finishEditing(then action: (() -> Void)? = nil) {
+    guard let writer = autosave, !busy else { return }
+    busy = true
+    Task {
+      let saved = await writer.flush()
+      busy = false
+      guard saved else {
+        conflict = writer.failure == .Conflict
+        return
+      }
+      source = writer.expected
+      editing = false
+      autosave = nil
+      action?()
+    }
+  }
+
+  func resolveConflict(keep: Bool) {
+    guard let writer = autosave, let core, let current, !busy else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        if keep {
+          let path = try await writer.copy()
+          let tree = try await Task.detached { try core.entries() }.value
+          guard let copy = tree.first(where: { $0.path == path }) else {
+            throw VaultError.Unavailable
+          }
+          entries = tree
+          source = writer.value
+          self.current = copy
+          history.append(current)
+          forward = []
+          updateState()
+        } else {
+          let latest = try await Task.detached { try core.readText(path: current.path) }.value
+          try writer.discard()
+          source = latest
+        }
+        autosave = nil
+        editing = false
+        conflict = false
+      } catch {
+        self.error = text(key: .unavailable)
+      }
+    }
+  }
+
+  func flushBackground() {
+    guard let writer = autosave else { return }
+    let id = UIApplication.shared.beginBackgroundTask()
+    Task {
+      _ = await writer.flush()
+      if id != .invalid { UIApplication.shared.endBackgroundTask(id) }
+    }
+  }
   var adding = false
   var composing: Bool { editing || adding }
   var recents =
@@ -44,6 +131,14 @@ struct Recent: Codable, Identifiable {
   private(set) var catalog: MobileCatalog?
   private(set) var indexState = IndexState.loading
   private var indexing: Task<Void, Never>?
+
+  private func updateState() {
+    guard let catalog, indexState != .loading else { return }
+    Task {
+      let state = await Task.detached { catalog.state() }.value
+      if self.catalog === catalog && indexState != .loading { indexState = state }
+    }
+  }
 
   func refreshIndex() {
     guard !name.isEmpty else { return }
@@ -163,7 +258,7 @@ struct Recent: Codable, Identifiable {
     }
   }
 
-  static func read(_ entry: Entry, core: MobileVault?) throws -> String {
+  nonisolated static func read(_ entry: Entry, core: MobileVault?) throws -> String {
     if let core { return try core.readText(path: entry.path) }
     guard let value = documentationFile(name: entry.path) else {
       throw CocoaError(.fileReadNoSuchFile)
@@ -172,6 +267,10 @@ struct Recent: Codable, Identifiable {
   }
 
   func select(_ entry: Entry, travel: Int = 0, hit: RankedHit? = nil, creating: Bool = false) {
+    if editing {
+      finishEditing { self.select(entry, travel: travel, hit: hit, creating: creating) }
+      return
+    }
     opening?.cancel()
     let session = core
     opening = Task { @MainActor in
@@ -190,9 +289,12 @@ struct Recent: Codable, Identifiable {
         }
         source = value
         current = entry
-        if creating {
-          newTitle = entry.title
+        let pendingTitle = titleKey.flatMap { UserDefaults.standard.string(forKey: $0) }
+        if !readOnly && (creating || pendingTitle != nil) {
+          newTitle = pendingTitle ?? entry.title
           editing = true
+        } else if let activeID, Autosave.hasDraft(identity: activeID, path: entry.path) {
+          beginEditing()
         }
         var parent = entry.parent
         while !parent.isEmpty {
@@ -228,7 +330,7 @@ struct Recent: Codable, Identifiable {
         }.value
         source = value
         success()
-        refreshIndex()
+        updateState()
       } catch {
         failedSave += 1
         self.error = text(key: (error as? VaultError) == .Conflict ? .conflict : .unavailable)
@@ -238,7 +340,15 @@ struct Recent: Codable, Identifiable {
 
   var busy = false
   var deleted: String?
-  var newTitle: String?
+  private var titleKey: String? {
+    guard let activeID, let current else { return nil }
+    return "newTitle:" + activeID + "/" + current.path
+  }
+  var newTitle: String? {
+    didSet {
+      if let titleKey { UserDefaults.standard.set(newTitle, forKey: titleKey) }
+    }
+  }
 
   func shareURL(_ entry: Entry) -> URL? {
     guard !entry.folder, let root else { return nil }
@@ -252,17 +362,14 @@ struct Recent: Codable, Identifiable {
     }
     busy = true
     opening?.cancel()
-    let pending = indexing
     Task { @MainActor in
       defer { busy = false }
-      await pending?.value
-      guard self.core === core else { return }
-      defer { refreshIndex() }
       do {
         let (path, failures) = try await Task.detached {
           try action.apply(to: core, catalog: catalog)
         }.value
         guard self.core === core else { return }
+        updateState()
         if case .delete(let item) = action { deleted = item.title }
         if case .restore = action { deleted = nil }
         if !failures.isEmpty {
@@ -303,14 +410,20 @@ struct Recent: Codable, Identifiable {
             source = ""
             return
           }
+          let enteringBody = newTitle != nil
+          if enteringBody { newTitle = nil }
           self.current = item
-          if newTitle != nil {
-            newTitle = nil
+          if enteringBody {
+            beginEditing()
           } else {
             select(item)
           }
         }
       } catch {
+        if (error as? VaultError) == .Indexing {
+          self.error = text(key: .stillLoading)
+          return
+        }
         if case .delete(let entry) = action,
           let remaining = try? await Task.detached(operation: { try core.entries() }).value
         {

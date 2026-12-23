@@ -6,13 +6,10 @@ struct Document: View {
   @Environment(\.colors) var colors
   @Environment(\.usesVerticalBar) var vertical
   @Environment(\.horizontalSizeClass) private var sizeClass
-  private var editingMenu: Bool { vertical || sizeClass == .regular }
   @State private var draft = ""
   @FocusState private var focused: Bool
   @State private var position = ScrollPosition(idType: UInt64.self)
-  @State private var selection: TextSelection?
   @State private var visible = ""
-  @State private var finding = false
   @State private var searching = false
   @State private var confirming = false
   @State private var options = TaskOptions()
@@ -21,17 +18,11 @@ struct Document: View {
   var body: some View {
     Group {
       if let title = vault.newTitle {
-        NewTitle(initial: title)
-      } else if vault.editing {
-        TextEditor(text: $draft, selection: $selection).focused($focused).font(
-          vault.current?.icon == "note" ? fonts.reading.font() : fonts.code.font()
-        )
-        .tint(Color(rgba: colors.accent))
-        .frame(maxWidth: Tokens.measure)
-        .scrollEdgeEffectStyle(.hard, for: .vertical)
-        .findNavigator(isPresented: $finding)
-        .onAppear { focused = true }
-        .padding(.horizontal, Tokens.space4)
+        NewTitle(initial: title) { if let file = vault.current { submitTitle(file) } }
+      } else if let writer = vault.autosave {
+        SourceEditor(document: writer, note: vault.current?.icon == "note")
+          .frame(maxWidth: Tokens.measure)
+          .padding(.horizontal, Tokens.space4)
       } else if let file = vault.current {
         ScrollView {
           VStack(alignment: .leading, spacing: Tokens.space3) {
@@ -62,34 +53,50 @@ struct Document: View {
     .navigationTitle(vault.editing && vault.newTitle == nil ? vault.current?.title ?? "" : "")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      if vault.newTitle != nil {
-      } else if vault.composing {
-        ToolbarItem(placement: .cancellationAction) {
-          Button {
-            cancel()
-          } label: {
-            commandLabel(.cancel, "close")
+      if vault.editing {
+        if let file = vault.current, vault.newTitle != nil {
+          ToolbarItem(placement: .confirmationAction) {
+            Button {
+              submitTitle(file)
+            } label: {
+              commandLabel(.done, "check")
+            }
           }
+        } else {
+          if let previous = vault.history.last {
+            ToolbarItem(placement: .topBarLeading) {
+              Button {
+                vault.select(previous, travel: -1)
+              } label: {
+                commandLabel(.back, "arrow-left")
+              }
+            }
+          }
+          ToolbarItem(placement: .topBarTrailing) {
+            Button {
+              searching = true
+            } label: {
+              commandLabel(.search, "search")
+            }
+          }
+          if vertical { ToolbarSpacer(.flexible, placement: .bottomBar) }
+          ToolbarItem(placement: vertical ? .bottomBar : .confirmationAction) {
+            Button {
+              vault.finishEditing()
+            } label: {
+              commandLabel(.done, "check")
+            }
+            .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent))
+          }
+        }
+      } else if vault.adding {
+        ToolbarItem(placement: .cancellationAction) {
+          Button(action: cancel) { commandLabel(.cancel, "close") }
         }
         if vertical { ToolbarSpacer(.flexible, placement: .bottomBar) }
         ToolbarItem(placement: vertical ? .bottomBar : .confirmationAction) {
-          Button(action: vault.adding ? appendTask : save) {
-            commandLabel(vault.adding ? .add : .save, vault.adding ? "plus" : "check")
-          }
-          .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent))
-        }
-        if vault.editing {
-          if editingMenu {
-            ToolbarItem(placement: .topBarTrailing) {
-              Menu {
-                editingCommands
-              } label: {
-                commandLabel(.edit, "pen")
-              }
-            }
-          } else {
-            ToolbarItemGroup(placement: .keyboard) { editingCommands }
-          }
+          Button(action: appendTask) { commandLabel(.add, "plus") }
+            .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent))
         }
       } else {
         if vault.current != nil {
@@ -134,11 +141,7 @@ struct Document: View {
                 vault.adding = true
                 focused = true
               } else {
-                draft = vault.source
-                selection = TextSelection(
-                  insertionPoint: draft.range(of: visible)?.lowerBound ?? draft.startIndex)
-                vault.editing = true
-                focused = true
+                vault.beginEditing(near: visible)
               }
             } label: {
               commandLabel(isList ? .add : .edit, isList ? "plus" : "pen")
@@ -168,49 +171,27 @@ struct Document: View {
     .onChange(of: sizeClass) {
       if vault.composing { focused = true }
     }
+    .alert(
+      text(key: .conflict),
+      isPresented: Binding(get: { vault.conflict && !searching }, set: { vault.conflict = $0 })
+    ) {
+      Button(text(key: .keepCopy)) { vault.resolveConflict(keep: true) }
+      Button(text(key: .reload), role: .destructive) { vault.resolveConflict(keep: false) }
+      Button(text(key: .keepEditing), role: .cancel) {}
+    }
     .alert(text(key: .discardChanges), isPresented: $confirming) {
       Button(text(key: .keepEditing), role: .cancel) { focused = true }
       Button(text(key: .discard), role: .destructive, action: discard)
     }
   }
 
-  @ViewBuilder private var editingCommands: some View {
-    Button {
-      finding = true
-    } label: {
-      commandLabel(.search, "search")
-    }.accessibilityLabel(text(key: .search))
-    if vault.current?.icon == "note" {
-      Button {
-        insert("**", "**")
-      } label: {
-        Text(verbatim: editingMenu ? text(key: .bold) : "B").bold()
-      }.accessibilityLabel(text(key: .bold))
-      Button {
-        insert("*", "*")
-      } label: {
-        Text(verbatim: editingMenu ? text(key: .italic) : "I").italic()
-      }.accessibilityLabel(text(key: .italic))
-      Button {
-        insert("[", "]()")
-      } label: {
-        commandLabel(.link, "link")
-      }.accessibilityLabel(text(key: .link))
-      Button {
-        insert("# ", lineStart: true)
-      } label: {
-        Text(verbatim: editingMenu ? text(key: .heading) : "H")
-      }.accessibilityLabel(text(key: .heading))
-      Button {
-        insert("- [ ] ", lineStart: true)
-      } label: {
-        commandLabel(.addTask, "todo")
-      }.accessibilityLabel(text(key: .addTask))
-      Button {
-        insert("    ", lineStart: true)
-      } label: {
-        commandLabel(.indent, "arrow-right")
-      }.accessibilityLabel(text(key: .indent))
+  private func submitTitle(_ file: Entry) {
+    guard let value = vault.newTitle, !vault.busy else { return }
+    if value == file.title || value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      vault.newTitle = nil
+      vault.beginEditing()
+    } else {
+      vault.perform(.rename(file, value.lowercased().hasSuffix(".md") ? value : value + ".md"))
     }
   }
 
@@ -222,21 +203,6 @@ struct Document: View {
     vault.editing = false
     vault.adding = false
     focused = false
-  }
-
-  private func save() {
-    let value = draft
-    vault.save({ _ in value }) { vault.editing = false }
-  }
-
-  private func insert(_ prefix: String, _ suffix: String = "", lineStart: Bool = false) {
-    guard case .selection(let range) = selection?.indices else { return }
-    let start = lineStart ? draft.lineRange(for: range).lowerBound : range.lowerBound
-    let content = String(draft[start..<range.upperBound])
-    let offset = draft.distance(from: draft.startIndex, to: start) + prefix.count
-    draft.replaceSubrange(start..<range.upperBound, with: prefix + content + suffix)
-    let cursor = draft.index(draft.startIndex, offsetBy: offset + content.count)
-    selection = TextSelection(insertionPoint: cursor)
   }
 
   private func appendTask() {
@@ -261,6 +227,7 @@ private struct NewTitle: View {
   @FocusState private var focused: Bool
   @State private var selection: TextSelection?
   let initial: String
+  let submit: () -> Void
 
   var body: some View {
     TextField(
@@ -268,14 +235,7 @@ private struct NewTitle: View {
       selection: $selection
     )
     .font(.title.bold()).tint(Color(rgba: colors.accent)).focused($focused)
-    .submitLabel(.next).onSubmit {
-      guard let entry = vault.current, let value = vault.newTitle else { return }
-      if value == entry.title || value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-        vault.newTitle = nil
-      } else {
-        vault.perform(.rename(entry, value.lowercased().hasSuffix(".md") ? value : value + ".md"))
-      }
-    }
+    .submitLabel(.next).onSubmit(submit)
     .padding(Tokens.space6).frame(
       maxWidth: Tokens.measure, maxHeight: .infinity, alignment: .topLeading
     )

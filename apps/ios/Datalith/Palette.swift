@@ -34,7 +34,9 @@ struct Pixel: View {
   }()
 
   // UIKit menus require an Image to carry the icon across the SwiftUI boundary.
-  var image: Image {
+  var image: Image { Image(uiImage: artworkImage) }
+
+  var artworkImage: UIImage {
     let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side))
     let icon = renderer.image { context in
       let unit = side / 7
@@ -52,7 +54,7 @@ struct Pixel: View {
         }
       }
     }
-    return Image(uiImage: icon.withRenderingMode(.alwaysTemplate))
+    return icon.withRenderingMode(.alwaysTemplate)
   }
 
   var body: some View { image.accessibilityHidden(true) }
