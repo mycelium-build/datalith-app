@@ -148,3 +148,28 @@ extension ReviewTests {
     XCTAssertEqual(try Data(contentsOf: unavailable), Data("[[Note]]".utf8))
   }
 }
+
+extension ReviewTests {
+  func testTableAliasesStayWithinTheEditor() async throws {
+    let source = "| Link |\n|---|\n| [[Note\\|Name]] |\n| ![[photo.png\\|200]] |\n"
+    let catalog = try await index(MobileVault(provider: Folder(root: root), readOnly: false))
+    let blocks = catalog.reader(current: "Note.md", source: source).blocks
+    let spans = blocks.flatMap { block -> [NoteSpan] in
+      guard case .table(let headers, let rows) = block.content else { return [] }
+      return (headers + rows.flatMap { $0 }).flatMap { $0 }
+    }
+    XCTAssertFalse(spans.isEmpty)
+    for span in spans {
+      XCTAssertLessThanOrEqual(span.sourceStart, span.sourceEnd)
+      XCTAssertLessThanOrEqual(Int(span.sourceEnd), source.utf16.count)
+    }
+  }
+}
+
+extension ReviewTests {
+  func testStylingRejectsReversedAndOutOfBoundsRanges() {
+    XCTAssertNil(NSRange(sourceStart: 12, sourceEnd: 8, limit: 15))
+    XCTAssertNil(NSRange(sourceStart: 1, sourceEnd: .max, limit: 15))
+    XCTAssertEqual(NSRange(sourceStart: 4, sourceEnd: 8, limit: 8), NSRange(location: 4, length: 4))
+  }
+}

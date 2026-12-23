@@ -1,5 +1,12 @@
 import SwiftUI
 
+extension NSRange {
+  init?(sourceStart: UInt32, sourceEnd: UInt32, limit: Int) {
+    guard sourceStart <= sourceEnd, Int(sourceEnd) <= limit else { return nil }
+    self.init(location: Int(sourceStart), length: Int(sourceEnd - sourceStart))
+  }
+}
+
 private final class EditingView: UITextView {
   private var divided = false
   private var lastHeight: CGFloat = 0
@@ -182,9 +189,9 @@ struct SourceEditor: UIViewRepresentable {
           [.font: baseFont, .foregroundColor: ink, .paragraphStyle: paragraph],
           range: NSRange(location: 0, length: storage.length))
         for block in blocks {
-          let range = NSRange(
-            location: Int(block.sourceStart), length: Int(block.sourceEnd - block.sourceStart))
-          guard NSMaxRange(range) <= storage.length else { continue }
+          guard let range = NSRange(
+            sourceStart: block.sourceStart, sourceEnd: block.sourceEnd, limit: storage.length)
+          else { continue }
           var face = baseFont
           let spans: [NoteSpan]
           switch block.content {
@@ -206,9 +213,9 @@ struct SourceEditor: UIViewRepresentable {
           }
           storage.addAttributes([.font: face, .foregroundColor: muted], range: range)
           for span in spans {
-            let inner = NSRange(
-              location: Int(span.sourceStart), length: Int(span.sourceEnd - span.sourceStart))
-            guard NSMaxRange(inner) <= storage.length else { continue }
+            guard let inner = NSRange(
+              sourceStart: span.sourceStart, sourceEnd: span.sourceEnd, limit: storage.length)
+            else { continue }
             var run = span.styles.contains(.code) ? code : face
             var traits = run.fontDescriptor.symbolicTraits
             if span.styles.contains(.strong) { traits.insert(.traitBold) }
