@@ -286,12 +286,21 @@ extension Entry {
         self.cell = nil
         generation += 1
       } catch VaultError.Conflict { cell.conflict = true }
+      catch VaultError.ReadOnly { self.error = text(key: .readOnlyCell) }
       catch { self.error = text(key: .unavailable) }
     }
   }
 
+  func discardPendingCell() {
+    guard !busy, pendingCell != nil, let journal = cellJournal else { return }
+    do {
+      try FileManager.default.removeItem(at: journal)
+      pendingCell = nil
+    } catch { self.error = text(key: .unavailable) }
+  }
+
   func keepCellCopy(open: Bool) {
-    guard !busy, let core, let journal = cellJournal, let backup = pendingCell ?? cell?.backup else { return }
+    guard !busy, let core, let journal = cellJournal, let backup = cell?.backup else { return }
     busy = true
     Task {
       defer { busy = false }
@@ -302,7 +311,6 @@ extension Entry {
         if FileManager.default.fileExists(atPath: journal.path) { try FileManager.default.removeItem(at: journal) }
         entries = tree
         cell = nil
-        pendingCell = nil
         if open, let copy = tree.first(where: { $0.path.utf8.elementsEqual(path.utf8) }) {
           select(copy)
         } else {

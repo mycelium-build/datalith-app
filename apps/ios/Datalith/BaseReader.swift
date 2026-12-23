@@ -42,9 +42,14 @@ struct BaseReader: View {
       }
       if let backup = vault.pendingCell {
         VStack(alignment: .leading) {
-          Text(backup.path + " · " + backup.label)
-          Text(backup.text).lineLimit(2).textSelection(.enabled)
-          Button(text(key: .keepCopy)) { vault.keepCellCopy(open: true) }
+          let draft = backup.path + " · " + backup.label + "\n" + backup.text
+          ScrollView {
+            Text(draft).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+          }.frame(maxHeight: unit + Tokens.space6)
+          HStack(spacing: Tokens.space4) {
+            ShareLink(item: draft) { Text(text(key: .exportDraft)) }
+            Button(text(key: .discard), role: .destructive) { vault.discardPendingCell() }
+          }.disabled(vault.busy)
         }.padding(Tokens.space2).background(.regularMaterial)
       }
       if views.graphOnly {

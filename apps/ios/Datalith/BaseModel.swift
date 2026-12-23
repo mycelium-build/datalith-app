@@ -87,7 +87,8 @@ struct CellBackup: Codable {
   }
 
   func saveCopy(in vault: MobileVault) throws -> String {
-    try vault.saveCopy(path: path, data: note ?? (label + "\n\n" + text))
+    guard let note else { throw VaultError.ReadOnly }
+    return try vault.saveCopy(path: path, data: note)
   }
 }
 
@@ -153,7 +154,12 @@ struct CellBackup: Codable {
 
   func save(_ submitted: String, in current: MobileVault) throws -> BaseEdit {
     guard session === current else { throw VaultError.Conflict }
-    let edit = try prepared(value: submitted)
+    let edit: BaseEdit
+    do {
+      edit = try prepared(value: submitted)
+    } catch VaultError.Conflict {
+      throw VaultError.ReadOnly
+    }
     try edit.save()
     return edit
   }

@@ -281,3 +281,40 @@ extension BaseTests {
     XCTAssertEqual(BaseTable.nameWidth(viewport: 960, unit: 44), 176)
   }
 }
+
+extension BaseTests {
+  @MainActor func testUnsafeCellKeepsDraftAndOriginalWithoutConflict() async throws {
+    for value in ["|\n  Before\n  more", "&anchor Before"] {
+      let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+      try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+      defer { try? FileManager.default.removeItem(at: root) }
+      let original = "---\nstatus: \(value)\n---\nOriginal"
+      let note = root.appending(component: "Book.md")
+      try Data(original.utf8).write(to: note)
+      let folder = Folder(root: root)
+      let core = MobileVault(provider: folder, readOnly: false)
+      let vault = Vault(core: core, identity: root.path, folder: folder)
+      let catalog = try core.openCatalog(identity: root.path)
+      let request = catalog.baseView(
+        source: "views: [{type: table, name: Books, order: [file.name, status]}]", selectedName: nil)
+      try await waitForResult(request)
+      let record = try XCTUnwrap(request.rows(offset: 0, count: 1).first)
+      let journal = root.appending(component: ".cell")
+      let draft = try CellDraft(
+        request: request, record: record, column: 1, expected: original, journal: journal,
+        identity: root.path, session: core)
+      vault.cell = draft
+      try draft.edit("After")
+      vault.saveCell()
+      while vault.busy { await Task.yield() }
+      XCTAssertEqual(vault.error, text(key: .readOnlyCell))
+      XCTAssertFalse(draft.conflict)
+      XCTAssertEqual(vault.cell?.value, "After")
+      let saved = try JSONDecoder().decode(CellBackup.self, from: Data(contentsOf: journal))
+      XCTAssertEqual(saved.text, "After")
+      XCTAssertThrowsError(try saved.saveCopy(in: core))
+      XCTAssertEqual(try core.entries().map(\.path), ["Book.md"])
+      XCTAssertEqual(try Data(contentsOf: note), Data(original.utf8))
+    }
+  }
+}
