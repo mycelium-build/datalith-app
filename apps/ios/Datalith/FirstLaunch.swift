@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 struct FirstLaunch: View {
   @Environment(\.colorScheme) var scheme
   @State private var vault = Vault()
-  @ScaledMetric(relativeTo: .body) private var bodyPoints: CGFloat = 17
   @State private var fonts = Typography()
   @State private var picking = false
   var body: some View {
@@ -25,8 +24,7 @@ struct FirstLaunch: View {
         Text(vault.error ?? "")
       }
       .environment(vault).environment(fonts).environment(\.colors, colors)
-      .onChange(of: bodyPoints, initial: true) { fonts.bodyPoints = bodyPoints }
-      .tint(Color(rgba: colors.accent))
+      .foregroundStyle(Color(rgba: colors.text)).tint(Color(rgba: colors.text))
   }
 }
 
@@ -52,7 +50,7 @@ struct VaultChooser: View {
                 )
                 .accessibilityHidden(true)
             }
-            Text(text(key: .appName)).font(fonts.heading(brand: true))
+            Heading(AttributedString(text(key: .appName)), brand: true, centered: true)
               .accessibilityAction(named: "Open drawer") { vault.drawer = true }
             Spacer(minLength: Tokens.space8)
           } else {
@@ -65,7 +63,7 @@ struct VaultChooser: View {
                 Text(text(key: .documentation)).font(fonts.interface.font())
                 Spacer()
                 if !vault.name.isEmpty && vault.readOnly {
-                  Pixel("check", Tokens.iconSm).foregroundStyle(.tint)
+                  Pixel("check", Tokens.iconSm).foregroundStyle(Color(rgba: colors.accent))
                 }
               }.frame(minHeight: Tokens.rowIos).contentShape(Rectangle())
             }
@@ -80,7 +78,7 @@ struct VaultChooser: View {
                     vault.reopen(recent)
                   } label: {
                     HStack(spacing: Tokens.space3) {
-                      Pixel("folder", Tokens.iconLg).foregroundStyle(.tint)
+                      Pixel("folder", Tokens.iconLg)
                       VStack(alignment: .leading) {
                         Text(recent.name).font(fonts.interface.font(17, bold: true))
                         Text(recent.displayLocation).font(fonts.interface.font(14)).foregroundStyle(
@@ -90,7 +88,8 @@ struct VaultChooser: View {
                     }.contentShape(Rectangle())
                   }
                   if recent.id == vault.activeID {
-                    Pixel("check", Tokens.iconSm).foregroundStyle(.tint).frame(width: Tokens.rowIos)
+                    Pixel("check", Tokens.iconSm).foregroundStyle(Color(rgba: colors.accent)).frame(
+                      width: Tokens.rowIos)
                   } else {
                     Button {
                       vault.recents.removeAll { $0.id == recent.id }
@@ -125,7 +124,7 @@ struct VaultChooser: View {
                 Text(text(key: .openDocumentation))
               }
               .frame(maxWidth: .infinity, minHeight: Tokens.rowIos).foregroundStyle(
-                Color(rgba: colors.textLink))
+                Color(rgba: colors.text))
             }.accessibilityIdentifier("openDocumentation")
           }
         }.font(fonts.interface.font(18, bold: true)).buttonStyle(.plain)

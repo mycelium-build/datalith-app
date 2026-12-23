@@ -11,10 +11,13 @@ enum Face: String, CaseIterable {
 
   static let serifs: [Self] = [.literata, .ibm, .news, .source, .spectral]
 
-  func font(_ points: CGFloat = 17, bold: Bool = false, style: Font.TextStyle = .body) -> Font {
+  func postScriptName(bold: Bool) -> String {
     let base = self == .news ? "Newsreader16pt" : rawValue.replacingOccurrences(of: " ", with: "")
     let suffix = bold ? "-Bold" : (self == .plex ? "" : "-Regular")
-    return .custom(base + suffix, size: points, relativeTo: style)
+    return base + suffix
+  }
+  func font(_ points: CGFloat = 17, bold: Bool = false, style: Font.TextStyle = .body) -> Font {
+    .custom(postScriptName(bold: bold), size: points, relativeTo: style)
   }
 }
 
@@ -22,8 +25,11 @@ enum Face: String, CaseIterable {
   private static func face(_ key: String, _ fallback: Face) -> Face {
     Face(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? fallback
   }
-  var serif = UserDefaults.standard.bool(forKey: "serif") {
-    didSet { UserDefaults.standard.set(serif, forKey: "serif") }
+  var serifTitle = UserDefaults.standard.bool(forKey: "serifTitle") {
+    didSet { UserDefaults.standard.set(serifTitle, forKey: "serifTitle") }
+  }
+  var serifHeadings = UserDefaults.standard.object(forKey: "serifHeadings") as? Bool ?? true {
+    didSet { UserDefaults.standard.set(serifHeadings, forKey: "serifHeadings") }
   }
   var title = face("title", .literata) { didSet { store(title, "title") } }
   var interface = face("interface", .plex) { didSet { store(interface, "interface") } }
@@ -32,20 +38,106 @@ enum Face: String, CaseIterable {
   private func store(_ face: Face, _ key: String) {
     UserDefaults.standard.set(face.rawValue, forKey: key)
   }
+}
 
-  var bodyPoints: CGFloat = 17
+struct Heading: View {
+  @Environment(Typography.self) private var fonts
+  @Environment(\.displayScale) private var scale
+  @ScaledMetric(relativeTo: .body) private var bodyPoints: CGFloat = 17
+  @State private var width: CGFloat = 0
+  let value: AttributedString
+  var level: UInt32
+  var brand: Bool
+  var centered = false
 
-  func heading(_ level: UInt32 = 0, brand: Bool = false) -> Font {
-    let gain = max(0, bodyPoints - 17)
-    // The font is relative to body. Compensate for that scaling after snapping to the pixel grid.
-    let scale = bodyPoints / 17
-    if serif && !brand {
-      let base: CGFloat = level == 0 ? 34 : (level == 1 ? 26 : 17)
-      return title.font(max(bodyPoints, base + gain) / scale, bold: true)
-    }
+  init(_ value: AttributedString, level: UInt32 = 0, brand: Bool = false, centered: Bool = false) {
+    self.centered = centered
+    self.value = value
+    self.level = level
+    self.brand = brand
+  }
+
+  var body: some View {
+    let serif = !brand && (level == 0 ? fonts.serifTitle : fonts.serifHeadings)
     let base: CGFloat = level == 0 ? 36 : (level == 1 ? 27 : 18)
-    let points = max(base + min(27, (gain / 9).rounded() * 9), ceil(bodyPoints / 9) * 9)
-    return .custom("PixeloidSans-Bold", size: points / scale, relativeTo: .body)
+    let unit = 9 / scale
+    let minimum = ceil(18 / unit)
+    let scaled = base * bodyPoints / 17
+    let name = serif ? fonts.title.postScriptName(bold: true) : "PixeloidSans-Bold"
+    let available = width > 0 ? width : Tokens.measure
+    let chunks = words
+    let initial = max(minimum, (scaled / unit).rounded())
+    let font = fittedFont(
+      name, chunks: chunks, available: available, steps: initial, minimum: minimum, unit: unit)
+    let lines = wrap(chunks, font: font, available: available)
+    let heading = Text(lines.text).font(Font(font))
+      .lineHeight(serif ? nil : .exact(points: font.pointSize / 9 * (lines.wrapped ? 13 : 11)))
+      .fixedSize(horizontal: true, vertical: true)
+    Group {
+      if lines.overflow {
+        ScrollView(.horizontal) { heading }
+      } else {
+        heading
+      }
+    }
+    .frame(minWidth: 0, maxWidth: .infinity, alignment: centered ? .center : .leading)
+    .onGeometryChange(for: CGFloat.self) {
+      $0.size.width
+    } action: {
+      width = $0
+    }
+  }
+
+  // Keep the separator with its word, preserving links and emphasis across line breaks.
+  private var words: [AttributedString] {
+    var start = value.startIndex
+    var result: [AttributedString] = []
+    for i in value.characters.indices where " .-_".contains(value.characters[i]) {
+      let end = value.characters.index(after: i)
+      result.append(AttributedString(value[start..<end]))
+      start = end
+    }
+    if start < value.endIndex { result.append(AttributedString(value[start...])) }
+    return result
+  }
+
+  private func measure(_ part: AttributedString, _ font: UIFont) -> CGFloat {
+    (String(part.characters) as NSString).size(withAttributes: [.font: font]).width
+  }
+
+  private func fittedFont(
+    _ name: String, chunks: [AttributedString], available: CGFloat, steps: CGFloat,
+    minimum: CGFloat, unit: CGFloat
+  ) -> UIFont {
+    var steps = steps
+    while true {
+      let points = steps * unit
+      let font = UIFont(name: name, size: points) ?? UIFont.boldSystemFont(ofSize: points)
+      if steps <= minimum || chunks.allSatisfy({ measure($0, font) <= available }) { return font }
+      steps -= 1
+    }
+  }
+
+  private func wrap(_ chunks: [AttributedString], font: UIFont, available: CGFloat) -> (
+    text: AttributedString, wrapped: Bool, overflow: Bool
+  ) {
+    var result = AttributedString()
+    var used: CGFloat = 0
+    var wrapped = false
+    var overflow = false
+    for part in chunks {
+      let length = measure(part, font)
+      if used > 0 && used + length > available {
+        if result.characters.last == " " { result.characters.removeLast() }
+        result += AttributedString("\n")
+        used = 0
+        wrapped = true
+      }
+      result += part
+      used += length
+      overflow = overflow || length > available
+    }
+    return (result, wrapped, overflow)
   }
 }
 
@@ -69,17 +161,17 @@ struct Settings: View {
 
 private struct FontSettings: View {
   @Environment(Vault.self) var vault
+  @Environment(\.colors) var colors
   @Environment(Typography.self) var fonts
   var body: some View {
     @Bindable var fonts = fonts
     ScrollView {
       VStack(alignment: .leading, spacing: Tokens.space4) {
-        Text(text(key: .headings)).bold()
-        Picker(text(key: .headings), selection: $fonts.serif) {
-          Text(text(key: .pixel)).tag(false)
-          Text(text(key: .serif)).tag(true)
-        }.pickerStyle(.segmented)
-        if fonts.serif { row(.serifFont, $fonts.title, choices: Face.serifs) }
+        selector(.title, $fonts.serifTitle)
+        selector(.headings, $fonts.serifHeadings)
+        if fonts.serifTitle || fonts.serifHeadings {
+          row(.serifFont, $fonts.title, choices: Face.serifs)
+        }
         row(.interface, $fonts.interface)
         row(.reading, $fonts.reading)
         row(.code, $fonts.code)
@@ -87,10 +179,18 @@ private struct FontSettings: View {
       }.font(fonts.interface.font()).padding(Tokens.space6)
     }.navigationTitle(text(key: .fonts)).navigationBarTitleDisplayMode(.inline)
   }
+  @ViewBuilder private func selector(_ key: TextKey, _ binding: Binding<Bool>) -> some View {
+    Text(text(key: key)).bold()
+    Picker(text(key: key), selection: binding) {
+      Text(text(key: .pixel)).tag(false)
+      Text(text(key: .serif)).tag(true)
+    }.pickerStyle(.segmented)
+  }
+
   private var preview: some View {
     VStack(alignment: .leading, spacing: Tokens.space3) {
-      Text(vault.current?.title ?? vault.name).font(fonts.heading())
-      Text(text(key: .previewHeading)).font(fonts.heading(1))
+      Heading(AttributedString(vault.current?.title ?? text(key: .title)))
+      Heading(AttributedString(text(key: .previewHeading)), level: 1)
       Text(text(key: .previewBody)).font(fonts.reading.font())
     }.padding(.top, Tokens.space4)
   }
@@ -106,7 +206,9 @@ private struct FontSettings: View {
               Text(item.rawValue).font(item.font(key == .serifFont ? 21 : 17)).foregroundStyle(
                 .primary)
               Spacer()
-              if item == face.wrappedValue { Pixel("check", Tokens.iconSm).foregroundStyle(.tint) }
+              if item == face.wrappedValue {
+                Pixel("check", Tokens.iconSm).foregroundStyle(Color(rgba: colors.accent))
+              }
             }.frame(minHeight: Tokens.rowIos)
           }.accessibilityAddTraits(item == face.wrappedValue ? .isSelected : [])
             .listRowSeparator(.hidden)

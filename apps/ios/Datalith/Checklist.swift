@@ -101,10 +101,14 @@ struct Checklist: View {
     Text(list.progress).font(fonts.interface.font(14)).foregroundStyle(.secondary).padding(
       .horizontal, Tokens.space6)
     if options.active {
-      Text(text(key: .filtered) + options.label).foregroundStyle(.tint).padding(
-        .horizontal, Tokens.space6)
+      Text(text(key: .filtered) + options.label).foregroundStyle(Color(rgba: colors.accent))
+        .padding(
+          .horizontal, Tokens.space6)
     }
-    if options.search { TextField(text(key: .search), text: $options.query).padding(Tokens.space4) }
+    if options.search {
+      TextField(text(key: .search), text: $options.query).tint(Color(rgba: colors.accent)).padding(
+        Tokens.space4)
+    }
     if list.rows.isEmpty { Text(text(key: .noTasks)).padding(Tokens.space6) }
     LazyVStack(spacing: 0) {
       ForEach(visible, id: \.line) { row in
@@ -127,7 +131,7 @@ struct Checklist: View {
             Text(row.priority.isEmpty ? "" : "(\(row.priority))").font(
               fonts.interface.font(14, bold: true)
             )
-            .foregroundStyle(Color(rgba: inks[row.priority] ?? colors.textLink)).frame(
+            .foregroundStyle(Color(rgba: inks[row.priority] ?? colors.text)).frame(
               minWidth: Tokens.iconLg
             )
             .padding(.top, Tokens.space3)
@@ -136,7 +140,7 @@ struct Checklist: View {
             Text(row.description).strikethrough(row.done).opacity(row.done ? Tokens.opacityDone : 1)
             if !row.tags.isEmpty {
               Text(row.tags).font(fonts.interface.font(14)).foregroundStyle(
-                Color(rgba: colors.textLink))
+                Color(rgba: colors.text))
             }
             if typeSize.isAccessibilitySize && !row.date.isEmpty {
               Text(row.date).font(fonts.interface.font(14)).foregroundStyle(.secondary)

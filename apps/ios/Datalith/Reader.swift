@@ -26,15 +26,20 @@ struct Reader: View {
           Color(rgba: colors.surfaceSunken))
       }
       ForEach(Array(reading.paragraphs.enumerated()), id: \.offset) { _, paragraph in
-        Text(formatted(paragraph))
-          .font(paragraph.heading > 0 ? fonts.heading(paragraph.heading) : fonts.reading.font())
-          .onScrollVisibilityChange { shown in
-            if shown, let value = paragraph.runs.first?.value { visible = value }
+        Group {
+          if paragraph.heading > 0 {
+            Heading(formatted(paragraph), level: paragraph.heading)
+          } else {
+            Text(formatted(paragraph)).font(fonts.reading.font()).lineSpacing(Tokens.space1)
           }
-          .lineSpacing(Tokens.space1).textSelection(.enabled)
-          .padding(paragraph.code ? Tokens.space3 : 0)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .background(paragraph.code ? Color(rgba: colors.surfaceSunken) : .clear)
+        }
+        .onScrollVisibilityChange { shown in
+          if shown, let value = paragraph.runs.first?.value { visible = value }
+        }
+        .textSelection(.enabled)
+        .padding(paragraph.code ? Tokens.space3 : 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(paragraph.code ? Color(rgba: colors.surfaceSunken) : .clear)
       }
     }
     .tint(Color(rgba: colors.textLink))

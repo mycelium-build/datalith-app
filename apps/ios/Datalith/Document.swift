@@ -26,9 +26,7 @@ struct Document: View {
       } else if let file = vault.current {
         ScrollView {
           VStack(alignment: .leading, spacing: Tokens.space3) {
-            Text(file.title).foregroundStyle(
-              vault.readOnly ? Color(rgba: colors.textMuted) : .primary
-            ).font(fonts.heading(file.title.count > 16 ? 1 : 0))
+            Heading(AttributedString(file.title))
               .padding(.horizontal, Tokens.space6)
               .accessibilityAction(named: "Open drawer") { vault.drawer = true }
             if isList {

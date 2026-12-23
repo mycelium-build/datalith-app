@@ -38,7 +38,7 @@ struct SquareToggle: ToggleStyle {
       ZStack {
         Rectangle().strokeBorder(Color(rgba: colors.textMuted), lineWidth: Tokens.borderWidth)
         if configuration.isOn {
-          Rectangle().fill(.tint)
+          Rectangle().fill(Color(rgba: colors.accent))
           Pixel("check", Tokens.iconSm).foregroundStyle(Color(rgba: colors.textOnAccent))
         }
       }.frame(width: Tokens.iconMd + Tokens.borderWidth, height: Tokens.iconMd + Tokens.borderWidth)

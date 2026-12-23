@@ -18,7 +18,7 @@ struct Drawer: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text(text(key: .files)).font(fonts.heading()).padding(.vertical, Tokens.space6)
+      Heading(AttributedString(text(key: .files)), brand: true).padding(.vertical, Tokens.space6)
       ScrollView {
         LazyVStack(spacing: 0) {
           ForEach(rows(""), id: \.path) { item in
@@ -171,7 +171,7 @@ struct SlidingDrawer: View {
           }
           .frame(width: width)
           .offset(x: fade ? 0 : position - width)
-          .opacity(fade && !vault.drawer ? 0 : 1)
+          .opacity(!vault.drawer && (fade || position == 0) ? 0 : 1)
           .allowsHitTesting(vault.drawer)
           .accessibilityElement(children: .contain)
           .accessibilityAddTraits(vault.drawer ? .isModal : [])
