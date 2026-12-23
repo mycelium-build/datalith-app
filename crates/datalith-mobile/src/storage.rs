@@ -35,6 +35,14 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for VaultError {
 pub struct DocumentInfo {
     pub path: String,
     pub folder: bool,
+    #[uniffi(default = None)]
+    pub size_bytes: Option<u64>,
+    #[uniffi(default = None)]
+    pub modified_ns: Option<i64>,
+    /// A provider version that changes even on same-size replacement with restored mtime.
+    /// Omit when the provider cannot make that guarantee.
+    #[uniffi(default = None)]
+    pub revision: Option<String>,
 }
 
 /// Paths are relative to one grant. Implementations must reject occupied destinations,

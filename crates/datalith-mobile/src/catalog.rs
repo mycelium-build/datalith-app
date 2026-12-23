@@ -1,11 +1,13 @@
 //! Provider paths are logical keys below an app-private root.
 use crate::documentation::{DATA_DIR, DOCUMENTATION};
+use crate::{Entry, file_tree, storage::validate};
 use crate::{MobileVault, VaultError};
 use datalith_core::file_types::{FileKind, registered_file_types};
 use datalith_vault::{CatalogState, VaultCatalog, source::Snapshot};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,9 +21,13 @@ pub enum IndexState {
     Error,
 }
 
+type Revision = (u64, i64, String);
+type Versions = HashMap<PathBuf, Option<Revision>>;
+
 #[derive(Default)]
 struct Inventory {
-    tracked: BTreeSet<PathBuf>,
+    tracked: Versions,
+    tree: Option<Vec<Entry>>,
     skipped: BTreeSet<String>,
 }
 
@@ -48,25 +54,73 @@ impl MobileVault {
         }
     }
 
-    fn snapshot(&self, inventory: &Mutex<Inventory>) -> Result<Snapshot, VaultError> {
+    fn snapshot(
+        &self,
+        inventory: &Mutex<Inventory>,
+        previous: &Versions,
+    ) -> Result<Snapshot, VaultError> {
         let mut files = Snapshot::new();
-        let (entries, excluded) = self.listing()?;
         let mut seen = Inventory::default();
-        seen.skipped.extend(
-            excluded
-                .into_iter()
-                .filter(|p| !p.split('/').any(|part| part.starts_with('.'))),
-        );
-        for entry in entries.into_iter().filter(|e| !e.folder) {
-            if files.contains_key(Path::new(&entry.path)) {
-                return Err(VaultError::Conflict);
+        let mut names = Vec::new();
+        let mut folders = Vec::new();
+        let listing = self.provider()?.list()?;
+        for entry in listing {
+            let path = entry.path;
+            if validate(&path).is_err() {
+                if !path.split('/').any(|part| part.starts_with('.')) {
+                    seen.skipped.insert(path);
+                }
+                continue;
             }
-            // Yield between reads to any save that started during the previous callback.
-            drop(self.mutation.lock().map_err(|_| VaultError::Unavailable)?);
-            self.snapshot_file(&entry.path, &mut files);
+            if entry.folder {
+                folders.push(path);
+                continue;
+            }
+            if FileKind::for_path(Path::new(&path)).is_some() {
+                let revision = match (entry.size_bytes, entry.modified_ns, entry.revision) {
+                    (Some(size), Some(time), Some(id)) if time > 0 && !id.is_empty() => {
+                        Some((size, time, id))
+                    }
+                    _ => None,
+                };
+                if seen
+                    .tracked
+                    .insert(PathBuf::from(&path), revision)
+                    .is_some()
+                {
+                    return Err(VaultError::Conflict);
+                }
+            }
+            names.push(path);
         }
-        seen.record(&[], &files);
-        *inventory.lock().map_err(|_| VaultError::Unavailable)? = seen;
+        inventory.lock().map_err(|_| VaultError::Unavailable)?.tree =
+            Some(file_tree(names, folders));
+        for (path, revision) in &mut seen.tracked {
+            if revision.is_some() && previous.get(path) == Some(revision) {
+                continue;
+            }
+            drop(self.mutation.lock().map_err(|_| VaultError::Unavailable)?);
+            let name = path.to_string_lossy();
+            self.snapshot_file(&name, &mut files);
+            if let Some(body) = files.get(path)
+                && FileKind::for_path(path).is_some_and(|k| k.capabilities().text_search)
+            {
+                if body.is_none() {
+                    seen.skipped.insert(name.into_owned());
+                }
+                if body.as_ref().is_none_or(|s| {
+                    revision
+                        .as_ref()
+                        .is_some_and(|r| usize::try_from(r.0).ok() != Some(s.len()))
+                }) {
+                    *revision = None;
+                }
+            }
+        }
+        let mut current = inventory.lock().map_err(|_| VaultError::Unavailable)?;
+        seen.tree = current.tree.take();
+        *current = seen;
+        drop(current);
         Ok(files)
     }
 
@@ -102,7 +156,7 @@ impl Inventory {
             self.skipped.remove(path.to_string_lossy().as_ref());
         }
         for (path, body) in files {
-            self.tracked.insert(path.clone());
+            self.tracked.insert(path.clone(), None);
             let name = path.to_string_lossy();
             if body.is_none()
                 && FileKind::for_path(path).is_some_and(|k| k.capabilities().text_search)
@@ -131,7 +185,11 @@ impl MobileVault {
         let inventory = Arc::new(Mutex::default());
         let target = inventory.clone();
         let session = self.clone();
-        let scan = Arc::new(move || session.snapshot(&target).map_err(io::Error::other));
+        let scan = Arc::new(move || {
+            session
+                .snapshot(&target, &Versions::new())
+                .map_err(io::Error::other)
+        });
         let index = VaultCatalog::prepare_provider(root, scan, registered_file_types())
             .map_err(|_| VaultError::Unavailable)?;
         let catalog = Arc::new(MobileCatalog {
@@ -197,9 +255,27 @@ impl MobileCatalog {
             .lock()
             .map_err(|_| VaultError::Unavailable)?
             .record(&removed, &changes);
+        let root = self.index.root();
+        let _lock = cache_lock(&root)?;
+        let path = root.join("versions.json");
+        let previous = take_versions(&path)?;
+        let stamp = self.index.provider_stamp().ok();
+        let next = previous
+            .filter(|(old, _)| Some(*old) == stamp)
+            .map(|(_, mut versions)| {
+                for path in &removed {
+                    versions.remove(path);
+                }
+                versions.extend(changes.keys().cloned().map(|p| (p, None)));
+                versions
+            });
         self.index
             .update_provider(removed, changes)
-            .map_err(|_| VaultError::Unavailable)
+            .map_err(|_| VaultError::Unavailable)?;
+        if let Some(versions) = next {
+            self.checkpoint(&path, &versions);
+        }
+        Ok(())
     }
 
     pub(crate) fn update(&self, removed: Vec<PathBuf>, changes: Snapshot) {
@@ -215,8 +291,52 @@ impl MobileCatalog {
         }
     }
 
+    // Consume the checkpoint before modifying either store. A crash, failed transaction
+    // or lost index then forces full reconciliation, including deletion of stale hits.
+    fn reconcile(&self) -> Result<(), VaultError> {
+        let root = self.index.root();
+        let _lock = cache_lock(&root)?;
+        let checkpoint = root.join("versions.json");
+        let previous = take_versions(&checkpoint)?;
+        if let Some((stamp, versions)) = previous
+            && self
+                .index
+                .resume_provider(stamp, &versions.keys().map(|p| root.join(p)).collect())
+                .unwrap_or(false)
+        {
+            let session = self.session.as_ref().ok_or(VaultError::Unavailable)?;
+            let changed = session.snapshot(&self.inventory, &versions)?;
+            let removed: Vec<_> = {
+                let inventory = self.inventory.lock().map_err(|_| VaultError::Unavailable)?;
+                versions
+                    .into_keys()
+                    .filter(|p| !inventory.tracked.contains_key(p))
+                    .collect()
+            };
+            if !removed.is_empty() || !changed.is_empty() {
+                self.index
+                    .update_provider(removed, changed)
+                    .map_err(|_| VaultError::Unavailable)?;
+            }
+        } else {
+            self.index.rescan().map_err(|_| VaultError::Unavailable)?;
+        }
+        let inventory = self.inventory.lock().map_err(|_| VaultError::Unavailable)?;
+        self.checkpoint(&checkpoint, &inventory.tracked);
+        drop(inventory);
+        Ok(())
+    }
+
+    fn checkpoint(&self, path: &Path, versions: &Versions) {
+        if let Ok(stamp) = self.index.provider_stamp()
+            && let Ok(data) = serde_json::to_vec(&(stamp, versions))
+        {
+            let _ = datalith_vault::file_ops::write_atomic(path, &data);
+        }
+    }
+
     fn scan(&self) -> Result<(), VaultError> {
-        let mut result = self.index.rescan().map_err(|_| VaultError::Unavailable);
+        let mut result = self.reconcile();
         loop {
             let mut pending = self.pending.lock().map_err(|_| VaultError::Unavailable)?;
             let writes = pending.take().unwrap_or_default();
@@ -233,6 +353,13 @@ impl MobileCatalog {
 
 #[uniffi::export]
 impl MobileCatalog {
+    #[must_use]
+    /// The most recent scan listing, visible before any text reads. Use session.entries
+    /// for the live tree after structural changes.
+    pub fn scan_tree(&self) -> Option<Vec<Entry>> {
+        self.inventory.lock().ok()?.tree.clone()
+    }
+
     #[must_use]
     pub fn skipped_files(&self) -> Vec<String> {
         self.inventory
@@ -277,5 +404,20 @@ impl MobileCatalog {
             *pending = Some(Snapshot::new());
         }
         self.scan()
+    }
+}
+
+fn cache_lock(root: &Path) -> Result<fs::File, VaultError> {
+    let file = fs::File::create(root.join("scan.lock")).map_err(|_| VaultError::Unavailable)?;
+    file.try_lock().map_err(|_| VaultError::Unavailable)?;
+    Ok(file)
+}
+
+fn take_versions(path: &Path) -> Result<Option<(u64, Versions)>, VaultError> {
+    let bytes = fs::read(path);
+    match fs::remove_file(path) {
+        Ok(()) => Ok(bytes.ok().and_then(|b| serde_json::from_slice(&b).ok())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(VaultError::Unavailable),
     }
 }

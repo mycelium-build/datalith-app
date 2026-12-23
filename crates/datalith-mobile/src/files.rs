@@ -5,7 +5,7 @@ use datalith_core::links::{normalized_target, qualified_target};
 use std::path::Path;
 
 /// One row of the directory tree, in display order.
-#[derive(uniffi::Record, Debug)]
+#[derive(uniffi::Record, Debug, Clone)]
 pub struct Entry {
     pub path: String,
     pub parent: String,

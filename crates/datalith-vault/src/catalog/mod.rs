@@ -76,6 +76,45 @@ impl VaultCatalog {
         })?
     }
 
+    /// Identify the committed search index paired with a provider inventory.
+    /// # Errors
+    /// Fails for a non-provider source or an unavailable index.
+    pub fn provider_stamp(&self) -> Result<u64> {
+        anyhow::ensure!(matches!(self.inner.source, VaultSource::Provider(..)));
+        let search = self
+            .inner
+            .search
+            .lock()
+            .map_err(|_| anyhow!("Search lock poisoned"))?;
+        Ok(search.indexer.index.load_metas()?.opstamp)
+    }
+
+    /// Resume a prepared provider only if both private stores still match its last scan.
+    /// # Errors
+    /// Fails when the catalogue cannot be queried or the index is unavailable.
+    pub fn resume_provider(
+        &self,
+        stamp: u64,
+        paths: &std::collections::BTreeSet<PathBuf>,
+    ) -> Result<bool> {
+        if self.provider_stamp()? != stamp {
+            return Ok(false);
+        }
+        let database = self.inner.database.clone();
+        let stored = run_blocking("inventory", move || {
+            pollster::block_on(database.stored_paths())
+        })??;
+        if stored.len() != paths.len() || !stored.iter().all(|p| paths.contains(p)) {
+            return Ok(false);
+        }
+        *self
+            .inner
+            .state
+            .lock()
+            .map_err(|_| anyhow!("Catalog lock poisoned"))? = CatalogState::Ready;
+        Ok(true)
+    }
+
     /// Apply relative provider paths without opening those paths on disk.
     /// # Errors
     /// Fails on an invalid source, database transaction or index commit.

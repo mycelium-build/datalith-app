@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 #[derive(Default)]
 struct Directory {
     root: PathBuf,
+    revisions: bool,
     offline: Option<String>,
     adjust_rename: bool,
     interrupt: std::sync::atomic::AtomicBool,
@@ -29,7 +30,22 @@ impl DocumentProvider for Directory {
             for item in fs::read_dir(dir).map_err(unavailable)? {
                 let item = item.map_err(unavailable)?.path();
                 let folder = item.is_dir();
+                let metadata = self.revisions.then(|| item.metadata().unwrap());
+                let modified = metadata
+                    .as_ref()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .and_then(|d| i64::try_from(d.as_nanos()).ok());
                 items.push(DocumentInfo {
+                    size_bytes: metadata.as_ref().map(fs::Metadata::len),
+                    modified_ns: modified,
+                    #[cfg(unix)]
+                    revision: metadata.as_ref().map(|m| {
+                        use std::os::unix::fs::MetadataExt;
+                        format!("{}:{}:{}", m.ino(), m.ctime(), m.ctime_nsec())
+                    }),
+                    #[cfg(not(unix))]
+                    revision: metadata.as_ref().map(|m| format!("{:?}", m.created())),
                     path: item
                         .strip_prefix(&self.root)
                         .unwrap()
@@ -261,6 +277,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_dotted_titles();
     check_interrupted_restore();
     check_during_scan();
+    check_scan_cost();
     check_incremental_catalog();
     fs::remove_dir_all(dir).unwrap();
     fs::remove_dir_all(data).unwrap();
@@ -554,6 +571,7 @@ fn check_during_scan() {
                 assert!(start.elapsed().as_secs() < 5);
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
+            assert_eq!(catalog.scan_tree().unwrap().len(), 50);
             vault
                 .save("0.md".into(), "old".into(), "watermelon")
                 .unwrap();
@@ -628,6 +646,78 @@ fn check_interrupted_restore() {
     fs::write(dir.join("W/b.md"), "01234").unwrap();
     assert!(catalog.undo_delete().is_err());
     assert_eq!(fs::read_to_string(dir.join("W/b.md")).unwrap(), "01234");
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_scan_cost() {
+    use std::sync::atomic::Ordering;
+    let dir = scratch("scan-cost");
+    for i in 0..2000 {
+        fs::write(dir.join(format!("Note{i}.md")), format!("orchard {i}")).unwrap();
+    }
+    let reads = Arc::default();
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            revisions: true,
+            reads: Arc::clone(&reads),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let measure = |label: &str| {
+        let start = std::time::Instant::now();
+        let catalog = vault.clone().open_catalog(&dir.to_string_lossy()).unwrap();
+        assert_eq!(wait(&catalog), IndexState::Ready);
+        assert_eq!(
+            reads.load(Ordering::Relaxed),
+            if label == "cold" { 2000 } else { 0 }
+        );
+        eprintln!(
+            "scan {label} {:?} {} reads",
+            start.elapsed(),
+            reads.swap(0, Ordering::Relaxed)
+        );
+        catalog
+    };
+    drop(measure("cold"));
+    let catalog = measure("warm");
+    for count in [0, 1, 100] {
+        for i in 0..count {
+            fs::write(
+                dir.join(format!("Note{i}.md")),
+                format!("harvest {count} {i}"),
+            )
+            .unwrap();
+        }
+        let start = std::time::Instant::now();
+        catalog.refresh().unwrap();
+        assert_eq!(reads.load(Ordering::Relaxed), count);
+        eprintln!(
+            "scan {count} {:?} {} reads",
+            start.elapsed(),
+            reads.swap(0, Ordering::Relaxed)
+        );
+        assert_eq!(catalog.search("harvest").unwrap().is_empty(), count == 0);
+    }
+    let path = dir.join("Note101.md");
+    let time = path.metadata().unwrap().modified().unwrap();
+    fs::write(&path, "peaches 101").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+    #[cfg(unix)]
+    {
+        catalog.refresh().unwrap();
+        assert_eq!(catalog.search("peaches").unwrap().len(), 1);
+    }
+    fs::remove_file(path).unwrap();
+    catalog.refresh().unwrap();
+    assert!(catalog.search("peaches").unwrap().is_empty());
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }
