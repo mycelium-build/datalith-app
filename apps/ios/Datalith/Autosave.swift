@@ -92,7 +92,13 @@ import UIKit
           let next = value
           saving = next
           try checkpoint()
-          try await folder?.waitForCurrent(path, timeout: .seconds(5))
+          do {
+            try await folder?.waitForCurrent(path, timeout: .seconds(5))
+          } catch {
+            let tree = try await Task.detached { [session] in try session.entries() }.value
+            guard tree.contains(where: { $0.path == path }) else { throw VaultError.Conflict }
+            throw VaultError.Unavailable
+          }
           try await Task.detached { [session, path, expected] in
             do {
               if (path as NSString).pathExtension.lowercased() == "base" {

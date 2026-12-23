@@ -395,7 +395,7 @@ extension Entry {
       let saved = await writer.flush()
       guard autosave === writer, canOpenDrawer else { return }
       guard saved else {
-        if writer.failure == .Conflict { conflict = true } else { error = text(key: .unavailable) }
+        if !lostAccess { conflict = true }
         return
       }
       writer.editor?.resignFirstResponder()
@@ -489,7 +489,7 @@ extension Entry {
         if reason == .Conflict {
           self?.conflict = true
         } else {
-          if let current = self?.core { self?.checkAccess(current) }
+          if let current = self?.core { self?.checkAccess(current, writer: writer) }
         }
       }
       autosave = writer
@@ -509,7 +509,7 @@ extension Entry {
       let saved = await writer.flush()
       guard saved else {
         busy = false
-        conflict = writer.failure == .Conflict
+        if !lostAccess { conflict = true }
         return
       }
       if let current, current.icon == "base", let core, !source.utf8.elementsEqual(writer.expected.utf8) {
@@ -858,11 +858,19 @@ extension Entry {
     }
   }
 
-  private func checkAccess(_ session: MobileVault) {
+  private func checkAccess(_ session: MobileVault, writer: Autosave? = nil) {
     Task {
       let accessible = await Task.detached { (try? session.entries()) != nil }.value
       guard core === session else { return }
-      if !accessible { accessLost(activeID) } else { error = text(key: .unavailable) }
+      if let writer, writer !== autosave { return }
+      if !accessible {
+        if writer != nil { conflict = false }
+        accessLost(activeID)
+      } else if writer?.failure != nil {
+        conflict = true
+      } else {
+        error = text(key: .unavailable)
+      }
     }
   }
 

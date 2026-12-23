@@ -1,0 +1,78 @@
+import XCTest
+
+@testable import Datalith
+
+final class ReviewTests: XCTestCase {
+  private let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+  private var file: URL { root.appending(component: "Note.md") }
+  private let identity = UUID().uuidString
+
+  override func setUpWithError() throws {
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    try Data("Original".utf8).write(to: file)
+  }
+
+  override func tearDownWithError() throws {
+    try? FileManager.default.removeItem(
+      at: Autosave.journalURL(identity: identity, path: "Note.md", directory: .applicationSupportDirectory))
+    try FileManager.default.removeItem(at: root)
+  }
+
+  @MainActor private func openNote(_ provider: Folder) async throws -> Vault {
+    let core = MobileVault(provider: provider, readOnly: false)
+    let vault = Vault(core: core, identity: identity, folder: provider)
+    vault.current = try XCTUnwrap(try core.entries().first { $0.path == "Note.md" })
+    vault.source = "Original"
+    vault.beginEditing()
+    while vault.busy { await Task.yield() }
+    XCTAssertNotNil(vault.autosave)
+    return vault
+  }
+
+  @MainActor private func saveCopy(_ vault: Vault, originalExists: Bool) async throws {
+    let editor = try XCTUnwrap(vault.autosave)
+    editor.edit("My changes")
+    vault.finishEditing()
+    while vault.busy { await Task.yield() }
+    XCTAssertTrue(vault.conflict)
+    XCTAssertTrue(Autosave.hasDraft(identity: identity, path: "Note.md"))
+    XCTAssertEqual(FileManager.default.fileExists(atPath: file.path), originalExists)
+    guard vault.conflict else { return }
+    vault.resolveConflict(keep: true)
+    while vault.busy { await Task.yield() }
+    XCTAssertFalse(vault.editing)
+    XCTAssertFalse(Autosave.hasDraft(identity: identity, path: "Note.md"))
+    let path = try XCTUnwrap(vault.current?.path)
+    if originalExists { XCTAssertNotEqual(path, "Note.md") } else { XCTAssertEqual(path, "Note.md") }
+    XCTAssertEqual(try String(contentsOf: root.appending(path: path), encoding: .utf8), "My changes")
+  }
+
+  @MainActor func testMovedNoteWithConnectedProviderOffersCopy() async throws {
+    let vault = try await openNote(Folder(root: root))
+    let moved = root.appending(component: "Moved.md")
+    try FileManager.default.moveItem(at: file, to: moved)
+    try await saveCopy(vault, originalExists: false)
+    XCTAssertEqual(try Data(contentsOf: file), Data("My changes".utf8))
+    XCTAssertEqual(try String(contentsOf: moved, encoding: .utf8), "Original")
+  }
+
+  @MainActor func testDeletedNoteWithConnectedProviderOffersCopy() async throws {
+    let vault = try await openNote(Folder(root: root))
+    try FileManager.default.removeItem(at: file)
+    try await saveCopy(vault, originalExists: false)
+    XCTAssertEqual(try Data(contentsOf: file), Data("My changes".utf8))
+  }
+
+  @MainActor func testOfflineOldCopyCannotBeOverwrittenButCanExitEditing() async throws {
+    let offline = root.appending(component: ".offline")
+    let folder = Folder(
+      root: root, cloud: { url in
+        let old = url.lastPathComponent == "Note.md" && FileManager.default.fileExists(atPath: offline.path)
+        return CloudItem(status: old ? .downloaded : .current)
+      }, requestDownload: { _ in throw URLError(.notConnectedToInternet) })
+    let vault = try await openNote(folder)
+    try Data().write(to: offline)
+    try await saveCopy(vault, originalExists: true)
+    XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "Original")
+  }
+}
