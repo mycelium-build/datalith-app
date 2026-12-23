@@ -4,6 +4,7 @@ struct Reader: View {
   @Environment(Vault.self) var vault
   @Environment(Typography.self) var fonts
   @Environment(\.colors) var colors
+  @Environment(\.dynamicTypeSize) private var typeSize
   let reading: Reading
   @Binding var visible: String
   init(source: String, visible: Binding<String>) {
@@ -16,11 +17,16 @@ struct Reader: View {
       if !reading.properties.isEmpty {
         VStack(spacing: 0) {
           ForEach(reading.properties, id: \.name) { property in
-            HStack(alignment: .firstTextBaseline) {
+            let layout =
+              typeSize.isAccessibilitySize
+              ? AnyLayout(VStackLayout(alignment: .leading))
+              : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            layout {
               Text(property.name).foregroundStyle(.secondary)
-              Spacer()
-              Text(property.value).multilineTextAlignment(.trailing)
-            }.frame(minHeight: Tokens.rowIos)
+              if !typeSize.isAccessibilitySize { Spacer() }
+              Text(property.value).multilineTextAlignment(
+                typeSize.isAccessibilitySize ? .leading : .trailing)
+            }.frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
           }
         }.padding(.horizontal, Tokens.space4).font(fonts.interface.font(15)).background(
           Color(rgba: colors.surfaceSunken))

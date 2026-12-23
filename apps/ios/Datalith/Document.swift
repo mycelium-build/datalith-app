@@ -5,6 +5,8 @@ struct Document: View {
   @Environment(Typography.self) var fonts
   @Environment(\.colors) var colors
   @Environment(\.usesVerticalBar) var vertical
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  let divided: Bool
   @State private var draft = ""
   @FocusState private var focused: Bool
   @State private var position = ScrollPosition()
@@ -23,6 +25,7 @@ struct Document: View {
           vault.current?.icon == "note" ? fonts.reading.font() : fonts.code.font()
         )
         .tint(Color(rgba: colors.accent))
+        .frame(maxWidth: Tokens.measure)
         .findNavigator(isPresented: $finding)
         .padding(.horizontal, Tokens.space4)
       } else if let file = vault.current {
@@ -39,7 +42,7 @@ struct Document: View {
               Reader(source: vault.source, visible: $visible).padding(.horizontal, Tokens.space6)
             }
           }.frame(maxWidth: Tokens.measure, alignment: .leading).padding(.vertical, Tokens.space6)
-        }.scrollEdgeEffectStyle(.hard, for: .top).scrollPosition($position).frame(
+        }.scrollEdgeEffectStyle(.hard, for: .vertical).scrollPosition($position).frame(
           maxWidth: .infinity
         )
         .onChange(of: options) { position.scrollTo(edge: .top) }
@@ -60,59 +63,24 @@ struct Document: View {
             commandLabel(.cancel, "close")
           }
         }
-        ToolbarSpacer(.flexible, placement: .bottomBar)
-        ToolbarItem(placement: .bottomBar) {
+        if vertical { ToolbarSpacer(.flexible, placement: .bottomBar) }
+        ToolbarItem(placement: vertical ? .bottomBar : .confirmationAction) {
           Button(action: vault.adding ? appendTask : save) {
             commandLabel(vault.adding ? .add : .save, vault.adding ? "plus" : "check")
           }
           .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent))
         }
         if vault.editing {
-          ToolbarItemGroup(placement: .keyboard) {
-            Button {
-              finding = true
-            } label: {
-              commandLabel(.search, "search")
-            }.accessibilityLabel(text(key: .search))
-            if vault.current?.icon == "note" {
-              Button {
-                insert("**", "**")
+          if divided {
+            ToolbarItem(placement: .topBarTrailing) {
+              Menu {
+                editingCommands
               } label: {
-                Text(verbatim: "B").bold().frame(width: Tokens.rowIos, height: Tokens.rowIos)
-                  .contentShape(Rectangle())
-              }.accessibilityLabel(text(key: .bold))
-              Button {
-                insert("*", "*")
-              } label: {
-                Text(verbatim: "I").italic().frame(width: Tokens.rowIos, height: Tokens.rowIos)
-                  .contentShape(Rectangle())
-              }.accessibilityLabel(text(key: .italic))
-              Button {
-                insert("[", "]()")
-              } label: {
-                commandLabel(.link, "link")
-              }.accessibilityLabel(text(key: .link))
-              Button {
-                insert("# ", lineStart: true)
-              } label: {
-                Text(verbatim: "H").frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(
-                  Rectangle())
-              }.accessibilityLabel(text(key: .heading))
-              Button {
-                insert("- [ ] ", lineStart: true)
-              } label: {
-                commandLabel(.addTask, "todo")
-              }.accessibilityLabel(text(key: .addTask))
-              Button {
-                insert("    ", lineStart: true)
-              } label: {
-                commandLabel(.indent, "arrow-right")
-              }.accessibilityLabel(text(key: .indent))
+                commandLabel(.edit, "pen")
+              }
             }
-            Button(action: save) {
-              commandLabel(.save, "check").foregroundStyle(Color(rgba: colors.accent))
-            }.accessibilityLabel(
-              text(key: .save))
+          } else {
+            ToolbarItemGroup(placement: .keyboard) { editingCommands }
           }
         }
       } else {
@@ -168,7 +136,7 @@ struct Document: View {
         }
       }
     }
-    .toolbarVisibility(.visible, for: .bottomBar)
+    .toolbarVisibility(vault.composing && !vertical ? .automatic : .visible, for: .bottomBar)
     .preferDocumentActions()
     .tint(Color(rgba: colors.text))
     .sheet(isPresented: $searching) { Search() }
@@ -185,9 +153,52 @@ struct Document: View {
           .padding(Tokens.space4).background(Color(rgba: colors.surfaceBar))
       }
     }
+    .onChange(of: sizeClass) {
+      if vault.composing { focused = true }
+    }
     .alert(text(key: .discardChanges), isPresented: $confirming) {
       Button(text(key: .keepEditing), role: .cancel) { focused = true }
       Button(text(key: .discard), role: .destructive, action: discard)
+    }
+  }
+
+  @ViewBuilder private var editingCommands: some View {
+    Button {
+      finding = true
+    } label: {
+      commandLabel(.search, "search")
+    }.accessibilityLabel(text(key: .search))
+    if vault.current?.icon == "note" {
+      Button {
+        insert("**", "**")
+      } label: {
+        Text(verbatim: divided ? text(key: .bold) : "B").bold()
+      }.accessibilityLabel(text(key: .bold))
+      Button {
+        insert("*", "*")
+      } label: {
+        Text(verbatim: divided ? text(key: .italic) : "I").italic()
+      }.accessibilityLabel(text(key: .italic))
+      Button {
+        insert("[", "]()")
+      } label: {
+        commandLabel(.link, "link")
+      }.accessibilityLabel(text(key: .link))
+      Button {
+        insert("# ", lineStart: true)
+      } label: {
+        Text(verbatim: divided ? text(key: .heading) : "H")
+      }.accessibilityLabel(text(key: .heading))
+      Button {
+        insert("- [ ] ", lineStart: true)
+      } label: {
+        commandLabel(.addTask, "todo")
+      }.accessibilityLabel(text(key: .addTask))
+      Button {
+        insert("    ", lineStart: true)
+      } label: {
+        commandLabel(.indent, "arrow-right")
+      }.accessibilityLabel(text(key: .indent))
     }
   }
 

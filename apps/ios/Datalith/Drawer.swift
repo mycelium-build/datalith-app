@@ -6,6 +6,7 @@ struct Drawer: View {
   @Environment(\.colors) var colors
   @Binding var switching: Bool
   @Binding var settings: Bool
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var kind: TextKey = .newNote
   @State private var creating = false
   @State private var name = ""
@@ -37,7 +38,9 @@ struct Drawer: View {
             } label: {
               HStack(spacing: Tokens.space3) {
                 Pixel(open ? "folder-open" : item.icon)
-                Text(item.title).foregroundStyle(
+                Text(item.title).lineLimit(typeSize.isAccessibilitySize ? 1 : nil).truncationMode(
+                  .middle
+                ).foregroundStyle(
                   Color(rgba: selected ? colors.textLink : colors.text))
                 Spacer()
                 if item.folder {
@@ -114,6 +117,7 @@ struct SlidingDrawer: View {
   @Binding var picking: Bool
   @Environment(\.horizontalSizeClass) private var sizeClass
   @AppStorage("showFiles") private var showFiles = true
+  @State private var compactColumn = NavigationSplitViewColumn.detail
   @State private var settings = false
   @State private var switching = false
   @State private var importAfterDismiss = false
@@ -122,7 +126,7 @@ struct SlidingDrawer: View {
 
   private var columns: Binding<NavigationSplitViewVisibility> {
     Binding(
-      get: { showFiles ? .all : .detailOnly },
+      get: { !compact && showFiles ? .all : .detailOnly },
       set: { value in
         if !compact { showFiles = value != .detailOnly }
       })
@@ -130,6 +134,8 @@ struct SlidingDrawer: View {
 
   var body: some View {
     GeometryReader { geo in
+      let fold = geo.divider
+      let sidebar = fold?.midX ?? min(geo.size.width * 0.36, Tokens.measure * 0.4)
       let width = min(geo.size.width * 0.86, Tokens.measure / 2)
       let start = vault.drawer ? width : 0
       let position = min(width, max(0, start + (translation ?? 0)))
@@ -137,25 +143,27 @@ struct SlidingDrawer: View {
       ZStack(alignment: .leading) {
         Group {
           if vault.name.isEmpty {
-            VaultChooser(home: true) { picking = true }
+            VaultChooser(home: true) { picking = true }.frame(width: fold?.minX)
           } else {
             NavigationSplitView(
-              columnVisibility: columns, preferredCompactColumn: .constant(.detail)
+              columnVisibility: columns, preferredCompactColumn: $compactColumn
             ) {
               if !compact {
                 Drawer(switching: $switching, settings: $settings)
                   .disabled(vault.composing || settings)
                   .navigationSplitViewColumnWidth(
-                    min: Tokens.measure / 3,
-                    ideal: min(geo.size.width * 0.36, Tokens.measure * 0.4), max: Tokens.measure / 2
+                    min: fold?.midX ?? Tokens.measure / 3, ideal: sidebar,
+                    max: fold?.midX ?? Tokens.measure / 2
                   )
               }
             } detail: {
               NavigationStack {
-                Document().id(vault.current?.path)
+                Document(divided: fold != nil).id(vault.current?.path)
                   .navigationBarBackButtonHidden(compact)
                   .navigationDestination(isPresented: $settings) { Settings() }
-              }.navigationSplitViewColumnWidth(min: Tokens.measure / 2, ideal: Tokens.measure)
+              }
+              .padding(.leading, !showFiles ? fold?.maxX ?? 0 : 0)
+              .navigationSplitViewColumnWidth(min: Tokens.measure / 2, ideal: Tokens.measure)
             }.navigationSplitViewStyle(.balanced)
           }
         }.accessibilityHidden(compact && vault.drawer)
@@ -193,8 +201,12 @@ struct SlidingDrawer: View {
           }
         }
       )
+      .onChange(of: compactColumn) {
+        if compact && compactColumn != .detail { compactColumn = .detail }
+      }
       .onChange(of: compact) {
         translation = nil
+        compactColumn = .detail
         vault.drawer = false
       }
     }
@@ -222,9 +234,11 @@ struct SlidingDrawer: View {
             }
           }
           ToolbarItem(placement: .primaryAction) {
-            Button(text(key: .home)) {
+            Button {
               switching = false
               vault.close()
+            } label: {
+              commandLabel(.home, "layout-dashboard")
             }
           }
         }
@@ -303,5 +317,14 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
     ) -> Bool {
       other.view is UIScrollView
     }
+  }
+}
+
+extension GeometryProxy {
+  fileprivate var divider: CGRect? {
+    if #available(iOS 27.1, *) {
+      return reservedRegions(kind: .division).first { $0.frame.height > $0.frame.width }?.frame
+    }
+    return nil
   }
 }
