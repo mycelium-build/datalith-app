@@ -277,7 +277,21 @@ private final class Folder: DocumentProvider {
     try FileManager.default.moveItem(at: url(from), to: url(to))
   }
 
-  func delete(path: String) throws {
-    try FileManager.default.removeItem(at: url(path))
+  func delete(path: String, expected: Data?) throws {
+    var coordination: NSError?
+    var result: Result<Void, Error> = .failure(VaultError.Unavailable)
+    NSFileCoordinator().coordinate(writingItemAt: try url(path), options: .forDeleting,
+                                   error: &coordination) { item in
+      result = Result {
+        if let expected {
+          guard try Data(contentsOf: item) == expected else { throw VaultError.Conflict }
+          guard unlink(item.path) == 0 else { throw VaultError.Unavailable }
+        } else if rmdir(item.path) != 0 {
+          throw VaultError.Conflict
+        }
+      }
+    }
+    if let coordination { throw coordination }
+    try result.get()
   }
 }

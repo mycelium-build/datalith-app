@@ -24,10 +24,13 @@ pub use reader::*;
 pub use tasks::*;
 
 mod storage;
-pub use storage::*;
+pub use storage::{DocumentInfo, DocumentProvider, MobileVault, VaultError};
 
 mod catalog;
 pub use catalog::*;
 
 mod search;
 pub use search::*;
+
+mod operations;
+pub use operations::Relocation;

@@ -66,7 +66,14 @@ impl DocumentProvider for Directory {
         fs::rename(self.0.join(from), self.0.join(to)).map_err(unavailable)
     }
 
-    fn delete(&self, path: String) -> Result<(), VaultError> {
+    fn delete(&self, path: String, expected: Option<Vec<u8>>) -> Result<(), VaultError> {
+        if let Some(expected) = expected {
+            if self.read(path.clone())? != expected {
+                return Err(VaultError::Conflict);
+            }
+        } else if !self.0.join(&path).is_dir() {
+            return Err(VaultError::Conflict);
+        }
         let path = self.0.join(path);
         if path.is_dir() {
             fs::remove_dir(path)
@@ -178,7 +185,12 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     fs::remove_file(note).unwrap();
     catalog.refresh().unwrap();
     assert_eq!(catalog.state(), IndexState::Empty);
+    assert!(matches!(
+        catalog.delete_item("a.bin"),
+        Err(VaultError::ReadOnly)
+    ));
     drop(catalog);
+    check_operations(&dir);
     fs::remove_dir_all(dir).unwrap();
     fs::remove_dir_all(data).unwrap();
 }
@@ -207,4 +219,54 @@ fn check_ranked_search(catalog: &MobileCatalog, dir: &Path) {
     catalog.refresh().unwrap();
     assert!(catalog.search("café").unwrap().is_empty());
     assert_eq!(catalog.search("théé").unwrap().len(), 1);
+}
+
+fn check_operations(dir: &Path) {
+    let vault = Arc::new(open(dir, false));
+    let folder = vault.create_item("", TextKey::NewFolder, "Work").unwrap();
+    let note = vault.create_item(&folder, TextKey::NewNote, "One").unwrap();
+    let tasks = vault
+        .create_item(&folder, TextKey::NewTasks, "Plan")
+        .unwrap();
+    let base = vault
+        .create_item(&folder, TextKey::NewBase, "Table")
+        .unwrap();
+    assert_eq!(tasks, "Work/Plan.todotxt");
+    assert_eq!(
+        vault.read_text(base).unwrap(),
+        datalith_vault::file_ops::NEW_BASE_CONTENT
+    );
+    let links = dir.join("Links.md");
+    fs::write(&links, "[[Work/One]] and [[One|label]]").unwrap();
+    let catalog = vault.open_catalog(&dir.to_string_lossy()).unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    let renamed = catalog.rename_item(&note, "Two").unwrap();
+    assert_eq!(renamed.path, "Work/Two.md");
+    assert_eq!(renamed.updated, ["Links.md"]);
+    assert_eq!(renamed.failed, Vec::<String>::new());
+    assert_eq!(
+        fs::read_to_string(&links).unwrap(),
+        "[[Work/Two]] and [[Two|label]]"
+    );
+    let moved = catalog.move_item(&renamed.path, "").unwrap();
+    assert_eq!(moved.path, "Two.md");
+    assert_eq!(
+        fs::read_to_string(&links).unwrap(),
+        "[[Two]] and [[Two|label]]"
+    );
+    assert!(catalog.move_item(&folder, &folder).is_err());
+    fs::write(dir.join("Work/file.bin"), [255, 0, 1]).unwrap();
+    let copy = catalog.duplicate(&folder).unwrap();
+    assert_eq!(copy, "Work 1");
+    assert_eq!(fs::read(dir.join("Work 1/file.bin")).unwrap(), [255, 0, 1]);
+    catalog.delete_item(&copy).unwrap();
+    assert!(!dir.join(&copy).exists());
+    fs::write(dir.join(&copy), "newcomer").unwrap();
+    assert!(catalog.undo_delete().is_err());
+    assert_eq!(fs::read_to_string(dir.join(&copy)).unwrap(), "newcomer");
+    fs::remove_file(dir.join(&copy)).unwrap();
+    assert_eq!(catalog.undo_delete().unwrap(), copy);
+    assert_eq!(fs::read(dir.join("Work 1/file.bin")).unwrap(), [255, 0, 1]);
+    assert!(catalog.delete_item("../other").is_err());
+    assert!(catalog.rename_item("Links.md", "../outside").is_err());
 }

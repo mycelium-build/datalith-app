@@ -22,6 +22,8 @@ pub enum IndexState {
 pub struct MobileCatalog {
     pub(crate) index: VaultCatalog,
     empty: Arc<AtomicBool>,
+    pub(crate) session: Option<Arc<MobileVault>>,
+    pub(crate) undo: std::sync::Mutex<Vec<crate::operations::Deleted>>,
 }
 
 impl MobileVault {
@@ -64,6 +66,7 @@ impl MobileVault {
         let root = data.join("mobile-vaults").join(key);
         let empty = Arc::new(AtomicBool::new(true));
         let flag = empty.clone();
+        let session = self.clone();
         let scan = Arc::new(move || {
             let files = self.snapshot().map_err(io::Error::other)?;
             flag.store(files.is_empty(), Ordering::Release);
@@ -71,7 +74,12 @@ impl MobileVault {
         });
         let index = VaultCatalog::open_provider(root, scan, registered_file_types())
             .map_err(|_| VaultError::Unavailable)?;
-        Ok(MobileCatalog { index, empty })
+        Ok(MobileCatalog {
+            index,
+            empty,
+            session: Some(session),
+            undo: std::sync::Mutex::default(),
+        })
     }
 }
 
@@ -89,6 +97,8 @@ pub fn documentation_catalog() -> Result<MobileCatalog, VaultError> {
     Ok(MobileCatalog {
         index,
         empty: Arc::new(AtomicBool::new(false)),
+        session: None,
+        undo: std::sync::Mutex::default(),
     })
 }
 

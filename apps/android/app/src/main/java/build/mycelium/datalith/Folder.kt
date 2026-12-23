@@ -93,6 +93,8 @@ class Folder(private val resolver: ContentResolver, val tree: Uri) : DocumentPro
     // replacement is verified and put it back on failure without replacing a newcomer.
     @Synchronized override fun write(path: String, expected: ByteArray, data: ByteArray) {
         val original = children.getValue(path)
+        list()
+        if (children[path] != original) throw VaultException.Conflict()
         val name = path.substringAfterLast('/')
         val staged = stage(parent(path), "Datalith-draft-" + UUID.randomUUID(), false, data)
         var backup: Uri? = null
@@ -137,8 +139,27 @@ class Folder(private val resolver: ContentResolver, val tree: Uri) : DocumentPro
         if (nameOf(moved) != name) throw VaultException.Conflict()
     }
 
-    @Synchronized override fun delete(path: String) {
-        remove(children.getValue(path))
-        children.remove(path)
+    @Synchronized override fun delete(path: String, expected: ByteArray?) {
+        val uri = children.getValue(path)
+        list()
+        if (children[path] != uri) throw VaultException.Conflict()
+        val name = path.substringAfterLast('/')
+        val staged = renamed(uri, "Datalith-delete-" + UUID.randomUUID())
+        try {
+            if (expected != null) {
+                if (!bytes(staged).contentEquals(expected)) throw VaultException.Conflict()
+            } else {
+                val contents = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(staged))
+                resolver.query(contents, arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)?.use {
+                    if (it.moveToFirst()) throw VaultException.Conflict()
+                } ?: throw VaultException.Unavailable()
+            }
+            remove(staged)
+            children.remove(path)
+        } catch (failure: Exception) {
+            list()
+            if (path !in children) children[path] = renamed(staged, name)
+            throw failure
+        }
     }
 }

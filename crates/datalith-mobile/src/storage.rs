@@ -53,11 +53,11 @@ pub trait DocumentProvider: Send + Sync {
     /// Fails if the destination exists or the move is unsupported.
     fn rename(&self, from: String, to: String) -> Result<(), VaultError>;
     /// # Errors
-    /// Fails if removal is denied.
-    fn delete(&self, path: String) -> Result<(), VaultError>;
+    /// Remove only the expected file or, for None, an empty directory.
+    fn delete(&self, path: String, expected: Option<Vec<u8>>) -> Result<(), VaultError>;
 }
 
-fn validate(path: &str) -> Result<(), VaultError> {
+pub fn validate(path: &str) -> Result<(), VaultError> {
     if path.contains(['\\', '\0']) || path.split('/').any(|p| p.is_empty() || p.starts_with('.')) {
         Err(VaultError::Unavailable)
     } else {
@@ -73,6 +73,26 @@ pub struct MobileVault {
 }
 
 impl MobileVault {
+    pub(crate) fn replace(
+        &self,
+        path: String,
+        expected: String,
+        data: &str,
+    ) -> Result<(), VaultError> {
+        if self.provider.read(path.clone())? != expected.as_bytes() {
+            return Err(VaultError::Conflict);
+        }
+        self.provider.write(
+            path.clone(),
+            expected.into_bytes(),
+            data.as_bytes().to_vec(),
+        )?;
+        if self.provider.read(path)? != data.as_bytes() {
+            return Err(VaultError::Conflict);
+        }
+        Ok(())
+    }
+
     pub(crate) fn writable(&self) -> Result<MutexGuard<'_, ()>, VaultError> {
         if self.read_only {
             return Err(VaultError::ReadOnly);
@@ -121,18 +141,7 @@ impl MobileVault {
     pub fn save(&self, path: String, expected: String, data: &str) -> Result<(), VaultError> {
         validate(&path)?;
         let _guard = self.writable()?;
-        if self.provider.read(path.clone())? != expected.as_bytes() {
-            return Err(VaultError::Conflict);
-        }
-        self.provider.write(
-            path.clone(),
-            expected.into_bytes(),
-            data.as_bytes().to_vec(),
-        )?;
-        if self.provider.read(path)? != data.as_bytes() {
-            return Err(VaultError::Conflict);
-        }
-        Ok(())
+        self.replace(path, expected, data)
     }
 
     /// # Errors
