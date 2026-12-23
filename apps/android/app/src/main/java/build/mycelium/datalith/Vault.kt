@@ -917,6 +917,12 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         } else conflict = true
     }
 
+    fun discardConflict() = perform(leave = false) {
+        endInput()
+        current?.let { writing.withLock { reread(it) } }
+        refreshIndex()
+    }
+
     fun resolveConflict(keep: Boolean) = perform(leave = false) {
         val active = draft ?: return@perform
         val session = core ?: return@perform

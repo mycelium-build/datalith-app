@@ -39,7 +39,7 @@ fun Recovery(vault: Vault) {
                     TextButton({ export.launch(active.path.substringAfterLast('/')) }, colors = neutralButtonColors(), enabled = !vault.busy) {
                         Text(text(TextKey.EXPORT_DRAFT))
                     }
-                    val discard = confirmDiscard({ true }) { vault.endInput(); vault.refreshIndex() }
+                    val discard = confirmDiscard({ true }, vault::discardConflict)
                     HorizontalDivider(Modifier.padding(vertical = Tokens.space2))
                     TextButton(discard, colors = destructiveButtonColors(), enabled = !vault.busy) { Text(text(TextKey.DISCARD)) }
                 }
