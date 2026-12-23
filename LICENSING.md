@@ -11,7 +11,7 @@ itself. The authoritative license texts are the files named below.
 | Original Datalith source code | MIT |
 | Original Datalith artwork (pixel-art icons, application icons) | MIT |
 | Datalith Cargo package metadata | `license = "MIT"` |
-| GPUI Kit and its `gpui-pre-*` dependencies | Apache-2.0 |
+| GPUI Kit and the GPUI crates it depends on | Apache-2.0 |
 | Pixeloid font files | SIL Open Font License 1.1 |
 | Bundled third-party themes | Their respective licenses (see `THIRD-PARTY-NOTICES.md`) |
 | Lucide icons (via `gpui-kit-assets`) | ISC, plus MIT for the Feather-derived subset |

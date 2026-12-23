@@ -1,18 +1,20 @@
 //! The Fonts category: one specimen per role, at its real size and in the
 //! edited variant's colors, above the role's font choice.
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, Theme, button::Button, h_flex, select::Select,
-    v_flex,
+    ActiveTheme as _, Icon, IconName, Sizable as _, Theme, button::Button, h_flex,
+    searchable_list::SearchableVec, select::Select, v_flex,
 };
 use gpui_kit::{
-    AnyElement, Context, FontWeight, IntoElement, ParentElement, SharedString, Styled, div,
+    AnyElement, App, Context, FontWeight, IntoElement, ParentElement, SharedString, Styled, Window,
+    div,
 };
 
 use super::ThemeEditor;
+use super::state::Choice;
 use crate::app::{
     fonts::FontCatalog,
     settings::FontRole,
-    themes::{ThemeLibrary, ThemeVariant},
+    themes::{self, ThemeLibrary, ThemeVariant},
 };
 
 fn specimen(role: FontRole, theme: &Theme, font: SharedString) -> AnyElement {
@@ -37,6 +39,7 @@ fn specimen(role: FontRole, theme: &Theme, font: SharedString) -> AnyElement {
             .bg(theme.muted)
             .text_sm()
             .font_family(font)
+            .font_features(datalith_ui::fonts::code_font_features())
             .child("let plan = build(\"Atlas\", 3);")
             .child(
                 div()
@@ -142,4 +145,81 @@ impl ThemeEditor {
                 ),
             )
     }
+
+    pub(super) fn apply_fonts_to_all(
+        &mut self,
+        from: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let result = cx.global_mut::<ThemeLibrary>().apply_fonts_to_all(from);
+        let applied = result.is_ok();
+        if applied {
+            self.refresh_font_choices(from, window, cx);
+        }
+        self.handle_change(result, from, cx);
+        if applied {
+            self.refresh_variant_appearances(cx);
+            themes::refresh_current(cx);
+        }
+    }
+
+    pub(super) fn refresh_font_choices(
+        &self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(document) = cx
+            .global::<ThemeLibrary>()
+            .variant_by_id(id)
+            .map(|variant| variant.document().clone())
+        else {
+            return;
+        };
+        for (role, state) in self.controls.fonts.iter() {
+            state.update(cx, |state, cx| {
+                state.set_items(
+                    SearchableVec::new(font_choices(&document, role, cx)),
+                    window,
+                    cx,
+                );
+                state.set_selected_value(&document.font(role).map(SharedString::from), window, cx);
+            });
+        }
+    }
+}
+
+pub(super) fn font_choices(
+    document: &themes::ThemeDocument,
+    role: FontRole,
+    cx: &App,
+) -> Vec<Choice<Option<SharedString>>> {
+    let selected = document.font(role);
+    let catalog = cx.global::<FontCatalog>();
+    let mut default = document.clone();
+    default.set_font(role, None);
+    let resolved = catalog.resolve_roles(&default);
+    let fallback = match role {
+        FontRole::Interface => resolved.interface(),
+        FontRole::Reading => resolved.reading(),
+        FontRole::Headings => resolved.headings(),
+        FontRole::Code => resolved.code(),
+    };
+    let mut choices = vec![Choice::new(None, format!("Default ({fallback})"))];
+    choices.extend(
+        catalog
+            .families()
+            .iter()
+            .map(|family| Choice::new(Some(family.clone()), family.clone())),
+    );
+    if let Some(selected) = selected
+        && !catalog.contains(selected)
+    {
+        choices.push(Choice::new(
+            Some(SharedString::from(selected)),
+            format!("{selected} (unavailable)"),
+        ));
+    }
+    choices
 }

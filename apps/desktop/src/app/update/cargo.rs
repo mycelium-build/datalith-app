@@ -206,6 +206,8 @@ mod tests {
     }
 
     fn serve(mut stream: TcpStream, routes: &Arc<Mutex<HashMap<String, Vec<u8>>>>) {
+        // macOS: accepted sockets inherit O_NONBLOCK from the listener (BSD accept(2)).
+        stream.set_nonblocking(false).expect("blocking stream");
         let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
         let mut reader = BufReader::new(stream.try_clone().expect("clone"));
         let mut request_line = String::new();
@@ -240,7 +242,9 @@ mod tests {
     }
 
     fn keypair() -> minisign::KeyPair {
-        minisign::KeyPair::generate_unencrypted_keypair().expect("keypair")
+        // The updater verifies with minisign-verify, which only accepts Ed25519.
+        minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
+            .expect("keypair")
     }
 
     fn sign(keypair: &minisign::KeyPair, bytes: &[u8]) -> String {

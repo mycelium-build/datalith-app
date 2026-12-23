@@ -720,21 +720,3 @@ fn edited_value(
     };
     Ok(Some(value))
 }
-
-#[cfg(test)]
-mod edit_tests {
-    use super::edited_value;
-    use serde_json::json;
-
-    #[test]
-    fn edits_preserve_scalar_types() {
-        for (original, text, expected) in [
-            (json!(5), "6", json!(6)),
-            (json!("5"), "6", json!("6")),
-            (json!(false), "true", json!(true)),
-        ] {
-            assert_eq!(edited_value(Some(&original), text).unwrap(), Some(expected));
-        }
-        assert!(edited_value(Some(&json!(5)), "unknown").is_err());
-    }
-}

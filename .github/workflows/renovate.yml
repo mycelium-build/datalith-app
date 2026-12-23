@@ -10,6 +10,13 @@ on:
     # Run daily for security updates; ordinary updates are allowed all Tuesday (Europe/Paris).
     - cron: "0 3 * * *"
   workflow_dispatch:
+    inputs:
+      log_level:
+        description: Renovate log level
+        required: false
+        default: info
+        type: choice
+        options: [info, debug]
 
 permissions:
   contents: read
@@ -25,16 +32,16 @@ jobs:
     timeout-minutes: 50
     env:
       # renovate: datasource=npm depName=renovate
-      RENOVATE_VERSION: 44.239.1
+      RENOVATE_VERSION: 45.34.1
       # renovate: datasource=npm depName=npm
-      NPM_VERSION: 11.21.2
+      NPM_VERSION: 11.21.3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       # Renovate itself, and the npm projects it updates.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
 
@@ -43,14 +50,53 @@ jobs:
       - name: Install npm
         run: npm install --global "npm@${NPM_VERSION}"
 
+      - name: Cache Renovate CLI
+        id: renovate-cli-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.renovate-cli
+          key: renovate-cli-${{ runner.os }}-node26-${{ env.RENOVATE_VERSION }}
+
+      - name: Install Renovate CLI
+        if: steps.renovate-cli-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.renovate-cli"
+          npm install --prefix "$HOME/.renovate-cli" --no-audit --no-fund "renovate@${RENOVATE_VERSION}"
+
+      - name: Add Renovate CLI to PATH
+        run: echo "$HOME/.renovate-cli/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Cache Renovate data
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/renovate-cache
+          key: renovate-cache-${{ github.run_id }}
+          restore-keys: renovate-cache-
+
       # Renovate runs with binarySource=global: it uses the cargo, npm and tools on PATH.
       - name: Install Rust toolchain
         shell: bash
-        run: rustup toolchain install
+        run: |
+          rustup toolchain install
+          active=$(rustup show active-toolchain | awk '{print $1}')
+          for tc in $(rustup toolchain list | awk '{print $1}'); do
+            if [ "$tc" != "$active" ]; then
+              rustup toolchain uninstall "$tc"
+            fi
+          done
+
+      # Pre-warm ~/.cargo/registry from main's licenses-registry cache
+      # so cargo-about inside scripts/renovate-post-upgrade.sh does not re-download all crates.io tarballs.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: licenses-registry
+          cache-targets: false
+          cache-bin: false
+          cache-all-crates: true
+          save-if: false
 
       - name: Validate Renovate configuration
         run: >-
-          npx --yes --package="renovate@${RENOVATE_VERSION}"
           renovate-config-validator --strict
           .github/renovate/global.json .github/renovate/preset.json renovate.json
 
@@ -60,13 +106,13 @@ jobs:
 
       # For scripts/renovate-post-upgrade.sh, which regenerates the notices in Cargo updates.
       - name: Install cargo-about
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-about@${{ env.CARGO_ABOUT_VERSION }}
 
       - name: Create automation token
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.AUTOMATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
@@ -77,5 +123,10 @@ jobs:
         env:
           RENOVATE_TOKEN: ${{ steps.app-token.outputs.token }}
           RENOVATE_CONFIG_FILE: .github/renovate/global.json
-          LOG_LEVEL: debug
-        run: npx --yes "renovate@${RENOVATE_VERSION}"
+          RENOVATE_CACHE_DIR: ${{ runner.temp }}/renovate-cache
+          # Post-upgrade scripts read public datalith-app releases through the GitHub API;
+          # unauthenticated they hit the shared runners' rate limit. They get this run's
+          # read-only token, never the App token that can push.
+          RENOVATE_CUSTOM_ENV_VARIABLES: ${{ format('{{"GH_TOKEN":"{0}"}}', github.token) }}
+          LOG_LEVEL: ${{ inputs.log_level || 'info' }}
+        run: renovate

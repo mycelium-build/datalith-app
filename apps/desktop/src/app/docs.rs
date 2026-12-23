@@ -11,7 +11,7 @@ pub fn init_environment() {
     let channel = crate::channel::Channel::current();
     environment::init(environment::VaultEnvironment {
         embedded_vaults: &[DOCUMENTATION],
-        channel_directory: (channel != crate::channel::Channel::Stable).then(|| channel.name()),
+        channel_directory: channel.vault_directory(),
         app_data_dir: super::data_dir,
     });
 }

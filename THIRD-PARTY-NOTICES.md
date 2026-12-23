@@ -56,8 +56,80 @@ by hand.
 - Copyright: Copyright (c) 2013-present Cole Bemis
 - License: MIT
 - Source: https://github.com/feathericons/feather
-- Revision: see gpui-kit-assets v0.6.1
+- Revision: see gpui-kit-assets v1.0.0
 - License text: assets/licenses/texts/Lucide-LICENSE.txt
+
+### Atkinson Hyperlegible Mono
+
+- Identifier: `font-atkinson-hyperlegible-mono`
+- Kind: font
+- Author: The Atkinson Hyperlegible Mono Project Authors
+- Copyright: Copyright 2020-2024 The Atkinson Hyperlegible Mono Project Authors
+- License: OFL-1.1
+- Source: https://github.com/googlefonts/atkinson-hyperlegible-next-mono
+- Revision: 154d50362016cc3e873eb21d242cd0772384c8f9
+- License text: assets/fonts/AtkinsonHyperlegibleMono/OFL.txt
+- Notes: Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream repository files under fonts/ttf/. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/atkinsonhyperlegiblemono/OFL.txt. Catalog family name: Atkinson Hyperlegible Mono.
+
+### Atkinson Hyperlegible Next
+
+- Identifier: `font-atkinson-hyperlegible-next`
+- Kind: font
+- Author: The Atkinson Hyperlegible Next Project Authors
+- Copyright: Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors
+- License: OFL-1.1
+- Source: https://github.com/googlefonts/atkinson-hyperlegible-next
+- Revision: 7925f50f649b3813257faf2f4c0b381011f434f1
+- License text: assets/fonts/AtkinsonHyperlegibleNext/OFL.txt
+- Notes: Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream repository files under fonts/ttf/. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/atkinsonhyperlegiblenext/OFL.txt. Catalog family name: Atkinson Hyperlegible Next.
+
+### Fira Code
+
+- Identifier: `font-fira-code`
+- Kind: font
+- Author: The Fira Code Project Authors
+- Copyright: Copyright 2014-2020 The Fira Code Project Authors
+- License: OFL-1.1
+- Source: https://github.com/tonsky/FiraCode
+- Revision: 6.2
+- License text: assets/fonts/FiraCode/OFL.txt
+- Notes: Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/tonsky/FiraCode/releases/download/6.2/Fira_Code_v6.2.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/firacode/OFL.txt. Catalog family name: Fira Code.
+
+### Geist Mono
+
+- Identifier: `font-geist-mono`
+- Kind: font
+- Author: The Geist Project Authors
+- Copyright: Copyright 2024 The Geist Project Authors
+- License: OFL-1.1
+- Source: https://github.com/vercel/geist-font
+- Revision: v1.9.2
+- License text: assets/fonts/GeistMono/OFL.txt
+- Notes: Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/vercel/geist-font/releases/download/v1.9.2/geist-font-v1.9.2.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/geistmono/OFL.txt. Catalog family name: Geist Mono.
+
+### Hanken Grotesk
+
+- Identifier: `font-hanken-grotesk`
+- Kind: font
+- Author: The Hanken Grotesk Project Authors
+- Copyright: Copyright 2021 The Hanken Grotesk Project Authors
+- License: OFL-1.1
+- Source: https://github.com/marcologous/hanken-grotesk
+- Revision: eff37d18946b018ad239cf5fd3992db5d19b82a0
+- License text: assets/fonts/HankenGrotesk/OFL.txt
+- Notes: Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream repository files under fonts/ttf/. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/hankengrotesk/OFL.txt. Catalog family name: Hanken Grotesk.
+
+### IBM Plex Mono
+
+- Identifier: `font-ibm-plex-mono`
+- Kind: font
+- Author: IBM Corp.
+- Copyright: Copyright © 2017 IBM Corp.
+- License: OFL-1.1
+- Source: https://github.com/google/fonts/tree/main/ofl/ibmplexmono
+- Revision: google/fonts@1179807583d55291a13604e30b6affd988d08bb4
+- License text: assets/fonts/IBMPlexMono/OFL.txt
+- Notes: Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream google/fonts. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ibmplexmono/OFL.txt. Catalog family name: IBM Plex Mono.
 
 ### IBM Plex Sans
 
@@ -83,6 +155,30 @@ by hand.
 - License text: assets/fonts/IBMPlexSerif/OFL.txt
 - Notes: Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream google/fonts. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ibmplexserif/OFL.txt. Catalog family name: IBM Plex Serif.
 
+### Instrument Sans
+
+- Identifier: `font-instrument-sans`
+- Kind: font
+- Author: The Instrument Sans Project Authors
+- Copyright: Copyright 2022 The Instrument Sans Project Authors
+- License: OFL-1.1
+- Source: https://github.com/Instrument/instrument-sans
+- Revision: 7fa22308a3d0c94ee2b3cd537a1196b65db34a3e
+- License text: assets/fonts/InstrumentSans/OFL.txt
+- Notes: Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream repository files under fonts/ttf/. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/instrumentsans/OFL.txt. Catalog family name: Instrument Sans.
+
+### Inter
+
+- Identifier: `font-inter`
+- Kind: font
+- Author: The Inter Project Authors
+- Copyright: Copyright 2020 The Inter Project Authors
+- License: OFL-1.1
+- Source: https://github.com/rsms/inter
+- Revision: v4.1
+- License text: assets/fonts/Inter/OFL.txt
+- Notes: Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/inter/OFL.txt. Catalog family name: Inter.
+
 ### JetBrains Mono
 
 - Identifier: `font-jetbrains-mono`
@@ -107,6 +203,30 @@ by hand.
 - License text: assets/fonts/Literata/OFL.txt
 - Notes: Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/googlefonts/literata/releases/download/3.103/3.103.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/literata/OFL.txt. Catalog family name: Literata.
 
+### Manrope
+
+- Identifier: `font-manrope`
+- Kind: font
+- Author: The Manrope Project Authors
+- Copyright: Copyright 2018 The Manrope Project Authors
+- License: OFL-1.1
+- Source: https://github.com/googlefonts/manrope
+- Revision: 468c0dbe38efa331b80bfe9448256abe27be44c3
+- License text: assets/fonts/Manrope/OFL.txt
+- Notes: Upright static TTFs (regular, medium, semibold, bold) from the official upstream repository files under fonts/ttf/. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/manrope/OFL.txt. Catalog family name: Manrope.
+
+### Martian Mono
+
+- Identifier: `font-martian-mono`
+- Kind: font
+- Author: The Martian Mono Project Authors
+- Copyright: Copyright 2021 The Martian Mono Project Authors
+- License: OFL-1.1
+- Source: https://github.com/evilmartians/mono
+- Revision: v1.1.0
+- License text: assets/fonts/MartianMono/OFL.txt
+- Notes: Upright static TTFs (StdRg, StdMd, StdBd) from the official upstream release archive https://github.com/evilmartians/mono/releases/download/v1.1.0/martian-mono-1.1.0-ttf.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/martianmono/OFL.txt. Catalog family name: Martian Mono.
+
 ### Newsreader 16pt
 
 - Identifier: `font-newsreader`
@@ -118,6 +238,66 @@ by hand.
 - Revision: cfcb4f7af0e52c25e8df2a2431814c8e5fe2e155
 - License text: assets/fonts/Newsreader/OFL.txt
 - Notes: Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream repository files under fonts/static/ttf/. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/newsreader/OFL.txt. Catalog family name: Newsreader 16pt.
+
+### Onest
+
+- Identifier: `font-onest`
+- Kind: font
+- Author: The Onest Project Authors
+- Copyright: Copyright 2021 The Onest Project Authors
+- License: OFL-1.1
+- Source: https://github.com/simpals/onest
+- Revision: 2.001
+- License text: assets/fonts/Onest/OFL.txt
+- Notes: Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/simpals/onest/releases/download/2.001/onest-2.001.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/onest/OFL.txt. Catalog family name: Onest.
+
+### Recursive Sans Linear Static
+
+- Identifier: `font-recursive`
+- Kind: font
+- Author: The Recursive Project Authors
+- Copyright: Copyright 2020 The Recursive Project Authors
+- License: OFL-1.1
+- Source: https://github.com/arrowtype/recursive
+- Revision: v1.085
+- License text: assets/fonts/Recursive/OFL.txt
+- Notes: Upright static TTFs (Regular, Med, SemiBold, Bold) from the official upstream release archive https://github.com/arrowtype/recursive/releases/download/v1.085/ArrowType-Recursive-1.085.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/recursive/OFL.txt. Catalog family name: Recursive Sans Linear Static.
+
+### Red Hat Mono
+
+- Identifier: `font-red-hat-mono`
+- Kind: font
+- Author: The Red Hat Project Authors
+- Copyright: Copyright 2024 The Red Hat Project Authors
+- License: OFL-1.1
+- Source: https://github.com/RedHatOfficial/RedHatFont
+- Revision: 6bb1048a6402b0076ea04f42951ec66263cd1437
+- License text: assets/fonts/RedHatMono/OFL.txt
+- Notes: Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream repository files under fonts/Mono/RedHatMono/ttf/. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/redhatmono/OFL.txt. Catalog family name: Red Hat Mono.
+
+### Schibsted Grotesk
+
+- Identifier: `font-schibsted-grotesk`
+- Kind: font
+- Author: The Schibsted-Grotesk Project Authors
+- Copyright: Copyright 2023 The Schibsted-Grotesk Project Authors
+- License: OFL-1.1
+- Source: https://github.com/schibsted/schibsted-grotesk
+- Revision: 1.100
+- License text: assets/fonts/SchibstedGrotesk/OFL.txt
+- Notes: Upright static TTFs (Regular, Medium, SemiBold, Bold) from the official upstream release archive https://github.com/schibsted/schibsted-grotesk/releases/download/1.100/schibsted-grotesk-fonts.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/schibstedgrotesk/OFL.txt. Catalog family name: Schibsted Grotesk.
+
+### Source Code Pro
+
+- Identifier: `font-source-code-pro`
+- Kind: font
+- Author: Adobe Systems Incorporated
+- Copyright: Copyright 2010, 2012 Adobe Systems Incorporated
+- License: OFL-1.1
+- Source: https://github.com/adobe-fonts/source-code-pro
+- Revision: 2.042R-u/1.062R-i/1.026R-vf
+- License text: assets/fonts/SourceCodePro/OFL.txt
+- Notes: Upright static TTFs (Regular, Medium, Semibold, Bold) from the official upstream release archive https://github.com/adobe-fonts/source-code-pro/releases/download/2.042R-u%2F1.062R-i%2F1.026R-vf/TTF-source-code-pro-2.042R-u_1.062R-i.zip. OFL.txt from https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/sourcecodepro/OFL.txt. Catalog family name: Source Code Pro.
 
 ### Source Serif 4
 
@@ -151,9 +331,9 @@ by hand.
 - Copyright: Copyright 2024 - 2026 Longbridge
 - License: Apache-2.0
 - Source: https://github.com/longbridge/gpui-kit
-- Revision: v0.6.1
+- Revision: v1.0.0
 - License text: assets/licenses/texts/gpui-kit-assets-LICENSE.txt
-- License evidence: https://raw.githubusercontent.com/longbridge/gpui-kit/v0.6.1/LICENSE-APACHE
+- License evidence: https://raw.githubusercontent.com/longbridge/gpui-kit/v1.0.0/LICENSE-APACHE
 
 ### Lucide icons
 
@@ -163,7 +343,7 @@ by hand.
 - Copyright: Copyright (c) Lucide Icons and Contributors
 - License: ISC
 - Source: https://github.com/lucide-icons/lucide
-- Revision: see gpui-kit-assets v0.6.1
+- Revision: see gpui-kit-assets v1.0.0
 - License text: assets/licenses/texts/Lucide-LICENSE.txt
 
 ### Pixeloid Sans
@@ -454,6 +634,607 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### assets/fonts/AtkinsonHyperlegibleMono/OFL.txt
+
+Used by: Atkinson Hyperlegible Mono
+
+```
+Copyright 2020-2024 The Atkinson Hyperlegible Mono Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next-mono)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://openfontlicense.org
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+### assets/fonts/AtkinsonHyperlegibleNext/OFL.txt
+
+Used by: Atkinson Hyperlegible Next
+
+```
+Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://openfontlicense.org
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+### assets/fonts/FiraCode/OFL.txt
+
+Used by: Fira Code
+
+```
+Copyright 2014-2020 The Fira Code Project Authors (https://github.com/tonsky/FiraCode)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+### assets/fonts/GeistMono/OFL.txt
+
+Used by: Geist Mono
+
+```
+Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://openfontlicense.org
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+### assets/fonts/HankenGrotesk/OFL.txt
+
+Used by: Hanken Grotesk
+
+```
+Copyright 2021 The Hanken Grotesk Project Authors (https://github.com/marcologous/hanken-grotesk)
+
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+### assets/fonts/IBMPlexMono/OFL.txt
+
+Used by: IBM Plex Mono
+
+```
+Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+This license is copied below, and is also available with a FAQ at: http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
 ### assets/fonts/IBMPlexSans/OFL.txt
 
 Used by: IBM Plex Sans
@@ -564,6 +1345,206 @@ Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 
 This license is copied below, and is also available with a FAQ at: http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+### assets/fonts/InstrumentSans/OFL.txt
+
+Used by: Instrument Sans
+
+```
+Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+### assets/fonts/Inter/OFL.txt
+
+Used by: Inter
+
+```
+Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
 
 
 -----------------------------------------------------------
@@ -854,6 +1835,206 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
+### assets/fonts/Manrope/OFL.txt
+
+Used by: Manrope
+
+```
+Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+### assets/fonts/MartianMono/OFL.txt
+
+Used by: Martian Mono
+
+```
+Copyright 2021 The Martian Mono Project Authors (https://github.com/evilmartians/mono)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
 ### assets/fonts/Newsreader/OFL.txt
 
 Used by: Newsreader 16pt
@@ -864,6 +2045,506 @@ Copyright 2020 The Newsreader Project Authors (http://github.com/productiontype/
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+### assets/fonts/Onest/OFL.txt
+
+Used by: Onest
+
+```
+Copyright 2021 The Onest Project Authors (https://github.com/googlefonts/onest)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+### assets/fonts/Recursive/OFL.txt
+
+Used by: Recursive Sans Linear Static
+
+```
+Copyright 2020 The Recursive Project Authors (https://github.com/arrowtype/recursive)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+### assets/fonts/RedHatMono/OFL.txt
+
+Used by: Red Hat Mono
+
+```
+Copyright 2024 The Red Hat Project Authors (https://github.com/RedHatOfficial/RedHatFont)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://openfontlicense.org
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+### assets/fonts/SchibstedGrotesk/OFL.txt
+
+Used by: Schibsted Grotesk
+
+```
+Copyright 2023 The Schibsted-Grotesk Project Authors (https://github.com/schibsted/schibsted-grotesk)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+### assets/fonts/SourceCodePro/OFL.txt
+
+Used by: Source Code Pro
+
+```
+Copyright 2010, 2012 Adobe Systems Incorporated (http://www.adobe.com/), with Reserved Font Name 'Source'. All Rights Reserved. Source is a trademark of Adobe Systems Incorporated in the United States and/or other countries.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+This license is copied below, and is also available with a FAQ at: http://scripts.sil.org/OFL
 
 
 -----------------------------------------------------------
@@ -3501,15 +5182,15 @@ is distributed. It is generated by `cargo-about` and must not be edited by hand.
 
 | License | Packages |
 |---------|----------|
-| [Apache License 2.0](#Apache-2.0) | 579 |
-| [MIT License](#MIT) | 241 |
+| [Apache License 2.0](#Apache-2.0) | 587 |
+| [MIT License](#MIT) | 263 |
 | [ISC License](#ISC) | 28 |
-| [Unicode License v3](#Unicode-3.0) | 28 |
-| [BSD 3-Clause "New" or "Revised" License](#BSD-3-Clause) | 18 |
-| [Mozilla Public License 2.0](#MPL-2.0) | 3 |
+| [Unicode License v3](#Unicode-3.0) | 27 |
+| [BSD 3-Clause "New" or "Revised" License](#BSD-3-Clause) | 17 |
+| [Mozilla Public License 2.0](#MPL-2.0) | 12 |
+| [Boost Software License 1.0](#BSL-1.0) | 3 |
 | [BSD Zero Clause License](#0BSD) | 2 |
 | [BSD 2-Clause "Simplified" License](#BSD-2-Clause) | 2 |
-| [Boost Software License 1.0](#BSL-1.0) | 2 |
 | [Creative Commons Zero v1.0 Universal](#CC0-1.0) | 2 |
 | [zlib License](#Zlib) | 2 |
 | [Community Data License Agreement Permissive 2.0](#CDLA-Permissive-2.0) | 1 |
@@ -4416,10 +6097,12 @@ Used by:
 
 - `as-raw-xcb-connection` 1.0.1 — `MIT OR Apache-2.0` — <https://github.com/psychon/as-raw-xcb-connection>
 - `clang-sys` 1.9.1 — `Apache-2.0` — <https://github.com/KyleMayes/clang-sys>
+- `cmov` 0.5.4 — `Apache-2.0 OR MIT` — <https://github.com/RustCrypto/utils>
 - `crc32c` 0.6.9 — `MIT OR Apache-2.0` — <https://github.com/zowens/crc32c>
+- `ctutils` 0.4.9 — `Apache-2.0 OR MIT` — <https://github.com/RustCrypto/utils>
+- `encode_unicode` 1.0.0 — `Apache-2.0 OR MIT` — <https://github.com/tormol/encode_unicode>
 - `encoding_rs` 0.8.44 — `(Apache-2.0 OR MIT) AND BSD-3-Clause` — <https://github.com/hsivonen/encoding_rs>
-- `kurbo` 0.11.3 — `Apache-2.0 OR MIT` — <https://github.com/linebender/kurbo>
-- `kurbo` 0.13.1 — `Apache-2.0 OR MIT` — <https://github.com/linebender/kurbo>
+- `kurbo` 0.13.2 — `Apache-2.0 OR MIT` — <https://github.com/linebender/kurbo>
 - `miette` 7.6.0 — `Apache-2.0` — <https://github.com/zkat/miette>
 - `multiversion-macros` 0.8.1 — `MIT OR Apache-2.0` — <https://github.com/calebzulawski/multiversion>
 - `multiversion` 0.8.1 — `MIT OR Apache-2.0` — <https://github.com/calebzulawski/multiversion>
@@ -4427,17 +6110,18 @@ Used by:
 - `nohash-hasher` 0.2.0 — `Apache-2.0 OR MIT` — <https://github.com/paritytech/nohash-hasher>
 - `polycool` 0.4.0 — `MIT OR Apache-2.0` — <https://github.com/linebender/kurbo>
 - `raw-window-metal` 1.1.0 — `MIT OR Apache-2.0` — <https://github.com/rust-windowing/raw-window-metal>
-- `siphasher` 1.0.4 — `MIT OR Apache-2.0` — <https://github.com/jedisct1/rust-siphash>
+- `siphasher` 1.0.5 — `MIT OR Apache-2.0` — <https://github.com/jedisct1/rust-siphash>
 - `static_assertions` 1.1.0 — `MIT OR Apache-2.0` — <https://github.com/nvzqz/static-assertions-rs>
 - `target-features` 0.1.6 — `MIT OR Apache-2.0` — <https://github.com/calebzulawski/target-features>
 - `tinyvec` 1.13.3 — `Zlib OR Apache-2.0 OR MIT` — <https://github.com/Lokathor/tinyvec>
+- `ureq-proto` 0.7.2 — `MIT OR Apache-2.0` — <https://github.com/algesten/ureq-proto>
 - `utf16_iter` 1.1.0 — `Apache-2.0 OR MIT` — <https://github.com/hsivonen/utf16_iter>
 - `utf8_iter` 1.1.0 — `Apache-2.0 OR MIT` — <https://github.com/hsivonen/utf8_iter>
 - `utf_types` 1.0.0 — `Apache-2.0 OR MIT` — <https://github.com/hsivonen/utf_types>
 - `write16` 1.0.0 — `Apache-2.0 OR MIT` — <https://github.com/hsivonen/write16>
 - `x11rb-protocol` 0.13.2 — `MIT OR Apache-2.0` — <https://github.com/psychon/x11rb>
 - `x11rb` 0.13.2 — `MIT OR Apache-2.0` — <https://github.com/psychon/x11rb>
-- `zeroize` 1.9.1 — `Apache-2.0 OR MIT` — <https://github.com/RustCrypto/utils>
+- `zeroize` 1.9.2 — `Apache-2.0 OR MIT` — <https://github.com/RustCrypto/utils>
 - `zeroize_derive` 1.5.0 — `Apache-2.0 OR MIT` — <https://github.com/RustCrypto/utils>
 ```
 
@@ -4655,6 +6339,7 @@ Used by:
 - `linux-raw-sys` 0.4.15 — `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` — <https://github.com/sunfishcode/linux-raw-sys>
 - `rustix` 0.38.44 — `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` — <https://github.com/bytecodealliance/rustix>
 - `rustix` 1.1.6 — `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` — <https://github.com/bytecodealliance/rustix>
+- `target-lexicon` 0.13.6 — `Apache-2.0 WITH LLVM-exception` — <https://github.com/bytecodealliance/target-lexicon>
 ```
 
                                  Apache License
@@ -5168,7 +6853,7 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `rangemap` 1.8.0 — `MIT OR Apache-2.0` — <https://github.com/jeffparsons/rangemap>
+- `rangemap` 1.9.0 — `MIT OR Apache-2.0` — <https://github.com/jeffparsons/rangemap>
 ```
 
                                  Apache License
@@ -5371,40 +7056,29 @@ SPDX identifier: `Apache-2.0`
 Used by:
 
 - `windows-collections` 0.3.2 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
-- `windows-core` 0.58.0 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows-core` 0.62.2 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows-future` 0.3.2 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
-- `windows-implement` 0.58.0 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows-implement` 0.60.2 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
-- `windows-interface` 0.58.0 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows-interface` 0.59.3 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
-- `windows-link` 0.1.3 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
+- `windows-link` 0.101.0 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows-link` 0.2.1 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows-numerics` 0.3.1 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
-- `windows-registry` 0.4.0 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows-registry` 0.6.1 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
-- `windows-result` 0.2.0 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
-- `windows-result` 0.3.4 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows-result` 0.4.1 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
-- `windows-strings` 0.1.0 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
-- `windows-strings` 0.3.1 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows-strings` 0.5.1 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
+- `windows-sys` 0.101.0 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows-sys` 0.48.0 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows-sys` 0.59.0 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows-sys` 0.61.2 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows-targets` 0.48.5 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows-targets` 0.52.6 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
-- `windows-targets` 0.53.5 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows-threading` 0.2.1 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows-version` 0.1.7 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
-- `windows` 0.58.0 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows` 0.62.2 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows_x86_64_gnu` 0.48.5 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows_x86_64_gnu` 0.52.6 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
-- `windows_x86_64_gnu` 0.53.1 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows_x86_64_msvc` 0.48.5 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 - `windows_x86_64_msvc` 0.52.6 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
-- `windows_x86_64_msvc` 0.53.1 — `MIT OR Apache-2.0` — <https://github.com/microsoft/windows-rs>
 ```
                                  Apache License
                            Version 2.0, January 2004
@@ -5616,8 +7290,221 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `zerocopy-derive` 0.8.63 — `BSD-2-Clause OR Apache-2.0 OR MIT` — <https://github.com/google/zerocopy>
-- `zerocopy` 0.8.63 — `BSD-2-Clause OR Apache-2.0 OR MIT` — <https://github.com/google/zerocopy>
+- `macro_rules_attribute-proc_macro` 0.2.3 — `Apache-2.0 OR MIT OR Zlib` — <https://github.com/danielhenrymantilla/macro_rules_attribute-rs>
+- `macro_rules_attribute` 0.2.3 — `Apache-2.0 OR MIT OR Zlib` — <https://github.com/danielhenrymantilla/macro_rules_attribute-rs>
+```
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright 2019 Daniel Henry-Mantilla <daniel.henry.mantilla@gmail.com>
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+```
+
+### Apache License 2.0
+
+SPDX identifier: `Apache-2.0`
+
+Used by:
+
+- `zerocopy-derive` 0.8.66 — `BSD-2-Clause OR Apache-2.0 OR MIT` — <https://github.com/google/zerocopy>
+- `zerocopy` 0.8.66 — `BSD-2-Clause OR Apache-2.0 OR MIT` — <https://github.com/google/zerocopy>
 ```
                                  Apache License
                            Version 2.0, January 2004
@@ -6042,8 +7929,8 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `moxcms` 0.8.1 — `BSD-3-Clause OR Apache-2.0` — <https://github.com/awxkee/moxcms.git>
-- `pxfm` 0.1.30 — `BSD-3-Clause OR Apache-2.0` — <https://github.com/awxkee/pxfm>
+- `moxcms` 0.8.2 — `BSD-3-Clause OR Apache-2.0` — <https://github.com/awxkee/moxcms.git>
+- `pxfm` 0.2.2 — `BSD-3-Clause OR Apache-2.0` — <https://github.com/awxkee/pxfm>
 ```
                                  Apache License
                            Version 2.0, January 2004
@@ -6468,12 +8355,13 @@ SPDX identifier: `Apache-2.0`
 Used by:
 
 - `codespan-reporting` 0.13.1 — `Apache-2.0` — <https://github.com/brendanzab/codespan>
-- `rustls-platform-verifier` 0.7.1 — `MIT OR Apache-2.0` — <https://github.com/rustls/rustls-platform-verifier>
 - `self_cell` 1.3.0 — `Apache-2.0 OR GPL-2.0-only` — <https://github.com/Voultapher/self_cell>
 - `sys-locale` 0.3.2 — `MIT OR Apache-2.0` — <https://github.com/1Password/sys-locale>
 - `unicode-linebreak` 0.1.5 — `Apache-2.0` — <https://github.com/axelf4/unicode-linebreak>
-- `zune-core` 0.5.3 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/etemesi254/zune-image>
-- `zune-jpeg` 0.5.15 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg>
+- `ureq` 3.6.0 — `MIT OR Apache-2.0` — <https://github.com/algesten/ureq>
+- `zune-core` 0.5.5 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/etemesi254/zune-image>
+- `zune-inflate` 0.2.55 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/etemesi254/zune-image/tree/dev/crates/zune-inflate>
+- `zune-jpeg` 0.5.17 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg>
 ```
                                  Apache License
                            Version 2.0, January 2004
@@ -6685,7 +8573,7 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `ipnet` 2.12.2 — `MIT OR Apache-2.0` — <https://github.com/krisprice/ipnet>
+- `ipnet` 2.12.3 — `MIT OR Apache-2.0` — <https://github.com/krisprice/ipnet>
 ```
                                  Apache License
                            Version 2.0, January 2004
@@ -6898,11 +8786,18 @@ SPDX identifier: `Apache-2.0`
 Used by:
 
 - `annotate-snippets` 0.12.18 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/annotate-snippets-rs>
+- `anstream` 1.0.1 — `MIT OR Apache-2.0` — <https://github.com/rust-cli/anstyle.git>
+- `clap` 4.6.10 — `MIT OR Apache-2.0` — <https://github.com/clap-rs/clap>
+- `clap_builder` 4.6.10 — `MIT OR Apache-2.0` — <https://github.com/clap-rs/clap>
+- `clap_derive` 4.6.9 — `MIT OR Apache-2.0` — <https://github.com/clap-rs/clap>
+- `clap_lex` 1.1.2 — `MIT OR Apache-2.0` — <https://github.com/clap-rs/clap>
+- `env_filter` 2.1.0 — `MIT OR Apache-2.0` — <https://github.com/rust-cli/env_logger>
+- `env_logger` 0.11.13 — `MIT OR Apache-2.0` — <https://github.com/rust-cli/env_logger>
 - `serde_spanned` 1.1.3 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
-- `toml` 1.2.1+spec-1.1.0 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
+- `toml` 1.2.3+spec-1.1.0 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
 - `toml_datetime` 1.1.3+spec-1.1.0 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
-- `toml_edit` 0.25.19+spec-1.1.0 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
-- `toml_parser` 1.1.5+spec-1.1.0 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
+- `toml_edit` 0.25.22+spec-1.1.0 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
+- `toml_parser` 1.1.7+spec-1.1.0 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
 - `toml_writer` 1.2.0+spec-1.1.0 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
 ```
                                  Apache License
@@ -7543,16 +9438,20 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `anstyle` 1.0.14 — `MIT OR Apache-2.0` — <https://github.com/rust-cli/anstyle.git>
-- `crc32fast` 1.5.5 — `MIT OR Apache-2.0` — <https://github.com/srijs/rust-crc32fast>
-- `env_filter` 2.0.0 — `MIT OR Apache-2.0` — <https://github.com/rust-cli/env_logger>
-- `env_logger` 0.11.11 — `MIT OR Apache-2.0` — <https://github.com/rust-cli/env_logger>
+- `anstyle-parse` 1.0.1 — `MIT OR Apache-2.0` — <https://github.com/rust-cli/anstyle.git>
+- `anstyle-query` 1.1.6 — `MIT OR Apache-2.0` — <https://github.com/rust-cli/anstyle.git>
+- `anstyle-wincon` 3.0.12 — `MIT OR Apache-2.0` — <https://github.com/rust-cli/anstyle.git>
+- `anstyle` 1.0.15 — `MIT OR Apache-2.0` — <https://github.com/rust-cli/anstyle.git>
+- `colorchoice` 1.0.6 — `MIT OR Apache-2.0` — <https://github.com/rust-cli/anstyle.git>
+- `crc32fast` 1.5.6 — `MIT OR Apache-2.0` — <https://github.com/srijs/rust-crc32fast>
 - `fallible-iterator` 0.3.0 — `MIT OR Apache-2.0` — <https://github.com/sfackler/rust-fallible-iterator>
 - `float-ord` 0.3.2 — `MIT  OR  Apache-2.0` — <https://github.com/notriddle/rust-float-ord>
 - `foreign-types-macros` 0.2.4 — `MIT OR Apache-2.0` — <https://github.com/sfackler/foreign-types>
 - `foreign-types-shared` 0.3.1 — `MIT OR Apache-2.0` — <https://github.com/sfackler/foreign-types>
 - `foreign-types` 0.5.0 — `MIT OR Apache-2.0` — <https://github.com/sfackler/foreign-types>
 - `hex` 0.4.3 — `MIT OR Apache-2.0` — <https://github.com/KokaKiwi/rust-hex>
+- `is_terminal_polyfill` 1.70.2 — `MIT OR Apache-2.0` — <https://github.com/polyfill-rs/is_terminal_polyfill>
+- `once_cell_polyfill` 1.70.2 — `MIT OR Apache-2.0` — <https://github.com/polyfill-rs/once_cell_polyfill>
 - `quick-error` 2.0.1 — `MIT OR Apache-2.0` — <http://github.com/tailhook/quick-error>
 - `serde_spanned` 0.6.9 — `MIT OR Apache-2.0` — <https://github.com/toml-rs/toml>
 - `streaming-iterator` 0.1.9 — `MIT OR Apache-2.0` — <https://github.com/sfackler/streaming-iterator>
@@ -7964,6 +9863,218 @@ Used by:
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+```
+
+### Apache License 2.0
+
+SPDX identifier: `Apache-2.0`
+
+Used by:
+
+- `shell-words` 1.1.1 — `MIT OR Apache-2.0` — <https://github.com/tmiasko/shell-words>
+```
+                               Apache License
+                         Version 2.0, January 2004
+                      http://www.apache.org/licenses/
+
+TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+1. Definitions.
+
+  "License" shall mean the terms and conditions for use, reproduction,
+  and distribution as defined by Sections 1 through 9 of this document.
+
+  "Licensor" shall mean the copyright owner or entity authorized by
+  the copyright owner that is granting the License.
+
+  "Legal Entity" shall mean the union of the acting entity and all
+  other entities that control, are controlled by, or are under common
+  control with that entity. For the purposes of this definition,
+  "control" means (i) the power, direct or indirect, to cause the
+  direction or management of such entity, whether by contract or
+  otherwise, or (ii) ownership of fifty percent (50%) or more of the
+  outstanding shares, or (iii) beneficial ownership of such entity.
+
+  "You" (or "Your") shall mean an individual or Legal Entity
+  exercising permissions granted by this License.
+
+  "Source" form shall mean the preferred form for making modifications,
+  including but not limited to software source code, documentation
+  source, and configuration files.
+
+  "Object" form shall mean any form resulting from mechanical
+  transformation or translation of a Source form, including but
+  not limited to compiled object code, generated documentation,
+  and conversions to other media types.
+
+  "Work" shall mean the work of authorship, whether in Source or
+  Object form, made available under the License, as indicated by a
+  copyright notice that is included in or attached to the work
+  (an example is provided in the Appendix below).
+
+  "Derivative Works" shall mean any work, whether in Source or Object
+  form, that is based on (or derived from) the Work and for which the
+  editorial revisions, annotations, elaborations, or other modifications
+  represent, as a whole, an original work of authorship. For the purposes
+  of this License, Derivative Works shall not include works that remain
+  separable from, or merely link (or bind by name) to the interfaces of,
+  the Work and Derivative Works thereof.
+
+  "Contribution" shall mean any work of authorship, including
+  the original version of the Work and any modifications or additions
+  to that Work or Derivative Works thereof, that is intentionally
+  submitted to Licensor for inclusion in the Work by the copyright owner
+  or by an individual or Legal Entity authorized to submit on behalf of
+  the copyright owner. For the purposes of this definition, "submitted"
+  means any form of electronic, verbal, or written communication sent
+  to the Licensor or its representatives, including but not limited to
+  communication on electronic mailing lists, source code control systems,
+  and issue tracking systems that are managed by, or on behalf of, the
+  Licensor for the purpose of discussing and improving the Work, but
+  excluding communication that is conspicuously marked or otherwise
+  designated in writing by the copyright owner as "Not a Contribution."
+
+  "Contributor" shall mean Licensor and any individual or Legal Entity
+  on behalf of whom a Contribution has been received by Licensor and
+  subsequently incorporated within the Work.
+
+2. Grant of Copyright License. Subject to the terms and conditions of
+  this License, each Contributor hereby grants to You a perpetual,
+  worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+  copyright license to reproduce, prepare Derivative Works of,
+  publicly display, publicly perform, sublicense, and distribute the
+  Work and such Derivative Works in Source or Object form.
+
+3. Grant of Patent License. Subject to the terms and conditions of
+  this License, each Contributor hereby grants to You a perpetual,
+  worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+  (except as stated in this section) patent license to make, have made,
+  use, offer to sell, sell, import, and otherwise transfer the Work,
+  where such license applies only to those patent claims licensable
+  by such Contributor that are necessarily infringed by their
+  Contribution(s) alone or by combination of their Contribution(s)
+  with the Work to which such Contribution(s) was submitted. If You
+  institute patent litigation against any entity (including a
+  cross-claim or counterclaim in a lawsuit) alleging that the Work
+  or a Contribution incorporated within the Work constitutes direct
+  or contributory patent infringement, then any patent licenses
+  granted to You under this License for that Work shall terminate
+  as of the date such litigation is filed.
+
+4. Redistribution. You may reproduce and distribute copies of the
+  Work or Derivative Works thereof in any medium, with or without
+  modifications, and in Source or Object form, provided that You
+  meet the following conditions:
+
+  (a) You must give any other recipients of the Work or
+      Derivative Works a copy of this License; and
+
+  (b) You must cause any modified files to carry prominent notices
+      stating that You changed the files; and
+
+  (c) You must retain, in the Source form of any Derivative Works
+      that You distribute, all copyright, patent, trademark, and
+      attribution notices from the Source form of the Work,
+      excluding those notices that do not pertain to any part of
+      the Derivative Works; and
+
+  (d) If the Work includes a "NOTICE" text file as part of its
+      distribution, then any Derivative Works that You distribute must
+      include a readable copy of the attribution notices contained
+      within such NOTICE file, excluding those notices that do not
+      pertain to any part of the Derivative Works, in at least one
+      of the following places: within a NOTICE text file distributed
+      as part of the Derivative Works; within the Source form or
+      documentation, if provided along with the Derivative Works; or,
+      within a display generated by the Derivative Works, if and
+      wherever such third-party notices normally appear. The contents
+      of the NOTICE file are for informational purposes only and
+      do not modify the License. You may add Your own attribution
+      notices within Derivative Works that You distribute, alongside
+      or as an addendum to the NOTICE text from the Work, provided
+      that such additional attribution notices cannot be construed
+      as modifying the License.
+
+  You may add Your own copyright statement to Your modifications and
+  may provide additional or different license terms and conditions
+  for use, reproduction, or distribution of Your modifications, or
+  for any such Derivative Works as a whole, provided Your use,
+  reproduction, and distribution of the Work otherwise complies with
+  the conditions stated in this License.
+
+5. Submission of Contributions. Unless You explicitly state otherwise,
+  any Contribution intentionally submitted for inclusion in the Work
+  by You to the Licensor shall be under the terms and conditions of
+  this License, without any additional terms or conditions.
+  Notwithstanding the above, nothing herein shall supersede or modify
+  the terms of any separate license agreement you may have executed
+  with Licensor regarding such Contributions.
+
+6. Trademarks. This License does not grant permission to use the trade
+  names, trademarks, service marks, or product names of the Licensor,
+  except as required for reasonable and customary use in describing the
+  origin of the Work and reproducing the content of the NOTICE file.
+
+7. Disclaimer of Warranty. Unless required by applicable law or
+  agreed to in writing, Licensor provides the Work (and each
+  Contributor provides its Contributions) on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+  implied, including, without limitation, any warranties or conditions
+  of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+  PARTICULAR PURPOSE. You are solely responsible for determining the
+  appropriateness of using or redistributing the Work and assume any
+  risks associated with Your exercise of permissions under this License.
+
+8. Limitation of Liability. In no event and under no legal theory,
+  whether in tort (including negligence), contract, or otherwise,
+  unless required by applicable law (such as deliberate and grossly
+  negligent acts) or agreed to in writing, shall any Contributor be
+  liable to You for damages, including any direct, indirect, special,
+  incidental, or consequential damages of any character arising as a
+  result of this License or out of the use or inability to use the
+  Work (including but not limited to damages for loss of goodwill,
+  work stoppage, computer failure or malfunction, or any and all
+  other commercial damages or losses), even if such Contributor
+  has been advised of the possibility of such damages.
+
+9. Accepting Warranty or Additional Liability. While redistributing
+  the Work or Derivative Works thereof, You may choose to offer,
+  and charge a fee for, acceptance of support, warranty, indemnity,
+  or other liability obligations and/or rights consistent with this
+  License. However, in accepting such obligations, You may act only
+  on Your own behalf and on Your sole responsibility, not on behalf
+  of any other Contributor, and only if You agree to indemnify,
+  defend, and hold each Contributor harmless for any liability
+  incurred by, or claims asserted against, such Contributor by reason
+  of your accepting any such warranty or additional liability.
+
+END OF TERMS AND CONDITIONS
+
+APPENDIX: How to apply the Apache License to your work.
+
+  To apply the Apache License to your work, attach the following
+  boilerplate notice, with the fields enclosed by brackets "[]"
+  replaced with your own identifying information. (Don't include
+  the brackets!)  The text should be enclosed in the appropriate
+  comment syntax for the file format. We also recommend that a
+  file or class name and description of purpose be included on the
+  same "printed page" as the copyright notice for easier
+  identification within third-party archives.
+
+Copyright [yyyy] [name of copyright owner]
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
 
 ```
 
@@ -8405,7 +10516,6 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `gpui-pre-reqwest` 0.12.15 — `MIT OR Apache-2.0` — <https://github.com/seanmonstar/reqwest>
 - `reqwest` 0.12.28 — `MIT OR Apache-2.0` — <https://github.com/seanmonstar/reqwest>
 ```
                               Apache License
@@ -8618,7 +10728,7 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `http` 1.5.0 — `MIT OR Apache-2.0` — <https://github.com/hyperium/http>
+- `http` 1.6.0 — `MIT OR Apache-2.0` — <https://github.com/hyperium/http>
 ```
                               Apache License
                         Version 2.0, January 2004
@@ -9042,6 +11152,221 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
+- `askama` 0.16.1 — `MIT OR Apache-2.0` — <https://github.com/askama-rs/askama>
+- `askama_derive` 0.16.1 — `MIT OR Apache-2.0` — <https://github.com/askama-rs/askama>
+- `askama_macros` 0.16.1 — `MIT OR Apache-2.0` — <https://github.com/askama-rs/askama>
+- `askama_parser` 0.16.1 — `MIT OR Apache-2.0` — <https://github.com/askama-rs/askama>
+```
+                              Apache License
+                        Version 2.0, January 2004
+                     http://www.apache.org/licenses/
+
+TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+1. Definitions.
+
+   "License" shall mean the terms and conditions for use, reproduction,
+   and distribution as defined by Sections 1 through 9 of this document.
+
+   "Licensor" shall mean the copyright owner or entity authorized by
+   the copyright owner that is granting the License.
+
+   "Legal Entity" shall mean the union of the acting entity and all
+   other entities that control, are controlled by, or are under common
+   control with that entity. For the purposes of this definition,
+   "control" means (i) the power, direct or indirect, to cause the
+   direction or management of such entity, whether by contract or
+   otherwise, or (ii) ownership of fifty percent (50%) or more of the
+   outstanding shares, or (iii) beneficial ownership of such entity.
+
+   "You" (or "Your") shall mean an individual or Legal Entity
+   exercising permissions granted by this License.
+
+   "Source" form shall mean the preferred form for making modifications,
+   including but not limited to software source code, documentation
+   source, and configuration files.
+
+   "Object" form shall mean any form resulting from mechanical
+   transformation or translation of a Source form, including but
+   not limited to compiled object code, generated documentation,
+   and conversions to other media types.
+
+   "Work" shall mean the work of authorship, whether in Source or
+   Object form, made available under the License, as indicated by a
+   copyright notice that is included in or attached to the work
+   (an example is provided in the Appendix below).
+
+   "Derivative Works" shall mean any work, whether in Source or Object
+   form, that is based on (or derived from) the Work and for which the
+   editorial revisions, annotations, elaborations, or other modifications
+   represent, as a whole, an original work of authorship. For the purposes
+   of this License, Derivative Works shall not include works that remain
+   separable from, or merely link (or bind by name) to the interfaces of,
+   the Work and Derivative Works thereof.
+
+   "Contribution" shall mean any work of authorship, including
+   the original version of the Work and any modifications or additions
+   to that Work or Derivative Works thereof, that is intentionally
+   submitted to Licensor for inclusion in the Work by the copyright owner
+   or by an individual or Legal Entity authorized to submit on behalf of
+   the copyright owner. For the purposes of this definition, "submitted"
+   means any form of electronic, verbal, or written communication sent
+   to the Licensor or its representatives, including but not limited to
+   communication on electronic mailing lists, source code control systems,
+   and issue tracking systems that are managed by, or on behalf of, the
+   Licensor for the purpose of discussing and improving the Work, but
+   excluding communication that is conspicuously marked or otherwise
+   designated in writing by the copyright owner as "Not a Contribution."
+
+   "Contributor" shall mean Licensor and any individual or Legal Entity
+   on behalf of whom a Contribution has been received by Licensor and
+   subsequently incorporated within the Work.
+
+2. Grant of Copyright License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   copyright license to reproduce, prepare Derivative Works of,
+   publicly display, publicly perform, sublicense, and distribute the
+   Work and such Derivative Works in Source or Object form.
+
+3. Grant of Patent License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   (except as stated in this section) patent license to make, have made,
+   use, offer to sell, sell, import, and otherwise transfer the Work,
+   where such license applies only to those patent claims licensable
+   by such Contributor that are necessarily infringed by their
+   Contribution(s) alone or by combination of their Contribution(s)
+   with the Work to which such Contribution(s) was submitted. If You
+   institute patent litigation against any entity (including a
+   cross-claim or counterclaim in a lawsuit) alleging that the Work
+   or a Contribution incorporated within the Work constitutes direct
+   or contributory patent infringement, then any patent licenses
+   granted to You under this License for that Work shall terminate
+   as of the date such litigation is filed.
+
+4. Redistribution. You may reproduce and distribute copies of the
+   Work or Derivative Works thereof in any medium, with or without
+   modifications, and in Source or Object form, provided that You
+   meet the following conditions:
+
+   (a) You must give any other recipients of the Work or
+       Derivative Works a copy of this License; and
+
+   (b) You must cause any modified files to carry prominent notices
+       stating that You changed the files; and
+
+   (c) You must retain, in the Source form of any Derivative Works
+       that You distribute, all copyright, patent, trademark, and
+       attribution notices from the Source form of the Work,
+       excluding those notices that do not pertain to any part of
+       the Derivative Works; and
+
+   (d) If the Work includes a "NOTICE" text file as part of its
+       distribution, then any Derivative Works that You distribute must
+       include a readable copy of the attribution notices contained
+       within such NOTICE file, excluding those notices that do not
+       pertain to any part of the Derivative Works, in at least one
+       of the following places: within a NOTICE text file distributed
+       as part of the Derivative Works; within the Source form or
+       documentation, if provided along with the Derivative Works; or,
+       within a display generated by the Derivative Works, if and
+       wherever such third-party notices normally appear. The contents
+       of the NOTICE file are for informational purposes only and
+       do not modify the License. You may add Your own attribution
+       notices within Derivative Works that You distribute, alongside
+       or as an addendum to the NOTICE text from the Work, provided
+       that such additional attribution notices cannot be construed
+       as modifying the License.
+
+   You may add Your own copyright statement to Your modifications and
+   may provide additional or different license terms and conditions
+   for use, reproduction, or distribution of Your modifications, or
+   for any such Derivative Works as a whole, provided Your use,
+   reproduction, and distribution of the Work otherwise complies with
+   the conditions stated in this License.
+
+5. Submission of Contributions. Unless You explicitly state otherwise,
+   any Contribution intentionally submitted for inclusion in the Work
+   by You to the Licensor shall be under the terms and conditions of
+   this License, without any additional terms or conditions.
+   Notwithstanding the above, nothing herein shall supersede or modify
+   the terms of any separate license agreement you may have executed
+   with Licensor regarding such Contributions.
+
+6. Trademarks. This License does not grant permission to use the trade
+   names, trademarks, service marks, or product names of the Licensor,
+   except as required for reasonable and customary use in describing the
+   origin of the Work and reproducing the content of the NOTICE file.
+
+7. Disclaimer of Warranty. Unless required by applicable law or
+   agreed to in writing, Licensor provides the Work (and each
+   Contributor provides its Contributions) on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+   implied, including, without limitation, any warranties or conditions
+   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+   PARTICULAR PURPOSE. You are solely responsible for determining the
+   appropriateness of using or redistributing the Work and assume any
+   risks associated with Your exercise of permissions under this License.
+
+8. Limitation of Liability. In no event and under no legal theory,
+   whether in tort (including negligence), contract, or otherwise,
+   unless required by applicable law (such as deliberate and grossly
+   negligent acts) or agreed to in writing, shall any Contributor be
+   liable to You for damages, including any direct, indirect, special,
+   incidental, or consequential damages of any character arising as a
+   result of this License or out of the use or inability to use the
+   Work (including but not limited to damages for loss of goodwill,
+   work stoppage, computer failure or malfunction, or any and all
+   other commercial damages or losses), even if such Contributor
+   has been advised of the possibility of such damages.
+
+9. Accepting Warranty or Additional Liability. While redistributing
+   the Work or Derivative Works thereof, You may choose to offer,
+   and charge a fee for, acceptance of support, warranty, indemnity,
+   or other liability obligations and/or rights consistent with this
+   License. However, in accepting such obligations, You may act only
+   on Your own behalf and on Your sole responsibility, not on behalf
+   of any other Contributor, and only if You agree to indemnify,
+   defend, and hold each Contributor harmless for any liability
+   incurred by, or claims asserted against, such Contributor by reason
+   of your accepting any such warranty or additional liability.
+
+END OF TERMS AND CONDITIONS
+
+APPENDIX: How to apply the Apache License to your work.
+
+   To apply the Apache License to your work, attach the following
+   boilerplate notice, with the fields enclosed by brackets "[]"
+   replaced with your own identifying information. (Don't include
+   the brackets!)  The text should be enclosed in the appropriate
+   comment syntax for the file format. We also recommend that a
+   file or class name and description of purpose be included on the
+   same "printed page" as the copyright notice for easier
+   identification within third-party archives.
+
+Copyright 2017-2020 Dirkjan Ochtman
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+	http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+```
+
+### Apache License 2.0
+
+SPDX identifier: `Apache-2.0`
+
+Used by:
+
 - `ppv-lite86` 0.2.21 — `MIT OR Apache-2.0` — <https://github.com/cryptocorrosion/cryptocorrosion>
 ```
                               Apache License
@@ -9254,7 +11579,7 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `io-uring` 0.7.16 — `MIT OR Apache-2.0` — <https://github.com/tokio-rs/io-uring>
+- `io-uring` 0.7.17 — `MIT OR Apache-2.0` — <https://github.com/tokio-rs/io-uring>
 ```
                               Apache License
                         Version 2.0, January 2004
@@ -10102,7 +12427,7 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `notify-types` 2.3.0 — `MIT OR Apache-2.0` — <https://github.com/notify-rs/notify.git>
+- `notify-types` 2.3.1 — `MIT OR Apache-2.0` — <https://github.com/notify-rs/notify.git>
 ```
                               Apache License
                         Version 2.0, January 2004
@@ -10952,9 +13277,224 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
+- `apple-native-keyring-store` 1.0.3 — `MIT OR Apache-2.0` — <https://github.com/open-source-cooperative/apple-native-keyring-store.git>
+- `keyring-core` 1.1.0 — `MIT OR Apache-2.0` — <https://github.com/open-source-cooperative/keyring-core.git>
+- `keyring` 4.2.0 — `MIT OR Apache-2.0` — <https://github.com/open-source-cooperative/keyring-rs>
+- `zbus-secret-service-keyring-store` 1.0.1 — `MIT OR Apache-2.0` — <https://github.com/open-source-cooperative/zbus-secret-service-keyring-store.git>
+```
+                              Apache License
+                        Version 2.0, January 2004
+                     http://www.apache.org/licenses/
+
+TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+1. Definitions.
+
+   "License" shall mean the terms and conditions for use, reproduction,
+   and distribution as defined by Sections 1 through 9 of this document.
+
+   "Licensor" shall mean the copyright owner or entity authorized by
+   the copyright owner that is granting the License.
+
+   "Legal Entity" shall mean the union of the acting entity and all
+   other entities that control, are controlled by, or are under common
+   control with that entity. For the purposes of this definition,
+   "control" means (i) the power, direct or indirect, to cause the
+   direction or management of such entity, whether by contract or
+   otherwise, or (ii) ownership of fifty percent (50%) or more of the
+   outstanding shares, or (iii) beneficial ownership of such entity.
+
+   "You" (or "Your") shall mean an individual or Legal Entity
+   exercising permissions granted by this License.
+
+   "Source" form shall mean the preferred form for making modifications,
+   including but not limited to software source code, documentation
+   source, and configuration files.
+
+   "Object" form shall mean any form resulting from mechanical
+   transformation or translation of a Source form, including but
+   not limited to compiled object code, generated documentation,
+   and conversions to other media types.
+
+   "Work" shall mean the work of authorship, whether in Source or
+   Object form, made available under the License, as indicated by a
+   copyright notice that is included in or attached to the work
+   (an example is provided in the Appendix below).
+
+   "Derivative Works" shall mean any work, whether in Source or Object
+   form, that is based on (or derived from) the Work and for which the
+   editorial revisions, annotations, elaborations, or other modifications
+   represent, as a whole, an original work of authorship. For the purposes
+   of this License, Derivative Works shall not include works that remain
+   separable from, or merely link (or bind by name) to the interfaces of,
+   the Work and Derivative Works thereof.
+
+   "Contribution" shall mean any work of authorship, including
+   the original version of the Work and any modifications or additions
+   to that Work or Derivative Works thereof, that is intentionally
+   submitted to Licensor for inclusion in the Work by the copyright owner
+   or by an individual or Legal Entity authorized to submit on behalf of
+   the copyright owner. For the purposes of this definition, "submitted"
+   means any form of electronic, verbal, or written communication sent
+   to the Licensor or its representatives, including but not limited to
+   communication on electronic mailing lists, source code control systems,
+   and issue tracking systems that are managed by, or on behalf of, the
+   Licensor for the purpose of discussing and improving the Work, but
+   excluding communication that is conspicuously marked or otherwise
+   designated in writing by the copyright owner as "Not a Contribution."
+
+   "Contributor" shall mean Licensor and any individual or Legal Entity
+   on behalf of whom a Contribution has been received by Licensor and
+   subsequently incorporated within the Work.
+
+2. Grant of Copyright License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   copyright license to reproduce, prepare Derivative Works of,
+   publicly display, publicly perform, sublicense, and distribute the
+   Work and such Derivative Works in Source or Object form.
+
+3. Grant of Patent License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   (except as stated in this section) patent license to make, have made,
+   use, offer to sell, sell, import, and otherwise transfer the Work,
+   where such license applies only to those patent claims licensable
+   by such Contributor that are necessarily infringed by their
+   Contribution(s) alone or by combination of their Contribution(s)
+   with the Work to which such Contribution(s) was submitted. If You
+   institute patent litigation against any entity (including a
+   cross-claim or counterclaim in a lawsuit) alleging that the Work
+   or a Contribution incorporated within the Work constitutes direct
+   or contributory patent infringement, then any patent licenses
+   granted to You under this License for that Work shall terminate
+   as of the date such litigation is filed.
+
+4. Redistribution. You may reproduce and distribute copies of the
+   Work or Derivative Works thereof in any medium, with or without
+   modifications, and in Source or Object form, provided that You
+   meet the following conditions:
+
+   (a) You must give any other recipients of the Work or
+       Derivative Works a copy of this License; and
+
+   (b) You must cause any modified files to carry prominent notices
+       stating that You changed the files; and
+
+   (c) You must retain, in the Source form of any Derivative Works
+       that You distribute, all copyright, patent, trademark, and
+       attribution notices from the Source form of the Work,
+       excluding those notices that do not pertain to any part of
+       the Derivative Works; and
+
+   (d) If the Work includes a "NOTICE" text file as part of its
+       distribution, then any Derivative Works that You distribute must
+       include a readable copy of the attribution notices contained
+       within such NOTICE file, excluding those notices that do not
+       pertain to any part of the Derivative Works, in at least one
+       of the following places: within a NOTICE text file distributed
+       as part of the Derivative Works; within the Source form or
+       documentation, if provided along with the Derivative Works; or,
+       within a display generated by the Derivative Works, if and
+       wherever such third-party notices normally appear. The contents
+       of the NOTICE file are for informational purposes only and
+       do not modify the License. You may add Your own attribution
+       notices within Derivative Works that You distribute, alongside
+       or as an addendum to the NOTICE text from the Work, provided
+       that such additional attribution notices cannot be construed
+       as modifying the License.
+
+   You may add Your own copyright statement to Your modifications and
+   may provide additional or different license terms and conditions
+   for use, reproduction, or distribution of Your modifications, or
+   for any such Derivative Works as a whole, provided Your use,
+   reproduction, and distribution of the Work otherwise complies with
+   the conditions stated in this License.
+
+5. Submission of Contributions. Unless You explicitly state otherwise,
+   any Contribution intentionally submitted for inclusion in the Work
+   by You to the Licensor shall be under the terms and conditions of
+   this License, without any additional terms or conditions.
+   Notwithstanding the above, nothing herein shall supersede or modify
+   the terms of any separate license agreement you may have executed
+   with Licensor regarding such Contributions.
+
+6. Trademarks. This License does not grant permission to use the trade
+   names, trademarks, service marks, or product names of the Licensor,
+   except as required for reasonable and customary use in describing the
+   origin of the Work and reproducing the content of the NOTICE file.
+
+7. Disclaimer of Warranty. Unless required by applicable law or
+   agreed to in writing, Licensor provides the Work (and each
+   Contributor provides its Contributions) on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+   implied, including, without limitation, any warranties or conditions
+   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+   PARTICULAR PURPOSE. You are solely responsible for determining the
+   appropriateness of using or redistributing the Work and assume any
+   risks associated with Your exercise of permissions under this License.
+
+8. Limitation of Liability. In no event and under no legal theory,
+   whether in tort (including negligence), contract, or otherwise,
+   unless required by applicable law (such as deliberate and grossly
+   negligent acts) or agreed to in writing, shall any Contributor be
+   liable to You for damages, including any direct, indirect, special,
+   incidental, or consequential damages of any character arising as a
+   result of this License or out of the use or inability to use the
+   Work (including but not limited to damages for loss of goodwill,
+   work stoppage, computer failure or malfunction, or any and all
+   other commercial damages or losses), even if such Contributor
+   has been advised of the possibility of such damages.
+
+9. Accepting Warranty or Additional Liability. While redistributing
+   the Work or Derivative Works thereof, You may choose to offer,
+   and charge a fee for, acceptance of support, warranty, indemnity,
+   or other liability obligations and/or rights consistent with this
+   License. However, in accepting such obligations, You may act only
+   on Your own behalf and on Your sole responsibility, not on behalf
+   of any other Contributor, and only if You agree to indemnify,
+   defend, and hold each Contributor harmless for any liability
+   incurred by, or claims asserted against, such Contributor by reason
+   of your accepting any such warranty or additional liability.
+
+END OF TERMS AND CONDITIONS
+
+APPENDIX: How to apply the Apache License to your work.
+
+   To apply the Apache License to your work, attach the following
+   boilerplate notice, with the fields enclosed by brackets "[]"
+   replaced with your own identifying information. (Don't include
+   the brackets!)  The text should be enclosed in the appropriate
+   comment syntax for the file format. We also recommend that a
+   file or class name and description of purpose be included on the
+   same "printed page" as the copyright notice for easier
+   identification within third-party archives.
+
+Copyright [2017] [keyring developers]
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+	http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+```
+
+### Apache License 2.0
+
+SPDX identifier: `Apache-2.0`
+
+Used by:
+
 - `core_detect` 1.0.0 — `MIT OR Apache-2.0` — <https://github.com/thomcc/core_detect>
-- `gif` 0.13.3 — `MIT OR Apache-2.0` — <https://github.com/image-rs/image-gif>
 - `gif` 0.14.2 — `MIT OR Apache-2.0` — <https://github.com/image-rs/image-gif>
+- `glow` 0.18.0 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/grovesNL/glow>
 - `poem-derive` 3.1.12 — `MIT OR Apache-2.0` — <https://github.com/poem-web/poem>
 - `poem-openapi-derive` 5.1.16 — `MIT OR Apache-2.0` — <https://github.com/poem-web/poem>
 - `poem-openapi` 5.1.16 — `MIT OR Apache-2.0` — <https://github.com/poem-web/poem>
@@ -11171,38 +13711,38 @@ SPDX identifier: `Apache-2.0`
 Used by:
 
 - `addr2line` 0.27.1 — `Apache-2.0 OR MIT` — <https://github.com/gimli-rs/addr2line>
-- `ahash` 0.8.12 — `MIT OR Apache-2.0` — <https://github.com/tkaitchuck/ahash>
+- `ahash` 0.8.17 — `MIT OR Apache-2.0` — <https://github.com/tkaitchuck/ahash>
 - `arc-swap` 1.9.5 — `MIT OR Apache-2.0` — <https://github.com/vorner/arc-swap>
-- `arrayvec` 0.7.8 — `MIT OR Apache-2.0` — <https://github.com/bluss/arrayvec>
+- `arrayvec` 0.7.9 — `MIT OR Apache-2.0` — <https://github.com/bluss/arrayvec>
 - `async-channel` 2.5.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-channel>
 - `async-executor` 1.14.1 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-executor>
-- `async-fs` 2.2.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-fs>
-- `async-io` 2.6.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-io>
+- `async-fs` 2.3.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-fs>
+- `async-io` 2.7.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-io>
 - `async-lock` 3.5.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-lock>
 - `async-net` 2.0.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-net>
-- `async-process` 2.5.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-process>
-- `async-signal` 0.2.14 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-signal>
-- `async-task` 4.7.1 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-task>
+- `async-process` 2.6.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-process>
+- `async-signal` 0.2.15 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-signal>
+- `async-task` 4.8.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/async-task>
 - `atomic-waker` 1.1.2 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/atomic-waker>
-- `autocfg` 1.5.1 — `Apache-2.0 OR MIT` — <https://github.com/cuviper/autocfg>
+- `autocfg` 1.5.2 — `Apache-2.0 OR MIT` — <https://github.com/cuviper/autocfg>
 - `backtrace` 0.3.77 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/backtrace-rs>
 - `base64` 0.22.1 — `MIT OR Apache-2.0` — <https://github.com/marshallpierce/rust-base64>
 - `base64` 0.23.1 — `MIT OR Apache-2.0` — <https://github.com/marshallpierce/rust-base64>
 - `bitflags` 1.3.2 — `MIT OR Apache-2.0` — <https://github.com/bitflags/bitflags>
 - `bitflags` 2.13.2 — `MIT OR Apache-2.0` — <https://github.com/bitflags/bitflags>
 - `blocking` 1.7.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/blocking>
-- `bstr` 1.13.1 — `MIT OR Apache-2.0` — <https://github.com/BurntSushi/bstr>
+- `bstr` 1.14.0 — `MIT OR Apache-2.0` — <https://github.com/BurntSushi/bstr>
 - `bumpalo` 3.20.4 — `MIT OR Apache-2.0` — <https://github.com/fitzgen/bumpalo>
-- `cc` 1.11.2 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/cc-rs>
+- `camino` 1.2.6 — `MIT OR Apache-2.0` — <https://github.com/camino-rs/camino>
+- `cc` 1.15.0 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/cc-rs>
 - `cexpr` 0.6.0 — `Apache-2.0 OR MIT` — <https://github.com/jethrogb/rust-cexpr>
 - `cfg-if` 1.0.5 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/cfg-if>
 - `cmake` 0.1.58 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/cmake-rs>
 - `concurrent-queue` 2.5.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/concurrent-queue>
-- `const-random-macro` 0.1.16 — `MIT OR Apache-2.0` — <https://github.com/tkaitchuck/constrandom>
-- `const-random` 0.1.18 — `MIT OR Apache-2.0` — <https://github.com/tkaitchuck/constrandom>
+- `const-random-macro` 0.1.18 — `MIT OR Apache-2.0` — <https://github.com/tkaitchuck/constrandom>
+- `const-random` 0.1.20 — `MIT OR Apache-2.0` — <https://github.com/tkaitchuck/constrandom>
 - `core-foundation-sys` 0.8.7 — `MIT OR Apache-2.0` — <https://github.com/servo/core-foundation-rs>
 - `core-foundation` 0.10.1 — `MIT OR Apache-2.0` — <https://github.com/servo/core-foundation-rs>
-- `core-foundation` 0.9.4 — `MIT OR Apache-2.0` — <https://github.com/servo/core-foundation-rs>
 - `core-graphics-types` 0.2.0 — `MIT OR Apache-2.0` — <https://github.com/servo/core-foundation-rs>
 - `core-graphics` 0.24.0 — `MIT OR Apache-2.0` — <https://github.com/servo/core-foundation-rs>
 - `core-text` 21.0.0 — `MIT OR Apache-2.0` — <https://github.com/servo/core-foundation-rs>
@@ -11220,38 +13760,38 @@ Used by:
 - `event-listener-strategy` 0.5.4 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/event-listener-strategy>
 - `event-listener` 5.4.2 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/event-listener>
 - `fastrand` 2.5.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/fastrand>
-- `filetime` 0.2.29 — `MIT OR Apache-2.0` — <https://github.com/alexcrichton/filetime>
-- `find-msvc-tools` 0.1.15 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/cc-rs>
+- `filetime` 0.2.30 — `MIT OR Apache-2.0` — <https://github.com/alexcrichton/filetime>
+- `find-msvc-tools` 0.1.18 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/cc-rs>
 - `flate2` 1.1.11 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/flate2-rs>
 - `fnv` 1.0.7 — `Apache-2.0  OR  MIT` — <https://github.com/servo/rust-fnv>
-- `form_urlencoded` 1.2.2 — `MIT OR Apache-2.0` — <https://github.com/servo/rust-url>
+- `form_urlencoded` 1.2.3 — `MIT OR Apache-2.0` — <https://github.com/servo/rust-url>
+- `fs-err` 3.3.3 — `MIT OR Apache-2.0` — <https://github.com/andrewhickman/fs-err>
 - `fs4` 0.13.1 — `MIT OR Apache-2.0` — <https://github.com/al8n/fs4-rs>
 - `futf` 0.1.5 — `MIT  OR  Apache-2.0` — <https://github.com/servo/futf>
-- `futures-lite` 2.6.1 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/futures-lite>
+- `futures-lite` 2.7.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/futures-lite>
 - `gethostname` 1.1.0 — `Apache-2.0` — <https://codeberg.org/swsnr/gethostname.rs.git>
 - `getopts` 0.2.24 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/getopts>
-- `gimli` 0.34.0 — `MIT OR Apache-2.0` — <https://github.com/gimli-rs/gimli>
+- `gimli` 0.34.1 — `MIT OR Apache-2.0` — <https://github.com/gimli-rs/gimli>
 - `glob` 0.3.4 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/glob>
 - `hash32` 0.3.1 — `MIT OR Apache-2.0` — <https://github.com/japaric/hash32>
 - `hashbrown` 0.14.5 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/hashbrown>
 - `hashbrown` 0.16.1 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/hashbrown>
-- `hashbrown` 0.17.1 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/hashbrown>
-- `heapless` 0.9.3 — `MIT OR Apache-2.0` — <https://github.com/rust-embedded/heapless>
+- `hashbrown` 0.17.2 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/hashbrown>
+- `heapless` 0.9.4 — `MIT OR Apache-2.0` — <https://github.com/rust-embedded/heapless>
 - `heck` 0.4.1 — `MIT OR Apache-2.0` — <https://github.com/withoutboats/heck>
 - `heck` 0.5.0 — `MIT OR Apache-2.0` — <https://github.com/withoutboats/heck>
 - `html5ever` 0.27.0 — `MIT OR Apache-2.0` — <https://github.com/servo/html5ever>
 - `httparse` 1.10.1 — `MIT OR Apache-2.0` — <https://github.com/seanmonstar/httparse>
-- `hyper-rustls` 0.27.10 — `Apache-2.0 OR ISC OR MIT` — <https://github.com/rustls/hyper-rustls>
+- `hyper-rustls` 0.27.11 — `Apache-2.0 OR ISC OR MIT` — <https://github.com/rustls/hyper-rustls>
 - `idna` 1.1.0 — `MIT OR Apache-2.0` — <https://github.com/servo/rust-url/>
 - `idna_adapter` 1.2.2 — `Apache-2.0 OR MIT` — <https://github.com/hsivonen/idna_adapter>
-- `indexmap` 2.14.2 — `Apache-2.0 OR MIT` — <https://github.com/indexmap-rs/indexmap>
+- `indexmap` 2.15.0 — `Apache-2.0 OR MIT` — <https://github.com/indexmap-rs/indexmap>
 - `intrusive-collections` 0.9.7 — `Apache-2.0 OR MIT` — <https://github.com/Amanieu/intrusive-rs>
 - `itertools` 0.11.0 — `MIT OR Apache-2.0` — <https://github.com/rust-itertools/itertools>
 - `itertools` 0.12.1 — `MIT OR Apache-2.0` — <https://github.com/rust-itertools/itertools>
-- `itertools` 0.13.0 — `MIT OR Apache-2.0` — <https://github.com/rust-itertools/itertools>
 - `itertools` 0.14.0 — `MIT OR Apache-2.0` — <https://github.com/rust-itertools/itertools>
 - `itertools` 0.15.0 — `MIT OR Apache-2.0` — <https://github.com/rust-itertools/itertools>
-- `jobserver` 0.1.35 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/jobserver-rs>
+- `jobserver` 0.1.36 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/jobserver-rs>
 - `khronos-egl` 6.0.0 — `MIT OR Apache-2.0` — <https://github.com/timothee-haudebourg/khronos-egl>
 - `lazy_static` 1.5.1 — `MIT OR Apache-2.0` — <https://github.com/rust-lang-nursery/lazy-static.rs>
 - `lazycell` 1.3.0 — `MIT OR Apache-2.0` — <https://github.com/indiv0/lazycell>
@@ -11281,76 +13821,69 @@ Used by:
 - `percent-encoding` 2.3.2 — `MIT OR Apache-2.0` — <https://github.com/servo/rust-url/>
 - `piper` 0.2.5 — `MIT OR Apache-2.0` — <https://github.com/smol-rs/piper>
 - `pkg-config` 0.3.34 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/pkg-config-rs>
-- `png` 0.17.16 — `MIT OR Apache-2.0` — <https://github.com/image-rs/image-png>
+- `plain` 0.2.3 — `MIT OR Apache-2.0` — <https://github.com/randomites/plain>
 - `png` 0.18.1 — `MIT OR Apache-2.0` — <https://github.com/image-rs/image-png>
-- `polling` 3.11.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/polling>
+- `polling` 3.12.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/polling>
 - `pollster` 0.4.0 — `Apache-2.0 OR MIT` — <https://github.com/zesterer/pollster>
-- `pollster` 1.0.1 — `Apache-2.0 OR MIT` — <https://github.com/zesterer/pollster>
+- `pollster` 1.0.3 — `MIT OR Apache-2.0` — <https://github.com/zesterer/pollster>
 - `prost-derive` 0.14.6 — `Apache-2.0` — <https://github.com/tokio-rs/prost>
 - `prost` 0.14.6 — `Apache-2.0` — <https://github.com/tokio-rs/prost>
 - `rayon-core` 1.13.0 — `MIT OR Apache-2.0` — <https://github.com/rayon-rs/rayon>
 - `rayon` 1.12.0 — `MIT OR Apache-2.0` — <https://github.com/rayon-rs/rayon>
-- `regex-automata` 0.4.18 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/regex>
-- `regex-syntax` 0.8.11 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/regex>
-- `regex` 1.13.1 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/regex>
+- `regex-automata` 0.4.19 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/regex>
+- `regex-syntax` 0.8.12 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/regex>
+- `regex` 1.13.2 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/regex>
 - `renderdoc-sys` 1.1.0 — `MIT OR Apache-2.0` — <https://github.com/ebkalderon/renderdoc-rs>
 - `ring` 0.17.14 — `Apache-2.0 AND ISC` — <https://github.com/briansmith/ring>
 - `roaring` 0.11.5 — `MIT OR Apache-2.0` — <https://github.com/RoaringBitmap/roaring-rs>
-- `roxmltree` 0.20.0 — `MIT OR Apache-2.0` — <https://github.com/RazrFalcon/roxmltree>
-- `roxmltree` 0.21.2 — `MIT OR Apache-2.0` — <https://github.com/RazrFalcon/roxmltree>
+- `roxmltree` 0.21.3 — `MIT OR Apache-2.0` — <https://github.com/RazrFalcon/roxmltree>
 - `rustc-demangle` 0.1.28 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/rustc-demangle>
 - `rustc-hash` 1.1.0 — `Apache-2.0 OR MIT` — <https://github.com/rust-lang-nursery/rustc-hash>
 - `rustc_version` 0.4.1 — `MIT OR Apache-2.0` — <https://github.com/djc/rustc-version-rs>
 - `rustix` 0.38.44 — `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` — <https://github.com/bytecodealliance/rustix>
 - `rustix` 1.1.6 — `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` — <https://github.com/bytecodealliance/rustix>
 - `rustls-native-certs` 0.8.5 — `Apache-2.0 OR ISC OR MIT` — <https://github.com/rustls/rustls-native-certs>
-- `rustls-pemfile` 2.2.0 — `Apache-2.0 OR ISC OR MIT` — <https://github.com/rustls/pemfile>
-- `rustls` 0.23.46 — `Apache-2.0 OR ISC OR MIT` — <https://github.com/rustls/rustls>
+- `rustls` 0.23.49 — `Apache-2.0 OR ISC OR MIT` — <https://github.com/rustls/rustls>
 - `scoped-tls` 1.0.1 — `MIT OR Apache-2.0` — <https://github.com/alexcrichton/scoped-tls>
 - `scopeguard` 1.2.0 — `MIT OR Apache-2.0` — <https://github.com/bluss/scopeguard>
+- `secret-service` 5.2.0 — `MIT OR Apache-2.0` — <https://github.com/hwchen/secret-service-rs.git>
 - `security-framework-sys` 2.17.0 — `MIT OR Apache-2.0` — <https://github.com/kornelski/rust-security-framework>
 - `security-framework` 3.7.0 — `MIT OR Apache-2.0` — <https://github.com/kornelski/rust-security-framework>
 - `shellexpand` 3.1.2 — `MIT OR Apache-2.0` — <https://gitlab.com/ijackson/rust-shellexpand>
-- `signal-hook-registry` 1.4.8 — `MIT OR Apache-2.0` — <https://github.com/vorner/signal-hook>
+- `signal-hook-registry` 1.4.9 — `MIT OR Apache-2.0` — <https://github.com/vorner/signal-hook>
 - `similar` 2.7.0 — `Apache-2.0` — <https://github.com/mitsuhiko/similar>
 - `simplecss` 0.2.2 — `Apache-2.0 OR MIT` — <https://github.com/linebender/simplecss>
-- `smallvec` 1.16.5 — `MIT OR Apache-2.0` — <https://github.com/servo/rust-smallvec>
+- `smallvec` 1.16.6 — `MIT OR Apache-2.0` — <https://github.com/smallvec/smallvec>
 - `smol` 2.0.2 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/smol>
 - `smol_str` 0.3.7 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/rust-analyzer/tree/master/lib/smol_str>
-- `socket2` 0.6.5 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/socket2>
+- `socket2` 0.6.7 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/socket2>
 - `stable_deref_trait` 1.2.1 — `MIT OR Apache-2.0` — <https://github.com/storyyeller/stable_deref_trait>
 - `string_cache` 0.8.9 — `MIT OR Apache-2.0` — <https://github.com/servo/string-cache>
 - `string_cache_codegen` 0.5.4 — `MIT OR Apache-2.0` — <https://github.com/servo/string-cache>
-- `svgtypes` 0.15.3 — `Apache-2.0 OR MIT` — <https://github.com/linebender/svgtypes>
 - `svgtypes` 0.16.2 — `Apache-2.0 OR MIT` — <https://github.com/linebender/svgtypes>
-- `swash` 0.2.10 — `Apache-2.0 OR MIT` — <https://github.com/dfrg/swash>
+- `swash` 0.2.11 — `Apache-2.0 OR MIT` — <https://github.com/dfrg/swash>
 - `symlink` 0.1.0 — `MIT OR Apache-2.0` — <https://gitlab.com/chris-morgan/symlink>
-- `system-configuration-sys` 0.6.0 — `MIT OR Apache-2.0` — <https://github.com/mullvad/system-configuration-rs>
-- `system-configuration` 0.6.1 — `MIT OR Apache-2.0` — <https://github.com/mullvad/system-configuration-rs>
-- `tar` 0.4.46 — `MIT OR Apache-2.0` — <https://github.com/composefs/tar-rs>
+- `tar` 0.4.47 — `MIT OR Apache-2.0` — <https://github.com/composefs/tar-rs>
 - `tempfile` 3.27.0 — `MIT OR Apache-2.0` — <https://github.com/Stebalien/tempfile>
 - `tendril` 0.4.3 — `MIT OR Apache-2.0` — <https://github.com/servo/tendril>
 - `thread_local` 1.1.10 — `MIT OR Apache-2.0` — <https://github.com/Amanieu/thread_local-rs>
 - `ttf-parser` 0.25.1 — `MIT OR Apache-2.0` — <https://github.com/harfbuzz/ttf-parser>
 - `unicase` 2.10.0 — `MIT OR Apache-2.0` — <https://github.com/seanmonstar/unicase>
-- `unicode-bidi-mirroring` 0.4.0 — `MIT OR Apache-2.0` — <https://github.com/RazrFalcon/unicode-bidi-mirroring>
 - `unicode-bidi` 0.3.18 — `MIT OR Apache-2.0` — <https://github.com/servo/unicode-bidi>
-- `unicode-ccc` 0.4.0 — `MIT OR Apache-2.0` — <https://github.com/RazrFalcon/unicode-ccc>
 - `unicode-id` 0.3.7 — `MIT OR Apache-2.0` — <https://github.com/Boshen/unicode-id>
-- `unicode-properties` 0.1.5 — `(MIT OR Apache-2.0) AND Unicode-3.0` — <https://github.com/unicode-rs/unicode-properties>
-- `unicode-segmentation` 1.13.3 — `MIT OR Apache-2.0` — <https://github.com/unicode-rs/unicode-segmentation>
+- `unicode-segmentation` 1.14.0 — `MIT OR Apache-2.0` — <https://github.com/unicode-rs/unicode-segmentation>
 - `unicode-vo` 0.1.0 — `MIT OR Apache-2.0` — <https://github.com/RazrFalcon/unicode-vo>
 - `unicode-width` 0.1.14 — `MIT OR Apache-2.0` — <https://github.com/unicode-rs/unicode-width>
 - `unicode-width` 0.2.3 — `MIT OR Apache-2.0` — <https://github.com/unicode-rs/unicode-width>
 - `unicode-xid` 0.2.6 — `MIT OR Apache-2.0` — <https://github.com/unicode-rs/unicode-xid>
 - `unwrap-infallible` 1.0.0 — `MIT OR Apache-2.0` — <https://github.com/mzabaluev/unwrap-infallible>
-- `url` 2.5.8 — `MIT OR Apache-2.0` — <https://github.com/servo/rust-url>
-- `uuid` 1.29.2 — `Apache-2.0 OR MIT` — <https://github.com/uuid-rs/uuid>
+- `url` 2.5.9 — `MIT OR Apache-2.0` — <https://github.com/servo/rust-url>
+- `uuid` 1.29.3 — `Apache-2.0 OR MIT` — <https://github.com/uuid-rs/uuid>
 - `version_check` 0.9.5 — `MIT OR Apache-2.0` — <https://github.com/SergioBenitez/version_check>
 - `waker-fn` 1.2.0 — `Apache-2.0 OR MIT` — <https://github.com/smol-rs/waker-fn>
 - `xattr` 1.7.0 — `MIT OR Apache-2.0` — <https://github.com/Stebalien/xattr>
 - `xml5ever` 0.18.1 — `MIT OR Apache-2.0` — <https://github.com/servo/html5ever>
-- `zed-font-kit` 0.14.1-zed — `MIT OR Apache-2.0` — <https://github.com/servo/font-kit>
+- `zed-font-kit` 0.3.0 — `MIT OR Apache-2.0` — <https://github.com/servo/font-kit>
 ```
                               Apache License
                         Version 2.0, January 2004
@@ -11562,8 +14095,8 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `bit-set` 0.10.0 — `Apache-2.0 OR MIT` — <https://github.com/contain-rs/bit-set>
-- `bit-vec` 0.9.1 — `Apache-2.0 OR MIT` — <https://github.com/contain-rs/bit-vec>
+- `bit-set` 0.11.1 — `Apache-2.0 OR MIT` — <https://github.com/contain-rs/bit-vec>
+- `bit-vec` 0.10.2 — `Apache-2.0 OR MIT` — <https://github.com/contain-rs/bit-vec>
 - `downcast-rs` 1.2.1 — `MIT OR Apache-2.0` — <https://github.com/marcianx/downcast-rs>
 - `downcast-rs` 2.0.2 — `MIT OR Apache-2.0` — <https://github.com/marcianx/downcast-rs>
 - `minimal-lexical` 0.2.1 — `MIT OR Apache-2.0` — <https://github.com/Alexhuszagh/minimal-lexical>
@@ -11780,7 +14313,7 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `hkdf` 0.12.4 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/KDFs/>
+- `hkdf` 0.13.0 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/KDFs/>
 ```
                               Apache License
                         Version 2.0, January 2004
@@ -11993,31 +14526,34 @@ Used by:
 
 - `aes-gcm` 0.10.3 — `Apache-2.0 OR MIT` — <https://github.com/RustCrypto/AEADs>
 - `aes` 0.8.4 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/block-ciphers>
+- `aes` 0.9.4 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/block-ciphers>
 - `block-buffer` 0.10.4 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/utils>
-- `block-buffer` 0.12.1 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/utils>
-- `block-padding` 0.3.3 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/utils>
-- `cbc` 0.1.2 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/block-modes>
+- `block-buffer` 0.12.3 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/utils>
+- `block-padding` 0.4.2 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/utils>
+- `cbc` 0.2.1 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/block-modes>
 - `chacha20` 0.10.2 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/stream-ciphers>
 - `cipher` 0.4.4 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/traits>
+- `cipher` 0.5.2 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/traits>
 - `const-oid` 0.10.3 — `Apache-2.0 OR MIT` — <https://github.com/RustCrypto/formats>
+- `cpubits` 0.1.1 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/utils>
 - `cpufeatures` 0.2.17 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/utils>
-- `cpufeatures` 0.3.1 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/utils>
+- `cpufeatures` 0.3.2 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/utils>
 - `crypto-common` 0.1.7 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/traits>
 - `crypto-common` 0.2.2 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/traits>
 - `ctr` 0.9.2 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/block-modes>
 - `digest` 0.10.7 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/traits>
 - `digest` 0.11.3 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/traits>
 - `ghash` 0.5.1 — `Apache-2.0 OR MIT` — <https://github.com/RustCrypto/universal-hashes>
-- `hmac` 0.12.1 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/MACs>
-- `hybrid-array` 0.4.15 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/hybrid-array>
+- `hmac` 0.13.0 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/MACs>
+- `hybrid-array` 0.4.16 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/hybrid-array>
 - `inout` 0.1.4 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/utils>
-- `md-5` 0.10.6 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/hashes>
+- `inout` 0.2.6 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/utils>
+- `md-5` 0.11.0 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/hashes>
 - `opaque-debug` 0.3.1 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/utils>
-- `pbkdf2` 0.12.2 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/password-hashes/tree/master/pbkdf2>
+- `pbkdf2` 0.13.0 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/password-hashes>
 - `polyval` 0.6.2 — `Apache-2.0 OR MIT` — <https://github.com/RustCrypto/universal-hashes>
 - `sha1` 0.10.7 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/hashes>
-- `sha2` 0.10.9 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/hashes>
-- `sha2` 0.11.1 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/hashes>
+- `sha2` 0.11.3 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/hashes>
 - `universal-hash` 0.5.1 — `MIT OR Apache-2.0` — <https://github.com/RustCrypto/traits>
 ```
                               Apache License
@@ -12857,7 +15393,7 @@ Used by:
 
 - `getrandom` 0.2.17 — `MIT OR Apache-2.0` — <https://github.com/rust-random/getrandom>
 - `getrandom` 0.3.4 — `MIT OR Apache-2.0` — <https://github.com/rust-random/getrandom>
-- `getrandom` 0.4.3 — `MIT OR Apache-2.0` — <https://github.com/rust-random/getrandom>
+- `getrandom` 0.4.4 — `MIT OR Apache-2.0` — <https://github.com/rust-random/getrandom>
 ```
                               Apache License
                         Version 2.0, January 2004
@@ -13283,6 +15819,7 @@ SPDX identifier: `Apache-2.0`
 Used by:
 
 - `adler2` 2.0.1 — `0BSD OR MIT OR Apache-2.0` — <https://github.com/oyvindln/adler2>
+- `cargo-platform` 0.3.3 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/cargo>
 - `home` 0.5.12 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/cargo>
 - `proc-macro-crate` 3.5.0 — `MIT OR Apache-2.0` — <https://github.com/bkchr/proc-macro-crate>
 ```
@@ -13708,8 +16245,219 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
+- `windows-native-keyring-store` 1.1.0 — `MIT OR Apache-2.0` — <https://github.com/open-source-cooperative/windows-native-keyring-store.git>
+```
+                              Apache License
+                        Version 2.0, January 2004
+                     http://www.apache.org/licenses/
+
+TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+1. Definitions.
+
+   "License" shall mean the terms and conditions for use, reproduction,
+   and distribution as defined by Sections 1 through 9 of this document.
+
+   "Licensor" shall mean the copyright owner or entity authorized by
+   the copyright owner that is granting the License.
+
+   "Legal Entity" shall mean the union of the acting entity and all
+   other entities that control, are controlled by, or are under common
+   control with that entity. For the purposes of this definition,
+   "control" means (i) the power, direct or indirect, to cause the
+   direction or management of such entity, whether by contract or
+   otherwise, or (ii) ownership of fifty percent (50%) or more of the
+   outstanding shares, or (iii) beneficial ownership of such entity.
+
+   "You" (or "Your") shall mean an individual or Legal Entity
+   exercising permissions granted by this License.
+
+   "Source" form shall mean the preferred form for making modifications,
+   including but not limited to software source code, documentation
+   source, and configuration files.
+
+   "Object" form shall mean any form resulting from mechanical
+   transformation or translation of a Source form, including but
+   not limited to compiled object code, generated documentation,
+   and conversions to other media types.
+
+   "Work" shall mean the work of authorship, whether in Source or
+   Object form, made available under the License, as indicated by a
+   copyright notice that is included in or attached to the work
+   (an example is provided in the Appendix below).
+
+   "Derivative Works" shall mean any work, whether in Source or Object
+   form, that is based on (or derived from) the Work and for which the
+   editorial revisions, annotations, elaborations, or other modifications
+   represent, as a whole, an original work of authorship. For the purposes
+   of this License, Derivative Works shall not include works that remain
+   separable from, or merely link (or bind by name) to the interfaces of,
+   the Work and Derivative Works thereof.
+
+   "Contribution" shall mean any work of authorship, including
+   the original version of the Work and any modifications or additions
+   to that Work or Derivative Works thereof, that is intentionally
+   submitted to Licensor for inclusion in the Work by the copyright owner
+   or by an individual or Legal Entity authorized to submit on behalf of
+   the copyright owner. For the purposes of this definition, "submitted"
+   means any form of electronic, verbal, or written communication sent
+   to the Licensor or its representatives, including but not limited to
+   communication on electronic mailing lists, source code control systems,
+   and issue tracking systems that are managed by, or on behalf of, the
+   Licensor for the purpose of discussing and improving the Work, but
+   excluding communication that is conspicuously marked or otherwise
+   designated in writing by the copyright owner as "Not a Contribution."
+
+   "Contributor" shall mean Licensor and any individual or Legal Entity
+   on behalf of whom a Contribution has been received by Licensor and
+   subsequently incorporated within the Work.
+
+2. Grant of Copyright License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   copyright license to reproduce, prepare Derivative Works of,
+   publicly display, publicly perform, sublicense, and distribute the
+   Work and such Derivative Works in Source or Object form.
+
+3. Grant of Patent License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   (except as stated in this section) patent license to make, have made,
+   use, offer to sell, sell, import, and otherwise transfer the Work,
+   where such license applies only to those patent claims licensable
+   by such Contributor that are necessarily infringed by their
+   Contribution(s) alone or by combination of their Contribution(s)
+   with the Work to which such Contribution(s) was submitted. If You
+   institute patent litigation against any entity (including a
+   cross-claim or counterclaim in a lawsuit) alleging that the Work
+   or a Contribution incorporated within the Work constitutes direct
+   or contributory patent infringement, then any patent licenses
+   granted to You under this License for that Work shall terminate
+   as of the date such litigation is filed.
+
+4. Redistribution. You may reproduce and distribute copies of the
+   Work or Derivative Works thereof in any medium, with or without
+   modifications, and in Source or Object form, provided that You
+   meet the following conditions:
+
+   (a) You must give any other recipients of the Work or
+       Derivative Works a copy of this License; and
+
+   (b) You must cause any modified files to carry prominent notices
+       stating that You changed the files; and
+
+   (c) You must retain, in the Source form of any Derivative Works
+       that You distribute, all copyright, patent, trademark, and
+       attribution notices from the Source form of the Work,
+       excluding those notices that do not pertain to any part of
+       the Derivative Works; and
+
+   (d) If the Work includes a "NOTICE" text file as part of its
+       distribution, then any Derivative Works that You distribute must
+       include a readable copy of the attribution notices contained
+       within such NOTICE file, excluding those notices that do not
+       pertain to any part of the Derivative Works, in at least one
+       of the following places: within a NOTICE text file distributed
+       as part of the Derivative Works; within the Source form or
+       documentation, if provided along with the Derivative Works; or,
+       within a display generated by the Derivative Works, if and
+       wherever such third-party notices normally appear. The contents
+       of the NOTICE file are for informational purposes only and
+       do not modify the License. You may add Your own attribution
+       notices within Derivative Works that You distribute, alongside
+       or as an addendum to the NOTICE text from the Work, provided
+       that such additional attribution notices cannot be construed
+       as modifying the License.
+
+   You may add Your own copyright statement to Your modifications and
+   may provide additional or different license terms and conditions
+   for use, reproduction, or distribution of Your modifications, or
+   for any such Derivative Works as a whole, provided Your use,
+   reproduction, and distribution of the Work otherwise complies with
+   the conditions stated in this License.
+
+5. Submission of Contributions. Unless You explicitly state otherwise,
+   any Contribution intentionally submitted for inclusion in the Work
+   by You to the Licensor shall be under the terms and conditions of
+   this License, without any additional terms or conditions.
+   Notwithstanding the above, nothing herein shall supersede or modify
+   the terms of any separate license agreement you may have executed
+   with Licensor regarding such Contributions.
+
+6. Trademarks. This License does not grant permission to use the trade
+   names, trademarks, service marks, or product names of the Licensor,
+   except as required for reasonable and customary use in describing the
+   origin of the Work and reproducing the content of the NOTICE file.
+
+7. Disclaimer of Warranty. Unless required by applicable law or
+   agreed to in writing, Licensor provides the Work (and each
+   Contributor provides its Contributions) on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+   implied, including, without limitation, any warranties or conditions
+   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+   PARTICULAR PURPOSE. You are solely responsible for determining the
+   appropriateness of using or redistributing the Work and assume any
+   risks associated with Your exercise of permissions under this License.
+
+8. Limitation of Liability. In no event and under no legal theory,
+   whether in tort (including negligence), contract, or otherwise,
+   unless required by applicable law (such as deliberate and grossly
+   negligent acts) or agreed to in writing, shall any Contributor be
+   liable to You for damages, including any direct, indirect, special,
+   incidental, or consequential damages of any character arising as a
+   result of this License or out of the use or inability to use the
+   Work (including but not limited to damages for loss of goodwill,
+   work stoppage, computer failure or malfunction, or any and all
+   other commercial damages or losses), even if such Contributor
+   has been advised of the possibility of such damages.
+
+9. Accepting Warranty or Additional Liability. While redistributing
+   the Work or Derivative Works thereof, You may choose to offer,
+   and charge a fee for, acceptance of support, warranty, indemnity,
+   or other liability obligations and/or rights consistent with this
+   License. However, in accepting such obligations, You may act only
+   on Your own behalf and on Your sole responsibility, not on behalf
+   of any other Contributor, and only if You agree to indemnify,
+   defend, and hold each Contributor harmless for any liability
+   incurred by, or claims asserted against, such Contributor by reason
+   of your accepting any such warranty or additional liability.
+
+END OF TERMS AND CONDITIONS
+
+APPENDIX: How to apply the Apache License to your work.
+
+   To apply the Apache License to your work, attach the following
+   boilerplate notice, with the fields enclosed by brackets "[]"
+   replaced with your own identifying information. (Don't include
+   the brackets!)  The text should be enclosed in the appropriate
+   comment syntax for the file format. We also recommend that a
+   file or class name and description of purpose be included on the
+   same "printed page" as the copyright notice for easier
+   identification within third-party archives.
+
+Copyright [2017] [keyring developers]
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+	http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+```
+
+### Apache License 2.0
+
+SPDX identifier: `Apache-2.0`
+
+Used by:
+
 - `async-recursion` 1.2.0 — `MIT OR Apache-2.0` — <https://github.com/dcchut/async-recursion>
-- `glow` 0.17.0 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/grovesNL/glow>
 ```
                               Apache License
                         Version 2.0, January 2004
@@ -14346,7 +17094,9 @@ Used by:
 
 - `font-types` 0.12.7 — `MIT OR Apache-2.0` — <https://github.com/googlefonts/fontations>
 - `read-fonts` 0.41.0 — `MIT OR Apache-2.0` — <https://github.com/googlefonts/fontations>
+- `read-fonts` 0.47.0 — `MIT OR Apache-2.0` — <https://github.com/googlefonts/fontations>
 - `skrifa` 0.44.0 — `MIT OR Apache-2.0` — <https://github.com/googlefonts/fontations>
+- `skrifa` 0.50.0 — `MIT OR Apache-2.0` — <https://github.com/googlefonts/fontations>
 ```
 Apache License
 
@@ -15406,8 +18156,8 @@ SPDX identifier: `Apache-2.0`
 Used by:
 
 - `ctor` 0.2.9 — `Apache-2.0 OR MIT` — <https://github.com/mmastrac/rust-ctor>
-- `ctor` 1.0.14 — `Apache-2.0 OR MIT` — <https://github.com/mmastrac/linktime>
-- `link-section` 0.19.4 — `Apache-2.0 OR MIT` — <https://github.com/mmastrac/linktime>
+- `ctor` 1.0.15 — `Apache-2.0 OR MIT` — <https://github.com/mmastrac/linktime>
+- `link-section` 0.19.5 — `Apache-2.0 OR MIT` — <https://github.com/mmastrac/linktime>
 - `linktime-proc-macro` 0.2.3 — `Apache-2.0 OR MIT` — <https://github.com/mmastrac/linktime>
 ```
 Apache License
@@ -15693,7 +18443,7 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `httpdate` 1.0.3 — `MIT OR Apache-2.0` — <https://github.com/pyfisch/httpdate>
+- `httpdate` 1.0.4 — `MIT OR Apache-2.0` — <https://github.com/pyfisch/httpdate>
 ```
 Apache License
 Version 2.0, January 2004
@@ -15911,15 +18661,16 @@ Used by:
 - `accesskit_macos` 0.26.3 — `MIT OR Apache-2.0` — <https://github.com/AccessKit/accesskit>
 - `accesskit_unix` 0.22.1 — `MIT OR Apache-2.0` — <https://github.com/AccessKit/accesskit>
 - `accesskit_windows` 0.34.0 — `MIT OR Apache-2.0` — <https://github.com/AccessKit/accesskit>
-- `allocator-api2` 0.2.21 — `MIT OR Apache-2.0` — <https://github.com/zakarumych/allocator-api2>
+- `allocator-api2` 0.2.22 — `MIT OR Apache-2.0` — <https://github.com/zakarumych/allocator-api2>
 - `allocator-api2` 0.4.0 — `MIT OR Apache-2.0` — <https://github.com/zakarumych/allocator-api2>
-- `anyhow` 1.0.104 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/anyhow>
+- `anyhow` 1.0.105 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/anyhow>
 - `arboard` 3.7.0 — `MIT OR Apache-2.0` — <https://github.com/1Password/arboard>
 - `arraydeque` 0.5.1 — `MIT OR Apache-2.0` — <https://github.com/andylokandy/arraydeque>
 - `async-trait` 0.1.92 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/async-trait>
-- `aws-lc-sys` 0.47.0 — `ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)` — <https://github.com/aws/aws-lc-rs>
-- `bon-macros` 3.10.3 — `MIT OR Apache-2.0` — <https://github.com/elastio/bon>
-- `bon` 3.10.3 — `MIT OR Apache-2.0` — <https://github.com/elastio/bon>
+- `aws-lc-sys` 0.48.0 — `ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)` — <https://github.com/aws/aws-lc-rs>
+- `basic-toml` 0.1.10 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/basic-toml>
+- `bon-macros` 3.11.0 — `MIT OR Apache-2.0` — <https://github.com/elastio/bon>
+- `bon` 3.11.0 — `MIT OR Apache-2.0` — <https://github.com/elastio/bon>
 - `cargo-packager-updater` 0.2.3 — `Apache-2.0 OR MIT` — <https://github.com/crabnebula-dev/cargo-packager>
 - `cargo-packager-utils` 0.1.1 — `Apache-2.0 OR MIT` — <https://github.com/crabnebula-dev/cargo-packager>
 - `dirs-sys` 0.4.1 — `MIT OR Apache-2.0` — <https://github.com/dirs-dev/dirs-sys-rs>
@@ -15932,38 +18683,35 @@ Used by:
 - `dunce` 1.0.5 — `CC0-1.0 OR MIT-0 OR Apache-2.0` — <https://gitlab.com/kornelski/dunce>
 - `dyn-clone` 1.0.20 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/dyn-clone>
 - `enumn` 0.1.14 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/enumn>
-- `erased-serde` 0.4.11 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/erased-serde>
+- `erased-serde` 0.4.12 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/erased-serde>
 - `etagere` 0.2.15 — `MIT OR Apache-2.0` — <https://github.com/nical/etagere>
 - `fastbloom` 0.14.1 — `MIT OR Apache-2.0` — <https://github.com/tomtomwombat/fastbloom/>
 - `fdeflate` 0.3.7 — `MIT OR Apache-2.0` — <https://github.com/image-rs/fdeflate>
 - `genawaiter-macro` 0.99.1 — `MIT OR Apache-2.0` — <https://github.com/whatisaphone/genawaiter>
 - `gl_generator` 0.14.0 — `Apache-2.0` — <https://github.com/brendanzab/gl-rs/>
-- `gpui-kit-assets` 0.9.1 — `Apache-2.0` — <https://github.com/longbridge/gpui-kit>
-- `gpui-kit` 0.9.1 — `Apache-2.0` — <https://github.com/longbridge/gpui-kit>
+- `gpui-kit-assets` 1.0.0 — `Apache-2.0` — <https://github.com/longbridge/gpui-kit>
+- `gpui-kit` 1.0.0 — `Apache-2.0` — <https://github.com/longbridge/gpui-kit>
 - `granit-parser` 1.3.0 — `MIT OR Apache-2.0` — <https://github.com/bourumir-wyngs/granit-parser>
 - `half` 2.7.1 — `MIT OR Apache-2.0` — <https://github.com/VoidStarKat/half-rs>
 - `htmlescape` 0.3.1 — `Apache-2.0  OR  MIT  OR  MPL-2.0` — <https://github.com/veddan/rust-htmlescape>
 - `ident_case` 1.0.1 — `MIT OR Apache-2.0` — <https://github.com/TedDriggs/ident_case>
-- `image-webp` 0.2.4 — `MIT OR Apache-2.0` — <https://github.com/image-rs/image-webp>
+- `image-webp` 0.2.5 — `MIT OR Apache-2.0` — <https://github.com/image-rs/image-webp>
 - `image` 0.25.10 — `MIT OR Apache-2.0` — <https://github.com/image-rs/image>
-- `inventory` 0.3.25 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/inventory>
+- `inventory` 0.3.27 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/inventory>
 - `itoa` 1.0.19 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/itoa>
 - `khronos_api` 3.1.0 — `Apache-2.0` — <https://github.com/brendanzab/gl-rs/>
 - `libc` 0.2.191 — `MIT OR Apache-2.0` — <https://github.com/rust-lang/libc>
 - `linebender_resource_handle` 0.1.1 — `Apache-2.0 OR MIT` — <https://github.com/linebender/raw_resource_handle>
-- `litrs` 1.0.1 — `MIT OR Apache-2.0` — <https://github.com/LukasKalbertodt/litrs>
-- `lyon` 1.0.19 — `MIT OR Apache-2.0` — <https://github.com/nical/lyon>
-- `lyon_algorithms` 1.0.22 — `MIT OR Apache-2.0` — <https://github.com/nical/lyon>
+- `litrs` 1.1.0 — `MIT OR Apache-2.0` — <https://github.com/LukasKalbertodt/litrs>
 - `lyon_geom` 1.0.20 — `MIT OR Apache-2.0` — <https://github.com/nical/lyon>
 - `lyon_path` 1.0.19 — `MIT OR Apache-2.0` — <https://github.com/nical/lyon>
-- `lyon_tessellation` 1.0.23 — `MIT OR Apache-2.0` — <https://github.com/nical/lyon>
-- `mac-notification-sys` 0.6.15 — `MIT OR Apache-2.0` — <https://github.com/h4llow3En/mac-notification-sys>
+- `mac-notification-sys` 0.6.16 — `MIT OR Apache-2.0` — <https://github.com/h4llow3En/mac-notification-sys>
 - `mac` 0.1.1 — `MIT OR Apache-2.0` — <https://github.com/reem/rust-mac.git>
 - `mach2` 0.6.0 — `BSD-2-Clause OR MIT OR Apache-2.0` — <https://github.com/JohnTitor/mach2>
 - `miniz_oxide` 0.8.9 — `MIT OR Zlib OR Apache-2.0` — <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide>
 - `miniz_oxide` 0.9.1 — `MIT OR Zlib OR Apache-2.0` — <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide>
-- `naga-types` 30.0.2 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
-- `naga` 30.0.2 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
+- `naga-types` 31.0.1 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
+- `naga` 31.0.1 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
 - `normpath` 1.5.2 — `MIT OR Apache-2.0` — <https://github.com/dylni/normpath>
 - `num-conv` 0.2.2 — `MIT OR Apache-2.0` — <https://github.com/jhpratt/num-conv>
 - `objc2-app-kit` 0.3.2 — `Zlib OR Apache-2.0 OR MIT` — <https://github.com/madsmtm/objc2>
@@ -15985,17 +18733,17 @@ Used by:
 - `paste` 1.0.15 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/paste>
 - `pastey` 0.2.3 — `MIT OR Apache-2.0` — <https://github.com/as1100k/pastey>
 - `pathfinder_geometry` 0.5.1 — `MIT OR Apache-2.0` — <https://github.com/servo/pathfinder>
-- `pathfinder_simd` 0.5.6 — `MIT OR Apache-2.0` — <https://github.com/servo/pathfinder>
-- `pin-project-internal` 1.1.13 — `Apache-2.0 OR MIT` — <https://github.com/taiki-e/pin-project>
-- `pin-project-lite` 0.2.17 — `Apache-2.0 OR MIT` — <https://github.com/taiki-e/pin-project-lite>
-- `pin-project` 1.1.13 — `Apache-2.0 OR MIT` — <https://github.com/taiki-e/pin-project>
+- `pathfinder_simd` 0.5.7 — `MIT OR Apache-2.0` — <https://github.com/servo/pathfinder>
+- `pin-project-internal` 1.2.0 — `Apache-2.0 OR MIT` — <https://github.com/taiki-e/pin-project>
+- `pin-project-lite` 0.2.19 — `Apache-2.0 OR MIT` — <https://github.com/taiki-e/pin-project-lite>
+- `pin-project` 1.2.0 — `Apache-2.0 OR MIT` — <https://github.com/taiki-e/pin-project>
 - `prettyplease` 0.2.37 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/prettyplease>
 - `prettyplease` 0.3.0 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/prettyplease>
 - `proc-macro2` 1.0.107 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/proc-macro2>
 - `profiling-procmacros` 1.0.18 — `MIT OR Apache-2.0` — <https://github.com/aclysma/profiling>
 - `profiling` 1.0.18 — `MIT OR Apache-2.0` — <https://github.com/aclysma/profiling>
 - `quote` 1.0.47 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/quote>
-- `rand` 0.10.3 — `MIT OR Apache-2.0` — <https://github.com/rust-random/rand>
+- `rand` 0.10.5 — `MIT OR Apache-2.0` — <https://github.com/rust-random/rand>
 - `rand` 0.8.8 — `MIT OR Apache-2.0` — <https://github.com/rust-random/rand>
 - `rand` 0.9.5 — `MIT OR Apache-2.0` — <https://github.com/rust-random/rand>
 - `rand_chacha` 0.9.0 — `MIT OR Apache-2.0` — <https://github.com/rust-random/rand>
@@ -16003,20 +18751,19 @@ Used by:
 - `raw-window-handle` 0.6.2 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/rust-windowing/raw-window-handle>
 - `ref-cast-impl` 1.0.27 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/ref-cast>
 - `ref-cast` 1.0.27 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/ref-cast>
-- `resvg` 0.45.1 — `Apache-2.0 OR MIT` — <https://github.com/linebender/resvg>
-- `resvg` 0.46.0 — `Apache-2.0 OR MIT` — <https://github.com/linebender/resvg>
+- `resvg` 0.49.0 — `Apache-2.0 OR MIT` — <https://github.com/linebender/resvg>
 - `rfc7239` 0.1.3 — `MIT OR Apache-2.0` — <https://github.com/icewind1991/rfc7239>
-- `rustc-hash` 2.1.3 — `Apache-2.0 OR MIT` — <https://github.com/rust-lang/rustc-hash>
+- `rustc-hash` 2.1.5 — `Apache-2.0 OR MIT` — <https://github.com/rust-lang/rustc-hash>
 - `rustversion` 1.0.23 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/rustversion>
 - `ryu` 1.0.23 — `Apache-2.0 OR BSL-1.0` — <https://github.com/dtolnay/ryu>
 - `semver` 1.0.28 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/semver>
 - `serde-saphyr` 1.3.0 — `MIT OR Apache-2.0` — <https://github.com/bourumir-wyngs/serde-saphyr>
-- `serde` 1.0.229 — `MIT OR Apache-2.0` — <https://github.com/serde-rs/serde>
+- `serde` 1.0.230 — `MIT OR Apache-2.0` — <https://github.com/serde-rs/serde>
 - `serde_bytes` 0.11.19 — `MIT OR Apache-2.0` — <https://github.com/serde-rs/bytes>
-- `serde_core` 1.0.229 — `MIT OR Apache-2.0` — <https://github.com/serde-rs/serde>
-- `serde_derive` 1.0.229 — `MIT OR Apache-2.0` — <https://github.com/serde-rs/serde>
+- `serde_core` 1.0.230 — `MIT OR Apache-2.0` — <https://github.com/serde-rs/serde>
+- `serde_derive` 1.0.230 — `MIT OR Apache-2.0` — <https://github.com/serde-rs/serde>
 - `serde_derive_internals` 0.30.0 — `MIT OR Apache-2.0` — <https://github.com/serde-rs/serde>
-- `serde_json` 1.0.154 — `MIT OR Apache-2.0` — <https://github.com/serde-rs/json>
+- `serde_json` 1.0.157 — `MIT OR Apache-2.0` — <https://github.com/serde-rs/json>
 - `serde_repr` 0.1.21 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/serde-repr>
 - `serde_urlencoded` 0.7.1 — `MIT OR Apache-2.0` — <https://github.com/nox/serde_urlencoded>
 - `serde_yaml` 0.9.34+deprecated — `MIT OR Apache-2.0` — <https://github.com/dtolnay/serde-yaml>
@@ -16028,7 +18775,7 @@ Used by:
 - `svg_fmt` 0.4.5 — `MIT OR Apache-2.0` — <https://github.com/nical/rust_debug>
 - `syn` 2.0.119 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/syn>
 - `syn` 3.0.10 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/syn>
-- `sync_wrapper` 1.0.2 — `Apache-2.0` — <https://github.com/Actyx/sync_wrapper>
+- `sync_wrapper` 1.0.3 — `Apache-2.0` — <https://github.com/Actyx/sync_wrapper>
 - `tauri-winrt-notification` 0.8.1 — `MIT OR Apache-2.0` — <https://github.com/tauri-apps/winrt-notification>
 - `thiserror-impl` 1.0.69 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/thiserror>
 - `thiserror-impl` 2.0.21 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/thiserror>
@@ -16042,20 +18789,20 @@ Used by:
 - `typetag` 0.2.23 — `MIT OR Apache-2.0` — <https://github.com/dtolnay/typetag>
 - `uncased` 0.9.10 — `MIT OR Apache-2.0` — <https://github.com/SergioBenitez/uncased>
 - `unicode-ident` 1.0.27 — `(MIT OR Apache-2.0) AND Unicode-3.0` — <https://github.com/dtolnay/unicode-ident>
-- `usvg` 0.45.1 — `Apache-2.0 OR MIT` — <https://github.com/linebender/resvg>
-- `usvg` 0.46.0 — `Apache-2.0 OR MIT` — <https://github.com/linebender/resvg>
+- `usvg` 0.49.0 — `Apache-2.0 OR MIT` — <https://github.com/linebender/resvg>
 - `utf-8` 0.7.6 — `MIT OR Apache-2.0` — <https://github.com/SimonSapin/rust-utf8>
-- `wgpu-core-deps-apple` 30.0.2 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
-- `wgpu-core-deps-windows-linux-android` 30.0.2 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
-- `wgpu-core` 30.0.2 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
-- `wgpu-hal` 30.0.2 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
-- `wgpu-naga-bridge` 30.0.2 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
-- `wgpu-types` 30.0.2 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
-- `wgpu` 30.0.2 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
+- `utf8-zero` 0.8.1 — `MIT OR Apache-2.0` — <https://github.com/algesten/utf8-zero>
+- `utf8parse` 0.2.2 — `Apache-2.0 OR MIT` — <https://github.com/alacritty/vte>
+- `wgpu-core-deps-apple` 31.0.1 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
+- `wgpu-core-deps-linux-android-bsd` 31.0.1 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
+- `wgpu-core-deps-windows` 31.0.1 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
+- `wgpu-core` 31.0.1 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
+- `wgpu-hal` 31.0.1 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
+- `wgpu-naga-bridge` 31.0.1 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
+- `wgpu-sync` 31.0.1 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
+- `wgpu-types` 31.0.1 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
+- `wgpu` 31.0.1 — `MIT OR Apache-2.0` — <https://github.com/gfx-rs/wgpu>
 - `yaml_serde` 0.10.7 — `MIT OR Apache-2.0` — <https://github.com/yaml/yaml-serde>
-- `zune-core` 0.4.12 — `MIT OR Apache-2.0 OR Zlib`
-- `zune-inflate` 0.2.54 — `MIT OR Apache-2.0 OR Zlib`
-- `zune-jpeg` 0.4.21 — `MIT OR Apache-2.0 OR Zlib` — <https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg>
 ```
 Apache License
 Version 2.0, January 2004
@@ -16139,26 +18886,23 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `gpui-pre-apple` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-collections` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-derive-refineable` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-http-client-tls` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-http-client` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-linux` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-macos` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-macros` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-platform` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-refineable` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-reqwest-client` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-scheduler` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-shared-string` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-sum-tree` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-util` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-wgpu` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-windows` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-ztracing-macro` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre-ztracing` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
-- `gpui-pre` 0.3.12 — `Apache-2.0` — <https://github.com/zed-industries/zed>
+- `gpui-macros` 0.3.0 — `Apache-2.0` — <https://github.com/zed-industries/gpui>
+- `gpui-pre-macros` 0.3.16 — `Apache-2.0` — <https://github.com/zed-industries/zed>
+- `gpui` 0.3.0 — `Apache-2.0` — <https://github.com/zed-industries/gpui>
+- `gpui_derive_refineable` 0.3.0 — `Apache-2.0` — <https://github.com/zed-industries/gpui>
+- `gpui_http_client` 0.3.0 — `Apache-2.0` — <https://github.com/zed-industries/gpui>
+- `gpui_platform` 0.3.0 — `Apache-2.0` — <https://github.com/zed-industries/gpui>
+- `gpui_platform_apple` 0.3.0 — `Apache-2.0` — <https://github.com/zed-industries/gpui>
+- `gpui_platform_linux` 0.3.0 — `Apache-2.0` — <https://github.com/zed-industries/gpui>
+- `gpui_platform_macos` 0.3.0 — `Apache-2.0` — <https://github.com/zed-industries/gpui>
+- `gpui_platform_windows` 0.3.0 — `Apache-2.0` — <https://github.com/zed-industries/gpui>
+- `gpui_refineable` 0.3.0 — `Apache-2.0` — <https://github.com/zed-industries/gpui>
+- `gpui_renderer_d3d11` 0.3.0 — `Apache-2.0` — <https://github.com/zed-industries/gpui>
+- `gpui_renderer_wgpu` 0.3.0 — `Apache-2.0` — <https://github.com/zed-industries/gpui>
+- `gpui_scheduler` 0.3.0 — `Apache-2.0` — <https://github.com/zed-industries/gpui>
+- `gpui_shared_string` 0.3.0 — `Apache-2.0` — <https://github.com/zed-industries/gpui>
+- `gpui_sum_tree` 0.3.0 — `Apache-2.0` — <https://github.com/zed-industries/gpui>
+- `gpui_util` 0.3.0 — `Apache-2.0` — <https://github.com/zed-industries/gpui>
 ```
 Copyright 2022 - 2025 Zed Industries, Inc.
 
@@ -16415,9 +19159,9 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `gpui-base` 0.9.1 — `Apache-2.0` — <https://github.com/longbridge/gpui-kit>
-- `gpui-component-macros` 0.9.1 — `Apache-2.0`
-- `gpui-component` 0.9.1 — `Apache-2.0` — <https://github.com/longbridge/gpui-kit>
+- `gpui-base` 1.0.0 — `Apache-2.0` — <https://github.com/longbridge/gpui-kit>
+- `gpui-component-macros` 1.0.0 — `Apache-2.0`
+- `gpui-component` 1.0.0 — `Apache-2.0` — <https://github.com/longbridge/gpui-kit>
 ```
 Copyright 2024 - 2026 Longbridge <https://longbridge.com>
 
@@ -16867,7 +19611,7 @@ SPDX identifier: `Apache-2.0`
 
 Used by:
 
-- `chrono` 0.4.45 — `MIT OR Apache-2.0` — <https://github.com/chronotope/chrono>
+- `chrono` 0.4.46 — `MIT OR Apache-2.0` — <https://github.com/chronotope/chrono>
 ```
 Rust-chrono is dual-licensed under The MIT License [1] and
 Apache 2.0 License [2]. Copyright (c) 2014--2026, Kang Seonghoon and
@@ -17155,7 +19899,7 @@ SPDX identifier: `BSD-2-Clause`
 
 Used by:
 
-- `zstd-sys` 2.1.3+zstd.1.5.7 — `BSD-3-Clause AND BSD-2-Clause` — <https://github.com/gyscos/zstd-rs>
+- `zstd-sys` 2.2.0+zstd.1.6.0 — `BSD-3-Clause AND BSD-2-Clause` — <https://github.com/gyscos/zstd-rs>
 ```
 The decoders for legacy formats, in zstd/lib/legacy/, include code under the
 2-clause BSD license:
@@ -17300,9 +20044,9 @@ SPDX identifier: `BSD-3-Clause`
 
 Used by:
 
-- `zstd-safe` 8.3.0 — `BSD-3-Clause` — <https://github.com/gyscos/zstd-rs>
-- `zstd-sys` 2.1.3+zstd.1.5.7 — `BSD-3-Clause AND BSD-2-Clause` — <https://github.com/gyscos/zstd-rs>
-- `zstd` 0.14.4 — `BSD-3-Clause` — <https://github.com/gyscos/zstd-rs>
+- `zstd-safe` 8.4.0 — `BSD-3-Clause` — <https://github.com/gyscos/zstd-rs>
+- `zstd-sys` 2.2.0+zstd.1.6.0 — `BSD-3-Clause AND BSD-2-Clause` — <https://github.com/gyscos/zstd-rs>
+- `zstd` 0.14.5 — `BSD-3-Clause` — <https://github.com/gyscos/zstd-rs>
 ```
 BSD 3-Clause License
 
@@ -17341,7 +20085,7 @@ SPDX identifier: `BSD-3-Clause`
 
 Used by:
 
-- `zstd-sys` 2.1.3+zstd.1.5.7 — `BSD-3-Clause AND BSD-2-Clause` — <https://github.com/gyscos/zstd-rs>
+- `zstd-sys` 2.2.0+zstd.1.6.0 — `BSD-3-Clause AND BSD-2-Clause` — <https://github.com/gyscos/zstd-rs>
 ```
 BSD License
 
@@ -17422,8 +20166,8 @@ SPDX identifier: `BSD-3-Clause`
 
 Used by:
 
-- `tiny-skia-path` 0.11.4 — `BSD-3-Clause` — <https://github.com/RazrFalcon/tiny-skia/tree/master/path>
-- `tiny-skia` 0.11.4 — `BSD-3-Clause` — <https://github.com/RazrFalcon/tiny-skia>
+- `tiny-skia-path` 0.12.0 — `BSD-3-Clause` — <https://github.com/linebender/tiny-skia/tree/master/path>
+- `tiny-skia` 0.12.0 — `BSD-3-Clause` — <https://github.com/linebender/tiny-skia>
 ```
 Copyright (c) 2011 Google Inc. All rights reserved.
 Copyright (c) 2020 Yevhenii Reizner All rights reserved.
@@ -17495,44 +20239,6 @@ PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
 LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
-
-```
-
-### BSD 3-Clause "New" or "Revised" License
-
-SPDX identifier: `BSD-3-Clause`
-
-Used by:
-
-- `instant` 0.1.13 — `BSD-3-Clause` — <https://github.com/sebcrozet/instant>
-```
-Copyright (c) 2019, Sébastien Crozet
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice, this
-   list of conditions and the following disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
-
-3. Neither the name of the author nor the names of its contributors may be used
-   to endorse or promote products derived from this software without specific
-   prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
-ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ```
 
@@ -17620,7 +20326,7 @@ SPDX identifier: `BSD-3-Clause`
 
 Used by:
 
-- `aws-lc-sys` 0.47.0 — `ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)` — <https://github.com/aws/aws-lc-rs>
+- `aws-lc-sys` 0.48.0 — `ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)` — <https://github.com/aws/aws-lc-rs>
 - `exr` 1.74.3 — `BSD-3-Clause` — <https://github.com/johannesvollmer/exrs>
 - `sha1_smol` 1.0.1 — `BSD-3-Clause` — <https://github.com/mitsuhiko/sha1-smol>
 ```
@@ -17681,7 +20387,7 @@ SPDX identifier: `BSD-3-Clause`
 
 Used by:
 
-- `zstd-sys` 2.1.3+zstd.1.5.7 — `BSD-3-Clause AND BSD-2-Clause` — <https://github.com/gyscos/zstd-rs>
+- `zstd-sys` 2.2.0+zstd.1.6.0 — `BSD-3-Clause AND BSD-2-Clause` — <https://github.com/gyscos/zstd-rs>
 ```
 The auto-generated bindings are under the 3-clause BSD license:
 
@@ -17725,6 +20431,7 @@ SPDX identifier: `BSL-1.0`
 Used by:
 
 - `error-code` 3.4.0 — `BSL-1.0` — <https://github.com/DoumanAsh/error-code>
+- `xxhash-rust` 0.8.21 — `BSL-1.0` — <https://github.com/DoumanAsh/xxhash-rust>
 ```
 Boost Software License - Version 1.0 - August 17th, 2003
 
@@ -17758,7 +20465,7 @@ SPDX identifier: `BSL-1.0`
 
 Used by:
 
-- `clipboard-win` 5.4.3 — `BSL-1.0` — <https://github.com/DoumanAsh/clipboard-win>
+- `clipboard-win` 5.5.0 — `BSL-1.0` — <https://github.com/DoumanAsh/clipboard-win>
 ```
 Boost Software License - Version 1.0 - August 17th, 2003
 
@@ -17776,7 +20483,7 @@ SPDX identifier: `CC0-1.0`
 
 Used by:
 
-- `notify` 8.2.2 — `CC0-1.0` — <https://github.com/notify-rs/notify.git>
+- `notify` 9.0.0 — `CC0-1.0` — <https://github.com/notify-rs/notify.git>
 ```
 Creative Commons CC0 1.0 Universal
 
@@ -18919,8 +21626,8 @@ SPDX identifier: `ISC`
 
 Used by:
 
-- `aws-lc-rs` 1.19.0 — `ISC AND (Apache-2.0 OR ISC)` — <https://github.com/aws/aws-lc-rs>
-- `aws-lc-sys` 0.47.0 — `ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)` — <https://github.com/aws/aws-lc-rs>
+- `aws-lc-rs` 1.20.0 — `ISC AND (Apache-2.0 OR ISC)` — <https://github.com/aws/aws-lc-rs>
+- `aws-lc-sys` 0.48.0 — `ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)` — <https://github.com/aws/aws-lc-rs>
 ```
 ISC License
 
@@ -18929,38 +21636,6 @@ Copyright <year> <owner>
 Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
 
 THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-
-```
-
-### MIT License
-
-SPDX identifier: `MIT`
-
-Used by:
-
-- `rustybuzz` 0.20.1 — `MIT` — <https://github.com/harfbuzz/rustybuzz>
-```
-    MIT License
-
-    Copyright (c) Microsoft Corporation.
-
-    Permission is hereby granted, free of charge, to any person obtaining a copy
-    of this software and associated documentation files (the "Software"), to deal
-    in the Software without restriction, including without limitation the rights
-    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-    copies of the Software, and to permit persons to whom the Software is
-    furnished to do so, subject to the following conditions:
-
-    The above copyright notice and this permission notice shall be included in all
-    copies or substantial portions of the Software.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-    SOFTWARE
 
 ```
 
@@ -19679,7 +22354,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `mio` 1.2.5 — `MIT` — <https://github.com/tokio-rs/mio>
+- `mio` 1.2.6 — `MIT` — <https://github.com/tokio-rs/mio>
 ```
 Copyright (c) 2014 Carl Lerche and other MIO contributors
 
@@ -19832,7 +22507,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `hyper` 1.12.0 — `MIT` — <https://github.com/hyperium/hyper>
+- `hyper` 1.13.1 — `MIT` — <https://github.com/hyperium/hyper>
 ```
 Copyright (c) 2014-2026 Sean McArthur
 
@@ -20062,7 +22737,7 @@ SPDX identifier: `MIT`
 Used by:
 
 - `which` 4.4.2 — `MIT` — <https://github.com/harryfei/which-rs.git>
-- `which` 8.0.6 — `MIT` — <https://github.com/harryfei/which-rs.git>
+- `which` 8.0.7 — `MIT` — <https://github.com/harryfei/which-rs.git>
 ```
 Copyright (c) 2015 fangyuanziti
 
@@ -20092,9 +22767,10 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `schannel` 0.1.30 — `MIT` — <https://github.com/steffengy/schannel-rs>
+- `schannel` 0.1.31 — `MIT` — <https://github.com/steffengy/schannel-rs>
 ```
 Copyright (c) 2015 steffengy
+Portions of `src/link.rs` copyright (c) Microsoft Corporation.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
@@ -20212,7 +22888,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `h2` 0.4.20 — `MIT` — <https://github.com/hyperium/h2>
+- `h2` 0.4.21 — `MIT` — <https://github.com/hyperium/h2>
 ```
 Copyright (c) 2017 h2 authors
 
@@ -20248,7 +22924,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `bytes` 1.12.1 — `MIT` — <https://github.com/tokio-rs/bytes>
+- `bytes` 1.12.2 — `MIT` — <https://github.com/tokio-rs/bytes>
 ```
 Copyright (c) 2018 Carl Lerche
 
@@ -20527,12 +23203,12 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `tracing-appender` 0.2.5 — `MIT` — <https://github.com/tokio-rs/tracing>
-- `tracing-attributes` 0.1.31 — `MIT` — <https://github.com/tokio-rs/tracing>
-- `tracing-core` 0.1.36 — `MIT` — <https://github.com/tokio-rs/tracing>
+- `tracing-appender` 0.2.6 — `MIT` — <https://github.com/tokio-rs/tracing>
+- `tracing-attributes` 0.1.32 — `MIT` — <https://github.com/tokio-rs/tracing>
+- `tracing-core` 0.1.37 — `MIT` — <https://github.com/tokio-rs/tracing>
 - `tracing-log` 0.2.0 — `MIT` — <https://github.com/tokio-rs/tracing>
-- `tracing-subscriber` 0.3.23 — `MIT` — <https://github.com/tokio-rs/tracing>
-- `tracing` 0.1.44 — `MIT` — <https://github.com/tokio-rs/tracing>
+- `tracing-subscriber` 0.3.24 — `MIT` — <https://github.com/tokio-rs/tracing>
+- `tracing` 0.1.45 — `MIT` — <https://github.com/tokio-rs/tracing>
 ```
 Copyright (c) 2019 Tokio Contributors
 
@@ -20740,7 +23416,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `calloop-wayland-source` 0.4.1 — `MIT` — <https://github.com/smithay/calloop-wayland-source>
+- `calloop-wayland-source` 0.4.2 — `MIT` — <https://github.com/smithay/calloop-wayland-source>
 ```
 Copyright (c) 2023 Kirill Chibisov
 
@@ -20769,7 +23445,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `hyper-util` 0.1.21 — `MIT` — <https://github.com/hyperium/hyper-util>
+- `hyper-util` 0.1.22 — `MIT` — <https://github.com/hyperium/hyper-util>
 ```
 Copyright (c) 2023-2025 Sean McArthur
 
@@ -20800,11 +23476,11 @@ SPDX identifier: `MIT`
 Used by:
 
 - `zbus` 5.19.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
-- `zbus` 6.3.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
+- `zbus` 6.7.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
 - `zbus_macros` 5.19.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
-- `zbus_macros` 6.3.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
+- `zbus_macros` 6.7.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
 - `zbus_names` 4.3.5 — `MIT` — <https://github.com/z-galaxy/zbus/>
-- `zbus_utils` 6.1.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
+- `zbus_utils` 6.2.0 — `MIT` — <https://github.com/z-galaxy/zbus/>
 - `zbus_xml` 5.2.1 — `MIT` — <https://github.com/z-galaxy/zbus/>
 - `zvariant` 5.15.1 — `MIT` — <https://github.com/z-galaxy/zbus/>
 - `zvariant_derive` 5.15.1 — `MIT` — <https://github.com/z-galaxy/zbus/>
@@ -20910,7 +23586,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `zcheapstr` 1.2.0 — `MIT` — <https://github.com/z-galaxy/zcheapstr/>
+- `zcheapstr` 1.4.0 — `MIT` — <https://github.com/z-galaxy/zcheapstr/>
 ```
 Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
 
@@ -20946,7 +23622,80 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `zruntime` 0.2.3 — `MIT` — <https://github.com/z-galaxy/zruntime>
+- `zgvariant` 2.0.0 — `MIT` — <https://github.com/z-galaxy/zgvariant/>
+- `zgvariant_derive` 2.0.0 — `MIT` — <https://github.com/z-galaxy/zgvariant/>
+```
+Copyright (c) 2026 Zeeshan Ali Khan & zgvariant contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+```
+
+### MIT License
+
+SPDX identifier: `MIT`
+
+Used by:
+
+- `zocket` 0.2.1 — `MIT` — <https://github.com/z-galaxy/zocket>
+```
+Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+```
+
+### MIT License
+
+SPDX identifier: `MIT`
+
+Used by:
+
+- `zruntime` 0.2.5 — `MIT` — <https://github.com/z-galaxy/zruntime>
 ```
 Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
 
@@ -20997,6 +23746,33 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+```
+
+### MIT License
+
+SPDX identifier: `MIT`
+
+Used by:
+
+- `weedle2` 5.0.0 — `MIT` — <https://github.com/mozilla/uniffi-rs>
+```
+Copyright 2018-Present Sharad Chand
+Copyright 2022 Jan-Erik Rediger
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software,
+and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ```
 
@@ -21120,11 +23896,43 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `fs_extra` 1.3.0 — `MIT` — <https://github.com/webdesus/fs_extra>
+- `textwrap` 0.16.4 — `MIT` — <https://github.com/mgeisler/textwrap>
 ```
 MIT License
 
-Copyright (c) 2017 Denis Kurilenko
+Copyright (c) 2016 Martin Geisler
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
+
+### MIT License
+
+SPDX identifier: `MIT`
+
+Used by:
+
+- `scroll_derive` 0.12.1 — `MIT` — <https://github.com/m4b/scroll>
+```
+MIT License
+
+Copyright (c) 2017 
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -21157,6 +23965,70 @@ Used by:
 MIT License
 
 Copyright (c) 2017 Emilio Cobos Álvarez
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
+
+### MIT License
+
+SPDX identifier: `MIT`
+
+Used by:
+
+- `imagesize` 0.15.0 — `MIT` — <https://github.com/Roughsketch/imagesize>
+```
+MIT License
+
+Copyright (c) 2017 Maiddog
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
+
+### MIT License
+
+SPDX identifier: `MIT`
+
+Used by:
+
+- `smawk` 0.3.3 — `MIT` — <https://github.com/mgeisler/smawk>
+```
+MIT License
+
+Copyright (c) 2017 Martin Geisler
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -21258,38 +24130,6 @@ Used by:
 MIT License
 
 Copyright (c) 2018 Wez Furlong
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-```
-
-### MIT License
-
-SPDX identifier: `MIT`
-
-Used by:
-
-- `tokio-socks` 0.5.3 — `MIT` — <https://github.com/sticnarf/tokio-socks>
-```
-MIT License
-
-Copyright (c) 2018 Yilin Chen
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -21451,6 +24291,7 @@ SPDX identifier: `MIT`
 Used by:
 
 - `ashpd` 0.13.13 — `MIT` — <https://github.com/bilelmoussaoui/ashpd>
+- `ashpd` 0.14.3 — `MIT` — <https://github.com/bilelmoussaoui/ashpd>
 ```
 MIT License
 
@@ -21502,7 +24343,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `zed-xim` 0.4.0-zed — `MIT` — <https://github.com/Riey/xim-rs>
+- `zed-xim` 0.3.0 — `MIT` — <https://github.com/Riey/xim-rs>
 ```
 MIT License
 
@@ -21566,7 +24407,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `xcursor` 0.3.11 — `MIT` — <https://github.com/esposm03/xcursor-rs>
+- `xcursor` 0.3.12 — `MIT` — <https://github.com/esposm03/xcursor-rs>
 ```
 MIT License
 
@@ -21598,41 +24439,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `float_next_after` 1.0.0 — `MIT` — <https://gitlab.com/bronsonbdevost/next_afterf>
-```
-MIT License
-
-Copyright (c) 2020 Scripta Qumranica Electronica
-
-Created by Bronson Brown-deVost
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-```
-
-### MIT License
-
-SPDX identifier: `MIT`
-
-Used by:
-
-- `aegis` 0.9.21 — `MIT` — <https://github.com/jedisct1/rust-aegis>
+- `aegis` 0.9.22 — `MIT` — <https://github.com/jedisct1/rust-aegis>
 - `softaes` 0.1.8 — `MIT` — <https://github.com/jedisct1/rust-softaes>
 ```
 MIT License
@@ -21697,7 +24504,39 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `oo7` 0.6.0 — `MIT` — <https://github.com/linux-credentials/oo7>
+- `fontconfig-parser` 0.5.9 — `MIT` — <https://github.com/Riey/fontconfig-parser>
+```
+MIT License
+
+Copyright (c) 2021 Riey
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
+
+### MIT License
+
+SPDX identifier: `MIT`
+
+Used by:
+
+- `oo7` 0.7.3 — `MIT` — <https://github.com/linux-credentials/oo7>
 ```
 MIT License
 
@@ -21924,6 +24763,10 @@ SPDX identifier: `MIT`
 
 Used by:
 
+- `datalith-ai` 1.1.2 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
+- `datalith-cli` 1.1.2 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
+- `datalith-mobile` 1.1.2 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
+- `datalith-uniffi-bindgen` 1.1.2 — `MIT` — <https://github.com/mycelium-build/datalith-app> <!-- x-release-please-version -->
 - `aristo-macros` 0.4.1 — `MIT` — <https://github.com/aretta-ai/aristo>
 - `aristo` 0.4.1 — `MIT` — <https://github.com/aretta-ai/aristo>
 - `block2` 0.6.2 — `MIT` — <https://github.com/madsmtm/objc2>
@@ -21942,7 +24785,7 @@ Used by:
 - `rust-i18n-macro` 4.2.4 — `MIT` — <https://github.com/longbridge/rust-i18n>
 - `rust-i18n-support` 4.2.4 — `MIT` — <https://github.com/longbridge/rust-i18n>
 - `seahash` 4.1.0 — `MIT` — <https://gitlab.redox-os.org/redox-os/seahash>
-- `taffy` 0.15.1 — `MIT` — <https://github.com/DioxusLabs/taffy>
+- `taffy` 0.16.1 — `MIT` — <https://github.com/DioxusLabs/taffy>
 - `tantivy-bitpacker` 0.27.0 — `MIT` — <https://github.com/quickwit-oss/tantivy>
 - `tantivy-columnar` 0.27.0 — `MIT` — <https://github.com/quickwit-oss/tantivy>
 - `tantivy-common` 0.27.0 — `MIT` — <https://github.com/quickwit-oss/tantivy>
@@ -21952,17 +24795,17 @@ Used by:
 - `tantivy-tokenizer-api` 0.7.0 — `MIT` — <https://github.com/quickwit-oss/tantivy>
 - `tree-sitter-json` 0.24.8 — `MIT` — <https://github.com/tree-sitter/tree-sitter-json>
 - `tree-sitter-md` 0.5.4 — `MIT` — <https://github.com/tree-sitter-grammars/tree-sitter-markdown>
-- `turso` 0.8.3 — `MIT` — <https://github.com/tursodatabase/turso>
-- `turso_core` 0.8.3 — `MIT` — <https://github.com/tursodatabase/turso>
-- `turso_ext` 0.8.3 — `MIT` — <https://github.com/tursodatabase/turso>
-- `turso_macros` 0.8.3 — `MIT` — <https://github.com/tursodatabase/turso>
-- `turso_parser` 0.8.3 — `MIT` — <https://github.com/tursodatabase/turso>
-- `turso_sdk_kit` 0.8.3 — `MIT` — <https://github.com/tursodatabase/turso>
-- `turso_sdk_kit_macros` 0.8.3 — `MIT` — <https://github.com/tursodatabase/turso>
-- `turso_sync_engine` 0.8.3 — `MIT` — <https://github.com/tursodatabase/turso>
-- `turso_sync_sdk_kit` 0.8.3 — `MIT` — <https://github.com/tursodatabase/turso>
-- `xim-ctext` 0.3.0 — `MIT` — <https://github.com/Riey/xim-rs>
-- `xim-parser` 0.2.2 — `MIT` — <https://github.com/Riey/xim-rs>
+- `turso` 0.8.4 — `MIT` — <https://github.com/tursodatabase/turso>
+- `turso_core` 0.8.4 — `MIT` — <https://github.com/tursodatabase/turso>
+- `turso_ext` 0.8.4 — `MIT` — <https://github.com/tursodatabase/turso>
+- `turso_macros` 0.8.4 — `MIT` — <https://github.com/tursodatabase/turso>
+- `turso_parser` 0.8.4 — `MIT` — <https://github.com/tursodatabase/turso>
+- `turso_sdk_kit` 0.8.4 — `MIT` — <https://github.com/tursodatabase/turso>
+- `turso_sdk_kit_macros` 0.8.4 — `MIT` — <https://github.com/tursodatabase/turso>
+- `turso_sync_engine` 0.8.4 — `MIT` — <https://github.com/tursodatabase/turso>
+- `turso_sync_sdk_kit` 0.8.4 — `MIT` — <https://github.com/tursodatabase/turso>
+- `zed-xim-ctext` 0.3.0 — `MIT` — <https://github.com/Riey/xim-rs>
+- `zed-xim-parser` 0.3.0 — `MIT` — <https://github.com/Riey/xim-rs>
 ```
 MIT License
 
@@ -21993,7 +24836,7 @@ Used by:
 
 - `tokio-stream` 0.1.19 — `MIT` — <https://github.com/tokio-rs/tokio>
 - `tokio-util` 0.7.20 — `MIT` — <https://github.com/tokio-rs/tokio>
-- `tokio` 1.54.1 — `MIT` — <https://github.com/tokio-rs/tokio>
+- `tokio` 1.54.2 — `MIT` — <https://github.com/tokio-rs/tokio>
 ```
 MIT License
 
@@ -22057,76 +24900,11 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `imagesize` 0.13.0 — `MIT` — <https://github.com/Roughsketch/imagesize>
-- `imagesize` 0.14.0 — `MIT` — <https://github.com/Roughsketch/imagesize>
-```
-MIT License
-
-Copyright (c) 2017 Maiddog
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-```
-
-### MIT License
-
-SPDX identifier: `MIT`
-
-Used by:
-
 - `wildmatch` 2.7.0 — `MIT` — <https://github.com/becheran/wildmatch>
 ```
 MIT License
 
 Copyright (c) 2020 Armin Becher
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-```
-
-### MIT License
-
-SPDX identifier: `MIT`
-
-Used by:
-
-- `fontconfig-parser` 0.5.8 — `MIT` — <https://github.com/Riey/fontconfig-parser>
-```
-MIT License
-
-Copyright (c) 2021 Riey
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -22215,6 +24993,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
+- `cargo_metadata` 0.23.1 — `MIT` — <https://github.com/oli-obk/cargo_metadata>
 - `endi` 1.1.1 — `MIT` — <https://github.com/zeenix/endi>
 - `libyaml-rs` 0.3.0 — `MIT` — <https://github.com/yaml/libyaml-rs>
 - `unsafe-libyaml` 0.2.11 — `MIT` — <https://github.com/dtolnay/unsafe-libyaml>
@@ -22350,7 +25129,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `tracing-core` 0.1.36 — `MIT` — <https://github.com/tokio-rs/tracing>
+- `tracing-core` 0.1.37 — `MIT` — <https://github.com/tokio-rs/tracing>
 ```
 The MIT License (MIT)
 
@@ -22487,12 +25266,21 @@ Used by:
 
 - `aho-corasick` 1.1.5 — `Unlicense OR MIT` — <https://github.com/BurntSushi/aho-corasick>
 - `byteorder-lite` 0.1.0 — `Unlicense OR MIT` — <https://github.com/image-rs/byteorder-lite>
-- `byteorder` 1.5.0 — `Unlicense OR MIT` — <https://github.com/BurntSushi/byteorder>
-- `globset` 0.4.21 — `Unlicense OR MIT` — <https://github.com/BurntSushi/ripgrep/tree/master/crates/globset>
-- `ignore` 0.4.34 — `Unlicense OR MIT` — <https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore>
-- `memchr` 2.8.3 — `Unlicense OR MIT` — <https://github.com/BurntSushi/memchr>
+- `byteorder` 1.5.1 — `Unlicense OR MIT` — <https://github.com/BurntSushi/byteorder>
+- `globset` 0.4.22 — `Unlicense OR MIT` — <https://github.com/BurntSushi/ripgrep/tree/master/crates/globset>
+- `ignore` 0.4.35 — `Unlicense OR MIT` — <https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore>
+- `jiff-core` 0.1.8 — `Unlicense OR MIT` — <https://github.com/BurntSushi/jiff>
+- `jiff-core` 1.1.1 — `Unlicense OR MIT` — <https://github.com/BurntSushi/jiff>
+- `jiff-tzdb-platform` 0.1.3 — `Unlicense OR MIT` — <https://github.com/BurntSushi/jiff>
+- `jiff-tzdb-platform` 1.0.0 — `Unlicense OR MIT` — <https://github.com/BurntSushi/jiff>
+- `jiff-tzdb` 0.1.10 — `Unlicense OR MIT` — <https://github.com/BurntSushi/jiff>
+- `jiff-tzdb` 1.0.0 — `Unlicense OR MIT` — <https://github.com/BurntSushi/jiff>
+- `jiff` 0.2.46 — `Unlicense OR MIT` — <https://github.com/BurntSushi/jiff>
+- `jiff` 1.1.1 — `Unlicense OR MIT` — <https://github.com/BurntSushi/jiff>
+- `memchr` 2.8.4 — `Unlicense OR MIT` — <https://github.com/BurntSushi/memchr>
+- `termcolor` 1.4.1 — `Unlicense OR MIT` — <https://github.com/BurntSushi/termcolor>
 - `utf8-ranges` 1.0.5 — `Unlicense OR MIT` — <https://github.com/BurntSushi/utf8-ranges>
-- `walkdir` 2.5.0 — `Unlicense OR MIT` — <https://github.com/BurntSushi/walkdir>
+- `walkdir` 2.5.1 — `Unlicense OR MIT` — <https://github.com/BurntSushi/walkdir>
 ```
 The MIT License (MIT)
 
@@ -22655,7 +25443,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `aws-lc-sys` 0.47.0 — `ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)` — <https://github.com/aws/aws-lc-rs>
+- `aws-lc-sys` 0.48.0 — `ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)` — <https://github.com/aws/aws-lc-rs>
 ```
 The MIT License (MIT)
 
@@ -22819,6 +25607,40 @@ SPDX identifier: `MIT`
 
 Used by:
 
+- `console` 0.16.8 — `MIT` — <https://github.com/console-rs/console>
+- `dialoguer` 0.12.1 — `MIT` — <https://github.com/console-rs/dialoguer>
+```
+The MIT License (MIT)
+
+Copyright (c) 2017 Armin Ronacher <armin.ronacher@active-4.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+```
+
+### MIT License
+
+SPDX identifier: `MIT`
+
+Used by:
+
 - `embed-resource` 3.0.12 — `MIT` — <https://github.com/nabijaczleweli/rust-embed-resource>
 ```
 The MIT License (MIT)
@@ -22852,7 +25674,7 @@ SPDX identifier: `MIT`
 Used by:
 
 - `tree-sitter-language` 0.1.9 — `MIT` — <https://github.com/tree-sitter/tree-sitter>
-- `tree-sitter` 0.26.13 — `MIT` — <https://github.com/tree-sitter/tree-sitter>
+- `tree-sitter` 0.27.3 — `MIT` — <https://github.com/tree-sitter/tree-sitter>
 ```
 The MIT License (MIT)
 
@@ -22985,7 +25807,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `lz4_flex` 0.14.0 — `MIT` — <https://github.com/pseitz/lz4_flex>
+- `lz4_flex` 0.14.2 — `MIT` — <https://github.com/pseitz/lz4_flex>
 ```
 The MIT License (MIT)
 
@@ -23017,6 +25839,7 @@ SPDX identifier: `MIT`
 Used by:
 
 - `fontdb` 0.23.0 — `MIT` — <https://github.com/RazrFalcon/fontdb>
+- `fontdb` 0.24.0 — `MIT` — <https://github.com/RazrFalcon/fontdb>
 ```
 The MIT License (MIT)
 
@@ -23048,12 +25871,76 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `rustybuzz` 0.20.1 — `MIT` — <https://github.com/harfbuzz/rustybuzz>
+- `harfrust` 0.12.0 — `MIT` — <https://github.com/harfbuzz/harfrust>
 ```
 The MIT License (MIT)
 
 Copyright (c) HarfBuzz developers
 Copyright (c) 2020 Yevhenii Reizner
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
+
+### MIT License
+
+SPDX identifier: `MIT`
+
+Used by:
+
+- `scroll` 0.12.0 — `MIT` — <https://github.com/m4b/scroll>
+```
+The MIT License (MIT)
+
+Copyright (c) m4b 2016
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
+
+### MIT License
+
+SPDX identifier: `MIT`
+
+Used by:
+
+- `goblin` 0.8.2 — `MIT` — <https://github.com/m4b/goblin>
+```
+The MIT License (MIT)
+
+Copyright (c) m4b 2016-2024
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -23113,7 +26000,7 @@ SPDX identifier: `MIT`
 
 Used by:
 
-- `yeslogic-fontconfig-sys` 6.0.1 — `MIT` — <https://github.com/yeslogic/fontconfig-rs>
+- `yeslogic-fontconfig-sys` 6.0.2 — `MIT` — <https://github.com/yeslogic/fontconfig-rs>
 ```
 The MIT License (MIT)
 
@@ -23703,6 +26590,15 @@ Used by:
 
 - `dwrote` 0.11.5 — `MPL-2.0` — <https://github.com/servo/dwrote-rs>
 - `option-ext` 0.2.0 — `MPL-2.0` — <https://github.com/soc/option-ext.git>
+- `uniffi` 0.33.0 — `MPL-2.0` — <https://github.com/mozilla/uniffi-rs>
+- `uniffi_bindgen` 0.33.0 — `MPL-2.0` — <https://github.com/mozilla/uniffi-rs>
+- `uniffi_core` 0.33.0 — `MPL-2.0` — <https://github.com/mozilla/uniffi-rs>
+- `uniffi_internal_macros` 0.33.0 — `MPL-2.0` — <https://github.com/mozilla/uniffi-rs>
+- `uniffi_macros` 0.33.0 — `MPL-2.0` — <https://github.com/mozilla/uniffi-rs>
+- `uniffi_meta` 0.33.0 — `MPL-2.0` — <https://github.com/mozilla/uniffi-rs>
+- `uniffi_parse_rs` 0.33.0 — `MPL-2.0` — <https://github.com/mozilla/uniffi-rs>
+- `uniffi_pipeline` 0.33.0 — `MPL-2.0` — <https://github.com/mozilla/uniffi-rs>
+- `uniffi_udl` 0.33.0 — `MPL-2.0` — <https://github.com/mozilla/uniffi-rs>
 ```
 Mozilla Public License Version 2.0
 ==================================
@@ -24136,62 +27032,12 @@ SPDX identifier: `Unicode-3.0`
 
 Used by:
 
-- `unicode-properties` 0.1.5 — `(MIT OR Apache-2.0) AND Unicode-3.0` — <https://github.com/unicode-rs/unicode-properties>
-```
-UNICODE LICENSE V3
-
-COPYRIGHT AND PERMISSION NOTICE
-
-Copyright © 1991-2026 Unicode, Inc.
-
-NOTICE TO USER: Carefully read the following legal agreement. BY
-DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
-SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
-TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
-DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
-
-Permission is hereby granted, free of charge, to any person obtaining a
-copy of data files and any associated documentation (the "Data Files") or
-software and any associated documentation (the "Software") to deal in the
-Data Files or Software without restriction, including without limitation
-the rights to use, copy, modify, merge, publish, distribute, and/or sell
-copies of the Data Files or Software, and to permit persons to whom the
-Data Files or Software are furnished to do so, provided that either (a)
-this copyright and permission notice appear with all copies of the Data
-Files or Software, or (b) this copyright and permission notice appear in
-associated Documentation.
-
-THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
-KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
-THIRD PARTY RIGHTS.
-
-IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
-BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
-OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
-WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
-ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
-FILES OR SOFTWARE.
-
-Except as contained in this notice, the name of a copyright holder shall
-not be used in advertising or otherwise to promote the sale, use or other
-dealings in these Data Files or Software without prior written
-authorization of the copyright holder.
-
-```
-
-### Unicode License v3
-
-SPDX identifier: `Unicode-3.0`
-
-Used by:
-
-- `icu_collator` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
+- `icu_collator` 2.4.1 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
 - `icu_collator_data` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
 - `icu_collections` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
-- `icu_locale` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
+- `icu_locale` 2.4.1 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
 - `icu_locale_core` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
-- `icu_locale_data` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
+- `icu_locale_data` 2.4.1 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
 - `icu_locale_fallback` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
 - `icu_locale_fallback_data` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>
 - `icu_normalizer` 2.4.0 — `Unicode-3.0` — <https://github.com/unicode-org/icu4x>

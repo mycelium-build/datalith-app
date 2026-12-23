@@ -52,7 +52,7 @@ jobs:
         run: |
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\. ]] || { echo "::error::Not a release tag: $RELEASE_TAG"; exit 1; }
 
-      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           generate_release_notes: true
@@ -63,32 +63,86 @@ jobs:
     if: github.event_name == 'push' || inputs.mode == 'build'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
 
+      # If CI already passed license-compliance on this exact commit,
+      # only re-check RustSec advisories (which depend on the live advisory database).
+      - name: Check whether CI already verified licenses on this commit
+        id: ci-check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          verified=false
+          for run in $(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=10" \
+              --jq '.workflow_runs[] | select(.conclusion == "success") | .id'); do
+            if gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
+                --jq '.jobs[] | select(.name == "license-compliance" and .conclusion == "success") | true' \
+                | grep -qx true; then
+              verified=true
+              echo "::notice::CI run $run already verified license-compliance on $sha: running advisories check only."
+              break
+            fi
+          done
+          echo "verified=$verified" >> "$GITHUB_OUTPUT"
+
       # Installs the toolchain pinned in rust-toolchain.toml, which Renovate bumps.
       - name: Install Rust toolchain
         shell: bash
-        run: rustup toolchain install
+        run: |
+          rustup toolchain install
+          active=$(rustup show active-toolchain | awk '{print $1}')
+          for tc in $(rustup toolchain list | awk '{print $1}'); do
+            if [ "$tc" != "$active" ]; then
+              rustup toolchain uninstall "$tc"
+            fi
+          done
 
       - name: Load tool versions
         shell: bash
         run: grep -E '^[A-Z_]+=' scripts/tool-versions.env >> "$GITHUB_ENV"
 
+      - name: Install cargo-deny (advisories-only fast path)
+        if: steps.ci-check.outputs.verified == 'true'
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-deny@${{ env.CARGO_DENY_VERSION }}
+
+      - name: Check advisories
+        if: steps.ci-check.outputs.verified == 'true'
+        run: cargo deny --manifest-path Cargo.toml check advisories
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.ci-check.outputs.verified != 'true'
+        with:
+          shared-key: licenses-registry
+          cache-targets: false
+          cache-bin: false
+          cache-all-crates: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Install cargo-about and cargo-deny
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        if: steps.ci-check.outputs.verified != 'true'
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-about@${{ env.CARGO_ABOUT_VERSION }},cargo-deny@${{ env.CARGO_DENY_VERSION }}
 
       - name: Run license-compliance checks
+        if: steps.ci-check.outputs.verified != 'true'
         run: scripts/licenses/check.sh
 
   source:
     if: github.event_name == 'push' || inputs.mode == 'build'
-    needs: [release, compliance]
+    needs: [release]
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
@@ -103,13 +157,28 @@ jobs:
       # Installs the toolchain pinned in rust-toolchain.toml, which Renovate bumps.
       - name: Install Rust toolchain
         shell: bash
-        run: rustup toolchain install
+        run: |
+          rustup toolchain install
+          active=$(rustup show active-toolchain | awk '{print $1}')
+          for tc in $(rustup toolchain list | awk '{print $1}'); do
+            if [ "$tc" != "$active" ]; then
+              rustup toolchain uninstall "$tc"
+            fi
+          done
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: licenses-registry
+          cache-targets: false
+          cache-bin: false
+          cache-all-crates: true
+          save-if: false
 
       - name: Build corresponding-source archive
         run: scripts/licenses/package_source.sh --tag "$RELEASE_TAG"
 
       - name: Upload corresponding-source archive
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           draft: true
@@ -133,15 +202,6 @@ jobs:
               target/aarch64-apple-darwin/release/*.dmg
               target/aarch64-apple-darwin/release/*.app.tar.gz
               target/aarch64-apple-darwin/release/*.sig
-          - name: macOS Intel DMG
-            os: macos-15-intel
-            target: x86_64-apple-darwin
-            platform: macos-x86_64
-            format: app,dmg
-            artifact: |
-              target/x86_64-apple-darwin/release/*.dmg
-              target/x86_64-apple-darwin/release/*.app.tar.gz
-              target/x86_64-apple-darwin/release/*.sig
           - name: Linux x86_64 packages
             os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
@@ -184,6 +244,11 @@ jobs:
               target/aarch64-pc-windows-msvc/release/*.sig
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: clang
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -192,12 +257,23 @@ jobs:
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: scripts/install-linux-build-dependencies.sh
+        uses: awalsh128/cache-apt-pkgs-action@9b0ebd2696a96af6cadc7d8863f1facc97353a82 # v2.0.4
+        with:
+          packages: clang cmake libasound2-dev libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev libxcursor-dev libxi-dev libxrandr-dev lld pkg-config
+          version: "1.0"
+          execute_install_scripts: true
 
-      # Installs the toolchain pinned in rust-toolchain.toml, which Renovate bumps.
       - name: Install Rust toolchain
         shell: bash
-        run: rustup toolchain install && rustup target add ${{ matrix.target }}
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.target }}
+          active=$(rustup show active-toolchain | awk '{print $1}')
+          for tc in $(rustup toolchain list | awk '{print $1}'); do
+            if [ "$tc" != "$active" ]; then
+              rustup toolchain uninstall "$tc"
+            fi
+          done
 
       # Release candidates build on main (see release-rc.yml) and save this cache there; stable
       # tag runs restore it, since every run can read main's caches. Its key follows the
@@ -214,17 +290,20 @@ jobs:
         shell: bash
         run: python scripts/prepare-release.py --tag "$RELEASE_TAG"
 
-      - name: Build release binary
+      # Every package ships the CLI next to the app,
+      # building both in one Cargo invocation lets them share a single dependency graph and compile in parallel.
+      - name: Build release binaries
         env:
           DATALITH_RELEASE_TAG: ${{ env.RELEASE_TAG }}
-        run: cargo build --release --locked --target ${{ matrix.target }}
-
+        run: cargo build --release --locked --target ${{ matrix.target }} -p datalith-desktop -p datalith-cli
 
       - name: Upload built binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binary-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/${{ runner.os == 'Windows' && 'datalith.exe' || 'datalith' }}
+          path: |
+            target/${{ matrix.target }}/release/${{ runner.os == 'Windows' && 'datalith-app.exe' || 'datalith-app' }}
+            target/${{ matrix.target }}/release/${{ runner.os == 'Windows' && 'datalith.exe' || 'datalith' }}
           if-no-files-found: error
           retention-days: 7
 
@@ -254,21 +333,35 @@ jobs:
           ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
 
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        run: scripts/install-linux-build-dependencies.sh
-
-      # Installs the toolchain pinned in rust-toolchain.toml, which Renovate bumps.
-      - name: Install Rust toolchain
-        shell: bash
-        run: rustup toolchain install && rustup target add ${{ matrix.target }}
-
       - name: Load tool versions
         shell: bash
         run: grep -E '^[A-Z_]+=' scripts/tool-versions.env >> "$GITHUB_ENV"
 
+      # Linux aarch64 has no prebuilt cargo-packager release binary, so cache the built binary.
+      - name: Cache cargo-packager (Linux aarch64)
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        id: packager-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-packager
+          key: cargo-packager-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_PACKAGER_VERSION }}
+
+      - name: Add cached cargo-packager to PATH
+        if: matrix.target == 'aarch64-unknown-linux-gnu' && steps.packager-cache.outputs.cache-hit == 'true'
+        shell: bash
+        run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      # macOS compiles the legacy restart launcher in prepare-release.py,
+      # and Linux aarch64 needs rustc if cargo-packager is not yet cached.
+      # Other targets never invoke rustc here.
+      - name: Install Rust toolchain
+        if: runner.os == 'macOS' || (matrix.target == 'aarch64-unknown-linux-gnu' && steps.packager-cache.outputs.cache-hit != 'true')
+        shell: bash
+        run: rustup toolchain install
+
       - name: Install cargo-packager
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        if: steps.packager-cache.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-packager@${{ env.CARGO_PACKAGER_VERSION }}
 
@@ -321,7 +414,7 @@ jobs:
       # Artifacts do not keep the executable bit.
       - name: Restore executable bit
         if: runner.os != 'Windows'
-        run: chmod +x target/${{ matrix.target }}/release/datalith
+        run: chmod +x target/${{ matrix.target }}/release/datalith-app target/${{ matrix.target }}/release/datalith
 
       # macOS releases must be signed with a Developer ID Application
       # certificate and notarized; refuse to build them otherwise.
@@ -359,11 +452,18 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
         run: python scripts/prepare-release.py --tag "$RELEASE_TAG" --target ${{ matrix.target }}
 
+      # The arm64 linker ad-hoc signs every binary, the x86_64 one does not. codesign then refuses
+      # to sign the app around the unsigned cli and legacy launcher ("code object is not signed
+      # at all, In subcomponent"). cargo-packager replaces these signatures with the Developer ID.
+      - name: Ad-hoc sign staged macOS executables
+        if: runner.os == 'macOS'
+        run: codesign --force --sign - target/${{ matrix.target }}/release/package-binaries/*
+
       - name: Package desktop application
         if: runner.os != 'macOS'
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: cargo packager --config target/${{ matrix.target }}/release/packager.json --target ${{ matrix.target }} --formats ${{ matrix.format }}
+        run: cargo-packager --config target/${{ matrix.target }}/release/packager.json --target ${{ matrix.target }} --formats ${{ matrix.format }}
 
       # GitHub's macOS runners drop the HTTP/3 (UDP 443) connection that stapler
       # uses to fetch tickets from CloudKit (NSURLErrorDomain -1005, Error 68).
@@ -385,7 +485,7 @@ jobs:
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: cargo packager --config target/${{ matrix.target }}/release/packager.json --target ${{ matrix.target }} --formats ${{ matrix.format }}
+        run: cargo-packager --config target/${{ matrix.target }}/release/packager.json --target ${{ matrix.target }} --formats ${{ matrix.format }}
 
       # cargo-packager does not notarize the DMG itself.
       - name: Notarize and staple macOS disk image
@@ -420,6 +520,7 @@ jobs:
           apps=("$directory"/*.app)
           dmgs=("$directory"/*.dmg)
           [ "${#apps[@]}" -eq 1 ] && [ "${#dmgs[@]}" -eq 1 ] || { echo "::error::Expected one app and one DMG"; exit 1; }
+          test -x "${apps[0]}/Contents/MacOS/cli" || { echo "::error::Missing bundled CLI in ${apps[0]}"; exit 1; }
           codesign --verify --deep --strict --verbose=2 "${apps[0]}"
           codesign --display --verbose=2 "${apps[0]}" 2>&1 | grep -E '^(Authority|TeamIdentifier|Runtime|Timestamp)'
           spctl --assess --type execute --verbose=2 "${apps[0]}"
@@ -489,7 +590,7 @@ jobs:
     steps:
       - name: Create Homebrew tap notification token
         id: homebrew-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.AUTOMATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
@@ -518,7 +619,7 @@ jobs:
     steps:
       - name: Create Linux packages notification token
         id: linux-packages-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.AUTOMATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
@@ -608,16 +709,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Stage release source
         run: |
+          git fetch --depth=1 --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
           mkdir -p release-source
           git archive "refs/tags/$RELEASE_TAG" | tar -x -C release-source
 
       - name: Generate SPDX SBOM
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         env:
           SYFT_SOURCE_NAME: datalith
           SYFT_SOURCE_VERSION: ${{ env.RELEASE_TAG }}
@@ -651,7 +752,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y minisign
+          sudo apt-get install --yes --no-install-recommends --no-upgrade minisign
           python3 scripts/updates/generate_manifest.py --repository "$GITHUB_REPOSITORY" --tag "$RELEASE_TAG" --assets release-artifacts --output validated-update.json
 
       - name: Stage legal documents and SBOM
@@ -682,7 +783,7 @@ jobs:
 
       - name: Create website deployment token
         id: website-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.AUTOMATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}

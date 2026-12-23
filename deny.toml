@@ -56,6 +56,20 @@ ignore = false
 
 [bans]
 multiple-versions = "warn"
+# One version only for crates where a duplicate costs more than build time: a second
+# async runtime or TLS/crypto stack, or HTTP and GPUI types that no longer match across
+# crates. A dependency update that would add one fails here instead of slipping in.
+deny = [
+    { crate = "tokio", deny-multiple-versions = true },
+    { crate = "reqwest", deny-multiple-versions = true },
+    { crate = "hyper", deny-multiple-versions = true },
+    { crate = "h2", deny-multiple-versions = true },
+    { crate = "http", deny-multiple-versions = true },
+    { crate = "rustls", deny-multiple-versions = true },
+    { crate = "ring", deny-multiple-versions = true },
+    { crate = "gpui", deny-multiple-versions = true },
+    { crate = "gpui-kit", deny-multiple-versions = true },
+]
 wildcards = "warn"
 allow-wildcard-paths = true
 

@@ -1,4 +1,15 @@
-use gpui_kit::{Global, SharedString};
+use std::sync::{Arc, LazyLock};
+
+use gpui_kit::{FontFeatures, Global, SharedString};
+
+/// OpenType features for text in the code role: contextual alternates and
+/// standard ligatures off, so `!=`, `->` and `=>` keep one glyph per character.
+#[must_use]
+pub fn code_font_features() -> FontFeatures {
+    static FEATURES: LazyLock<FontFeatures> =
+        LazyLock::new(|| FontFeatures(Arc::new(vec![("calt".into(), 0), ("liga".into(), 0)])));
+    FEATURES.clone()
+}
 
 #[derive(Clone)]
 pub struct ResolvedFonts {

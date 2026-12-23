@@ -42,6 +42,7 @@ pub fn build_identity() -> serde_json::Value {
         "product_name": channel.product_name(),
         "identifier": channel.identifier(),
         "stem": channel.stem(),
+        "app_executable": channel.app_executable(),
         "data_directory": channel.stem(),
         "update_endpoint": channel.update_endpoint(),
         "version": version(),

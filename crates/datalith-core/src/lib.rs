@@ -18,6 +18,7 @@
 )]
 
 pub mod base;
+pub mod channel;
 pub mod expr;
 pub mod file_types;
 pub mod filter;

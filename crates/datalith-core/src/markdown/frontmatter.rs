@@ -21,7 +21,9 @@ pub enum FrontmatterValue {
     Text(String),
 }
 
-pub(super) fn extract_frontmatter(text: &str) -> (Option<String>, String) {
+/// Splits leading YAML frontmatter (`---` ... `---`) from the note body.
+#[must_use]
+pub fn extract_frontmatter(text: &str) -> (Option<String>, String) {
     if !text.starts_with("---") {
         return (None, text.to_string());
     }
@@ -37,7 +39,9 @@ pub(super) fn extract_frontmatter(text: &str) -> (Option<String>, String) {
     (Some(fm_content.trim().to_string()), body.to_string())
 }
 
-pub(super) fn parse_frontmatter(content: &str) -> Frontmatter {
+/// Parses a raw YAML frontmatter block (without the `---` delimiters) into properties.
+#[must_use]
+pub fn parse_frontmatter(content: &str) -> Frontmatter {
     let mapping = match yaml_serde::from_str(content) {
         Ok(Value::Mapping(mapping)) => mapping,
         Ok(_) => {

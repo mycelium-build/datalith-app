@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Result, bail, ensure};
 
 use crate::source;
 
@@ -12,6 +12,15 @@ pub fn display_name(path: &Path) -> &str {
     path.file_name()
         .and_then(|name| name.to_str())
         .unwrap_or(UNKNOWN_NAME)
+}
+
+/// Human-readable title for a file: its file stem, falling back to file name or path.
+#[must_use]
+pub fn file_title(path: &Path) -> String {
+    path.file_stem().or_else(|| path.file_name()).map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 /// Resolves a vault id:
@@ -108,22 +117,65 @@ pub fn resolve_relative_link(source: &Path, target: &str, root: &Path) -> Option
 
 /// Portable vault-relative form of `path`, such as `notes/today.md`.
 ///
-/// Returns `None` for the vault root itself:
+/// Accepts a path or a string:
+/// both are read as `/` or `\` separated text,
+/// so authored string keys and filesystem paths normalize to the same form.
+/// A relative input is taken as already vault-relative.
+///
+/// Returns `None` for the vault root itself (including `.` and `""`):
 /// the format never represents it with an empty string, so callers drop such entries.
 ///
 /// # Errors
-/// Returns an error if the path is outside the vault or contains a non-normal component.
-pub fn path_to_vault_relative(path: &Path, vault_root: &Path) -> Result<Option<String>> {
-    let relative = path
-        .strip_prefix(vault_root)
-        .with_context(|| format!("Vault path is outside its vault: {}", path.display()))?;
-    let parts = relative
-        .components()
-        .map(|component| match component {
-            Component::Normal(part) => Ok(part.to_string_lossy().into_owned()),
+/// Returns an error if an absolute path is outside the vault, contains a parent/root component,
+/// or contains non-UTF-8 segments inside the vault.
+pub fn path_to_vault_relative(
+    path: impl AsRef<Path>,
+    vault_root: impl AsRef<Path>,
+) -> Result<Option<String>> {
+    let orig_path = path.as_ref();
+    let orig_root = vault_root.as_ref();
+
+    let relative: PathBuf = if let Ok(stripped) = orig_path.strip_prefix(orig_root) {
+        stripped.to_path_buf()
+    } else if let (Some(path_str), Some(root_str)) = (orig_path.to_str(), orig_root.to_str()) {
+        let path_norm = path_str.replace('\\', "/");
+        let root_norm = root_str.replace('\\', "/");
+        let norm_path = Path::new(&path_norm);
+        let norm_root = Path::new(&root_norm);
+        if let Ok(stripped) = norm_path.strip_prefix(norm_root) {
+            stripped.to_path_buf()
+        } else if orig_path.is_absolute() || norm_path.is_absolute() {
+            return Err(anyhow::anyhow!(
+                "Vault path is outside its vault: {}",
+                orig_path.display()
+            ));
+        } else {
+            norm_path.to_path_buf()
+        }
+    } else if orig_path.is_absolute() {
+        return Err(anyhow::anyhow!(
+            "Vault path is outside its vault: {}",
+            orig_path.display()
+        ));
+    } else if let Some(path_str) = orig_path.to_str() {
+        PathBuf::from(path_str.replace('\\', "/"))
+    } else {
+        orig_path.to_path_buf()
+    };
+
+    let mut parts = Vec::new();
+    for component in relative.components() {
+        match component {
+            Component::CurDir => {}
+            Component::Normal(part) => {
+                let text = part.to_str().ok_or_else(|| {
+                    anyhow::anyhow!("Vault path is not valid UTF-8: {}", orig_path.display())
+                })?;
+                parts.push(text.to_owned());
+            }
             _ => bail!("Vault path must be relative to its vault"),
-        })
-        .collect::<Result<Vec<_>>>()?;
+        }
+    }
     if parts.is_empty() {
         return Ok(None);
     }
@@ -272,6 +324,50 @@ mod tests {
         assert_eq!(path_from_vault_relative("", root).unwrap(), None);
         assert!(path_to_vault_relative(Path::new("/outside/today.md"), root).is_err());
         assert!(path_from_vault_relative("../outside.md", root).is_err());
+    }
+
+    #[test]
+    fn vault_relative_accepts_paths_and_authored_strings() {
+        let root = Path::new("/vault");
+        assert_eq!(
+            path_to_vault_relative("/vault/projects", root).unwrap(),
+            Some("projects".to_string())
+        );
+        assert_eq!(
+            path_to_vault_relative("projects\\deep/", root).unwrap(),
+            Some("projects/deep".to_string())
+        );
+        assert_eq!(path_to_vault_relative(".", root).unwrap(), None);
+        assert_eq!(
+            path_to_vault_relative("./Projects", root).unwrap(),
+            Some("Projects".to_string())
+        );
+        assert_eq!(
+            path_to_vault_relative("./Projects/./Deep/", root).unwrap(),
+            Some("Projects/Deep".to_string())
+        );
+        assert!(path_to_vault_relative("../outside", root).is_err());
+        assert!(path_to_vault_relative("/outside/today.md", root).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn vault_relative_handles_non_utf8_paths_without_lossy_corruption() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt as _;
+
+        // Non-UTF-8 vault root with valid UTF-8 relative path succeeds via raw strip_prefix.
+        let non_utf8_root = Path::new(OsStr::from_bytes(b"/tmp/vault-\xff"));
+        let valid_child = non_utf8_root.join("notes/today.md");
+        assert_eq!(
+            path_to_vault_relative(&valid_child, non_utf8_root).unwrap(),
+            Some("notes/today.md".to_string())
+        );
+
+        // Non-UTF-8 segment inside the vault is rejected instead of corrupted to U+FFFD.
+        let root = Path::new("/vault");
+        let bad_child = root.join(OsStr::from_bytes(b"bad-\xff.md"));
+        assert!(path_to_vault_relative(&bad_child, root).is_err());
     }
 
     #[test]

@@ -93,6 +93,8 @@ impl Render for DatalithView {
             }
         }
 
+        self.ensure_dialogs(window, cx);
+
         let mut layout = h_flex().flex_1().min_h_0().relative();
 
         layout = layout.child(
@@ -107,17 +109,7 @@ impl Render for DatalithView {
                 .child(resizable_panel().child(self.render_editor_pane(cx))),
         );
 
-        if self.palette.open {
-            layout = layout.child(self.palette.render_overlay(cx));
-        }
-
-        if self.settings.open {
-            layout = layout.child(self.settings.render_overlay(cx));
-        }
-
-        if self.licenses.is_open() {
-            layout = layout.child(self.licenses.render_overlay(cx));
-        }
+        layout = self.attach_overlays(layout, cx);
 
         let vault_selector = self.vault_selector_focus_handle.clone();
         v_flex()
@@ -145,6 +137,37 @@ impl Render for DatalithView {
 }
 
 impl DatalithView {
+    /// Build the pending modal dialogs that need a window during render.
+    fn ensure_dialogs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_purpose_edit(window, cx);
+        self.ensure_batch_sort_confirm(window, cx);
+        let vault_root = self.root_path.clone();
+        self.settings
+            .ensure_ai_edits(vault_root.as_deref(), window, cx);
+    }
+
+    fn attach_overlays(&self, mut layout: gpui_kit::Div, cx: &Context<Self>) -> gpui_kit::Div {
+        if self.palette.open {
+            layout = layout.child(self.palette.render_overlay(cx));
+        }
+        if self.settings.open {
+            layout = layout.child(self.settings.render_overlay(cx));
+        }
+        if self.licenses.is_open() {
+            layout = layout.child(self.licenses.render_overlay(cx));
+        }
+        if self.purpose_edit.is_some() {
+            layout = layout.child(self.render_purpose_overlay(cx));
+        }
+        if self.batch_sort.as_ref().is_some_and(|batch| batch.open) {
+            layout = layout.child(self.render_batch_sort_overlay(cx));
+        }
+        if self.pending_batch_confirm.is_some() {
+            layout = layout.child(self.render_batch_sort_confirm_overlay(cx));
+        }
+        layout
+    }
+
     fn render_editor_pane(&self, cx: &Context<Self>) -> impl IntoElement {
         div()
             .size_full()

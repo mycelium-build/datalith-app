@@ -44,6 +44,13 @@
         ],
         "executionMode": "branch"
       }
+    },
+    {
+      "description": "deny.toml allows a single reqwest, and cargo-packager-updater still pulls 0.12: a 0.13 PR could only fail. When the cargo-packager-updater update moving to reqwest 0.13 fails license-compliance on reqwest duplicates, drop this rule in that PR.",
+      "matchPackageNames": [
+        "reqwest"
+      ],
+      "allowedVersions": "<0.13"
     }
   ],
   "customManagers": [
