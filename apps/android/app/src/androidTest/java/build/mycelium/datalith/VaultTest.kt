@@ -347,4 +347,47 @@ class VaultTest(private val tree: Uri) {
             folder.delete(path, id.toByteArray())
         }
     }
+
+    @Test fun damagedDraftIsQuarantinedAndExportable() {
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        val folder = Folder(context, tree)
+        val draft = java.io.File(context.noBackupFilesDir, digest(tree.toString().toByteArray()) + ".draft")
+        val export = UUID.randomUUID().toString() + ".bin"
+        val existing = context.noBackupFilesDir.listFiles().orEmpty().toSet()
+        check(!draft.exists())
+        folder.create(export, false, "before".toByteArray())
+        try {
+            for (bytes in listOf(byteArrayOf(), "{\"value\":\"cut short".toByteArray())) {
+                val scope = MainScope()
+                val vault = onMain { Vault(context, scope) }
+                check(draft.createNewFile())
+                draft.writeBytes(bytes)
+                try {
+                    onMain { vault.open(tree) }
+                    await("open complete") { !vault.busy }
+                    assertEquals(tree, onMain { vault.activeTree })
+                    assertNotNull(onMain { vault.error })
+                    assertFalse(draft.exists())
+                    val copy = kotlinx.coroutines.runBlocking { vault.offline(tree) }.also { assertFalse(it.failed) }
+                        .copies.single {
+                            val saved = java.io.File(it.backupPath)
+                            saved.parentFile == context.noBackupFilesDir && saved !in existing && saved.isFile &&
+                                saved.name.startsWith(draft.name + ".") && saved.readBytes().contentEquals(bytes)
+                        }
+                    await("damaged draft in recovery menu") { copy in vault.recoveryCopies }
+                    onMain { vault.error = null; vault.export(folder.uri(export), copy) }
+                    await("export") { !vault.busy }
+                    assertNull(onMain { vault.error })
+                    assertArrayEquals(bytes, folder.read(export))
+                    assertTrue(java.io.File(copy.backupPath).delete())
+                } finally {
+                    onMain { vault.close(); scope.cancel() }
+                    if (draft.exists() && draft.readBytes().contentEquals(bytes)) draft.delete()
+                }
+            }
+        } finally {
+            folder.delete(export, folder.read(export))
+        }
+    }
 }

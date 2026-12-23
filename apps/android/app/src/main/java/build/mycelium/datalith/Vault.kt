@@ -117,8 +117,9 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         if (core == null || catalog !== index) return
         val version = ++recoveryVersion
         val writable = !readOnly
+        val local = file
         val (undo, copies, links) = withContext(Dispatchers.IO) {
-            Triple(if (writable) index.undoOptions() else emptyList(), index.recoveryCopies(),
+            Triple(if (writable) index.undoOptions() else emptyList(), index.recoveryCopies() + local?.damaged().orEmpty(),
                 if (writable) index.pendingRelocation() else emptyList())
         }
         if (catalog !== index || version != recoveryVersion) return
@@ -309,9 +310,12 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     }
 
     internal suspend fun offline(tree: Uri) = withContext(Dispatchers.IO) {
-        val draft = runCatching { DraftFile(context.noBackupFilesDir, tree).read() }
+        val local = DraftFile(context.noBackupFilesDir, tree)
+        val draft = runCatching { local.read() }
         val backups = runCatching { privateRecoveryCopies(tree.toString()) }
-        Offline(tree, draft.getOrNull(), backups.getOrDefault(emptyList()), draft.isFailure || backups.isFailure)
+        val damaged = runCatching { local.damaged(includeCurrent = draft.isFailure) }
+        Offline(tree, draft.getOrNull(), backups.getOrDefault(emptyList()) + damaged.getOrDefault(emptyList()),
+            damaged.isFailure || backups.isFailure)
     }
 
     fun remove(item: Recent) = perform(leave = false) {
@@ -480,10 +484,20 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     private suspend fun restore(default: String?, reopen: Boolean = true) {
         expanded.addAll(prefs.getStringSet("folders:$identity", emptySet()).orEmpty())
         val saved = try {
-            withContext(Dispatchers.IO) { file?.read() }
-        } catch (e: Exception) {
-            close()
+            val local = file
+            withContext(Dispatchers.IO) { local?.read() }
+        } catch (e: CancellationException) {
             throw e
+        } catch (e: Exception) {
+            val local = requireNotNull(file)
+            try {
+                withContext(Dispatchers.IO) { local.quarantine() }
+            } catch (failure: IOException) {
+                close()
+                throw failure
+            }
+            error = text(TextKey.ERROR) + " · .draft\n" + text(TextKey.RECOVERY_COPIES)
+            null
         }
         val path = saved?.path ?: if (reopen) prefs.getString("file:$identity", default) else default
         prefs.edit { putString("last", identity) }

@@ -30,10 +30,22 @@ internal data class Draft(
 // Commit locally before returning from the input callback, even when the provider is still saving.
 internal class DraftFile(root: File, tree: Uri) {
     private val file = File(root, digest(tree.toString().toByteArray()) + ".draft")
+    private val prefix = file.name + "."
+
+    fun quarantine() {
+        val copy = File(file.parentFile, prefix + java.util.UUID.randomUUID() + ".json")
+        if (!file.renameTo(copy)) throw IOException(file.name)
+    }
+
+    fun damaged(includeCurrent: Boolean = false): List<RecoveryCopy> {
+        val files = file.parentFile?.listFiles() ?: throw IOException(file.name)
+        return files.filter { (includeCurrent && it == file) || (it.name.startsWith(prefix) && it.extension == "json") }
+            .map { RecoveryCopy(it.name, it.path, true) }
+    }
 
     fun read(): Draft? {
         if (!file.exists()) return null
-        val data = JSONObject(file.readText())
+        val data = JSONObject(file.readBytes().decodeToString(throwOnInvalidSequence = true))
         return Draft(data.getString("path"), data.getString("expected"), data.getString("value"),
             Input.valueOf(data.getString("input")), data.optString("line").toULongOrNull(),
             data.optString("date").ifEmpty { null }, data.optString("property").ifEmpty { null })
@@ -41,9 +53,13 @@ internal class DraftFile(root: File, tree: Uri) {
 
     fun write(draft: Draft) {
         val temp = File(file.path + ".new")
-        temp.writeText(JSONObject().put("path", draft.path).put("expected", draft.expected)
+        val bytes = JSONObject().put("path", draft.path).put("expected", draft.expected)
             .put("input", draft.input.name).put("line", draft.line?.toString()).put("date", draft.date)
-            .put("property", draft.property).put("value", draft.value).toString())
+            .put("property", draft.property).put("value", draft.value).toString().toByteArray()
+        temp.outputStream().use {
+            it.write(bytes)
+            it.fd.sync()
+        }
         if (!temp.renameTo(file)) throw IOException(file.name)
     }
 
