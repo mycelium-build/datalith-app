@@ -26,6 +26,18 @@ case "$mode" in
     *) echo "build-core: unknown mode $mode" >&2; exit 2 ;;
 esac
 
+# Cargo normally checks source mtimes. A restored file can have different bytes
+# with the same timestamp. Track each local crate's inputs through option_env!
+# so Cargo invalidates just that crate and its dependents, even in a shared target.
+fingerprint() {
+    find "$@" -type f -print0 | xargs -0 shasum -a 256 | LC_ALL=C sort | shasum -a 256
+}
+DATALITH_CORE_INPUTS=$(fingerprint crates/datalith-core/{src,Cargo.toml} CHANNEL)
+DATALITH_VAULT_INPUTS=$(fingerprint crates/datalith-vault/{src,Cargo.toml})
+DATALITH_MOBILE_INPUTS=$(fingerprint crates/datalith-mobile/{src,Cargo.toml,build.rs} \
+    scripts/bundle_docs.rs docs/vault assets/design/tokens.json assets/themes/datalith.json)
+export DATALITH_CORE_INPUTS DATALITH_VAULT_INPUTS DATALITH_MOBILE_INPUTS
+
 cargo build --locked --quiet -p datalith-uniffi-bindgen
 bindgen=$CARGO_TARGET_DIR/debug/uniffi-bindgen
 # Only what this script writes, so a wrong <out-dir> loses nothing else.

@@ -5,6 +5,9 @@
 //! one shows. Bindings are generated from the built library by `scripts/mobile/build-core.sh`.
 #![deny(warnings)]
 
+// scripts/mobile/build-core.sh detects edits that preserve timestamps.
+const _: Option<&str> = option_env!("DATALITH_MOBILE_INPUTS");
+
 mod documentation;
 mod palette;
 mod text;

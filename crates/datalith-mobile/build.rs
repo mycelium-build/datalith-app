@@ -1,6 +1,9 @@
 //! Embeds the documentation vault, as the desktop does, and the colours of the Datalith theme,
 //! each role resolved from the theme as `assets/design/tokens.json` says.
 
+// Recompile the build script itself if its inputs were restored with old mtimes.
+const _: Option<&str> = option_env!("DATALITH_MOBILE_INPUTS");
+
 #[path = "../../scripts/bundle_docs.rs"]
 mod bundle_docs;
 
@@ -20,6 +23,7 @@ const ROLES: [&str; 7] = [
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    println!("cargo:rerun-if-env-changed=DATALITH_MOBILE_INPUTS");
     bundle_docs::bundle_docs()?;
 
     let tokens = read("../../assets/design/tokens.json")?;
