@@ -83,7 +83,7 @@ fun Document(vault: Vault) {
         NewNoteTitle(vault, file)
         return
     }
-    BackHandler(enabled = vault.editing && !vault.showFiles) { vault.finishEditing() }
+    BackHandler(enabled = vault.editing && !vault.showFiles && !vault.showOutline) { vault.finishEditing() }
     vault.draft?.takeIf { it.input == Input.TASK || it.input == Input.SUBTASK }?.let { TaskSheet(vault, it, options) }
     BackHandler(enabled = !vault.showFiles && !vault.adding && !vault.searching && options.search) {
         options.search = false
@@ -100,6 +100,7 @@ fun Document(vault: Vault) {
         return
     }
     val hit = vault.passage
+    var destination by remember { mutableStateOf<NoteHeading?>(null) }
     val highlighted = remember(hit, reading, list, model) {
         if (list == null && reading == null) null else hit?.let {
             val index = passageIndex(it, vault.query, reading, list)
@@ -131,114 +132,150 @@ fun Document(vault: Vault) {
     // bottom system inset in that parent and pad the toolbar itself instead.
     val safe = WindowInsets.safeDrawing
     val pageInsets = if (readingPage) safe.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) else safe
-    Box(Modifier.fillMaxSize().windowInsetsPadding(pageInsets).imePadding()
-        .then(if (scroll != null) Modifier.nestedScroll(scroll) else Modifier)) {
-        if (file?.icon == "base" && editor == null) {
-            BasePage(vault, file) { board = it }
-        } else if (file?.icon == "image") {
-            val scrollImage = androidx.compose.foundation.rememberScrollState()
-            Box(Modifier.fillMaxSize().padding(bottom = Tokens.rowAndroid * 2)
-                .verticalScroll(scrollImage), contentAlignment = Alignment.Center) {
-                Media(vault, remember(file.path, vault.generation) { Images() }, Destination.Local(file.path), file.title)
-            }
-        } else if (editor != null) {
-            val focus = remember { FocusRequester() }
-            WritingPage(vault, editor, focus, model, blocks, position)
-            LaunchedEffect(editor) {
-                focus.requestFocus()
-                snapshotFlow { editor.field.text.toString() }.collect { editor.sync() }
-            }
-            return@Box
-        } else if (file?.icon != "note" || model != null || reading != null) {
-            val tap = if (model != null && vault.canEdit) remember(file?.path, source) {
-                ReadingTap(vault, state, position, source)
-            } else null
-            LazyColumn(Modifier.fillMaxSize().then(tap?.belowText ?: Modifier).onSizeChanged { height = it.height }, state = state, contentPadding = PaddingValues(top = Tokens.space6, bottom = inset)) {
-                item {
-                    Title(file?.title ?: text(when (vault.indexState) {
-                        IndexState.LOADING -> TextKey.LOADING
-                        IndexState.ERROR -> TextKey.UNAVAILABLE
-                        IndexState.EMPTY -> TextKey.EMPTY_VAULT
-                        else -> TextKey.CHOOSE
-                    }),
-                        Modifier.passage(highlighted == 0).fillMaxWidth().pointerInput(behavior) {
-                            detectTapGestures { behavior.state.offset = 0f }
-                        }.padding(horizontal = margin, vertical = Tokens.space2),
-                        serif = file != null && fonts.serifTitle)
+    val sections = model?.headings.orEmpty()
+    val anchor by remember(state, editor, blocks, headers) { derivedStateOf {
+        if (editor != null) editor.field.selection.start.toUInt()
+        else if (!state.canScrollBackward) blocks.firstOrNull()?.sourceStart ?: 0u
+        else {
+            val middle = state.layoutInfo.viewportStartOffset + state.layoutInfo.viewportSize.height / 3
+            val row = state.layoutInfo.visibleItemsInfo.lastOrNull { it.offset <= middle }?.index ?: 0
+            blocks.getOrNull(row - headers)?.sourceStart ?: 0u
+        }
+    } }
+    val active = remember(sections, destination, anchor) {
+        if (sections.isEmpty()) -1 else currentHeading(sections, destination?.position ?: anchor)?.toInt() ?: -1
+    }
+    val jumpIndex = remember(destination, blocks, headers) {
+        destination?.let { heading ->
+            blocks.indexOfFirst { it.sourceStart == heading.position && it.content is BlockContent.Heading }
+                .takeIf { it >= 0 }?.plus(headers)
+        }
+    }
+    LaunchedEffect(destination) {
+        val section = destination ?: return@LaunchedEffect
+        if (editor != null) editor.field.edit { selection = TextRange(section.position.toInt().coerceIn(0, length)) }
+        else if (jumpIndex != null) state.scrollToItem(jumpIndex, -state.layoutInfo.viewportSize.height / 3)
+        kotlinx.coroutines.delay(1800)
+        destination = null
+    }
+    Outline(vault, sections, active, jump = { destination = it }) { permanent ->
+        val menu = sections.size >= 2 && !permanent
+        Box(Modifier.fillMaxSize().windowInsetsPadding(pageInsets).imePadding()
+            .then(if (scroll != null) Modifier.nestedScroll(scroll) else Modifier)) {
+            if (file?.icon == "base" && editor == null) {
+                BasePage(vault, file) { board = it }
+            } else if (file?.icon == "image") {
+                val scrollImage = androidx.compose.foundation.rememberScrollState()
+                Box(Modifier.fillMaxSize().padding(bottom = Tokens.rowAndroid * 2)
+                    .verticalScroll(scrollImage), contentAlignment = Alignment.Center) {
+                    Media(vault, remember(file.path, vault.generation) { Images() }, Destination.Local(file.path), file.title)
                 }
-                when {
-                    list != null -> checklist(vault, source, options, list, highlighted)
-                    model != null -> structured(vault, source, model, rows, images, highlighted, tap)
-                    reading != null -> note(vault, reading, highlighted)
+            } else if (editor != null) {
+                val focus = remember { FocusRequester() }
+                WritingPage(vault, editor, focus, model, blocks, position)
+                LaunchedEffect(editor) {
+                    focus.requestFocus()
+                    snapshotFlow { editor.field.text.toString() }.collect { editor.sync() }
                 }
-            }
-        }
-        val bottom = Modifier.align(Alignment.BottomCenter)
-            .then(if (readingPage) Modifier.windowInsetsPadding(safe.only(WindowInsetsSides.Bottom)) else Modifier)
-        if (isList) {
-            val deletion = options.deletion
-            if (deletion != null && source == deletion.source && !vault.composing) {
-                Snackbar(Modifier.align(Alignment.BottomCenter).padding(bottom = inset, start = margin, end = margin),
-                    action = {
-                        TextButton({ vault.transform(source, { undoTaskDeletion(it, deletion) }) {
-                            options.deletion = null
-                            options.collapsed.clear()
-                        } }, enabled = !vault.busy) { Text(text(TextKey.UNDO)) }
-                    }, dismissAction = { Tool(TextKey.CLOSE, "close") { options.deletion = null } }) {
-                    Text(text(TextKey.TASK_DELETED))
-                }
-            }
-        }
-        val input = vault.cell
-        if (input != null) {
-            CellBar(vault, input, bottom)
-            return@Box
-        }
-        if (vault.lastEdit != null && !vault.composing) {
-            Snackbar(Modifier.align(Alignment.BottomCenter).padding(bottom = Tokens.rowAndroid * 2 + Tokens.space4,
-                start = margin, end = margin), action = {
-                TextButton(vault::undoBaseChange, enabled = !vault.busy) { Text(text(TextKey.UNDO)) }
-            }, dismissAction = { Tool(TextKey.CLOSE, "close") { vault.lastEdit = null } }) {
-                Text(text(TextKey.CHANGE_SAVED))
-            }
-        }
-        if (vault.adding) {
-            TaskInput(vault, bottom) { options.reset(); reveal = true }
-        } else {
-            val actions: @Composable RowScope.() -> Unit = {
-                    History(vault, -1)
-                    History(vault, 1)
-                    Tool(TextKey.SEARCH, "search") { vault.searching = true }
-                    if (isList) {
-                        TaskMenus(options) { scope.launch { state.scrollToItem(0) } }
-                    } else if (file?.icon == "base") {
-                        if (!vault.readOnly) {
-                            RenameBase(vault, file)
-                            board?.let { AddCard(vault, it) }
-                        }
-                    } else if (file != null) {
-                        Tool(TextKey.SHARE, "download") {
-                            vault.share(context, file)
-                        }
+                return@Box
+            } else if (file?.icon != "note" || model != null || reading != null) {
+                val tap = if (model != null && vault.canEdit) remember(file?.path, source) {
+                    ReadingTap(vault, state, position, source)
+                } else null
+                LazyColumn(Modifier.fillMaxSize().then(tap?.belowText ?: Modifier).onSizeChanged { height = it.height }, state = state, contentPadding = PaddingValues(top = Tokens.space6, bottom = inset)) {
+                    item {
+                        Title(file?.title ?: text(when (vault.indexState) {
+                            IndexState.LOADING -> TextKey.LOADING
+                            IndexState.ERROR -> TextKey.UNAVAILABLE
+                            IndexState.EMPTY -> TextKey.EMPTY_VAULT
+                            else -> TextKey.CHOOSE
+                        }),
+                            Modifier.passage(highlighted == 0).fillMaxWidth().semantics {
+                                if (menu) customActions = listOf(CustomAccessibilityAction(text(TextKey.OUTLINE)) {
+                                    vault.showOutline = true
+                                    true
+                                })
+                            }.pointerInput(behavior) {
+                                detectTapGestures { behavior.state.offset = 0f }
+                            }.padding(horizontal = margin, vertical = Tokens.space2),
+                            serif = file != null && fonts.serifTitle)
                     }
+                    when {
+                        list != null -> checklist(vault, source, options, list, highlighted)
+                        model != null -> structured(vault, source, model, rows, images, jumpIndex ?: highlighted, tap)
+                        reading != null -> note(vault, reading, highlighted)
+                    }
+                }
             }
-            val padding = PaddingValues(horizontal = Tokens.space2)
-            if (!vault.canEdit || file == null) {
-                HorizontalFloatingToolbar(true, modifier = bottom.padding(bottom = Tokens.space4).height(Tokens.rowAndroid + Tokens.space4),
-                    contentPadding = padding, scrollBehavior = scroll, content = actions)
+            val bottom = Modifier.align(Alignment.BottomCenter)
+                .then(if (readingPage) Modifier.windowInsetsPadding(safe.only(WindowInsetsSides.Bottom)) else Modifier)
+            if (isList) {
+                val deletion = options.deletion
+                if (deletion != null && source == deletion.source && !vault.composing) {
+                    Snackbar(Modifier.align(Alignment.BottomCenter).padding(bottom = inset, start = margin, end = margin),
+                        action = {
+                            TextButton({ vault.transform(source, { undoTaskDeletion(it, deletion) }) {
+                                options.deletion = null
+                                options.collapsed.clear()
+                            } }, enabled = !vault.busy) { Text(text(TextKey.UNDO)) }
+                        }, dismissAction = { Tool(TextKey.CLOSE, "close") { options.deletion = null } }) {
+                        Text(text(TextKey.TASK_DELETED))
+                    }
+                }
+            }
+            val input = vault.cell
+            if (input != null) {
+                CellBar(vault, input, bottom)
+                return@Box
+            }
+            if (vault.lastEdit != null && !vault.composing) {
+                Snackbar(Modifier.align(Alignment.BottomCenter).padding(bottom = Tokens.rowAndroid * 2 + Tokens.space4,
+                    start = margin, end = margin), action = {
+                    TextButton(vault::undoBaseChange, enabled = !vault.busy) { Text(text(TextKey.UNDO)) }
+                }, dismissAction = { Tool(TextKey.CLOSE, "close") { vault.lastEdit = null } }) {
+                    Text(text(TextKey.CHANGE_SAVED))
+                }
+            }
+            if (vault.adding) {
+                TaskInput(vault, bottom) { options.reset(); reveal = true }
             } else {
-                val primary = if (isList) TextKey.ADD else TextKey.EDIT
-                HorizontalFloatingToolbar(true, modifier = bottom, contentPadding = padding,
-                    scrollBehavior = scroll, content = actions, floatingActionButton = {
-                        FloatingActionButton(modifier = Modifier.named(primary),
-                            containerColor = rgba(colors().accent), contentColor = rgba(colors().textOnAccent),
-                            onClick = {
-                                if (isList) vault.beginTask()
-                                else {
-                                    vault.beginEditing(if (file.icon == "base") 0 else position.enter(state, blocks, headers, blockPadding))
-                                }
-                            }) { Pixel(if (isList) "plus" else "pen") }
-                    })
+                val actions: @Composable RowScope.() -> Unit = {
+                        History(vault, -1)
+                        History(vault, 1)
+                        Tool(TextKey.SEARCH, "search") { vault.searching = true }
+                        if (isList) {
+                            TaskMenus(options) { scope.launch { state.scrollToItem(0) } }
+                        } else if (file?.icon == "base") {
+                            if (!vault.readOnly) {
+                                RenameBase(vault, file)
+                                board?.let { AddCard(vault, it) }
+                            }
+                        } else if (file != null && menu) {
+                            HeadingMenu(vault) { vault.share(context, file) }
+                        } else if (file != null) {
+                            Tool(TextKey.SHARE, "download") {
+                                vault.share(context, file)
+                            }
+                        }
+                }
+                val padding = PaddingValues(horizontal = Tokens.space2)
+                if (!vault.canEdit || file == null) {
+                    HorizontalFloatingToolbar(true, modifier = bottom.padding(bottom = Tokens.space4).height(Tokens.rowAndroid + Tokens.space4),
+                        contentPadding = padding, scrollBehavior = scroll, content = actions)
+                } else {
+                    val primary = if (isList) TextKey.ADD else TextKey.EDIT
+                    HorizontalFloatingToolbar(true, modifier = bottom, contentPadding = padding,
+                        scrollBehavior = scroll, content = actions, floatingActionButton = {
+                            FloatingActionButton(modifier = Modifier.named(primary),
+                                containerColor = rgba(colors().accent), contentColor = rgba(colors().textOnAccent),
+                                onClick = {
+                                    if (isList) vault.beginTask()
+                                    else {
+                                        vault.beginEditing(if (file.icon == "base") 0 else position.enter(state, blocks, headers, blockPadding))
+                                    }
+                                }) { Pixel(if (isList) "plus" else "pen") }
+                        })
+                }
             }
         }
     }

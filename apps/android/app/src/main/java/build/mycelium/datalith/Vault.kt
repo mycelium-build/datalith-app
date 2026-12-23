@@ -36,6 +36,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     private val pauseChecks = MutableStateFlow(false)
     private var idle: Job? = null
     internal var childDrag = false
+    internal var childForward = false
+    internal var showOutline by mutableStateOf(false)
     var touching = false
         set(value) {
             field = value
@@ -371,6 +373,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         conflict = false
         editor = null
         lastEdit = null
+        showOutline = false
         positions.clear()
         lastRevealed = null
         generation++
@@ -570,6 +573,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         passage = null
         source = content
         current = entry
+        showOutline = false
         lastEdit = null
         reveal(entry)
         rememberFolders()
