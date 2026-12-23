@@ -320,6 +320,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_dotted_titles();
     check_interrupted_restore();
     check_reopening();
+    check_stage_cleanup();
     check_retained_copy(&data);
     check_during_scan();
     check_hanging_read();
@@ -1142,5 +1143,82 @@ fn check_retained_copy(data: &Path) {
     );
     assert_eq!(catalog.recovery_copies().unwrap().len(), 0);
     drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_stage_cleanup() {
+    let dir = scratch("stage-cleanup");
+    let file = dir.join("Note.md");
+    let stage = |catalog: &MobileCatalog| {
+        let copy = catalog.recovery_copies().unwrap().pop().unwrap();
+        let id = Path::new(&copy.backup_path)
+            .parent()
+            .unwrap()
+            .file_name()
+            .unwrap()
+            .to_string_lossy();
+        dir.join(format!("Datalith-restore-{id}-1"))
+    };
+    let reopen = |provider: Directory| {
+        let catalog = Arc::new(MobileVault::new(
+            Box::new(Directory {
+                root: dir.clone(),
+                ..provider
+            }),
+            false,
+        ))
+        .open_catalog(&dir.to_string_lossy())
+        .unwrap();
+        assert_ne!(wait(&catalog), IndexState::Error);
+        catalog
+    };
+    for (bytes, restart, keep) in [
+        ("01234", false, false),
+        ("0123456789", true, false),
+        ("0123", true, false),
+        ("foreign", true, true),
+    ] {
+        fs::write(&file, "0123456789").unwrap();
+        let mut catalog = reopen(Directory {
+            interrupt: true.into(),
+            ..Directory::default()
+        });
+        catalog.delete_item("Note.md").unwrap();
+        assert!(catalog.undo_delete().is_err());
+        let temporary = stage(&catalog);
+        // Recreate the provider state after a kill before the publishing rename.
+        fs::write(&temporary, bytes).unwrap();
+        if restart {
+            drop(catalog);
+            catalog = reopen(Directory::default());
+            assert_eq!(temporary.exists(), keep);
+        }
+        assert_eq!(catalog.undo_delete().unwrap(), "Note.md");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "0123456789");
+        assert_eq!(temporary.exists(), keep);
+        if keep {
+            assert_eq!(fs::read_to_string(&temporary).unwrap(), bytes);
+        }
+    }
+    for occupied in [false, true] {
+        let folder = dir.join("Folder");
+        fs::create_dir(&folder).unwrap();
+        let catalog = reopen(Directory {
+            refuse_create: true,
+            ..Directory::default()
+        });
+        catalog.delete_item("Folder").unwrap();
+        assert!(catalog.undo_delete().is_err());
+        let temporary = stage(&catalog);
+        fs::create_dir(&temporary).unwrap();
+        if occupied {
+            fs::write(temporary.join("other"), "foreign").unwrap();
+        }
+        drop(catalog);
+        let catalog = reopen(Directory::default());
+        assert_eq!(temporary.exists(), occupied);
+        assert_eq!(catalog.undo_delete().unwrap(), "Folder");
+        fs::remove_dir(folder).unwrap();
+    }
     fs::remove_dir_all(dir).unwrap();
 }

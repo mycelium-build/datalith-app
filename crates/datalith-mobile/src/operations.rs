@@ -23,15 +23,57 @@ struct Deleted {
 }
 
 impl Deleted {
-    // A provider can fail after writing only a prefix. Never use a matching
-    // prefix at the destination as evidence that the file belongs to this undo.
-    fn restore(&mut self, vault: &MobileVault, files: &mut Snapshot) -> Result<(), VaultError> {
-        let entries = vault.entries()?;
+    fn stage_name(&self, item: &Entry) -> Result<String, VaultError> {
         let id = self
             .backup
             .file_name()
             .ok_or(VaultError::Unavailable)?
             .to_string_lossy();
+        Ok(Path::new(&item.parent)
+            .join(format!("Datalith-restore-{id}-{}", self.attempt))
+            .to_string_lossy()
+            .into_owned())
+    }
+
+    fn clean_stage(&mut self, vault: &MobileVault) -> Result<(), VaultError> {
+        let (Some(stage), Some(item)) = (&self.publishing, self.removed.last()) else {
+            return Ok(());
+        };
+        if *stage != self.stage_name(item)? {
+            return Err(VaultError::Conflict);
+        }
+        let (entries, excluded) = vault.listing(None)?;
+        let Some(found) = entries.iter().find(|e| e.path == *stage) else {
+            // A vanished stage can mean a successful publish with a lost reply.
+            return Ok(());
+        };
+        if item.folder && found.folder {
+            if !entries
+                .iter()
+                .any(|e| e.path != *stage && Path::new(&e.path).starts_with(stage))
+                && !excluded.iter().any(|p| Path::new(p).starts_with(stage))
+            {
+                vault.provider.delete(stage.clone(), None)?;
+            }
+        } else if !item.folder && !found.folder {
+            let bytes = vault.provider.read(stage.clone())?;
+            if fs::read(self.backup.join(&item.path))
+                .map_err(unavailable)?
+                .starts_with(&bytes)
+            {
+                vault.provider.delete(stage.clone(), Some(bytes))?;
+            }
+        }
+        // A changed file or a nonempty directory is no longer ours to clean.
+        self.publishing = None;
+        self.checkpoint(false)
+    }
+
+    // A provider can fail after writing only a prefix. Never use a matching
+    // prefix at the destination as evidence that the file belongs to this undo.
+    fn restore(&mut self, vault: &MobileVault, files: &mut Snapshot) -> Result<(), VaultError> {
+        self.clean_stage(vault)?;
+        let entries = vault.entries()?;
         while let Some(item) = self.removed.last().cloned() {
             let data = if item.folder {
                 Vec::new()
@@ -49,10 +91,7 @@ impl Deleted {
             if !published {
                 check_destination(&entries, &item.path)?;
                 self.attempt = self.attempt.checked_add(1).ok_or(VaultError::Unavailable)?;
-                let stage = Path::new(&item.parent)
-                    .join(format!("Datalith-restore-{id}-{}", self.attempt))
-                    .to_string_lossy()
-                    .into_owned();
+                let stage = self.stage_name(&item)?;
                 check_destination(&entries, &stage)?;
                 self.publishing = Some(stage.clone());
                 self.checkpoint(false)?;

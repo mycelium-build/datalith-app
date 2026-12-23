@@ -110,6 +110,30 @@ impl MobileCatalog {
         Ok(lock)
     }
 
+    pub(crate) fn clean_restore_stages(&self) -> Result<(), VaultError> {
+        let dir = datalith_vault::environment::vault_dir(&self.index.root())
+            .map_err(unavailable)?
+            .join("recovery");
+        if !dir.try_exists().map_err(unavailable)? {
+            return Ok(());
+        }
+        let vault = self.vault()?;
+        let _guard = vault.writable()?;
+        let _lock = self.operation_lock()?;
+        for entry in fs::read_dir(dir).map_err(unavailable)? {
+            let entry = entry.map_err(unavailable)?;
+            let backup = entry.path();
+            if entry.file_type().map_err(unavailable)?.is_dir()
+                && backup.join(".cursor").try_exists().map_err(unavailable)?
+            {
+                let (_, mut deleted) = Deleted::load(&backup, vault)?;
+                // One offline item must not prevent cleanup of other attempts.
+                let _ = deleted.clean_stage(vault);
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn history(&self, expire: bool) -> Result<Vec<Deleted>, VaultError> {
         let vault = self.vault()?;
         let root =

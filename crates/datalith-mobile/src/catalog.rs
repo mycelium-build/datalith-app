@@ -341,6 +341,7 @@ impl MobileCatalog {
 
     fn scan(&self) -> Result<(), VaultError> {
         // Preserve unresolved work for retry without disabling the whole vault.
+        let _ = self.clean_restore_stages();
         let _ = self.recover_move();
         let mut result = self.reconcile();
         loop {
