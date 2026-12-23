@@ -3,8 +3,13 @@ package build.mycelium.datalith
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -22,7 +27,10 @@ class FunctionTests {
         open.assertIsDisplayed()
         keep("before")
         open.performClick()
-        compose.onNodeWithText("Datalith Documentation").assertIsDisplayed()
+        val reader = hasAnyAncestor(hasScrollToIndexAction()) and !hasClickAction()
+        compose.onNode(reader and hasText("Welcome")).assertIsDisplayed()
+        compose.onNode(reader and hasText("Datalith Documentation")).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Edit").assertDoesNotExist()
         compose.onNodeWithText("You are reading", substring = true).assertIsDisplayed()
         keep("after")
     }
