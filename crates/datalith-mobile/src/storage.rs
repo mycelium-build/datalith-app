@@ -214,6 +214,17 @@ impl MobileVault {
         self.create_available(path, data, true)
     }
 
+    /// Save a conflict version without interpreting its bytes as a text document.
+    /// # Errors
+    /// Refuses read-only vaults, unsafe paths and unverifiable provider writes.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "UniFFI maps owned bytes to Kotlin ByteArray like DocumentProvider.read"
+    )]
+    pub fn save_copy_bytes(&self, path: &str, data: Vec<u8>) -> Result<String, VaultError> {
+        self.create_available_bytes(path, &data, true)
+    }
+
     /// # Errors
     /// Rejects invalid names and occupied destinations.
     pub fn create_item(
@@ -255,6 +266,15 @@ impl MobileVault {
         data: &str,
         fallback: bool,
     ) -> Result<String, VaultError> {
+        self.create_available_bytes(path, data.as_bytes(), fallback)
+    }
+
+    fn create_available_bytes(
+        &self,
+        path: &str,
+        data: &[u8],
+        fallback: bool,
+    ) -> Result<String, VaultError> {
         validate(path)?;
         let _guard = self.writable()?;
         let (mut parent, name) = path.rsplit_once('/').unwrap_or(("", path));
@@ -281,12 +301,20 @@ impl MobileVault {
         .to_string_lossy()
         .into_owned();
         crate::files::check_destination(&entries, &copy)?;
-        self.provider
-            .create(copy.clone(), false, data.as_bytes().to_vec())?;
-        if self.provider.read(copy.clone())? != data.as_bytes() {
+        self.provider.create(copy.clone(), false, data.to_vec())?;
+        if self.provider.read(copy.clone())? != data {
             return Err(VaultError::Unavailable);
         }
-        self.saved((&copy).into(), data);
+        if let Ok(text) = std::str::from_utf8(data) {
+            self.saved((&copy).into(), text);
+        } else if datalith_core::file_types::FileKind::for_path(std::path::Path::new(&copy))
+            .is_some()
+        {
+            self.changed(
+                Vec::new(),
+                datalith_vault::source::Snapshot::from([((&copy).into(), None)]),
+            );
+        }
         Ok(copy)
     }
 }

@@ -2913,3 +2913,36 @@ mod ranges {
         }
     }
 }
+
+#[test]
+fn raw_conflict_copies_preserve_both_versions() {
+    let dir = scratch("raw-copy");
+    fs::create_dir(dir.join("Here")).unwrap();
+    let vault = open(&dir, false);
+    for name in ["Photo.png", "Draft.md", "Paper.pdf"] {
+        let path = format!("Here/{name}");
+        let bytes = [255, 0, 254, 1];
+        fs::write(dir.join(&path), [0, 255, 1]).unwrap();
+        let copy = vault.save_copy_bytes(&path, bytes.to_vec()).unwrap();
+        assert_ne!(copy, path);
+        assert!(copy.starts_with("Here/"));
+        assert_eq!(fs::read(dir.join(&copy)).unwrap(), bytes);
+        let another = vault
+            .save_copy_bytes(&format!("Here/Gone/{name}"), vec![1, 2])
+            .unwrap();
+        assert_ne!(another, copy);
+        assert_eq!(fs::read(dir.join(another)).unwrap(), [1, 2]);
+        assert_eq!(fs::read(dir.join(&path)).unwrap(), [0, 255, 1]);
+        assert!(
+            open(&dir, true)
+                .save_copy_bytes(&path, bytes.to_vec())
+                .is_err()
+        );
+    }
+    assert!(vault.save_copy_bytes("../other.png", vec![]).is_err());
+    assert_eq!(
+        datalith_mobile::text(TextKey::ExportBeforeRemoval),
+        "This vault has private drafts or copies. Export them before removing it from Recents."
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
