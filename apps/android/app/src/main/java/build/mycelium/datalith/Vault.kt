@@ -4,12 +4,18 @@ import android.content.Context
 import androidx.core.content.edit
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import androidx.core.net.toUri
 import androidx.compose.runtime.*
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
 import org.json.JSONArray
 import java.io.IOException
+import java.io.File
+import androidx.compose.ui.text.TextRange
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class Recent(val tree: Uri, val name: String)
 
@@ -20,40 +26,145 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     private var core: MobileVault? = null
     private var catalog: MobileCatalog? = null
     private var indexing: Job? = null
+    private var verification: Job? = null
+    private var foreground by mutableStateOf(true)
+    private var typing by mutableStateOf(false)
+    private var idle: Job? = null
+    var touching by mutableStateOf(false)
+    var verifying by mutableStateOf(false)
+        private set
+    var skipped by mutableStateOf(emptyList<String>())
+        private set
+
+    fun interaction() {
+        typing = true
+        idle?.cancel()
+        idle = scope.launch { delay(300); typing = false }
+    }
+
+    fun pause() {
+        foreground = false
+        background()
+    }
+
+    private fun verify(index: MobileCatalog, provider: Folder) {
+        verification = scope.launch {
+            val activity = launch {
+                snapshotFlow { !foreground || touching || typing || busy }.collectLatest { pause ->
+                    withContext(Dispatchers.IO) { index.setVerificationPaused(pause) }
+                }
+            }
+            try {
+                provider.scanning {
+                    while (isActive) {
+                        val progress = withContext(Dispatchers.IO) { index.verificationRemaining() }
+                        when (progress.state) {
+                            VerificationState.FAILED -> { indexState = IndexState.ERROR; break }
+                            VerificationState.FINISHED -> {
+                                skipped = withContext(Dispatchers.IO) { index.skippedFiles() }
+                                if (verifying) {
+                                    results = null
+                                    generation++
+                                }
+                                break
+                            }
+                            else -> { verifying = true; delay(200) }
+                        }
+                    }
+                }
+            } finally {
+                activity.cancel()
+                if (catalog === index && isActive) verifying = false
+            }
+        }
+    }
+
     var indexState by mutableStateOf(IndexState.LOADING)
         private set
 
+    var undoOptions by mutableStateOf(emptyList<UndoOption>())
+    var recoveryCopies by mutableStateOf(emptyList<RecoveryCopy>())
+    var notice by mutableIntStateOf(0)
+    var pending by mutableStateOf(emptyList<String>())
+    var saveError by mutableStateOf(false)
+    var lostAccess by mutableStateOf(false)
+    var generation by mutableIntStateOf(0)
+    private var recoveryVersion = 0
+
+    private suspend fun recovery(index: MobileCatalog) {
+        if (core == null || catalog !== index) return
+        val version = ++recoveryVersion
+        val writable = !readOnly
+        val (undo, copies, links) = withContext(Dispatchers.IO) {
+            Triple(if (writable) index.undoOptions() else emptyList(), index.recoveryCopies(),
+                if (writable) index.pendingRelocation() else emptyList())
+        }
+        if (catalog !== index || version != recoveryVersion) return
+        undoOptions = undo
+        recoveryCopies = copies
+        pending = links
+    }
+
+    fun acknowledge(paths: List<String>) = perform(leave = false) {
+        val index = catalog ?: return@perform
+        if (withContext(Dispatchers.IO) { index.acknowledgeRelocation(paths) }) notice++
+        recovery(index)
+    }
+
     fun refreshIndex() {
-        if (name.isEmpty()) return
+        if (name.isEmpty() || indexing?.isActive == true) return
         val session = core
         val identity = activeTree
+        val provider = folder
         val previous = catalog
+        verification?.cancel()
+        verifying = false
+        skipped = emptyList()
         results = null
-        indexing?.cancel()
         indexState = IndexState.LOADING
         indexing = scope.launch {
             try {
-                val (index, tree) = withContext(Dispatchers.IO) {
-                    val opened = when {
-                        previous != null -> previous.also { if (session != null) it.refresh() }
-                        session != null -> session.openCatalog(identity.toString())
-                        else -> documentationCatalog()
+                val revision = generation
+                if (session != null && previous != null) {
+                    // The document and tree are usable even while a full text scan runs.
+                    val active = current
+                    if (active != null && !composing && !busy) {
+                        val latest = withContext(Dispatchers.IO) { runCatching { session.readText(active.path) } }
+                        if (current == active && !busy && !composing && generation == revision) {
+                            latest.onSuccess { source = it }.onFailure { error = text(TextKey.UNAVAILABLE) }
+                        }
                     }
-                    opened to session?.entries()
+                }
+                val (index, state) = withContext(Dispatchers.IO) {
+                    if (provider == null || session == null) {
+                        val index = previous ?: documentationCatalog()
+                        while (index.state() == IndexState.LOADING) delay(50)
+                        index to index.state()
+                    } else provider.scanning {
+                        val index = previous?.also { it.refresh() } ?: session.openCatalog(identity.toString())
+                        while (index.state() == IndexState.LOADING) delay(50)
+                        index to index.state()
+                    }
                 }
                 catalog = index
-                if (tree != null) entries = tree
-                indexState = withContext(Dispatchers.IO) {
-                    while (index.state() == IndexState.LOADING) delay(50)
-                    index.state()
+                if (session != null) {
+                    val tree = withContext(Dispatchers.IO) { index.scanTree() }
+                    if (generation == revision && tree != null) entries = tree
                 }
+                generation++
+                indexState = state
+                if (provider != null) verify(index, provider)
+                recovery(index)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 indexState = IndexState.ERROR
+                if (session != null) lostAccess = !hasGrant(identity)
             }
         }
     }
+
+    private fun hasGrant(tree: Uri?) = resolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission }
 
     val activeTree get() = folder?.tree
     var name by mutableStateOf("")
@@ -68,13 +179,44 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     var passage by mutableStateOf<RankedHit?>(null)
     var results by mutableStateOf<List<RankedHit>?>(null)
     var searching by mutableStateOf(false)
-    var adding by mutableStateOf(false)
-    var editing by mutableStateOf(false)
-    var naming by mutableStateOf(false)
+    internal var editor by mutableStateOf<Editor?>(null)
+        private set
+    internal var draft by mutableStateOf<Draft?>(null)
+        private set
+    val naming get() = draft?.input == Input.NAME
+    val editing get() = editor != null
+    val adding get() = draft?.input == Input.ADD
+    val composing get() = draft != null
+    var conflict by mutableStateOf(false)
+    private var file: DraftFile? = null
+    private var timer: Job? = null
+    private var deadline: Long? = null
+    private val writing = Mutex()
+    private val identity get() = activeTree?.toString() ?: "documentation"
+    internal val positions = mutableMapOf<String, Pair<Int, Int>>()
+    private fun rememberFile() {
+        prefs.edit {
+            putString("last", identity)
+            putString("file:$identity", current?.path)
+        }
+    }
+    fun rememberFolders() {
+        prefs.edit { putStringSet("folders:$identity", expanded.toSet()) }
+    }
+    fun resume() {
+        foreground = true
+        if (busy) return
+        if (name.isNotEmpty()) refreshIndex()
+        else when (val last = prefs.getString("last", null)) {
+            null -> Unit
+            "documentation" -> documentation(reopen = true)
+            else -> open(last.toUri())
+        }
+    }
     var deleted by mutableStateOf<Entry?>(null)
     var showFiles by mutableStateOf(false)
     val expanded = mutableStateListOf<String>()
-    private val back = mutableStateListOf<Entry>()
+    val back = mutableStateListOf<Entry>()
     val forward = mutableStateListOf<Entry>()
     val readOnly get() = folder?.writable != true
     var recents by mutableStateOf(
@@ -100,11 +242,15 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         resolver.releasePersistableUriPermission(item.tree, flags)
     }
 
-    private fun perform(action: suspend () -> Unit) {
-        if (busy) return
+    private fun perform(leave: Boolean = true, action: suspend () -> Unit) {
+        if (busy || (leave && composing && !editing)) return
+        busy = true
         scope.launch {
-            busy = true
             try {
+                if (leave && editing) {
+                    if (!flush()) return@launch
+                    endInput()
+                }
                 action()
             } catch (e: CancellationException) {
                 throw e
@@ -125,9 +271,33 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         }
     }
 
+    fun home() = perform {
+        prefs.edit { remove("last") }
+        close()
+    }
+
     fun close() {
+        timer?.cancel()
+        deadline = null
+        file = null
+        draft = null
+        conflict = false
+        editor = null
+        positions.clear()
+        generation++
+        undoOptions = emptyList()
+        recoveryCopies = emptyList()
+        pending = emptyList()
+        lostAccess = false
+        saveError = false
         results = null
         indexing?.cancel()
+        verification?.cancel()
+        idle?.cancel()
+        typing = false
+        touching = false
+        verifying = false
+        skipped = emptyList()
         catalog?.close()
         catalog = null
         core?.close()
@@ -141,25 +311,41 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         back.clear()
         forward.clear()
         showFiles = false
-        naming = false
         deleted = null
-        editing = false
-        adding = false
         searching = false
         query = ""
         passage = null
     }
 
-    fun open(tree: Uri) = perform {
-        val (newFolder, session, loaded) = withContext(Dispatchers.IO) {
-            try {
+    fun open(tree: Uri) = perform(leave = !composing || tree != activeTree) {
+        if (composing && tree == activeTree) {
+            withContext(Dispatchers.IO) {
                 resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            } catch (_: SecurityException) {
-                resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val value = Folder(context, tree)
-            val opened = MobileVault(value, !value.writable)
-            Triple(value, opened, opened.entries())
+            lostAccess = false
+            background()
+            return@perform
+        }
+        val (newFolder, session, loaded) = try {
+            withContext(Dispatchers.IO) {
+                try {
+                    resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                } catch (_: SecurityException) {
+                    resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val value = Folder(context, tree)
+                val opened = MobileVault(value, !value.writable)
+                try {
+                    Triple(value, opened, opened.entries())
+                } catch (e: Exception) {
+                    opened.close()
+                    throw e
+                }
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            lostAccess = true
+            return@perform
         }
         close()
         core = session
@@ -167,20 +353,54 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         name = newFolder.name
         entries = loaded
         update(listOf(Recent(tree, name)) + recents.filterNot { it.tree == tree })
+        file = DraftFile(context.noBackupFilesDir, tree)
         showFiles = true
         refreshIndex()
+        restore(null)
     }
 
-    fun documentation() = perform {
+    fun documentation(reopen: Boolean = false) = perform {
         val (note, tree) = withContext(Dispatchers.IO) {
             openDocumentation() to fileTree(documentationPaths(), emptyList())
         }
         close()
         entries = tree
         name = note.vault
-        current = entries.first { it.path == "Welcome.md" }
-        source = note.text
         refreshIndex()
+        restore("Welcome.md", reopen)
+    }
+
+    private suspend fun restore(default: String?, reopen: Boolean = true) {
+        expanded.addAll(prefs.getStringSet("folders:$identity", emptySet()).orEmpty())
+        val saved = try {
+            withContext(Dispatchers.IO) { file?.read() }
+        } catch (e: Exception) {
+            close()
+            throw e
+        }
+        val path = saved?.path ?: if (reopen) prefs.getString("file:$identity", default) else default
+        prefs.edit { putString("last", identity) }
+        if (path == null) return
+        val entry = entries.find { it.readable && it.path == path }
+        if (saved == null) {
+            if (entry != null) display(entry, 0)
+            return
+        }
+        val latest = withContext(Dispatchers.IO) { runCatching { read(path) }.getOrNull() }
+        current = entry ?: fileTree(listOf(path), emptyList()).first { it.path == path }
+        source = latest ?: saved.expected
+        rememberFile()
+        showFiles = false
+        reveal(requireNotNull(current))
+        val value = withContext(Dispatchers.Default) { saved.document() }
+        if (saved.input != Input.NAME && latest == value && value != saved.expected) {
+            file?.clear()
+            return
+        }
+        draft = saved
+        if (saved.input == Input.NOTE) startEditor(saved.value, saved.value.length)
+        if (latest != saved.expected || readOnly || saved.input == Input.CHANGE) conflict = true
+        else if (editing) background()
     }
 
     private fun read(path: String) = core?.readText(path) ?: documentationFile(path)
@@ -210,20 +430,29 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     fun select(entry: Entry, travel: Int = 0) = perform { display(entry, travel) }
 
     private suspend fun display(entry: Entry, travel: Int) {
+        if (!entry.readable || folder?.partial?.contains(entry.path) == true) {
+            error = text(if (entry.readable) TextKey.DOWNLOADING else TextKey.UNSUPPORTED)
+            return
+        }
         val content = withContext(Dispatchers.IO) { read(entry.path) }
         current?.takeIf { it != entry }?.let {
-            if (travel < 0) {
-                forward.add(it)
-                back.removeAt(back.lastIndex)
-            } else {
+            if (travel == 0) {
                 back.add(it)
-                if (travel > 0) forward.removeAt(forward.lastIndex) else forward.clear()
+                forward.clear()
+            } else {
+                val from = if (travel < 0) back else forward
+                val to = if (travel < 0) forward else back
+                to.add(it)
+                repeat(kotlin.math.abs(travel) - 1) { to.add(from.removeAt(from.lastIndex)) }
+                from.removeAt(from.lastIndex)
             }
         }
         passage = null
         source = content
         current = entry
         reveal(entry)
+        rememberFolders()
+        rememberFile()
         showFiles = false
     }
 
@@ -235,19 +464,202 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    fun save(value: String, onSaved: () -> Unit = {}) = perform {
-        val target = core ?: return@perform
-        val file = current ?: return@perform
-        try {
-            withContext(Dispatchers.IO) { target.save(file.path, source, value) }
-        } catch (e: Exception) {
-            failedSave++
-            throw e
+    fun beginEditing(anchor: Int) {
+        if (readOnly || composing || busy) return
+        edit(anchor)
+    }
+
+    private fun edit(anchor: Int) {
+        val path = current?.path ?: return
+        draft = Draft(path, source, source, Input.NOTE)
+        startEditor(source, anchor)
+    }
+
+    private fun startEditor(value: String, anchor: Int) {
+        lateinit var bound: Editor
+        bound = Editor(value, TextRange(anchor.coerceIn(0, value.length))) {
+            if (editor === bound) changeInput(it)
         }
+        editor = bound
+    }
+
+    fun beginTask(line: ULong? = null) {
+        if (busy || composing || readOnly) return
+        val path = current?.path ?: return
+        val initial = line?.let { source.lines()[it.toInt()].trim() }.orEmpty()
+        draft = Draft(path, source, initial, if (line == null) Input.ADD else Input.TASK, line)
+    }
+
+    fun changeInput(value: String) {
+        val active = draft ?: return
+        if (value == active.value) return
+        interaction()
+        val next = active.copy(value = value)
+        draft = next
+        checkpoint(next)
+        if (next.input == Input.NOTE && !conflict) {
+            val now = SystemClock.elapsedRealtime()
+            val due = deadline ?: (now + 2000).also { deadline = it }
+            timer?.cancel()
+            timer = scope.launch {
+                delay(minOf(300L, due - now))
+                background()
+            }
+        }
+    }
+
+    private fun checkpoint(next: Draft) {
+        try {
+            requireNotNull(file).write(next)
+        } catch (_: IOException) {
+            failedSave++
+            error = text(TextKey.UNAVAILABLE)
+        }
+    }
+
+    fun background() {
+        if (editing && !conflict) scope.launch { flush(drain = false) }
+    }
+
+    private suspend fun flush(drain: Boolean = true): Boolean = writing.withLock {
+        timer?.cancel()
+        deadline = null
+        while (true) {
+            val active = draft ?: break
+            if (active.input != Input.NOTE || conflict) return false
+            if (active.value == active.expected) {
+                saveError = false
+                try {
+                    file?.clear()
+                } catch (_: IOException) {
+                    error = text(TextKey.UNAVAILABLE)
+                    return false
+                }
+                break
+            }
+            if (!write(active, active.value)) return false
+            // A newer change already has its own timer. Only navigation has to drain it.
+            if (!drain && draft?.value != active.value) break
+        }
+        true
+    }
+
+    private suspend fun write(active: Draft, value: String): Boolean {
+        val target = core ?: return false
+        check(active.path == current?.path && active.expected == source)
+        try {
+            withContext(Dispatchers.IO) { target.save(active.path, active.expected, value) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (core !== target) return false
+            failedSave++
+            val missing = withContext(Dispatchers.IO) {
+                runCatching { target.entries().none { it.path == active.path } }.getOrDefault(false)
+            }
+            if (e is VaultException.Conflict || missing) conflict = true
+            else {
+                lostAccess = !hasGrant(activeTree)
+                saveError = true
+            }
+            return false
+        }
+        if (core !== target) return false
         source = value
+        saveError = false
+        generation++
+        val latest = requireNotNull(draft)
+        if (active.input == Input.NOTE) {
+            draft = latest.copy(expected = value)
+            if (value != latest.value) checkpoint(requireNotNull(draft))
+        }
         settle()
-        editing = false
-        onSaved()
+        return true
+    }
+
+    fun finishEditing() = perform { }
+
+    fun flushDrawer(open: () -> Unit) = perform(leave = false) {
+        if (!composing || editing && flush()) open()
+    }
+
+    fun endInput() {
+        timer?.cancel()
+        deadline = null
+        try {
+            file?.clear()
+        } catch (_: IOException) {
+            error = text(TextKey.UNAVAILABLE)
+        }
+        saveError = false
+        draft = null
+        editor = null
+        conflict = false
+    }
+
+    fun enterTitle() {
+        val name = draft?.takeIf { it.input == Input.NAME }?.value ?: return
+        val item = current ?: return
+        when {
+            name == item.title -> { endInput(); beginEditing(0) }
+            validName(name) -> relocate(item, name)
+            else -> error = text(TextKey.UNAVAILABLE)
+        }
+    }
+
+    fun submitTask(saved: () -> Unit) = perform(leave = false) {
+        val active = draft ?: return@perform
+        if (active.input !in listOf(Input.TASK, Input.ADD)) return@perform
+        val value = withContext(Dispatchers.Default) { active.document() }
+        if (active.value.isBlank() || active.value.any { it == '\n' || it == '\r' }) {
+            error = text(TextKey.UNAVAILABLE)
+        } else if (value == active.expected || write(active, value)) {
+            endInput()
+            if (active.input == Input.ADD) draft = Draft(active.path, value, "", Input.ADD)
+            saved()
+        }
+    }
+
+    fun save(value: String, onSaved: () -> Unit = {}) = transform(source, { value }, onSaved)
+
+    fun transform(expected: String, edit: (String) -> String, onSaved: () -> Unit = {}) = perform(leave = false) {
+        if (source != expected) return@perform
+        val item = current ?: return@perform
+        if (draft != null && !naming) return@perform
+        if (naming) endInput()
+        val value = withContext(Dispatchers.Default) { edit(expected) }
+        val active = Draft(item.path, source, value, Input.CHANGE)
+        draft = active
+        checkpoint(active)
+        if (write(active, value)) {
+            endInput()
+            onSaved()
+        } else conflict = true
+    }
+
+    fun resolveConflict(keep: Boolean) = perform(leave = false) {
+        val active = draft ?: return@perform
+        val session = core ?: return@perform
+        val value = withContext(Dispatchers.Default) { active.document() }
+        val original = if (keep) null else withContext(Dispatchers.IO) { session.readText(active.path) }
+        // Reload also protects the local version. Only a verified copy releases the draft.
+        val path = if (value == original) active.path else mutate { it.saveCopy(active.path, value) }
+        val destination = if (keep) path else active.path
+        val entry = entries.firstOrNull { it.path == destination && it.readable } ?: throw VaultException.Unavailable()
+        display(entry, 0)
+        if (current == entry && (if (keep) source == value else source == original)) endInput()
+    }
+
+    fun export(uri: Uri, copy: RecoveryCopy?) = perform(leave = false) {
+        val active = draft
+        withContext(Dispatchers.IO) {
+            val data = if (copy == null) requireNotNull(active).document().toByteArray()
+                else File(copy.backupPath).readBytes()
+            resolver.openOutputStream(uri, "wt")?.use { it.write(data) } ?: throw VaultException.Unavailable()
+            if (resolver.openInputStream(uri)?.use { it.readBytes() }?.contentEquals(data) != true) {
+                throw VaultException.Unavailable()
+            }
+        }
     }
 
     fun share(context: Context, item: Entry) = perform {
@@ -282,7 +694,9 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         try {
             entries = withContext(Dispatchers.IO) { session.entries() }
         } finally {
+            generation++
             settle(uncertain = failure != null)
+            catalog?.let { recovery(it) }
         }
         return result.getOrThrow()
     }
@@ -303,13 +717,12 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         entries.find { it.path == path && it.readable }?.let {
             display(it, 0)
             if (kind == TextKey.NEW_NOTE) {
-                naming = true
-                editing = true
+                draft = Draft(it.path, source, it.title, Input.NAME)
             }
         }
     }
 
-    fun relocate(item: Entry, value: String, move: Boolean = false) = perform {
+    fun relocate(item: Entry, value: String, move: Boolean = false) = perform(leave = !naming) {
         var failures = emptyList<String>()
         val path = mutateIndexed { index ->
             val result = if (move) index.moveItem(item.path, value) else index.renameItem(item.path, value)
@@ -329,6 +742,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
             stack.addAll(mapped)
         }
         expanded.replaceAll(::newPath)
+        rememberFolders()
         current?.let { active ->
             val updated = byPath[newPath(active.path)]
             current = updated
@@ -337,7 +751,11 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
                 reveal(updated)
             }
         }
-        naming = false
+        rememberFile()
+        if (naming) {
+            endInput()
+            edit(0)
+        }
     }
 
     fun duplicate(item: Entry) = perform {
@@ -359,13 +777,21 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
                 if (current?.path !in remaining) {
                     current = null
                     source = ""
+                    rememberFile()
                 }
             }
         }
     }
 
-    fun undoDelete() = perform {
-        mutateIndexed { index -> index.undoDelete() }
-        deleted = null
+    fun undoDelete(option: UndoOption) = perform {
+        try {
+            mutateIndexed { index -> index.undoDeleteById(option.id) }
+            deleted = null
+        } catch (e: VaultException) {
+            val latest = undoOptions.find { it.id == option.id } ?: throw e
+            error = latest.occupiedPath?.let { text(TextKey.OCCUPIED_PATH) + it }
+                ?: latest.missingParent?.let { text(TextKey.MISSING_PARENT) + it } ?: throw e
+        }
     }
+
 }

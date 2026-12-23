@@ -67,4 +67,101 @@ class VaultTest(private val tree: Uri) {
             onMain { vault.close(); scope.cancel() }
         }
     }
+
+    @Test fun flushBeforeNavigationAndProtectExternalChanges() {
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val vault = onMain { Vault(context, scope) }
+        val folder = Folder(context, tree)
+        val name = UUID.randomUUID().toString()
+        val first = "$name/A.md"
+        val other = "$name/B.md"
+        folder.create(name, true, byteArrayOf())
+        folder.create(first, false, "start".toByteArray())
+        folder.create(other, false, "other".toByteArray())
+        try {
+            onMain { vault.open(tree) }
+            await("ready") { !vault.busy && vault.indexState == IndexState.READY }
+            fun show(path: String) {
+                onMain { vault.select(vault.entries.single { it.path == path }) }
+                await(path) { !vault.busy && vault.current?.path == path }
+            }
+            show(first)
+            onMain { vault.beginEditing(0); vault.changeInput("local 1") }
+            await("autosave") { vault.source == "local 1" }
+            onMain { vault.changeInput("local 2") }
+            show(other)
+            folder.list()
+            assertEquals("local 2", String(folder.read(first)))
+            assertEquals("other", String(folder.read(other)))
+            show(first)
+            onMain { vault.beginEditing(0) }
+            folder.write(first, "local 2".toByteArray(), "outside".toByteArray())
+            onMain { vault.changeInput("mine"); vault.select(vault.entries.single { it.path == other }) }
+            await("conflict") { vault.conflict && !vault.busy }
+            assertEquals(first, onMain { vault.current?.path })
+            assertEquals("mine", DraftFile(context.noBackupFilesDir, tree).read()?.value)
+            onMain { vault.resolveConflict(false) }
+            await("reload") { !vault.busy && vault.source == "outside" && !vault.conflict }
+            folder.list()
+            assertEquals("mine", String(folder.read("$name/A 1.md")))
+            assertEquals("outside", String(folder.read(first)))
+            assertNull(DraftFile(context.noBackupFilesDir, tree).read())
+            val original = onMain { vault.current!! }
+            onMain { vault.delete(original) }
+            await("deleted") { !vault.busy && vault.undoOptions.any { it.path == first } }
+            onMain { vault.close(); vault.resume() }
+            await("reopened") { !vault.busy && vault.undoOptions.any { it.path == first } }
+            onMain { vault.undoDelete(vault.undoOptions.single { it.path == first }) }
+            await("restored") { !vault.busy && vault.entries.any { it.path == first } }
+            folder.list()
+            assertEquals("outside", String(folder.read(first)))
+            onMain { vault.home() }
+            await("home") { !vault.busy && vault.name.isEmpty() }
+        } finally {
+            onMain { vault.close(); scope.cancel() }
+            folder.list().filter { it.path.startsWith("$name/") }.forEach { folder.delete(it.path, folder.read(it.path)) }
+            folder.delete(name, null)
+        }
+    }
+
+    @Test fun killedDuringInput() {
+        val args = InstrumentationRegistry.getArguments()
+        val item = args.getString("draftPath") ?: return
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        val folder = Folder(context, tree)
+        val scope = MainScope()
+        val vault = onMain { Vault(context, scope) }
+        val tasks = item.endsWith(".todotxt")
+        val typed = "café 🍊 $item"
+        if (args.getString("killAt") != null) {
+            folder.create(item, false, "original".toByteArray())
+            onMain { vault.open(tree) }
+            await("open") { !vault.busy && vault.indexState == IndexState.READY }
+            onMain { vault.select(vault.entries.single { it.path == item }) }
+            await("select") { !vault.busy && vault.current?.path == item }
+            onMain {
+                if (tasks) vault.beginTask(0u) else vault.beginEditing(0)
+                vault.changeInput(typed)
+                android.os.Process.killProcess(android.os.Process.myPid())
+            }
+        } else {
+            onMain { vault.resume() }
+            await("restored") { !vault.busy && vault.current?.path == item }
+            if (tasks) {
+                assertEquals(typed, onMain { vault.draft?.value })
+                assertEquals(0uL, onMain { vault.draft?.line })
+                onMain { vault.submitTask {} }
+            } else onMain { vault.finishEditing() }
+            await("saved") { !vault.busy && vault.source == typed }
+            folder.list()
+            assertEquals(typed, String(folder.read(item)))
+            onMain { vault.home() }
+            await("home") { vault.name.isEmpty() && !vault.busy }
+            onMain { scope.cancel() }
+            folder.delete(item, typed.toByteArray())
+        }
+    }
 }

@@ -19,7 +19,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import build.mycelium.datalith.core.*
-import java.text.NumberFormat
 import kotlinx.coroutines.CancellationException
 
 @Composable
@@ -36,7 +35,7 @@ fun Search(vault: Vault, close: () -> Unit) {
         focus.requestFocus()
         keyboard?.show()
     }
-    LaunchedEffect(term, vault.indexState) {
+    LaunchedEffect(term, vault.indexState, vault.generation) {
         if (term.length < 3 || vault.indexState != IndexState.READY || vault.results != null) return@LaunchedEffect
         try {
             val hits = vault.search(term)
@@ -64,9 +63,12 @@ fun Search(vault: Vault, close: () -> Unit) {
                 }
             }
         }
+        if (vault.verifying) LinearProgressIndicator(Modifier.fillMaxWidth().named(TextKey.INDEXING))
+        if (vault.skipped.isNotEmpty()) Text(text(TextKey.UNAVAILABLE) + " " + vault.skipped.size,
+            Modifier.padding(horizontal = Tokens.space4), style = LocalFonts.current.body(14))
         Row(Modifier.padding(Tokens.space3), verticalAlignment = Alignment.CenterVertically) {
             Tool(TextKey.BACK, "arrow-left", action = close)
-            OutlinedTextField(vault.query, { vault.query = it; vault.results = null },
+            OutlinedTextField(vault.query, { vault.interaction(); vault.query = it; vault.results = null },
                 Modifier.weight(1f).focusRequester(focus), singleLine = true, shape = RectangleShape,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { hits?.firstOrNull()?.let(::open) }),
@@ -90,7 +92,7 @@ private fun SearchResult(hit: RankedHit, open: () -> Unit) {
     ListItem(onClick = open, leadingContent = { Pixel(hit.item.icon) },
         trailingContent = {
             Surface(shape = CircleShape, color = rgba(colors().surfaceSunken)) {
-                val score = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }.format(hit.score)
+                val score = hit.displayScore.toString()
                 Text(score, Modifier.padding(horizontal = Tokens.space2, vertical = Tokens.spaceHalf),
                     color = muted, style = MaterialTheme.typography.labelSmall)
             }

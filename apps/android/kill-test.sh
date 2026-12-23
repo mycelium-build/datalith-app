@@ -97,5 +97,22 @@ for operation in copy duplicate; do
     core "$operation" copy-installed "$operation"
 done
 
+# Kill inside the input callback, before the autosave delay or the next frame.
+for extension in md todotxt; do
+    draft="$(uuidgen).$extension"
+    test="am instrument -w -e scratchTree '$tree' -e class 'build.mycelium.datalith.VaultTest#killedDuringInput' -e draftPath '$draft'"
+    runner=build.mycelium.datalith.test/androidx.test.runner.AndroidJUnitRunner
+    killed=$(device "$test -e killAt input $runner")
+    output=$(device "$test $runner")
+    cases=$((cases + 1))
+    if [[ $killed == *"Process crashed"* && $output == *"OK (1 test)"* ]]; then
+        echo "ok   $extension draft killed at input"
+    else
+        failures=$((failures + 1))
+        echo "FAIL $extension draft killed at input"
+        echo "$killed" "$output"
+    fi
+done
+
 echo "$cases cases, $failures failures"
 [[ $failures -eq 0 ]]

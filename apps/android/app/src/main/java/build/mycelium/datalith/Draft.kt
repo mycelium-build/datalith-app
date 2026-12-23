@@ -1,0 +1,67 @@
+package build.mycelium.datalith
+
+import android.net.Uri
+import androidx.compose.ui.text.TextRange
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import build.mycelium.datalith.core.*
+import java.io.File
+import java.io.IOException
+import org.json.JSONObject
+
+internal enum class Input { NOTE, NAME, TASK, ADD, CHANGE }
+
+internal data class Draft(
+    val path: String, val expected: String, val value: String, val input: Input,
+    val line: ULong? = null,
+) {
+    fun document() = when (input) {
+        Input.ADD -> addTask(expected, value)
+        Input.TASK -> editTask(expected, requireNotNull(line), value)
+        else -> value
+    }
+}
+
+// One editor per tree. A new editor can take its place only after a flush or explicit discard.
+// Commit locally before returning from the input callback, even when the provider is still saving.
+internal class DraftFile(root: File, tree: Uri) {
+    private val file = File(root, digest(tree.toString().toByteArray()) + ".draft")
+
+    fun read(): Draft? {
+        if (!file.exists()) return null
+        val data = JSONObject(file.readText())
+        return Draft(data.getString("path"), data.getString("expected"), data.getString("value"),
+            Input.valueOf(data.getString("input")), data.optString("line").toULongOrNull())
+    }
+
+    fun write(draft: Draft) {
+        val temp = File(file.path + ".new")
+        temp.writeText(JSONObject().put("path", draft.path).put("expected", draft.expected)
+            .put("input", draft.input.name).put("line", draft.line?.toString())
+            .put("value", draft.value).toString())
+        if (!temp.renameTo(file)) throw IOException(file.name)
+    }
+
+    fun clear() {
+        if (!file.delete() && file.exists()) throw IOException(file.name)
+    }
+}
+
+internal class Editor(initial: String, selection: TextRange, private val changed: (String) -> Unit) {
+    val field = TextFieldState(initial, selection)
+    val canUndo get() = field.undoState.canUndo
+    val canRedo get() = field.undoState.canRedo
+    val input = InputTransformation {
+        if (changes.changeCount > 0) changed(asCharSequence().toString())
+    }
+
+    fun undo() {
+        field.undoState.undo()
+        changed(field.text.toString())
+    }
+
+    fun redo() {
+        field.undoState.redo()
+        changed(field.text.toString())
+    }
+}

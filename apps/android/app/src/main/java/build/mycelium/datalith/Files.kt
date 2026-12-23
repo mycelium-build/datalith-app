@@ -52,18 +52,28 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
     val accent = rgba(colors().accent)
     Column(Modifier.fillMaxSize().padding(horizontal = Tokens.space4)) {
         Title(text(TextKey.FILES), Modifier.padding(vertical = Tokens.space6, horizontal = Tokens.space2))
+        RecoveryMenu(vault)
+        val enabled = !vault.busy && (!vault.composing || vault.editing)
         LazyColumn(Modifier.weight(1f)) {
+            if (vault.entries.isEmpty() || vault.indexState == IndexState.ERROR) item {
+                Text(text(when (vault.indexState) {
+                    IndexState.LOADING -> TextKey.LOADING
+                    IndexState.ERROR -> TextKey.UNAVAILABLE
+                    else -> TextKey.EMPTY_VAULT
+                }))
+            }
             items(visibleEntries(vault.entries, vault.expanded), key = { it.path }) { item ->
                 val expanded = item.path in vault.expanded
                 val selected = vault.current == item
                 val toggle = {
                     if (expanded) vault.expanded.remove(item.path) else vault.expanded.add(item.path)
+                    vault.rememberFolders()
                     true
                 }
                 var menu by remember { mutableStateOf(false) }
                 Box {
                 Surface(modifier = Modifier.animateItem().combinedClickable(
-                    enabled = !vault.busy,
+                    enabled = enabled,
                     onLongClick = if (vault.readOnly) null else ({ menu = true }),
                     onClick = { if (item.folder) toggle() else vault.select(item) },
                 ).semantics {
@@ -73,7 +83,8 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
                     }
                 }, shape = RectangleShape,
                     color = if (selected) rgba(colors().selection) else Color.Transparent,
-                    contentColor = if (selected) accent else rgba(colors().text),
+                    contentColor = if (selected) accent else if (!item.folder && !item.readable) rgba(colors().textMuted)
+                        else rgba(colors().text),
                 ) {
                     Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid + Tokens.space1)
                         .padding(horizontal = Tokens.space3).padding(start = Tokens.iconMd * item.path.count { it == '/' }),
@@ -93,13 +104,14 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
                 vault.deleted = null
             }
             Snackbar(action = {
-                TextButton(vault::undoDelete, enabled = !vault.busy) { Text(text(TextKey.UNDO)) }
+                val option = vault.undoOptions.firstOrNull { it.path == deleted.path }
+                TextButton({ option?.let(vault::undoDelete) }, enabled = enabled && option != null) { Text(text(TextKey.UNDO)) }
             }) { Text(deleted.title + text(TextKey.DELETED)) }
         }
         HorizontalDivider(color = rgba(colors().hairline))
         Row(Modifier.fillMaxWidth().padding(vertical = Tokens.space2), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
-                Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid).clickable { switcher = true },
+                Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid).clickable(enabled) { switcher = true },
                     verticalAlignment = Alignment.CenterVertically) {
                     Pixel("folder")
                     Text(vault.name, Modifier.weight(1f).padding(horizontal = Tokens.space2), maxLines = 2,
@@ -111,7 +123,7 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
                 }
             }
             if (!vault.readOnly) Box {
-                IconButton({ create = true }, Modifier.named(TextKey.CREATE), enabled = !vault.busy) { Pixel("plus") }
+                IconButton({ create = true }, Modifier.named(TextKey.CREATE), enabled = enabled) { Pixel("plus") }
                 DropdownMenuPopup(create, { create = false },
                     popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Above)) {
                     DropdownMenuGroup(MenuDefaults.groupShapes()) {
@@ -122,7 +134,7 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
                     }
                 }
             }
-            IconButton(settings, Modifier.named(TextKey.SETTINGS)) { Pixel("gear") }
+            IconButton(settings, Modifier.named(TextKey.SETTINGS), enabled = enabled) { Pixel("gear") }
         }
     }
     if (switcher) VaultSwitcher(vault, open) { switcher = false }
@@ -219,7 +231,7 @@ private fun VaultSwitcher(vault: Vault, open: () -> Unit, close: () -> Unit) {
             Tool(TextKey.CLOSE, "close", action = close)
             Text(text(TextKey.VAULTS), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            TextButton({ close(); vault.close() }, colors = neutralButtonColors()) { Text(text(TextKey.HOME)) }
+            TextButton({ close(); vault.home() }, colors = neutralButtonColors()) { Text(text(TextKey.HOME)) }
         }
         BoxWithConstraints {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())

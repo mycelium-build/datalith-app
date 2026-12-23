@@ -22,7 +22,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import build.mycelium.datalith.core.*
 import java.time.LocalDate
 
-fun LazyListScope.checklist(vault: Vault, options: TaskOptions, list: TaskList, highlighted: Int?) {
+fun LazyListScope.checklist(vault: Vault, source: String, options: TaskOptions, list: TaskList, highlighted: Int?) {
     item {
         Column(Modifier.padding(horizontal = Tokens.space4, vertical = Tokens.space2)
             .semantics { liveRegion = LiveRegionMode.Polite }) {
@@ -35,18 +35,17 @@ fun LazyListScope.checklist(vault: Vault, options: TaskOptions, list: TaskList, 
     }
     itemsIndexed(list.rows, key = { _, row -> row.line.toLong() }) { index, row ->
         Column(Modifier.animateItem().passage(highlighted == index + 2)) {
-            TaskItem(row, vault)
+            TaskItem(row, vault, source)
             HorizontalDivider(color = rgba(colors().hairline))
         }
     }
 }
 
 @Composable
-private fun TaskItem(row: TaskRow, vault: Vault) {
+private fun TaskItem(row: TaskRow, vault: Vault, source: String) {
     val fonts = LocalFonts.current
     val palette = colors()
     val feedback = LocalHapticFeedback.current
-    var editing by remember { mutableStateOf(false) }
     val ink = when (row.priority) {
         "A" -> palette.prioAInk
         "B" -> palette.prioBInk
@@ -57,7 +56,7 @@ private fun TaskItem(row: TaskRow, vault: Vault) {
     Row(Modifier.fillMaxWidth().padding(start = if (row.nested) Tokens.space6 else Tokens.spaceHalf, end = Tokens.space4)) {
         Box(Modifier.size(Tokens.rowAndroid).semantics { contentDescription = row.description }
             .toggleable(row.done, enabled = !vault.readOnly, role = Role.Checkbox) { checked ->
-                vault.save(toggleTask(vault.source, row.line, LocalDate.now().toString())) {
+                vault.transform(source, { toggleTask(it, row.line, LocalDate.now().toString()) }) {
                     feedback.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
                 }
             }, contentAlignment = Alignment.Center) {
@@ -72,7 +71,7 @@ private fun TaskItem(row: TaskRow, vault: Vault) {
         Text(if (row.priority.isEmpty()) "" else "(${row.priority})",
             Modifier.widthIn(min = Tokens.space8).padding(top = Tokens.space3, end = Tokens.space2),
             style = fonts.body(14, bold = true), color = rgba(ink))
-        Column(Modifier.weight(1f).clickable(enabled = !vault.readOnly) { editing = true }
+        Column(Modifier.weight(1f).clickable(enabled = !vault.readOnly) { if (vault.source == source) vault.beginTask(row.line) }
             .heightIn(min = Tokens.rowAndroid).padding(vertical = Tokens.space3)) {
             Text(row.description, style = fonts.body(),
                 color = rgba(palette.text).copy(alpha = if (row.done) Tokens.opacityDone else 1f),
@@ -81,15 +80,14 @@ private fun TaskItem(row: TaskRow, vault: Vault) {
             if (row.date.isNotEmpty()) Text(row.date, color = rgba(palette.textMuted), style = fonts.body(14))
         }
     }
-    if (editing) TaskSheet(vault, row) { editing = false }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TaskSheet(vault: Vault, row: TaskRow, close: () -> Unit) {
-    val original = remember { vault.source.lines()[row.line.toInt()].trim() }
-    var value by remember { mutableStateOf(original) }
-    val cancel by rememberUpdatedState(confirmDiscard({ value != original }, close))
+internal fun TaskSheet(vault: Vault, draft: Draft) {
+    val original = remember { draft.expected.lines()[requireNotNull(draft.line).toInt()].trim() }
+    val value by rememberUpdatedState(draft.value)
+    val cancel by rememberUpdatedState(confirmDiscard({ value != original }, vault::endInput))
     val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden, confirmValueChange = { target ->
         if (target == SheetValue.Hidden && value != original) {
             cancel()
@@ -99,30 +97,30 @@ private fun TaskSheet(vault: Vault, row: TaskRow, close: () -> Unit) {
     ModalBottomSheet(onDismissRequest = cancel, sheetState = sheet) {
         Column(Modifier.padding(Tokens.space4).imePadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Tool(TextKey.CLOSE, "close", action = cancel)
+                Tool(TextKey.CLOSE, "close", !vault.busy, cancel)
                 Text(text(TextKey.EDIT_TASK), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                TextButton({ vault.save(editTask(vault.source, row.line, value), close) }, colors = neutralButtonColors(), enabled = value.isNotBlank()) {
+                TextButton({ vault.submitTask {} }, colors = neutralButtonColors(), enabled = !vault.busy && value.isNotBlank()) {
                     Text(text(TextKey.SAVE))
                 }
             }
-            OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), singleLine = true, shape = RectangleShape)
+            OutlinedTextField(value, vault::changeInput, Modifier.fillMaxWidth(), enabled = !vault.busy, singleLine = true, shape = RectangleShape)
         }
     }
 }
 
 @Composable
-fun TaskInput(modifier: Modifier, close: () -> Unit, submit: (String, () -> Unit) -> Unit) {
-    var value by remember { mutableStateOf("") }
-    val cancel = confirmDiscard({ value.isNotEmpty() }, close)
-    BackHandler(onBack = cancel)
+fun TaskInput(vault: Vault, modifier: Modifier, added: () -> Unit) {
+    val value = requireNotNull(vault.draft).value
+    val cancel = confirmDiscard({ value.isNotEmpty() }, vault::endInput)
+    BackHandler(enabled = !vault.busy, onBack = cancel)
     val focus = remember { FocusRequester() }
     fun add() {
-        if (value.isNotBlank()) submit(value) { value = ""; focus.requestFocus() }
+        if (value.isNotBlank()) vault.submitTask { added(); focus.requestFocus() }
     }
     Row(modifier.fillMaxWidth().background(rgba(colors().surface)).padding(vertical = Tokens.space2),
         verticalAlignment = Alignment.CenterVertically) {
-        Tool(TextKey.CLOSE, "close", action = cancel)
-        OutlinedTextField(value, { value = it }, Modifier.weight(1f).focusRequester(focus), singleLine = true,
+        Tool(TextKey.CLOSE, "close", !vault.busy, cancel)
+        OutlinedTextField(value, vault::changeInput, Modifier.weight(1f).focusRequester(focus), readOnly = vault.busy, singleLine = true,
             placeholder = { Text(text(TextKey.ADD_TASK)) }, shape = RectangleShape,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }))
         Tool(TextKey.ADD, "plus", value.isNotBlank(), ::add)

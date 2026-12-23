@@ -1,6 +1,8 @@
 package build.mycelium.datalith
 
 import android.content.Context
+import android.content.ContentProviderClient
+import android.os.ParcelFileDescriptor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
@@ -29,6 +31,8 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
     private val journal = FileJournal(File(context.noBackupFilesDir, "provider-journal"), tree)
     private val rootId = DocumentsContract.getTreeDocumentId(tree)
     private fun document(id: String) = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+    @Volatile var partial: Set<String> = emptySet()
+        private set
     private val children = mutableMapOf<String, Uri>()
     private val root = document(rootId)
     val name = resolver.query(root, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
@@ -40,7 +44,9 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
     init { synchronized(lock) { tryRecover() } }
 
     override fun list(): List<DocumentInfo> {
-        repeat(2) {
+        // An overlapping save invalidates the snapshot. Even on retries never
+        // hold the writer lock for a tree walk, which can take seconds on SAF.
+        while (true) {
             val before = synchronized(lock) {
                 tryRecover()
                 mutations
@@ -49,13 +55,10 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
             // A listing that crossed a mutation can hold its temporary names.
             synchronized(lock) { if (mutations == before) return publish(listing.getOrThrow()) }
         }
-        return synchronized(lock) {
-            tryRecover()
-            publish(walk())
-        }
     }
 
     private fun publish(listing: Pair<List<DocumentInfo>, Map<String, Uri>>): List<DocumentInfo> {
+        partial = listing.first.filterNot { it.available }.mapTo(mutableSetOf()) { it.path }
         children.clear()
         children.putAll(listing.second)
         return listing.first
@@ -70,6 +73,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
             val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
             val columns = arrayOf(
                 Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS,
+                Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED,
             )
             val pending = mutableListOf<() -> Unit>()
             resolver.query(uri, columns, null, null, null)?.use {
@@ -79,7 +83,12 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
                     val directory = it.getString(2) == Document.MIME_TYPE_DIR
                     val path = prefix + if (name.isNullOrEmpty() || '/' in name) ".unlisted" else name
                     val flags = it.getInt(3)
-                    entries.add(described(path, directory, flags, creatable))
+                    val size = if (it.isNull(4)) null else it.getLong(4).takeIf { n -> n >= 0 }?.toULong()
+                    val time = if (it.isNull(5)) null else it.getLong(5).takeIf { n -> n in 1..Long.MAX_VALUE / 1_000_000 }
+                    // SAF timestamps are hints, never proof that two documents contain the same bytes.
+                    entries.add(described(path, directory, flags, creatable).copy(
+                        sizeBytes = size, modifiedNs = time?.times(1_000_000),
+                        weakMetadata = !directory && size != null && time != null))
                     if (name.isNullOrEmpty() || '/' in name) continue
                     if (files.put(path, document(child)) != null) throw VaultException.Conflict()
                     if (name.startsWith('.') || '\\' in name) continue
@@ -113,13 +122,29 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         }
     }
 
-    private fun child(directory: Uri, name: String): Uri? {
-        val matches = siblings(directory).filter { it.first == name }
+    private fun child(directory: Uri, name: String): Uri? = child(siblings(directory), name)
+
+    private fun child(listing: List<Pair<String?, Uri>>, name: String): Uri? {
+        val matches = listing.filter { it.first == name }
         if (matches.size > 1) throw VaultException.Conflict()
         return matches.firstOrNull()?.second
     }
 
     private fun lookup(path: String) = child(parent(path), path.substringAfterLast('/'))
+
+    // Android's external storage provider gives a pathname a stable handle, including
+    // across replacement. Never parse document IDs or infer that for cloud providers.
+    private val local = tree.authority == "com.android.externalstorage.documents"
+
+    private fun saveTarget(path: String): Uri {
+        if (!local) return checked(path)
+        val original = uri(path)
+        val ids = DocumentsContract.findDocumentPath(resolver, original)?.path ?: return checked(path)
+        if (ids.lastOrNull() != DocumentsContract.getDocumentId(original) ||
+            ids.dropLast(1).lastOrNull() != DocumentsContract.getDocumentId(parent(path)) ||
+            nameOf(original) != path.substringAfterLast('/')) throw VaultException.Conflict()
+        return original
+    }
 
     private fun checked(path: String): Uri {
         val previous = children.getValue(path)
@@ -137,14 +162,47 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
     private fun digest(uri: Uri) = resolver.openInputStream(uri)?.use { digest(it) }
         ?: throw VaultException.Unavailable()
 
-    fun uri(path: String) = synchronized(lock) { children.getValue(path) }
+    fun uri(path: String) = synchronized(lock) {
+        if (path in partial) throw VaultException.Unavailable()
+        children.getValue(path)
+    }
+
+    // Each concurrent read owns a client until its stream is closed. Borrowers
+    // still in flight at cancellation release their clients on return.
+    private var pool: ArrayDeque<ContentProviderClient>? = null
+
+    internal suspend fun <T> scanning(block: suspend () -> T): T {
+        val idle = ArrayDeque<ContentProviderClient>()
+        if (local) synchronized(this) { pool = idle }
+        try {
+            return block()
+        } finally {
+            synchronized(this) { if (pool === idle) pool = null }
+            idle.forEach { it.close() }
+        }
+    }
+
+    private fun readDocument(uri: Uri): ByteArray {
+        val idle = synchronized(this) { pool } ?: return bytes(uri)
+        val client = synchronized(this) { if (pool === idle) idle.removeFirstOrNull() else null }
+            ?: resolver.acquireUnstableContentProviderClient(uri) ?: return bytes(uri)
+        var reusable = false
+        try {
+            val fd = client.openFile(uri, "r") ?: throw VaultException.Unavailable()
+            val data = ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+            reusable = true
+            return data
+        } finally {
+            if (!reusable || !synchronized(this) { pool === idle && idle.add(client) }) client.close()
+        }
+    }
 
     // A save replaces the file, never its bytes: a read gets one text or the other. Between the
     // two there is no file, so a failure is only certain once no mutation is running.
     override fun read(path: String) = try {
-        bytes(uri(path))
+        readDocument(uri(path))
     } catch (_: Exception) {
-        synchronized(lock) { bytes(uri(path)) }
+        bytes(uri(path))
     }
 
     private fun remove(uri: Uri) {
@@ -203,15 +261,15 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         val path = op.getString("path")
         val name = path.substringAfterLast('/')
         val technical = listOf(op.getString("backup"), op.getString("draft"))
-        val directory = home(path.substringBeforeLast('/', ""), technical) ?: return
+        val (directory, listing) = home(path.substringBeforeLast('/', ""), technical) ?: return
         // Creation commits only at rename. A kill before publication leaves the source
         // (or the private editor draft) intact. Never retry under a newly occupied name.
         if (op.has("new") && !op.has("old")) {
-            child(directory, technical[1])?.let(::remove)
+            child(listing, technical[1])?.let(::remove)
             return
         }
-        var note = child(directory, name)
-        var (backup, draft) = technical.map { child(directory, it) }
+        var note = child(listing, name)
+        var (backup, draft) = technical.map { child(listing, it) }
         if (note == null && backup != null) {
             note = restored(backup, directory, name)
             backup = null
@@ -250,13 +308,18 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
     }
 
     /** The folder of an interrupted operation, also when it was moved since. */
-    private fun home(parent: String, technical: List<String>): Uri? {
+    private fun home(parent: String, technical: List<String>): Pair<Uri, List<Pair<String?, Uri>>>? {
         val expected = parent.split('/').filter { it.isNotEmpty() }
             .fold(root as Uri?) { directory, part -> directory?.let { child(it, part) } }
-        if (expected != null && siblings(expected).any { it.first in technical }) return expected
+        if (expected != null) {
+            val listing = siblings(expected)
+            if (listing.any { it.first in technical }) return expected to listing
+        }
         val files = walk().second
-        val found = files.keys.firstOrNull { it.substringAfterLast('/') in technical } ?: return expected
-        return found.substringBeforeLast('/', "").let { if (it.isEmpty()) root else files.getValue(it) }
+        val found = files.keys.firstOrNull { it.substringAfterLast('/') in technical }
+        val directory = found?.substringBeforeLast('/', "")?.let { if (it.isEmpty()) root else files.getValue(it) }
+            ?: expected ?: return null
+        return directory to siblings(directory)
     }
 
     private fun restored(uri: Uri, directory: Uri, name: String) = try {
@@ -275,7 +338,9 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
     }
 
     override fun write(path: String, expected: ByteArray, data: ByteArray) = mutating {
-        val original = checked(path)
+        val original = saveTarget(path)
+        val backup: Uri
+        val installed: Uri
         val op = journal.begin(path, expected, data)
         var staged: Uri? = null
         try {
@@ -283,10 +348,15 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
             staged = stage(parent(path), op.getString("draft"), false, data)
             checkpoint("staged")
             if (!bytes(original).contentEquals(expected)) throw VaultException.Conflict()
-            val backup = renamed(original, op.getString("backup"))
+            backup = renamed(original, op.getString("backup"))
             checkpoint("backed-up")
-            if (!bytes(backup).contentEquals(expected) || lookup(path) != null) throw VaultException.Conflict()
-            children[path] = renamed(staged, path.substringAfterLast('/'))
+            if (!bytes(backup).contentEquals(expected)) throw VaultException.Conflict()
+            // ExternalStorageProvider resolves collisions with buildUniqueFile. renamed()
+            // rejects and rolls back an adjusted name. Other providers need a fresh listing.
+            if ((!local || original == backup) && lookup(path) != null) throw VaultException.Conflict()
+            installed = renamed(staged, path.substringAfterLast('/'))
+            if (local && installed != original) throw VaultException.Conflict()
+            children[path] = installed
         } catch (failure: Throwable) {
             // The caller still has this text. Only a kill leaves the draft to the journal.
             staged?.let { runCatching { remove(it) } }
@@ -294,8 +364,19 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
             throw failure
         }
         checkpoint("installed")
-        // The new text is in place. A backup that cannot be removed now stays in the journal for later.
-        tryRecover()
+        // We still hold both exact handles. Fall back to the full repair if either changed.
+        runCatching {
+            checkpoint("replay-restored")
+            if (!bytes(installed).contentEquals(data) || !bytes(backup).contentEquals(expected) ||
+                nameOf(backup) != op.getString("backup")) {
+                recover()
+            } else {
+                remove(backup)
+                checkpoint("cleaned")
+                journal.finish()
+            }
+        }
+        Unit
     }
 
     override fun create(path: String, folder: Boolean, data: ByteArray) = mutating {

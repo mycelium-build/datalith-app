@@ -85,8 +85,11 @@ private fun FontChoice(key: TextKey, selected: Boolean, select: (Boolean) -> Uni
         listOf(false, true).forEachIndexed { index, serif ->
             SegmentedButton(selected = selected == serif, onClick = { select(serif) },
                 shape = SegmentedButtonDefaults.itemShape(index, 2),
-                icon = { if (selected == serif) Pixel("check", Tokens.iconSm, rgba(colors().textLink)) }) {
-                Text(text(if (serif) TextKey.SERIF else TextKey.PIXEL), style = fonts.body())
+                icon = {}) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.space2)) {
+                    if (selected == serif) Pixel("check", Tokens.iconSm, rgba(colors().textLink))
+                    Text(text(if (serif) TextKey.SERIF else TextKey.PIXEL), style = fonts.body())
+                }
             }
         }
     }

@@ -1,6 +1,7 @@
 package build.mycelium.datalith
 
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.core.net.toUri
 import androidx.test.platform.app.InstrumentationRegistry
 import build.mycelium.datalith.core.*
@@ -22,6 +23,34 @@ class ProviderTest(private val tree: Uri) {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val folder = Folder(context, tree)
+
+    @Test fun aWriterRecreatingTheOriginalNameWins() {
+        val parent = UUID.randomUUID().toString()
+        val path = "$parent/Note.md"
+        folder.create(parent, true, byteArrayOf())
+        folder.create(path, false, "start".toByteArray())
+        val resolver = context.contentResolver
+        var raced = false
+        val saving = Folder(context, tree) { step ->
+            if (step == "backed-up") {
+                val outside = requireNotNull(DocumentsContract.createDocument(
+                    resolver, folder.uri(parent), "application/octet-stream", "Note.md"))
+                requireNotNull(resolver.openOutputStream(outside, "wt")).use { it.write("outside".toByteArray()) }
+                raced = true
+            }
+        }
+        saving.list()
+        assertThrows(VaultException.Conflict::class.java) {
+            saving.write(path, "start".toByteArray(), "inside".toByteArray())
+        }
+        assertTrue(raced)
+        val more = folder.list().filter { it.path.startsWith("$parent/") }
+        assertEquals("outside", String(folder.read(path)))
+        assertTrue(more.none { "Datalith-" in it.path })
+        assertTrue(more.any { String(folder.read(it.path)) == "start" })
+        more.forEach { folder.delete(it.path, folder.read(it.path)) }
+        folder.delete(parent, null)
+    }
 
     @Test fun hiddenChildProtectsTheEntireDirectory() {
         start(context.filesDir.path)
