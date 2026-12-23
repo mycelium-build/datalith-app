@@ -981,3 +981,61 @@ extension AutosaveTests {
     XCTAssertFalse(RemoteImage.canDecode(width: 0, height: 2))
   }
 }
+
+extension AutosaveTests {
+  @MainActor func testTaskSubtreeDeleteUndoAndConcurrentEdit() async throws {
+    let list = root.appending(component: "List.todotxt")
+    let source = "(B) Parent\r\n    First\r\n        Nested\r\nPeer\r\n"
+    try Data(source.utf8).write(to: list)
+    let vault = Vault(core: session, folder: Folder(root: root))
+    vault.current = try XCTUnwrap(try session.entries().first { $0.path == "List.todotxt" })
+    vault.source = source
+    let row = "(B) Parent"
+    vault.taskDraft = TaskDraft(line: 0, original: row, value: row)
+    func removeParent() async throws -> TaskDeletion {
+      vault.changeTask(.delete, line: 0, original: row, input: row) {}
+      while vault.busy { await Task.yield() }
+      XCTAssertEqual(try Data(contentsOf: list), Data("Peer\r\n".utf8))
+      return try XCTUnwrap(vault.taskDeletion)
+    }
+    let removed = try await removeParent()
+    vault.undoTask(removed)
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(try Data(contentsOf: list), Data(source.utf8))
+    XCTAssertNil(vault.taskDeletion)
+    let second = try await removeParent()
+    try Data("Mac\n".utf8).write(to: list)
+    vault.undoTask(second)
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(try Data(contentsOf: list), Data("Mac\n".utf8))
+    XCTAssertEqual(vault.source, "Mac\n")
+    vault.undoTask(second)
+    XCTAssertFalse(vault.busy)
+    XCTAssertEqual(vault.error, text(key: .taskEditFailed))
+  }
+
+  @MainActor func testTaskChildAndPickersPreserveTagsAndRefuseAnObsoleteParent() async throws {
+    let list = root.appending(component: "List.todotxt")
+    let row = "Plan +project @desk"
+    let source = row + "\nElsewhere\n"
+    try Data(source.utf8).write(to: list)
+    let vault = Vault(core: session, folder: Folder(root: root))
+    vault.current = try XCTUnwrap(try session.entries().first { $0.path == "List.todotxt" })
+    vault.source = source
+    let priority = try XCTUnwrap(setTaskPriority(source: row, line: 0, priority: "B"))
+    let input = try XCTUnwrap(setTaskDate(source: priority, line: 0, date: "2026-03-07"))
+    vault.taskDraft = TaskDraft(line: 0, original: row, value: input)
+    vault.changeTask(.child, line: 0, original: row, input: input) {}
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(try Data(contentsOf: list), Data(vault.source.utf8))
+    XCTAssertTrue(vault.source.hasPrefix("(B) 2026-03-07 Plan +project @desk\n"))
+    let tasks = tasksCollapsed(source: vault.source, filter: .all, priority: "", sort: .fileOrder,
+                               reverse: false, query: "", collapsed: [0])
+    XCTAssertEqual(tasks.rows.map(\.description), ["Plan", "Elsewhere"])
+    XCTAssertTrue(try XCTUnwrap(tasks.rows.first).hasChildren)
+    vault.changeTask(.update, line: 0, original: row, input: "Wrong") { XCTFail() }
+    XCTAssertFalse(vault.busy)
+    XCTAssertEqual(vault.taskText, input)
+    XCTAssertEqual(vault.error, text(key: .taskEditFailed))
+  }
+}

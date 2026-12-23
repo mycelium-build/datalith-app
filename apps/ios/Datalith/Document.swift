@@ -189,7 +189,14 @@ struct Document: View {
     .tint(Color(rgba: colors.text))
     .sheet(isPresented: $searching) { Search() }
     .safeAreaInset(edge: .bottom) {
-      if vault.adding {
+      if isList, let deletion = vault.taskDeletion, !vault.composing {
+        HStack {
+          Text(text(key: .taskDeleted))
+          Spacer()
+          Button(text(key: .undo)) { vault.undoTask(deletion) }
+          Button { vault.taskDeletion = nil } label: { commandLabel(.close, "close") }
+        }.padding(Tokens.space4).background(.regularMaterial)
+      } else if vault.adding {
         @Bindable var vault = vault
         TextField(text(key: .addTask), text: $vault.taskText).focused($focused)
           .onAppear { focused = true }

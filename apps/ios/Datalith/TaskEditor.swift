@@ -37,6 +37,52 @@ struct TaskDraft: Codable, Equatable {
   }
 }
 
+extension Vault {
+  enum TaskAction {
+    case update, child, delete
+  }
+
+  func changeTask(
+    _ action: TaskAction, line: UInt64, original: String, input: String, success: @escaping () -> Void
+  ) {
+    guard !readOnly, !busy, current?.icon == "todo", taskDraft?.line == line else { return }
+    let lines = source.components(separatedBy: "\n")
+    guard line < lines.count,
+      lines[Int(line)].trimmingCharacters(in: .whitespacesAndNewlines).utf8.elementsEqual(original.utf8),
+      !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      !input.contains(where: \.isNewline)
+    else { error = text(key: .taskEditFailed); return }
+    let edited = editTask(source: source, line: line, input: input)
+    let deletion: TaskDeletion?
+    let next: String?
+    switch action {
+    case .update:
+      deletion = nil
+      next = edited
+    case .child:
+      deletion = nil
+      let today = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+      next = addSubtask(source: edited, line: line, today: today, description: "")
+    case .delete:
+      guard input.utf8.elementsEqual(original.utf8) else { error = text(key: .taskEditFailed); return }
+      deletion = deleteTask(source: source, line: line)
+      next = deletion?.source
+    }
+    guard let next else { error = text(key: .taskEditFailed); return }
+    save({ _ in next }) {
+      self.taskDeletion = deletion
+      success()
+    }
+  }
+
+  func undoTask(_ deletion: TaskDeletion) {
+    guard !readOnly, !busy, current?.icon == "todo", taskDeletion == deletion,
+      let original = undoTaskDeletion(source: source, deletion: deletion)
+    else { error = text(key: .taskEditFailed); return }
+    save({ _ in original }) { self.taskDeletion = nil }
+  }
+}
+
 struct TaskEditor: View {
   @Environment(Vault.self) var vault
   @Environment(\.dismiss) var dismiss
@@ -45,6 +91,23 @@ struct TaskEditor: View {
   let original: String
   private var value: String { vault.taskText }
   @State private var confirming = false
+  @State private var deleting = false
+  private var changed: Bool { !value.utf8.elementsEqual(original.utf8) }
+  private var valid: Bool {
+    !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !value.contains(where: \.isNewline)
+  }
+  private var row: TaskRow? {
+    tasks(source: value, filter: .all, priority: "", sort: .fileOrder, reverse: false, query: "").rows.first
+  }
+
+  private func changeField(_ result: String?) {
+    guard let result else { vault.error = text(key: .taskEditFailed); return }
+    vault.taskText = result
+  }
+
+  private func apply(_ action: Vault.TaskAction) {
+    vault.changeTask(action, line: line, original: original, input: value) { dismiss() }
+  }
 
   @ViewBuilder private var discardActions: some View {
     Button(text(key: .keepEditing), role: .cancel) {}
@@ -54,37 +117,71 @@ struct TaskEditor: View {
   var body: some View {
     @Bindable var vault = vault
     NavigationStack {
-      TextField(text(key: .description), text: $vault.taskText, axis: .vertical).tint(
-        Color(rgba: colors.accent)
-      )
-      .padding(Tokens.space4).frame(maxHeight: .infinity, alignment: .top)
+      Form {
+        Section {
+          TextField(text(key: .description), text: $vault.taskText, axis: .vertical)
+            .tint(Color(rgba: colors.accent))
+        }
+        Section {
+          let row = row
+          Picker(text(key: .priority), selection: Binding(
+            get: { row?.priority ?? "" },
+            set: { changeField(setTaskPriority(source: value, line: 0, priority: $0)) }
+          )) {
+            Text(text(key: .noPriority)).tag("")
+            ForEach(["A", "B", "C", "D", "E"], id: \.self) { Text($0).tag($0) }
+          }
+          let format = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
+          let created = row?.date ?? ""
+          Toggle(text(key: .created), isOn: Binding(
+            get: { !created.isEmpty },
+            set: { changeField(setTaskDate(source: value, line: 0, date: $0 ? Date.now.formatted(format) : "")) }
+          ))
+          if let date = try? format.parse(created) {
+            DatePicker(text(key: .date), selection: Binding(
+              get: { date }, set: { changeField(setTaskDate(source: value, line: 0, date: $0.formatted(format))) }
+            ), displayedComponents: .date)
+          }
+        }.disabled(!valid)
+        Button { apply(.child) } label: { commandLabel(.addSubtask, "plus") }
+          .disabled(!valid)
+        Button(role: .destructive) { deleting = true } label: { commandLabel(.delete, "trash") }
+          .disabled(changed)
+          .confirmationDialog(text(key: .delete), isPresented: $deleting, titleVisibility: .visible) {
+            Button(text(key: .delete), role: .destructive) { apply(.delete) }
+            Button(text(key: .cancel), role: .cancel) {}
+          } message: { Text(original) }
+      }
       .navigationTitle(text(key: .editTask)).navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button {
-            if value == original { dismiss() } else { confirming = true }
+            if changed { confirming = true } else { dismiss() }
           } label: {
             commandLabel(.close, "close")
           }.accessibilityLabel(text(key: .close))
         }
         ToolbarItem(placement: .confirmationAction) {
           Button {
-            let input = value
-            vault.save({ editTask(source: $0, line: line, input: input) }) { dismiss() }
+            apply(.update)
           } label: {
             commandLabel(.save, "check")
-          }.tint(Color(rgba: colors.accent)).disabled(
-            value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || value.contains("\n"))
+          }.tint(Color(rgba: colors.accent)).disabled(!valid)
         }
       }
+      .alert(text(key: .error), isPresented: Binding(
+        get: { vault.error != nil }, set: { if !$0 { vault.error = nil } }
+      )) {
+        Button(text(key: .close), role: .cancel) {}
+      } message: { Text(vault.error ?? "") }
       .alert(text(key: .discardChanges), isPresented: $confirming) { discardActions }
     }
     .background {
-      if value != original { ConfirmSwipe(confirming: $confirming) }
+      if changed { ConfirmSwipe(confirming: $confirming) }
     }
     .disabled(vault.busy)
     .overlay { DownloadProgress() }
-    .presentationDetents([.medium, .large])
+    .presentationDetents([.fraction(0.75), .large])
   }
 }
 

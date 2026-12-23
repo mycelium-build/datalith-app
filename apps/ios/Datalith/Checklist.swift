@@ -20,7 +20,7 @@ struct TaskMenus: ToolbarContent {
   var body: some ToolbarContent {
     ToolbarItem(placement: .bottomBar) {
       Menu {
-        Button(text(key: .search)) {
+        Button(text(key: .searchList)) {
           options.search.toggle()
           options.query = ""
         }
@@ -80,15 +80,8 @@ struct Checklist: View {
   @Environment(\.dynamicTypeSize) var typeSize
   @State private var collapsed: Set<UInt64> = []
   @State private var haptic = 0
-  private func parents(in rows: [TaskRow]) -> [UInt64: UInt64] {
-    guard !options.active, options.sort == .fileOrder, !options.reverse else { return [:] }
-    var parents: [UInt64: UInt64] = [:]
-    var parent: UInt64?
-    for row in rows {
-      if row.nested { parents[row.line] = parent } else { parent = row.line }
-    }
-    return parents
-  }
+  @FocusState private var searching: Bool
+  private static let lastIndentedLevel: UInt64 = 6
 
   private var inks: [String: UInt32] {
     [
@@ -103,35 +96,40 @@ struct Checklist: View {
     let path: String?
     let source: String
     let options: TaskOptions
+    let collapsed: Set<UInt64>
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-      lhs.path == rhs.path && lhs.options == rhs.options && lhs.source.utf8.elementsEqual(rhs.source.utf8)
+      lhs.path == rhs.path && lhs.options == rhs.options && lhs.collapsed == rhs.collapsed
+        && lhs.source.utf8.elementsEqual(rhs.source.utf8)
     }
   }
 
   var body: some View {
-    let request = Request(path: vault.current?.path, source: vault.source, options: options)
+    let request = Request(
+      path: vault.current?.path, source: vault.source, options: options,
+      collapsed: options.active ? [] : collapsed)
     VStack(alignment: .leading, spacing: 0) {
       if let result { content(result.list, rendered: result.request) } else { ProgressView() }
     }
+    .onChange(of: vault.source) { before, after in
+      if before.utf8.count(where: { $0 == 10 }) != after.utf8.count(where: { $0 == 10 }) {
+        collapsed = []
+      }
+    }
+    .onChange(of: vault.current) { collapsed = [] }
     .task(id: request) {
       let list = await Task.detached {
         let options = request.options
-        return tasks(
+        return tasksCollapsed(
           source: request.source, filter: options.filter, priority: options.priority,
-          sort: options.sort, reverse: options.reverse, query: options.query)
+          sort: options.sort, reverse: options.reverse, query: options.query,
+          collapsed: Array(request.collapsed))
       }.value
       if !Task.isCancelled { result = (request, list) }
     }
   }
 
   @ViewBuilder private func content(_ list: TaskList, rendered: Request) -> some View {
-    let parents = parents(in: list.rows)
-    let groups = Set(parents.values)
-    let visible = list.rows.filter { row in
-      guard let parent = parents[row.line] else { return true }
-      return !collapsed.contains(parent)
-    }
     Text(list.progress).font(fonts.interface.font(14)).foregroundStyle(.secondary).padding(
       .horizontal, Tokens.space6)
     if options.active {
@@ -140,12 +138,30 @@ struct Checklist: View {
           .horizontal, Tokens.space6)
     }
     if options.search {
-      TextField(text(key: .search), text: $options.query).tint(Color(rgba: colors.accent)).padding(
-        Tokens.space4)
+      HStack {
+        TextField(text(key: .searchList), text: $options.query)
+          .focused($searching).submitLabel(.search).onAppear { searching = true }
+          .textInputAutocapitalization(.never)
+        Button {
+          options.query = ""
+          options.search = false
+        } label: { commandLabel(.close, "close") }
+      }.padding(Tokens.space4).tint(Color(rgba: colors.accent))
     }
-    if list.rows.isEmpty { Text(text(key: .noTasks)).padding(Tokens.space6) }
+    if !list.parseErrors.isEmpty {
+      let lines = rendered.source.components(separatedBy: "\n")
+      DisclosureGroup(text(key: .unreadableLines)) {
+        ForEach(list.parseErrors, id: \.self) { line in
+          if line < lines.count {
+            Text(verbatim: "\(line + 1)  " + lines[Int(line)]).font(fonts.code.font(15))
+              .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+          }
+        }
+      }.padding(Tokens.space4)
+    }
+    if list.rows.isEmpty { Text(text(key: options.active ? .noResults : .noTasks)).padding(Tokens.space6) }
     LazyVStack(spacing: 0) {
-      ForEach(visible, id: \.line) { row in
+      ForEach(list.rows, id: \.line) { row in
         HStack(alignment: .top, spacing: Tokens.space2) {
           Toggle(
             row.description,
@@ -188,10 +204,11 @@ struct Checklist: View {
               guard row.line < lines.count else { return }
               let original = lines[Int(row.line)].trimmingCharacters(in: .whitespacesAndNewlines)
               vault.prepareEditor {
+                guard rendered.source.utf8.elementsEqual(vault.source.utf8) else { return }
                 vault.taskDraft = TaskDraft(line: row.line, original: original, value: original)
               }
             }
-          if groups.contains(row.line) {
+          if row.hasChildren && !options.active {
             let folded = collapsed.contains(row.line)
             Button {
               if folded { collapsed.remove(row.line) } else { collapsed.insert(row.line) }
@@ -204,9 +221,9 @@ struct Checklist: View {
             Text(row.date).font(fonts.interface.font(14)).foregroundStyle(.secondary)
               .fixedSize().padding(.top, Tokens.space3)
           }
-        }.padding(.leading, row.nested ? Tokens.space6 : Tokens.space1).padding(
-          .trailing, Tokens.space4
-        )
+        }
+        .padding(.leading, Tokens.space1 + CGFloat(min(row.depth, Self.lastIndentedLevel)) * Tokens.space4)
+        .padding(.trailing, Tokens.space4)
         .frame(minHeight: Tokens.rowIos)
         .background(marked == row.line ? Color(rgba: colors.selection) : .clear)
         .id(row.line)

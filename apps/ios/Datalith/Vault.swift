@@ -159,7 +159,10 @@ extension MobileCatalog {
   private var fileKey: String { "lastFile:" + sessionKey }
   var current: Entry? {
     didSet {
-      if oldValue != current { olderCopy = false }
+      if oldValue != current {
+        olderCopy = false
+        taskDeletion = nil
+      }
       if !name.isEmpty { UserDefaults.standard.set(current?.path, forKey: fileKey) }
     }
   }
@@ -994,6 +997,7 @@ extension MobileCatalog {
   var busy = false {
     didSet { if !busy && !flushing { endBackgroundTask() } }
   }
+  var taskDeletion: TaskDeletion?
   var deleted: String?
   private var titleKey: String? {
     guard let activeID, let current else { return nil }
