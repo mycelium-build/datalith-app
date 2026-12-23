@@ -487,3 +487,118 @@ final class AutosaveTests: XCTestCase {
     XCTAssertEqual(try writer().value, "external")
   }
 }
+
+extension AutosaveTests {
+  private final class Cloud: @unchecked Sendable {
+    private let lock = NSLock()
+    private var item = CloudItem(status: .notDownloaded)
+    private var requests = 0
+    var state: CloudItem {
+      get { lock.withLock { item } }
+      set { lock.withLock { item = newValue } }
+    }
+    var requested: Bool { lock.withLock { requests > 0 } }
+    func folder(_ root: URL) -> Folder {
+      Folder(
+        root: root, cloud: { _ in self.state },
+        requestDownload: { _ in
+          self.lock.withLock { self.requests += 1 }
+        })
+    }
+  }
+
+  func testCloudMetadataRequiresCurrentUnconflictedCopy() throws {
+    let cloud = Cloud()
+    let provider = cloud.folder(root)
+    func entry() throws -> DocumentInfo {
+      try XCTUnwrap(provider.list().first { $0.path == "Note.md" })
+    }
+    XCTAssertFalse(try entry().available)
+    XCTAssertThrowsError(try provider.read(path: "Note.md"))
+    XCTAssertFalse(cloud.requested)
+    cloud.state = CloudItem(status: .downloaded, conflicts: false, size: 8, modified: .now)
+    XCTAssertTrue(try entry().available)
+    XCTAssertTrue(cloud.requested)
+    XCTAssertEqual(try provider.read(path: "Note.md"), Data("Original".utf8))
+    XCTAssertThrowsError(
+      try provider.write(path: "Note.md", expected: Data("Original".utf8), data: Data()))
+    XCTAssertNil(try entry().revision)
+    XCTAssertFalse(try entry().weakMetadata)
+    cloud.state.status = .current
+    XCTAssertTrue(try entry().weakMetadata)
+    XCTAssertNil(try entry().revision)
+    cloud.state.conflicts = true
+    XCTAssertFalse(try entry().weakMetadata)
+    XCTAssertThrowsError(
+      try provider.write(path: "Note.md", expected: Data("Original".utf8), data: Data()))
+    cloud.state.conflicts = false
+    cloud.state.modified = nil
+    XCTAssertFalse(try entry().weakMetadata)
+    cloud.state.modified = .now
+    cloud.state.size = nil
+    XCTAssertFalse(try entry().weakMetadata)
+  }
+
+  @MainActor func testCloudDownloadRefreshesReading() async throws {
+    let cloud = Cloud()
+    cloud.state = CloudItem(status: .downloaded)
+    let provider = cloud.folder(root)
+    let session = MobileVault(provider: provider, readOnly: false)
+    let vault = Vault(core: session, identity: root.path)
+    let entry = try XCTUnwrap(try session.entries().first)
+    vault.entries = [entry]
+    vault.current = entry
+    vault.source = try session.readText(path: entry.path)
+    XCTAssertEqual(vault.source, "Original")
+    vault.observeDownload(entry, provider: provider, session: session)
+    try Data("Current".utf8).write(to: file)
+    cloud.state.status = .current
+    let deadline = ContinuousClock.now + .seconds(5)
+    while vault.source != "Current", ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertEqual(vault.source, "Current")
+  }
+
+  @MainActor func testNewVersionArrivesBeforeTyping() async throws {
+    let save = try writer()
+    try Data("External".utf8).write(to: file)
+    try await save.checkDownloadedVersion()
+    XCTAssertEqual(save.failure, .Conflict)
+    save.edit("My changes")
+    let flushed = await save.flush()
+    XCTAssertFalse(flushed)
+    XCTAssertEqual(try writer().value, "My changes")
+    XCTAssertEqual(try session.readText(path: "Note.md"), "External")
+  }
+
+  @MainActor func testCloudDownloadDuringAutosave() async throws {
+    for changed in [false, true] {
+      let cloud = Cloud()
+      cloud.state = CloudItem(status: .downloaded)
+      let provider = cloud.folder(root)
+      session = MobileVault(provider: provider, readOnly: false)
+      let save = try writer()
+      save.folder = provider
+      let previous = save.expected
+      let next = previous + " draft"
+      save.edit(next)
+      let deadline = ContinuousClock.now + .seconds(5)
+      while !cloud.requested, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      XCTAssertTrue(cloud.requested)
+      XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), previous)
+      if changed { try Data("External".utf8).write(to: file) }
+      cloud.state.status = .current
+      let saved = await save.flush()
+      XCTAssertEqual(saved, !changed)
+      XCTAssertEqual(save.value, next)
+      XCTAssertEqual(try session.readText(path: "Note.md"), changed ? "External" : next)
+      if changed {
+        XCTAssertEqual(save.failure, .Conflict)
+        XCTAssertEqual(try writer().value, next)
+      }
+    }
+  }
+}

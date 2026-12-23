@@ -31,6 +31,7 @@ struct Search: View {
   @State private var status: TextKey?
 
   private struct Request: Equatable {
+    let generation: Int
     let query: String
     let state: IndexState
     let index: ObjectIdentifier?
@@ -81,7 +82,8 @@ struct Search: View {
     .onAppear { focused = true }
     .task(
       id: Request(
-        query: vault.query, state: vault.indexState, index: vault.catalog.map(ObjectIdentifier.init)
+        generation: vault.generation, query: vault.query, state: vault.indexState,
+        index: vault.catalog.map(ObjectIdentifier.init)
       )
     ) {
       matches = []

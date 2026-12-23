@@ -96,6 +96,7 @@ extension MobileCatalog {
   var source = ""
   var query = ""
   var passage: Passage?
+  private var awaitingCurrent: Task<Void, Never>?
   private var opening: Task<Void, Never>?
   var history: [Entry] = []
   var forward: [Entry] = []
@@ -114,7 +115,10 @@ extension MobileCatalog {
   }
 
   func openDrawer(completion: @escaping () -> Void = {}) {
-    guard canOpenDrawer else { completion(); return }
+    guard canOpenDrawer else {
+      completion()
+      return
+    }
     guard let writer = autosave else {
       drawer = true
       completion()
@@ -125,8 +129,7 @@ extension MobileCatalog {
       let saved = await writer.flush()
       guard autosave === writer, canOpenDrawer else { return }
       guard saved else {
-        if writer.failure == .Conflict { conflict = true }
-        else { error = text(key: .unavailable) }
+        if writer.failure == .Conflict { conflict = true } else { error = text(key: .unavailable) }
         return
       }
       writer.editor?.resignFirstResponder()
@@ -151,7 +154,9 @@ extension MobileCatalog {
       if let range = writer.value.range(of: visible), !visible.isEmpty {
         writer.selection = NSRange(location: NSRange(range, in: writer.value).location, length: 0)
       }
-      writer.notify = { [weak self] reason in
+      writer.folder = folder
+      writer.notify = { [weak self, weak writer] reason in
+        guard let writer, writer === self?.autosave else { return }
         self?.failedSave += 1
         if reason == .Conflict {
           self?.conflict = true
@@ -295,11 +300,13 @@ extension MobileCatalog {
     set {
       let visible = Set(newValue.map(\.id))
       let removed = knownVaults.filter { !visible.contains($0.id) }
-      knownVaults = newValue + removed.map {
-        var hidden = $0
-        hidden.hidden = true
-        return hidden
-      }
+      knownVaults =
+        newValue
+        + removed.map {
+          var hidden = $0
+          hidden.hidden = true
+          return hidden
+        }
     }
   }
   private(set) var lostVault: Recent?
@@ -332,8 +339,10 @@ extension MobileCatalog {
     do {
       let writable = !readOnly
       let (copies, undo, pending) = try await Task.detached {
-        (try index.recoveryCopies(), writable ? try index.undoOptions() : [],
-         try index.pendingRelocation())
+        (
+          try index.recoveryCopies(), writable ? try index.undoOptions() : [],
+          try index.pendingRelocation()
+        )
       }.value
       guard !Task.isCancelled, index === catalog else { return }
       recoveryCopies = copies
@@ -352,6 +361,33 @@ extension MobileCatalog {
   private(set) var catalog: MobileCatalog?
   private(set) var indexState = IndexState.loading
   private(set) var skipped: [String] = []
+  private var verification: Task<Void, Never>?
+  private(set) var generation = 0
+  var verificationPaused = false {
+    didSet { catalog?.setVerificationPaused(paused: verificationPaused) }
+  }
+
+  private func verify(_ index: MobileCatalog) {
+    verification?.cancel()
+    verification = Task {
+      while !Task.isCancelled, index === catalog {
+        let progress = await Task.detached { index.verificationRemaining() }.value
+        guard !Task.isCancelled, index === catalog else { return }
+        switch progress.state {
+        case .finished:
+          let paths = await Task.detached { index.skippedFiles() }.value
+          guard !Task.isCancelled, index === catalog else { return }
+          skipped = paths
+          generation += 1
+          return
+        case .failed:
+          indexState = .error
+          return
+        case .notStarted, .paused, .running: try? await Task.sleep(for: .milliseconds(500))
+        }
+      }
+    }
+  }
   private var indexing: Task<Void, Never>?
 
   private func updateState() {
@@ -378,7 +414,13 @@ extension MobileCatalog {
     history.removeAll { !paths.contains($0.path) }
     forward.removeAll { !paths.contains($0.path) }
     expanded.formIntersection(paths)
-    guard let file = current, !composing, !taskEditing, !busy else { return }
+    guard let file = current else { return }
+    if let folder, (try? await Task.detached { try folder.stale(file.path) }.value) == true,
+      current == file, session === core, !Task.isCancelled
+    {
+      observeDownload(file, provider: folder, session: session)
+    }
+    guard !Task.isCancelled, current == file, !composing, !taskEditing, !busy else { return }
     guard paths.contains(file.path) else {
       current = nil
       source = ""
@@ -398,6 +440,7 @@ extension MobileCatalog {
     let session = core
     let identity = activeID
     let previous = catalog
+    verification?.cancel()
     indexing?.cancel()
     indexState = .loading
     indexing = Task {
@@ -412,6 +455,7 @@ extension MobileCatalog {
         }.value
         guard !Task.isCancelled else { return }
         catalog = index
+        index.setVerificationPaused(paused: verificationPaused)
         var state = await Task.detached { index.state() }.value
         while state == .loading {
           try await Task.sleep(for: .milliseconds(50))
@@ -427,6 +471,8 @@ extension MobileCatalog {
         }
         indexState = state
         skipped = unavailable
+        generation += 1
+        if state == .ready { verify(index) }
         if session != nil { await updateRecovery(index) }
         guard !Task.isCancelled else { return }
         if let folder, let session, !readOnly {
@@ -469,6 +515,8 @@ extension MobileCatalog {
   var files: [String] { entries.filter(\.readable).map(\.path) }
 
   func close() {
+    awaitingCurrent?.cancel()
+    verification?.cancel()
     UserDefaults.standard.removeObject(forKey: "lastVault")
     skipped = []
     activeID = nil
@@ -562,6 +610,7 @@ extension MobileCatalog {
           catalog = nil
           recents = [recent] + recents.filter { $0.id != recent.id }
           autosave?.session = session
+          autosave?.folder = provider
           flushBackground()
           refreshIndex()
           return
@@ -622,6 +671,7 @@ extension MobileCatalog {
           await indexing?.value
           try Task.checkCancellation()
         }
+        let stale = try await Task.detached { try provider?.stale(entry.path) == true }.value
         let value = try await Task.detached { try Self.read(entry, core: session) }.value
         guard !Task.isCancelled, !composing else { return }
         passage = hit.map { Passage(hit: $0, query: query) }
@@ -643,6 +693,10 @@ extension MobileCatalog {
         }
         source = value
         current = entry
+        awaitingCurrent?.cancel()
+        if stale, let provider, let session {
+          observeDownload(entry, provider: provider, session: session)
+        }
         let pendingTitle = titleKey.flatMap { UserDefaults.standard.string(forKey: $0) }
         if !readOnly && (creating || pendingTitle != nil) {
           newTitle = pendingTitle ?? entry.title
@@ -670,6 +724,24 @@ extension MobileCatalog {
         } else if let session {
           checkAccess(session)
         } else {
+          self.error = text(key: .unavailable)
+        }
+      }
+    }
+  }
+
+  func observeDownload(_ entry: Entry, provider: Folder, session: MobileVault) {
+    awaitingCurrent?.cancel()
+    awaitingCurrent = Task {
+      do {
+        try await provider.waitForCurrent(entry.path)
+        guard !Task.isCancelled, core === session, current == entry else { return }
+        if let writer = autosave { try await writer.checkDownloadedVersion() }
+        guard !Task.isCancelled, core === session, current == entry else { return }
+        await reconcile(entries, session: session)
+        foreground()
+      } catch {
+        if !Task.isCancelled, core === session, current == entry {
           self.error = text(key: .unavailable)
         }
       }
@@ -864,6 +936,24 @@ protocol ConflictVersion: AnyObject {
 
 extension NSFileVersion: ConflictVersion {}
 
+struct CloudItem: Sendable {
+  var status: URLUbiquitousItemDownloadingStatus?
+  var conflicts: Bool?
+  var size: Int?
+  var modified: Date?
+
+  static func metadata(_ url: URL) throws -> CloudItem {
+    let values = try url.resourceValues(forKeys: [
+      .ubiquitousItemDownloadingStatusKey,
+      .ubiquitousItemHasUnresolvedConflictsKey, .fileSizeKey, .contentModificationDateKey,
+    ])
+    return CloudItem(
+      status: values.ubiquitousItemDownloadingStatus,
+      conflicts: values.ubiquitousItemHasUnresolvedConflicts, size: values.fileSize,
+      modified: values.contentModificationDate)
+  }
+}
+
 final class Folder: DocumentProvider {
   struct Stage: Codable {
     let path: String
@@ -891,16 +981,23 @@ final class Folder: DocumentProvider {
   private let exclusiveRenaming: Bool?
   private let stageRecord: URL?
 
-  private let available: @Sendable (URL) throws -> Bool
+  private let cloud: @Sendable (URL) throws -> CloudItem
+  private let requestDownload: @Sendable (URL) throws -> Void
+  private func available(_ item: URL) throws -> Bool { try cloud(item).status != .notDownloaded }
 
   init(
     root: URL, stageRecord: URL? = nil, exclusiveRenaming: (URL) -> Bool? = Folder.volumeCapability,
-    available: @escaping @Sendable (URL) throws -> Bool = { item in
-      try item.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
-        .ubiquitousItemDownloadingStatus != .notDownloaded
+    available: (@Sendable (URL) throws -> Bool)? = nil,
+    cloud: @escaping @Sendable (URL) throws -> CloudItem = { try CloudItem.metadata($0) },
+    requestDownload: @escaping @Sendable (URL) throws -> Void = {
+      try FileManager.default.startDownloadingUbiquitousItem(at: $0)
     }
   ) {
-    self.available = available
+    self.cloud = { item in
+      if let available, try !available(item) { return CloudItem(status: .notDownloaded) }
+      return try cloud(item)
+    }
+    self.requestDownload = requestDownload
     self.root = root
     self.exclusiveRenaming = exclusiveRenaming(root)
     self.stageRecord = stageRecord
@@ -915,7 +1012,8 @@ final class Folder: DocumentProvider {
     else { return }
     let file = parent.appending(component: stage.name)
     var error: NSError?
-    NSFileCoordinator().coordinate(writingItemAt: file, options: .forDeleting, error: &error) { item in
+    NSFileCoordinator().coordinate(writingItemAt: file, options: .forDeleting, error: &error) {
+      item in
       guard item.standardizedFileURL == file.standardizedFileURL,
         let metadata = try? item.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
         metadata.isRegularFile == true, metadata.isSymbolicLink == false,
@@ -941,7 +1039,8 @@ final class Folder: DocumentProvider {
   }
 
   private static func volumeCapability(_ root: URL) -> Bool? {
-    try? root.resourceValues(forKeys: [.volumeSupportsExclusiveRenamingKey]).volumeSupportsExclusiveRenaming
+    try? root.resourceValues(forKeys: [.volumeSupportsExclusiveRenamingKey])
+      .volumeSupportsExclusiveRenaming
   }
   deinit { root.stopAccessingSecurityScopedResource() }
 
@@ -1004,7 +1103,9 @@ final class Folder: DocumentProvider {
         for version in conflicts where !version.isResolved {
           do {
             let data = try coordinatedRead(version.url) { try Data(contentsOf: $0) }
-            guard let source = String(data: data, encoding: .utf8) else { throw VaultError.Unavailable }
+            guard let source = String(data: data, encoding: .utf8) else {
+              throw VaultError.Unavailable
+            }
             copies.append(try session.saveCopy(path: path, data: source))
             version.isResolved = true
           } catch { failed.append(path) }
@@ -1015,9 +1116,22 @@ final class Folder: DocumentProvider {
   }
 
   private func document(_ item: URL, path: String) -> DocumentInfo {
-    let local = (try? available(item)) ?? false
+    let metadata = try? cloud(item)
+    let local = metadata != nil && metadata?.status != .notDownloaded
     var entry = DocumentInfo(
       path: path, folder: false, available: local, canRecreate: exclusiveRenaming)
+    if let metadata, let status = metadata.status {
+      if status == .downloaded { try? requestDownload(item) }
+      if status == .current, metadata.conflicts == false,
+        let size = metadata.size, size >= 0, let modified = metadata.modified,
+        (1...9_223_372_035).contains(modified.timeIntervalSince1970)
+      {
+        entry.sizeBytes = UInt64(size)
+        entry.modifiedNs = Int64(modified.timeIntervalSince1970 * 1_000_000_000)
+        entry.weakMetadata = true
+      }
+      return entry
+    }
     // The generation covers in-place changes. It is only meaningful on the same volume and inode.
     var info = stat()
     guard local, !FileManager.default.isUbiquitousItem(at: item),
@@ -1028,7 +1142,8 @@ final class Folder: DocumentProvider {
       (1..<Int64.max / 1_000_000_000).contains(Int64(info.st_mtimespec.tv_sec))
     else { return entry }
     entry.sizeBytes = UInt64(info.st_size)
-    entry.modifiedNs = Int64(info.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(info.st_mtimespec.tv_nsec)
+    entry.modifiedNs =
+      Int64(info.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(info.st_mtimespec.tv_nsec)
     entry.revision =
       "\(info.st_dev):\(info.st_ino):\(info.st_ctimespec.tv_sec):\(info.st_ctimespec.tv_nsec):"
       + generation.base64EncodedString()
@@ -1076,12 +1191,36 @@ final class Folder: DocumentProvider {
   }
 
   func download(_ path: String) async throws {
-    try FileManager.default.startDownloadingUbiquitousItem(at: url(path))
+    try requestDownload(url(path))
     while try needsDownload(path) {
       let status = try url(path).resourceValues(forKeys: [.ubiquitousItemDownloadingErrorKey])
       if let error = status.ubiquitousItemDownloadingError { throw error }
       try await Task.sleep(for: .milliseconds(250))
     }
+  }
+
+  func stale(_ path: String) throws -> Bool {
+    try cloud(url(path)).status == .downloaded
+  }
+
+  func waitForCurrent(_ path: String, timeout: Duration? = nil) async throws {
+    guard try stale(path) else { return }
+    try requestDownload(url(path))
+    let start = ContinuousClock.now
+    while try cloud(url(path)).status != .current {
+      if let timeout, ContinuousClock.now - start >= timeout { throw VaultError.Unavailable }
+      let values = try url(path).resourceValues(forKeys: [.ubiquitousItemDownloadingErrorKey])
+      if let error = values.ubiquitousItemDownloadingError { throw error }
+      try await Task.sleep(for: .milliseconds(250))
+    }
+  }
+
+  private func checkWritable(_ item: URL) throws {
+    let metadata = try cloud(item)
+    if metadata.status == .downloaded || metadata.status == .notDownloaded {
+      throw VaultError.Unavailable
+    }
+    if metadata.conflicts == true { throw VaultError.Conflict }
   }
 
   func read(path: String) throws -> Data {
@@ -1098,6 +1237,7 @@ final class Folder: DocumentProvider {
       error: &coordination
     ) { item in
       result = Result {
+        try checkWritable(item)
         guard try Data(contentsOf: item) == expected else { throw VaultError.Conflict }
         try data.write(to: item, options: .atomic)
       }
@@ -1193,6 +1333,7 @@ final class Folder: DocumentProvider {
     ) { item in
       result = Result {
         if let expected {
+          try checkWritable(item)
           guard try Data(contentsOf: item) == expected else { throw VaultError.Conflict }
           guard unlink(item.path) == 0 else { throw VaultError.Unavailable }
         } else if rmdir(item.path) != 0 {

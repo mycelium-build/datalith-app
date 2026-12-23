@@ -14,6 +14,12 @@ struct FirstLaunch: View {
     let colors = palette(dark: scheme == .dark)
     SlidingDrawer(picking: $picking)
       .onAppear { vault.resume() }
+      .onChange(
+        of: phase != .active || vault.composing || vault.taskEditing || vault.busy, initial: true
+      ) {
+        vault.verificationPaused =
+          phase != .active || vault.composing || vault.taskEditing || vault.busy
+      }
       .onChange(of: phase) {
         if phase == .background {
           backgrounded = true
@@ -98,7 +104,8 @@ struct FirstLaunch: View {
         }
         Button(text(key: .cancel), role: .cancel) { reconnecting = nil }
       } message: { url in
-        Text([reconnecting?.name, url.lastPathComponent].compactMap { $0 }.joined(separator: " → "))
+        Text(
+          [reconnecting?.name, url.lastPathComponent].compactMap { $0 }.joined(separator: " → "))
       }
       .alert(
         text(key: .error),

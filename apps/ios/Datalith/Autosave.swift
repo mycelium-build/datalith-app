@@ -1,6 +1,6 @@
 import CryptoKit
-import UIKit
 import Observation
+import UIKit
 
 @MainActor @Observable final class Autosave {
   struct Draft: Codable {
@@ -24,6 +24,7 @@ import Observation
         .path)
   }
 
+  weak var folder: Folder?
   var session: MobileVault
   private let path: String
   private let journal: URL
@@ -85,13 +86,16 @@ import Observation
           let next = value
           saving = next
           try checkpoint()
+          try await folder?.waitForCurrent(path, timeout: .seconds(5))
           try await Task.detached { [session, path, expected] in
             do {
               try session.save(path: path, expected: expected, data: next)
             } catch {
               if let current = try? session.readText(path: path),
                 current.utf8.elementsEqual(next.utf8)
-              { return }
+              {
+                return
+              }
               guard (error as? VaultError) == .Unavailable else { throw error }
               let tree = try session.entries()
               guard tree.contains(where: { $0.path == path }) else { throw VaultError.Conflict }
@@ -108,6 +112,19 @@ import Observation
         notify?(reason)
       }
     }
+  }
+
+  func checkDownloadedVersion() async throws {
+    guard await flush() else { return }
+    let previous = expected
+    let current = try await Task.detached { [session, path] in
+      try session.readText(path: path)
+    }.value
+    guard !Task.isCancelled, writer == nil, previous.utf8.elementsEqual(expected.utf8),
+      !current.utf8.elementsEqual(expected.utf8)
+    else { return }
+    failure = .Conflict
+    notify?(.Conflict)
   }
 
   func flush() async -> Bool {
