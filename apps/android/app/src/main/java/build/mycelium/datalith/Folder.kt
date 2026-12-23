@@ -33,16 +33,17 @@ class Folder(private val resolver: ContentResolver, val tree: Uri) : DocumentPro
                 while (it.moveToNext()) {
                     val child = it.getString(0)
                     val name = it.getString(1)
-                    if (name.startsWith('.')) continue
-                    if ('/' in name) throw VaultException.Unavailable()
-                    val path = prefix + name
-                    if (files.put(path, document(child)) != null) throw VaultException.Conflict()
                     val directory = it.getString(2) == Document.MIME_TYPE_DIR
+                    val path = prefix + if (name.isNullOrEmpty() || '/' in name) ".unlisted" else name
                     entries.add(DocumentInfo(path, directory))
+                    if (name.isNullOrEmpty() || '/' in name) continue
+                    if (files.put(path, document(child)) != null) throw VaultException.Conflict()
+                    if (name.startsWith('.') || '\\' in name) continue
                     if (directory) {
                         pending.add(child to "$path/")
                     }
                 }
+                if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING)) throw VaultException.Unavailable()
             } ?: throw IOException(text(TextKey.UNAVAILABLE))
             pending.forEach { (child, path) -> visit(child, path) }
         }
@@ -54,6 +55,32 @@ class Folder(private val resolver: ContentResolver, val tree: Uri) : DocumentPro
 
     private fun parent(path: String) = path.substringBeforeLast('/', "").let {
         if (it.isEmpty()) root else children.getValue(it)
+    }
+
+    // A provider can reassign an ID. Check just this directory before mutating
+    // a cached handle. A null cursor or an ambiguous name must never mean "free".
+    private fun child(directory: Uri, name: String): Uri? {
+        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(directory))
+        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME)
+        val rows = resolver.query(uri, columns, null, null, null) ?: throw VaultException.Unavailable()
+        return rows.use {
+            var match: Uri? = null
+            while (it.moveToNext()) {
+                if (it.getString(1) != name) continue
+                if (match != null) throw VaultException.Conflict()
+                match = document(it.getString(0))
+            }
+            if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING)) throw VaultException.Unavailable()
+            match
+        }
+    }
+
+    private fun lookup(path: String) = child(parent(path), path.substringAfterLast('/'))
+
+    private fun checked(path: String): Uri {
+        val previous = children.getValue(path)
+        if (lookup(path) != previous) throw VaultException.Conflict()
+        return previous
     }
 
     private fun nameOf(uri: Uri) = resolver.query(uri, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
@@ -94,9 +121,7 @@ class Folder(private val resolver: ContentResolver, val tree: Uri) : DocumentPro
     // SAF has no conditional replace. Never truncate the original. Keep it until the
     // replacement is verified and put it back on failure without replacing a newcomer.
     @Synchronized override fun write(path: String, expected: ByteArray, data: ByteArray) {
-        val original = children.getValue(path)
-        list()
-        if (children[path] != original) throw VaultException.Conflict()
+        val original = checked(path)
         val name = path.substringAfterLast('/')
         val staged = stage(parent(path), "Datalith-draft-" + UUID.randomUUID(), false, data)
         var backup: Uri? = null
@@ -105,8 +130,7 @@ class Folder(private val resolver: ContentResolver, val tree: Uri) : DocumentPro
             if (!bytes(original).contentEquals(expected)) throw VaultException.Conflict()
             backup = renamed(original, "Datalith-backup-" + UUID.randomUUID())
             if (!bytes(backup).contentEquals(expected)) throw VaultException.Conflict()
-            list()
-            if (path in children) throw VaultException.Conflict()
+            if (lookup(path) != null) throw VaultException.Conflict()
             installed = renamed(staged, name)
             if (nameOf(installed) != name || !bytes(installed).contentEquals(data)) throw VaultException.Conflict()
             children[path] = installed
@@ -115,36 +139,31 @@ class Folder(private val resolver: ContentResolver, val tree: Uri) : DocumentPro
         } catch (failure: Exception) {
             if (installed == null) runCatching { remove(staged) }
             if (backup != null) {
-                list()
-                if (path !in children) children[path] = renamed(backup, name)
+                if (lookup(path) == null) children[path] = renamed(backup, name)
             }
             throw failure
         }
     }
 
     @Synchronized override fun create(path: String, folder: Boolean, data: ByteArray) {
-        list()
-        if (path in children) throw VaultException.Conflict()
+        if (lookup(path) != null) throw VaultException.Conflict()
         children[path] = stage(parent(path), path.substringAfterLast('/'), folder, data)
     }
 
     @Synchronized override fun rename(from: String, to: String) {
-        list()
-        if (to in children) throw VaultException.Conflict()
-        val src = children.getValue(from)
+        if (lookup(to) != null) throw VaultException.Conflict()
+        val src = checked(from)
         val name = to.substringAfterLast('/')
         val moved = if (parent(from) == parent(to)) renamed(src, name) else {
             if (from.substringAfterLast('/') != name) throw VaultException.Unavailable()
             DocumentsContract.moveDocument(resolver, src, parent(from), parent(to)) ?: throw VaultException.Unavailable()
         }
-        list()
         if (nameOf(moved) != name) throw VaultException.Conflict()
+        children.relocate(from, to, moved) { lookup(it) ?: throw VaultException.Unavailable() }
     }
 
     @Synchronized override fun delete(path: String, expected: ByteArray?) {
-        val uri = children.getValue(path)
-        list()
-        if (children[path] != uri) throw VaultException.Conflict()
+        val uri = checked(path)
         val name = path.substringAfterLast('/')
         val staged = renamed(uri, "Datalith-delete-" + UUID.randomUUID())
         try {
@@ -159,9 +178,20 @@ class Folder(private val resolver: ContentResolver, val tree: Uri) : DocumentPro
             remove(staged)
             children.remove(path)
         } catch (failure: Exception) {
-            list()
-            if (path !in children) children[path] = renamed(staged, name)
+            if (lookup(path) == null) children[path] = renamed(staged, name)
             throw failure
         }
+    }
+}
+
+// A directory move can invalidate every opaque handle below it.
+internal fun <T> MutableMap<String, T>.relocate(from: String, to: String, moved: T, resolve: (String) -> T) {
+    val descendants = keys.filter { it.startsWith("$from/") }.sortedBy { it.length }
+    remove(from)
+    put(to, moved)
+    for (old in descendants) {
+        val path = to + old.removePrefix(from)
+        remove(old)
+        put(path, resolve(path))
     }
 }

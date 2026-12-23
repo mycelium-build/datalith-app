@@ -111,6 +111,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
             } catch (e: VaultException) {
                 error = text(when (e) {
                     is VaultException.Conflict -> TextKey.CONFLICT
+                    is VaultException.UnlistedChildren -> TextKey.UNLISTED_CHILDREN
                     is VaultException.ReadOnly -> TextKey.READ_ONLY
                     else -> TextKey.UNAVAILABLE
                 })
