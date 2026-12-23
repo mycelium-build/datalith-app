@@ -97,7 +97,7 @@ fun Document(vault: Vault) {
             Column(Modifier.fillMaxSize()) {
                 BasicTextField(editor.field, Modifier.fillMaxWidth().weight(1f)
                     .padding(horizontal = margin).focusRequester(focus),
-                    inputTransformation = editor.input, readOnly = vault.busy, textStyle = fonts.body(role = TextKey.READING).copy(color = rgba(colors().text)))
+                    inputTransformation = editor.input, readOnly = vault.busy || !vault.canEdit, textStyle = fonts.body(role = TextKey.READING).copy(color = rgba(colors().text)))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Tool(TextKey.UNDO, "undo", editor.canUndo && !vault.busy, editor::undo)
                     Box(Modifier.scale(-1f, 1f)) { Tool(TextKey.REDO, "undo", editor.canRedo && !vault.busy, editor::redo) }
@@ -145,7 +145,7 @@ fun Document(vault: Vault) {
                     }
             }
             val padding = PaddingValues(horizontal = Tokens.space2)
-            if (vault.readOnly || file == null) {
+            if (!vault.canEdit || file == null) {
                 HorizontalFloatingToolbar(true, modifier = bottom.padding(bottom = Tokens.space4),
                     contentPadding = padding, scrollBehavior = scroll, content = actions)
             } else {

@@ -96,7 +96,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
                         pending.add { visit(child, "$path/", flags and Document.FLAG_DIR_SUPPORTS_CREATE != 0) }
                     }
                 }
-                if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING)) throw VaultException.Unavailable()
+                if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) || it.extras.containsKey(DocumentsContract.EXTRA_ERROR)) throw VaultException.Unavailable()
             } ?: throw IOException(text(TextKey.UNAVAILABLE))
             pending.forEach { it() }
         }
@@ -117,7 +117,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         return rows.use {
             val found = mutableListOf<Pair<String?, Uri>>()
             while (it.moveToNext()) found.add(it.getString(1) to document(it.getString(0)))
-            if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING)) throw VaultException.Unavailable()
+            if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) || it.extras.containsKey(DocumentsContract.EXTRA_ERROR)) throw VaultException.Unavailable()
             found
         }
     }
@@ -134,7 +134,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
 
     // Android's external storage provider gives a pathname a stable handle, including
     // across replacement. Never parse document IDs or infer that for cloud providers.
-    private val local = tree.authority == "com.android.externalstorage.documents"
+    internal val local = tree.authority == "com.android.externalstorage.documents"
 
     private fun saveTarget(path: String): Uri {
         if (!local) return checked(path)
@@ -148,13 +148,23 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
 
     private fun checked(path: String): Uri {
         val previous = children.getValue(path)
+        requireComplete(path)
         if (lookup(path) != previous) throw VaultException.Conflict()
         return previous
     }
 
-    private fun nameOf(uri: Uri) = resolver.query(uri, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
-        if (it.moveToFirst()) it.getString(0) else null
-    } ?: throw VaultException.Unavailable()
+    private fun nameOf(uri: Uri): String {
+        val columns = arrayOf(Document.COLUMN_DISPLAY_NAME, Document.COLUMN_FLAGS)
+        return resolver.query(uri, columns, null, null, null)?.use {
+            if (!it.moveToFirst() || it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) || it.extras.containsKey(DocumentsContract.EXTRA_ERROR) ||
+                it.getInt(1) and Document.FLAG_PARTIAL != 0) throw VaultException.Unavailable()
+            it.getString(0)
+        } ?: throw VaultException.Unavailable()
+    }
+
+    fun requireComplete(path: String) {
+        if (nameOf(uri(path)) != path.substringAfterLast('/')) throw VaultException.Conflict()
+    }
 
     private fun bytes(uri: Uri) = resolver.openInputStream(uri)?.use { it.readBytes() }
         ?: throw VaultException.Unavailable()
@@ -428,6 +438,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
             checkpoint("prepared")
             val staged = renamed(uri, op.getString("backup"))
             checkpoint("moved")
+            if (nameOf(staged) != op.getString("backup")) throw VaultException.Conflict()
             val unchanged = if (expected != null) bytes(staged).contentEquals(expected) else siblings(staged).isEmpty()
             if (!unchanged) throw VaultException.Conflict()
             remove(staged)

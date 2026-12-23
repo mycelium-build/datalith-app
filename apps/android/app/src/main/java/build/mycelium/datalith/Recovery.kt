@@ -1,5 +1,7 @@
 package build.mycelium.datalith
 
+import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -13,7 +15,7 @@ import androidx.compose.ui.Modifier
 import build.mycelium.datalith.core.*
 
 @Composable
-fun Recovery(vault: Vault, open: () -> Unit) {
+fun Recovery(vault: Vault) {
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) {
         if (it != null && vault.draft != null) vault.export(it, null)
     }
@@ -23,12 +25,8 @@ fun Recovery(vault: Vault, open: () -> Unit) {
     val active = vault.draft
     when {
         vault.error != null -> Unit
-        vault.lostAccess -> AlertDialog(onDismissRequest = { vault.lostAccess = false },
-            text = { Text(text(TextKey.LOST_ACCESS)) }, confirmButton = {
-                TextButton({ vault.lostAccess = false; open() }) { Text(text(TextKey.PICK_AGAIN)) }
-            }, dismissButton = {
-                TextButton({ vault.lostAccess = false }) { Text(text(TextKey.CLOSE)) }
-            })
+        vault.lostAccess != null -> OfflineDialog(vault, requireNotNull(vault.lostAccess), null)
+        vault.removing != null -> vault.removing?.let { OfflineDialog(vault, it.tree, it) }
         (vault.conflict || vault.saveError) && active != null -> AlertDialog(onDismissRequest = {},
             text = { Text(text(if (vault.conflict) TextKey.CONFLICT else TextKey.UNAVAILABLE) + "\n" + active.path) },
             confirmButton = {
@@ -84,9 +82,83 @@ fun RecoveryMenu(vault: Vault) {
                 items(vault.recoveryCopies) { copy ->
                     ListItem(onClick = {
                         selected = copy
-                        export.launch(copy.originalPath.substringAfterLast('/'))
+                        export.launch(copy.exportName())
                     }, leadingContent = { Pixel("download") }) { Text(copy.originalPath) }
                 }
             }
         }, confirmButton = { TextButton({ showing = false }) { Text(text(TextKey.CLOSE)) } })
 }
+
+internal data class Offline(val tree: Uri, val draft: Draft?, val copies: List<RecoveryCopy>, val failed: Boolean)
+
+internal fun sameTree(original: Uri, chosen: Uri) = chosen.scheme == original.scheme &&
+    chosen.authority == original.authority && DocumentsContract.isTreeUri(chosen) &&
+    DocumentsContract.getTreeDocumentId(chosen) == DocumentsContract.getTreeDocumentId(original)
+
+private fun location(tree: Uri) = tree.authority + "\n" + DocumentsContract.getTreeDocumentId(tree)
+
+@Composable
+private fun OfflineDialog(vault: Vault, tree: Uri, removing: Recent?) = key(tree, removing) {
+    var data by remember { mutableStateOf<Offline?>(null) }
+
+    var chosen by remember { mutableStateOf<Uri?>(null) }
+    var selected by remember { mutableStateOf<RecoveryCopy?>(null) }
+    LaunchedEffect(tree) {
+        data = vault.offline(tree)
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
+        chosen = it
+        if (it == null) vault.lostAccess = null
+    }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
+        if (it != null && data?.tree == tree) vault.export(it, selected, data?.draft)
+        selected = null
+    }
+    val dismiss = { vault.lostAccess = null; vault.removing = null }
+    AlertDialog(onDismissRequest = dismiss,
+        title = { Text(text(if (removing == null) TextKey.LOST_ACCESS else TextKey.REMOVE)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(location(tree))
+                chosen?.let {
+                    Text(text(TextKey.PICK_AGAIN), style = LocalFonts.current.body(bold = true))
+                    Text(location(it))
+                    if (!sameTree(tree, it)) Text(text(TextKey.UNAVAILABLE))
+                }
+                if (data?.failed == true) Text(text(TextKey.UNAVAILABLE))
+                data?.draft?.let { draft ->
+                    Text(draft.path)
+                    TextButton({ selected = null; export.launch(draft.path.substringAfterLast('/')) }) {
+                        Text(text(TextKey.EXPORT_DRAFT))
+                    }
+                }
+                if (!data?.copies.isNullOrEmpty()) Text(text(TextKey.RECOVERY_COPIES))
+                data?.copies?.forEach { copy ->
+                    TextButton({
+                        selected = copy
+                        export.launch(copy.exportName())
+                    }) {
+                        Pixel("download")
+                        Text(copy.originalPath)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            val result = chosen
+            when {
+                removing != null -> TextButton({ vault.forget(removing) }, enabled = !vault.busy && data?.failed == false) {
+                    Text(text(TextKey.REMOVE))
+                }
+                result != null && sameTree(tree, result) -> TextButton({ vault.reconnect(result) }, enabled = !vault.busy) {
+                    Text(text(TextKey.RECONNECT))
+                }
+                else -> TextButton({ chosen = null; picker.launch(tree) }) { Text(text(TextKey.PICK_AGAIN)) }
+            }
+        },
+        dismissButton = { TextButton(dismiss) { Text(text(TextKey.CLOSE)) } })
+}
+
+
+private fun RecoveryCopy.exportName() =
+    originalPath.substringAfterLast('/') + if (java.io.File(backupPath).isDirectory) ".zip" else ""

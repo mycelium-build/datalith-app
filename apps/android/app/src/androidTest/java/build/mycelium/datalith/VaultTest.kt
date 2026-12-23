@@ -126,6 +126,97 @@ class VaultTest(private val tree: Uri) {
         }
     }
 
+    @Test fun reconnectAndExportWithoutCatalog() {
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val vault = onMain { Vault(context, scope) }
+        val folder = Folder(context, tree)
+        val name = UUID.randomUUID().toString()
+        val first = "$name.md"
+        val output = "$name.txt"
+        val saved = Draft(first, "old", "new 🍂", Input.NOTE)
+        val draft = DraftFile(context.noBackupFilesDir, tree)
+        assertNull(draft.read())
+        folder.create(first, false, "old".toByteArray())
+        folder.create(output, false, byteArrayOf())
+        try {
+            onMain { vault.open(tree) }
+            await("ready") { !vault.busy && vault.indexState == IndexState.READY }
+            onMain { vault.delete(vault.entries.single { it.path == first }) }
+            await("deleted") { !vault.busy && vault.undoOptions.any { it.path == first } }
+            onMain { vault.home() }
+            await("home") { !vault.busy && vault.name.isEmpty() }
+            draft.write(saved)
+            val recent = vault.recents.single { it.tree == tree }
+            onMain { vault.remove(recent) }
+            await("confirm") { !vault.busy && vault.removing == recent }
+            assertTrue(recent in vault.recents)
+            val sibling = tree.buildUpon().encodedPath("/tree/primary%3ADifferent%2F" + recent.name).build()
+            val provider = tree.buildUpon().authority("other.documents").build()
+            assertTrue(sameTree(tree, tree))
+            for (wrong in listOf(sibling, provider)) {
+                onMain { vault.removing = null; vault.lostAccess = tree; vault.reconnect(wrong) }
+                assertEquals(tree, vault.lostAccess)
+                assertFalse(vault.busy)
+                assertNull(vault.activeTree)
+            }
+            val data = kotlinx.coroutines.runBlocking { vault.offline(tree) }
+            assertEquals(saved, data.draft)
+            val copy = data.copies.single { it.originalPath == first }
+            assertEquals("old", java.io.File(copy.backupPath).readText())
+            onMain { vault.export(folder.uri(output), null, data.draft) }
+            await("exported") { !vault.busy }
+            assertEquals(saved.value, String(folder.read(output)))
+            assertEquals(saved, draft.read())
+            draft.clear()
+            onMain { vault.reconnect(tree) }
+            await("reopened") { !vault.busy && vault.undoOptions.any { it.path == first } }
+            onMain { vault.undoDelete(vault.undoOptions.single { it.path == first }) }
+            await("restored") { !vault.busy && vault.entries.any { it.path == first } }
+            folder.list()
+            assertEquals("old", String(folder.read(first)))
+            onMain { vault.home() }
+            await("home") { !vault.busy && vault.name.isEmpty() }
+        } finally {
+            onMain { vault.close(); scope.cancel() }
+            if (draft.read() == saved) draft.clear()
+            folder.list().filter { it.path == first || it.path == output }.forEach { folder.delete(it.path, folder.read(it.path)) }
+        }
+    }
+
+    @Test fun foregroundRereadsCleanEditorAndPreservesDirtyEditor() {
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val vault = onMain { Vault(context, scope) }
+        val folder = Folder(context, tree)
+        val path = "${UUID.randomUUID()}.md"
+        folder.create(path, false, "initial".toByteArray())
+        try {
+            onMain { vault.open(tree) }
+            await("open") { !vault.busy && vault.entries.any { it.path == path } }
+            onMain { vault.select(vault.entries.single { it.path == path }) }
+            await("current") { !vault.busy && vault.current?.path == path }
+            onMain { vault.beginEditing(2); vault.pause() }
+            folder.write(path, "initial".toByteArray(), "later".toByteArray())
+            onMain { vault.refreshIndex(); vault.resume(); assertTrue(vault.busy) }
+            await("reread") { !vault.busy }
+            assertEquals("later", vault.editor?.field?.text.toString())
+            assertEquals("later", vault.draft?.expected)
+            folder.write(path, "later".toByteArray(), "latest".toByteArray())
+            onMain { vault.changeInput("local"); vault.resume() }
+            await("conflict") { vault.conflict && !vault.busy }
+            assertEquals("local", DraftFile(context.noBackupFilesDir, tree).read()?.value)
+            assertEquals("latest", String(folder.read(path)))
+            onMain { vault.endInput(); vault.home() }
+            await("home") { !vault.busy && vault.name.isEmpty() }
+        } finally {
+            onMain { vault.close(); scope.cancel() }
+            folder.delete(path, folder.read(path))
+        }
+    }
+
     @Test fun killedDuringInput() {
         val args = InstrumentationRegistry.getArguments()
         val item = args.getString("draftPath") ?: return

@@ -72,7 +72,7 @@ fun DatalithApp(lifecycle: Lifecycle) {
                         Text(text(TextKey.LOADING))
                     } else if (vault.name.isEmpty()) Home(vault, open)
                     else key(vault.activeTree) { Workspace(vault, open) }
-                    Recovery(vault, open)
+                    Recovery(vault)
                 }
                 val feedback = LocalHapticFeedback.current
                 LaunchedEffect(vault.failedSave) {

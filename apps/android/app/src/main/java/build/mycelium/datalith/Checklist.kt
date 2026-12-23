@@ -55,13 +55,13 @@ private fun TaskItem(row: TaskRow, vault: Vault, source: String) {
     }
     Row(Modifier.fillMaxWidth().padding(start = if (row.nested) Tokens.space6 else Tokens.spaceHalf, end = Tokens.space4)) {
         Box(Modifier.size(Tokens.rowAndroid).semantics { contentDescription = row.description }
-            .toggleable(row.done, enabled = !vault.readOnly, role = Role.Checkbox) { checked ->
+            .toggleable(row.done, enabled = vault.canEdit, role = Role.Checkbox) { checked ->
                 vault.transform(source, { toggleTask(it, row.line, LocalDate.now().toString()) }) {
                     feedback.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
                 }
             }, contentAlignment = Alignment.Center) {
             val control = Modifier.size(Tokens.iconMd + Tokens.borderWidth)
-            val alpha = if (vault.readOnly) Tokens.opacityDisabled else 1f
+            val alpha = if (!vault.canEdit) Tokens.opacityDisabled else 1f
             if (row.done) {
                 Box(control.background(rgba(palette.accent).copy(alpha = alpha)), contentAlignment = Alignment.Center) {
                     Pixel("check", Tokens.iconSm, rgba(palette.textOnAccent))
@@ -71,7 +71,7 @@ private fun TaskItem(row: TaskRow, vault: Vault, source: String) {
         Text(if (row.priority.isEmpty()) "" else "(${row.priority})",
             Modifier.widthIn(min = Tokens.space8).padding(top = Tokens.space3, end = Tokens.space2),
             style = fonts.body(14, bold = true), color = rgba(ink))
-        Column(Modifier.weight(1f).clickable(enabled = !vault.readOnly) { if (vault.source == source) vault.beginTask(row.line) }
+        Column(Modifier.weight(1f).clickable(enabled = vault.canEdit) { if (vault.source == source) vault.beginTask(row.line) }
             .heightIn(min = Tokens.rowAndroid).padding(vertical = Tokens.space3)) {
             Text(row.description, style = fonts.body(),
                 color = rgba(palette.text).copy(alpha = if (row.done) Tokens.opacityDone else 1f),
@@ -120,7 +120,7 @@ fun TaskInput(vault: Vault, modifier: Modifier, added: () -> Unit) {
     Row(modifier.fillMaxWidth().background(rgba(colors().surface)).padding(vertical = Tokens.space2),
         verticalAlignment = Alignment.CenterVertically) {
         Tool(TextKey.CLOSE, "close", !vault.busy, cancel)
-        OutlinedTextField(value, vault::changeInput, Modifier.weight(1f).focusRequester(focus), readOnly = vault.busy, singleLine = true,
+        OutlinedTextField(value, vault::changeInput, Modifier.weight(1f).focusRequester(focus), readOnly = vault.busy || !vault.canEdit, singleLine = true,
             placeholder = { Text(text(TextKey.ADD_TASK)) }, shape = RectangleShape,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }))
         Tool(TextKey.ADD, "plus", value.isNotBlank(), ::add)
