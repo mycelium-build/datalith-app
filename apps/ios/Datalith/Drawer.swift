@@ -93,71 +93,73 @@ struct Drawer: View {
       Heading(AttributedString(text(key: .files)), brand: true).padding(.vertical, Tokens.space6)
       @Bindable var vault = vault
       ScrollViewReader { proxy in
-      ScrollView {
-        LazyVStack(spacing: 0) {
-          if vault.entries.isEmpty { Text(text(key: .emptyVault)).foregroundStyle(.secondary) }
-          if !vault.recoveryCopies.isEmpty {
-            DisclosureGroup(text(key: .recoveryCopies)) {
-              ForEach(vault.recoveryCopies, id: \.backupPath) { copy in
-                ShareLink(item: copy.exportURL) {
-                  HStack {
-                    Text(copy.originalPath)
-                    Spacer()
-                    Pixel("share")
-                  }.frame(minHeight: Tokens.rowIos)
-                }.accessibilityLabel(text(key: .share) + " " + copy.originalPath)
-              }
-            }
-          }
-          if vault.indexState == .error {
-            Text(text(key: .unavailable))
-          } else if !vault.skipped.isEmpty {
-            DisclosureGroup(text(key: .unavailable)) {
-              ForEach(vault.skipped, id: \.self) { Text($0) }
-            }
-          }
-          ForEach(rows(""), id: \.path) { item in
-            let open = vault.expanded.contains(item.path)
-            let selected = item == vault.current
-            Button {
-              if item.folder {
-                if open {
-                  vault.expanded.remove(item.path)
-                } else {
-                  vault.expanded.insert(item.path)
+        ScrollView {
+          LazyVStack(spacing: 0) {
+            if vault.entries.isEmpty { Text(text(key: .emptyVault)).foregroundStyle(.secondary) }
+            if !vault.recoveryCopies.isEmpty {
+              DisclosureGroup(text(key: .recoveryCopies)) {
+                ForEach(vault.recoveryCopies, id: \.backupPath) { copy in
+                  ShareLink(item: copy.exportURL) {
+                    HStack {
+                      Text(copy.originalPath)
+                      Spacer()
+                      Pixel("share")
+                    }.frame(minHeight: Tokens.rowIos)
+                  }.accessibilityLabel(text(key: .share) + " " + copy.originalPath)
                 }
-              } else {
-                vault.select(item)
               }
-            } label: {
-              HStack(spacing: Tokens.space3) {
-                Pixel(open ? "folder-open" : item.icon)
-                Text(item.title).lineLimit(typeSize.isAccessibilitySize ? 1 : nil).truncationMode(
-                  .middle
-                ).foregroundStyle(
-                  Color(
-                    rgba: selected
-                      ? colors.textLink
-                      : item.folder || item.readable ? colors.text : colors.textMuted))
-                Spacer()
+            }
+            if vault.indexState == .error {
+              Text(text(key: .unavailable))
+            } else if !vault.skipped.isEmpty {
+              DisclosureGroup(text(key: .unavailable)) {
+                ForEach(vault.skipped, id: \.self) { Text($0) }
+              }
+            }
+            ForEach(rows(""), id: \.path) { item in
+              let open = vault.expanded.contains(item.path)
+              let selected = item == vault.current
+              Button {
                 if item.folder {
-                  Pixel(open ? "chevron-down" : "chevron-right", Tokens.iconSm)
+                  if open {
+                    vault.expanded.remove(item.path)
+                  } else {
+                    vault.expanded.insert(item.path)
+                  }
+                } else {
+                  vault.select(item)
                 }
-              }.padding(.leading, CGFloat(item.path.filter { $0 == "/" }.count) * Tokens.iconMd)
-                .padding(.horizontal, Tokens.space3).frame(
-                  minHeight: Tokens.space12 + Tokens.space1
-                )
-                .background(selected ? Color(rgba: colors.selection) : .clear).contentShape(
-                  Rectangle())
-            }.contextMenu { actions(item) }.menuOrder(.fixed)
+              } label: {
+                HStack(spacing: Tokens.space3) {
+                  Pixel(open ? "folder-open" : item.icon)
+                  Text(item.title).lineLimit(typeSize.isAccessibilitySize ? 1 : nil).truncationMode(
+                    .middle
+                  ).foregroundStyle(
+                    Color(
+                      rgba: selected
+                        ? colors.textLink
+                        : item.folder || item.readable ? colors.text : colors.textMuted))
+                  Spacer()
+                  if item.folder {
+                    Pixel(open ? "chevron-down" : "chevron-right", Tokens.iconSm)
+                  }
+                }.padding(.leading, CGFloat(item.path.filter { $0 == "/" }.count) * Tokens.iconMd)
+                  .padding(.horizontal, Tokens.space3).frame(
+                    minHeight: Tokens.space12 + Tokens.space1
+                  )
+                  .background(selected ? Color(rgba: colors.selection) : .clear).contentShape(
+                    Rectangle())
+              }.contextMenu { actions(item) }.menuOrder(.fixed)
+            }
+          }.scrollTargetLayout()
+        }.scrollPosition($vault.filesPosition)
+          .onChange(of: vault.drawer, initial: true) {
+            guard vault.drawer, let path = vault.current?.path, path != vault.lastDrawerFile else {
+              return
+            }
+            vault.lastDrawerFile = path
+            proxy.scrollTo(path)
           }
-        }.scrollTargetLayout()
-      }.scrollPosition($vault.filesPosition)
-        .onChange(of: vault.drawer, initial: true) {
-          guard vault.drawer, let path = vault.current?.path, path != vault.lastDrawerFile else { return }
-          vault.lastDrawerFile = path
-          proxy.scrollTo(path)
-        }
       }
       Divider()
       HStack(spacing: 0) {
@@ -253,7 +255,10 @@ private struct DrawerOffset: AnimatableModifier {
   let frame: DrawerFrame
   var animatableData: CGFloat {
     get { x }
-    set { x = newValue; frame.x = x }
+    set {
+      x = newValue
+      frame.x = x
+    }
   }
   func body(content: Content) -> some View {
     content.offset(x: x)
@@ -262,7 +267,7 @@ private struct DrawerOffset: AnimatableModifier {
 
 struct SlidingDrawer: View {
   static func opens(position: CGFloat, velocity: CGFloat, width: CGFloat) -> Bool {
-    abs(velocity) >= 80 ? velocity > 0 : position > width / 2
+    abs(velocity) >= 70 ? velocity > 0 : position > width / 2
   }
 
   @State private var displayed = DrawerFrame()
@@ -345,14 +350,23 @@ struct SlidingDrawer: View {
       }
       .animation(drag == nil ? .smooth(duration: 0.28) : nil, value: position)
       .gesture(
-        DrawerPan(enabled: compact && (vault.drawer || vault.canOpenDrawer) && !settings,
-                  open: vault.drawer) { distance, velocity in
-          guard let distance else { drag = nil; origin = nil; return }
+        DrawerPan(
+          enabled: compact && (vault.drawer || vault.canOpenDrawer) && !settings,
+          open: vault.drawer
+        ) { distance, velocity in
+          guard let distance else {
+            drag = nil
+            origin = nil
+            return
+          }
           if origin == nil {
             origin = reduceMotion ? start : (displayed.x.map { width + $0 } ?? start)
           }
           let next = min(width, max(0, (origin ?? start) + distance))
-          guard let velocity else { drag = next; return }
+          guard let velocity else {
+            drag = next
+            return
+          }
           origin = nil
           if Self.opens(position: next, velocity: velocity, width: width) {
             vault.openDrawer { drag = nil }
@@ -362,7 +376,10 @@ struct SlidingDrawer: View {
           }
         }
       )
-      .onChange(of: geo.size) { origin = nil; drag = nil }
+      .onChange(of: geo.size) {
+        origin = nil
+        drag = nil
+      }
       .onChange(of: vault.drawer) {
         if compact { UIAccessibility.post(notification: .screenChanged, argument: nil) }
       }
@@ -451,10 +468,29 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
   }
 
   func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
-    let distance = pan.translation(in: pan.view).x
+    let tracker = context.coordinator
+    let distance = pan.location(in: nil).x - tracker.start
+    let time = ProcessInfo.processInfo.systemUptime
+    if pan.state == .began { tracker.samples = [(tracker.began, 0)] }
+    if pan.state == .changed || pan.state == .began {
+      tracker.samples.removeAll { time - $0.time > 0.16 }
+      tracker.samples.append((time, distance))
+    }
     switch pan.state {
     case .began, .changed: move(distance, nil)
-    case .ended: move(distance, pan.velocity(in: pan.view).x)
+    case .ended:
+      var velocity = pan.velocity(in: pan.view).x
+      if let first = tracker.samples.first, let last = tracker.samples.last {
+        if time - last.time > 0.1 {
+          velocity = 0
+        } else if last.time - first.time > 0.06 {
+          velocity = (last.x - first.x) / (last.time - first.time)
+          if abs(last.x - first.x) >= 6, (last.x - first.x) * last.x < 0 {
+            velocity = last.x > first.x ? max(velocity, 80) : min(velocity, -80)
+          }
+        }
+      }
+      move(distance, velocity)
     case .cancelled, .failed: move(nil, nil)
     default: break
     }
@@ -464,10 +500,13 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
     var open = false
     weak var origin: UIView?
     var began: TimeInterval = 0
+    var start: CGFloat = 0
+    var samples: [(time: TimeInterval, x: CGFloat)] = []
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
       origin = touch.view
       began = touch.timestamp
+      start = touch.location(in: nil).x
       return true
     }
 
@@ -480,7 +519,9 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
       var ancestor = origin
       while let view = ancestor {
         if view is UITextField { return false }
-        if let text = view as? UITextView, text.markedTextRange != nil || text.selectedRange.length > 0 {
+        if let text = view as? UITextView,
+          text.markedTextRange != nil || text.selectedRange.length > 0
+        {
           return false
         }
         if let scroll = view as? UIScrollView, scroll.isScrollEnabled {
