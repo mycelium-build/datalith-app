@@ -273,6 +273,44 @@ final class AutosaveTests: XCTestCase {
     XCTAssertEqual(try writer().value, "Outside")
   }
 
+  func testOnlyRecordedUnchangedStagesAreRemovedOnOpen() throws {
+    let folder = root.appending(component: "Nested")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    let record = root.appending(component: "private-stage.json")
+    let untracked = folder.appending(component: ".datalith-ABCDEF")
+    try Data("user".utf8).write(to: untracked)
+    let stage = folder.appending(component: ".datalith-123ABC")
+    for mode in ["empty", "partial", "complete", "changed", "replaced", "symlink"] {
+      let bytes = Data("complete".utf8)
+      try bytes.write(to: stage)
+      let handle = try FileHandle(forWritingTo: stage)
+      let token = try Folder.Stage(
+        path: "Nested/Note.md", name: stage.lastPathComponent,
+        descriptor: handle.fileDescriptor, bytes: bytes)
+      try JSONEncoder().encode(token).write(to: record)
+      try handle.close()
+      switch mode {
+      case "empty": try Data().write(to: stage)
+      case "partial": try Data("comp".utf8).write(to: stage)
+      case "changed": try Data("different".utf8).write(to: stage)
+      case "replaced": try bytes.write(to: stage, options: .atomic)
+      case "symlink":
+        try FileManager.default.removeItem(at: stage)
+        try FileManager.default.createSymbolicLink(at: stage, withDestinationURL: untracked)
+      default: break
+      }
+      _ = Folder(root: root, stageRecord: record)
+      let keep = ["changed", "replaced", "symlink"].contains(mode)
+      XCTAssertEqual(FileManager.default.fileExists(atPath: stage.path), keep, mode)
+      XCTAssertEqual(try Data(contentsOf: untracked), Data("user".utf8))
+      if keep { try FileManager.default.removeItem(at: stage) }
+    }
+    let provider = Folder(root: root, stageRecord: record)
+    try provider.create(path: "Nested/Note.md", folder: false, data: Data("final".utf8))
+    XCTAssertEqual(try provider.read(path: "Nested/Note.md"), Data("final".utf8))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: record.path))
+  }
+
   func testTaskDraftRecovery() throws {
     let url = root.appending(component: "task.draft")
     let edit = TaskDraft(line: 1, original: "Train", value: "Train de nuit")

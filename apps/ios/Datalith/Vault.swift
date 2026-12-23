@@ -500,8 +500,17 @@ extension MobileCatalog {
         let (provider, recent, locked, session, tree) = try await Task.detached {
           let url = try resolve()
           guard url.startAccessingSecurityScopedResource() else { throw VaultError.Unavailable }
-          let provider = Folder(root: url)
-          let recent = try Recent.identify(url, among: known, reopening: reopening)
+          let recent: Recent
+          do {
+            recent = try Recent.identify(url, among: known, reopening: reopening)
+          } catch {
+            url.stopAccessingSecurityScopedResource()
+            throw error
+          }
+          let record = Autosave.journalURL(
+            identity: recent.id, path: "", directory: .applicationSupportDirectory
+          ).deletingPathExtension().appendingPathExtension("stage")
+          let provider = Folder(root: url, stageRecord: record)
           let locked = try url.resourceValues(forKeys: [.isWritableKey]).isWritable == false
           let session = MobileVault(provider: provider, readOnly: locked)
           return (provider, recent, locked, session, try session.entries())
@@ -819,13 +828,36 @@ protocol ConflictVersion: AnyObject {
 extension NSFileVersion: ConflictVersion {}
 
 final class Folder: DocumentProvider {
+  struct Stage: Codable {
+    let path: String
+    let name: String
+    let device: dev_t
+    let inode: ino_t
+    let birthSeconds: Int
+    let birthNanoseconds: Int
+    let bytes: Data
+
+    init(path: String, name: String, descriptor: Int32, bytes: Data) throws {
+      var info = stat()
+      guard fstat(descriptor, &info) == 0 else { throw VaultError.Unavailable }
+      self.path = path
+      self.name = name
+      self.device = info.st_dev
+      self.inode = info.st_ino
+      self.birthSeconds = info.st_birthtimespec.tv_sec
+      self.birthNanoseconds = info.st_birthtimespec.tv_nsec
+      self.bytes = bytes
+    }
+  }
+
   let root: URL
   private let exclusiveRenaming: Bool?
+  private let stageRecord: URL?
 
   private let available: @Sendable (URL) throws -> Bool
 
   init(
-    root: URL, exclusiveRenaming: (URL) -> Bool? = Folder.volumeCapability,
+    root: URL, stageRecord: URL? = nil, exclusiveRenaming: (URL) -> Bool? = Folder.volumeCapability,
     available: @escaping @Sendable (URL) throws -> Bool = { item in
       try item.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
         .ubiquitousItemDownloadingStatus != .notDownloaded
@@ -834,6 +866,41 @@ final class Folder: DocumentProvider {
     self.available = available
     self.root = root
     self.exclusiveRenaming = exclusiveRenaming(root)
+    self.stageRecord = stageRecord
+    if let stageRecord { recoverStage(stageRecord) }
+  }
+
+  private func recoverStage(_ record: URL) {
+    guard let contents = try? Data(contentsOf: record),
+      let stage = try? JSONDecoder().decode(Stage.self, from: contents),
+      stage.name.hasPrefix(".datalith-"), !stage.name.contains("/"),
+      let parent = try? url(stage.path).deletingLastPathComponent()
+    else { return }
+    let file = parent.appending(component: stage.name)
+    var error: NSError?
+    NSFileCoordinator().coordinate(writingItemAt: file, options: .forDeleting, error: &error) { item in
+      guard item.standardizedFileURL == file.standardizedFileURL,
+        let metadata = try? item.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+        metadata.isRegularFile == true, metadata.isSymbolicLink == false,
+        (try? available(item)) == true
+      else { return }
+      let fd = open(item.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_EXLOCK)
+      guard fd >= 0 else { return }
+      let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+      defer { try? handle.close() }
+      var info = stat()
+      guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+        info.st_dev == stage.device, info.st_ino == stage.inode, info.st_nlink == 1,
+        info.st_birthtimespec.tv_sec == stage.birthSeconds,
+        info.st_birthtimespec.tv_nsec == stage.birthNanoseconds,
+        info.st_size <= stage.bytes.count,
+        let partial = try? handle.read(upToCount: stage.bytes.count + 1) ?? Data(),
+        stage.bytes.starts(with: partial),
+        lstat(item.path, &info) == 0, info.st_dev == stage.device, info.st_ino == stage.inode,
+        unlink(item.path) == 0
+      else { return }
+      try? FileManager.default.removeItem(at: record)
+    }
   }
 
   private static func volumeCapability(_ root: URL) -> Bool? {
@@ -1019,10 +1086,21 @@ final class Folder: DocumentProvider {
       let staged = pattern.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
       let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
       var published = false
-      defer { if !published { unlink(staged) } }
+      defer { try? handle.close() }
+      defer {
+        if published || unlink(staged) == 0, let stageRecord {
+          try? FileManager.default.removeItem(at: stageRecord)
+        }
+      }
+      if let stageRecord {
+        _ = flock(descriptor, LOCK_EX | LOCK_NB)
+        let stage = try Stage(
+          path: path, name: (staged as NSString).lastPathComponent,
+          descriptor: descriptor, bytes: data)
+        try JSONEncoder().encode(stage).write(to: stageRecord, options: .atomic)
+      }
       try handle.write(contentsOf: data)
       try handle.synchronize()
-      try handle.close()
       guard renamex_np(staged, target, UInt32(RENAME_EXCL)) == 0 else {
         throw errno == EEXIST ? VaultError.Conflict : VaultError.Unavailable
       }

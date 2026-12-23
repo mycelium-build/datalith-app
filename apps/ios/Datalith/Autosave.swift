@@ -11,7 +11,7 @@ import Observation
 
   var selection = NSRange(location: 0, length: 0)
 
-  static func journalURL(identity: String, path: String, directory: URL) -> URL {
+  nonisolated static func journalURL(identity: String, path: String, directory: URL) -> URL {
     let digest = SHA256.hash(data: Data((identity + "\0" + path).utf8))
     return directory.appending(
       component: digest.map { String(format: "%02x", $0) }.joined() + ".draft")
