@@ -30,13 +30,15 @@ mod storage;
 pub use storage::{DocumentInfo, DocumentProvider, MobileVault, VaultError};
 
 mod catalog;
-pub use catalog::*;
+pub use catalog::{
+    IndexState, MobileCatalog, VerificationProgress, VerificationState, documentation_catalog,
+};
 
 mod search;
 pub use search::*;
 
 mod operations;
-pub use operations::{RecoveryCopy, Relocation, UndoOption};
+pub use operations::{RecoveryCopy, Relocation, UndoOption, private_recovery_copies};
 
 mod settings;
 pub use settings::{read_settings, set_setting};

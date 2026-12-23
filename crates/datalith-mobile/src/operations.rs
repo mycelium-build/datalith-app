@@ -3,7 +3,7 @@ use crate::files::{check_destination, name_key, valid_name};
 use crate::{Entry, IndexState, MobileCatalog, MobileVault, VaultError, storage::validate};
 mod journal;
 use datalith_vault::{file_ops, path::unique_path_with, source::Snapshot};
-pub use journal::RecoveryCopy;
+pub use journal::{RecoveryCopy, private_recovery_copies};
 use std::fs;
 use std::path::{Path, PathBuf};
 

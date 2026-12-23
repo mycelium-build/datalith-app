@@ -14,6 +14,7 @@ type Cursor = (usize, bool, u64, Option<String>);
 pub struct RecoveryCopy {
     pub original_path: String,
     pub backup_path: String,
+    pub in_recovery: bool,
 }
 
 impl Deleted {
@@ -374,34 +375,7 @@ impl MobileCatalog {
     pub fn recovery_copies(&self) -> Result<Vec<RecoveryCopy>, VaultError> {
         self.vault()?;
         let _lock = self.operation_lock()?;
-        let dir = datalith_vault::environment::vault_dir(&self.index.root())
-            .map_err(unavailable)?
-            .join("recovery");
-        let mut copies = Vec::new();
-        if !dir.try_exists().map_err(unavailable)? {
-            return Ok(copies);
-        }
-        for item in fs::read_dir(dir).map_err(unavailable)? {
-            let item = item.map_err(unavailable)?;
-            if !item.file_type().map_err(unavailable)?.is_dir() {
-                continue;
-            }
-            let backup = item.path();
-            let (_, original_path, _): Manifest =
-                serde_json::from_slice(&fs::read(backup.join(".manifest")).map_err(unavailable)?)
-                    .map_err(unavailable)?;
-            validate(&original_path)?;
-            let backup_path = backup
-                .join(&original_path)
-                .to_str()
-                .ok_or(VaultError::Unavailable)?
-                .to_owned();
-            copies.push(RecoveryCopy {
-                original_path,
-                backup_path,
-            });
-        }
-        Ok(copies)
+        copies_in(&self.index.root(), true)
     }
 
     /// The oldest archived notice, or the move still being retried on refresh.
@@ -467,4 +441,59 @@ impl MobileCatalog {
         self.finish_move()?;
         Ok(true)
     }
+}
+
+fn copies_in(root: &Path, in_recovery: bool) -> Result<Vec<RecoveryCopy>, VaultError> {
+    let dir = datalith_vault::environment::vault_dir(root)
+        .map_err(unavailable)?
+        .join(if in_recovery { "recovery" } else { "deleted" });
+    let mut copies = Vec::new();
+    if !dir.try_exists().map_err(unavailable)? {
+        return Ok(copies);
+    }
+    for item in fs::read_dir(dir).map_err(unavailable)? {
+        let item = item.map_err(unavailable)?;
+        if !item.file_type().map_err(unavailable)?.is_dir() {
+            continue;
+        }
+        let backup = item.path();
+        if !in_recovery && !backup.join(".cursor").try_exists().map_err(unavailable)? {
+            continue;
+        }
+        let (_, original_path, _): Manifest =
+            serde_json::from_slice(&fs::read(backup.join(".manifest")).map_err(unavailable)?)
+                .map_err(unavailable)?;
+        validate(&original_path)?;
+        let backup_path = backup
+            .join(&original_path)
+            .to_str()
+            .ok_or(VaultError::Unavailable)?
+            .to_owned();
+        copies.push(RecoveryCopy {
+            original_path,
+            backup_path,
+            in_recovery,
+        });
+    }
+    Ok(copies)
+}
+
+/// List protected and undoable copies even without the original folder grant.
+/// # Errors
+/// Returns an error for unreadable backups or a concurrent operation. Retry once idle.
+#[uniffi::export]
+pub fn private_recovery_copies(identity: &str) -> Result<Vec<RecoveryCopy>, VaultError> {
+    if identity.is_empty() {
+        return Ok(Vec::new());
+    }
+    let root = crate::catalog::private_root(identity)?;
+    let lock = match fs::File::open(root.join("operations.lock")) {
+        Ok(lock) => lock,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(unavailable(error)),
+    };
+    lock.try_lock_shared().map_err(unavailable)?;
+    let mut copies = copies_in(&root, true)?;
+    copies.extend(copies_in(&root, false)?);
+    Ok(copies)
 }

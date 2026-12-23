@@ -1429,6 +1429,7 @@ fn private_container_moves() {
         start(data.to_string_lossy().into_owned());
         if !data.ends_with("upgrade") {
             check_moved_scores(base, before);
+            check_private_exports(base, &data, before);
             check_moved_documentation();
             check_moved_journals(base, &data, before, false);
             check_moved_journals(base, &data, before, true);
@@ -2376,4 +2377,57 @@ fn check_dismissed_move() {
     assert_eq!(fs::read_to_string(links).unwrap(), "[[Old]]");
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_private_exports(base: &Path, data: &Path, before: bool) {
+    use datalith_mobile::private_recovery_copies;
+    let id = "unreachable";
+    assert_eq!(private_recovery_copies("absent").unwrap().len(), 0);
+    assert!(!provider_cache(data, "absent").exists());
+    let root = base.join(id);
+    if before {
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("Restore.md"), "0123456789").unwrap();
+        fs::write(root.join("Undo.md"), "untouched\r\n").unwrap();
+        let catalog = Arc::new(MobileVault::new(
+            Box::new(Directory {
+                root: root.clone(),
+                interrupt: true.into(),
+                ..Directory::default()
+            }),
+            false,
+        ))
+        .open_catalog(id)
+        .unwrap();
+        assert_eq!(wait(&catalog), IndexState::Ready);
+        catalog.delete_item("Restore.md").unwrap();
+        assert!(catalog.undo_delete().is_err());
+        catalog.delete_item("Undo.md").unwrap();
+        assert_eq!(private_recovery_copies(id).unwrap().len(), 2);
+        let lock = fs::File::open(provider_cache(data, id).join("operations.lock")).unwrap();
+        lock.try_lock().unwrap();
+        assert!(private_recovery_copies(id).is_err());
+        drop(lock);
+        assert_eq!(catalog.undo_paths().unwrap(), ["Undo.md", "Restore.md"]);
+        drop(catalog);
+        fs::rename(&root, base.join("revoked")).unwrap();
+    }
+    assert!(!root.exists());
+    let copies = private_recovery_copies(id).unwrap();
+    assert_eq!(copies.len(), 2);
+    for copy in copies {
+        let path = PathBuf::from(&copy.backup_path);
+        assert!(path.starts_with(data));
+        let cursor = path.parent().unwrap().join(".cursor");
+        let checkpoint = fs::read(&cursor).unwrap();
+        if copy.in_recovery {
+            assert_eq!(copy.original_path, "Restore.md");
+            assert_eq!(fs::read(path).unwrap(), b"0123456789");
+        } else {
+            assert_eq!(copy.original_path, "Undo.md");
+            assert_eq!(fs::read(path).unwrap(), b"untouched\r\n");
+        }
+        assert_eq!(private_recovery_copies(id).unwrap().len(), 2);
+        assert_eq!(fs::read(cursor).unwrap(), checkpoint);
+    }
 }

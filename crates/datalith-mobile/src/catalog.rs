@@ -309,20 +309,24 @@ impl Inventory {
         }
     }
 }
+pub fn private_root(identity: &str) -> Result<PathBuf, VaultError> {
+    let data = DATA_DIR
+        .get()
+        .filter(|dir| dir.is_absolute() && !identity.is_empty())
+        .ok_or(VaultError::Unavailable)?;
+    let mut key = String::new();
+    for byte in Sha256::digest(identity) {
+        write!(key, "{byte:02x}").map_err(|_| VaultError::Unavailable)?;
+    }
+    Ok(data.join("mobile-vaults").join(key))
+}
+
 #[uniffi::export]
 impl MobileVault {
     /// # Errors
     /// Requires startup with an absolute app data directory and a stable grant identity.
     pub fn open_catalog(self: Arc<Self>, identity: &str) -> Result<Arc<MobileCatalog>, VaultError> {
-        let data = DATA_DIR
-            .get()
-            .filter(|dir| dir.is_absolute() && !identity.is_empty())
-            .ok_or(VaultError::Unavailable)?;
-        let mut key = String::new();
-        for byte in Sha256::digest(identity) {
-            write!(key, "{byte:02x}").map_err(|_| VaultError::Unavailable)?;
-        }
-        let root = data.join("mobile-vaults").join(key);
+        let root = private_root(identity)?;
         let inventory = Arc::new(Mutex::new(Inventory::default()));
         let target = inventory.clone();
         let scan = Arc::new(move || {
