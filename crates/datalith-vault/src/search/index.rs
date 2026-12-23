@@ -15,6 +15,7 @@ use datalith_core::file_types::RegisteredFileTypes;
 
 const INDEX_WRITER_BUDGET: usize = 50_000_000;
 
+#[derive(Clone)]
 pub struct Indexer {
     pub(crate) index: Index,
     pub(crate) path_field: Field,
@@ -26,6 +27,15 @@ pub struct Indexer {
 
 impl Indexer {
     pub(crate) fn apply(&self, removed: &[PathBuf], changed: &[PathBuf]) -> tantivy::Result<()> {
+        self.apply_snapshot(removed, changed, None)
+    }
+
+    pub(crate) fn apply_snapshot(
+        &self,
+        removed: &[PathBuf],
+        changed: &[PathBuf],
+        snapshot: Option<&source::Snapshot>,
+    ) -> tantivy::Result<()> {
         let mut writer: IndexWriter<TantivyDocument> = self.index.writer(INDEX_WRITER_BUDGET)?;
         for path in removed.iter().chain(changed) {
             writer.delete_term(Term::from_field_text(
@@ -35,13 +45,13 @@ impl Indexer {
         }
         let files = changed
             .iter()
-            .filter(|path| is_indexable(path, &self.file_types) && source::is_file(path))
-            .map(|path| (path.clone(), file_fingerprint(path)))
+            .filter(|path| is_indexable(path, &self.file_types))
+            .filter_map(|path| fingerprint(path, snapshot).map(|fp| (path.clone(), fp)))
             .collect();
         add_files(
             &writer,
             &files,
-            None,
+            snapshot,
             self.path_field,
             self.name_field,
             self.content_field,
@@ -185,6 +195,17 @@ pub fn add_files(
     Ok(())
 }
 
+fn fingerprint(path: &Path, snapshot: Option<&source::Snapshot>) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    if let Some(files) = snapshot {
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        files.get(path)?.as_ref()?.as_bytes().hash(&mut hash);
+        Some(hash.finish())
+    } else {
+        source::is_file(path).then(|| file_fingerprint(path))
+    }
+}
+
 fn incremental_update(
     indexer: &Indexer,
     catalogued_paths: &[PathBuf],
@@ -204,19 +225,7 @@ fn incremental_update(
     let current: HashMap<PathBuf, u64> = catalogued_paths
         .iter()
         .filter(|path| is_indexable(path, file_types))
-        .filter_map(|path| {
-            let fingerprint = if let Some(files) = snapshot {
-                use std::hash::{Hash, Hasher};
-                let mut hash = std::collections::hash_map::DefaultHasher::new();
-                files.get(path)?.as_ref()?.as_bytes().hash(&mut hash);
-                hash.finish()
-            } else if source::is_file(path) {
-                file_fingerprint(path)
-            } else {
-                return None;
-            };
-            Some((path.clone(), fingerprint))
-        })
+        .filter_map(|path| fingerprint(path, snapshot).map(|fp| (path.clone(), fp)))
         .collect();
 
     let mut indexed_paths: HashMap<PathBuf, u64> = HashMap::new();

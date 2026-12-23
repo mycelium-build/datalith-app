@@ -75,6 +75,7 @@ pub enum TextKey {
     NoResults,
     KeepTyping,
     Indexing,
+    StillLoading,
     Loading,
     EmptyVault,
     Unsupported,
@@ -103,7 +104,7 @@ pub enum TextKey {
 #[uniffi::export]
 #[must_use]
 pub fn text(key: TextKey) -> String {
-    match key {
+    String::from(match key {
         TextKey::AppName => "Datalith",
         TextKey::OpenFolder => "Open a folder",
         TextKey::OpenDocumentation => "Open documentation",
@@ -177,6 +178,7 @@ pub fn text(key: TextKey) -> String {
         TextKey::Discard => "Discard",
         TextKey::NoResults => "No files match your query",
         TextKey::KeepTyping => "Keep typing to search",
+        TextKey::StillLoading => "This vault is still loading. Try again in a moment.",
         TextKey::Indexing => "Preparing search…",
         TextKey::Loading => "Loading…",
         TextKey::EmptyVault => "This vault is empty",
@@ -201,6 +203,5 @@ pub fn text(key: TextKey) -> String {
         TextKey::History => "History",
         TextKey::OpenDrawer => "Open drawer",
         TextKey::ToggleSidebar => "Show or hide files",
-    }
-    .to_owned()
+    })
 }

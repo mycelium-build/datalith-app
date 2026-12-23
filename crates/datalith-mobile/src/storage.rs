@@ -1,6 +1,6 @@
 //! Native grants stay with the host. A vault never accepts an absolute document path.
 use crate::{Entry, TextKey, child_name, file_tree, text};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, Weak};
 
 #[derive(Debug, uniffi::Error)]
 pub enum VaultError {
@@ -8,6 +8,7 @@ pub enum VaultError {
     ReadOnly,
     Unavailable,
     UnlistedChildren,
+    Indexing,
 }
 
 impl std::fmt::Display for VaultError {
@@ -15,6 +16,7 @@ impl std::fmt::Display for VaultError {
         f.write_str(&text(match self {
             Self::Conflict => TextKey::Conflict,
             Self::ReadOnly => TextKey::ReadOnly,
+            Self::Indexing => TextKey::StillLoading,
             Self::UnlistedChildren => TextKey::UnlistedChildren,
             Self::Unavailable => TextKey::Unavailable,
         }))
@@ -70,17 +72,24 @@ pub fn validate(path: &str) -> Result<(), VaultError> {
 
 #[derive(uniffi::Object)]
 pub struct MobileVault {
-    pub(crate) provider: Arc<dyn DocumentProvider>,
+    provider: Mutex<Box<dyn DocumentProvider>>,
+    pub(crate) active: Mutex<Vec<Weak<crate::MobileCatalog>>>,
     read_only: bool,
-    mutation: Mutex<()>,
+    pub(crate) mutation: Mutex<()>,
 }
 
 impl MobileVault {
+    // Lock just one foreign call, never a scan or an index transaction.
+    pub(crate) fn provider(&self) -> Result<MutexGuard<'_, Box<dyn DocumentProvider>>, VaultError> {
+        self.provider.lock().map_err(|_| VaultError::Unavailable)
+    }
+
     pub(crate) fn listing(&self) -> Result<(Vec<Entry>, Vec<String>), VaultError> {
         let mut files = Vec::new();
         let mut folders = Vec::new();
         let mut excluded = Vec::new();
-        for item in self.provider.list()? {
+        let listing = self.provider()?.list()?;
+        for item in listing {
             if validate(&item.path).is_err() {
                 excluded.push(item.path);
                 continue;
@@ -100,15 +109,15 @@ impl MobileVault {
         expected: String,
         data: &str,
     ) -> Result<(), VaultError> {
-        if self.provider.read(path.clone())? != expected.as_bytes() {
+        if self.provider()?.read(path.clone())? != expected.as_bytes() {
             return Err(VaultError::Conflict);
         }
-        self.provider.write(
+        self.provider()?.write(
             path.clone(),
             expected.into_bytes(),
             data.as_bytes().to_vec(),
         )?;
-        if self.provider.read(path)? != data.as_bytes() {
+        if self.provider()?.read(path)? != data.as_bytes() {
             return Err(VaultError::Conflict);
         }
         Ok(())
@@ -128,7 +137,8 @@ impl MobileVault {
     #[must_use]
     pub fn new(provider: Box<dyn DocumentProvider>, read_only: bool) -> Self {
         Self {
-            provider: provider.into(),
+            provider: Mutex::new(provider),
+            active: Mutex::default(),
             read_only,
             mutation: Mutex::new(()),
         }
@@ -144,7 +154,7 @@ impl MobileVault {
     /// Rejects invalid paths and non-UTF-8 documents without lossy conversion.
     pub fn read_text(&self, path: String) -> Result<String, VaultError> {
         validate(&path)?;
-        String::from_utf8(self.provider.read(path)?).map_err(|_| VaultError::Unavailable)
+        String::from_utf8(self.provider()?.read(path)?).map_err(|_| VaultError::Unavailable)
     }
 
     /// # Errors
@@ -152,7 +162,9 @@ impl MobileVault {
     pub fn save(&self, path: String, expected: String, data: &str) -> Result<(), VaultError> {
         validate(&path)?;
         let _guard = self.writable()?;
-        self.replace(path, expected, data)
+        self.replace(path.clone(), expected, data)?;
+        self.saved(path.into(), data);
+        Ok(())
     }
 
     /// Keep a conflicting draft beside its document, under a free name, in one exclusive creation.
@@ -165,11 +177,12 @@ impl MobileVault {
         let entries = self.entries()?;
         let copy = crate::operations::free_name(&entries, parent, name);
         crate::files::check_destination(&entries, &copy)?;
-        self.provider
+        self.provider()?
             .create(copy.clone(), false, data.as_bytes().to_vec())?;
-        if self.provider.read(copy.clone())? != data.as_bytes() {
+        if self.provider()?.read(copy.clone())? != data.as_bytes() {
             return Err(VaultError::Unavailable);
         }
+        self.saved((&copy).into(), data);
         Ok(copy)
     }
 
@@ -195,11 +208,14 @@ impl MobileVault {
         } else {
             ""
         };
-        self.provider.create(
+        self.provider()?.create(
             path.clone(),
             kind == TextKey::NewFolder,
             content.as_bytes().to_vec(),
         )?;
+        if kind != TextKey::NewFolder {
+            self.saved((&path).into(), content);
+        }
         Ok(path)
     }
 }

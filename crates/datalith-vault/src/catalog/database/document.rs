@@ -184,7 +184,8 @@ impl CatalogDatabase {
         connection.execute("BEGIN IMMEDIATE", ()).await?;
         let result = async {
             // load stored meta data
-            let stored_meta = load_stored_meta(&connection).await?;
+            let stored_meta =
+                load_stored_meta(&connection, root, changed, removed, snapshot.is_some()).await?;
 
             // compare stored metadata with actual file metadata
             let (truly_changed, unchanged) = if snapshot.is_some() {
@@ -514,12 +515,30 @@ async fn upsert_documents_and_links(
     Ok(())
 }
 
-async fn load_stored_meta(connection: &turso::Connection) -> Result<HashMap<String, StoredMeta>> {
+async fn load_stored_meta(
+    connection: &turso::Connection,
+    root: &Path,
+    changed: &[PathBuf],
+    removed: &[PathBuf],
+    provider: bool,
+) -> Result<HashMap<String, StoredMeta>> {
+    let filter = if provider && changed.len().saturating_add(removed.len()) <= BATCH_SIZE {
+        changed
+            .iter()
+            .chain(removed)
+            .filter_map(|path| path.strip_prefix(root).ok())
+            .map(|path| Value::Text(path_text(path)))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut sql = String::from("SELECT path, size_bytes, modified_ns, created_ns FROM documents");
+    if !filter.is_empty() {
+        use std::fmt::Write as _;
+        write!(sql, " WHERE path IN ({})", placeholders(filter.len()))?;
+    }
     let mut stored_rows = connection
-        .query(
-            "SELECT path, size_bytes, modified_ns, created_ns FROM documents",
-            (),
-        )
+        .query(sql, turso::params_from_iter(filter))
         .await?;
     let mut map = HashMap::new();
     while let Some(row) = stored_rows.next().await? {

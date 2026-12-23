@@ -63,6 +63,58 @@ impl VaultCatalog {
         })?
     }
 
+    /// Open a provider whose owner coordinates the initial scan with incoming writes.
+    /// # Errors
+    /// Fails if private storage or the worker cannot be opened.
+    pub fn prepare_provider(
+        root: PathBuf,
+        scan: crate::source::Scan,
+        file_types: RegisteredFileTypes,
+    ) -> Result<Self> {
+        run_blocking("open", move || {
+            Self::prepare(VaultSource::Provider(root, scan), file_types)
+        })?
+    }
+
+    /// Apply relative provider paths without opening those paths on disk.
+    /// # Errors
+    /// Fails on an invalid source, database transaction or index commit.
+    pub fn update_provider(
+        &self,
+        removed: Vec<PathBuf>,
+        updates: crate::source::Snapshot,
+    ) -> Result<()> {
+        let inner = self.inner.clone();
+        anyhow::ensure!(matches!(inner.source, VaultSource::Provider(..)));
+        run_blocking("update", move || {
+            let _guard = inner
+                .reconcile_lock
+                .lock()
+                .map_err(|_| anyhow!("Catalog lock poisoned"))?;
+            let root = inner.source.root();
+            let removed: Vec<_> = removed.into_iter().map(|p| root.join(p)).collect();
+            let files: crate::source::Snapshot = updates
+                .into_iter()
+                .map(|(p, body)| (root.join(p), body))
+                .collect();
+            let changed: Vec<_> = files.keys().cloned().collect();
+            pollster::block_on(inner.database.synchronize_snapshot(
+                &removed,
+                &changed,
+                &inner.file_types,
+                Some(&files),
+            ))?;
+            let indexer = inner
+                .search
+                .lock()
+                .map_err(|_| anyhow!("Search lock poisoned"))?
+                .indexer
+                .clone();
+            indexer.apply_snapshot(&removed, &changed, Some(&files))?;
+            Ok(())
+        })?
+    }
+
     /// # Errors
     /// Fails for a non-provider vault or if a scan could not be completed.
     pub fn rescan(&self) -> Result<()> {
@@ -75,7 +127,7 @@ impl VaultCatalog {
         Ok(())
     }
 
-    fn open_source(source: VaultSource, file_types: RegisteredFileTypes) -> Result<Self> {
+    fn prepare(source: VaultSource, file_types: RegisteredFileTypes) -> Result<Self> {
         let root = &source.root().into_owned();
         let database = pollster::block_on(CatalogDatabase::open(root))?;
         let search = SearchEngine::open_existing(root, file_types.clone())?;
@@ -83,16 +135,19 @@ impl VaultCatalog {
         let inner = Arc::new(CatalogInner {
             source,
             database,
-            file_types: file_types.clone(),
+            file_types,
             search: Mutex::new(search),
             subscribers: Mutex::new(Vec::new()),
             watcher: Mutex::new(None),
             state: Mutex::new(CatalogState::Syncing),
             reconcile_lock: Mutex::new(()),
         });
-        let catalog = Self {
-            inner: inner.clone(),
-        };
+        Ok(Self { inner })
+    }
+
+    fn open_source(source: VaultSource, file_types: RegisteredFileTypes) -> Result<Self> {
+        let catalog = Self::prepare(source, file_types.clone())?;
+        let inner = catalog.inner.clone();
 
         std::thread::Builder::new()
             .name("vault-catalog-sync".into())

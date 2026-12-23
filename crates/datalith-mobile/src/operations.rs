@@ -2,7 +2,7 @@
 use crate::files::{check_destination, name_key, valid_name};
 use crate::{Entry, IndexState, MobileCatalog, MobileVault, VaultError, storage::validate};
 use datalith_core::links;
-use datalith_vault::{file_ops, path::unique_path_with};
+use datalith_vault::{file_ops, path::unique_path_with, source::Snapshot};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -44,7 +44,7 @@ fn subtree(entries: Vec<Entry>, path: &str) -> Result<Vec<Entry>, VaultError> {
     Ok(items)
 }
 
-fn rebase(path: &str, old: &str, new: &str) -> String {
+pub fn rebase(path: &str, old: &str, new: &str) -> String {
     if path == old {
         return new.to_owned();
     }
@@ -58,6 +58,42 @@ impl MobileCatalog {
         self.session.as_deref().ok_or(VaultError::ReadOnly)
     }
 
+    fn ensure_ready(&self) -> Result<(), VaultError> {
+        if self
+            .vault()?
+            .catalogs()
+            .iter()
+            .any(|c| c.state() == IndexState::Loading)
+        {
+            return Err(VaultError::Indexing);
+        }
+        if self.state() == IndexState::Error {
+            return Err(VaultError::Unavailable);
+        }
+        Ok(())
+    }
+
+    fn relocated(vault: &MobileVault, entries: &[Entry], old: &str, result: &Relocation) {
+        let mut removed = Vec::new();
+        let mut files = Snapshot::new();
+        for entry in entries
+            .iter()
+            .filter(|e| !e.folder && Path::new(&e.path).starts_with(old))
+        {
+            removed.push(PathBuf::from(&entry.path));
+            vault.snapshot_file(&rebase(&entry.path, old, &result.path), &mut files);
+        }
+        for path in &result.updated {
+            if !files.contains_key(Path::new(path)) {
+                vault.snapshot_file(path, &mut files);
+            }
+        }
+        for catalog in vault.catalogs() {
+            catalog.rebase_skipped(old, &result.path);
+        }
+        vault.changed(removed, files);
+    }
+
     fn relocate(
         &self,
         path: &str,
@@ -67,9 +103,7 @@ impl MobileCatalog {
         validate(path)?;
         let vault = self.vault()?;
         let _guard = vault.writable()?;
-        if !matches!(self.state(), IndexState::Ready | IndexState::Empty) {
-            return Err(VaultError::Unavailable);
-        }
+        self.ensure_ready()?;
         let entries = vault.entries()?;
         let item = entries
             .iter()
@@ -118,12 +152,11 @@ impl MobileCatalog {
             return Err(VaultError::Conflict);
         }
         check_destination(&entries, &new)?;
-        self.refresh()?;
         let root = self.index.root();
         let edits = file_ops::rename_edits(&self.index, &root.join(old), &root.join(&new))
             .map_err(unavailable)?;
-        vault.provider.rename(path.to_owned(), new.clone())?;
-        let after = vault.provider.list()?;
+        vault.provider()?.rename(path.to_owned(), new.clone())?;
+        let after = vault.provider()?.list()?;
         if after.iter().any(|e| e.path == path)
             || !after
                 .iter()
@@ -162,6 +195,7 @@ impl MobileCatalog {
         result.failed.sort();
         result.failed.dedup();
         result.path = new;
+        Self::relocated(vault, &entries, path, &result);
         Ok(result)
     }
 }
@@ -185,6 +219,7 @@ impl MobileCatalog {
     pub fn duplicate(&self, path: &str) -> Result<String, VaultError> {
         let vault = self.vault()?;
         let _guard = vault.writable()?;
+        self.ensure_ready()?;
         let entries = vault.entries()?;
         let item = entries
             .iter()
@@ -203,16 +238,24 @@ impl MobileCatalog {
                 return Err(VaultError::Conflict);
             }
         }
-        for item in items {
+        let mut created = Snapshot::new();
+        let result = items.into_iter().try_for_each(|item| {
             let target = rebase(&item.path, path, &new);
             let data = if item.folder {
                 Vec::new()
             } else {
-                vault.provider.read(item.path)?
+                vault.provider()?.read(item.path)?
             };
-            vault.provider.create(target, item.folder, data)?;
-        }
-        Ok(new)
+            vault
+                .provider()?
+                .create(target.clone(), item.folder, data)?;
+            if !item.folder {
+                vault.snapshot_file(&target, &mut created);
+            }
+            Ok(())
+        });
+        vault.changed(Vec::new(), created);
+        result.map(|()| new)
     }
 
     /// # Errors
@@ -220,6 +263,7 @@ impl MobileCatalog {
     pub fn delete_item(&self, path: &str) -> Result<(), VaultError> {
         let vault = self.vault()?;
         let _guard = vault.writable()?;
+        self.ensure_ready()?;
         let (entries, excluded) = vault.listing()?;
         let items = subtree(entries, path)?;
         if excluded
@@ -236,7 +280,7 @@ impl MobileCatalog {
             if item.folder {
                 fs::create_dir_all(copy).map_err(unavailable)?;
             } else {
-                let data = vault.provider.read(item.path.clone())?;
+                let data = vault.provider()?.read(item.path.clone())?;
                 file_ops::write_atomic(&copy, &data).map_err(unavailable)?;
             }
         }
@@ -252,7 +296,7 @@ impl MobileCatalog {
             } else {
                 Some(fs::read(deleted.backup.join(&item.path)).map_err(unavailable)?)
             };
-            vault.provider.delete(item.path.clone(), expected)?;
+            vault.provider()?.delete(item.path.clone(), expected)?;
             deleted.removed.push(item);
             Ok(())
         });
@@ -260,6 +304,15 @@ impl MobileCatalog {
             if history.len() >= 20 {
                 history.remove(0);
             }
+            vault.changed(
+                deleted
+                    .removed
+                    .iter()
+                    .filter(|e| !e.folder)
+                    .map(|e| PathBuf::from(&e.path))
+                    .collect(),
+                Snapshot::new(),
+            );
             history.push(deleted);
         }
         result
@@ -270,19 +323,29 @@ impl MobileCatalog {
     pub fn undo_delete(&self) -> Result<String, VaultError> {
         let vault = self.vault()?;
         let _guard = vault.writable()?;
+        self.ensure_ready()?;
         let mut history = self.undo.lock().map_err(unavailable)?;
         let deleted = history.last_mut().ok_or(VaultError::Unavailable)?;
-        while let Some(item) = deleted.removed.last() {
-            let data = if item.folder {
-                Vec::new()
-            } else {
-                fs::read(deleted.backup.join(&item.path)).map_err(unavailable)?
-            };
-            vault
-                .provider
-                .create(item.path.clone(), item.folder, data)?;
-            deleted.removed.pop();
-        }
+        let mut restored = Snapshot::new();
+        let result = (|| {
+            while let Some(item) = deleted.removed.last() {
+                let data = if item.folder {
+                    Vec::new()
+                } else {
+                    fs::read(deleted.backup.join(&item.path)).map_err(unavailable)?
+                };
+                vault
+                    .provider()?
+                    .create(item.path.clone(), item.folder, data)?;
+                if !item.folder {
+                    vault.snapshot_file(&item.path, &mut restored);
+                }
+                deleted.removed.pop();
+            }
+            Ok::<(), VaultError>(())
+        })();
+        vault.changed(Vec::new(), restored);
+        result?;
         let path = deleted.path.clone();
         let _ = fs::remove_dir_all(&deleted.backup);
         history.pop();

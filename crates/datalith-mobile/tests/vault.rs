@@ -10,6 +10,8 @@ struct Directory {
     root: PathBuf,
     offline: Option<String>,
     adjust_rename: bool,
+    reads: Arc<std::sync::atomic::AtomicUsize>,
+    delay: Option<Arc<std::sync::Mutex<()>>>,
 }
 
 fn unavailable(_: std::io::Error) -> VaultError {
@@ -18,6 +20,7 @@ fn unavailable(_: std::io::Error) -> VaultError {
 
 impl DocumentProvider for Directory {
     fn list(&self) -> Result<Vec<DocumentInfo>, VaultError> {
+        let _delay = self.enter();
         let mut pending = vec![self.root.clone()];
         let mut items = Vec::new();
         while let Some(dir) = pending.pop() {
@@ -41,6 +44,9 @@ impl DocumentProvider for Directory {
     }
 
     fn read(&self, path: String) -> Result<Vec<u8>, VaultError> {
+        let _delay = self.enter();
+        self.reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if self.offline.as_ref() == Some(&path) {
             return Err(VaultError::Unavailable);
         }
@@ -233,6 +239,8 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_skipped_documents();
     check_provider_names();
     check_dotted_titles();
+    check_during_scan();
+    check_incremental_catalog();
     fs::remove_dir_all(dir).unwrap();
     fs::remove_dir_all(data).unwrap();
 }
@@ -431,6 +439,134 @@ fn check_dotted_titles() {
         .rename_item(&note.path, "Meeting 12.05.TODOTXT")
         .unwrap();
     assert_eq!(list.path, "Meeting 12.05.TODOTXT");
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_incremental_catalog() {
+    use std::sync::atomic::Ordering;
+    let dir = scratch("incremental");
+    for i in 0..2000 {
+        fs::write(dir.join(format!("Note{i}.md")), format!("orchard {i}")).unwrap();
+    }
+    let reads = Arc::default();
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            reads: Arc::clone(&reads),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.clone().open_catalog(&dir.to_string_lossy()).unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    reads.store(0, Ordering::Relaxed);
+    let start = std::time::Instant::now();
+    vault
+        .save("Note0.md".into(), "orchard 0".into(), "apricot")
+        .unwrap();
+    let save_reads = reads.swap(0, Ordering::Relaxed);
+    eprintln!("2000 notes, save {:?}, {save_reads} reads", start.elapsed());
+    assert_eq!(catalog.search("apricot").unwrap().len(), 1);
+    let start = std::time::Instant::now();
+    catalog.rename_item("Note0.md", "Tree").unwrap();
+    let rename_reads = reads.swap(0, Ordering::Relaxed);
+    eprintln!(
+        "2000 notes, rename {:?}, {rename_reads} reads",
+        start.elapsed()
+    );
+    assert_eq!(
+        catalog
+            .search("apricot")
+            .unwrap()
+            .first()
+            .unwrap()
+            .item
+            .path,
+        "Tree.md"
+    );
+    assert!(save_reads <= 3 && rename_reads <= 1);
+    let copy = catalog.duplicate("Tree.md").unwrap();
+    assert_eq!(catalog.search("apricot").unwrap().len(), 2);
+    catalog.delete_item(&copy).unwrap();
+    assert_eq!(catalog.search("apricot").unwrap().len(), 1);
+    catalog.undo_delete().unwrap();
+    assert_eq!(catalog.search("apricot").unwrap().len(), 2);
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+impl Directory {
+    fn enter(&self) -> Option<std::sync::MutexGuard<'_, ()>> {
+        self.delay.as_ref().map(|delay| {
+            let guard = delay.try_lock().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(12));
+            guard
+        })
+    }
+}
+
+fn check_during_scan() {
+    use std::sync::atomic::Ordering;
+    let dir = scratch("slow");
+    for i in 0..50 {
+        fs::write(dir.join(format!("{i}.md")), "old").unwrap();
+    }
+    let reads = Arc::default();
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            reads: Arc::clone(&reads),
+            delay: Some(Arc::default()),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.clone().open_catalog(&dir.to_string_lossy()).unwrap();
+    std::thread::scope(|s| {
+        let deleted = s.spawn(|| catalog.delete_item("1.md"));
+        let renamed = s.spawn(|| catalog.rename_item("2.md", "moved"));
+        let searched = s.spawn(|| catalog.search("old"));
+        let saved = s.spawn(|| {
+            let start = std::time::Instant::now();
+            while reads.load(Ordering::Relaxed) < 2 {
+                assert!(start.elapsed().as_secs() < 5);
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            vault
+                .save("0.md".into(), "old".into(), "watermelon")
+                .unwrap();
+            assert!(reads.load(Ordering::Relaxed) < 25);
+            assert_eq!(fs::read_to_string(dir.join("0.md")).unwrap(), "watermelon");
+            vault.save_copy("0.md", "banana").unwrap();
+            vault.create_item("", TextKey::NewNote, "Mango").unwrap();
+        });
+        saved.join().unwrap();
+        assert!(matches!(deleted.join().unwrap(), Err(VaultError::Indexing)));
+        assert!(matches!(renamed.join().unwrap(), Err(VaultError::Indexing)));
+        assert!(searched.join().unwrap().is_err());
+    });
+    assert!(dir.join("1.md").exists() && dir.join("2.md").exists());
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    assert_eq!(catalog.search("watermelon").unwrap().len(), 1);
+    reads.store(0, Ordering::Relaxed);
+    std::thread::scope(|s| {
+        let refresh = s.spawn(|| catalog.refresh());
+        let start = std::time::Instant::now();
+        while reads.load(Ordering::Relaxed) < 3 {
+            assert!(start.elapsed().as_secs() < 5);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        vault
+            .save("0.md".into(), "watermelon".into(), "pineapple")
+            .unwrap();
+        assert!(reads.load(Ordering::Relaxed) < 25);
+        refresh.join().unwrap().unwrap();
+    });
+    assert!(catalog.search("watermelon").unwrap().is_empty());
+    for term in ["pineapple", "banana", "mango"] {
+        assert_eq!(catalog.search(term).unwrap().len(), 1);
+    }
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }
