@@ -145,14 +145,15 @@ extension MobileCatalog {
   var conflict = false
   var copyFailed = false
 
-  func beginEditing(near visible: String = "", missing: Bool = false) {
+  func beginEditing(near anchor: NoteAnchor? = nil, missing: Bool = false) {
     guard !readOnly, let core, let current, let activeID else { return }
     cancelDownload()
     do {
       let writer = try Autosave(
         session: core, identity: activeID, path: current.path, source: source, missing: missing)
-      if let range = writer.value.range(of: visible), !visible.isEmpty {
-        writer.selection = NSRange(location: NSRange(range, in: writer.value).location, length: 0)
+      if let anchor, writer.value.utf8.elementsEqual(source.utf8), anchor.offset <= source.utf16.count {
+        writer.entryAnchor = anchor
+        writer.selection = NSRange(location: anchor.offset, length: 0)
       }
       writer.folder = folder
       writer.notify = { [weak self, weak writer] reason in

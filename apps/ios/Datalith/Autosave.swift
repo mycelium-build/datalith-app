@@ -10,6 +10,7 @@ import UIKit
   }
 
   @ObservationIgnored weak var editor: UITextView?
+  var entryAnchor: NoteAnchor?
   var selection = NSRange(location: 0, length: 0)
   var suggestions: [LinkSuggestion] = []
 

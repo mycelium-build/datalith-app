@@ -637,3 +637,37 @@ extension AutosaveTests {
     XCTAssertEqual(try session.readText(path: "Note.md"), list + "\n- ")
   }
 }
+
+extension AutosaveTests {
+  @MainActor func testAnchorBySourcePositionInRepeatedParagraphs() throws {
+    let source = (0..<40).map { "## Section \($0)\n\n🍋 The same paragraph over and over again.\n\n" }.joined()
+    let catalog = try documentationCatalog()
+    let blocks = catalog.reader(current: "Note.md", source: source).blocks
+    let repeated = blocks.filter { if case .paragraph = $0.content { return true }; return false }
+    XCTAssertEqual(repeated.count, 40)
+    let save = try writer()
+    let editor = SourceEditor(document: save, note: true)
+    let coordinator = editor.makeCoordinator()
+    coordinator.blocks = blocks
+    let view = editor.makeTextView(coordinator: coordinator)
+    let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first)
+    window.addSubview(view)
+    defer { view.removeFromSuperview() }
+    view.frame = CGRect(x: 0, y: 80, width: 360, height: 380)
+    view.text = source
+    for size in [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge] {
+      let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: size))
+      view.font = font
+      view.layoutIfNeeded()
+      for n in stride(from: 2, to: 39, by: 4) {
+        let target = NoteAnchor(offset: Int(repeated[n].sourceStart), y: CGFloat(100 + n * 2))
+        view.selectedRange = NSRange(location: target.offset, length: 0)
+        SourceEditor.Coordinator.align(view, anchor: target)
+        let actual = try XCTUnwrap(coordinator.readingAnchor(view))
+        XCTAssertEqual(actual.offset, target.offset)
+        XCTAssertLessThan(abs(actual.y - target.y), font.lineHeight)
+        XCTAssertTrue(view.text.utf8.elementsEqual(source.utf8))
+      }
+    }
+  }
+}

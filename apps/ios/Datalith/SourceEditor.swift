@@ -68,16 +68,37 @@ struct SourceEditor: UIViewRepresentable {
   func updateUIView(_ view: UITextView, context: Context) {
     if view.isEditable != enabled { view.isEditable = enabled }
     let face = note ? fonts.reading : fonts.code
-    view.font =
+    let coordinator = context.coordinator
+    let font =
       UIFont(name: face.postScriptName(bold: false), size: bodyPoints)
       ?? .preferredFont(forTextStyle: .body)
-    view.tintColor = UIColor(Color(rgba: colors.accent))
-    view.textColor = UIColor(Color(rgba: colors.text))
-    let coordinator = context.coordinator
+    let ink = UIColor(Color(rgba: colors.text))
+    let accent = UIColor(Color(rgba: colors.accent))
+    let muted = UIColor(Color(rgba: colors.textMuted))
+    let settings = "\(fonts.title.rawValue)\(fonts.serifHeadings)\(fonts.code.rawValue)"
+    if coordinator.baseFont != font || coordinator.ink != ink || coordinator.accent != accent
+      || coordinator.styleSettings != settings || coordinator.catalog !== catalog
+      || coordinator.styleWidth != view.bounds.width
+    {
+      coordinator.styledSource = nil
+      coordinator.styleSettings = settings
+      coordinator.styleWidth = view.bounds.width
+      coordinator.baseFont = font
+      coordinator.ink = ink
+      coordinator.muted = muted
+      coordinator.accent = accent
+      coordinator.fonts = fonts
+      coordinator.points = bodyPoints
+      if view.font == nil || !note {
+        view.font = font
+        view.textColor = ink
+      }
+    }
+    view.tintColor = accent
     coordinator.path = path
     coordinator.catalog = catalog
-    coordinator.accent = view.tintColor
-    coordinator.toolbar.tintColor = view.textColor
+    coordinator.toolbar.tintColor = ink
+    coordinator.restyle(view)
     coordinator.update(view)
     if enabled && coordinator.sizeClass != sizeClass {
       coordinator.sizeClass = sizeClass
@@ -87,7 +108,7 @@ struct SourceEditor: UIViewRepresentable {
           view.findInteraction?.isFindNavigatorVisible != true
         else { return }
         view.becomeFirstResponder()
-        view.scrollRangeToVisible(view.selectedRange)
+        if document.entryAnchor == nil { view.scrollRangeToVisible(view.selectedRange) }
       }
     }
   }
@@ -110,8 +131,126 @@ struct SourceEditor: UIViewRepresentable {
       self.document = document
     }
 
+    var styleTask: Task<Void, Never>?
+    var styledSource: String?
+    var baseFont: UIFont?
+    var ink: UIColor?
+    var styleWidth: CGFloat = 0
+    var styleSettings = ""
+    var fonts: Typography?
+    var points: CGFloat = 0
+    var muted: UIColor?
+    var blocks: [NoteBlock] = []
+
+    func restyle(_ view: UITextView) {
+      let source = view.text ?? ""
+      guard note, let catalog, let fonts, let baseFont, let ink, let muted,
+        view.markedTextRange == nil, styledSource?.utf8.elementsEqual(source.utf8) != true
+      else { return }
+      styleTask?.cancel()
+      styledSource = source
+      styleTask = Task { [weak self, weak view, path] in
+        let model = await Task.detached { catalog.reader(current: path, source: source) }.value
+        guard !Task.isCancelled, let self, let view, document.editor === view,
+          source.utf8.elementsEqual(view.text.utf8)
+        else { return }
+        guard view.markedTextRange == nil else {
+          styledSource = nil
+          return
+        }
+        blocks = model.blocks
+        let storage = view.textStorage
+        let code =
+          UIFont(name: fonts.code.postScriptName(bold: false), size: points * 15 / 17) ?? baseFont
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = Tokens.space1
+        storage.beginEditing()
+        storage.addAttributes(
+          [.font: baseFont, .foregroundColor: ink, .paragraphStyle: paragraph],
+          range: NSRange(location: 0, length: storage.length))
+        for block in blocks {
+          let range = NSRange(
+            location: Int(block.sourceStart), length: Int(block.sourceEnd - block.sourceStart))
+          guard NSMaxRange(range) <= storage.length else { continue }
+          var face = baseFont
+          let spans: [NoteSpan]
+          switch block.content {
+          case .heading(let level, let parts):
+            face = Heading.fittedFont(
+              fonts, serif: fonts.serifHeadings, scale: view.traitCollection.displayScale,
+              bodyPoints: points,
+              chunks: Heading.words(AttributedString(parts.map(\.value).joined())),
+              width: view.bounds.width - 2 * view.textContainer.lineFragmentPadding, level: level)
+            spans = parts
+          case .paragraph(let parts): spans = parts
+          case .code:
+            storage.addAttribute(.font, value: code, range: range)
+            continue
+          case .table(let headers, let rows): spans = (headers + rows.flatMap { $0 }).flatMap { $0 }
+          case .quote, .items, .item, .rule:
+            storage.addAttribute(.foregroundColor, value: muted, range: range)
+            continue
+          }
+          storage.addAttributes([.font: face, .foregroundColor: muted], range: range)
+          for span in spans {
+            let inner = NSRange(
+              location: Int(span.sourceStart), length: Int(span.sourceEnd - span.sourceStart))
+            guard NSMaxRange(inner) <= storage.length else { continue }
+            var run = span.styles.contains(.code) ? code : face
+            var traits = run.fontDescriptor.symbolicTraits
+            if span.styles.contains(.strong) { traits.insert(.traitBold) }
+            if span.styles.contains(.emphasis) { traits.insert(.traitItalic) }
+            if let descriptor = run.fontDescriptor.withSymbolicTraits(traits) {
+              run = UIFont(descriptor: descriptor, size: run.pointSize)
+            }
+            storage.addAttributes(
+              [.font: run, .foregroundColor: span.link == nil ? ink : accent], range: inner)
+          }
+        }
+        storage.endEditing()
+        view.layoutIfNeeded()
+        if let anchor = document.entryAnchor, view.window != nil {
+          Self.align(view, anchor: anchor)
+          document.entryAnchor = nil
+        }
+      }
+    }
+
+    static func align(_ view: UITextView, anchor: NoteAnchor) {
+      guard let pos = view.position(from: view.beginningOfDocument, offset: anchor.offset) else {
+        return
+      }
+      if let layout = view.textLayoutManager { layout.ensureLayout(for: layout.documentRange) }
+      let rect = view.caretRect(for: pos)
+      let delta = view.convert(rect, to: nil).minY - anchor.y
+      let target = view.contentOffset.y + delta
+      if target < -view.adjustedContentInset.top {
+        view.textContainerInset.top += -view.adjustedContentInset.top - target
+        view.layoutIfNeeded()
+      }
+      view.setContentOffset(
+        CGPoint(x: 0, y: max(-view.adjustedContentInset.top, target)), animated: false)
+    }
+
+    func readingAnchor(_ view: UITextView) -> NoteAnchor? {
+      guard let selection = view.selectedTextRange else { return nil }
+      var index = view.selectedRange.location
+      let visible = view.bounds.inset(by: view.adjustedContentInset)
+      if !visible.intersects(view.caretRect(for: selection.start)),
+        let first = view.closestPosition(to: CGPoint(x: visible.minX, y: visible.minY))
+      {
+        index = view.offset(from: view.beginningOfDocument, to: first)
+      }
+      let start = blocks.last(where: { $0.sourceStart <= index })?.sourceStart ?? 0
+      guard let pos = view.position(from: view.beginningOfDocument, offset: Int(start)) else {
+        return nil
+      }
+      return NoteAnchor(offset: Int(start), y: view.convert(view.caretRect(for: pos), to: nil).minY)
+    }
+
     func textViewDidChange(_ view: UITextView) {
       document.edit(view.text)
+      restyle(view)
       (view as? EditingView)?.revealCaret()
       update(view)
     }
@@ -119,6 +258,7 @@ struct SourceEditor: UIViewRepresentable {
     func textViewDidChangeSelection(_ view: UITextView) {
       guard !applying else { return }
       document.selection = view.selectedRange
+      restyle(view)
       update(view)
     }
 

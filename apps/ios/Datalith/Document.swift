@@ -9,7 +9,8 @@ struct Document: View {
   private var draft: String { vault.taskText }
   @FocusState private var focused: Bool
   @State private var position = ScrollPosition(idType: UInt64.self)
-  @State private var visible = ""
+  @State private var place = NotePosition()
+  @State private var viewport = CGRect.zero
   @State private var readingRoom: CGFloat = 0
   @State private var searching = false
   @State private var confirming = false
@@ -28,35 +29,35 @@ struct Document: View {
           document: writer, note: vault.current?.icon == "note",
           catalog: vault.catalog, path: vault.current?.path ?? ""
         ).id(ObjectIdentifier(writer))
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-          if !writer.suggestions.isEmpty {
-            ScrollView {
-              VStack(spacing: 0) {
-                ForEach(writer.suggestions, id: \.path) { item in
-                  Button {
-                    if let view = writer.editor,
-                      let coordinator = view.delegate as? SourceEditor.Coordinator
-                    {
-                      coordinator.accept(item, in: view)
-                    }
-                  } label: {
-                    VStack(alignment: .leading) {
-                      Text(item.label)
-                      if let detail = item.detail {
-                        Text(detail).font(.caption).foregroundStyle(.secondary)
+          .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !writer.suggestions.isEmpty {
+              ScrollView {
+                VStack(spacing: 0) {
+                  ForEach(writer.suggestions, id: \.path) { item in
+                    Button {
+                      if let view = writer.editor,
+                        let coordinator = view.delegate as? SourceEditor.Coordinator
+                      {
+                        coordinator.accept(item, in: view)
                       }
-                    }.frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
-                      .contentShape(Rectangle())
-                  }.buttonStyle(.plain)
+                    } label: {
+                      VStack(alignment: .leading) {
+                        Text(item.label)
+                        if let detail = item.detail {
+                          Text(detail).font(.caption).foregroundStyle(.secondary)
+                        }
+                      }.frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                  }
                 }
-              }
-            }.frame(height: CGFloat(min(3, writer.suggestions.count)) * Tokens.rowIos).background(
-              .regularMaterial)
+              }.frame(height: CGFloat(min(3, writer.suggestions.count)) * Tokens.rowIos).background(
+                .regularMaterial)
+            }
           }
-        }
-        .frame(maxWidth: Tokens.measure)
-        .padding(.horizontal, Tokens.space4)
-        .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
+          .frame(maxWidth: Tokens.measure)
+          .padding(.horizontal, Tokens.space4)
+          .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
       } else if let file = vault.current {
         ScrollView {
           VStack(alignment: .leading, spacing: Tokens.space3) {
@@ -68,7 +69,7 @@ struct Document: View {
             } else if file.icon == "base" {
               Text(vault.source).font(fonts.code.font()).padding(Tokens.space6)
             } else {
-              Reader(source: vault.source, visible: $visible, position: $position).padding(
+              Reader(source: vault.source, place: place, position: $position).padding(
                 .horizontal, Tokens.space6)
             }
           }.frame(maxWidth: Tokens.measure, alignment: .leading).padding(.vertical, Tokens.space6)
@@ -79,6 +80,22 @@ struct Document: View {
             ? max(height * 0.45, Tokens.rowIos + Tokens.space6) : 0
         } action: { _, room in
           readingRoom = room
+        }
+        .onGeometryChange(for: CGRect.self) { proxy in
+          proxy.frame(in: .global).inset(
+            by: UIEdgeInsets(
+              top: proxy.safeAreaInsets.top, left: 0, bottom: proxy.safeAreaInsets.bottom, right: 0)
+          )
+        } action: {
+          viewport = $0
+        }
+        .onScrollGeometryChange(for: CGFloat.self) {
+          $0.contentOffset.y + $0.contentInsets.top
+        } action: { _, y in
+          place.scrollY = y
+        }
+        .onPreferenceChange(BlockFrames.self) { frames in
+          place.update(frames, viewport: viewport, scroll: &position)
         }
         .scrollEdgeEffectStyle(.hard, for: .vertical).scrollPosition($position, anchor: .top)
         .frame(
@@ -151,7 +168,7 @@ struct Document: View {
                 vault.taskDraft = TaskDraft()
                 focused = true
               } else {
-                vault.beginEditing(near: visible)
+                vault.beginEditing(near: place.visible)
               }
             } label: {
               commandLabel(isList ? .add : .edit, isList ? "plus" : "pen")
@@ -233,6 +250,13 @@ struct Document: View {
       if vault.newTitle != nil, let file = vault.current {
         submitTitle(file)
       } else {
+        if let view = vault.autosave?.editor,
+          let coordinator = view.delegate as? SourceEditor.Coordinator
+        {
+          place.returning = coordinator.readingAnchor(view)
+          place.scrollY = 0
+          position = ScrollPosition(idType: UInt64.self)
+        }
         vault.finishEditing()
       }
     } label: {
