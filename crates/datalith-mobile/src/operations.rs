@@ -1,6 +1,7 @@
 //! Provider mutations use relative names. Only undo copies go through the private filesystem.
 use crate::files::{check_destination, name_key, valid_name};
 use crate::{Entry, IndexState, MobileCatalog, MobileVault, VaultError, storage::validate};
+pub mod backups;
 mod journal;
 use datalith_vault::{file_ops, path::unique_path_with, source::Snapshot};
 pub use journal::{RecoveryCopy, private_recovery_copies};
@@ -33,6 +34,7 @@ pub struct UndoOption {
 
 struct Deleted {
     backup: PathBuf,
+    recovery: PathBuf,
     path: String,
     removed: Vec<Entry>,
     attempt: u64,
@@ -40,6 +42,19 @@ struct Deleted {
 }
 
 impl Deleted {
+    fn payload(&self) -> Result<&Path, VaultError> {
+        if self
+            .recovery
+            .join(&self.path)
+            .try_exists()
+            .map_err(unavailable)?
+        {
+            Ok(&self.recovery)
+        } else {
+            Ok(&self.backup)
+        }
+    }
+
     fn id(&self) -> Result<&str, VaultError> {
         self.backup
             .file_name()
@@ -95,7 +110,7 @@ impl Deleted {
             }
         } else if !item.folder && !found.folder {
             let bytes = vault.provider.read(stage.clone())?;
-            if fs::read(self.backup.join(&item.path))
+            if fs::read(self.payload()?.join(&item.path))
                 .map_err(unavailable)?
                 .starts_with(&bytes)
             {
@@ -116,7 +131,7 @@ impl Deleted {
             let data = if item.folder {
                 Vec::new()
             } else {
-                fs::read(self.backup.join(&item.path)).map_err(unavailable)?
+                fs::read(self.payload()?.join(&item.path)).map_err(unavailable)?
             };
             // A provider can publish successfully and lose the reply. Accept only
             // this pending move, with a vanished stage and the complete contents.
@@ -530,7 +545,8 @@ impl MobileCatalog {
             return Err(VaultError::UnlistedChildren);
         }
         let _lock = self.operation_lock()?;
-        let backup = file_ops::deletion_destination(&self.index.root()).map_err(unavailable)?;
+        let copies = backups::Copies::new(&self.index.root())?;
+        let backup = file_ops::deletion_destination(&copies.undo).map_err(unavailable)?;
         fs::create_dir(&backup).map_err(unavailable)?;
         for item in &items {
             let copy = backup.join(&item.path);
@@ -546,6 +562,7 @@ impl MobileCatalog {
         }
 
         let mut deleted = Deleted {
+            recovery: backups::record(&copies.recovery, &backup)?,
             backup,
             path: path.to_owned(),
             removed: Vec::new(),
@@ -567,7 +584,7 @@ impl MobileCatalog {
         });
         if !deleted.removed.is_empty() {
             if result.is_err() {
-                deleted = Deleted::load(&deleted.backup, vault)?.1;
+                deleted = Deleted::load(&deleted.backup, vault, &copies)?.1;
             }
             vault.changed(
                 deleted
@@ -649,8 +666,12 @@ impl MobileCatalog {
         let mut restored = Snapshot::new();
         let result = deleted.restore(vault, &mut restored);
         vault.changed(Vec::new(), restored);
-        result?;
+        if let Err(error) = result {
+            backups::Copies::new(&self.index.root())?.failed(deleted.id()?)?;
+            return Err(error);
+        }
         let path = deleted.path.clone();
+        let _ = fs::remove_dir_all(&deleted.recovery);
         let _ = fs::remove_dir_all(&deleted.backup);
 
         Ok(path)

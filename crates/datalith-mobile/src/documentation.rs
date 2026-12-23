@@ -18,6 +18,7 @@ pub static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 #[uniffi::export]
 pub fn start(data_dir: String) {
     DATA_DIR.get_or_init(|| PathBuf::from(data_dir));
+    crate::operations::backups::migrate_all();
     environment::init(VaultEnvironment {
         embedded_vaults: &[DOCUMENTATION],
         channel_directory: None,

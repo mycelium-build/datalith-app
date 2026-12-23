@@ -319,7 +319,9 @@ pub fn private_root(identity: &str) -> Result<PathBuf, VaultError> {
     for byte in Sha256::digest(identity) {
         write!(key, "{byte:02x}").map_err(|_| VaultError::Unavailable)?;
     }
-    Ok(data.join("mobile-vaults").join(key))
+    let root = data.join("mobile-vaults").join(key);
+    crate::operations::backups::migrate(&root)?;
+    Ok(root)
 }
 
 #[uniffi::export]

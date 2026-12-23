@@ -1194,10 +1194,10 @@ fn check_retained_copy(data: &Path) {
     catalog.delete_item("Impossible.md").unwrap();
     assert!(catalog.undo_delete().is_err());
     drop(catalog);
-    let backup = fs::read_dir(data.join("mobile-vaults"))
+    let backup = fs::read_dir(data.join("mobile-recovery"))
         .unwrap()
         .filter_map(Result::ok)
-        .filter_map(|d| fs::read_dir(d.path().join(".datalith/recovery")).ok())
+        .filter_map(|d| fs::read_dir(d.path()).ok())
         .flatten()
         .filter_map(Result::ok)
         .map(|d| d.path())
@@ -1664,6 +1664,11 @@ fn check_moved_scores(base: &Path, before: bool) {
     assert_eq!(first.display_score, 100);
 }
 
+fn undo_cache(data: &Path, id: &str) -> PathBuf {
+    data.join("mobile-undo")
+        .join(provider_cache(data, id).file_name().unwrap())
+}
+
 fn check_undo_selection(data: &Path) {
     let dir = scratch("undo-selection");
     let id = "undo-selection";
@@ -1679,7 +1684,7 @@ fn check_undo_selection(data: &Path) {
     catalog.delete_item("Stay.md").unwrap();
     drop(catalog);
     // Reconstruct the durable state between the intent checkpoint and delete.
-    let deleted = provider_cache(data, id).join(".datalith/deleted");
+    let deleted = undo_cache(data, id).join(".datalith/deleted");
     let backup = fs::read_dir(&deleted)
         .unwrap()
         .next()
@@ -1719,10 +1724,13 @@ fn check_undo_selection(data: &Path) {
         Some("Folder")
     );
     for copy in catalog.recovery_copies().unwrap() {
-        let manifest = Path::new(&copy.backup_path)
+        let record = Path::new(&copy.backup_path)
             .ancestors()
-            .find(|p| p.join(".manifest").is_file())
-            .unwrap()
+            .find(|p| p.join(".manifest").is_file() || p.join(".original").is_file())
+            .unwrap();
+        let manifest = undo_cache(data, id)
+            .join(".datalith/recovery")
+            .join(record.file_name().unwrap())
             .join(".manifest");
         let (_, name, items): (u64, String, serde_json::Value) =
             serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
@@ -2429,7 +2437,14 @@ fn check_private_exports(base: &Path, data: &Path, before: bool) {
     for copy in copies {
         let path = PathBuf::from(&copy.backup_path);
         assert!(path.starts_with(data));
-        let cursor = path.parent().unwrap().join(".cursor");
+        let cursor = if copy.in_recovery {
+            undo_cache(data, id)
+                .join(".datalith/recovery")
+                .join(path.parent().unwrap().file_name().unwrap())
+                .join(".cursor")
+        } else {
+            path.parent().unwrap().join(".cursor")
+        };
         let checkpoint = fs::read(&cursor).unwrap();
         if copy.in_recovery {
             assert_eq!(copy.original_path, "Restore.md");
@@ -3244,4 +3259,160 @@ fn shared_notes_are_exclusive_and_keep_the_original_body() {
         Err(VaultError::ReadOnly)
     ));
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn phone_backup() {
+    use datalith_mobile::private_recovery_copies;
+    if std::env::var_os("DATALITH_TEST_PHONE").is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "phone_backup", "--nocapture"])
+            .env("DATALITH_TEST_PHONE", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let data = scratch("phone");
+    let dir = scratch("documents");
+    let id = "unopened";
+    let cache = provider_cache(&data, id);
+    let key = cache.file_name().unwrap();
+    let undo = data.join("mobile-undo").join(key);
+    let recovery = data.join("mobile-recovery").join(key);
+    check_legacy_backup(&data, id, &cache, &undo, &recovery);
+    let reopen = || Arc::new(open(&dir, false)).open_catalog(id).unwrap();
+    let catalog = reopen();
+    assert_eq!(wait(&catalog), IndexState::Empty);
+    assert_eq!(catalog.undo_options().unwrap().len(), 3);
+    assert_eq!(catalog.undo_delete_by_id("first").unwrap(), "Undo.md");
+    assert_eq!(fs::read(dir.join("Undo.md")).unwrap(), b"Undo.md");
+    fs::write(dir.join("A.md"), "older").unwrap();
+    fs::write(dir.join("B.md"), "newer").unwrap();
+    catalog.delete_item("A.md").unwrap();
+    catalog.delete_item("B.md").unwrap();
+    fs::write(dir.join("B.md"), "occupied").unwrap();
+    assert!(catalog.undo_delete().is_err());
+    let copies = catalog.recovery_copies().unwrap();
+    assert_eq!(copies.len(), 5);
+    for copy in copies {
+        let root = if matches!(copy.original_path.as_str(), "Keep.md" | "B.md") {
+            &recovery
+        } else {
+            &undo
+        };
+        assert!(Path::new(&copy.backup_path).starts_with(root));
+    }
+    let failed = catalog
+        .undo_options()
+        .unwrap()
+        .into_iter()
+        .find(|o| o.path == "B.md")
+        .unwrap();
+    // Interrupted after recording failure and before moving the payload.
+    let payload = recovery.join(&failed.id).join("B.md");
+    fs::rename(
+        &payload,
+        undo.join(".datalith/recovery")
+            .join(&failed.id)
+            .join("B.md"),
+    )
+    .unwrap();
+    fs::write(undo.join("failed"), &failed.id).unwrap();
+    assert_eq!(private_recovery_copies(id).unwrap().len(), 5);
+    assert_eq!(fs::read(payload).unwrap(), b"newer");
+    fs::remove_file(dir.join("B.md")).unwrap();
+    assert_eq!(catalog.undo_delete_by_id(&failed.id).unwrap(), "B.md");
+    assert_eq!(fs::read(dir.join("B.md")).unwrap(), b"newer");
+    assert!(!recovery.join(&failed.id).exists());
+    catalog.delete_item("B.md").unwrap();
+    fs::write(dir.join("B.md"), "occupied").unwrap();
+    assert!(catalog.undo_delete().is_err());
+    drop(catalog);
+    fs::remove_dir_all(data.join("mobile-vaults")).unwrap();
+    fs::remove_dir_all(data.join("mobile-undo")).unwrap();
+    let copies = private_recovery_copies(id).unwrap();
+    assert_eq!(copies.len(), 2);
+    for copy in copies {
+        let expected = if copy.original_path == "B.md" {
+            "newer"
+        } else {
+            "Keep.md"
+        };
+        assert_eq!(fs::read_to_string(copy.backup_path).unwrap(), expected);
+    }
+    let catalog = reopen();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    assert_eq!(catalog.undo_paths().unwrap(), Vec::<String>::new());
+    assert_eq!(catalog.recovery_copies().unwrap().len(), 2);
+    assert_eq!(catalog.search("occupied").unwrap().len(), 1);
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(data).unwrap();
+}
+
+fn check_legacy_backup(data: &Path, id: &str, cache: &Path, undo: &Path, recovery: &Path) {
+    use datalith_mobile::private_recovery_copies;
+    let old = cache.join(".datalith");
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+    for (group, record, name) in [
+        ("deleted", "first", "Undo.md"),
+        ("recovery", "second", "Keep.md"),
+        ("recovery", "third", "Expired.md"),
+        ("recovery", "fourth", "Protected.md"),
+    ] {
+        let path = old.join(group).join(record);
+        fs::create_dir_all(&path).unwrap();
+        fs::write(path.join(name), name).unwrap();
+        fs::write(
+            path.join(".manifest"),
+            serde_json::to_vec(&(now, name, [(name, false)])).unwrap(),
+        )
+        .unwrap();
+        if record == "third" {
+            continue;
+        }
+        fs::write(
+            path.join(".cursor"),
+            if record == "second" {
+                "[1,false,1,null]"
+            } else {
+                "[1,false,0,null]"
+            },
+        )
+        .unwrap();
+    }
+    start(data.to_string_lossy().into_owned());
+    assert!(recovery.join("second/Keep.md").is_file());
+    assert!(!recovery.join("second/.cursor").exists());
+    assert!(undo.join(".datalith/deleted/first/Undo.md").is_file());
+    assert_eq!(private_recovery_copies(id).unwrap().len(), 4);
+
+    // Interrupted after moving the payload but before moving its journal.
+    fs::rename(undo.join(".datalith/recovery"), old.join("recovery")).unwrap();
+    fs::copy(
+        recovery.join("second/Keep.md"),
+        old.join("recovery/second/Keep.md"),
+    )
+    .unwrap();
+    // An earlier attempt also left an identical record on both sides.
+    let duplicate = old.join("deleted/first");
+    fs::create_dir_all(&duplicate).unwrap();
+    for file in ["Undo.md", ".manifest", ".cursor"] {
+        fs::copy(
+            undo.join(".datalith/deleted/first").join(file),
+            duplicate.join(file),
+        )
+        .unwrap();
+    }
+    let copies = private_recovery_copies(id).unwrap();
+    assert_eq!(copies.len(), 4);
+    for name in ["Expired.md", "Protected.md"] {
+        let copy = copies.iter().find(|c| c.original_path == name).unwrap();
+        assert!(Path::new(&copy.backup_path).starts_with(undo));
+        assert_eq!(fs::read_to_string(&copy.backup_path).unwrap(), name);
+    }
+    assert_eq!(fs::read_dir(recovery).unwrap().count(), 1);
+    assert!(!recovery.join("second/.manifest").exists());
+    assert!(recovery.join("second/Keep.md").is_file());
 }

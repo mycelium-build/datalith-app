@@ -1,5 +1,6 @@
 //! Write intents before changing provider files. A scan can be rebuilt from the
 //! provider, but undo bytes and the original backlink targets cannot.
+use super::backups::{self, Copies};
 use super::{Deleted, Relocation, unavailable};
 use crate::{Entry, MobileCatalog, MobileVault, VaultError, files::entry, storage::validate};
 use datalith_core::links;
@@ -7,8 +8,8 @@ use datalith_vault::file_ops;
 use std::fs;
 use std::path::Path;
 
-type Manifest = (u64, String, Vec<(String, bool)>);
-type Cursor = (usize, bool, u64, Option<String>);
+pub(super) type Manifest = (u64, String, Vec<(String, bool)>);
+pub(super) type Cursor = (usize, bool, u64, Option<String>);
 
 #[derive(uniffi::Record)]
 pub struct RecoveryCopy {
@@ -58,7 +59,11 @@ impl Deleted {
         file_ops::write_atomic(&self.backup.join(".cursor"), &data).map_err(unavailable)
     }
 
-    pub(super) fn load(backup: &Path, vault: &MobileVault) -> Result<(u64, Self), VaultError> {
+    pub(super) fn load(
+        backup: &Path,
+        vault: &MobileVault,
+        copies: &Copies,
+    ) -> Result<(u64, Self), VaultError> {
         let (created, path, items): Manifest =
             serde_json::from_slice(&fs::read(backup.join(".manifest")).map_err(unavailable)?)
                 .map_err(unavailable)?;
@@ -79,6 +84,7 @@ impl Deleted {
         }
         let mut deleted = Self {
             backup: backup.to_owned(),
+            recovery: backups::record(&copies.recovery, backup)?,
             path,
             removed,
             attempt,
@@ -108,11 +114,13 @@ impl MobileCatalog {
         let lock =
             fs::File::create(self.index.root().join("operations.lock")).map_err(unavailable)?;
         lock.try_lock().map_err(unavailable)?;
+        Copies::new(&self.index.root())?.finish_failed()?;
         Ok(lock)
     }
 
     pub(crate) fn clean_restore_stages(&self) -> Result<(), VaultError> {
-        let dir = datalith_vault::environment::vault_dir(&self.index.root())
+        let copies = Copies::new(&self.index.root())?;
+        let dir = datalith_vault::environment::vault_dir(&copies.undo)
             .map_err(unavailable)?
             .join("recovery");
         if !dir.try_exists().map_err(unavailable)? {
@@ -127,7 +135,7 @@ impl MobileCatalog {
             if entry.file_type().map_err(unavailable)?.is_dir()
                 && backup.join(".cursor").try_exists().map_err(unavailable)?
             {
-                let (_, mut deleted) = Deleted::load(&backup, vault)?;
+                let (_, mut deleted) = Deleted::load(&backup, vault, &copies)?;
                 // One offline item must not prevent cleanup of other attempts.
                 let _ = deleted.clean_stage(vault);
             }
@@ -137,8 +145,8 @@ impl MobileCatalog {
 
     pub(super) fn history(&self, expire: bool) -> Result<Vec<Deleted>, VaultError> {
         let vault = self.vault()?;
-        let root =
-            datalith_vault::environment::vault_dir(&self.index.root()).map_err(unavailable)?;
+        let copies = Copies::new(&self.index.root())?;
+        let root = datalith_vault::environment::vault_dir(&copies.undo).map_err(unavailable)?;
         let mut records = Vec::new();
         let now = std::time::UNIX_EPOCH.elapsed().map_err(unavailable)?;
         for dir in [root.join("deleted"), root.join("recovery")] {
@@ -151,7 +159,7 @@ impl MobileCatalog {
                 if item.file_type().map_err(unavailable)?.is_dir()
                     && backup.join(".cursor").try_exists().map_err(unavailable)?
                 {
-                    let record = Deleted::load(&backup, vault)?;
+                    let record = Deleted::load(&backup, vault, &copies)?;
                     if expire
                         && now.saturating_sub(std::time::Duration::from_nanos(record.0))
                             >= std::time::Duration::from_hours(1)
@@ -375,7 +383,7 @@ impl MobileCatalog {
     pub fn recovery_copies(&self) -> Result<Vec<RecoveryCopy>, VaultError> {
         self.vault()?;
         let _lock = self.operation_lock()?;
-        copies_in(&self.index.root(), true)
+        Copies::new(&self.index.root())?.list(false)
     }
 
     /// The oldest archived notice, or the move still being retried on refresh.
@@ -446,41 +454,6 @@ impl MobileCatalog {
     }
 }
 
-fn copies_in(root: &Path, in_recovery: bool) -> Result<Vec<RecoveryCopy>, VaultError> {
-    let dir = datalith_vault::environment::vault_dir(root)
-        .map_err(unavailable)?
-        .join(if in_recovery { "recovery" } else { "deleted" });
-    let mut copies = Vec::new();
-    if !dir.try_exists().map_err(unavailable)? {
-        return Ok(copies);
-    }
-    for item in fs::read_dir(dir).map_err(unavailable)? {
-        let item = item.map_err(unavailable)?;
-        if !item.file_type().map_err(unavailable)?.is_dir() {
-            continue;
-        }
-        let backup = item.path();
-        if !in_recovery && !backup.join(".cursor").try_exists().map_err(unavailable)? {
-            continue;
-        }
-        let (_, original_path, _): Manifest =
-            serde_json::from_slice(&fs::read(backup.join(".manifest")).map_err(unavailable)?)
-                .map_err(unavailable)?;
-        validate(&original_path)?;
-        let backup_path = backup
-            .join(&original_path)
-            .to_str()
-            .ok_or(VaultError::Unavailable)?
-            .to_owned();
-        copies.push(RecoveryCopy {
-            original_path,
-            backup_path,
-            in_recovery,
-        });
-    }
-    Ok(copies)
-}
-
 /// List protected and undoable copies even without the original folder grant.
 /// # Errors
 /// Returns an error for unreadable backups or a concurrent operation. Retry once idle.
@@ -490,13 +463,15 @@ pub fn private_recovery_copies(identity: &str) -> Result<Vec<RecoveryCopy>, Vaul
         return Ok(Vec::new());
     }
     let root = crate::catalog::private_root(identity)?;
-    let lock = match fs::File::open(root.join("operations.lock")) {
-        Ok(lock) => lock,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(unavailable(error)),
-    };
+    let copies = Copies::new(&root)?;
+    if !root.try_exists().map_err(unavailable)?
+        && !copies.undo.try_exists().map_err(unavailable)?
+        && !copies.recovery.try_exists().map_err(unavailable)?
+    {
+        return Ok(Vec::new());
+    }
+    fs::create_dir_all(&root).map_err(unavailable)?;
+    let lock = fs::File::create(root.join("operations.lock")).map_err(unavailable)?;
     lock.try_lock_shared().map_err(unavailable)?;
-    let mut copies = copies_in(&root, true)?;
-    copies.extend(copies_in(&root, false)?);
-    Ok(copies)
+    copies.list(true)
 }
