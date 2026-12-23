@@ -113,6 +113,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
                     is VaultException.Conflict -> TextKey.CONFLICT
                     is VaultException.UnlistedChildren -> TextKey.UNLISTED_CHILDREN
                     is VaultException.ReadOnly -> TextKey.READ_ONLY
+                    is VaultException.Indexing -> TextKey.STILL_LOADING
                     else -> TextKey.UNAVAILABLE
                 })
             } catch (e: Exception) {
@@ -243,7 +244,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
             throw e
         }
         source = value
-        refreshIndex()
+        settle()
         editing = false
         onSaved()
     }
@@ -261,23 +262,36 @@ class Vault(context: Context, private val scope: CoroutineScope) {
         context.startActivity(Intent.createChooser(share, text(TextKey.SHARE)))
     }
 
-    private suspend fun mutate(operation: (MobileVault, MobileCatalog) -> String): String {
-        val session = core ?: throw VaultException.Unavailable()
-        indexing?.join()
-        val index = catalog ?: throw VaultException.Unavailable()
-        try {
-            return withContext(Dispatchers.IO) { operation(session, index) }
-        } finally {
-            try {
-                entries = withContext(Dispatchers.IO) { session.entries() }
-            } finally {
-                refreshIndex()
-            }
+    /** The core indexes its own changes. Reread the folder only if that failed or if what happened is unknown. */
+    private suspend fun settle(uncertain: Boolean = false) {
+        results = null
+        val state = withContext(Dispatchers.IO) { catalog?.state() }
+        when {
+            uncertain || state == IndexState.ERROR -> refreshIndex()
+            state != null && state != IndexState.LOADING -> indexState = state
         }
     }
 
+    private suspend fun mutate(operation: (MobileVault) -> String): String {
+        val session = core ?: throw VaultException.Unavailable()
+        val result = runCatching { withContext(Dispatchers.IO) { operation(session) } }
+        val failure = result.exceptionOrNull()
+        // Refused before any change.
+        if (failure is VaultException.Indexing || failure is CancellationException) throw failure
+        try {
+            entries = withContext(Dispatchers.IO) { session.entries() }
+        } finally {
+            settle(uncertain = failure != null)
+        }
+        return result.getOrThrow()
+    }
+
+    private suspend fun mutateIndexed(operation: (MobileCatalog) -> String) = mutate {
+        operation(catalog ?: throw if (indexState == IndexState.LOADING) VaultException.Indexing() else VaultException.Unavailable())
+    }
+
     fun create(kind: TextKey, input: String, parent: String) = perform {
-        val path = mutate { session, _ ->
+        val path = mutate { session ->
             val names = entries.filter { it.parent == parent }.map { it.path.substringAfterLast('/') }.toSet()
             var name = input
             var number = 2
@@ -296,7 +310,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
 
     fun relocate(item: Entry, value: String, move: Boolean = false) = perform {
         var failures = emptyList<String>()
-        val path = mutate { _, index ->
+        val path = mutateIndexed { index ->
             val result = if (move) index.moveItem(item.path, value) else index.renameItem(item.path, value)
             failures = result.failed
             result.path
@@ -326,14 +340,14 @@ class Vault(context: Context, private val scope: CoroutineScope) {
     }
 
     fun duplicate(item: Entry) = perform {
-        val path = mutate { _, index -> index.duplicate(item.path) }
+        val path = mutateIndexed { index -> index.duplicate(item.path) }
         entries.find { it.path == path && it.readable }?.let { display(it, 0) }
     }
 
     fun delete(item: Entry) = perform {
         val before = entries
         try {
-            mutate { _, index -> index.deleteItem(item.path); item.path }
+            mutateIndexed { index -> index.deleteItem(item.path); item.path }
         } finally {
             val remaining = entries.mapTo(mutableSetOf()) { it.path }
             if (before.any { (it.path == item.path || it.path.startsWith(item.path + "/")) && it.path !in remaining }) {
@@ -350,7 +364,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
     }
 
     fun undoDelete() = perform {
-        mutate { _, index -> index.undoDelete() }
+        mutateIndexed { index -> index.undoDelete() }
         deleted = null
     }
 }

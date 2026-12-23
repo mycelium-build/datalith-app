@@ -31,6 +31,7 @@ class ProviderTest(private val tree: Uri) {
         MobileVault(folder, false).use { session ->
             session.openCatalog(tree.toString()).use { catalog ->
                 assertFalse(session.entries().any { it.path == "$parent/.hidden" })
+                while (catalog.state() == IndexState.LOADING) Thread.sleep(5)
                 assertThrows(VaultException.UnlistedChildren::class.java) { catalog.deleteItem(parent) }
                 assertArrayEquals(data, folder.read("$parent/Visible.md"))
                 assertArrayEquals(data, folder.read("$parent/.hidden"))
