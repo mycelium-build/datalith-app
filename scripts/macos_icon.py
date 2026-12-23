@@ -20,7 +20,7 @@ ictool into:
 This needs macOS with Xcode 26 or later, which ships Icon Composer; the script checks for it first.
 
 Usage: uv run scripts/macos_icon.py
-       uv run scripts/macos_icon.py --ios  (only the stable document for XcodeGen)
+       uv run scripts/macos_icon.py --ios  (only the violet mobile document for XcodeGen)
 """
 
 import argparse
@@ -259,7 +259,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ios", action="store_true", help="generate only the iOS document")
     if parser.parse_args().ios:
-        write_document(ROOT / "apps" / "ios", app_icon.PRIMARY, app_icon.MACOS_BG, "iOS")
+        write_document(ROOT / "apps" / "ios", app_icon.MOBILE, app_icon.MOBILE, "iOS")
         return 0
 
     try:

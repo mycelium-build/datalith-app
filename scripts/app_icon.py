@@ -23,6 +23,9 @@ PRIMARY = (0x1E, 0x8D, 0xFF)
 
 # Whitening applied to PRIMARY for the monolith's two sides.
 # Mirrored by src/ui/monolith.rs (RIGHT_SIDE_WHITEN / LEFT_SIDE_WHITEN); keep in sync.
+# The mobile apps' icon color: violet, built like the Preview and Dev channels (monolith tinted, not blue).
+MOBILE = (0x8B, 0x5C, 0xF6)
+
 RIGHT_SIDE_WHITEN = 0.35
 LEFT_SIDE_WHITEN = 0.7
 

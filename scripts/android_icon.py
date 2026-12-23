@@ -9,8 +9,8 @@ from macos_icon import LAYERS
 
 APP = app_icon.ROOT / "apps" / "android" / "app"
 RES = APP / "src" / "main" / "res"
-BLUE = app_icon.MACOS_BG
-LIGHT = app_icon.whiten(BLUE, 0.14)
+VIOLET = app_icon.MOBILE
+LIGHT = app_icon.whiten(VIOLET, 0.14)
 NS = "http://schemas.android.com/apk/res/android"
 
 
@@ -33,7 +33,7 @@ def vector(rows, monochrome):
                             raise ValueError(f"{name} exceeds the adaptive icon safe zone")
                 runs.append(f"M{start + offset} {y + offset}h{end-start}v1h{start-end}z")
         # The launcher tints the alpha mask. Retain the facets and contrast with the glyphs.
-        fill = hex_color(color(app_icon.PRIMARY))
+        fill = hex_color(color(app_icon.MOBILE))
         if monochrome:
             fill = {"left": "#66ffffff", "right": "#aaffffff"}.get(name, "#ffffff")
         paths.append(f'    <path android:fillColor="{fill}" android:pathData="{"".join(runs)}"/>')
@@ -46,11 +46,11 @@ def vector(rows, monochrome):
 
 def play_icon():
     # Play applies its own mask. Centre a 448 px grid on the full-bleed gradient.
-    mark = app_icon.scale_up(app_icon.load_grid(app_icon.PRIMARY, app_icon.WHITE), 14)
+    mark = app_icon.scale_up(app_icon.load_grid(app_icon.MOBILE, app_icon.WHITE), 14)
     margin = (512 - len(mark)) // 2
     pixels = []
     for y in range(512):
-        rgb = tuple(round(a + (b - a) * y / 511) for a, b in zip(LIGHT, BLUE))
+        rgb = tuple(round(a + (b - a) * y / 511) for a, b in zip(LIGHT, VIOLET))
         row = [(*rgb, 255)] * 512
         if margin <= y < margin + len(mark):
             for x, pixel in enumerate(mark[y - margin], start=margin):
@@ -67,7 +67,7 @@ def main():
     for directory in (drawable, mipmap):
         directory.mkdir(parents=True, exist_ok=True)
     (drawable / "ic_launcher_background.xml").write_text(f"""<shape xmlns:android="{NS}" android:shape="rectangle">
-    <gradient android:angle="270" android:startColor="{hex_color(LIGHT)}" android:endColor="{hex_color(BLUE)}"/>
+    <gradient android:angle="270" android:startColor="{hex_color(LIGHT)}" android:endColor="{hex_color(VIOLET)}"/>
 </shape>
 """)
     (drawable / "ic_launcher_foreground.xml").write_text(vector(rows, False))
