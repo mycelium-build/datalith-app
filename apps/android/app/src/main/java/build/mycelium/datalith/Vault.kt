@@ -71,7 +71,10 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
                     while (isActive) {
                         val progress = withContext(Dispatchers.IO) { index.verificationRemaining() }
                         when (progress.state) {
-                            VerificationState.FAILED -> { indexState = IndexState.ERROR; break }
+                            VerificationState.FAILED -> {
+                                if (index.cacheBusy()) refreshIndex() else indexState = IndexState.ERROR
+                                break
+                            }
                             VerificationState.FINISHED -> {
                                 skipped = withContext(Dispatchers.IO) { index.skippedFiles() }
                                 if (verifying) {
@@ -126,6 +129,25 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         recovery(index)
     }
 
+    var cacheWaiting by mutableStateOf(false)
+        private set
+
+    private suspend fun scan(index: MobileCatalog, refresh: Boolean): IndexState {
+        var retry = refresh
+        while (true) {
+            try {
+                if (retry) index.refresh()
+                while (index.state() == IndexState.LOADING) delay(50)
+                if (!index.cacheBusy()) return index.state()
+            } catch (_: VaultException.CacheBusy) {
+                // A scan of the same vault is still finishing in another session.
+            }
+            withContext(Dispatchers.Main) { cacheWaiting = true }
+            delay(250)
+            retry = true
+        }
+    }
+
     fun refreshIndex() {
         if (name.isEmpty() || indexing?.isActive == true) return
         val session = core
@@ -146,10 +168,9 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
                         while (index.state() == IndexState.LOADING) delay(50)
                         index to index.state()
                     } else provider.scanning {
-                        val index = previous?.also { it.refresh() } ?: session.openCatalog(identity.toString())
+                        val index = previous ?: session.openCatalog(identity.toString())
                         withContext(Dispatchers.Main) { if (core === session) catalog = index }
-                        while (index.state() == IndexState.LOADING) delay(50)
-                        index to index.state()
+                        index to scan(index, previous != null)
                     }
                 }
                 catalog = index
@@ -166,6 +187,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
             } catch (_: Exception) {
                 indexState = IndexState.ERROR
                 if (session != null && !hasGrant(identity)) lostAccess = identity
+            } finally {
+                if (isActive) cacheWaiting = false
             }
         }
     }
@@ -322,7 +345,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
                     is VaultException.UnlistedChildren -> TextKey.UNLISTED_CHILDREN
                     is VaultException.CannotRestore -> TextKey.CANNOT_RESTORE
                     is VaultException.ReadOnly -> TextKey.READ_ONLY
-                    is VaultException.Indexing -> TextKey.STILL_LOADING
+                    is VaultException.Indexing, is VaultException.CacheBusy -> TextKey.STILL_LOADING
                     else -> TextKey.UNAVAILABLE
                 })
             } catch (e: Exception) {
@@ -359,6 +382,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         saveError = false
         results = null
         indexing?.cancel()
+        cacheWaiting = false
         verification?.cancel()
         idle?.cancel()
         pauseChecks.value = !foreground
@@ -486,9 +510,24 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         return core?.readText(path) ?: documentationFile(path) ?: throw IOException(text(TextKey.UNAVAILABLE))
     }
 
-    suspend fun search(query: String): List<RankedHit> {
-        val index = catalog ?: return emptyList()
-        return withContext(Dispatchers.Default) { index.search(query) }
+    private suspend fun <T> guarded(index: MobileCatalog, operation: () -> T): T {
+        while (true) {
+            try {
+                return withContext(Dispatchers.IO) { operation() }
+            } catch (_: VaultException.CacheBusy) {
+                if (index !== catalog) throw CancellationException()
+                cacheWaiting = true
+                refreshIndex()
+                indexing?.join()
+                if (index !== catalog) throw CancellationException()
+                if (indexState == IndexState.ERROR) throw VaultException.Unavailable()
+            }
+        }
+    }
+
+    suspend fun search(query: String): List<RankedHit> = withContext(Dispatchers.Main) {
+        val index = catalog ?: return@withContext emptyList()
+        guarded(index) { index.search(query) }
     }
 
     fun openHit(hit: RankedHit) = perform {
@@ -827,7 +866,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         val value = withContext(Dispatchers.Default) { active.document() }
         val original = if (keep) null else withContext(Dispatchers.IO) { session.readText(active.path) }
         // Reload also protects the local version. Only a verified copy releases the draft.
-        val path = if (value == original) active.path else mutate { it.saveCopy(active.path, value) }
+        val path = if (value == original) active.path else mutate { it.saveCopyBytes(active.path, value.toByteArray()) }
         val destination = if (keep) path else active.path
         val entry = entries.firstOrNull { it.path == destination && it.readable } ?: throw VaultException.Unavailable()
         display(entry, 0)
@@ -888,7 +927,11 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
 
     private suspend fun mutate(operation: (MobileVault) -> String): String {
         val session = core ?: throw VaultException.Unavailable()
-        val result = runCatching { withContext(Dispatchers.IO) { operation(session) } }
+        val index = catalog
+        val result = runCatching {
+            if (index == null) withContext(Dispatchers.IO) { operation(session) }
+            else guarded(index) { operation(session) }
+        }
         val failure = result.exceptionOrNull()
         // Refused before any change.
         if (failure is VaultException.Indexing || failure is VaultException.UnlistedChildren || failure is CancellationException) throw failure

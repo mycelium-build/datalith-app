@@ -309,4 +309,42 @@ class VaultTest(private val tree: Uri) {
             folder.delete(root, null)
         }
     }
+
+    @Test fun busyCacheRetriesWithoutAnErrorScreen() {
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val vault = onMain { Vault(context, scope) }
+        val folder = Folder(context, tree)
+        val id = UUID.randomUUID().toString().replace("-", "")
+        val path = "$id.md"
+        folder.create(path, false, id.toByteArray())
+        try {
+            val key = java.security.MessageDigest.getInstance("SHA-256").digest(tree.toString().toByteArray()).toHexString()
+            val lock = context.filesDir.resolve("mobile-vaults/$key/scan.lock")
+            lock.parentFile!!.mkdirs()
+            lock.createNewFile()
+            val flock = com.sun.jna.NativeLibrary.getInstance("c").getFunction("flock")
+            android.os.ParcelFileDescriptor.open(lock, android.os.ParcelFileDescriptor.MODE_READ_WRITE).use { fd ->
+                val exclusiveNonBlocking = 2 or 4
+                assertEquals(0, flock.invokeInt(arrayOf(fd.fd, exclusiveNonBlocking)))
+                onMain { vault.open(tree) }
+                await("lock timeout") {
+                    assertNotEquals(IndexState.ERROR, vault.indexState)
+                    vault.cacheWaiting
+                }
+                assertNull(onMain { vault.error })
+                assertEquals(IndexState.LOADING, onMain { vault.indexState })
+            }
+            await("retried") { !vault.cacheWaiting && vault.indexState == IndexState.READY }
+            val hits = kotlinx.coroutines.runBlocking { vault.search(id) }
+            assertEquals(path, hits.single().item.path)
+            assertNull(onMain { vault.error })
+            onMain { vault.home() }
+            await("home") { !vault.busy && vault.name.isEmpty() }
+        } finally {
+            onMain { vault.close(); scope.cancel() }
+            folder.delete(path, id.toByteArray())
+        }
+    }
 }

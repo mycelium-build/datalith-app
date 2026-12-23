@@ -110,6 +110,7 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source, 
         HorizontalDivider(color = rgba(colors().hairline))
         val page = rows
         when {
+            vault.cacheWaiting || catalog?.cacheBusy() == true -> LinearProgressIndicator(Modifier.fillMaxWidth())
             problem != null || vault.indexState == IndexState.ERROR -> Column(Modifier.verticalScroll(rememberScrollState())
                 .padding(Tokens.space4).padding(bottom = Tokens.rowAndroid * 2)) {
                 Text(problem ?: text(TextKey.NO_CATALOG), Modifier.fillMaxWidth()

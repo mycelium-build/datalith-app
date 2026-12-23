@@ -114,6 +114,7 @@ private fun OfflineDialog(vault: Vault, tree: Uri, removing: Recent?) = key(tree
         title = { Text(text(if (removing == null) TextKey.LOST_ACCESS else TextKey.REMOVE)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (removing != null) Text(text(TextKey.EXPORT_BEFORE_REMOVAL))
                 Text(location(tree))
                 chosen?.let {
                     Text(text(TextKey.PICK_AGAIN), style = LocalFonts.current.body(bold = true))

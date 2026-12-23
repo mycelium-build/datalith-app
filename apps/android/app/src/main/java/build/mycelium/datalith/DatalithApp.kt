@@ -72,6 +72,13 @@ fun DatalithApp(lifecycle: Lifecycle) {
                         Text(text(TextKey.LOADING))
                     } else if (vault.name.isEmpty()) Home(vault, open)
                     else key(vault.activeTree) { Workspace(vault, open) }
+                    if (vault.cacheWaiting) {
+                        Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+                            Surface(color = rgba(colors().surfaceBar)) {
+                                Text(text(TextKey.STILL_LOADING), Modifier.padding(Tokens.space3))
+                            }
+                        }
+                    }
                     Recovery(vault)
                 }
                 val feedback = LocalHapticFeedback.current
