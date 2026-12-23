@@ -38,6 +38,12 @@ fun DatalithApp(lifecycle: Lifecycle) {
         }
     }
     val fonts = remember { Fonts(context) }
+    LaunchedEffect(fonts.error) {
+        fonts.error?.let {
+            vault.error = it
+            fonts.error = null
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vault.open(uri)
     }

@@ -11,6 +11,12 @@ struct FirstLaunch: View {
     let colors = palette(dark: scheme == .dark)
     SlidingDrawer(picking: $picking)
       .onChange(of: phase) { if phase == .active { vault.refreshIndex() } }
+      .onChange(of: fonts.error, initial: true) {
+        if let message = fonts.error {
+          vault.error = message
+          fonts.error = nil
+        }
+      }
       .sensoryFeedback(.error, trigger: vault.failedSave)
       .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
         do { vault.open(try result.get()) } catch CocoaError.userCancelled { return } catch {

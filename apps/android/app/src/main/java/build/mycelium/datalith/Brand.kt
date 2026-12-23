@@ -1,7 +1,9 @@
 package build.mycelium.datalith
 
 import android.content.Context
-import androidx.core.content.edit
+import build.mycelium.datalith.core.VaultException
+import build.mycelium.datalith.core.readSettings
+import build.mycelium.datalith.core.setSetting
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.*
@@ -49,34 +51,44 @@ class Fonts(context: Context) {
     private val preferences = context.getSharedPreferences("fonts", Context.MODE_PRIVATE)
     val families = Face.entries.associateWith { it.font(context) }
     val serifs = listOf(Face.LITERATA, Face.IBM, Face.NEWS, Face.SOURCE, Face.SPECTRAL)
-    private val roles = mutableStateMapOf<TextKey, Face>()
-    var serifTitle by mutableStateOf(preferences.getBoolean("serif", false))
-        private set
-
-    var serifHeadings by mutableStateOf(preferences.getBoolean("serifHeadings", true))
-        private set
-
-    fun titles(enabled: Boolean) {
-        serifTitle = enabled
-        preferences.edit { putBoolean("serif", enabled) }
+    var error by mutableStateOf<String?>(null)
+    private val values = mutableStateMapOf<String, String>().apply {
+        try {
+            putAll(readSettings())
+        } catch (_: VaultException) {
+            error = text(TextKey.UNAVAILABLE)
+        }
     }
 
-    fun headings(enabled: Boolean) {
-        serifHeadings = enabled
-        preferences.edit { putBoolean("serifHeadings", enabled) }
+    private fun store(key: String, value: String) {
+        try {
+            setSetting(key, values[key], value)
+            values[key] = value
+        } catch (e: VaultException) {
+            error = text(if (e is VaultException.Conflict) TextKey.CONFLICT else TextKey.UNAVAILABLE)
+        }
     }
 
-    fun set(key: TextKey, face: Face) {
-        roles[key] = face
-        preferences.edit { putString(key.name, face.name) }
-    }
+    val serifTitle get() = values["serifTitle"]?.toBooleanStrictOrNull() ?: preferences.getBoolean("serif", false)
+    val serifHeadings get() = values["serifHeadings"]?.toBooleanStrictOrNull() ?: preferences.getBoolean("serifHeadings", true)
 
-    fun face(key: TextKey): Face = roles[key] ?: Face.valueOf(preferences.getString(key.name, null)
-        ?: when (key) {
-            TextKey.CODE -> Face.MONO
-            TextKey.SERIF -> Face.LITERATA
-            else -> Face.PLEX
-        }.name)
+    fun titles(enabled: Boolean) = store("serifTitle", enabled.toString())
+    fun headings(enabled: Boolean) = store("serifHeadings", enabled.toString())
+
+    private fun role(key: TextKey) = if (key == TextKey.SERIF) "title" else key.name.lowercase()
+
+    fun set(key: TextKey, face: Face) = store(role(key), face.label)
+
+    fun face(key: TextKey): Face {
+        val label = values[role(key)]
+        val legacy = preferences.getString(key.name, null)
+        return Face.entries.find { it.label == label } ?: Face.entries.find { it.name == legacy }
+            ?: when (key) {
+                TextKey.CODE -> Face.MONO
+                TextKey.SERIF -> Face.LITERATA
+                else -> Face.PLEX
+            }
+    }
 
     fun family(key: TextKey) = families.getValue(face(key))
 

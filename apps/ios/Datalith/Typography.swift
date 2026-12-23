@@ -22,21 +22,53 @@ enum Face: String, CaseIterable {
 }
 
 @Observable final class Typography {
-  private static func face(_ key: String, _ fallback: Face) -> Face {
-    Face(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? fallback
+  private var values: [String: String] = [:]
+  var error: String?
+
+  init() {
+    do { values = try readSettings() }
+    catch { self.error = text(key: .unavailable) }
   }
-  var serifTitle = UserDefaults.standard.bool(forKey: "serifTitle") {
-    didSet { UserDefaults.standard.set(serifTitle, forKey: "serifTitle") }
+
+  private func store(_ key: String, _ value: String) {
+    do {
+      try setSetting(key: key, expected: values[key], value: value)
+      values[key] = value
+    } catch {
+      self.error = text(key: (error as? VaultError) == .Conflict ? .conflict : .unavailable)
+    }
   }
-  var serifHeadings = UserDefaults.standard.object(forKey: "serifHeadings") as? Bool ?? true {
-    didSet { UserDefaults.standard.set(serifHeadings, forKey: "serifHeadings") }
+
+  private func face(_ key: String, _ fallback: Face) -> Face {
+    Face(rawValue: values[key] ?? UserDefaults.standard.string(forKey: key) ?? "") ?? fallback
   }
-  var title = face("title", .literata) { didSet { store(title, "title") } }
-  var interface = face("interface", .plex) { didSet { store(interface, "interface") } }
-  var reading = face("reading", .plex) { didSet { store(reading, "reading") } }
-  var code = face("code", .mono) { didSet { store(code, "code") } }
-  private func store(_ face: Face, _ key: String) {
-    UserDefaults.standard.set(face.rawValue, forKey: key)
+
+  var serifTitle: Bool {
+    get { values["serifTitle"].flatMap(Bool.init) ?? UserDefaults.standard.bool(forKey: "serifTitle") }
+    set { store("serifTitle", String(newValue)) }
+  }
+  var serifHeadings: Bool {
+    get {
+      values["serifHeadings"].flatMap(Bool.init)
+        ?? (UserDefaults.standard.object(forKey: "serifHeadings") as? Bool) ?? true
+    }
+    set { store("serifHeadings", String(newValue)) }
+  }
+  var title: Face {
+    get { face("title", .literata) }
+    set { store("title", newValue.rawValue) }
+  }
+  var interface: Face {
+    get { face("interface", .plex) }
+    set { store("interface", newValue.rawValue) }
+  }
+  var reading: Face {
+    get { face("reading", .plex) }
+    set { store("reading", newValue.rawValue) }
+  }
+  var code: Face {
+    get { face("code", .mono) }
+    set { store("code", newValue.rawValue) }
   }
 }
 

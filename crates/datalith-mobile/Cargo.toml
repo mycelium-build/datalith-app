@@ -19,6 +19,7 @@ datalith-core.workspace = true
 txtodo.workspace = true
 percent-encoding.workspace = true
 sha2.workspace = true
+serde_json.workspace = true
 uniffi.workspace = true
 
 [build-dependencies]
@@ -29,4 +30,3 @@ workspace = true
 
 [dev-dependencies]
 regex = "1.13.1"
-serde_json.workspace = true
