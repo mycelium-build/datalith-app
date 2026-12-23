@@ -120,6 +120,7 @@ extension Vault {
 
 struct TaskEditor: View {
   @Environment(\.colorScheme) private var scheme
+  @State private var danger: UInt32?
   @Environment(Vault.self) var vault
   @Environment(\.dismiss) var dismiss
   @Environment(\.colors) var colors
@@ -174,7 +175,7 @@ struct TaskEditor: View {
           .disabled(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         Button(role: .destructive) { apply(.delete) } label: {
           commandLabel(.delete, "trash")
-            .foregroundStyle(Color(rgba: scheme == .dark ? 0xFF5257FF : 0xD21F07FF))
+            .foregroundStyle(Color(rgba: danger ?? colors.danger))
         }
       }
       .navigationTitle(text(key: .editTask)).navigationBarTitleDisplayMode(.inline)
@@ -193,6 +194,11 @@ struct TaskEditor: View {
     }
     .disabled(vault.busy)
     .overlay { DownloadProgress() }
+    .task(id: scheme) {
+      let dark = scheme == .dark
+      let selected = await Task.detached { try? currentTheme(dark: dark).variant.colors.danger }.value
+      if !Task.isCancelled { danger = selected }
+    }
     .presentationDetents([.fraction(0.75), .large])
   }
 }
