@@ -95,7 +95,7 @@ private fun Home(vault: Vault, open: () -> Unit) {
             Spacer(Modifier.weight(1f).heightIn(min = Tokens.space6))
             Image(logo, null, Modifier.size(Tokens.space12 * 2))
             Spacer(Modifier.height(Tokens.space4))
-            Text(text(TextKey.APP_NAME), style = fonts.title(brand = true))
+            Title(text(TextKey.APP_NAME))
             Spacer(Modifier.weight(1f).heightIn(min = Tokens.space8))
             VaultChoices(vault, open)
             TextButton(vault::documentation, Modifier.fillMaxWidth(), shape = RectangleShape,

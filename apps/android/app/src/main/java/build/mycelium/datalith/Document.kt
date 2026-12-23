@@ -69,14 +69,14 @@ fun Document(vault: Vault) {
         } else {
             LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(top = Tokens.space6, bottom = inset)) {
                 item {
-                    Text(file?.title ?: text(TextKey.CHOOSE),
+                    Title(file?.title ?: text(TextKey.CHOOSE),
                         Modifier.padding(horizontal = margin, vertical = Tokens.space2).semantics {
                             customActions = listOf(CustomAccessibilityAction("Open drawer") {
                                 vault.showFiles = true
                                 true
                             })
                         },
-                        style = fonts.title(if ((file?.title?.length ?: 0) > 16) 1 else 0))
+                        serif = file != null && fonts.serifTitle)
                 }
                 when {
                     list != null -> checklist(vault, options, list)

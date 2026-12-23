@@ -30,7 +30,7 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
     val fonts = LocalFonts.current
     val accent = rgba(colors().accent)
     Column(Modifier.fillMaxSize().padding(horizontal = Tokens.space4)) {
-        Text(text(TextKey.FILES), Modifier.padding(vertical = Tokens.space6, horizontal = Tokens.space2), style = fonts.title())
+        Title(text(TextKey.FILES), Modifier.padding(vertical = Tokens.space6, horizontal = Tokens.space2))
         LazyColumn(Modifier.weight(1f)) {
             items(visibleEntries(vault.entries, vault.expanded), key = { it.path }) { item ->
                 val expanded = item.path in vault.expanded

@@ -28,7 +28,7 @@ fun Settings(close: () -> Unit) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = Tokens.space4)) {
                 IconButton(::back, Modifier.named(TextKey.BACK)) { Pixel("arrow-left") }
-                Text(text(page), Modifier.padding(vertical = Tokens.space4), style = fonts.title(1))
+                Title(text(page), Modifier.padding(vertical = Tokens.space4), level = 1)
                 when (page) {
                     TextKey.SETTINGS -> Row(Modifier.option { page = TextKey.FONTS }, verticalAlignment = Alignment.CenterVertically) {
                         Pixel("variables")
@@ -56,20 +56,15 @@ private fun Modifier.option(select: () -> Unit) =
 
 @Composable
 private fun FontRoles(fonts: Fonts, choose: (TextKey) -> Unit) {
-    Text(text(TextKey.HEADINGS), style = fonts.body(bold = true))
-    Spacer(Modifier.height(Tokens.space2))
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        listOf(false, true).forEachIndexed { index, serif ->
-            SegmentedButton(selected = fonts.serif == serif, onClick = { fonts.titles(serif) },
-                shape = SegmentedButtonDefaults.itemShape(index, 2),
-                icon = { if (fonts.serif == serif) Pixel("check", Tokens.iconSm, rgba(colors().textLink)) }) {
-                Text(text(if (serif) TextKey.SERIF else TextKey.PIXEL), style = fonts.body())
-            }
-        }
-    }
+    FontChoice(TextKey.TITLE, fonts.serifTitle, fonts::titles)
+    FontChoice(TextKey.HEADINGS, fonts.serifHeadings, fonts::headings)
+    Title(text(TextKey.TITLE), serif = fonts.serifTitle)
+    Text(text(TextKey.PREVIEW_HEADING), style = fonts.title(1, fonts.serifHeadings))
+    Text(text(TextKey.PREVIEW_BODY), style = fonts.body(role = TextKey.READING))
     Spacer(Modifier.height(Tokens.space4))
+
     listOf(TextKey.SERIF, TextKey.INTERFACE, TextKey.READING, TextKey.CODE).forEach { role ->
-        if (role != TextKey.SERIF || fonts.serif) {
+        if (role != TextKey.SERIF || fonts.serifTitle || fonts.serifHeadings) {
             Row(Modifier.option { choose(role) }, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(text(role), style = fonts.body(15), color = rgba(colors().textMuted))
@@ -79,4 +74,21 @@ private fun FontRoles(fonts: Fonts, choose: (TextKey) -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun FontChoice(key: TextKey, selected: Boolean, select: (Boolean) -> Unit) {
+    val fonts = LocalFonts.current
+    Text(text(key), style = fonts.body(bold = true))
+    Spacer(Modifier.height(Tokens.space2))
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        listOf(false, true).forEachIndexed { index, serif ->
+            SegmentedButton(selected = selected == serif, onClick = { select(serif) },
+                shape = SegmentedButtonDefaults.itemShape(index, 2),
+                icon = { if (selected == serif) Pixel("check", Tokens.iconSm, rgba(colors().textLink)) }) {
+                Text(text(if (serif) TextKey.SERIF else TextKey.PIXEL), style = fonts.body())
+            }
+        }
+    }
+    Spacer(Modifier.height(Tokens.space4))
 }

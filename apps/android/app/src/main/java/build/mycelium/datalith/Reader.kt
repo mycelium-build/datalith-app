@@ -31,7 +31,8 @@ fun LazyListScope.note(vault: Vault, reading: Reading) {
     }
     items(reading.paragraphs) { paragraph ->
         val fonts = LocalFonts.current
-        val style = if (paragraph.heading > 0u) fonts.title(paragraph.heading.toInt()) else fonts.body(role = TextKey.READING)
+        val style = if (paragraph.heading > 0u) fonts.title(paragraph.heading.toInt(), fonts.serifHeadings)
+            else fonts.body(role = TextKey.READING)
         Text(formatted(vault, paragraph), style = style, modifier = Modifier.fillMaxWidth()
             .padding(horizontal = margin, vertical = Tokens.space2)
             .then(if (paragraph.code) Modifier.background(rgba(colors().surfaceSunken)).padding(Tokens.space3) else Modifier))
