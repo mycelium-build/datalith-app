@@ -7,12 +7,12 @@ use datalith_vault::environment::{self, VaultEnvironment};
 use datalith_vault::source::{self, EmbeddedVault};
 
 include!(concat!(env!("OUT_DIR"), "/docs_vault.rs"));
-const DOCUMENTATION: EmbeddedVault =
+pub const DOCUMENTATION: EmbeddedVault =
     EmbeddedVault::new("documentation", "Datalith Documentation", DOCS_FILES);
 /// The note the documentation opens on, as on the desktop's first launch.
 const WELCOME_NOTE: &str = "Welcome.md";
 
-static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+pub static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 /// Called by each app at launch, before anything else, with the directory of its own data.
 #[uniffi::export]

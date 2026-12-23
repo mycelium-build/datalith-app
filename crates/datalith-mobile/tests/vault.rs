@@ -116,3 +116,68 @@ fn guarded_document_access() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+
+use datalith_mobile::{IndexState, MobileCatalog, start};
+use std::sync::Arc;
+
+fn wait(catalog: &MobileCatalog) -> IndexState {
+    let now = std::time::Instant::now();
+    while catalog.state() == IndexState::Loading {
+        assert!(now.elapsed().as_secs() < 30);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    catalog.state()
+}
+
+#[test]
+fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
+    let data = scratch("data");
+    start(data.to_string_lossy().into_owned());
+    let dir = scratch("vault");
+    let vault = Arc::new(open(&dir, true));
+    let identity = dir.to_string_lossy();
+    let catalog = vault.clone().open_catalog(&identity).unwrap();
+    assert_eq!(wait(&catalog), IndexState::Empty);
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+    let private = fs::read_dir(data.join("mobile-vaults"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path()
+        .join(".datalith");
+    assert!(private.join("catalog.db").is_file());
+    assert!(private.join("search_index/meta.json").is_file());
+    fs::create_dir(dir.join(".datalith")).unwrap();
+    let desktop = dir.join(".datalith/catalog.db");
+    fs::write(&desktop, "desktop").unwrap();
+    fs::write(dir.join("a.bin"), [255]).unwrap();
+    let note = dir.join("A.md");
+    fs::write(&note, "apple").unwrap();
+    drop(catalog);
+    let catalog = vault.clone().open_catalog(&identity).unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
+    assert_eq!(fs::read_dir(dir.join(".datalith")).unwrap().count(), 1);
+    assert_eq!(fs::read_to_string(&desktop).unwrap(), "desktop");
+    assert_eq!(fs::read_to_string(&note).unwrap(), "apple");
+    assert_eq!(fs::read(dir.join("a.bin")).unwrap(), [255]);
+    assert!(
+        vault
+            .entries()
+            .unwrap()
+            .iter()
+            .any(|e| e.path == "a.bin" && !e.readable)
+    );
+    let moved = dir.with_extension("moved");
+    fs::rename(&dir, &moved).unwrap();
+    assert!(catalog.refresh().is_err());
+    assert_eq!(catalog.state(), IndexState::Error);
+    fs::rename(&moved, &dir).unwrap();
+    fs::remove_file(note).unwrap();
+    catalog.refresh().unwrap();
+    assert_eq!(catalog.state(), IndexState::Empty);
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(data).unwrap();
+}

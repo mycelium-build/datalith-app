@@ -4,9 +4,10 @@
 //! Callers keep path-shaped document identities while all content access is routed here.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 const EMBEDDED_NAMESPACE: &str = "datalith-embedded:";
 
@@ -57,11 +58,16 @@ impl EmbeddedVault {
     }
 }
 
+/// A single provider scan, keyed by relative path. Only text documents need a body.
+pub type Snapshot = HashMap<PathBuf, Option<String>>;
+pub type Scan = Arc<dyn Fn() -> io::Result<Snapshot> + Send + Sync>;
+
 /// The backing source of a vault; source capability does not depend on its display name.
 #[derive(Clone)]
 pub enum VaultSource {
     Directory(PathBuf),
     Embedded(EmbeddedVault),
+    Provider(PathBuf, Scan),
 }
 
 impl VaultSource {
@@ -88,7 +94,7 @@ impl VaultSource {
     #[must_use]
     pub fn root(&self) -> Cow<'_, Path> {
         match self {
-            Self::Directory(root) => Cow::Borrowed(root),
+            Self::Directory(root) | Self::Provider(root, _) => Cow::Borrowed(root),
             Self::Embedded(vault) => Cow::Owned(vault.root()),
         }
     }
@@ -100,6 +106,9 @@ impl VaultSource {
     pub fn paths(&self) -> io::Result<Vec<PathBuf>> {
         match self {
             Self::Embedded(vault) => Ok(vault.paths()),
+            Self::Provider(root, scan) => {
+                Ok(scan()?.into_keys().map(|path| root.join(path)).collect())
+            }
             Self::Directory(root) => {
                 let mut files = Vec::new();
                 let mut pending = vec![root.clone()];

@@ -38,11 +38,49 @@ struct Recent: Codable, Identifiable {
   }
   private var root: URL?
   private var core: MobileVault?
+  private(set) var catalog: MobileCatalog?
+  private(set) var indexState = IndexState.loading
+  private var indexing: Task<Void, Never>?
+
+  func refreshIndex() {
+    guard !name.isEmpty else { return }
+    let session = core
+    let identity = activeID
+    let previous = catalog
+    indexing?.cancel()
+    indexState = .loading
+    indexing = Task { @MainActor in
+      do {
+        let (index, tree) = try await Task.detached {
+          if let previous {
+            if session != nil { try previous.refresh() }
+            return (previous, try session?.entries())
+          }
+          if let session, let identity {
+            return (try session.openCatalog(identity: identity), try session.entries())
+          }
+          return (try documentationCatalog(), nil)
+        }.value
+        guard !Task.isCancelled else { return }
+        catalog = index
+        if let tree { entries = tree }
+        while index.state() == .loading {
+          try await Task.sleep(for: .milliseconds(50))
+        }
+        if !Task.isCancelled { indexState = index.state() }
+      } catch {
+        if !Task.isCancelled { indexState = .error }
+      }
+    }
+  }
+
   private(set) var readOnly = true
   var activeID: String? { root?.path }
   var files: [String] { entries.filter(\.readable).map(\.path) }
 
   func close() {
+    indexing?.cancel()
+    catalog = nil
     core = nil
     readOnly = true
     root = nil
@@ -63,6 +101,7 @@ struct Recent: Codable, Identifiable {
     entries = fileTree(files: documentationPaths(), folders: [])
     current = entries.first { $0.path == "Welcome.md" }
     source = welcome.text
+    refreshIndex()
   }
 
   func reopen(_ recent: Recent) {
@@ -96,6 +135,7 @@ struct Recent: Codable, Identifiable {
       entries = tree
       recents = [recent] + recents.filter { $0.id != recent.id }
       drawer = true
+      refreshIndex()
     } catch {
       self.error = error.localizedDescription
     }
@@ -146,6 +186,7 @@ struct Recent: Codable, Identifiable {
     do {
       try core.save(path: current.path, expected: source, data: value)
       source = value
+      refreshIndex()
       return true
     } catch {
       failedSave += 1
@@ -159,6 +200,7 @@ struct Recent: Codable, Identifiable {
     do {
       let child = try core.createItem(parent: "", kind: kind, name: name)
       entries = try core.entries()
+      refreshIndex()
       if let entry = entries.first(where: { $0.path == child && $0.readable }) { select(entry) }
     } catch { self.error = text(key: .unavailable) }
   }

@@ -1,6 +1,8 @@
 package build.mycelium.datalith
 
 import android.graphics.BitmapFactory
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,10 +23,20 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 
 @Composable
-fun DatalithApp() {
+fun DatalithApp(lifecycle: Lifecycle) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val vault = remember { Vault(context, scope) }
+    DisposableEffect(vault) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) vault.refreshIndex()
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            vault.close()
+        }
+    }
     val fonts = remember { Fonts(context) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vault.open(uri)

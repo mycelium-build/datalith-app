@@ -41,6 +41,7 @@ impl Indexer {
         add_files(
             &writer,
             &files,
+            None,
             self.path_field,
             self.name_field,
             self.content_field,
@@ -78,11 +79,15 @@ impl Indexer {
         })
     }
 
-    pub(crate) fn synchronize(&self, catalogued_paths: &[PathBuf]) -> Result<()> {
+    pub(crate) fn synchronize(
+        &self,
+        catalogued_paths: &[PathBuf],
+        snapshot: Option<&source::Snapshot>,
+    ) -> Result<()> {
         let reader = self.index.reader()?;
         let num_docs = reader.searcher().num_docs();
 
-        if num_docs == 0 && !catalogued_paths.is_empty() {
+        if snapshot.is_none() && num_docs == 0 && !catalogued_paths.is_empty() {
             let mut writer: IndexWriter<TantivyDocument> =
                 self.index.writer(INDEX_WRITER_BUDGET)?;
             let files = catalogued_paths
@@ -100,15 +105,7 @@ impl Indexer {
             )?;
             writer.commit()?;
         } else {
-            incremental_update(
-                &self.index,
-                catalogued_paths,
-                self.path_field,
-                self.name_field,
-                self.content_field,
-                self.fingerprint_field,
-                &self.file_types,
-            )?;
+            incremental_update(self, catalogued_paths, snapshot)?;
         }
         Ok(())
     }
@@ -166,6 +163,7 @@ pub fn index_files(
 pub fn add_files(
     writer: &IndexWriter,
     files: &HashMap<PathBuf, u64>,
+    snapshot: Option<&source::Snapshot>,
     path_field: Field,
     name_field: Field,
     content_field: Field,
@@ -173,7 +171,10 @@ pub fn add_files(
 ) -> tantivy::Result<()> {
     for (path, fp) in files {
         let name = display_name(path);
-        let content = source::read_to_string(path).unwrap_or_default();
+        let content = snapshot.map_or_else(
+            || source::read_to_string(path).unwrap_or_default(),
+            |files| files.get(path).cloned().flatten().unwrap_or_default(),
+        );
         writer.add_document(doc!(
             path_field => path.to_string_lossy().as_ref(),
             name_field => name,
@@ -184,22 +185,38 @@ pub fn add_files(
     Ok(())
 }
 
-pub fn incremental_update(
-    index: &Index,
+fn incremental_update(
+    indexer: &Indexer,
     catalogued_paths: &[PathBuf],
-    path_field: Field,
-    name_field: Field,
-    content_field: Field,
-    fingerprint_field: Field,
-    file_types: &RegisteredFileTypes,
+    snapshot: Option<&source::Snapshot>,
 ) -> tantivy::Result<()> {
+    let Indexer {
+        ref index,
+        path_field,
+        name_field,
+        content_field,
+        fingerprint_field,
+        ref file_types,
+    } = *indexer;
     let reader = index.reader()?;
     let searcher = reader.searcher();
 
     let current: HashMap<PathBuf, u64> = catalogued_paths
         .iter()
-        .filter(|path| is_indexable(path, file_types) && source::is_file(path))
-        .map(|path| (path.clone(), file_fingerprint(path)))
+        .filter(|path| is_indexable(path, file_types))
+        .filter_map(|path| {
+            let fingerprint = if let Some(files) = snapshot {
+                use std::hash::{Hash, Hasher};
+                let mut hash = std::collections::hash_map::DefaultHasher::new();
+                files.get(path)?.as_ref()?.as_bytes().hash(&mut hash);
+                hash.finish()
+            } else if source::is_file(path) {
+                file_fingerprint(path)
+            } else {
+                return None;
+            };
+            Some((path.clone(), fingerprint))
+        })
         .collect();
 
     let mut indexed_paths: HashMap<PathBuf, u64> = HashMap::new();
@@ -245,6 +262,7 @@ pub fn incremental_update(
     add_files(
         &writer,
         &changed_files,
+        snapshot,
         path_field,
         name_field,
         content_field,

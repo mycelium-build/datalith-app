@@ -3,12 +3,14 @@ import UniformTypeIdentifiers
 
 struct FirstLaunch: View {
   @Environment(\.colorScheme) var scheme
+  @Environment(\.scenePhase) var phase
   @State private var vault = Vault()
   @State private var fonts = Typography()
   @State private var picking = false
   var body: some View {
     let colors = palette(dark: scheme == .dark)
     SlidingDrawer(picking: $picking)
+      .onChange(of: phase) { if phase == .active { vault.refreshIndex() } }
       .sensoryFeedback(.error, trigger: vault.failedSave)
       .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
         do { vault.open(try result.get()) } catch CocoaError.userCancelled { return } catch {

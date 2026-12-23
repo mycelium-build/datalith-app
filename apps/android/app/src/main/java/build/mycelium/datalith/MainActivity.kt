@@ -11,6 +11,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         start(filesDir.path)
         enableEdgeToEdge()
-        setContent { DatalithApp() }
+        setContent { DatalithApp(lifecycle) }
     }
 }

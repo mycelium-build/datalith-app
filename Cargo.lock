@@ -2066,6 +2066,7 @@ dependencies = [
  "percent-encoding",
  "regex",
  "serde_json",
+ "sha2",
  "txtodo",
  "uniffi",
 ]

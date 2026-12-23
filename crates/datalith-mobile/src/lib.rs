@@ -25,3 +25,6 @@ pub use tasks::*;
 
 mod storage;
 pub use storage::*;
+
+mod catalog;
+pub use catalog::*;

@@ -28,21 +28,47 @@ pub(super) fn sync_on_background_thread(
             .lock()
             .map_err(|_| anyhow!("Failed to lock Vault Catalog reconciler"))?;
         let root = inner.source.root();
-        let initial = walk_tracked_files(&root, file_types)?;
+        let snapshot = if let VaultSource::Provider(_, scan) = &inner.source {
+            if let Ok(mut state) = inner.state.lock() {
+                *state = CatalogState::Syncing;
+            }
+            Some(
+                scan()?
+                    .into_iter()
+                    .map(|(path, text)| (root.join(path), text))
+                    .collect::<crate::source::Snapshot>(),
+            )
+        } else {
+            None
+        };
+        let initial = match &snapshot {
+            Some(files) => files
+                .keys()
+                .filter(|path| file_types.is_tracked(path))
+                .cloned()
+                .collect(),
+            None => walk_tracked_files(&root, file_types)?,
+        };
         let stored = pollster::block_on(inner.database.stored_paths())?;
         let removed = stored
             .into_iter()
             .filter(|path| !initial.contains(path))
             .collect::<Vec<_>>();
         let initial = initial.into_iter().collect::<Vec<_>>();
-        let sync_result =
-            pollster::block_on(inner.database.synchronize(&removed, &initial, file_types))?;
+        let sync_result = pollster::block_on(inner.database.synchronize_snapshot(
+            &removed,
+            &initial,
+            file_types,
+            snapshot.as_ref(),
+        ))?;
 
         let search = inner
             .search
             .lock()
             .map_err(|_| anyhow!("Failed to lock Vault Search Index"))?;
-        search.indexer.synchronize(&sync_result.all)?;
+        search
+            .indexer
+            .synchronize(&sync_result.all, snapshot.as_ref())?;
         drop(search);
 
         if matches!(&inner.source, VaultSource::Directory(_)) {

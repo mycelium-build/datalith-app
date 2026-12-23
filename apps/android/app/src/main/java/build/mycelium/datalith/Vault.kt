@@ -18,6 +18,40 @@ class Vault(context: Context, private val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("vaults", Context.MODE_PRIVATE)
     private var folder by mutableStateOf<Folder?>(null)
     private var core: MobileVault? = null
+    private var catalog: MobileCatalog? = null
+    private var indexing: Job? = null
+    var indexState by mutableStateOf(IndexState.LOADING)
+        private set
+
+    fun refreshIndex() {
+        if (name.isEmpty()) return
+        val session = core
+        val identity = activeTree
+        val previous = catalog
+        indexing?.cancel()
+        indexState = IndexState.LOADING
+        indexing = scope.launch {
+            try {
+                val (index, tree) = withContext(Dispatchers.IO) {
+                    val opened = when {
+                        previous != null -> previous.also { if (session != null) it.refresh() }
+                        session != null -> session.openCatalog(identity.toString())
+                        else -> documentationCatalog()
+                    }
+                    opened to session?.entries()
+                }
+                catalog = index
+                if (tree != null) entries = tree
+                while (index.state() == IndexState.LOADING) delay(50)
+                indexState = index.state()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                indexState = IndexState.ERROR
+            }
+        }
+    }
+
     val activeTree get() = folder?.tree
     var name by mutableStateOf("")
     var current by mutableStateOf<Entry?>(null)
@@ -81,6 +115,9 @@ class Vault(context: Context, private val scope: CoroutineScope) {
     }
 
     fun close() {
+        indexing?.cancel()
+        catalog?.close()
+        catalog = null
         core?.close()
         core = null
         folder = null
@@ -115,6 +152,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
         entries = loaded
         update(listOf(Recent(tree, name)) + recents.filterNot { it.tree == tree })
         showFiles = true
+        refreshIndex()
     }
 
     fun documentation() {
@@ -124,6 +162,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
         name = note.vault
         current = entries.first { it.path == "Welcome.md" }
         source = note.text
+        refreshIndex()
     }
 
     private fun read(path: String) = core?.readText(path) ?: documentationFile(path)
@@ -177,6 +216,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
             throw e
         }
         source = value
+        refreshIndex()
         editing = false
         onSaved()
     }
@@ -188,6 +228,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
             target.entries() to created
         }
         entries = loaded
-        loaded.find { it.path == path }?.let { display(it, 0) }
+        refreshIndex()
+        loaded.find { it.path == path && it.readable }?.let { display(it, 0) }
     }
 }

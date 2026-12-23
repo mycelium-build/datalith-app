@@ -39,10 +39,19 @@ struct StoredMeta {
 }
 
 impl TrackedDocument {
-    pub(super) fn read(root: &Path, path: &Path, file_types: &RegisteredFileTypes) -> Option<Self> {
+    pub(super) fn read(
+        root: &Path,
+        path: &Path,
+        file_types: &RegisteredFileTypes,
+        snapshot: Option<&source::Snapshot>,
+    ) -> Option<Self> {
         let capabilities = file_types.capabilities(path)?;
         let relative = path.strip_prefix(root).ok()?.to_path_buf();
-        let embedded_bytes = if source::is_read_only(path) {
+        let embedded_bytes = if let Some(files) = snapshot {
+            Some(std::borrow::Cow::Borrowed(
+                files.get(path)?.as_deref().unwrap_or_default().as_bytes(),
+            ))
+        } else if source::is_read_only(path) {
             Some(source::read(path).ok()?)
         } else {
             None
@@ -159,6 +168,17 @@ impl CatalogDatabase {
         changed: &[PathBuf],
         file_types: &RegisteredFileTypes,
     ) -> Result<SynchronizedFiles> {
+        self.synchronize_snapshot(removed, changed, file_types, None)
+            .await
+    }
+
+    pub(crate) async fn synchronize_snapshot(
+        &self,
+        removed: &[PathBuf],
+        changed: &[PathBuf],
+        file_types: &RegisteredFileTypes,
+        snapshot: Option<&source::Snapshot>,
+    ) -> Result<SynchronizedFiles> {
         let root = &self.root;
         let connection = self.connection().await?;
         connection.execute("BEGIN IMMEDIATE", ()).await?;
@@ -167,13 +187,16 @@ impl CatalogDatabase {
             let stored_meta = load_stored_meta(&connection).await?;
 
             // compare stored metadata with actual file metadata
-            let (truly_changed, unchanged) =
-                partition_changed(changed, root, &stored_meta, file_types);
+            let (truly_changed, unchanged) = if snapshot.is_some() {
+                (changed.to_vec(), Vec::new())
+            } else {
+                partition_changed(changed, root, &stored_meta, file_types)
+            };
 
             // read full content for truly changed files
             let mut documents: Vec<TrackedDocument> = truly_changed
                 .par_iter()
-                .filter_map(|path| TrackedDocument::read(root, path, file_types))
+                .filter_map(|path| TrackedDocument::read(root, path, file_types, snapshot))
                 .collect();
             let changed_document_count = documents.len();
 

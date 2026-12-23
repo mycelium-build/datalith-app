@@ -45,7 +45,38 @@ impl VaultCatalog {
     /// # Errors
     /// Returns an error if the vault, database, index or synchronization thread cannot be opened.
     pub fn open(root: &Path, file_types: RegisteredFileTypes) -> Result<Self> {
-        let source = VaultSource::for_root(root)?;
+        Self::open_source(VaultSource::for_root(root)?, file_types)
+    }
+
+    /// The private cache root is also the logical prefix of provider documents.
+    /// No filesystem watcher runs here. Call rescan after external changes.
+    ///
+    /// # Errors
+    /// Fails if private storage or the worker cannot be opened.
+    pub fn open_provider(
+        root: PathBuf,
+        scan: crate::source::Scan,
+        file_types: RegisteredFileTypes,
+    ) -> Result<Self> {
+        run_blocking("open", move || {
+            Self::open_source(VaultSource::Provider(root, scan), file_types)
+        })?
+    }
+
+    /// # Errors
+    /// Fails for a non-provider vault or if a scan could not be completed.
+    pub fn rescan(&self) -> Result<()> {
+        let inner = self.inner.clone();
+        anyhow::ensure!(matches!(inner.source, VaultSource::Provider(..)));
+        run_blocking("rescan", move || {
+            sync::sync_on_background_thread(&inner, &inner.file_types);
+        })?;
+        anyhow::ensure!(self.state() == CatalogState::Ready);
+        Ok(())
+    }
+
+    fn open_source(source: VaultSource, file_types: RegisteredFileTypes) -> Result<Self> {
+        let root = &source.root().into_owned();
         let database = pollster::block_on(CatalogDatabase::open(root))?;
         let search = SearchEngine::open_existing(root, file_types.clone())?;
 
