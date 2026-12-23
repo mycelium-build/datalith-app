@@ -652,6 +652,34 @@ extension Entry {
         }
     }
   }
+  var reconnecting: Recent?
+  var picked: URL?
+
+  func beginPicking(continuing recent: Recent? = nil) {
+    picked = nil
+    reconnecting = recent
+  }
+
+  func cancelPicking() {
+    reconnecting = nil
+    picked = nil
+  }
+
+  func requestRemoval(_ recent: Recent, directory: URL = .applicationSupportDirectory) async -> Recent? {
+    guard recent.id != activeID else { return nil }
+    let known = knownVaults
+    do {
+      let hasCopies = try await Task.detached {
+        if try Recent.hasDraft(identity: recent.id, known: known, directory: directory) { return true }
+        return try await !Recent.backups(identity: recent.id).isEmpty
+      }.value
+      guard recent.id != activeID, recents.contains(where: { $0.id == recent.id }) else { return nil }
+      if hasCopies { return recent }
+      recents.removeAll { $0.id == recent.id }
+    } catch { self.error = text(key: .unavailable) }
+    return nil
+  }
+
   private(set) var lostVault: Recent?
   private func accessLost(_ id: String?) {
     lostVault = knownVaults.first { $0.id == id }

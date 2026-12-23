@@ -9,12 +9,10 @@ struct FirstLaunch: View {
   @State private var backgrounded = false
   @State private var picking = false
   @State private var recovering: Recent?
-  @State private var reconnecting: Recent?
-  @State private var picked: URL?
   var body: some View {
     let colors = palette(dark: scheme == .dark)
     SlidingDrawer(picking: Binding(get: { picking }, set: { showing in
-      if showing { reconnecting = nil }
+      if showing { vault.beginPicking() }
       picking = showing
     }))
       .onAppear { vault.resume() }
@@ -43,7 +41,7 @@ struct FirstLaunch: View {
         isPresented: Binding(get: { vault.lostAccess }, set: { vault.lostAccess = $0 })
       ) {
         Button(text(key: .pickAgain)) {
-          reconnecting = vault.lostVault
+          vault.beginPicking(continuing: vault.lostVault)
           picking = true
         }
         if let lost = vault.lostVault {
@@ -81,36 +79,35 @@ struct FirstLaunch: View {
       .fileImporter(isPresented: $picking, allowedContentTypes: [.folder],
                     allowsMultipleSelection: false) { result in
         do {
-          guard let url = try result.get().first else { reconnecting = nil; return }
-          if reconnecting != nil { picked = url } else { vault.open(url) }
+          guard let url = try result.get().first else { vault.cancelPicking(); return }
+          if vault.reconnecting != nil { vault.picked = url } else { vault.open(url) }
         } catch {
-          reconnecting = nil
+          vault.cancelPicking()
           if (error as? CocoaError)?.code == .userCancelled { return }
           vault.error = error.localizedDescription
         }
       } onCancellation: {
-        reconnecting = nil
-        picked = nil
+        vault.cancelPicking()
       }
       .alert(
         text(key: .continueVault),
-        isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }),
-        presenting: picked
+        isPresented: Binding(get: { vault.picked != nil }, set: { if !$0 { vault.picked = nil } }),
+        presenting: vault.picked
       ) { url in
-        let previous = reconnecting
+        let previous = vault.reconnecting
         Button(text(key: .reconnect)) {
-          reconnecting = nil
+          vault.cancelPicking()
           vault.open(url, continuing: previous)
         }
         if !vault.composing && !vault.taskEditing {
           Button(text(key: .openFolder)) {
-            reconnecting = nil
+            vault.cancelPicking()
             vault.open(url)
           }
         }
-        Button(text(key: .cancel), role: .cancel) { reconnecting = nil }
+        Button(text(key: .cancel), role: .cancel) { vault.cancelPicking() }
       } message: { url in
-        if let previous = reconnecting {
+        if let previous = vault.reconnecting {
           Text(previous.displayLocation + "/" + previous.name + "\n→ " + Recent.locationDescription(url.path))
         }
       }
@@ -132,6 +129,7 @@ struct VaultChooser: View {
   @Environment(Vault.self) var vault
   @Environment(Typography.self) var fonts
   @Environment(\.colors) var colors
+  @State private var removal: Recent?
   var home = false
   let pick: () -> Void
   var body: some View {
@@ -192,7 +190,7 @@ struct VaultChooser: View {
                       width: Tokens.rowIos)
                   } else {
                     Button {
-                      vault.recents.removeAll { $0.id == recent.id }
+                      Task { removal = await vault.requestRemoval(recent) }
                     } label: {
                       Pixel("close", Tokens.iconSm).frame(
                         width: Tokens.rowIos, height: Tokens.rowIos)
@@ -231,6 +229,13 @@ struct VaultChooser: View {
           .padding(Tokens.space6).frame(maxWidth: Tokens.measure, minHeight: geo.size.height)
       }.frame(maxWidth: .infinity).background(Color(rgba: colors.surfaceBar))
     }
+    .sheet(item: $removal) { recent in
+      LostVaultCopies(recent: recent) {
+        guard recent.id != vault.activeID else { return }
+        vault.recents.removeAll { $0.id == recent.id }
+        removal = nil
+      }
+    }
   }
 }
 
@@ -249,6 +254,7 @@ struct DownloadProgress: View {
 
 private struct LostVaultCopies: View {
   let recent: Recent
+  var remove: (() -> Void)? = nil
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
   @State private var copies = [RecoveryCopy]()
@@ -261,6 +267,7 @@ private struct LostVaultCopies: View {
   var body: some View {
     NavigationStack {
       List {
+        if remove != nil { Text(text(key: .exportBeforeRemoval)) }
         if loading { ProgressView() }
         if failed { Text(text(key: .unavailable)) }
         if !failed && !loading && copies.isEmpty && drafts.isEmpty { Text(text(key: .noResults)) }
@@ -286,6 +293,11 @@ private struct LostVaultCopies: View {
                 }.accessibilityLabel(text(key: .share) + " " + copy.originalPath)
               }
             }
+          }
+        }
+        if let remove, !loading && !failed {
+          Section {
+            Button(text(key: .remove), role: .destructive, action: remove)
           }
         }
       }

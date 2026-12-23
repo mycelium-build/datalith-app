@@ -322,3 +322,69 @@ extension ReviewTests {
     }
   }
 }
+
+extension ReviewTests {
+  @MainActor func testRemovingAVaultOffersDraftAndDeletedFilesBeforeHiding() async throws {
+    let defaults = UserDefaults.standard
+    let before = defaults.data(forKey: "recents")
+    defer { defaults.set(before, forKey: "recents") }
+    let vault = Vault()
+    let recent = try Recent.identify(root, among: [])
+    vault.recents = [recent]
+    let draft = Autosave.Draft(expected: "Original", value: "Brouillon", identity: recent.id, path: "Note.md")
+    let journal = Autosave.journalURL(identity: recent.id, path: "Note.md", directory: root)
+    try JSONEncoder().encode(draft).write(to: journal)
+    var removal = await vault.requestRemoval(recent, directory: root)
+    XCTAssertEqual(vault.recents.first?.id, recent.id)
+    XCTAssertEqual(removal?.id, recent.id)
+    XCTAssertEqual(try removal?.drafts(directory: root).first?.value, draft.value)
+    removal = nil
+    try FileManager.default.removeItem(at: journal)
+    let session = MobileVault(provider: Folder(root: root), readOnly: false)
+    let catalog = try session.openCatalog(identity: recent.id)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while catalog.state() == .loading && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try catalog.deleteItem(path: "Note.md")
+    removal = await vault.requestRemoval(recent, directory: root)
+    XCTAssertEqual(vault.recents.first?.id, recent.id)
+    XCTAssertEqual(removal?.id, recent.id)
+    removal = nil
+    XCTAssertEqual(try catalog.undoDelete(), "Note.md")
+    removal = await vault.requestRemoval(recent, directory: root)
+    XCTAssertTrue(vault.recents.isEmpty)
+    XCTAssertNil(removal)
+  }
+
+  func testReconnectRefusesARealAutosaveDraft() async throws {
+    let older = root.appending(component: "Original")
+    try FileManager.default.createDirectory(at: older, withIntermediateDirectories: false)
+    let old = try Recent.identify(older, among: [])
+    let recent = try Recent.identify(root, among: [])
+    let journal = Autosave.journalURL(identity: recent.id, path: "Note.md", directory: root)
+    let draft = Autosave.Draft(expected: "Original", value: "Pending", identity: recent.id, path: "Note.md")
+    try JSONEncoder().encode(draft).write(to: journal)
+    do {
+      _ = try await Recent.reconnect(root, among: [old, recent], reopening: old.id, directory: root)
+      XCTFail("Hid another vault with an unsaved draft")
+    } catch VaultError.Conflict {}
+    XCTAssertEqual(try recent.drafts(directory: root).first?.value, "Pending")
+  }
+}
+
+extension ReviewTests {
+  @MainActor func testCancelledPickerAndOrdinaryOpenDropThePreviousIdentity() throws {
+    let old = try Recent.identify(root, among: [])
+    let vault = Vault()
+    vault.beginPicking(continuing: old)
+    vault.cancelPicking()
+    XCTAssertNil(vault.reconnecting)
+    XCTAssertNil(vault.picked)
+    vault.beginPicking(continuing: old)
+    vault.picked = root
+    vault.beginPicking()
+    XCTAssertNil(vault.reconnecting)
+    XCTAssertNil(vault.picked)
+  }
+}
