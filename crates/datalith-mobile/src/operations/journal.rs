@@ -1,0 +1,238 @@
+//! Write intents before changing provider files. A scan can be rebuilt from the
+//! provider, but undo bytes and the original backlink targets cannot.
+use super::{Deleted, Relocation, unavailable};
+use crate::{Entry, MobileCatalog, MobileVault, VaultError, files::entry, storage::validate};
+use datalith_core::links;
+use datalith_vault::file_ops;
+use std::fs;
+use std::path::Path;
+
+type Manifest = (u64, String, Vec<(String, bool)>);
+type Cursor = (usize, bool, u64, Option<String>);
+
+impl Deleted {
+    pub(super) fn prepare(&self, items: &[Entry]) -> Result<(), VaultError> {
+        let created = u64::try_from(
+            std::time::UNIX_EPOCH
+                .elapsed()
+                .map_err(unavailable)?
+                .as_nanos(),
+        )
+        .map_err(unavailable)?;
+        let paths: Vec<_> = items
+            .iter()
+            .rev()
+            .map(|item| (&item.path, item.folder))
+            .collect();
+        let data = serde_json::to_vec(&(created, &self.path, paths)).map_err(unavailable)?;
+        file_ops::write_atomic(&self.backup.join(".manifest"), &data).map_err(unavailable)
+    }
+
+    pub(super) fn checkpoint(&self, deleting: bool) -> Result<(), VaultError> {
+        let data =
+            serde_json::to_vec(&(self.removed.len(), deleting, self.attempt, &self.publishing))
+                .map_err(unavailable)?;
+        file_ops::write_atomic(&self.backup.join(".cursor"), &data).map_err(unavailable)
+    }
+
+    pub(super) fn load(backup: &Path, vault: &MobileVault) -> Result<(u64, Self), VaultError> {
+        let (created, path, items): Manifest =
+            serde_json::from_slice(&fs::read(backup.join(".manifest")).map_err(unavailable)?)
+                .map_err(unavailable)?;
+        let (count, deleting, attempt, publishing): Cursor =
+            serde_json::from_slice(&fs::read(backup.join(".cursor")).map_err(unavailable)?)
+                .map_err(unavailable)?;
+        validate(&path)?;
+        if let Some(stage) = &publishing {
+            validate(stage)?;
+        }
+        let mut removed = Vec::new();
+        for (name, folder) in items.get(..count).ok_or(VaultError::Unavailable)? {
+            validate(name)?;
+            if !Path::new(name).starts_with(&path) {
+                return Err(VaultError::Unavailable);
+            }
+            removed.push(entry(name.clone(), *folder));
+        }
+        let mut deleted = Self {
+            backup: backup.to_owned(),
+            path,
+            removed,
+            attempt,
+            publishing,
+        };
+        // The last delete may have succeeded without a reply, or may not have
+        // run. Never resume deleting. Offer to undo exactly the missing items.
+        if deleting && let Some(last) = deleted.removed.last() {
+            if vault
+                .entries()?
+                .iter()
+                .any(|e| e.path == last.path && e.folder == last.folder)
+                && (last.folder
+                    || vault.provider.read(last.path.clone())?
+                        == fs::read(backup.join(&last.path)).map_err(unavailable)?)
+            {
+                deleted.removed.pop();
+            }
+            deleted.checkpoint(false)?;
+        }
+        Ok((created, deleted))
+    }
+}
+
+impl MobileCatalog {
+    pub(super) fn operation_lock(&self) -> Result<fs::File, VaultError> {
+        let lock =
+            fs::File::create(self.index.root().join("operations.lock")).map_err(unavailable)?;
+        lock.try_lock().map_err(unavailable)?;
+        Ok(lock)
+    }
+
+    pub(super) fn history(&self) -> Result<Vec<Deleted>, VaultError> {
+        let vault = self.vault()?;
+        let dir = datalith_vault::environment::vault_dir(&self.index.root())
+            .map_err(unavailable)?
+            .join("deleted");
+        if !dir.try_exists().map_err(unavailable)? {
+            return Ok(Vec::new());
+        }
+        let mut records = Vec::new();
+        for item in fs::read_dir(dir).map_err(unavailable)? {
+            let item = item.map_err(unavailable)?;
+            let backup = item.path();
+            if item.file_type().map_err(unavailable)?.is_dir()
+                && backup.join(".cursor").try_exists().map_err(unavailable)?
+            {
+                let record = Deleted::load(&backup, vault)?;
+                if !record.1.removed.is_empty() {
+                    records.push(record);
+                }
+            }
+        }
+        records.sort_by_key(|(created, _)| *created);
+        let discard = records.len().saturating_sub(20);
+        for (_, old) in records.drain(..discard) {
+            fs::remove_file(old.backup.join(".cursor")).map_err(unavailable)?;
+        }
+        Ok(records.into_iter().map(|(_, deleted)| deleted).collect())
+    }
+}
+
+type Targets = Vec<(usize, String)>;
+type Change = (String, Targets, Targets);
+type MovePlan = (String, String, bool, Vec<Change>);
+
+pub(super) fn apply_links(vault: &MobileVault, changes: &[Change], result: &mut Relocation) {
+    for (target, expected, replacements) in changes {
+        let update = || {
+            let content = vault.read_text(target.clone())?;
+            let occurrences = links::occurrences(&content);
+            let matches = |targets: &Targets| {
+                targets.iter().all(|(ordinal, value)| {
+                    occurrences
+                        .get(*ordinal)
+                        .is_some_and(|link| link.target == *value)
+                })
+            };
+            if matches(replacements) {
+                return Ok(());
+            }
+            if !matches(expected) {
+                return Err(VaultError::Conflict);
+            }
+            let rewritten = links::rewrite(&content, replacements);
+            if rewritten != content {
+                vault.replace(target.clone(), content, &rewritten)?;
+            }
+            Ok(())
+        };
+        if update().is_ok() {
+            result.updated.push(target.clone());
+        } else {
+            result.failed.push(target.clone());
+        }
+    }
+}
+
+impl MobileCatalog {
+    pub(super) fn prepare_move(
+        &self,
+        from: &str,
+        to: &str,
+        folder: bool,
+    ) -> Result<Vec<Change>, VaultError> {
+        let root = self.index.root();
+        let journal = root.join("relocation.json");
+        if journal.try_exists().map_err(unavailable)? {
+            return Err(VaultError::Conflict);
+        }
+        let edits = file_ops::rename_edits(&self.index, &root.join(from), &root.join(to))
+            .map_err(unavailable)?;
+        let mut changes = Vec::new();
+        for (source, edits) in edits {
+            let path = source.strip_prefix(&root).map_err(unavailable)?;
+            changes.push((
+                super::rebase(&path.to_string_lossy(), from, to),
+                edits.targets,
+                edits.replacements,
+            ));
+        }
+        let data = serde_json::to_vec(&(from, to, folder, &changes)).map_err(unavailable)?;
+        file_ops::write_atomic(&journal, &data).map_err(unavailable)?;
+        Ok(changes)
+    }
+
+    pub(super) fn finish_move(&self) -> Result<(), VaultError> {
+        fs::remove_file(self.index.root().join("relocation.json")).map_err(unavailable)
+    }
+
+    pub(crate) fn recover_move(&self) -> Result<(), VaultError> {
+        let path = self.index.root().join("relocation.json");
+        if !path.try_exists().map_err(unavailable)? {
+            return Ok(());
+        }
+        let vault = self.vault()?;
+        let _guard = vault.writable()?;
+        let _lock = self.operation_lock()?;
+        let (from, to, folder, changes): MovePlan =
+            serde_json::from_slice(&fs::read(path).map_err(unavailable)?).map_err(unavailable)?;
+        let entries = vault.entries()?;
+        let before = entries.iter().any(|e| e.path == from && e.folder == folder);
+        let after = entries.iter().any(|e| e.path == to && e.folder == folder);
+        if before && !after {
+            return self.finish_move();
+        }
+        if before || !after {
+            return Err(VaultError::Conflict);
+        }
+        let mut result = Relocation {
+            path: to,
+            updated: Vec::new(),
+            failed: Vec::new(),
+        };
+        apply_links(vault, &changes, &mut result);
+        if !result.failed.is_empty() {
+            return Err(VaultError::Conflict);
+        }
+        self.finish_move()
+    }
+}
+
+#[uniffi::export]
+impl MobileCatalog {
+    /// An interrupted move still awaiting recovery, with the old and new names
+    /// followed by backlink sources to check. Retry with refresh after resolving conflicts.
+    /// # Errors
+    /// Returns an error if the private journal is unreadable.
+    pub fn pending_relocation(&self) -> Result<Vec<String>, VaultError> {
+        let path = self.index.root().join("relocation.json");
+        if !path.try_exists().map_err(unavailable)? {
+            return Ok(Vec::new());
+        }
+        let (from, to, _, changes): MovePlan =
+            serde_json::from_slice(&fs::read(path).map_err(unavailable)?).map_err(unavailable)?;
+        let mut paths = vec![from, to];
+        paths.extend(changes.into_iter().map(|(target, ..)| target));
+        Ok(paths)
+    }
+}

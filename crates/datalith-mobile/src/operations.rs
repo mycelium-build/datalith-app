@@ -1,7 +1,7 @@
 //! Provider mutations use relative names. Only undo copies go through the private filesystem.
 use crate::files::{check_destination, name_key, valid_name};
 use crate::{Entry, IndexState, MobileCatalog, MobileVault, VaultError, storage::validate};
-use datalith_core::links;
+mod journal;
 use datalith_vault::{file_ops, path::unique_path_with, source::Snapshot};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ pub struct Relocation {
     pub failed: Vec<String>,
 }
 
-pub struct Deleted {
+struct Deleted {
     backup: PathBuf,
     path: String,
     removed: Vec<Entry>,
@@ -31,7 +31,7 @@ impl Deleted {
             .file_name()
             .ok_or(VaultError::Unavailable)?
             .to_string_lossy();
-        while let Some(item) = self.removed.last() {
+        while let Some(item) = self.removed.last().cloned() {
             let data = if item.folder {
                 Vec::new()
             } else {
@@ -53,26 +53,23 @@ impl Deleted {
                     .to_string_lossy()
                     .into_owned();
                 check_destination(&entries, &stage)?;
-                vault.restore_item(item, stage, data, &mut self.publishing)?;
+                self.publishing = Some(stage.clone());
+                self.checkpoint(false)?;
+                vault.restore_item(&item, stage, data)?;
             }
             self.publishing = None;
             if !item.folder {
                 vault.snapshot_file(&item.path, files);
             }
             self.removed.pop();
+            self.checkpoint(false)?;
         }
         Ok(())
     }
 }
 
 impl MobileVault {
-    fn restore_item(
-        &self,
-        item: &Entry,
-        stage: String,
-        data: Vec<u8>,
-        publishing: &mut Option<String>,
-    ) -> Result<(), VaultError> {
+    fn restore_item(&self, item: &Entry, stage: String, data: Vec<u8>) -> Result<(), VaultError> {
         let created = self
             .provider
             .create(stage.clone(), item.folder, data.clone());
@@ -96,14 +93,7 @@ impl MobileVault {
         }
         let published = self.provider.rename(stage.clone(), item.path.clone());
         if let Err(error) = published {
-            if self
-                .provider
-                .delete(stage.clone(), (!item.folder).then_some(data))
-                .is_err()
-                && !matches!(error, VaultError::Conflict)
-            {
-                *publishing = Some(stage);
-            }
+            let _ = self.provider.delete(stage, (!item.folder).then_some(data));
             return Err(error);
         }
         Ok(())
@@ -243,10 +233,17 @@ impl MobileCatalog {
             return Err(VaultError::Conflict);
         }
         check_destination(&entries, &new)?;
-        let root = self.index.root();
-        let edits = file_ops::rename_edits(&self.index, &root.join(old), &root.join(&new))
-            .map_err(unavailable)?;
-        vault.provider.rename(path.to_owned(), new.clone())?;
+        let _lock = self.operation_lock()?;
+        let changes = self.prepare_move(path, &new, item.folder)?;
+        if let Err(error) = vault.provider.rename(path.to_owned(), new.clone()) {
+            if vault
+                .entries()
+                .is_ok_and(|list| list.iter().any(|e| e.path == path))
+            {
+                self.finish_move()?;
+            }
+            return Err(error);
+        }
         let after = vault.provider.list()?;
         if after.iter().any(|e| e.path == path)
             || !after
@@ -255,31 +252,8 @@ impl MobileCatalog {
         {
             return Err(VaultError::Conflict);
         }
-        for (source, edits) in edits {
-            let source = source.strip_prefix(&root).map_err(unavailable)?;
-            let target = rebase(&source.to_string_lossy(), path, &new);
-            let update = || {
-                let content = vault.read_text(target.clone())?;
-                let occurrences = links::occurrences(&content);
-                if edits.targets.iter().any(|(ordinal, expected)| {
-                    occurrences
-                        .get(*ordinal)
-                        .is_none_or(|link| link.target != *expected)
-                }) {
-                    return Err(VaultError::Conflict);
-                }
-                let rewritten = links::rewrite(&content, &edits.replacements);
-                if rewritten != content {
-                    vault.replace(target.clone(), content, &rewritten)?;
-                }
-                Ok(())
-            };
-            if update().is_ok() {
-                result.updated.push(target);
-            } else {
-                result.failed.push(target);
-            }
-        }
+        journal::apply_links(vault, &changes, &mut result);
+        self.finish_move()?;
         result
             .failed
             .extend(self.skipped_files().iter().map(|p| rebase(p, path, &new)));
@@ -358,7 +332,7 @@ impl MobileCatalog {
         {
             return Err(VaultError::UnlistedChildren);
         }
-        let mut history = self.undo.lock().map_err(unavailable)?;
+        let _lock = self.operation_lock()?;
         let backup = file_ops::deletion_destination(&self.index.root()).map_err(unavailable)?;
         fs::create_dir(&backup).map_err(unavailable)?;
         for item in &items {
@@ -366,11 +340,14 @@ impl MobileCatalog {
             if item.folder {
                 fs::create_dir_all(copy).map_err(unavailable)?;
             } else {
+                if copy.try_exists().map_err(unavailable)? {
+                    return Err(VaultError::Conflict);
+                }
                 let data = vault.provider.read(item.path.clone())?;
                 file_ops::write_atomic(&copy, &data).map_err(unavailable)?;
             }
         }
-        history.retain(|d| d.backup.exists());
+
         let mut deleted = Deleted {
             backup,
             path: path.to_owned(),
@@ -378,19 +355,22 @@ impl MobileCatalog {
             attempt: 0,
             publishing: None,
         };
+        deleted.prepare(&items)?;
         let result = items.into_iter().rev().try_for_each(|item| {
             let expected = if item.folder {
                 None
             } else {
                 Some(fs::read(deleted.backup.join(&item.path)).map_err(unavailable)?)
             };
-            vault.provider.delete(item.path.clone(), expected)?;
+            let name = item.path.clone();
             deleted.removed.push(item);
-            Ok(())
+            deleted.checkpoint(true)?;
+            vault.provider.delete(name, expected)?;
+            deleted.checkpoint(false)
         });
         if !deleted.removed.is_empty() {
-            if history.len() >= 20 {
-                history.remove(0);
+            if result.is_err() {
+                deleted = Deleted::load(&deleted.backup, vault)?.1;
             }
             vault.changed(
                 deleted
@@ -401,9 +381,23 @@ impl MobileCatalog {
                     .collect(),
                 Snapshot::new(),
             );
-            history.push(deleted);
+            self.history()?;
         }
         result
+    }
+
+    /// Newest first, including interrupted operations that still have missing items.
+    /// # Errors
+    /// Requires a writable provider and readable private backups.
+    pub fn undo_paths(&self) -> Result<Vec<String>, VaultError> {
+        let _guard = self.vault()?.writable()?;
+        let _lock = self.operation_lock()?;
+        Ok(self
+            .history()?
+            .into_iter()
+            .rev()
+            .map(|deleted| deleted.path)
+            .collect())
     }
 
     /// # Errors
@@ -412,7 +406,8 @@ impl MobileCatalog {
         let vault = self.vault()?;
         let _guard = vault.writable()?;
         self.ensure_ready()?;
-        let mut history = self.undo.lock().map_err(unavailable)?;
+        let _lock = self.operation_lock()?;
+        let mut history = self.history()?;
         let deleted = history.last_mut().ok_or(VaultError::Unavailable)?;
         let mut restored = Snapshot::new();
         let result = deleted.restore(vault, &mut restored);
@@ -420,8 +415,7 @@ impl MobileCatalog {
         result?;
         let path = deleted.path.clone();
         let _ = fs::remove_dir_all(&deleted.backup);
-        history.pop();
-        drop(history);
+
         Ok(path)
     }
 }

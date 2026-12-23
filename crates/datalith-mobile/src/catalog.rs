@@ -38,7 +38,6 @@ pub struct MobileCatalog {
     pending: Mutex<Option<Snapshot>>,
     failed: AtomicBool,
     pub(crate) session: Option<Arc<MobileVault>>,
-    pub(crate) undo: Mutex<Vec<crate::operations::Deleted>>,
 }
 
 impl MobileVault {
@@ -205,7 +204,6 @@ impl MobileVault {
             pending: Mutex::new(Some(Snapshot::new())),
             failed: AtomicBool::new(false),
             session: Some(self.clone()),
-            undo: Mutex::default(),
         });
         let _guard = self.mutation.lock().map_err(|_| VaultError::Unavailable)?;
         let mut active = self.active.lock().map_err(|_| VaultError::Unavailable)?;
@@ -240,7 +238,6 @@ pub fn documentation_catalog() -> Result<MobileCatalog, VaultError> {
         pending: Mutex::default(),
         failed: AtomicBool::new(false),
         session: None,
-        undo: Mutex::default(),
     })
 }
 impl MobileCatalog {
@@ -343,6 +340,8 @@ impl MobileCatalog {
     }
 
     fn scan(&self) -> Result<(), VaultError> {
+        // Preserve unresolved work for retry without disabling the whole vault.
+        let _ = self.recover_move();
         let mut result = self.reconcile();
         loop {
             let mut pending = self.pending.lock().map_err(|_| VaultError::Unavailable)?;

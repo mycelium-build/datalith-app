@@ -16,6 +16,7 @@ struct Directory {
     adjust_rename: bool,
     interrupt: std::sync::atomic::AtomicBool,
     lost_reply: std::sync::atomic::AtomicBool,
+    lost_delete: std::sync::atomic::AtomicBool,
     reads: Arc<std::sync::atomic::AtomicUsize>,
     delay: Option<Arc<std::sync::Mutex<()>>>,
 }
@@ -121,7 +122,7 @@ impl DocumentProvider for Directory {
             return Err(VaultError::Conflict);
         }
         fs::rename(self.root.join(from), self.root.join(&to)).map_err(unavailable)?;
-        if to == "lost.md"
+        if (to == "lost.md" || to == "F/lost.md")
             && self
                 .lost_reply
                 .swap(false, std::sync::atomic::Ordering::Relaxed)
@@ -146,7 +147,14 @@ impl DocumentProvider for Directory {
         } else {
             fs::remove_file(path)
         }
-        .map_err(unavailable)
+        .map_err(unavailable)?;
+        if self
+            .lost_delete
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(VaultError::Unavailable);
+        }
+        Ok(())
     }
 }
 
@@ -301,6 +309,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_existing_names();
     check_dotted_titles();
     check_interrupted_restore();
+    check_reopening();
     check_during_scan();
     check_hanging_read();
     check_deferred();
@@ -960,6 +969,102 @@ fn check_deferred() {
     assert_eq!(reads.load(Ordering::Relaxed), 1);
     assert_eq!(catalog.skipped_files(), Vec::<String>::new());
     assert_eq!(catalog.search("plum").unwrap().len(), 1);
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_reopening() {
+    let dir = scratch("reopening");
+    let reopen = |provider: Directory| {
+        let catalog = Arc::new(MobileVault::new(
+            Box::new(Directory {
+                root: dir.clone(),
+                ..provider
+            }),
+            false,
+        ))
+        .open_catalog(&dir.to_string_lossy())
+        .unwrap();
+        assert_eq!(wait(&catalog), IndexState::Ready);
+        catalog
+    };
+    fs::create_dir(dir.join("F")).unwrap();
+    fs::write(dir.join("F/a.md"), "first").unwrap();
+    fs::write(dir.join("F/b.md"), "0123456789").unwrap();
+    fs::write(dir.join("Old.md"), "original").unwrap();
+    fs::write(dir.join("Links.md"), "[[Old|title]]").unwrap();
+    let catalog = reopen(Directory {
+        lost_delete: true.into(),
+        ..Directory::default()
+    });
+    catalog.delete_item("F").unwrap_err();
+    assert!(!dir.join("F/b.md").exists());
+    drop(catalog);
+    let catalog = reopen(Directory {
+        interrupt: true.into(),
+        ..Directory::default()
+    });
+    assert!(catalog.undo_delete().is_err());
+    drop(catalog);
+    let catalog = reopen(Directory::default());
+    assert_eq!(catalog.undo_paths().unwrap(), ["F"]);
+    assert_eq!(catalog.undo_delete().unwrap(), "F");
+    assert_eq!(
+        fs::read_to_string(dir.join("F/b.md")).unwrap(),
+        "0123456789"
+    );
+    catalog.delete_item("F").unwrap();
+    drop(catalog);
+    let catalog = reopen(Directory {
+        interrupt: true.into(),
+        ..Directory::default()
+    });
+    assert!(catalog.undo_delete().is_err());
+    assert_eq!(fs::read_to_string(dir.join("F/a.md")).unwrap(), "first");
+    drop(catalog);
+    let catalog = reopen(Directory {
+        lost_reply: true.into(),
+        ..Directory::default()
+    });
+    assert_eq!(catalog.undo_delete().unwrap(), "F");
+    assert_eq!(
+        fs::read_to_string(dir.join("F/b.md")).unwrap(),
+        "0123456789"
+    );
+    assert!(catalog.rename_item("Old.md", "lost").is_err());
+    drop(catalog);
+    let catalog = reopen(Directory::default());
+    assert_eq!(
+        fs::read_to_string(dir.join("Links.md")).unwrap(),
+        "[[lost|title]]"
+    );
+    assert_eq!(fs::read_to_string(dir.join("lost.md")).unwrap(), "original");
+    assert_eq!(catalog.pending_relocation().unwrap(), Vec::<String>::new());
+    drop(catalog);
+    let catalog = reopen(Directory {
+        lost_reply: true.into(),
+        ..Directory::default()
+    });
+    assert!(catalog.move_item("lost.md", "F").is_err());
+    drop(catalog);
+    fs::write(dir.join("Links.md"), "changed [[Other]]").unwrap();
+    let catalog = reopen(Directory::default());
+    assert_eq!(
+        fs::read_to_string(dir.join("Links.md")).unwrap(),
+        "changed [[Other]]"
+    );
+    assert_eq!(
+        catalog.pending_relocation().unwrap(),
+        ["lost.md", "F/lost.md", "Links.md"]
+    );
+    fs::write(dir.join("Links.md"), "[[lost|title]]").unwrap();
+    catalog.refresh().unwrap();
+    assert_eq!(catalog.pending_relocation().unwrap(), Vec::<String>::new());
+    assert_eq!(
+        fs::read_to_string(dir.join("F/lost.md")).unwrap(),
+        "original"
+    );
+    assert!(catalog.undo_delete().is_err());
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }
