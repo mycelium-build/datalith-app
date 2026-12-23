@@ -10,6 +10,8 @@ struct Directory {
     root: PathBuf,
     offline: Option<String>,
     adjust_rename: bool,
+    interrupt: std::sync::atomic::AtomicBool,
+    lost_reply: std::sync::atomic::AtomicBool,
     reads: Arc<std::sync::atomic::AtomicUsize>,
     delay: Option<Arc<std::sync::Mutex<()>>>,
 }
@@ -62,6 +64,16 @@ impl DocumentProvider for Directory {
 
     fn create(&self, path: String, folder: bool, data: Vec<u8>) -> Result<(), VaultError> {
         let path = self.root.join(path);
+        if data == b"0123456789"
+            && self
+                .interrupt
+                .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            fs::File::create_new(path)
+                .and_then(|mut f| f.write_all(b"01234"))
+                .map_err(unavailable)?;
+            return Err(VaultError::Unavailable);
+        }
         if folder {
             fs::create_dir(path)
         } else {
@@ -79,7 +91,15 @@ impl DocumentProvider for Directory {
         if self.root.join(&to).exists() {
             return Err(VaultError::Conflict);
         }
-        fs::rename(self.root.join(from), self.root.join(to)).map_err(unavailable)
+        fs::rename(self.root.join(from), self.root.join(&to)).map_err(unavailable)?;
+        if to == "lost.md"
+            && self
+                .lost_reply
+                .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(VaultError::Unavailable);
+        }
+        Ok(())
     }
 
     fn delete(&self, path: String, expected: Option<Vec<u8>>) -> Result<(), VaultError> {
@@ -239,6 +259,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_skipped_documents();
     check_provider_names();
     check_dotted_titles();
+    check_interrupted_restore();
     check_during_scan();
     check_incremental_catalog();
     fs::remove_dir_all(dir).unwrap();
@@ -567,6 +588,46 @@ fn check_during_scan() {
     for term in ["pineapple", "banana", "mango"] {
         assert_eq!(catalog.search(term).unwrap().len(), 1);
     }
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_interrupted_restore() {
+    let dir = scratch("retry");
+    fs::create_dir(dir.join("W")).unwrap();
+    fs::write(dir.join("W/a.md"), "first").unwrap();
+    fs::write(dir.join("W/b.md"), "0123456789").unwrap();
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            interrupt: true.into(),
+            lost_reply: true.into(),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.open_catalog(&dir.to_string_lossy()).unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    catalog.delete_item("W").unwrap();
+    assert_eq!(catalog.state(), IndexState::Empty);
+    assert!(catalog.undo_delete().is_err());
+    assert_eq!(fs::read_to_string(dir.join("W/a.md")).unwrap(), "first");
+    assert_eq!(catalog.search("first").unwrap().len(), 1);
+    assert_eq!(catalog.undo_delete().unwrap(), "W");
+    assert_eq!(
+        fs::read_to_string(dir.join("W/b.md")).unwrap(),
+        "0123456789"
+    );
+    assert_eq!(fs::read_dir(dir.join("W")).unwrap().count(), 2);
+    fs::write(dir.join("lost.md"), "received").unwrap();
+    catalog.delete_item("lost.md").unwrap();
+    assert!(catalog.undo_delete().is_err());
+    assert_eq!(catalog.undo_delete().unwrap(), "lost.md");
+    assert_eq!(fs::read_to_string(dir.join("lost.md")).unwrap(), "received");
+    catalog.delete_item("W/b.md").unwrap();
+    fs::write(dir.join("W/b.md"), "01234").unwrap();
+    assert!(catalog.undo_delete().is_err());
+    assert_eq!(fs::read_to_string(dir.join("W/b.md")).unwrap(), "01234");
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

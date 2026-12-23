@@ -17,6 +17,98 @@ pub struct Deleted {
     backup: PathBuf,
     path: String,
     removed: Vec<Entry>,
+    attempt: u64,
+    publishing: Option<String>,
+}
+
+impl Deleted {
+    // A provider can fail after writing only a prefix. Never use a matching
+    // prefix at the destination as evidence that the file belongs to this undo.
+    fn restore(&mut self, vault: &MobileVault, files: &mut Snapshot) -> Result<(), VaultError> {
+        let entries = vault.entries()?;
+        let id = self
+            .backup
+            .file_name()
+            .ok_or(VaultError::Unavailable)?
+            .to_string_lossy();
+        while let Some(item) = self.removed.last() {
+            let data = if item.folder {
+                Vec::new()
+            } else {
+                fs::read(self.backup.join(&item.path)).map_err(unavailable)?
+            };
+            // A provider can publish successfully and lose the reply. Accept only
+            // this pending move, with a vanished stage and the complete contents.
+            let published = self.publishing.as_ref().is_some_and(|stage| {
+                !entries.iter().any(|e| e.path == *stage)
+                    && entries
+                        .iter()
+                        .any(|e| e.path == item.path && e.folder == item.folder)
+            }) && (item.folder
+                || vault.provider()?.read(item.path.clone())? == data);
+            if !published {
+                check_destination(&entries, &item.path)?;
+                self.attempt = self.attempt.checked_add(1).ok_or(VaultError::Unavailable)?;
+                let stage = Path::new(&item.parent)
+                    .join(format!("Datalith-restore-{id}-{}", self.attempt))
+                    .to_string_lossy()
+                    .into_owned();
+                check_destination(&entries, &stage)?;
+                vault.restore_item(item, stage, data, &mut self.publishing)?;
+            }
+            self.publishing = None;
+            if !item.folder {
+                vault.snapshot_file(&item.path, files);
+            }
+            self.removed.pop();
+        }
+        Ok(())
+    }
+}
+
+impl MobileVault {
+    fn restore_item(
+        &self,
+        item: &Entry,
+        stage: String,
+        data: Vec<u8>,
+        publishing: &mut Option<String>,
+    ) -> Result<(), VaultError> {
+        let created = self
+            .provider()?
+            .create(stage.clone(), item.folder, data.clone());
+        if let Err(error) = created {
+            if !item.folder && !matches!(error, VaultError::Conflict) {
+                let partial = self.provider()?.read(stage.clone());
+                if let Ok(bytes) = partial
+                    && data.starts_with(&bytes)
+                {
+                    let _ = self.provider()?.delete(stage, Some(bytes));
+                }
+            }
+            return Err(error);
+        }
+        if !item.folder {
+            let read = self.provider()?.read(stage.clone());
+            if !matches!(&read, Ok(bytes) if *bytes == data) {
+                let _ = self.provider()?.delete(stage, Some(data));
+                return Err(VaultError::Unavailable);
+            }
+        }
+        let published = self.provider()?.rename(stage.clone(), item.path.clone());
+        if let Err(error) = published {
+            if self
+                .provider()?
+                .delete(stage.clone(), (!item.folder).then_some(data))
+                .is_err()
+                && !matches!(error, VaultError::Conflict)
+            {
+                *publishing = Some(stage);
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
 }
 
 fn unavailable<T>(_: T) -> VaultError {
@@ -289,6 +381,8 @@ impl MobileCatalog {
             backup,
             path: path.to_owned(),
             removed: Vec::new(),
+            attempt: 0,
+            publishing: None,
         };
         let result = items.into_iter().rev().try_for_each(|item| {
             let expected = if item.folder {
@@ -327,23 +421,7 @@ impl MobileCatalog {
         let mut history = self.undo.lock().map_err(unavailable)?;
         let deleted = history.last_mut().ok_or(VaultError::Unavailable)?;
         let mut restored = Snapshot::new();
-        let result = (|| {
-            while let Some(item) = deleted.removed.last() {
-                let data = if item.folder {
-                    Vec::new()
-                } else {
-                    fs::read(deleted.backup.join(&item.path)).map_err(unavailable)?
-                };
-                vault
-                    .provider()?
-                    .create(item.path.clone(), item.folder, data)?;
-                if !item.folder {
-                    vault.snapshot_file(&item.path, &mut restored);
-                }
-                deleted.removed.pop();
-            }
-            Ok::<(), VaultError>(())
-        })();
+        let result = deleted.restore(vault, &mut restored);
         vault.changed(Vec::new(), restored);
         result?;
         let path = deleted.path.clone();
