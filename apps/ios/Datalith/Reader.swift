@@ -47,7 +47,31 @@ extension NoteAnchor {
   }
 }
 
+extension Text.Layout {
+  func noteHit(at point: CGPoint, in display: String) -> NoteAnchor? {
+    guard let first = flatMap({ $0 }).flatMap(\.characterIndices).min() else { return nil }
+    let text = display as NSString
+    var start = 0
+    for (number, line) in enumerated() {
+      // Text.Layout starts a fresh index after an explicit break, but not a soft wrap.
+      if number > 0 && (line.isEmpty || line.flatMap(\.characterIndices).min() == first) {
+        start = NSMaxRange(text.lineRange(for: NSRange(location: start, length: 0)))
+      }
+      for run in line where run.typographicBounds.rect.contains(point) {
+        for glyph in run where glyph.typographicBounds.rect.contains(point) {
+          guard let index = glyph.characterIndices.first else { return nil }
+          let hit = start + first.distance(to: index)
+          guard hit < text.length else { return nil }
+          return NoteAnchor(offset: hit, y: glyph.typographicBounds.rect.minY)
+        }
+      }
+    }
+    return nil
+  }
+}
+
 private struct WriteOnTap: ViewModifier {
+  let display: String
   let write: ((Int, CGFloat) -> Void)?
   private final class HitTest {
     var layout: Text.Layout?
@@ -64,15 +88,8 @@ private struct WriteOnTap: ViewModifier {
           SpatialTapGesture(count: 2).exclusively(before: SpatialTapGesture())
             .onEnded { event in
               guard case .second(let tap) = event, let layout = hitTest.layout else { return }
-              let runs = layout.flatMap { $0 }
-              guard let first = runs.flatMap(\.characterIndices).min() else { return }
-              for run in runs where run.typographicBounds.rect.contains(tap.location) {
-                for glyph in run where glyph.typographicBounds.rect.contains(tap.location) {
-                  guard let index = glyph.characterIndices.first else { return }
-                  write(first.distance(to: index), hitTest.top + glyph.typographicBounds.rect.minY)
-                  return
-                }
-              }
+              guard let hit = layout.noteHit(at: tap.location, in: display) else { return }
+              write(hit.offset, hitTest.top + hit.y)
             })
     } else {
       content
@@ -81,8 +98,8 @@ private struct WriteOnTap: ViewModifier {
 }
 
 extension View {
-  func writeOnTap(_ write: ((Int, CGFloat) -> Void)?) -> some View {
-    modifier(WriteOnTap(write: write))
+  func writeOnTap(_ display: String, _ write: ((Int, CGFloat) -> Void)?) -> some View {
+    modifier(WriteOnTap(display: display, write: write))
   }
 }
 
@@ -408,7 +425,7 @@ struct Reader: View {
       inlineContent(parts, rendered: rendered) { Heading($0, level: level, write: $1) }
     case .paragraph(let parts):
       inlineContent(parts, rendered: rendered) {
-        Text($0).font(fonts.reading.font()).lineSpacing(Tokens.space1).writeOnTap($1)
+        Text($0).font(fonts.reading.font()).lineSpacing(Tokens.space1).writeOnTap(String($0.characters), $1)
       }
     case .quote(let callout):
       Text(callout ?? "").bold().foregroundStyle(Color(rgba: colors.textLink))
@@ -421,7 +438,7 @@ struct Reader: View {
               ForEach(line.indices, id: \.self) { j in
                 inlineContent(line[j], rendered: rendered, table: true) {
                   Text($0).font(fonts.reading.font(17, bold: i == 0))
-                    .fixedSize(horizontal: true, vertical: false).writeOnTap($1)
+                    .fixedSize(horizontal: true, vertical: false).writeOnTap(String($0.characters), $1)
                 }
               }
             }
@@ -430,7 +447,7 @@ struct Reader: View {
       }.background(Color(rgba: colors.surfaceSunken))
     case .code(_, let value):
       Text(value).font(fonts.code.font(15))
-        .writeOnTap(vault.readOnly ? nil : { hit, y in
+        .writeOnTap(value, vault.readOnly ? nil : { hit, y in
           write(rendered, offset: NoteAnchor.sourceOffset(
             in: rendered.source, start: block.sourceStart, end: block.sourceEnd,
             display: value, hit: hit), y: y)

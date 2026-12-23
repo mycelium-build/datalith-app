@@ -1,3 +1,4 @@
+import SwiftUI
 import CryptoKit
 import XCTest
 
@@ -620,5 +621,44 @@ extension ReviewTests {
     }
     XCTAssertNotEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
     XCTAssertEqual(try Data(contentsOf: file), Data("Original".utf8))
+  }
+}
+
+extension ReviewTests {
+  private struct GlyphProbe: TextRenderer {
+    final class Capture {
+      var offsets = Set<Int>()
+    }
+    let capture: Capture
+    let display: String
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+      for line in layout {
+        for run in line {
+          for glyph in run {
+            let frame = glyph.typographicBounds.rect
+            let point = CGPoint(x: frame.midX, y: frame.midY)
+            if let hit = layout.noteHit(at: point, in: display) {
+              capture.offsets.insert(hit.offset)
+            }
+          }
+        }
+        context.draw(line)
+      }
+    }
+  }
+
+  @MainActor func testSwiftUIGlyphHitsAcrossSoftWrapAndBlankLine() {
+    var text = AttributedString("🌙 Word ")
+    var bold = AttributedString("Word")
+    bold.inlinePresentationIntent = .stronglyEmphasized
+    text.append(bold)
+    text.append(AttributedString("\n\nLine 2"))
+    let capture = GlyphProbe.Capture()
+    let content = Text(text).font(.system(size: 18))
+      .textRenderer(GlyphProbe(capture: capture, display: String(text.characters))).frame(width: 83)
+    XCTAssertNotNil(ImageRenderer(content: content).cgImage)
+    XCTAssertTrue(capture.offsets.isSuperset(of: [0, 3, 8, 14, 19]))
+    XCTAssertTrue(capture.offsets.isDisjoint(with: [1, 12, 13]))
   }
 }

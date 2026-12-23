@@ -106,7 +106,7 @@ struct Heading: View {
     let heading = Text(lines.text).font(Font(font))
       .lineHeight(serif ? nil : .exact(points: font.pointSize / 9 * (lines.wrapped ? 13 : 11)))
       .fixedSize(horizontal: true, vertical: true)
-      .writeOnTap(write.map { action in
+      .writeOnTap(String(lines.text.characters), write.map { action in
         { hit, y in
           let display = String(lines.text.characters)
           let original = String(value.characters)
