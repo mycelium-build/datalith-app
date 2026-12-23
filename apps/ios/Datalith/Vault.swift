@@ -277,7 +277,9 @@ extension Entry {
           try cell.save(submitted, in: core)
         }.value
         guard self.core === core, self.cell === cell else { return }
-        baseUndo = edit
+        if edit.relocation() != nil || !edit.source().utf8.elementsEqual(edit.original().utf8) {
+          baseUndo = edit
+        }
         guard cell.value.utf8.elementsEqual(submitted.utf8) else {
           cell.conflict = true
           return

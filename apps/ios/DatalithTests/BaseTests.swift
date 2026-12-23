@@ -360,3 +360,38 @@ extension BaseTests {
     XCTAssertEqual(try core.readText(path: "Books/A.md"), "Destination")
   }
 }
+
+extension BaseTests {
+  @MainActor func testUnchangedCellPreservesPreviousUndo() async throws {
+    let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = "---\nstatus: lu\n---\nOriginal"
+    try Data(source.utf8).write(to: root.appending(component: "Book.md"))
+    let folder = Folder(root: root)
+    let core = MobileVault(provider: folder, readOnly: false)
+    let vault = Vault(core: core, identity: root.path, folder: folder)
+    let catalog = try core.openCatalog(identity: root.path)
+    let request = catalog.baseView(
+      source: "views: [{type: table, name: Books, order: [file.name, status]}]", selectedName: nil)
+    try await waitForResult(request)
+    let record = try XCTUnwrap(request.rows(offset: 0, count: 1).first)
+    let journal = root.appending(component: ".cell")
+    let prior = try request.editCell(row: record.index, column: 1, expected: source, text: "done")
+    for previous in [nil, prior] {
+      vault.baseUndo = previous
+      let draft = try CellDraft(
+        request: request, record: record, column: 1, expected: source, journal: journal,
+        identity: root.path, session: core)
+      vault.cell = draft
+      try draft.edit("lu ")
+      vault.saveCell()
+      while vault.busy { await Task.yield() }
+      XCTAssertNil(vault.cell)
+      XCTAssertNil(vault.error)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: journal.path))
+      XCTAssertTrue(vault.baseUndo === previous)
+      XCTAssertEqual(try core.readText(path: "Book.md"), source)
+    }
+  }
+}
