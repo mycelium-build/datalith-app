@@ -15,6 +15,7 @@ struct Directory {
     hang: Option<Arc<std::sync::Barrier>>,
 
     adjust_rename: bool,
+    normalize: Option<fn(String) -> String>,
     reject_hops: std::sync::atomic::AtomicUsize,
     refuse_create: bool,
     cannot_recreate: Option<String>,
@@ -139,7 +140,9 @@ impl DocumentProvider for Directory {
         {
             return Err(VaultError::Unavailable);
         }
-        let to = if self.adjust_rename {
+        let to = if let Some(normalize) = self.normalize {
+            normalize(to)
+        } else if self.adjust_rename {
             format!("{to}.adjusted")
         } else {
             to
@@ -148,7 +151,7 @@ impl DocumentProvider for Directory {
             return Err(VaultError::Conflict);
         }
         fs::rename(self.root.join(from), self.root.join(&to)).map_err(unavailable)?;
-        if (to == "lost.md" || to == "F/lost.md")
+        if (to == "lost.md" || to == "F/lost.md" || to == "Folder/De\u{301}part.md")
             && self
                 .lost_reply
                 .swap(false, std::sync::atomic::Ordering::Relaxed)
@@ -338,6 +341,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_dotted_titles();
     check_interrupted_restore();
     check_reopening();
+    check_superseded_move();
     check_undo_selection(&data);
     check_stage_cleanup();
     check_retained_copy(&data);
@@ -1654,6 +1658,82 @@ fn check_undo_selection(data: &Path) {
     catalog.delete_item("Stay.md").unwrap();
     assert_eq!(catalog.undo_paths().unwrap(), ["Stay.md"]);
     assert_eq!(catalog.recovery_copies().unwrap().len(), 2);
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_superseded_move() {
+    let dir = scratch("pending-rename");
+    for name in ["Old.md", "New.md", "Title.md"] {
+        fs::write(dir.join(name), "original").unwrap();
+    }
+    fs::create_dir(dir.join("Folder")).unwrap();
+    let links = dir.join("Links.md");
+    fs::write(&links, "[[Old]] and [[New]]").unwrap();
+    let reopen = || {
+        let catalog = Arc::new(MobileVault::new(
+            Box::new(Directory {
+                root: dir.clone(),
+                lost_reply: true.into(),
+                normalize: Some(|to| to.replace('é', "e\u{301}")),
+                ..Directory::default()
+            }),
+            false,
+        ))
+        .open_catalog("superseded")
+        .unwrap();
+        assert_eq!(wait(&catalog), IndexState::Ready);
+        catalog
+    };
+    let catalog = reopen();
+    assert!(catalog.rename_item("Old.md", "lost").is_err());
+    drop(catalog);
+    fs::write(&links, "[[External]] and [[New]]").unwrap();
+    let catalog = reopen();
+    let pending = catalog.pending_relocation().unwrap();
+    assert_eq!(pending, ["Old.md", "lost.md", "Links.md"]);
+    assert_eq!(
+        catalog.rename_item("Title.md", "Named").unwrap().path,
+        "Named.md"
+    );
+    assert_eq!(
+        catalog.move_item("Named.md", "Folder").unwrap().path,
+        "Folder/Named.md"
+    );
+    assert_eq!(catalog.pending_relocation().unwrap(), pending);
+    drop(catalog);
+    let catalog = reopen();
+    assert_eq!(catalog.pending_relocation().unwrap(), pending);
+    let renamed = catalog.rename_item("New.md", "Réunion").unwrap();
+    assert_eq!(renamed.path, "Re\u{301}union.md");
+    assert_eq!(
+        fs::read_to_string(&links).unwrap(),
+        "[[External]] and [[Réunion]]"
+    );
+    assert_eq!(catalog.pending_relocation().unwrap(), pending);
+    assert!(!catalog.acknowledge_relocation(&["stale".into()]).unwrap());
+    assert!(catalog.acknowledge_relocation(&pending).unwrap());
+    assert_eq!(catalog.pending_relocation().unwrap(), Vec::<String>::new());
+    fs::write(dir.join("Folder/Named.md"), "[[Named]]").unwrap();
+    catalog.refresh().unwrap();
+    assert!(catalog.rename_item("Folder/Named.md", "Départ").is_err());
+    let active = catalog.pending_relocation().unwrap();
+    assert_eq!(
+        active,
+        ["Folder/Named.md", "Folder/Départ.md", "Folder/Départ.md"]
+    );
+    assert!(!catalog.acknowledge_relocation(&active).unwrap());
+    drop(catalog);
+    let catalog = reopen();
+    assert_eq!(catalog.pending_relocation().unwrap(), Vec::<String>::new());
+    assert_eq!(
+        fs::read_to_string(&links).unwrap(),
+        "[[External]] and [[Réunion]]"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("Folder/De\u{301}part.md")).unwrap(),
+        "[[Départ]]"
+    );
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

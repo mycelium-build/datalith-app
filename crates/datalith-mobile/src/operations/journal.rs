@@ -183,8 +183,14 @@ fn read_plan(path: &Path) -> Result<MovePlan, VaultError> {
     })
 }
 
-pub(super) fn apply_links(vault: &MobileVault, changes: &[Change], result: &mut Relocation) {
+pub(super) fn apply_links(
+    vault: &MobileVault,
+    changes: &[Change],
+    requested: &str,
+    result: &mut Relocation,
+) {
     for (target, expected, replacements) in changes {
+        let target = super::rebase(target, requested, &result.path);
         let update = || {
             let content = vault.read_text(target.clone())?;
             let occurrences = links::occurrences(&content);
@@ -208,14 +214,56 @@ pub(super) fn apply_links(vault: &MobileVault, changes: &[Change], result: &mut 
             Ok(())
         };
         if update().is_ok() {
-            result.updated.push(target.clone());
+            result.updated.push(target);
         } else {
-            result.failed.push(target.clone());
+            result.failed.push(target);
         }
     }
 }
 
+fn reported_paths(path: &Path) -> Result<Vec<String>, VaultError> {
+    let (from, to, _, changes, stage) = read_plan(path)?;
+    let mut paths = vec![from, to];
+    paths.extend(stage);
+    paths.extend(changes.into_iter().map(|(target, ..)| target));
+    Ok(paths)
+}
+
 impl MobileCatalog {
+    fn oldest_notice(&self) -> Result<Option<std::path::PathBuf>, VaultError> {
+        let dir = self.index.root().join("relocation-notices");
+        if !dir.try_exists().map_err(unavailable)? {
+            return Ok(None);
+        }
+        let mut paths = Vec::new();
+        for entry in fs::read_dir(dir).map_err(unavailable)? {
+            let path = entry.map_err(unavailable)?.path();
+            if path.extension().is_some_and(|s| s == "json") {
+                paths.push(path);
+            }
+        }
+        Ok(paths.into_iter().min())
+    }
+
+    fn archive_move(&self, journal: &Path) -> Result<(), VaultError> {
+        if !journal.try_exists().map_err(unavailable)? {
+            return Ok(());
+        }
+        let dir = self.index.root().join("relocation-notices");
+        fs::create_dir_all(&dir).map_err(unavailable)?;
+        let time = std::time::UNIX_EPOCH
+            .elapsed()
+            .map_err(unavailable)?
+            .as_nanos();
+        let notice = dir.join(format!("{time:039}.json"));
+        if notice.try_exists().map_err(unavailable)? {
+            return Err(VaultError::Conflict);
+        }
+        // Never replay an obsolete plan over a later move. Keep its exact
+        // report across restarts until the app acknowledges what it showed.
+        fs::rename(journal, notice).map_err(unavailable)
+    }
+
     pub(super) fn prepare_move(
         &self,
         from: &str,
@@ -225,9 +273,6 @@ impl MobileCatalog {
     ) -> Result<Vec<Change>, VaultError> {
         let root = self.index.root();
         let journal = root.join("relocation.json");
-        if journal.try_exists().map_err(unavailable)? {
-            return Err(VaultError::Conflict);
-        }
         let edits = file_ops::rename_edits(&self.index, &root.join(from), &root.join(to))
             .map_err(unavailable)?;
         let mut changes = Vec::new();
@@ -240,6 +285,7 @@ impl MobileCatalog {
             ));
         }
         let data = serde_json::to_vec(&(from, to, folder, &changes, stage)).map_err(unavailable)?;
+        self.archive_move(&journal)?;
         file_ops::write_atomic(&journal, &data).map_err(unavailable)?;
         Ok(changes)
     }
@@ -260,8 +306,8 @@ impl MobileCatalog {
         validate(&from)?;
         validate(&to)?;
         let entries = vault.entries()?;
-        let before = entries.iter().any(|e| e.path == from && e.folder == folder);
-        let after = entries.iter().any(|e| e.path == to && e.folder == folder);
+        let before = super::listed_path(&entries, &from, folder)?.is_some();
+        let after = super::listed_path(&entries, &to, folder)?;
         if let Some(stage) = stage
             && entries
                 .iter()
@@ -271,25 +317,25 @@ impl MobileCatalog {
             super::check_destination(&entries, &from)?;
             vault.provider.rename(stage.clone(), from.clone())?;
             let list = vault.entries()?;
-            if !list.iter().any(|e| e.path == from && e.folder == folder)
+            if super::listed_path(&list, &from, folder)?.is_none()
                 || list.iter().any(|e| e.path == stage)
             {
                 return Err(VaultError::Conflict);
             }
             return self.finish_move();
         }
-        if before && !after {
+        if before && after.is_none() {
             return self.finish_move();
         }
-        if before || !after {
+        if before {
             return Err(VaultError::Conflict);
         }
         let mut result = Relocation {
-            path: to,
+            path: after.ok_or(VaultError::Conflict)?,
             updated: Vec::new(),
             failed: Vec::new(),
         };
-        apply_links(vault, &changes, &mut result);
+        apply_links(vault, &changes, &to, &mut result);
         if !result.failed.is_empty() {
             return Err(VaultError::Conflict);
         }
@@ -335,20 +381,39 @@ impl MobileCatalog {
         Ok(copies)
     }
 
-    /// An interrupted move still awaiting recovery, with the old and new names
-    /// followed by any temporary path and backlink sources to check.
-    /// Retry with refresh after resolving conflicts.
+    /// The oldest archived notice, or the move still being retried on refresh.
+    /// The old and new names precede any temporary path and backlink sources.
     /// # Errors
     /// Returns an error if the private journal is unreadable.
     pub fn pending_relocation(&self) -> Result<Vec<String>, VaultError> {
+        if self.session.is_none() {
+            return Ok(Vec::new());
+        }
+        let _lock = self.operation_lock()?;
+        if let Some(notice) = self.oldest_notice()? {
+            return reported_paths(&notice);
+        }
         let path = self.index.root().join("relocation.json");
         if !path.try_exists().map_err(unavailable)? {
             return Ok(Vec::new());
         }
-        let (from, to, _, changes, stage) = read_plan(&path)?;
-        let mut paths = vec![from, to];
-        paths.extend(stage);
-        paths.extend(changes.into_iter().map(|(target, ..)| target));
-        Ok(paths)
+        reported_paths(&path)
+    }
+
+    /// Pass the exact list shown to the user. False means it changed or is
+    /// still active. On true, check again for another notice.
+    /// # Errors
+    /// Requires a writable provider and access to the private journal.
+    pub fn acknowledge_relocation(&self, paths: &[String]) -> Result<bool, VaultError> {
+        let _guard = self.vault()?.writable()?;
+        let _lock = self.operation_lock()?;
+        let Some(notice) = self.oldest_notice()? else {
+            return Ok(false);
+        };
+        if reported_paths(&notice)? != paths {
+            return Ok(false);
+        }
+        fs::remove_file(notice).map_err(unavailable)?;
+        Ok(true)
     }
 }

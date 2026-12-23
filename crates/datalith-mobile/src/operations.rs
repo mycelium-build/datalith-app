@@ -137,6 +137,23 @@ impl Deleted {
     }
 }
 
+// A provider may change Unicode composition, but never accept a different
+// case or pick arbitrarily between two distinct directory entries.
+fn listed_path(
+    entries: &[Entry],
+    requested: &str,
+    folder: bool,
+) -> Result<Option<String>, VaultError> {
+    let nfc = icu_normalizer::ComposingNormalizerBorrowed::new_nfc();
+    let key = nfc.normalize(requested);
+    let mut matches = entries.iter().filter(|e| nfc.normalize(&e.path) == key);
+    let found = matches.next();
+    if matches.next().is_some() {
+        return Err(VaultError::Conflict);
+    }
+    Ok(found.filter(|e| e.folder == folder).map(|e| e.path.clone()))
+}
+
 impl MobileVault {
     fn case_stage(
         &self,
@@ -191,9 +208,7 @@ impl MobileVault {
         let second = check_destination(&list, to)
             .and_then(|()| self.provider.rename(stage.to_owned(), to.to_owned()));
         let list = self.entries()?;
-        if !list.iter().any(|e| e.path == stage)
-            && list.iter().any(|e| e.path == to && e.folder == folder)
-        {
+        if !list.iter().any(|e| e.path == stage) && listed_path(&list, to, folder)?.is_some() {
             return Ok(());
         }
         if list.iter().any(|e| e.path == stage && e.folder == folder)
@@ -397,22 +412,27 @@ impl MobileCatalog {
             }
             return Err(error);
         }
-        let after = vault.provider.list()?;
-        if after.iter().any(|e| e.path == path)
-            || !after
-                .iter()
-                .any(|e| e.path == new && e.folder == item.folder)
-        {
+        let after = vault.entries()?;
+        // An existing sibling in another composition is a distinct file.
+        let nfc = icu_normalizer::ComposingNormalizerBorrowed::new_nfc();
+        let original = nfc.normalize(path);
+        if after.iter().any(|e| {
+            e.path == path
+                || (nfc.normalize(&e.path) == original
+                    && !entries.iter().any(|old| old.path == e.path))
+        }) {
             return Err(VaultError::Conflict);
         }
-        journal::apply_links(vault, &changes, &mut result);
+        result.path = listed_path(&after, &new, item.folder)?.ok_or(VaultError::Conflict)?;
+        journal::apply_links(vault, &changes, &new, &mut result);
         self.finish_move()?;
-        result
-            .failed
-            .extend(self.skipped_files().iter().map(|p| rebase(p, path, &new)));
+        result.failed.extend(
+            self.skipped_files()
+                .iter()
+                .map(|p| rebase(p, path, &result.path)),
+        );
         result.failed.sort();
         result.failed.dedup();
-        result.path = new;
         Self::relocated(vault, &entries, path, &result);
         Ok(result)
     }
