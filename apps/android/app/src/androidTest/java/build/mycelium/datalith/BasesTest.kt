@@ -277,6 +277,39 @@ class BasesTest {
         }
     }
 
+    @Test fun undoDefinitionRestoresTheStartOfEditingAcrossAutosaves() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val folder = Folder(compose.activity, tree)
+        val path = "${UUID.randomUUID()}.base"
+        val original = "views: [{type: table, name: Original, order: [file.name]}]\n"
+        folder.create(path, false, original.toByteArray())
+        try {
+            session { vault ->
+                compose.runOnIdle { vault.open(tree) }
+                show(vault, path)
+                button(TextKey.EDIT).performClick()
+                await { vault.editing && !vault.busy }
+                val field = compose.onNode(hasSetTextAction())
+                for (value in listOf(original.replace("Original", "First"), "views: [", original.replace("Original", "Final"))) {
+                    field.performTextReplacement(value)
+                    await { vault.source == value }
+                    folder.list()
+                    assertEquals(value, String(folder.read(path)))
+                }
+                button(TextKey.SAVE).performClick()
+                await { !vault.busy && !vault.editing }
+                compose.onNodeWithText(text(TextKey.UNDO)).performClick()
+                await { !vault.busy && vault.lastEdit == null }
+                folder.list()
+                assertEquals(original, String(folder.read(path)))
+                assertEquals(original, vault.source)
+            }
+        } finally {
+            folder.list()
+            folder.delete(path, folder.read(path))
+        }
+    }
+
     @Test fun invalidDefinitionCanBeSavedReopenedAndUndone() {
         val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
         val folder = Folder(compose.activity, tree)

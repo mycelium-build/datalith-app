@@ -234,6 +234,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     val composing get() = draft != null
     internal var cell by mutableStateOf<CellInput?>(null)
         private set
+    private var definitionOriginal: String? = null
     internal var lastEdit by mutableStateOf<BaseEdit?>(null)
     var conflict by mutableStateOf(false)
     var restoredDraft by mutableStateOf(false)
@@ -396,6 +397,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         cell = null
         conflict = false
         editor = null
+        definitionOriginal = null
         lastEdit = null
         positions.clear()
         lastRevealed = null
@@ -653,6 +655,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     }
 
     private fun startEditor(value: String, anchor: Int) {
+        definitionOriginal = source.takeIf { current?.icon == "base" }
         lateinit var bound: Editor
         bound = Editor(value, TextRange(anchor.coerceIn(0, value.length)), current?.icon == "note") {
             if (editor === bound) changeInput(it)
@@ -731,16 +734,15 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         val target = core ?: return false
         check(active.path == current?.path && active.expected == source)
         try {
-            val definition = current?.icon == "base"
+            val original = definitionOriginal
             val change = withContext(Dispatchers.IO) {
-                if (definition && validateBase(value) == null) {
-                    target.editBase(active.path, active.expected, value).also { it.save() }
-                } else {
-                    target.save(active.path, active.expected, value)
-                    null
-                }
+                val undo = if (original != null && value != original && validateBase(value) == null) {
+                    target.editBase(active.path, original, value)
+                } else null
+                target.save(active.path, active.expected, value)
+                undo
             }
-            if (core === target && definition) lastEdit = change
+            if (core === target && original != null) lastEdit = change
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -878,6 +880,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         restoredDraft = false
         cell = null
         editor = null
+        definitionOriginal = null
         conflict = false
     }
 
