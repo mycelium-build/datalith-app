@@ -78,6 +78,18 @@ final class AutosaveTests: XCTestCase {
     XCTAssertNil(try TaskDraft.read(at: url, source: "Billets\nTrain"))
   }
 
+  @MainActor func testSourceKeyboardTraits() throws {
+    for note in [true, false] {
+      let editor = SourceEditor(document: try writer(), note: note)
+      let view = editor.makeTextView(coordinator: editor.makeCoordinator())
+      XCTAssertEqual(view.smartQuotesType, .no)
+      XCTAssertEqual(view.smartDashesType, .no)
+      XCTAssertEqual(view.smartInsertDeleteType, .no)
+      XCTAssertEqual(view.autocorrectionType, .default)
+      XCTAssertEqual(view.inlinePredictionType, .default)
+    }
+  }
+
   func testCatalogTimings() async throws {
     for number in 1..<2000 {
       let value =

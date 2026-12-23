@@ -12,13 +12,19 @@ struct SourceEditor: UIViewRepresentable {
   func makeCoordinator() -> Coordinator { Coordinator(document, note: note) }
 
   func makeUIView(context: Context) -> UITextView {
+    makeTextView(coordinator: context.coordinator)
+  }
+
+  func makeTextView(coordinator: Coordinator) -> UITextView {
     let view = UITextView(usingTextLayoutManager: true)
+    view.smartQuotesType = .no
+    view.smartDashesType = .no
+    view.smartInsertDeleteType = .no
     view.text = document.value
     view.isFindInteractionEnabled = true
     view.backgroundColor = .clear
     view.alwaysBounceVertical = true
     view.selectedRange = document.selection
-    let coordinator = context.coordinator
     view.delegate = coordinator
     view.inputAccessoryView = coordinator.toolbar
     coordinator.toolbar.sizeToFit()
