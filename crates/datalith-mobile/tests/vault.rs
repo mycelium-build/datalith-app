@@ -404,6 +404,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_hanging_read();
     check_deferred();
     check_scan_cost();
+    check_unfinished_definition();
     check_bases();
     check_incremental_catalog();
     fs::remove_dir_all(dir).unwrap();
@@ -2663,5 +2664,40 @@ fn guarded_definition_preserves_drafts_and_recovers_invalid_original() {
     assert!(matches!(change.save(), Err(VaultError::Conflict)));
     assert_eq!(change.source(), edited);
     assert_eq!(fs::read_to_string(&file).unwrap(), "external");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_unfinished_definition() {
+    let dir = scratch("unfinished-base");
+    let path = "Draft.base";
+    let original = "views: [{type: list, name: Notes}]\n";
+    let draft = "# À finir\r\nviews:\r\n  - type: piv\r\n    name: Suivi\r\n";
+    let repaired = draft.replace("piv", "table");
+    fs::write(dir.join(path), original).unwrap();
+    let issue = datalith_mobile::validate_base(draft).unwrap();
+    assert_eq!(issue.line, 3);
+    open(&dir, false)
+        .save(path.into(), original.into(), draft)
+        .unwrap();
+    let vault = Arc::new(open(&dir, false));
+    let catalog = vault.clone().open_catalog(&dir.to_string_lossy()).unwrap();
+    let reopened = vault.read_text(path.into()).unwrap();
+    assert_eq!(reopened, draft);
+    let request = base(&catalog, &reopened, None, BaseState::UnknownView);
+    assert_eq!(request.issue().unwrap().message, issue.message);
+    assert_eq!(request.issue().unwrap().line, 3);
+    vault
+        .clone()
+        .edit_base(path.into(), reopened, repaired.clone())
+        .unwrap()
+        .save()
+        .unwrap();
+    let saved = vault.read_text(path.into()).unwrap();
+    assert_eq!(saved, repaired);
+    let ready = base(&catalog, &saved, None, BaseState::Ready);
+    assert_eq!(ready.views().first().unwrap().name, "Suivi");
+    drop(ready);
+    drop(request);
+    drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }
