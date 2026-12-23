@@ -7,6 +7,7 @@ pub enum VaultError {
     Conflict,
     ReadOnly,
     Unavailable,
+    UnlistedChildren,
 }
 
 impl std::fmt::Display for VaultError {
@@ -14,6 +15,7 @@ impl std::fmt::Display for VaultError {
         f.write_str(&text(match self {
             Self::Conflict => TextKey::Conflict,
             Self::ReadOnly => TextKey::ReadOnly,
+            Self::UnlistedChildren => TextKey::UnlistedChildren,
             Self::Unavailable => TextKey::Unavailable,
         }))
     }
@@ -38,6 +40,7 @@ pub struct DocumentInfo {
 #[uniffi::export(callback_interface)]
 pub trait DocumentProvider: Send + Sync {
     /// # Errors
+    /// Include dot paths or a .unlisted marker under each parent with omitted children.
     /// Fails for an incomplete or ambiguous listing.
     fn list(&self) -> Result<Vec<DocumentInfo>, VaultError>;
     /// # Errors
@@ -73,6 +76,24 @@ pub struct MobileVault {
 }
 
 impl MobileVault {
+    pub(crate) fn listing(&self) -> Result<(Vec<Entry>, Vec<String>), VaultError> {
+        let mut files = Vec::new();
+        let mut folders = Vec::new();
+        let mut excluded = Vec::new();
+        for item in self.provider.list()? {
+            if validate(&item.path).is_err() {
+                excluded.push(item.path);
+                continue;
+            }
+            if item.folder {
+                folders.push(item.path);
+            } else {
+                files.push(item.path);
+            }
+        }
+        Ok((file_tree(files, folders), excluded))
+    }
+
     pub(crate) fn replace(
         &self,
         path: String,
@@ -114,19 +135,9 @@ impl MobileVault {
     }
 
     /// # Errors
-    /// Returns an error if enumeration fails or a provider returns an unsafe path.
+    /// Returns an error if enumeration fails.
     pub fn entries(&self) -> Result<Vec<Entry>, VaultError> {
-        let mut files = Vec::new();
-        let mut folders = Vec::new();
-        for item in self.provider.list()? {
-            validate(&item.path)?;
-            if item.folder {
-                folders.push(item.path);
-            } else {
-                files.push(item.path);
-            }
-        }
-        Ok(file_tree(files, folders))
+        Ok(self.listing()?.0)
     }
 
     /// # Errors

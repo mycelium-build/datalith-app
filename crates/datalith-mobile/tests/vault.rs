@@ -18,9 +18,6 @@ impl DocumentProvider for Directory {
         while let Some(dir) = pending.pop() {
             for item in fs::read_dir(dir).map_err(unavailable)? {
                 let item = item.map_err(unavailable)?.path();
-                if item.file_name().unwrap().to_string_lossy().starts_with('.') {
-                    continue;
-                }
                 let folder = item.is_dir();
                 items.push(DocumentInfo {
                     path: item
@@ -213,6 +210,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     ));
     drop(catalog);
     check_operations(&dir);
+    check_hidden_descendants();
     fs::remove_dir_all(dir).unwrap();
     fs::remove_dir_all(data).unwrap();
 }
@@ -291,4 +289,25 @@ fn check_operations(dir: &Path) {
     assert_eq!(fs::read(dir.join("Work 1/file.bin")).unwrap(), [255, 0, 1]);
     assert!(catalog.delete_item("../other").is_err());
     assert!(catalog.rename_item("Links.md", "../outside").is_err());
+}
+
+fn check_hidden_descendants() {
+    let dir = scratch("hidden");
+    fs::create_dir_all(dir.join("W/Sub")).unwrap();
+    fs::write(dir.join("W/Sub/.secret"), "hidden").unwrap();
+    fs::write(dir.join("W/z.md"), "visible").unwrap();
+    let vault = Arc::new(open(&dir, false));
+    assert_eq!(vault.entries().unwrap().len(), 3);
+    let catalog = vault.open_catalog(&dir.to_string_lossy()).unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    let error = catalog.delete_item("W").unwrap_err();
+    assert!(matches!(error, VaultError::UnlistedChildren));
+    assert_eq!(fs::read_to_string(dir.join("W/z.md")).unwrap(), "visible");
+    assert_eq!(
+        fs::read_to_string(dir.join("W/Sub/.secret")).unwrap(),
+        "hidden"
+    );
+    assert!(catalog.undo_delete().is_err());
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
 }

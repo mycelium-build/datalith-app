@@ -194,7 +194,14 @@ impl MobileCatalog {
     pub fn delete_item(&self, path: &str) -> Result<(), VaultError> {
         let vault = self.vault()?;
         let _guard = vault.writable()?;
-        let items = subtree(vault.entries()?, path)?;
+        let (entries, excluded) = vault.listing()?;
+        let items = subtree(entries, path)?;
+        if excluded
+            .iter()
+            .any(|child| Path::new(child).starts_with(path))
+        {
+            return Err(VaultError::UnlistedChildren);
+        }
         let mut history = self.undo.lock().map_err(unavailable)?;
         let backup = file_ops::deletion_destination(&self.index.root()).map_err(unavailable)?;
         fs::create_dir(&backup).map_err(unavailable)?;
