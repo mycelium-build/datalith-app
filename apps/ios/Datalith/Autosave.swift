@@ -11,6 +11,7 @@ import UIKit
 
   @ObservationIgnored weak var editor: UITextView?
   var selection = NSRange(location: 0, length: 0)
+  var suggestions: [LinkSuggestion] = []
 
   nonisolated static func journalURL(identity: String, path: String, directory: URL) -> URL {
     let digest = SHA256.hash(data: Data((identity + "\0" + path).utf8))

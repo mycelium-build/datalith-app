@@ -10,6 +10,7 @@ struct Document: View {
   @FocusState private var focused: Bool
   @State private var position = ScrollPosition(idType: UInt64.self)
   @State private var visible = ""
+  @State private var readingRoom: CGFloat = 0
   @State private var searching = false
   @State private var confirming = false
   @State private var discardDraft = false
@@ -23,10 +24,39 @@ struct Document: View {
       if let title = vault.newTitle {
         NewTitle(initial: title) { if let file = vault.current { submitTitle(file) } }
       } else if let writer = vault.autosave {
-        SourceEditor(document: writer, note: vault.current?.icon == "note")
-          .frame(maxWidth: Tokens.measure)
-          .padding(.horizontal, Tokens.space4)
-          .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
+        SourceEditor(
+          document: writer, note: vault.current?.icon == "note",
+          catalog: vault.catalog, path: vault.current?.path ?? ""
+        ).id(ObjectIdentifier(writer))
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+          if !writer.suggestions.isEmpty {
+            ScrollView {
+              VStack(spacing: 0) {
+                ForEach(writer.suggestions, id: \.path) { item in
+                  Button {
+                    if let view = writer.editor,
+                      let coordinator = view.delegate as? SourceEditor.Coordinator
+                    {
+                      coordinator.accept(item, in: view)
+                    }
+                  } label: {
+                    VStack(alignment: .leading) {
+                      Text(item.label)
+                      if let detail = item.detail {
+                        Text(detail).font(.caption).foregroundStyle(.secondary)
+                      }
+                    }.frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
+                      .contentShape(Rectangle())
+                  }.buttonStyle(.plain)
+                }
+              }
+            }.frame(height: CGFloat(min(3, writer.suggestions.count)) * Tokens.rowIos).background(
+              .regularMaterial)
+          }
+        }
+        .frame(maxWidth: Tokens.measure)
+        .padding(.horizontal, Tokens.space4)
+        .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
       } else if let file = vault.current {
         ScrollView {
           VStack(alignment: .leading, spacing: Tokens.space3) {
@@ -42,12 +72,20 @@ struct Document: View {
                 .horizontal, Tokens.space6)
             }
           }.frame(maxWidth: Tokens.measure, alignment: .leading).padding(.vertical, Tokens.space6)
-        }.scrollEdgeEffectStyle(.hard, for: .vertical).scrollPosition($position, anchor: .top)
-          .frame(
-            maxWidth: .infinity
-          )
-          .onChange(of: vault.passage?.id) { if vault.passage != nil { options = TaskOptions() } }
-          .onChange(of: options) { position.scrollTo(edge: .top) }
+            .padding(.bottom, readingRoom)
+        }.onScrollGeometryChange(for: CGFloat.self) { geo in
+          let height = geo.containerSize.height - geo.contentInsets.top - geo.contentInsets.bottom
+          return geo.contentSize.height - readingRoom > height
+            ? max(height * 0.45, Tokens.rowIos + Tokens.space6) : 0
+        } action: { _, room in
+          readingRoom = room
+        }
+        .scrollEdgeEffectStyle(.hard, for: .vertical).scrollPosition($position, anchor: .top)
+        .frame(
+          maxWidth: .infinity
+        )
+        .onChange(of: vault.passage?.id) { if vault.passage != nil { options = TaskOptions() } }
+        .onChange(of: options) { position.scrollTo(edge: .top) }
       } else {
         Text(text(key: vault.entries.isEmpty ? .emptyVault : .choose)).frame(
           maxWidth: .infinity, maxHeight: .infinity

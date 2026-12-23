@@ -602,3 +602,38 @@ extension AutosaveTests {
     }
   }
 }
+
+extension AutosaveTests {
+  @MainActor func testEditorTransformsAndUndo() async throws {
+    let save = try writer()
+    let editor = SourceEditor(document: save, note: true)
+    let coordinator = editor.makeCoordinator()
+    let view = editor.makeTextView(coordinator: coordinator)
+    let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first)
+    window.addSubview(view)
+    defer { view.removeFromSuperview() }
+    view.frame = window.bounds
+    view.selectedRange = NSRange(location: 0, length: 8)
+    coordinator.perform(.bold, in: view)
+    XCTAssertEqual(view.text, "**Original**")
+    XCTAssertEqual(save.value, view.text)
+    coordinator.perform(.undo, in: view)
+    XCTAssertEqual(view.text, "Original")
+    coordinator.perform(.redo, in: view)
+    XCTAssertEqual(view.text, "**Original**")
+    let list = "- 🍋\n- parent\n    - child\n- next"
+    view.text = list
+    view.selectedRange = NSRange(location: 7, length: 0)
+    coordinator.perform(.indent, in: view)
+    XCTAssertEqual(view.text, "- 🍋\n    - parent\n        - child\n- next")
+    coordinator.perform(.undo, in: view)
+    XCTAssertEqual(view.text, list)
+    let end = NSRange(location: list.utf16.count, length: 0)
+    view.selectedRange = end
+    XCTAssertFalse(coordinator.textView(view, shouldChangeTextIn: end, replacementText: "\n"))
+    XCTAssertEqual(view.text, list + "\n- ")
+    let success = await save.flush()
+    XCTAssertTrue(success)
+    XCTAssertEqual(try session.readText(path: "Note.md"), list + "\n- ")
+  }
+}
