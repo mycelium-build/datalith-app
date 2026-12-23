@@ -381,13 +381,20 @@ struct Recent: Codable, Identifiable {
         let value = try await Task.detached { try Self.read(entry, core: session) }.value
         guard !Task.isCancelled, !composing else { return }
         passage = hit.map { Passage(hit: $0, query: query) }
-        if let current, current != entry {
+        if let current {
           if travel < 0 {
+            guard history.count >= -travel, history[history.count + travel] == entry else { return }
             forward.append(current)
-            history.removeLast()
-          } else {
+            forward.append(contentsOf: history.suffix(-travel - 1).reversed())
+            history.removeLast(-travel)
+          } else if travel > 0 {
+            guard forward.count >= travel, forward[forward.count - travel] == entry else { return }
             history.append(current)
-            if travel > 0 { forward.removeLast() } else { forward = [] }
+            history.append(contentsOf: forward.suffix(travel - 1).reversed())
+            forward.removeLast(travel)
+          } else if current != entry {
+            history.append(current)
+            forward = []
           }
         }
         source = value

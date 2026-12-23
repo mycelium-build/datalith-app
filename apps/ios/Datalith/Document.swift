@@ -65,14 +65,8 @@ struct Document: View {
             }
           }
         } else {
-          if let previous = vault.history.last {
-            ToolbarItem(placement: .topBarLeading) {
-              Button {
-                vault.select(previous, travel: -1)
-              } label: {
-                commandLabel(.back, "arrow-left")
-              }
-            }
+          if !vault.history.isEmpty {
+            ToolbarItem(placement: .topBarLeading) { travel(back: true) }
           }
           ToolbarItem(placement: .topBarTrailing) {
             Button {
@@ -103,16 +97,8 @@ struct Document: View {
       } else {
         if vault.current != nil {
           ToolbarItemGroup(placement: vertical ? .topBarLeading : .bottomBar) {
-            Button {
-              if let entry = vault.history.last { vault.select(entry, travel: -1) }
-            } label: {
-              commandLabel(.back, "arrow-left")
-            }.disabled(vault.history.isEmpty)
-            Button {
-              if let entry = vault.forward.last { vault.select(entry, travel: 1) }
-            } label: {
-              commandLabel(.forward, "arrow-right")
-            }.disabled(vault.forward.isEmpty)
+            travel(back: true)
+            travel(back: false)
           }
         }
         if vertical { ToolbarSpacer(.flexible, placement: .bottomBar) }
@@ -185,6 +171,35 @@ struct Document: View {
       Button(text(key: .keepEditing), role: .cancel) { focused = true }
       Button(text(key: .discard), role: .destructive, action: discard)
     }
+  }
+
+  private func travel(back: Bool) -> some View {
+    let stack = back ? vault.history : vault.forward
+    let recent = Array(stack.suffix(10).reversed())
+    let sign = back ? -1 : 1
+    let actions = ForEach(Array(recent.enumerated()), id: \.offset) { index, item in
+      Button {
+        vault.select(item, travel: sign * (index + 1))
+      } label: {
+        Label {
+          Text(
+            recent.contains { $0.title == item.title && $0.path != item.path }
+              ? item.path : item.title)
+        } icon: {
+          Pixel(item.icon).image
+        }
+      }
+    }
+    return Menu {
+      actions
+    } label: {
+      commandLabel(back ? .back : .forward, back ? "arrow-left" : "arrow-right")
+    } primaryAction: {
+      if let item = recent.first { vault.select(item, travel: sign) }
+    }
+    .disabled(recent.isEmpty)
+    .menuOrder(.fixed)
+    .accessibilityActions { actions }
   }
 
   private func submitTitle(_ file: Entry) {
