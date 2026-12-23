@@ -382,6 +382,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_scan_parallelism();
     check_canonical_links();
     check_extensionless_links();
+    check_note_priority();
     check_reader();
     check_source_ranges();
     check_suggestions();
@@ -2945,4 +2946,49 @@ fn raw_conflict_copies_preserve_both_versions() {
         "This vault has private drafts or copies. Export them before removing it from Recents."
     );
     fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_note_priority() {
+    use datalith_vault::{CatalogState, VaultCatalog};
+    for suffix in ["png", "base", "todotxt"] {
+        let dir = scratch(&format!("note-priority-{suffix}"));
+        let other = format!("Paris.{suffix}");
+        for file in ["Paris.md", &other] {
+            fs::write(dir.join(file), "").unwrap();
+        }
+        let links = dir.join("Links.md");
+        fs::write(&links, "[[Paris]]").unwrap();
+        let desktop =
+            VaultCatalog::open(&dir, datalith_core::file_types::registered_file_types()).unwrap();
+        let start = std::time::Instant::now();
+        while desktop.state() == CatalogState::Syncing {
+            assert!(start.elapsed().as_secs() < 30);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let resolved = desktop.resolve("Paris").unwrap();
+        assert_eq!(resolved, dir.join("Paris.md"));
+        let files = ["Paris.md".to_string(), other.clone()];
+        let mobile = datalith_mobile::link_path(&files, "Links.md", "Paris");
+        assert_eq!(mobile.as_deref().map(|p| dir.join(p)), Some(resolved));
+        assert_eq!(
+            datalith_mobile::link_path(&files, "Links.md", &other),
+            Some(other)
+        );
+        drop(desktop);
+        let catalog = Arc::new(open(&dir, false))
+            .open_catalog(&dir.to_string_lossy())
+            .unwrap();
+        assert_eq!(wait(&catalog), IndexState::Ready);
+        check_local_link(&catalog, "Links.md", "Paris", "Paris.md");
+        let accepted = catalog
+            .accept_link("Links.md", "[[Par".into(), 5, "Paris.md")
+            .unwrap();
+        assert_eq!(accepted.source, "[[Paris]]");
+        let moved = catalog.rename_item("Paris.md", "Lyon").unwrap();
+        assert_eq!(moved.updated, ["Links.md"]);
+        assert_eq!(moved.failed, Vec::<String>::new());
+        assert_eq!(fs::read_to_string(&links).unwrap(), "[[Lyon]]");
+        drop(catalog);
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

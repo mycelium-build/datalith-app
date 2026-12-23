@@ -162,7 +162,7 @@ impl LinkPaths {
         };
         let nearby = candidates.iter().any(|(key, _)| *key == local);
         let fallback = fallback.as_deref().map(link_key);
-        candidates
+        let matches: Vec<_> = candidates
             .iter()
             .filter(|(key, _)| {
                 if nearby {
@@ -174,7 +174,17 @@ impl LinkPaths {
                 }
             })
             .map(|(_, path)| path.as_str())
-            .collect()
+            .collect();
+        if matches.len() > 1 && Path::new(&local).extension().is_none() {
+            let mut notes = matches
+                .iter()
+                .copied()
+                .filter(|path| FileKind::for_path(Path::new(path)) == Some(FileKind::Markdown));
+            if let (Some(note), None) = (notes.next(), notes.next()) {
+                return vec![note];
+            }
+        }
+        matches
     }
 }
 
