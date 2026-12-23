@@ -119,6 +119,7 @@ extension Vault {
 }
 
 struct TaskEditor: View {
+  @Environment(\.colorScheme) private var scheme
   @Environment(Vault.self) var vault
   @Environment(\.dismiss) var dismiss
   @Environment(\.colors) var colors
@@ -171,7 +172,10 @@ struct TaskEditor: View {
         }
         Button { apply(.child) } label: { commandLabel(.addSubtask, "plus") }
           .disabled(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        Button(role: .destructive) { apply(.delete) } label: { commandLabel(.delete, "trash") }
+        Button(role: .destructive) { apply(.delete) } label: {
+          commandLabel(.delete, "trash")
+            .foregroundStyle(Color(rgba: scheme == .dark ? 0xFF5257FF : 0xD21F07FF))
+        }
       }
       .navigationTitle(text(key: .editTask)).navigationBarTitleDisplayMode(.inline)
       .toolbar {
