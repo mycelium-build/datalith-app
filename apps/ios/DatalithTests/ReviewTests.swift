@@ -76,3 +76,48 @@ final class ReviewTests: XCTestCase {
     XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "Original")
   }
 }
+
+extension ReviewTests {
+  private func index(_ core: MobileVault) async throws -> MobileCatalog {
+    let catalog = try core.openCatalog(identity: identity)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while catalog.state() == .loading && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertEqual(catalog.state(), .ready)
+    return catalog
+  }
+
+  func testHiddenFilesOnlyPreventDeletion() async throws {
+    let provider = Folder(root: root)
+    let core = MobileVault(provider: provider, readOnly: false)
+    let sub = root.appending(component: "Folder")
+    try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: false)
+    try Data().write(to: sub.appending(component: ".DS_Store"))
+    try Data().write(to: sub.appending(component: ".secret.md"))
+    try Data("Public".utf8).write(to: sub.appending(component: "Visible.md"))
+    let catalog = try await index(core)
+    let tree = try core.entries()
+    let folder = try XCTUnwrap(tree.first { $0.path == "Folder" })
+    let note = try XCTUnwrap(tree.first { $0.path == "Note.md" })
+    for action: FileOperation in [
+      .rename(folder, "Renamed"), .move(folder, "Other"), .duplicate(folder), .delete(folder),
+      .rename(note, "Title.md"), .move(note, "Folder"),
+    ] {
+      for path in try provider.dependencies(of: action) {
+        XCTAssertFalse(path.split(separator: "/").contains { $0.hasPrefix(".") })
+        _ = try await provider.requiresDownload(path)
+      }
+    }
+    XCTAssertThrowsError(try catalog.deleteItem(path: folder.path)) {
+      XCTAssertEqual($0 as? VaultError, .UnlistedChildren)
+    }
+    let copy = try catalog.duplicate(path: folder.path)
+    XCTAssertEqual(try core.readText(path: copy + "/Visible.md"), "Public")
+    let renamed = try catalog.renameItem(path: note.path, name: "Title.md")
+    let moved = try catalog.moveItem(path: renamed.path, parent: folder.path)
+    XCTAssertEqual(try core.readText(path: moved.path), "Original")
+    let result = try catalog.renameItem(path: folder.path, name: "Renamed")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: result.path + "/.DS_Store").path))
+  }
+}

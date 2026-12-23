@@ -1619,6 +1619,7 @@ final class Folder: DocumentProvider {
     }
     if !links && !entry.folder { return [entry.path] }
     return try list().compactMap { item in
+      guard !item.path.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { return nil }
       let within = item.path == entry.path || item.path.hasPrefix(entry.path + "/")
       let linked = links && item.path.lowercased().hasSuffix(".md")
       return !item.folder && (within || linked) ? item.path : nil
