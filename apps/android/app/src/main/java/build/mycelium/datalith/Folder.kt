@@ -204,6 +204,12 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         val name = path.substringAfterLast('/')
         val technical = listOf(op.getString("backup"), op.getString("draft"))
         val directory = home(path.substringBeforeLast('/', ""), technical) ?: return
+        // Creation commits only at rename. A kill before publication leaves the source
+        // (or the private editor draft) intact. Never retry under a newly occupied name.
+        if (op.has("new") && !op.has("old")) {
+            child(directory, technical[1])?.let(::remove)
+            return
+        }
         var note = child(directory, name)
         var (backup, draft) = technical.map { child(directory, it) }
         if (note == null && backup != null) {
@@ -294,7 +300,22 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
 
     override fun create(path: String, folder: Boolean, data: ByteArray) = mutating {
         if (lookup(path) != null) throw VaultException.Conflict()
-        children[path] = stage(parent(path), path.substringAfterLast('/'), folder, data)
+        val directory = parent(path)
+        val name = path.substringAfterLast('/')
+        if (folder || data.isEmpty()) {
+            children[path] = stage(directory, name, folder, data)
+            return@mutating
+        }
+        val op = journal.begin(path, null, data)
+        try {
+            val temporary = stage(directory, op.getString("draft"), false, data)
+            checkpoint("copy-staged")
+            if (lookup(path) != null) throw VaultException.Conflict()
+            children[path] = renamed(temporary, name)
+            checkpoint("copy-installed")
+        } finally {
+            tryRecover()
+        }
     }
 
     private fun move(uri: Uri, from: Uri, to: Uri) =

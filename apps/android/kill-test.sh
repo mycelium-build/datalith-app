@@ -92,5 +92,10 @@ for step in prepared created staged backed-up; do core rename $step renamed; don
 for step in prepared created staged backed-up; do core save $step old; done
 for step in installed replay-restored cleaned; do core save $step new; done
 
+for operation in copy duplicate; do
+    for step in created copy-staged; do core "$operation" "$step" old; done
+    core "$operation" copy-installed "$operation"
+done
+
 echo "$cases cases, $failures failures"
 [[ $failures -eq 0 ]]

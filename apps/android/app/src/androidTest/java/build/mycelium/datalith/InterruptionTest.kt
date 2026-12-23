@@ -141,6 +141,8 @@ class InterruptionTest(private val tree: Uri) {
         withCatalog(folder) { session, catalog ->
             val kill = killing(step!!)
             when (arguments.getString("operation")) {
+                "duplicate" -> { hook = kill; catalog.duplicate("$parent/$parent.md") }
+                "copy" -> { hook = kill; session.saveCopy("$parent/$parent.md", String(new)) }
                 "delete" -> { hook = kill; catalog.deleteItem(parent) }
                 "undo" -> { catalog.deleteItem(parent); hook = kill; catalog.undoDelete() }
                 "rename" -> { hook = kill; catalog.renameItem("$parent/$parent.md", "$parent moved") }
@@ -158,14 +160,17 @@ class InterruptionTest(private val tree: Uri) {
             assertEquals(emptyList<String>(), catalog.pendingRelocation())
             while (parent in catalog.undoPaths()) catalog.undoDelete()
             val name = if (expected == "renamed") "$parent moved" else parent
+            val copy = "$parent/$parent 1.md"
+            val extra = if (expected == "duplicate" || expected == "copy") setOf(copy) else emptySet()
+            if (extra.isNotEmpty()) assertArrayEquals(if (expected == "copy") new else old, folder.read(copy))
             assertEquals(
-                setOf(parent, "$parent/$name.md", "$parent/Links.md"),
+                setOf(parent, "$parent/$name.md", "$parent/Links.md") + extra,
                 session.entries().map { it.path }.filter { parent in it || "Datalith-" in it }.toSet(),
             )
             assertEquals("See [[$name]].", session.readText("$parent/Links.md"))
             assertArrayEquals(if (expected == "new") new else old, folder.read("$parent/$name.md"))
         }
-        assertEquals(2, contents(parent).size)
+        assertEquals(if (expected == "duplicate" || expected == "copy") 3 else 2, contents(parent).size)
         discard(parent)
     }
 }
