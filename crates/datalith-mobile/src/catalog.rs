@@ -11,7 +11,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, Weak, mpsc};
+use std::time::Duration;
+
+const MAX_READS: usize = 8;
+const BATCH_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Eq, PartialEq, uniffi::Enum)]
 pub enum IndexState {
@@ -30,6 +34,7 @@ type Versions = HashMap<PathBuf, Option<Revision>>;
 #[derive(Default)]
 struct Inventory {
     tracked: Versions,
+    initial_batch: Option<Snapshot>,
     tree: Option<Vec<Entry>>,
     skipped: BTreeSet<String>,
 }
@@ -56,11 +61,59 @@ impl MobileVault {
         }
     }
 
+    fn scan_read(&self, path: &Path) -> Option<String> {
+        {
+            let mut active = self.reading.lock().ok()?;
+            if active.len() >= MAX_READS || !active.insert(path.to_owned()) {
+                return None;
+            }
+        }
+        let result = self.read_text(path.to_string_lossy().into_owned()).ok();
+        self.reading.lock().ok()?.remove(path);
+        result
+    }
+
+    fn read_batch(
+        self: &Arc<Self>,
+        paths: &BTreeSet<PathBuf>,
+    ) -> Result<mpsc::Receiver<(PathBuf, Option<String>)>, VaultError> {
+        let jobs = Arc::new(Mutex::new(paths.iter().cloned().collect::<Vec<_>>()));
+        let (sender, receiver) = mpsc::sync_channel(0);
+        let occupied = self
+            .reading
+            .lock()
+            .map_err(|_| VaultError::Unavailable)?
+            .len();
+        for _ in 0..MAX_READS.saturating_sub(occupied).min(paths.len()) {
+            let jobs = jobs.clone();
+            let sender = sender.clone();
+            let vault = self.clone();
+            std::thread::Builder::new()
+                .name("catalog-read".into())
+                .spawn(move || {
+                    while let Some(path) = jobs.lock().ok().and_then(|mut queue| queue.pop()) {
+                        // Yield to a pending write, but never hold the mutation lock
+                        // while waiting on provider I/O.
+                        if vault.mutation.lock().is_err() {
+                            break;
+                        }
+                        let body = vault.scan_read(&path);
+                        if sender.send((path, body)).is_err() {
+                            break;
+                        }
+                    }
+                })
+                .map_err(|_| VaultError::Unavailable)?;
+        }
+        Ok(receiver)
+    }
+
     fn snapshot(
-        &self,
+        self: &Arc<Self>,
         inventory: &Mutex<Inventory>,
         previous: &Versions,
-    ) -> Result<Snapshot, VaultError> {
+        mut commit: impl FnMut(Snapshot) -> Result<(), VaultError>,
+    ) -> Result<(), VaultError> {
         let mut files = Snapshot::new();
         let mut seen = Inventory::default();
         let mut names = Vec::new();
@@ -100,37 +153,59 @@ impl MobileVault {
         }
         inventory.lock().map_err(|_| VaultError::Unavailable)?.tree =
             Some(file_tree(names, folders));
+        let mut waiting = BTreeSet::new();
         for (path, revision) in &mut seen.tracked {
             let name = path.to_string_lossy();
             if seen.skipped.contains(name.as_ref()) {
                 files.insert(path.clone(), None);
                 *revision = None;
-                continue;
-            }
-            if revision.is_some() && previous.get(path) == Some(revision) {
-                continue;
-            }
-            self.snapshot_file(&name, &mut files);
-            if let Some(body) = files.get(path)
-                && FileKind::for_path(path).is_some_and(|k| k.capabilities().text_search)
-            {
-                if body.is_none() {
-                    seen.skipped.insert(name.into_owned());
-                }
-                if body.as_ref().is_none_or(|s| {
-                    revision
-                        .as_ref()
-                        .is_some_and(|r| usize::try_from(r.0).ok() != Some(s.len()))
-                }) {
-                    *revision = None;
+            } else if revision.is_none() || previous.get(path) != Some(revision) {
+                if FileKind::for_path(path).is_some_and(|k| k.capabilities().text_search) {
+                    waiting.insert(path.clone());
+                } else {
+                    files.insert(path.clone(), None);
                 }
             }
         }
+        let receiver = self.read_batch(&waiting)?;
+        let mut bytes = 0usize;
+        while !waiting.is_empty() {
+            let Ok((path, body)) = receiver.recv_timeout(Duration::from_secs(2)) else {
+                // Foreign callbacks cannot be cancelled. Abandon this receiver,
+                // keep their slots reserved and retry missing paths next scan.
+                for path in waiting {
+                    seen.skipped.insert(path.to_string_lossy().into_owned());
+                    seen.tracked.insert(path.clone(), None);
+                    files.insert(path, None);
+                }
+                break;
+            };
+            waiting.remove(&path);
+            if body.is_none() {
+                seen.skipped.insert(path.to_string_lossy().into_owned());
+            }
+            if let Some(revision) = seen.tracked.get_mut(&path)
+                && body.as_ref().is_none_or(|s| {
+                    revision
+                        .as_ref()
+                        .is_some_and(|r| usize::try_from(r.0).ok() != Some(s.len()))
+                })
+            {
+                *revision = None;
+            }
+            bytes = bytes.saturating_add(body.as_ref().map_or(0, String::len));
+            files.insert(path, body);
+            if bytes >= BATCH_BYTES {
+                commit(std::mem::take(&mut files))?;
+                bytes = 0;
+            }
+        }
+        commit(files)?;
         let mut current = inventory.lock().map_err(|_| VaultError::Unavailable)?;
         seen.tree = current.tree.take();
         *current = seen;
         drop(current);
-        Ok(files)
+        Ok(())
     }
 
     pub(crate) fn catalogs(&self) -> Vec<Arc<MobileCatalog>> {
@@ -191,13 +266,15 @@ impl MobileVault {
             write!(key, "{byte:02x}").map_err(|_| VaultError::Unavailable)?;
         }
         let root = data.join("mobile-vaults").join(key);
-        let inventory = Arc::new(Mutex::default());
+        let inventory = Arc::new(Mutex::new(Inventory::default()));
         let target = inventory.clone();
-        let session = self.clone();
         let scan = Arc::new(move || {
-            session
-                .snapshot(&target, &Versions::new())
-                .map_err(io::Error::other)
+            target
+                .lock()
+                .map_err(|_| io::Error::other("Inventory lock"))?
+                .initial_batch
+                .take()
+                .ok_or_else(|| io::Error::other("No initial batch"))
         });
         let index = VaultCatalog::prepare_provider(root, scan, registered_file_types())
             .map_err(|_| VaultError::Unavailable)?;
@@ -323,29 +400,47 @@ impl MobileCatalog {
         let root = self.index.root();
         let _lock = cache_lock(&root)?;
         let checkpoint = root.join("versions.json");
-        let previous = take_versions(&checkpoint)?;
-        if let Some((stamp, versions)) = previous
+        let mut reset = true;
+        let versions = if let Some((stamp, stored)) = take_versions(&checkpoint)?
             && self
                 .index
-                .resume_provider(stamp, &versions.keys().map(|p| root.join(p)).collect())
+                .resume_provider(stamp, &stored.keys().map(|p| root.join(p)).collect())
                 .unwrap_or(false)
         {
-            let session = self.session.as_ref().ok_or(VaultError::Unavailable)?;
-            let changed = session.snapshot(&self.inventory, &versions)?;
-            let removed: Vec<_> = {
-                let inventory = self.inventory.lock().map_err(|_| VaultError::Unavailable)?;
-                versions
-                    .into_keys()
-                    .filter(|p| !inventory.tracked.contains_key(p))
-                    .collect()
-            };
-            if !removed.is_empty() || !changed.is_empty() {
+            reset = false;
+            stored
+        } else {
+            Versions::new()
+        };
+        let session = self.session.as_ref().ok_or(VaultError::Unavailable)?;
+        session.snapshot(&self.inventory, &versions, |batch| {
+            // A full reconciliation removes stale keys (including legacy absolute
+            // paths). Append subsequent batches without retaining every body.
+            if reset {
+                self.inventory
+                    .lock()
+                    .map_err(|_| VaultError::Unavailable)?
+                    .initial_batch = Some(batch);
+                self.index.rescan().map_err(|_| VaultError::Unavailable)?;
+                reset = false;
+            } else if !batch.is_empty() {
                 self.index
-                    .update_provider(removed, changed)
+                    .update_provider(Vec::new(), batch)
                     .map_err(|_| VaultError::Unavailable)?;
             }
-        } else {
-            self.index.rescan().map_err(|_| VaultError::Unavailable)?;
+            Ok(())
+        })?;
+        let removed: Vec<_> = {
+            let inventory = self.inventory.lock().map_err(|_| VaultError::Unavailable)?;
+            versions
+                .into_keys()
+                .filter(|p| !inventory.tracked.contains_key(p))
+                .collect()
+        };
+        if !removed.is_empty() {
+            self.index
+                .update_provider(removed, Snapshot::new())
+                .map_err(|_| VaultError::Unavailable)?;
         }
         let inventory = self.inventory.lock().map_err(|_| VaultError::Unavailable)?;
         self.checkpoint(&checkpoint, &inventory.tracked);

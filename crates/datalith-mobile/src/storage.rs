@@ -99,6 +99,7 @@ pub struct MobileVault {
     pub(crate) active: Mutex<Vec<Weak<crate::MobileCatalog>>>,
     read_only: bool,
     pub(crate) mutation: Mutex<()>,
+    pub(crate) reading: Mutex<std::collections::BTreeSet<std::path::PathBuf>>,
 }
 
 impl MobileVault {
@@ -167,6 +168,7 @@ impl MobileVault {
             active: Mutex::default(),
             read_only,
             mutation: Mutex::new(()),
+            reading: Mutex::default(),
         }
     }
 

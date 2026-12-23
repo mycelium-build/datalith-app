@@ -6,7 +6,14 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 #[derive(Default)]
+struct ReadProbe {
+    active: std::sync::atomic::AtomicUsize,
+    peak: std::sync::atomic::AtomicUsize,
+}
+
+#[derive(Default)]
 struct Directory {
+    probe: Option<Arc<ReadProbe>>,
     root: PathBuf,
     revisions: bool,
     offline: Option<String>,
@@ -90,6 +97,13 @@ impl DocumentProvider for Directory {
 
     fn read(&self, path: String) -> Result<Vec<u8>, VaultError> {
         self.pause();
+        if let Some(probe) = &self.probe {
+            use std::sync::atomic::Ordering::Relaxed;
+            let active = probe.active.fetch_add(1, Relaxed).saturating_add(1);
+            probe.peak.fetch_max(active, Relaxed);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            probe.active.fetch_sub(1, Relaxed);
+        }
         self.reads
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if path == "hang.md"
@@ -343,6 +357,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
             .starts_with(b"\x89PNG")
     );
     drop(docs);
+    check_scan_parallelism();
     check_canonical_links();
     check_reader();
     check_source_ranges();
@@ -985,6 +1000,12 @@ fn check_hanging_read() {
         });
         let completed =
             (0..4).all(|_| recv.recv_timeout(std::time::Duration::from_secs(2)).is_ok());
+        assert_eq!(wait(&catalog), IndexState::Ready);
+        assert_eq!(catalog.skipped_files(), ["hang.md"]);
+        assert_eq!(catalog.search("before").unwrap().len(), 1);
+        catalog.refresh().unwrap();
+        assert_eq!(catalog.skipped_files(), ["hang.md"]);
+        assert_eq!(catalog.search("after").unwrap().len(), 1);
         hang.wait();
         assert!(completed, "scan read blocked another callback");
     });
@@ -1904,4 +1925,48 @@ fn check_source_ranges() {
     for expected in ["alias", "child", "read", "🌲", "&"] {
         assert!(seen.iter().any(|s| s == expected), "{expected}: {seen:?}");
     }
+}
+
+fn check_scan_parallelism() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let dir = scratch("parallel");
+    let count = if std::env::var_os("DATALITH_MEASURE_SCAN").is_some() {
+        2000
+    } else {
+        48
+    };
+    for i in 0..count {
+        fs::write(dir.join(format!("{i}.md")), format!("orchard tree{i}")).unwrap();
+    }
+    let probe = Arc::new(ReadProbe::default());
+    let reads = Arc::default();
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            probe: Some(probe.clone()),
+            reads: Arc::clone(&reads),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let now = std::time::Instant::now();
+    let catalog = vault.open_catalog("parallel").unwrap();
+    while catalog.state() == IndexState::Loading {
+        assert!(now.elapsed().as_secs() < 90);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(catalog.state(), IndexState::Ready);
+    let elapsed = now.elapsed();
+    assert_eq!(reads.swap(0, Relaxed), count);
+    let start = std::time::Instant::now();
+    catalog.refresh().unwrap();
+    let peak = probe.peak.load(Relaxed);
+    eprintln!(
+        "READ PROBE {count} notes, peak {peak}, open {elapsed:?}, refresh {:?}",
+        start.elapsed()
+    );
+    assert_eq!(reads.load(Relaxed), count);
+    assert!((2..=8).contains(&peak));
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
 }
