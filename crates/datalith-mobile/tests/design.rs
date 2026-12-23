@@ -171,6 +171,98 @@ fn choices_are_independent_guarded_and_keep_global_fonts() {
         current_theme(true).unwrap().variant.name,
         "Catppuccin Mocha"
     );
+    check_personal_themes();
     assert_eq!(read_settings().unwrap()["reading"], "Spectral");
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_personal_themes() {
+    use datalith_mobile::{
+        VaultError, built_in_themes, choose_theme, current_theme, delete_theme, import_theme,
+        personal_themes, theme_import_limit,
+    };
+    let builtins = built_in_themes();
+    let mut compared = 0usize;
+    for file in
+        std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/themes")).unwrap()
+    {
+        let path = file.unwrap().path();
+        if path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let added = import_theme(std::fs::read(path).unwrap()).unwrap();
+        let family = added.family.strip_suffix(" - Copy").unwrap();
+        for variant in &added.variants {
+            let original = builtins
+                .iter()
+                .find(|t| {
+                    t.family == family && t.name == variant.name.replacen(&added.family, family, 1)
+                })
+                .unwrap();
+            assert_eq!(variant.colors, original.colors, "{}", original.name);
+            assert_eq!(variant.dark, original.dark);
+            assert_eq!(variant.square, original.square);
+            compared = compared.checked_add(1).unwrap();
+        }
+        delete_theme(&added.family, &added.revision).unwrap();
+    }
+    assert_eq!(compared, builtins.len());
+    assert!(personal_themes().unwrap().is_empty());
+    assert!(import_theme(b"{".to_vec()).is_err());
+    assert!(
+        import_theme(vec![
+            b' ';
+            usize::try_from(theme_import_limit())
+                .unwrap()
+                .checked_add(1)
+                .unwrap()
+        ])
+        .is_err()
+    );
+    assert!(
+        import_theme(br#"{"name":"Failed","themes":[{"name":"same"},{"name":"Same"}]}"#.to_vec())
+            .is_err()
+    );
+    let json=serde_json::json!({"name":"Example","themes":[{"mode":"light","radius":-1,"fonts":{"code":3},"colors":{"primary.foreground":"oops","base.red":"red-500/60"},"highlight":{"syntax":{"comment":{"color":"oops"}}}},{"mode":"dark","radius":0,"colors":{"background":"#012f","foreground":"#abcd","border":"blue-500/60","primary.background":"#00GG00"}}]}).to_string();
+    let added = import_theme(json.as_bytes().to_vec()).unwrap();
+    assert_eq!(
+        added.ignored,
+        [
+            "Example Variant 1: colors.primary.foreground",
+            "Example Variant 1: fonts.code",
+            "Example Variant 1: highlight.syntax.comment",
+            "Example Variant 1: radius",
+            "Example Variant 2: colors.primary.background"
+        ]
+    );
+    let night = &added.variants[1];
+    assert!(night.dark && night.square);
+    assert_eq!(night.colors.surface, 0x0011_22ff);
+    assert_eq!(night.colors.text, 0xaabb_ccdd);
+    assert_eq!(night.colors.border & 255, 153);
+    let extra = import_theme(json.as_bytes().to_vec()).unwrap();
+    assert_eq!(extra.family, "Example - Copy");
+    assert_eq!(personal_themes().unwrap().len(), 2);
+    assert!(matches!(
+        delete_theme("Example", &extra.revision),
+        Err(VaultError::Conflict)
+    ));
+    assert!(delete_theme("Datalith", "").is_err());
+    choose_theme(true, current_theme(true).unwrap().saved, night.name.clone()).unwrap();
+    assert_eq!(current_theme(true).unwrap().variant.colors, night.colors);
+    let deleted = delete_theme(&added.family, &added.revision).unwrap();
+    let choice = current_theme(true).unwrap();
+    assert!(choice.message.is_some());
+    assert_eq!(choice.variant.colors, palette(true));
+    assert_eq!(deleted.undo().unwrap().revision, added.revision);
+    assert_eq!(current_theme(true).unwrap().variant.colors, night.colors);
+    assert!(matches!(deleted.undo(), Err(VaultError::Conflict)));
+    let undo = delete_theme(&added.family, &added.revision).unwrap();
+    let new = import_theme(br#"{"name":"Example"}"#.to_vec()).unwrap();
+    assert!(matches!(undo.undo(), Err(VaultError::Conflict)));
+    assert!(matches!(
+        delete_theme("Example", &added.revision),
+        Err(VaultError::Conflict)
+    ));
+    assert_eq!(personal_themes().unwrap()[0].revision, new.revision);
 }

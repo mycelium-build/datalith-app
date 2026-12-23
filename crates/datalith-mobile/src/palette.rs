@@ -22,9 +22,12 @@ pub struct Palette {
 
 use crate::{VaultError, read_settings, set_setting};
 
-struct Inputs {
-    family: &'static str,
-    name: &'static str,
+mod personal;
+pub use personal::*;
+
+struct Inputs<'a> {
+    family: &'a str,
+    name: &'a str,
     dark: bool,
     square: bool,
     surface: u32,
@@ -131,7 +134,7 @@ fn pressed(secondary: u32, dark: bool) -> u32 {
     rgb([r, g, b].map(|v| (v - l).mul_add(scale, target).floor()))
 }
 
-impl Inputs {
+impl Inputs<'_> {
     fn variant(&self) -> ThemeVariant {
         // Quantize the 10% blend steps and 18% priority tint to eight-bit alpha.
         let floor = |color, bg| {
@@ -203,11 +206,21 @@ const fn key(dark: bool) -> &'static str {
     clippy::expect_used,
     reason = "Both defaults are required bundled assets, verified in design tests"
 )]
-fn default_theme(dark: bool) -> &'static Inputs {
+fn default_theme(dark: bool) -> &'static Inputs<'static> {
     BUILT_INS
         .iter()
         .find(|t| t.family == "Datalith" && t.dark == dark)
         .expect("bundled Datalith theme")
+}
+
+fn find_theme(dark: bool, name: &str) -> Result<Option<ThemeVariant>, VaultError> {
+    if let Some(theme) = BUILT_INS.iter().find(|t| t.dark == dark && t.name == name) {
+        return Ok(Some(theme.variant()));
+    }
+    Ok(personal_themes()?
+        .into_iter()
+        .flat_map(|t| t.variants)
+        .find(|v| v.dark == dark && v.name == name))
 }
 
 /// The default before private settings become available.
@@ -224,13 +237,15 @@ pub fn current_theme(dark: bool) -> Result<ThemeChoice, VaultError> {
     let saved = read_settings()?.remove(key(dark));
     let selected = saved
         .as_ref()
-        .and_then(|name| BUILT_INS.iter().find(|t| t.dark == dark && t.name == name));
+        .map(|name| find_theme(dark, name))
+        .transpose()?
+        .flatten();
     let message = saved
         .as_ref()
         .filter(|_| selected.is_none())
         .map(|name| format!("Saved theme “{name}” is not available"));
     Ok(ThemeChoice {
-        variant: selected.unwrap_or_else(|| default_theme(dark)).variant(),
+        variant: selected.unwrap_or_else(|| default_theme(dark).variant()),
         saved,
         message,
     })
@@ -240,7 +255,7 @@ pub fn current_theme(dark: bool) -> Result<ThemeChoice, VaultError> {
 /// Rejects unavailable variants, stale selections and storage failures.
 #[uniffi::export]
 pub fn choose_theme(dark: bool, expected: Option<String>, name: String) -> Result<(), VaultError> {
-    if !BUILT_INS.iter().any(|t| t.dark == dark && t.name == name) {
+    if find_theme(dark, &name)?.is_none() {
         return Err(VaultError::Unavailable);
     }
     set_setting(key(dark).into(), expected, name)

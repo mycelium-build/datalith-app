@@ -48,7 +48,9 @@ pub fn bundle() -> Result<(), Box<dyn std::error::Error>> {
                 continue;
             };
             let id = id.trim_start_matches("- ").replace('`', "");
-            if packages.contains(id.as_str()) {
+            if id == "gpui-component 1.0.0" {
+                writeln!(used, "{line} (named colour values)")?;
+            } else if packages.contains(id.as_str()) {
                 writeln!(used, "{line}")?;
                 found.insert(id);
             }
