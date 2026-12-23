@@ -196,7 +196,9 @@ struct Recent: Codable, Identifiable {
   {
     didSet { UserDefaults.standard.set(try? JSONEncoder().encode(recents), forKey: "recents") }
   }
-  private var root: URL?
+  private var folder: Folder?
+  private var root: URL? { folder?.root }
+  var conflictCopies: [String] = []
   private var core: MobileVault?
   private(set) var catalog: MobileCatalog?
   private(set) var indexState = IndexState.loading
@@ -274,6 +276,23 @@ struct Recent: Codable, Identifiable {
         guard !Task.isCancelled else { return }
         indexState = state
         skipped = unavailable
+        if let folder, let session, !readOnly {
+          let paths = files
+          let result = await Task.detached {
+            folder.preserveVersions(in: session, paths: paths)
+          }.value
+          guard !Task.isCancelled, core === session else { return }
+          if !result.copies.isEmpty {
+            conflictCopies = result.copies
+            let tree = try await Task.detached { try session.entries() }.value
+            guard !Task.isCancelled else { return }
+            entries = tree
+            updateState()
+          }
+          if !result.failed.isEmpty {
+            error = ([text(key: .unavailable)] + result.failed).joined(separator: "\n")
+          }
+        }
       } catch {
         guard !Task.isCancelled else { return }
         indexState = .error
@@ -310,7 +329,8 @@ struct Recent: Codable, Identifiable {
     catalog = nil
     core = nil
     readOnly = true
-    root = nil
+    folder = nil
+    conflictCopies = []
     name = ""
     current = nil
     source = ""
@@ -355,20 +375,20 @@ struct Recent: Codable, Identifiable {
       }
       do {
         let known = recents
-        let (url, recent, locked, session, tree) = try await Task.detached {
+        let (provider, recent, locked, session, tree) = try await Task.detached {
           let url = try resolve()
           guard url.startAccessingSecurityScopedResource() else { throw VaultError.Unavailable }
           let provider = Folder(root: url)
           let recent = try Recent.identify(url, among: known, reopening: reopening)
           let locked = try url.resourceValues(forKeys: [.isWritableKey]).isWritable == false
           let session = MobileVault(provider: provider, readOnly: locked)
-          return (url, recent, locked, session, try session.entries())
+          return (provider, recent, locked, session, try session.entries())
         }.value
         if composing || taskEditing {
           guard recent.id == activeID else { throw VaultError.Unavailable }
           guard !locked else { throw VaultError.Unavailable }
           core = session
-          root = url
+          folder = provider
           name = recent.name
           entries = tree
           catalog = nil
@@ -381,7 +401,7 @@ struct Recent: Codable, Identifiable {
         close()
         core = session
         readOnly = locked
-        root = url
+        folder = provider
         activeID = recent.id
         name = recent.name
         entries = tree
@@ -618,6 +638,13 @@ struct Recent: Codable, Identifiable {
 
 }
 
+protocol ConflictVersion: AnyObject {
+  var url: URL { get }
+  var isResolved: Bool { get set }
+}
+
+extension NSFileVersion: ConflictVersion {}
+
 final class Folder: DocumentProvider {
   let root: URL
   init(root: URL) { self.root = root }
@@ -662,6 +689,34 @@ final class Folder: DocumentProvider {
     }
     if let coordination { throw coordination }
     return try result.get()
+  }
+
+  private static func unresolved(_ url: URL) throws -> [ConflictVersion] {
+    let metadata = try url.resourceValues(forKeys: [.ubiquitousItemHasUnresolvedConflictsKey])
+    guard metadata.ubiquitousItemHasUnresolvedConflicts == true else { return [] }
+    return NSFileVersion.unresolvedConflictVersionsOfItem(at: url) ?? []
+  }
+
+  func preserveVersions(
+    in session: MobileVault, paths: [String],
+    versions: (URL) throws -> [ConflictVersion] = Folder.unresolved
+  ) -> (copies: [String], failed: [String]) {
+    var copies = [String]()
+    var failed = [String]()
+    for path in paths {
+      do {
+        let conflicts = try versions(url(path))
+        for version in conflicts where !version.isResolved {
+          do {
+            let data = try coordinatedRead(version.url) { try Data(contentsOf: $0) }
+            guard let source = String(data: data, encoding: .utf8) else { throw VaultError.Unavailable }
+            copies.append(try session.saveCopy(path: path, data: source))
+            version.isResolved = true
+          } catch { failed.append(path) }
+        }
+      } catch { failed.append(path) }
+    }
+    return (copies, failed)
   }
 
   func list() throws -> [DocumentInfo] {

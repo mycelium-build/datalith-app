@@ -33,6 +33,16 @@ struct FirstLaunch: View {
         Button(text(key: .pickAgain)) { picking = true }
         Button(text(key: .close), role: .cancel) {}
       }
+      .alert(
+        text(key: .conflictCopies),
+        isPresented: Binding(
+          get: { !vault.conflictCopies.isEmpty },
+          set: { if !$0 { vault.conflictCopies = [] } })
+      ) {
+        Button(text(key: .close), role: .cancel) {}
+      } message: {
+        Text(vault.conflictCopies.joined(separator: "\n"))
+      }
       .onChange(of: fonts.error, initial: true) {
         if let message = fonts.error {
           vault.error = message

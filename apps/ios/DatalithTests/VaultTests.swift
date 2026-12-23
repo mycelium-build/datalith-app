@@ -3,6 +3,38 @@ import XCTest
 @testable import Datalith
 
 final class VaultTests: XCTestCase {
+  private final class LocalVersion: ConflictVersion {
+    let url: URL
+    var isResolved = false
+    init(_ url: URL) { self.url = url }
+  }
+
+  func testUnresolvedVersionsBecomeVisibleCopies() throws {
+    let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let folder = Folder(root: root)
+    let session = MobileVault(provider: folder, readOnly: false)
+    try folder.create(path: "Note.md", folder: false, data: Data("current".utf8))
+    let versions = try ["first", "second"].map { value in
+      let file = root.appending(component: "." + value)
+      try Data(value.utf8).write(to: file)
+      return LocalVersion(file)
+    }
+    let missing = LocalVersion(root.appending(component: ".gone"))
+    let result = folder.preserveVersions(in: session, paths: ["Note.md"]) { _ in
+      [missing] + versions
+    }
+    XCTAssertEqual(result.copies.count, 2)
+    XCTAssertEqual(result.failed, ["Note.md"])
+    let files = try session.entries().filter(\.readable)
+    XCTAssertEqual(files.count, 3)
+    XCTAssertEqual(try session.readText(path: "Note.md"), "current")
+    XCTAssertEqual(try Set(files.map { try session.readText(path: $0.path) }), ["current", "first", "second"])
+    XCTAssertTrue(versions.allSatisfy(\.isResolved))
+    XCTAssertFalse(missing.isResolved)
+  }
+
   func testAccentedOperations() async throws {
     for name in ["Été", "E\u{301}te\u{301}"] {
       let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
