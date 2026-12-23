@@ -87,9 +87,9 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) 
     val label = name?.takeIf { views.isNotEmpty() } ?: selected ?: text(TextKey.VIEWS)
     Column(Modifier.fillMaxSize()) {
         FlowRow(Modifier.fillMaxWidth().padding(start = Tokens.space4, top = Tokens.space4, end = Tokens.space2),
-            horizontalArrangement = Arrangement.End, itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(file.title, Modifier.weight(1f).padding(vertical = Tokens.space2), style = LocalFonts.current.title())
-            Box {
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            Title(file.title, Modifier.padding(vertical = Tokens.space2))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                 TextButton({ menu = true }, Modifier.named(TextKey.VIEWS), enabled = views.isNotEmpty() && current == null && !vault.busy,
                     colors = neutralButtonColors()) {
                     Text(label, Modifier.weight(1f, fill = false))

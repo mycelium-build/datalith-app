@@ -18,6 +18,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.Dp
@@ -140,7 +143,8 @@ fun Title(value: String, modifier: Modifier = Modifier, level: Int = 0, serif: B
             }
         }
         // An unbroken name wider than the screen at the minimum size stays readable by scrolling.
-        Text(lines, Modifier.horizontalScroll(rememberScrollState()), style = fitted, softWrap = false)
+        Text(lines, Modifier.horizontalScroll(rememberScrollState()).semantics { text = AnnotatedString(value) },
+            style = fitted, softWrap = false)
     }
 }
 
