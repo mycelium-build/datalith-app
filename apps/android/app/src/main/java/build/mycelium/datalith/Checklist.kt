@@ -22,7 +22,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import build.mycelium.datalith.core.*
 import java.time.LocalDate
 
-fun LazyListScope.checklist(vault: Vault, options: TaskOptions, list: TaskList) {
+fun LazyListScope.checklist(vault: Vault, options: TaskOptions, list: TaskList, highlighted: Int?) {
     item {
         Column(Modifier.padding(horizontal = Tokens.space4, vertical = Tokens.space2)
             .semantics { liveRegion = LiveRegionMode.Polite }) {
@@ -33,8 +33,8 @@ fun LazyListScope.checklist(vault: Vault, options: TaskOptions, list: TaskList) 
             if (list.rows.isEmpty()) Text(text(TextKey.NO_TASKS))
         }
     }
-    items(list.rows, key = { it.line.toLong() }) { row ->
-        Column(Modifier.animateItem()) {
+    itemsIndexed(list.rows, key = { _, row -> row.line.toLong() }) { index, row ->
+        Column(Modifier.animateItem().passage(highlighted == index + 2)) {
             TaskItem(row, vault)
             HorizontalDivider(color = rgba(colors().hairline))
         }

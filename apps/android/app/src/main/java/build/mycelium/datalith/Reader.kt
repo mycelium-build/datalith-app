@@ -15,10 +15,10 @@ import build.mycelium.datalith.core.Paragraph
 import build.mycelium.datalith.core.Reading
 import build.mycelium.datalith.core.TextKey
 
-fun LazyListScope.note(vault: Vault, reading: Reading) {
+fun LazyListScope.note(vault: Vault, reading: Reading, highlighted: Int?) {
     val margin = Tokens.space4 + Tokens.space1
     if (reading.properties.isNotEmpty()) item {
-        Column(Modifier.fillMaxWidth().padding(horizontal = margin, vertical = Tokens.space2)
+        Column(Modifier.passage(highlighted == 1).fillMaxWidth().padding(horizontal = margin, vertical = Tokens.space2)
             .background(rgba(colors().surfaceSunken)).padding(horizontal = Tokens.space4)) {
             reading.properties.forEach { property ->
                 Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid).padding(vertical = Tokens.space3)) {
@@ -29,11 +29,12 @@ fun LazyListScope.note(vault: Vault, reading: Reading) {
             }
         }
     }
-    items(reading.paragraphs) { paragraph ->
+    val headers = if (reading.properties.isEmpty()) 1 else 2
+    itemsIndexed(reading.paragraphs) { index, paragraph ->
         val fonts = LocalFonts.current
         val style = if (paragraph.heading > 0u) fonts.title(paragraph.heading.toInt(), fonts.serifHeadings)
             else fonts.body(role = TextKey.READING)
-        Text(formatted(vault, paragraph), style = style, modifier = Modifier.fillMaxWidth()
+        Text(formatted(vault, paragraph), style = style, modifier = Modifier.passage(highlighted == index + headers).fillMaxWidth()
             .padding(horizontal = margin, vertical = Tokens.space2)
             .then(if (paragraph.code) Modifier.background(rgba(colors().surfaceSunken)).padding(Tokens.space3) else Modifier))
     }

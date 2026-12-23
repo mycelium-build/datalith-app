@@ -1,6 +1,7 @@
 package build.mycelium.datalith
 
 import android.content.Intent
+import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -15,19 +16,15 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import build.mycelium.datalith.core.*
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun Document(vault: Vault) {
@@ -37,12 +34,18 @@ fun Document(vault: Vault) {
     val behavior = FloatingToolbarDefaults.exitAlwaysScrollBehavior(FloatingToolbarExitDirection.Bottom)
     val options = remember { TaskOptions() }
     val fonts = LocalFonts.current
-    val reading = remember(vault.source) { if (file?.icon == "note") readNote(vault.source) else null }
+    val source = vault.source
+    val reading = produceState<Reading?>(null, source) {
+        if (file?.icon == "note") value = withContext(Dispatchers.Default) { readNote(source) }
+    }.value
     val context = LocalContext.current
     var reveal by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf(TextFieldState()) }
     val scope = rememberCoroutineScope()
-    val list = if (isList) options.list(vault.source) else null
+    val list = produceState<TaskList?>(null, source, options.filter, options.letter, options.sort,
+        options.reverse, options.query) {
+        if (isList) value = withContext(Dispatchers.Default) { options.list(source) }
+    }.value
     val cancelEdit = confirmDiscard({ draft.text.toString() != vault.source }) { vault.editing = false }
     BackHandler(enabled = vault.editing) { if (!vault.busy) cancelEdit() }
     BackHandler(enabled = !vault.showFiles && !vault.adding && !vault.searching && options.search) {
@@ -59,6 +62,17 @@ fun Document(vault: Vault) {
         Search(vault) { vault.searching = false }
         return
     }
+    val hit = vault.passage
+    val highlighted = remember(hit, reading, list) {
+        if (list == null && reading == null) null else hit?.let { passageIndex(it, vault.query, reading, list) }
+    }
+    LaunchedEffect(hit, highlighted) {
+        if (highlighted != null) {
+            state.scrollToItem(highlighted)
+            kotlinx.coroutines.delay(1800)
+            vault.passage = null
+        }
+    }
     val scroll = if (isList || vault.editing) null else behavior
     val margin = Tokens.space4 + Tokens.space1
     val inset = Tokens.space12 * 2
@@ -74,8 +88,8 @@ fun Document(vault: Vault) {
             LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(top = Tokens.space6, bottom = inset)) {
                 item {
                     Title(file?.title ?: text(TextKey.CHOOSE),
-                        Modifier.padding(horizontal = margin, vertical = Tokens.space2).semantics {
-                            customActions = listOf(CustomAccessibilityAction("Open drawer") {
+                        Modifier.passage(highlighted == 0).padding(horizontal = margin, vertical = Tokens.space2).semantics {
+                            customActions = listOf(CustomAccessibilityAction(text(TextKey.OPEN_DRAWER)) {
                                 vault.showFiles = true
                                 true
                             })
@@ -83,9 +97,9 @@ fun Document(vault: Vault) {
                         serif = file != null && fonts.serifTitle)
                 }
                 when {
-                    list != null -> checklist(vault, options, list)
-                    reading != null -> note(vault, reading)
-                    file != null -> item { Text(vault.source, Modifier.padding(margin), style = fonts.body(role = TextKey.CODE)) }
+                    list != null -> checklist(vault, options, list, highlighted)
+                    reading != null -> note(vault, reading, highlighted)
+                    file?.icon == "base" -> item { Text(vault.source, Modifier.padding(margin), style = fonts.body(role = TextKey.CODE)) }
                 }
             }
         }
@@ -160,67 +174,4 @@ fun Tool(key: TextKey, icon: String, enabled: Boolean = true, action: () -> Unit
 }
 
 @Composable
-private fun Search(vault: Vault, close: () -> Unit) {
-    var query by remember { mutableStateOf("") }
-    var results by remember(query, vault.indexState) { mutableStateOf(emptyList<RankedHit>()) }
-    val focus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    BackHandler(onBack = close)
-    LaunchedEffect(Unit) {
-        focus.requestFocus()
-        keyboard?.show()
-    }
-    LaunchedEffect(query, vault.indexState) {
-        val term = query
-        if (term.isBlank()) return@LaunchedEffect
-        if (vault.indexState == IndexState.ERROR) vault.error = text(TextKey.UNAVAILABLE)
-        if (vault.indexState != IndexState.READY) return@LaunchedEffect
-        try {
-            val hits = vault.search(term)
-            if (query == term && vault.indexState == IndexState.READY) results = hits
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            vault.error = e.localizedMessage ?: text(TextKey.UNAVAILABLE)
-            close()
-        }
-    }
-    Column(Modifier.fillMaxSize().systemBarsPadding().displayCutoutPadding().imePadding()) {
-        Row(Modifier.padding(Tokens.space3), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus),
-                singleLine = true, shape = RectangleShape, placeholder = { Text(text(TextKey.SEARCH)) })
-            Tool(TextKey.CLOSE, "close", action = close)
-        }
-        LazyColumn(Modifier.weight(1f), state = key(query) { rememberLazyListState() }) {
-            items(results, key = { it.item.path }) { result ->
-                SearchResult(result) {
-                    vault.select(result.item)
-                    close()
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SearchResult(hit: RankedHit, open: () -> Unit) {
-    val snippet = remember(hit) {
-        buildAnnotatedString {
-            append(hit.snippet)
-            hit.highlights.forEach {
-                addStyle(SpanStyle(fontWeight = FontWeight.Bold), it.start.toInt(), it.end.toInt())
-            }
-        }
-    }
-    ListItem(onClick = open, leadingContent = { Pixel(hit.item.icon) },
-        trailingContent = {
-            Surface(shape = CircleShape, color = rgba(colors().surfaceSunken)) {
-                Text(java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }.format(hit.score), Modifier.padding(horizontal = Tokens.space2),
-                    style = MaterialTheme.typography.labelSmall)
-            }
-        },
-        supportingContent = { Text(snippet, maxLines = 3) }
-    ) {
-        Text(hit.item.path, style = LocalFonts.current.body())
-    }
-}
+fun Modifier.passage(active: Boolean) = if (active) background(rgba(colors().selection)) else this

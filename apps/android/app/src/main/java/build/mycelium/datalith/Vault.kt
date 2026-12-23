@@ -28,6 +28,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
         val session = core
         val identity = activeTree
         val previous = catalog
+        results = null
         indexing?.cancel()
         indexState = IndexState.LOADING
         indexing = scope.launch {
@@ -42,8 +43,10 @@ class Vault(context: Context, private val scope: CoroutineScope) {
                 }
                 catalog = index
                 if (tree != null) entries = tree
-                while (index.state() == IndexState.LOADING) delay(50)
-                indexState = index.state()
+                indexState = withContext(Dispatchers.IO) {
+                    while (index.state() == IndexState.LOADING) delay(50)
+                    index.state()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -61,6 +64,9 @@ class Vault(context: Context, private val scope: CoroutineScope) {
     var failedSave by mutableIntStateOf(0)
     val hasHistory get() = back.isNotEmpty()
     var busy by mutableStateOf(false)
+    var query by mutableStateOf("")
+    var passage by mutableStateOf<RankedHit?>(null)
+    var results by mutableStateOf<List<RankedHit>?>(null)
     var searching by mutableStateOf(false)
     var adding by mutableStateOf(false)
     var editing by mutableStateOf(false)
@@ -115,6 +121,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
     }
 
     fun close() {
+        results = null
         indexing?.cancel()
         catalog?.close()
         catalog = null
@@ -132,6 +139,8 @@ class Vault(context: Context, private val scope: CoroutineScope) {
         editing = false
         adding = false
         searching = false
+        query = ""
+        passage = null
     }
 
     fun open(tree: Uri) = perform {
@@ -155,10 +164,12 @@ class Vault(context: Context, private val scope: CoroutineScope) {
         refreshIndex()
     }
 
-    fun documentation() {
+    fun documentation() = perform {
+        val (note, tree) = withContext(Dispatchers.IO) {
+            openDocumentation() to fileTree(documentationPaths(), emptyList())
+        }
         close()
-        val note = openDocumentation()
-        entries = fileTree(documentationPaths(), emptyList())
+        entries = tree
         name = note.vault
         current = entries.first { it.path == "Welcome.md" }
         source = note.text
@@ -173,9 +184,17 @@ class Vault(context: Context, private val scope: CoroutineScope) {
         return withContext(Dispatchers.Default) { index.search(query) }
     }
 
-    fun follow(target: String) {
-        val path = linkPath(entries.filter { it.readable }.map { it.path }, current?.path.orEmpty(), target)
-        entries.find { it.path == path }?.let { select(it) } ?: run { error = text(TextKey.UNAVAILABLE) }
+    fun openHit(hit: RankedHit) = perform {
+        display(hit.item, 0)
+        passage = hit
+        searching = false
+    }
+
+    fun follow(target: String) = perform {
+        val path = withContext(Dispatchers.Default) {
+            linkPath(entries.filter { it.readable }.map { it.path }, current?.path.orEmpty(), target)
+        }
+        entries.find { it.path == path }?.let { display(it, 0) } ?: run { error = text(TextKey.UNAVAILABLE) }
     }
 
     fun previous() { back.lastOrNull()?.let { select(it, -1) } }
@@ -194,6 +213,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
                 if (travel > 0) forward.removeAt(forward.lastIndex) else forward.clear()
             }
         }
+        passage = null
         source = content
         current = entry
         var parent = entry.parent
