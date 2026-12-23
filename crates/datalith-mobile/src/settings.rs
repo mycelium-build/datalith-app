@@ -41,3 +41,65 @@ pub fn set_setting(key: String, expected: Option<String>, value: String) -> Resu
     let bytes = serde_json::to_vec(&settings).map_err(|_| VaultError::Unavailable)?;
     write_atomic(&path()?, &bytes).map_err(|_| VaultError::Unavailable)
 }
+
+const OPEN_MODE: &str = "openMode";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum OpeningMode {
+    Reading,
+    Editing,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OpeningPreference {
+    pub mode: OpeningMode,
+    pub saved: Option<String>,
+}
+
+/// Reading avoids opening the keyboard on each visit.
+/// # Errors
+/// Returns the storage error if settings cannot be read.
+#[uniffi::export]
+pub fn opening_preference() -> Result<OpeningPreference, VaultError> {
+    let saved = read_settings()?.remove(OPEN_MODE);
+    let mode = if saved.as_deref() == Some("editing") {
+        OpeningMode::Editing
+    } else {
+        OpeningMode::Reading
+    };
+    Ok(OpeningPreference { mode, saved })
+}
+
+/// # Errors
+/// Rejects stale changes and reports storage errors.
+#[uniffi::export]
+pub fn choose_opening_mode(expected: Option<String>, mode: OpeningMode) -> Result<(), VaultError> {
+    let value = match mode {
+        OpeningMode::Editing => "editing",
+        OpeningMode::Reading => "reading",
+    };
+    set_setting(OPEN_MODE.into(), expected, value.into())
+}
+
+/// Use the cached preference for existing notes. Bases and task lists open in
+/// their structured views. Creation enters the editor for any writable text file.
+#[must_use]
+#[uniffi::export]
+pub fn document_mode(
+    preference: OpeningMode,
+    path: &str,
+    read_only: bool,
+    created: bool,
+) -> OpeningMode {
+    use datalith_core::file_types::FileKind;
+    if read_only {
+        return OpeningMode::Reading;
+    }
+    match FileKind::for_path(std::path::Path::new(path)) {
+        Some(FileKind::Markdown | FileKind::TodoTxt | FileKind::Base) if created => {
+            OpeningMode::Editing
+        }
+        Some(FileKind::Markdown) => preference,
+        _ => OpeningMode::Reading,
+    }
+}

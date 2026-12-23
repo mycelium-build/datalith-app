@@ -41,7 +41,7 @@ mod operations;
 pub use operations::{RecoveryCopy, Relocation, UndoOption, private_recovery_copies};
 
 mod settings;
-pub use settings::{read_settings, set_setting};
+pub use settings::*;
 
 mod structured;
 pub use structured::*;
