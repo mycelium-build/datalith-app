@@ -366,7 +366,7 @@ impl MobileCatalog {
                     .to_string_lossy()
                     .into_owned()
             },
-            |s| s.trim_start().to_owned(),
+            |s| s.trim().to_owned(),
         );
         if name.is_some()
             && !folder

@@ -200,6 +200,7 @@ pub fn has_refused_name_character(name: &str) -> bool {
 }
 
 /// Explain the first refusal before preparing a typed name for creation or rename.
+/// Outer spaces are dropped, never refused: keyboards add one after each suggested word.
 #[uniffi::export]
 #[must_use]
 pub fn invalid_name_text(name: &str) -> Option<String> {
@@ -210,7 +211,7 @@ pub fn invalid_name_text(name: &str) -> Option<String> {
             format!("A name cannot contain “{bad}”.")
         });
     }
-    let typed = name.trim_start();
+    let typed = name.trim();
     Some(
         if typed.is_empty() {
             "Enter a name."
@@ -218,8 +219,6 @@ pub fn invalid_name_text(name: &str) -> Option<String> {
             "A name cannot start with a dot."
         } else if typed.ends_with('.') {
             "A name cannot end with a dot."
-        } else if typed.ends_with(char::is_whitespace) {
-            "A name cannot end with a space."
         } else {
             return None;
         }
@@ -254,7 +253,7 @@ pub fn child_name(kind: TextKey, input: &str) -> Option<String> {
     if invalid_name_text(input).is_some() {
         return None;
     }
-    let name = input.trim_start();
+    let name = input.trim();
     let ext = match kind {
         TextKey::NewNote => ".md",
         TextKey::NewTasks => ".todotxt",

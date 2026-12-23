@@ -321,21 +321,22 @@ fn active_styles_follow_markdown_and_utf16_selections() {
 }
 
 #[test]
-fn typed_names_reject_trailing_spaces_before_adding_extensions() {
+fn typed_names_drop_outer_spaces_before_adding_extensions() {
     for kind in [
         TextKey::NewNote,
         TextKey::NewFolder,
         TextKey::NewTasks,
         TextKey::NewBase,
     ] {
-        assert_eq!(child_name(kind, "Report "), None);
+        assert_eq!(child_name(kind, "Report "), child_name(kind, "Report"));
+        assert!(child_name(kind, "Report ").is_some_and(|name| !name.contains(' ')));
     }
 }
 
 #[test]
 fn typed_names_and_existing_leaf_names_have_distinct_rules() {
     use datalith_mobile::{has_refused_name_character, invalid_name_text};
-    for name in ["Café", "  Note", "July 12.05", "📁"] {
+    for name in ["Café", "  Note", "Report ", "July 12.05", "📁"] {
         assert_eq!(invalid_name_text(name), None);
         assert!(child_name(TextKey::NewNote, name).is_some());
         assert!(!has_refused_name_character(name));
@@ -345,7 +346,7 @@ fn typed_names_and_existing_leaf_names_have_distinct_rules() {
         ("   ", "Enter a name."),
         ("  .hidden", "A name cannot start with a dot."),
         ("Report.", "A name cannot end with a dot."),
-        ("Report ", "A name cannot end with a space."),
+        ("Report. ", "A name cannot end with a dot."),
     ] {
         assert_eq!(invalid_name_text(name).as_deref(), Some(reason));
         assert_eq!(child_name(TextKey::NewNote, name), None);

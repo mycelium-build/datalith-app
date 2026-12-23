@@ -625,6 +625,9 @@ fn check_dotted_titles() {
         .rename_item(&note.path, "Meeting 12.05.TODOTXT")
         .unwrap();
     assert_eq!(list.path, "Meeting 12.05.TODOTXT");
+    // A keyboard adds a space after the word it suggests.
+    let suggested = catalog.rename_item(&list.path, "Voyage ").unwrap();
+    assert_eq!(suggested.path, "Voyage.TODOTXT");
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }
