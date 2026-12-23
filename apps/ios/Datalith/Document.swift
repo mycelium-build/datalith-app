@@ -61,6 +61,10 @@ struct Document: View {
       } else if let file = vault.current {
         ScrollView {
           VStack(alignment: .leading, spacing: Tokens.space3) {
+            if vault.olderCopy {
+              Text(text(key: .olderCopy)).font(.caption).foregroundStyle(.secondary)
+                .padding(.horizontal, Tokens.space6)
+            }
             Heading(AttributedString(file.title))
               .padding(.horizontal, Tokens.space6)
               .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
@@ -165,8 +169,10 @@ struct Document: View {
           ToolbarItem(placement: .bottomBar) {
             Button {
               if isList {
-                vault.taskDraft = TaskDraft()
-                focused = true
+                vault.prepareEditor {
+                  vault.taskDraft = TaskDraft()
+                  focused = true
+                }
               } else {
                 vault.beginEditing(near: place.visible)
               }

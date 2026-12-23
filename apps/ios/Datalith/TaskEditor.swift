@@ -77,6 +77,7 @@ struct TaskEditor: View {
       if value != original { ConfirmSwipe(confirming: $confirming) }
     }
     .disabled(vault.busy)
+    .overlay { DownloadProgress() }
     .presentationDetents([.medium, .large])
   }
 }

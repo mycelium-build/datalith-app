@@ -32,13 +32,7 @@ struct FirstLaunch: View {
       .overlay {
         if vault.loading {
           ProgressView(text(key: .loading)).padding(Tokens.space6).background(.regularMaterial)
-        } else if let path = vault.downloading {
-          VStack {
-            ProgressView(text(key: .downloading))
-            Text(path)
-            Button(text(key: .cancel)) { vault.cancelDownload() }
-          }.padding(Tokens.space6).background(.regularMaterial)
-        }
+        } else if !vault.taskEditing { DownloadProgress() }
       }
       .alert(
         text(key: .lostAccess),
@@ -223,6 +217,19 @@ struct VaultChooser: View {
         }.font(fonts.interface.font(18, bold: true)).buttonStyle(.plain)
           .padding(Tokens.space6).frame(maxWidth: Tokens.measure, minHeight: geo.size.height)
       }.frame(maxWidth: .infinity).background(Color(rgba: colors.surfaceBar))
+    }
+  }
+}
+
+struct DownloadProgress: View {
+  @Environment(Vault.self) private var vault
+  var body: some View {
+    if let path = vault.downloading {
+      VStack {
+        ProgressView(text(key: .downloading))
+        Text(path)
+        Button(text(key: .cancel)) { vault.cancelDownload() }
+      }.padding(Tokens.space6).background(.regularMaterial)
     }
   }
 }

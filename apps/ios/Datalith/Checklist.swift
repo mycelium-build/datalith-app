@@ -187,7 +187,9 @@ struct Checklist: View {
               let lines = vault.source.components(separatedBy: "\n")
               guard row.line < lines.count else { return }
               let original = lines[Int(row.line)].trimmingCharacters(in: .whitespacesAndNewlines)
-              vault.taskDraft = TaskDraft(line: row.line, original: original, value: original)
+              vault.prepareEditor {
+                vault.taskDraft = TaskDraft(line: row.line, original: original, value: original)
+              }
             }
           if groups.contains(row.line) {
             let folded = collapsed.contains(row.line)

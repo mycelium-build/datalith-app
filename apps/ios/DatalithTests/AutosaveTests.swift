@@ -726,3 +726,59 @@ extension AutosaveTests {
     while vault.indexState == .loading { try await Task.sleep(for: .milliseconds(10)) }
   }
 }
+
+extension AutosaveTests {
+  func testStaleRenameAndPlaceholderCannotMutate() throws {
+    let cloud = Cloud()
+    let provider = cloud.folder(root)
+    for status in [URLUbiquitousItemDownloadingStatus.downloaded, .notDownloaded] {
+      cloud.state.status = status
+      XCTAssertThrowsError(try provider.rename(from: "Note.md", to: "Moved.md"))
+      XCTAssertThrowsError(try provider.delete(path: "Note.md", expected: Data("Original".utf8)))
+      XCTAssertEqual(try Data(contentsOf: file), Data("Original".utf8))
+    }
+    cloud.state.status = .current
+    try provider.rename(from: "Note.md", to: "Moved.md")
+    XCTAssertEqual(try provider.read(path: "Moved.md"), Data("Original".utf8))
+  }
+}
+
+extension AutosaveTests {
+  @MainActor func testCancelCloudOperationAndEditOnlyCurrentVersion() async throws {
+    let cloud = Cloud()
+    cloud.state.status = .downloaded
+    let provider = cloud.folder(root)
+    let session = MobileVault(provider: provider, readOnly: false)
+    let vault = Vault(core: session, identity: root.path, folder: provider)
+    let entry = try XCTUnwrap(try session.entries().first)
+    vault.current = entry
+    vault.source = "Original"
+    vault.beginEditing()
+    let deadline = ContinuousClock.now + .seconds(5)
+    while vault.downloading == nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertEqual(vault.downloading, "Note.md")
+    XCTAssertFalse(vault.editing)
+    vault.cancelDownload()
+    while vault.busy { await Task.yield() }
+    XCTAssertFalse(vault.editing)
+    XCTAssertNil(vault.downloading)
+    vault.save({ _ in "Wrong" }) { XCTFail("Cancelled write") }
+    while vault.downloading == nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertEqual(vault.downloading, "Note.md")
+    vault.cancelDownload()
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(try session.readText(path: entry.path), "Original")
+    vault.beginEditing()
+    while vault.downloading == nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try Data("From the Mac".utf8).write(to: file)
+    cloud.state.status = .current
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(vault.autosave?.expected, "From the Mac")
+  }
+}

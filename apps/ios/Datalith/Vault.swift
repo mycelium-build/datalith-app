@@ -55,6 +55,7 @@ extension MobileCatalog {
   var loading = false
   var downloading: String?
   func cancelDownload() {
+    preparing?.cancel()
     opening?.cancel()
     downloading = nil
   }
@@ -64,6 +65,7 @@ extension MobileCatalog {
   private var fileKey: String { "lastFile:" + sessionKey }
   var current: Entry? {
     didSet {
+      if oldValue != current { olderCopy = false }
       if !name.isEmpty { UserDefaults.standard.set(current?.path, forKey: fileKey) }
     }
   }
@@ -145,7 +147,68 @@ extension MobileCatalog {
   var conflict = false
   var copyFailed = false
 
+  private var preparing: Task<Void, Error>?
+  private(set) var olderCopy = false
+
+  private func prepare(_ paths: [String]) async -> Bool {
+    guard let folder else { return true }
+    let task = Task {
+      for path in paths {
+        try Task.checkCancellation()
+        if try await folder.requiresDownload(path) {
+          downloading = path
+          try await folder.waitForCurrent(path, timeout: .seconds(30))
+        }
+      }
+      try Task.checkCancellation()
+    }
+    preparing = task
+    defer {
+      preparing = nil
+      downloading = nil
+    }
+    do {
+      try await task.value
+      return !task.isCancelled
+    } catch {
+      if !task.isCancelled { self.error = text(key: .currentUnavailable) }
+      return false
+    }
+  }
+
+  func prepareEditor(_ action: @escaping () -> Void) {
+    guard !readOnly, let core, let current, !busy else { return }
+    cancelDownload()
+    busy = true
+    let original = source
+    Task {
+      defer { busy = false }
+      guard await prepare([current.path]), self.core === core, self.current == current else { return }
+      do {
+        let latest = try await Task.detached { try core.readText(path: current.path) }.value
+        guard self.core === core, self.current == current, autosave == nil, taskDraft == nil else { return }
+        olderCopy = false
+        source = latest
+        if current.icon == "todo", !original.utf8.elementsEqual(latest.utf8) {
+          error = text(key: .conflict)
+          return
+        }
+        action()
+      } catch {
+        if self.core === core, self.current == current { self.error = text(key: .currentUnavailable) }
+      }
+    }
+  }
+
   func beginEditing(near anchor: NoteAnchor? = nil, missing: Bool = false) {
+    if missing { startEditing(near: anchor, missing: true); return }
+    let before = source
+    prepareEditor {
+      self.startEditing(near: self.source.utf8.elementsEqual(before.utf8) ? anchor : nil, missing: false)
+    }
+  }
+
+  private func startEditing(near anchor: NoteAnchor?, missing: Bool) {
     guard !readOnly, let core, let current, let activeID else { return }
     cancelDownload()
     do {
@@ -355,7 +418,9 @@ extension MobileCatalog {
   }
   private var core: MobileVault?
 
-  init(core: MobileVault? = nil, identity: String? = nil) {
+  init(core: MobileVault? = nil, identity: String? = nil, folder: Folder? = nil) {
+    self.folder = folder
+    if folder != nil { readOnly = false }
     self.core = core
     activeID = identity
   }
@@ -712,6 +777,7 @@ extension MobileCatalog {
         source = value
         current = entry
         awaitingCurrent?.cancel()
+        olderCopy = stale
         if stale, let provider, let session {
           observeDownload(entry, provider: provider, session: session)
         }
@@ -750,18 +816,18 @@ extension MobileCatalog {
 
   func observeDownload(_ entry: Entry, provider: Folder, session: MobileVault) {
     awaitingCurrent?.cancel()
+    olderCopy = true
     awaitingCurrent = Task {
       do {
         try await provider.waitForCurrent(entry.path)
         guard !Task.isCancelled, core === session, current == entry else { return }
+        olderCopy = false
         if let writer = autosave { try await writer.checkDownloadedVersion() }
         guard !Task.isCancelled, core === session, current == entry else { return }
         await reconcile(entries, session: session)
         foreground()
       } catch {
-        if !Task.isCancelled, core === session, current == entry {
-          self.error = text(key: .unavailable)
-        }
+        if !Task.isCancelled, core === session, current == entry { olderCopy = true }
       }
     }
   }
@@ -792,6 +858,7 @@ extension MobileCatalog {
     busy = true
     Task {
       defer { busy = false }
+      guard await prepare([current.path]), self.core === core, self.current == current else { return }
       var retry = retryAddition
       do {
         while true {
@@ -854,6 +921,10 @@ extension MobileCatalog {
     Task { @MainActor in
       defer { busy = false }
       do {
+        if let folder {
+          let paths = try await Task.detached { try folder.dependencies(of: action) }.value
+          guard await prepare(paths), self.core === core else { return }
+        }
         let (path, failures) = try await Task.detached {
           try action.apply(to: core, catalog: catalog)
         }.value
@@ -904,6 +975,7 @@ extension MobileCatalog {
           if enteringBody { newTitle = nil }
           self.current = item
           if enteringBody {
+            busy = false
             beginEditing()
           } else {
             select(item)
@@ -1221,8 +1293,29 @@ final class Folder: DocumentProvider {
     try cloud(url(path)).status == .downloaded
   }
 
+  func dependencies(of action: FileOperation) throws -> [String] {
+    let entry: Entry
+    let links: Bool
+    switch action {
+    case .move(let file, _), .rename(let file, _): entry = file; links = true
+    case .delete(let file), .duplicate(let file): entry = file; links = false
+    case .create, .restore: return []
+    }
+    if !links && !entry.folder { return [entry.path] }
+    return try list().compactMap { item in
+      let within = item.path == entry.path || item.path.hasPrefix(entry.path + "/")
+      let linked = links && item.path.lowercased().hasSuffix(".md")
+      return !item.folder && (within || linked) ? item.path : nil
+    }
+  }
+
+  func requiresDownload(_ path: String) async throws -> Bool {
+    guard let status = try cloud(url(path)).status else { return false }
+    return status != .current
+  }
+
   func waitForCurrent(_ path: String, timeout: Duration? = nil) async throws {
-    guard try stale(path) else { return }
+    guard try await requiresDownload(path) else { return }
     try requestDownload(url(path))
     let start = ContinuousClock.now
     while try cloud(url(path)).status != .current {
@@ -1235,7 +1328,7 @@ final class Folder: DocumentProvider {
 
   private func checkWritable(_ item: URL) throws {
     let metadata = try cloud(item)
-    if metadata.status == .downloaded || metadata.status == .notDownloaded {
+    if let status = metadata.status, status != .current {
       throw VaultError.Unavailable
     }
     if metadata.conflicts == true { throw VaultError.Conflict }
@@ -1243,7 +1336,16 @@ final class Folder: DocumentProvider {
 
   func read(path: String) throws -> Data {
     let item = try url(path)
-    guard try available(item) else { throw VaultError.Unavailable }
+    let metadata = try cloud(item)
+    guard metadata.status != .notDownloaded else { throw VaultError.Unavailable }
+    if metadata.status == .downloaded {
+      // Coordinating a read can wait for iCloud. The stale snapshot is for display only.
+      let fd = open(item.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+      guard fd >= 0 else { throw VaultError.Unavailable }
+      let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+      defer { try? handle.close() }
+      return try handle.readToEnd() ?? Data()
+    }
     return try coordinatedRead(item) { try Data(contentsOf: $0) }
   }
 
@@ -1330,6 +1432,7 @@ final class Folder: DocumentProvider {
       writingItemAt: try url(to), options: [], error: &coordination
     ) { source, destination in
       result = Result {
+        try checkWritable(source)
         let target = try self.destination(destination, path: to)
         coordinator.item(at: source, willMoveTo: destination)
         guard renamex_np(source.path, target, UInt32(RENAME_EXCL)) == 0 else {
