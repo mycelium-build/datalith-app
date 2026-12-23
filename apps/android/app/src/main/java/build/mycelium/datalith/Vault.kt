@@ -690,14 +690,17 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     internal fun changeTask(template: String?, description: String) {
         val active = draft ?: return
         if (!active.taskSheet || conflict || busy) return
-        // Keep the opening line even after an autosave of an empty description.
-        val next = template?.let { setTaskDescription(it, requireNotNull(active.line), description) }
+        // A blank field is transient. Even a process kill must leave the parent and its children together.
+        val singleLine = description.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ')
+        val next = template?.let {
+            if (singleLine.isBlank()) it else setTaskDescription(it, requireNotNull(active.line), singleLine)
+        }
         if (next == null) {
             error = text(TextKey.TASK_EDIT_FAILED)
             return
         }
         taskTemplate = template
-        taskText = description
+        taskText = singleLine
         updateDraft(active, next)
     }
 

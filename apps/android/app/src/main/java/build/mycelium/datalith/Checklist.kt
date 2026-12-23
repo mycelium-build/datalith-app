@@ -141,7 +141,7 @@ internal fun TaskSheet(vault: Vault, draft: Draft, options: TaskOptions) {
             OutlinedTextField(value, { if (ready) vault.changeInput(it) },
                 Modifier.fillMaxWidth().focusRequester(focus).named(TextKey.DESCRIPTION),
                 textStyle = LocalFonts.current.body(), readOnly = !ready, maxLines = 5, shape = RectangleShape,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done))
+                keyboardOptions = KeyboardOptions(imeAction = if (child) ImeAction.Done else ImeAction.Default))
             if (!child) {
                 val template = vault.taskTemplate
                 val row = remember(template) {
@@ -160,7 +160,7 @@ internal fun TaskSheet(vault: Vault, draft: Draft, options: TaskOptions) {
                                     else -> menu = key
                                 }
                             }, Modifier.fillMaxWidth(), enabled = enabled,
-                                colors = if (key == TextKey.DELETE) destructiveButtonColors() else neutralButtonColors()) {
+                                colors = if (key == TextKey.DELETE) ButtonDefaults.textButtonColors(contentColor = rgba(colors().danger)) else neutralButtonColors()) {
                                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                                     itemVerticalAlignment = Alignment.CenterVertically) {
                                     Text(text(key), Modifier.padding(end = Tokens.space2), style = LocalFonts.current.body())
@@ -221,7 +221,7 @@ private fun TaskActions(vault: Vault, source: String, row: TaskRow, options: Tas
         DropdownMenuItem({ Text(text(TextKey.PRIORITY)) }, { show(TextKey.PRIORITY) })
         DropdownMenuItem({ Text(text(TextKey.CREATED)) }, { show(TextKey.CREATED) })
         DropdownMenuItem({ Text(text(TextKey.ADD_SUBTASK)) }, { show(null); vault.beginSubtask(source, line) })
-        DropdownMenuItem({ Text(text(TextKey.DELETE), color = MaterialTheme.colorScheme.error) }, {
+        DropdownMenuItem({ Text(text(TextKey.DELETE), color = rgba(colors().danger)) }, {
             show(null)
             removeTask(vault, source, line, options)
         })
@@ -267,7 +267,7 @@ private fun TaskFields(menu: TextKey?, priority: String, date: String, line: ULo
 private fun removeTask(vault: Vault, source: String, line: ULong, options: TaskOptions, template: String = source) {
     var deletion: TaskDeletion? = null
     vault.transform(source, {
-        // The template still identifies the subtree when the last edit left a blank line.
+        // Identify the original subtree even when the new text looks like task syntax.
         deletion = deleteTask(template, line)?.copy(original = it)
         deletion?.source
     }) {

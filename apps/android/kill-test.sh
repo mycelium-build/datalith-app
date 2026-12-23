@@ -98,7 +98,7 @@ for operation in copy duplicate; do
 done
 
 # Kill inside the input callback, before the autosave delay or the next frame.
-for extension in md todotxt; do
+for extension in md todotxt blank.todotxt; do
     draft="$(uuidgen).$extension"
     test="am instrument -w -e scratchTree '$tree' -e class 'build.mycelium.datalith.VaultTest#killedDuringInput' -e draftPath '$draft'"
     runner=build.mycelium.datalith.test/androidx.test.runner.AndroidJUnitRunner

@@ -163,11 +163,98 @@ class TasksTest {
             compose.waitUntil(10_000) { compose.onAllNodesWithText("Undated").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Undated").performClick()
             field.performTextClearance()
-            expect(latest.removePrefix("Undated"))
+            field.assertTextEquals("")
+            assertEquals(latest, vault.draft?.document())
             field.performTextReplacement("Restored")
             compose.onNodeWithContentDescription(text(TextKey.CLOSE)).performClick()
             expect(latest.replace("Undated", "Restored"))
             assertFalse(vault.composing)
+            compose.runOnIdle { vault.home() }
+            compose.waitUntil(10_000) { !vault.busy && vault.name.isEmpty() }
+        } finally {
+            compose.runOnUiThread { vault.close(); scope.cancel() }
+            folder.delete(path, folder.read(path))
+        }
+    }
+
+    @Test fun blankRestoresTheParentAndSaveFailuresSurfaceInsideTheSheet() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val context = compose.activity
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val vault = Vault(context, scope)
+        val folder = Folder(context, tree)
+        val path = "${UUID.randomUUID()}.todotxt"
+        val initial = "Previous\r\n(B) 2025-02-28 Parent\r\n\tChild"
+        folder.create(path, false, initial.toByteArray())
+        try {
+            compose.runOnIdle { vault.open(tree) }
+            compose.waitUntil(20_000) { !vault.busy && vault.indexState == IndexState.READY }
+            compose.runOnIdle { vault.select(vault.entries.single { it.path == path }) }
+            compose.waitUntil(10_000) { !vault.busy && vault.current?.path == path }
+            val fonts = Fonts(context)
+            compose.setContent {
+                CompositionLocalProvider(LocalFonts provides fonts) {
+                    MaterialExpressiveTheme { Document(vault); Recovery(vault) }
+                }
+            }
+            fun click(key: TextKey) = compose.onNode(hasText(text(key)) and hasClickAction()).performClick()
+            fun open() {
+                compose.waitUntil(10_000) { compose.onAllNodesWithText("Parent").fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText("Parent").performClick()
+            }
+            open()
+            val field = compose.onNode(hasSetTextAction())
+            field.performTextReplacement("First\r\nSecond\nThird")
+            field.assertTextEquals("First Second Third")
+            assertNull(vault.error)
+            compose.waitUntil(12_000) { vault.source == initial.replace("Parent", "First Second Third") }
+            field.performTextReplacement("   ")
+            click(TextKey.PRIORITY)
+            compose.onNodeWithText("A").performClick()
+            compose.onNodeWithContentDescription(text(TextKey.CLOSE)).performClick()
+            val restored = initial.replace("(B)", "(A)")
+            compose.waitUntil(12_000) { !vault.busy && !vault.composing && vault.source == restored }
+            assertEquals(restored, String(folder.read(path)))
+            assertEquals(1uL, TaskOptions().list(restored).rows.single { it.description == "Child" }.depth)
+            open()
+            field.assertTextEquals("Parent")
+            // Occupy only this test tree's journal staging path to force a real I/O error.
+            val partial = java.io.File(context.noBackupFilesDir, "provider-journal/" + digest(tree.toString().toByteArray()) + ".new")
+            assertTrue(partial.mkdir())
+            val marker = partial.resolve("occupied")
+            assertTrue(marker.createNewFile())
+            try {
+                field.performTextReplacement("Retry")
+                compose.waitUntil(12_000) { vault.saveError }
+                compose.onNodeWithText(text(TextKey.UNAVAILABLE), substring = true).assertIsDisplayed()
+                assertTrue(vault.draft?.taskSheet == true)
+                assertEquals(restored, String(folder.read(path)))
+            } finally {
+                assertTrue(marker.delete())
+                assertTrue(partial.delete())
+            }
+            click(TextKey.KEEP_EDITING)
+            field.performTextReplacement("Saved")
+            val saved = restored.replace("Parent", "Saved")
+            compose.waitUntil(12_000) { vault.source == saved }
+            assertFalse(vault.saveError)
+            assertFalse(vault.conflict)
+            compose.onNodeWithText(text(TextKey.UNAVAILABLE), substring = true).assertDoesNotExist()
+            folder.write(path, saved.toByteArray(), "External".toByteArray())
+            field.performTextReplacement("Mine")
+            compose.waitUntil(12_000) { vault.conflict }
+            compose.onNodeWithText(text(TextKey.CONFLICT), substring = true).assertIsDisplayed()
+            assertTrue(vault.draft?.taskSheet == true)
+            click(TextKey.KEEP_COPY)
+            compose.waitUntil(12_000) { !vault.busy && !vault.composing && !vault.conflict }
+            val copy = requireNotNull(vault.current).path
+            assertNotEquals(path, copy)
+            folder.list()
+            val local = restored.replace("Parent", "Mine").toByteArray()
+            assertArrayEquals(local, folder.read(copy))
+            assertEquals("External", String(folder.read(path)))
+            folder.delete(copy, local)
             compose.runOnIdle { vault.home() }
             compose.waitUntil(10_000) { !vault.busy && vault.name.isEmpty() }
         } finally {

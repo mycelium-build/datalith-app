@@ -263,9 +263,10 @@ class VaultTest(private val tree: Uri) {
         val scope = MainScope()
         val vault = onMain { Vault(context, scope) }
         val tasks = item.endsWith(".todotxt")
-        val typed = "café 🍊 $item"
-        val original = if (tasks) "(B) 2026-01-03 original id:1\r\nOther" else "original"
-        val expected = original.replace("original", typed)
+        val blank = item.endsWith(".blank.todotxt")
+        val typed = if (blank) "original" else "café 🍊 $item"
+        val original = if (tasks) "(B) 2026-01-03 original id:1\r\n\tChild\r\nOther" else "original"
+        val expected = if (blank) original.replace("(B)", "(A)") else original.replace("original", typed)
         if (args.getString("killAt") != null) {
             folder.create(item, false, original.toByteArray())
             onMain { vault.open(tree) }
@@ -274,7 +275,10 @@ class VaultTest(private val tree: Uri) {
             await("select") { !vault.busy && vault.current?.path == item }
             onMain {
                 if (tasks) vault.beginTask(0u) else vault.beginEditing(0)
-                vault.changeInput(typed)
+                if (blank) {
+                    vault.changeTask(setTaskPriority(vault.taskTemplate, 0u, "A"), "Changed")
+                    vault.changeInput("  ")
+                } else vault.changeInput(typed)
                 android.os.Process.killProcess(android.os.Process.myPid())
             }
         } else {
