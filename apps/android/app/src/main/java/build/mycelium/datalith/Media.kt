@@ -12,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -29,6 +31,8 @@ import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 private const val MAX_BYTES = 12 * 1024 * 1024
 private const val MAX_DIMENSION = 2048
@@ -59,11 +63,12 @@ internal class Images {
         bitmap
     }
 
-    private fun download(address: String): ByteArray {
+    private suspend fun download(address: String): ByteArray {
         var url = URI(address)
         val deadline = SystemClock.elapsedRealtime() + 15_000
         fun remaining() = (deadline - SystemClock.elapsedRealtime()).toInt().also { require(it > 0) }
         repeat(5) {
+            currentCoroutineContext().ensureActive()
             require(url.scheme.equals("https", true) && url.host != null && url.userInfo == null)
             require(CookieHandler.getDefault() == null)
             val connection = url.toURL().openConnection() as HttpsURLConnection
@@ -82,6 +87,7 @@ internal class Images {
                         connection.inputStream.use { input ->
                             val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                             while (true) {
+                                currentCoroutineContext().ensureActive()
                                 remaining()
                                 val count = input.read(buffer)
                                 if (count < 0) break
@@ -108,10 +114,13 @@ internal fun Media(vault: Vault, images: Images, target: Destination, label: Str
     val uri = remember(external) { external?.let { runCatching { URI(it.url) }.getOrNull() } }
     val attempt = images.requested[target] ?: 0
     val index = vault.catalog ?: return
-    val load = external == null || attempt > 0
+    val inNote = layout == null && vault.current?.icon == "note"
+    val remote = inNote && uri?.scheme.equals("https", true)
+    var visible by remember(target) { mutableStateOf(false) }
+    val load = external == null || (remote && visible && vault.foreground && !vault.showFiles && !vault.showOutline)
     val result = key(images, target, attempt) {
-        produceState<Result<Bitmap>?>(null) {
-            if (load) value = try {
+        produceState<Result<Bitmap>?>(null, load) {
+            if (load && value == null) value = try {
                 Result.success(images.load(index, target))
             } catch (e: CancellationException) {
                 throw e
@@ -124,14 +133,20 @@ internal fun Media(vault: Vault, images: Images, target: Destination, label: Str
     val bitmap = result?.getOrNull()
     var full by remember(target) { mutableStateOf(false) }
     val description = label.ifBlank { uri?.host ?: (target as? Destination.Local)?.path.orEmpty() }
-    val frame = if (layout == null) Modifier else Modifier.aspectRatio(layout.aspectRatio)
+    val frame = when {
+        layout != null -> Modifier.aspectRatio(layout.aspectRatio)
+        remote -> Modifier.onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }
+        else -> Modifier
+    }
     val action = Modifier.fillMaxWidth().then(frame).combinedClickable(role = Role.Button, onLongClick = longPress) {
         when {
             bitmap != null -> full = true
-            uri?.scheme.equals("http", true) -> runCatching { handler.openUri(external!!.url) }
+            uri?.scheme.equals("http", true) || (!inNote && uri?.scheme.equals("https", true)) ->
+                runCatching { handler.openUri(external!!.url) }
                 .onFailure { vault.error = text(TextKey.IMAGE_UNAVAILABLE) }
             target is Destination.Missing || target is Destination.Failed -> vault.refreshIndex()
-            else -> images.requested[target] = attempt + 1
+            external == null || remote -> images.requested[target] = attempt + 1
+            else -> vault.error = text(TextKey.IMAGE_UNAVAILABLE)
         }
     }
     if (bitmap == null) {

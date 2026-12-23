@@ -32,7 +32,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         private set
     private var indexing: Job? = null
     private var verification: Job? = null
-    private var foreground = true
+    internal var foreground by mutableStateOf(true)
+        private set
     private val pauseChecks = MutableStateFlow(false)
     private var idle: Job? = null
     internal var childDrag = false

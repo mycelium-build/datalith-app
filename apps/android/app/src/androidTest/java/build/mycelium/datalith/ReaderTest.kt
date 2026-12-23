@@ -47,7 +47,9 @@ class ReaderTest {
 
             ![Local logo]($image)
 
-            ![Never load before tap](https://example.invalid/file.png)
+            ![Remote picture](https://example.invalid/file.png)
+
+            ![Browser picture](http://browser.invalid/file.png)
 
             ```text
             12   34
@@ -94,7 +96,11 @@ class ReaderTest {
             compose.onNodeWithContentDescription(text(TextKey.CLOSE)).performClick()
             list.performScrollToNode(hasText("example.invalid"))
             compose.onNodeWithText("example.invalid").assertIsDisplayed()
-            compose.onNodeWithText(text(TextKey.IMAGE_UNAVAILABLE)).assertDoesNotExist()
+            val failure = hasText(text(TextKey.IMAGE_UNAVAILABLE))
+            await(failure)
+            compose.onNode(hasText("example.invalid") and failure).assertIsDisplayed()
+            list.performScrollToNode(hasText("browser.invalid"))
+            compose.onNode(hasText("browser.invalid") and !failure).assertIsDisplayed()
             list.performScrollToNode(hasText("12   34", substring = true))
             list.performScrollToNode(hasText("Country"))
             table.performTouchInput { swipe(Offset(width * .2f, height * .5f), Offset(width * .8f, height * .5f), 250) }

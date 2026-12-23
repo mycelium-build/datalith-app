@@ -5,6 +5,12 @@ plugins {
 
 // scripts/mobile/build-core.sh builds the core and writes its Kotlin bindings and .so here.
 val workspace = rootDir.resolve("../..")
+val desktopVersion = providers.fileContents(layout.projectDirectory.file("../../../Cargo.toml")).asText.map { cargo ->
+    cargo.lineSequence().map { it.trim() }
+        .dropWhile { it != "[workspace.package]" }.drop(1).takeWhile { !it.startsWith("[") }
+        .single { it.substringBefore('=').trim() == "version" }
+        .substringAfter('"').substringBefore('"')
+}
 fun coreOutput(mode: String) = layout.buildDirectory.dir("generated/core/$mode").get().asFile
 
 android {
@@ -15,7 +21,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = 1
-        versionName = "0.1"
+        versionName = desktopVersion.get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
     }
