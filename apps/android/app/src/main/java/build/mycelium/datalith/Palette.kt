@@ -26,9 +26,9 @@ fun colorScheme(): ColorScheme {
     val tinted = rgba(colors.selection).compositeOver(surface)
     return standard.copy(
         primary = accent, onPrimary = onAccent, background = surface, onBackground = text,
-        surface = surface, onSurface = text, surfaceContainer = tinted,
-        surfaceContainerHigh = tinted, surfaceContainerHighest = tinted, secondaryContainer = tinted,
-        onSecondaryContainer = text, onSurfaceVariant = text, surfaceTint = accent,
+        surface = surface, onSurface = text, surfaceContainer = rgba(colors.surfaceSunken),
+        surfaceContainerHigh = surface, surfaceContainerHighest = rgba(colors.surfaceSunken), secondaryContainer = tinted,
+        onSecondaryContainer = text, onSurfaceVariant = text, surfaceTint = surface,
     )
 }
 

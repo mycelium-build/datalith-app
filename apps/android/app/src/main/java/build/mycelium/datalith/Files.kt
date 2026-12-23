@@ -1,6 +1,6 @@
 package build.mycelium.datalith
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,7 +28,7 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
     var create by remember { mutableStateOf(false) }
     var kind by remember { mutableStateOf<TextKey?>(null) }
     val fonts = LocalFonts.current
-    val link = rgba(colors().textLink)
+    val accent = rgba(colors().accent)
     Column(Modifier.fillMaxSize().padding(horizontal = Tokens.space4)) {
         Text(text(TextKey.FILES), Modifier.padding(vertical = Tokens.space6, horizontal = Tokens.space2), style = fonts.title())
         LazyColumn(Modifier.weight(1f)) {
@@ -45,7 +45,7 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
                     }
                 }, selected = selected, enabled = item.folder || item.readable, shape = RectangleShape,
                     color = if (selected) rgba(colors().selection) else Color.Transparent,
-                    contentColor = if (selected) link else rgba(colors().text),
+                    contentColor = if (selected) accent else rgba(colors().text),
                     onClick = {
                         if (!item.folder) vault.select(item)
                         else toggle()
@@ -53,9 +53,9 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
                     Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid + Tokens.space1)
                         .padding(horizontal = Tokens.space3).padding(start = Tokens.iconMd * item.path.count { it == '/' }),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Pixel(if (expanded) "folder-open" else item.icon, tint = link)
+                        Pixel(if (expanded) "folder-open" else item.icon)
                         Text(item.title, Modifier.padding(start = Tokens.space3).weight(1f), style = fonts.body())
-                        if (item.folder) Pixel(if (expanded) "chevron-down" else "chevron-right", Tokens.iconSm, link)
+                        if (item.folder) Pixel(if (expanded) "chevron-down" else "chevron-right", Tokens.iconSm)
                     }
                 }
             }
@@ -65,21 +65,13 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
             Box(Modifier.weight(1f)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid).clickable { switcher = true },
                     verticalAlignment = Alignment.CenterVertically) {
-                    Pixel("folder", tint = link)
+                    Pixel("folder")
                     Text(vault.name, Modifier.weight(1f).padding(horizontal = Tokens.space2), maxLines = 2,
                         overflow = TextOverflow.Ellipsis, style = fonts.body())
                     Column {
-                        Pixel("chevron-up", Tokens.iconSm, link)
-                        Pixel("chevron-down", Tokens.iconSm, link)
+                        Pixel("chevron-up", Tokens.iconSm)
+                        Pixel("chevron-down", Tokens.iconSm)
                     }
-                }
-                DropdownMenu(switcher, { switcher = false }) {
-                    DropdownMenuItem({ Text(text(TextKey.HOME)) }, { switcher = false; vault.close() })
-                    vault.recents.forEach {
-                        DropdownMenuItem({ Text(it.name) }, { switcher = false; vault.open(it.tree) })
-                    }
-                    DropdownMenuItem({ Text(text(TextKey.OPEN_FOLDER)) }, { switcher = false; open() })
-                    DropdownMenuItem({ Text(text(TextKey.OPEN_DOCUMENTATION)) }, { switcher = false; vault.documentation() })
                 }
             }
             Box {
@@ -97,6 +89,7 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
             IconButton(settings, Modifier.named(TextKey.SETTINGS)) { Pixel("gear") }
         }
     }
+    if (switcher) VaultSwitcher(vault, open) { switcher = false }
     kind?.let { type ->
         InputDialog(type, TextKey.CREATE, { kind = null }, { childName(type, it) != null }) { vault.create(type, it) }
     }
@@ -107,6 +100,26 @@ fun InputDialog(key: TextKey, action: TextKey, close: () -> Unit, valid: (String
     var value by remember { mutableStateOf("") }
     AlertDialog(onDismissRequest = close, title = { Text(text(key)) },
         text = { OutlinedTextField(value, { value = it }, singleLine = true, shape = RectangleShape) },
-        confirmButton = { TextButton({ submit(value); close() }, enabled = valid(value)) { Text(text(action)) } },
-        dismissButton = { TextButton(close) { Text(text(TextKey.CANCEL)) } })
+        confirmButton = { TextButton({ submit(value); close() }, colors = neutralButtonColors(), enabled = valid(value)) { Text(text(action)) } },
+        dismissButton = { TextButton(close, colors = neutralButtonColors()) { Text(text(TextKey.CANCEL)) } })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VaultSwitcher(vault: Vault, open: () -> Unit, close: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = close, containerColor = rgba(colors().surface)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.space2),
+            verticalAlignment = Alignment.CenterVertically) {
+            Tool(TextKey.CLOSE, "close", action = close)
+            Text(text(TextKey.VAULTS), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            TextButton({ close(); vault.close() }, colors = neutralButtonColors()) { Text(text(TextKey.HOME)) }
+        }
+        BoxWithConstraints {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight * 0.45f).padding(Tokens.space4)) {
+                VaultChoices(vault, open, switching = true, close)
+            }
+        }
+    }
 }

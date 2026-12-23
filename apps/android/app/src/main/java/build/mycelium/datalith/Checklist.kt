@@ -76,7 +76,7 @@ private fun TaskItem(row: TaskRow, vault: Vault) {
             Text(row.description, style = fonts.body(),
                 color = rgba(palette.text).copy(alpha = if (row.done) Tokens.opacityDone else 1f),
                 textDecoration = if (row.done) TextDecoration.LineThrough else null)
-            if (row.tags.isNotEmpty()) Text(row.tags, color = rgba(palette.textLink), style = fonts.body(14))
+            if (row.tags.isNotEmpty()) Text(row.tags, color = rgba(palette.textMuted), style = fonts.body(14))
             if (row.date.isNotEmpty()) Text(row.date, color = rgba(palette.textMuted), style = fonts.body(14))
         }
     }
@@ -92,7 +92,7 @@ private fun TaskSheet(vault: Vault, row: TaskRow, close: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Tool(TextKey.CLOSE, "close", action = close)
                 Text(text(TextKey.EDIT_TASK), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                TextButton({ vault.save(editTask(vault.source, row.line, value), close) }, enabled = value.isNotBlank()) {
+                TextButton({ vault.save(editTask(vault.source, row.line, value), close) }, colors = neutralButtonColors(), enabled = value.isNotBlank()) {
                     Text(text(TextKey.SAVE))
                 }
             }

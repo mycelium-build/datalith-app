@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import build.mycelium.datalith.core.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -41,7 +42,7 @@ fun DatalithApp() {
                 }
                 vault.error?.let { message ->
                     AlertDialog(onDismissRequest = { vault.error = null }, text = { Text(message) },
-                        confirmButton = { TextButton({ vault.error = null }) { Text(text(TextKey.CLOSE)) } })
+                        confirmButton = { TextButton({ vault.error = null }, colors = neutralButtonColors()) { Text(text(TextKey.CLOSE)) } })
                 }
             }
         }
@@ -96,38 +97,9 @@ private fun Home(vault: Vault, open: () -> Unit) {
             Spacer(Modifier.height(Tokens.space4))
             Text(text(TextKey.APP_NAME), style = fonts.title(brand = true))
             Spacer(Modifier.weight(1f).heightIn(min = Tokens.space8))
-            if (vault.recents.isNotEmpty()) {
-                Text(text(TextKey.RECENTS), Modifier.fillMaxWidth(), style = fonts.body(20, bold = true))
-                vault.recents.forEach { recent ->
-                    Row(Modifier.heightIn(min = Tokens.space12 + Tokens.space6), verticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.weight(1f).clickable { vault.open(recent.tree) }.padding(vertical = Tokens.space3),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Pixel("folder", Tokens.iconLg, rgba(colors().accent))
-                            Column(Modifier.padding(start = Tokens.space3)) {
-                                Text(recent.name, style = fonts.body(bold = true))
-                                val provider = remember(context, recent.tree.authority) {
-                                    val packages = context.packageManager
-                                    recent.tree.authority?.let { packages.resolveContentProvider(it, 0) }
-                                        ?.loadLabel(packages)?.toString()
-                                }
-                                if (!provider.isNullOrBlank()) {
-                                    Text(provider, style = fonts.body(14), color = rgba(colors().textMuted))
-                                }
-                            }
-                        }
-                        IconButton({ vault.remove(recent) }, Modifier.named(TextKey.REMOVE)) { Pixel("close", Tokens.iconSm) }
-                    }
-                    HorizontalDivider(color = rgba(colors().hairline))
-                }
-                Spacer(Modifier.height(Tokens.space8))
-            }
-            Button(open, Modifier.fillMaxWidth().heightIn(min = Tokens.space12 + Tokens.space2), shape = RectangleShape) {
-                Pixel("folder")
-                Spacer(Modifier.width(Tokens.space2))
-                Text(text(TextKey.OPEN_FOLDER), style = fonts.body(18, bold = true))
-            }
+            VaultChoices(vault, open)
             TextButton(vault::documentation, Modifier.fillMaxWidth(), shape = RectangleShape,
-                colors = ButtonDefaults.textButtonColors(contentColor = rgba(colors().textLink))) {
+                colors = neutralButtonColors()) {
                 Pixel("book")
                 Spacer(Modifier.width(Tokens.space2))
                 Text(text(TextKey.OPEN_DOCUMENTATION), style = fonts.body(bold = true))
@@ -137,3 +109,58 @@ private fun Home(vault: Vault, open: () -> Unit) {
 }
 
 fun Modifier.named(key: TextKey) = semantics { contentDescription = text(key) }
+
+@Composable
+fun neutralButtonColors() = ButtonDefaults.textButtonColors(contentColor = rgba(colors().text))
+
+@Composable
+fun ColumnScope.VaultChoices(vault: Vault, open: () -> Unit, switching: Boolean = false, close: () -> Unit = {}) {
+    val context = LocalContext.current
+    val fonts = LocalFonts.current
+    if (switching) {
+        Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid)
+            .semantics { selected = vault.readOnly }
+            .clickable { close(); if (!vault.readOnly) vault.documentation() },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.space3)) {
+            Pixel("book")
+            Text(text(TextKey.DOCUMENTATION), Modifier.weight(1f), style = fonts.body())
+            if (vault.readOnly) Pixel("check", Tokens.iconSm, rgba(colors().accent))
+        }
+        Spacer(Modifier.height(Tokens.space4))
+    }
+    if (vault.recents.isNotEmpty()) {
+        Text(text(TextKey.RECENTS), Modifier.fillMaxWidth(), style = fonts.body(20, bold = true))
+        vault.recents.forEach { recent ->
+            val active = recent.tree == vault.activeTree
+            Row(Modifier.heightIn(min = Tokens.space12 + Tokens.space6), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).semantics { selected = active }
+                    .clickable { close(); if (!active) vault.open(recent.tree) }.padding(vertical = Tokens.space3),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Pixel("folder", Tokens.iconLg)
+                    Column(Modifier.padding(start = Tokens.space3)) {
+                        Text(recent.name, style = fonts.body(bold = true))
+                        val provider = remember(context, recent.tree.authority) {
+                            val packages = context.packageManager
+                            recent.tree.authority?.let { packages.resolveContentProvider(it, 0) }
+                                ?.loadLabel(packages)?.toString()
+                        }
+                        Text(provider ?: text(TextKey.FILES), style = fonts.body(14), color = rgba(colors().textMuted))
+                    }
+                }
+                if (active) {
+                    Box(Modifier.size(Tokens.rowAndroid), contentAlignment = Alignment.Center) {
+                        Pixel("check", Tokens.iconSm, rgba(colors().accent))
+                    }
+                } else IconButton({ vault.remove(recent) }, Modifier.named(TextKey.REMOVE)) { Pixel("close", Tokens.iconSm) }
+            }
+            HorizontalDivider(color = rgba(colors().hairline))
+        }
+        Spacer(Modifier.height(Tokens.space8))
+    }
+    if (switching) Spacer(Modifier.weight(1f))
+    Button({ close(); open() }, Modifier.fillMaxWidth().heightIn(min = Tokens.space12 + Tokens.space2), shape = RectangleShape) {
+        Pixel("folder")
+        Spacer(Modifier.width(Tokens.space2))
+        Text(text(TextKey.OPEN_FOLDER), style = fonts.body(18, bold = true))
+    }
+}

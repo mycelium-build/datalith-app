@@ -16,7 +16,8 @@ data class Recent(val tree: Uri, val name: String)
 class Vault(context: Context, private val scope: CoroutineScope) {
     private val resolver = context.contentResolver
     private val prefs = context.getSharedPreferences("vaults", Context.MODE_PRIVATE)
-    private var folder: Folder? = null
+    private var folder by mutableStateOf<Folder?>(null)
+    val activeTree get() = folder?.tree
     var name by mutableStateOf("")
     var current by mutableStateOf<Entry?>(null)
     var entries by mutableStateOf(emptyList<Entry>())
