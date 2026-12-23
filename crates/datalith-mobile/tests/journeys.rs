@@ -42,7 +42,8 @@ fn task_identity_survives_sort_filter_and_round_trip() {
         false,
         "",
     );
-    let first = list.rows.first().unwrap();
+    assert_eq!(list.rows.first().unwrap().line, 1);
+    let first = list.rows.iter().find(|row| row.line == 2).unwrap();
     assert_eq!(first.tags, "+example-project @work");
     assert_eq!(first.description, "First");
     assert_eq!(first.line, 2);
@@ -117,6 +118,18 @@ fn matching_descendants_keep_their_ancestors_only() {
         assert_eq!(
             list.rows.iter().map(|row| row.line).collect::<Vec<_>>(),
             [0, 2, 3]
+        );
+    }
+}
+
+#[test]
+fn sort_and_reverse_move_whole_task_groups() {
+    let source = "Zulu\n    Alpha\n    Beta\nDelta\n    Charlie";
+    for (reverse, expected) in [(false, [3, 4, 0, 1, 2]), (true, [0, 1, 2, 3, 4])] {
+        let list = tasks(source, TextKey::All, "", TextKey::Description, reverse, "");
+        assert_eq!(
+            list.rows.iter().map(|row| row.line).collect::<Vec<_>>(),
+            expected
         );
     }
 }

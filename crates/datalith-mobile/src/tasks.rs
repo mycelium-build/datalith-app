@@ -80,28 +80,48 @@ pub fn tasks(
             pending.push((task.indent_level, row));
         }
     }
-    if sort != TextKey::FileOrder {
-        rows.sort_by_cached_key(|r| {
-            let key = match sort {
-                TextKey::Priority => &r.priority,
-                TextKey::Date => &r.date,
-                TextKey::Project | TextKey::Context => r
-                    .tags
-                    .split_whitespace()
-                    .find(|t| t.starts_with(if sort == TextKey::Project { '+' } else { '@' }))
-                    .unwrap_or_default(),
-                _ => &r.description,
-            };
-            (key.is_empty(), key.to_lowercase())
-        });
-    }
-    if reverse {
-        rows.reverse();
+    if sort != TextKey::FileOrder || reverse {
+        rows = sort_groups(rows, sort, reverse);
     }
     TaskList {
         progress: format!("{done} of {total} complete"),
         rows,
     }
+}
+
+fn sort_groups(rows: Vec<TaskRow>, sort: TextKey, reverse: bool) -> Vec<TaskRow> {
+    let mut groups: Vec<(TaskRow, Vec<TaskRow>)> = Vec::new();
+    for row in rows {
+        if row.nested
+            && let Some((_, children)) = groups.last_mut()
+        {
+            children.push(row);
+        } else {
+            groups.push((row, Vec::new()));
+        }
+    }
+    if sort != TextKey::FileOrder {
+        groups.sort_by_cached_key(|(parent, _)| {
+            let key = match sort {
+                TextKey::Priority => &parent.priority,
+                TextKey::Date => &parent.date,
+                TextKey::Project | TextKey::Context => parent
+                    .tags
+                    .split_whitespace()
+                    .find(|t| t.starts_with(if sort == TextKey::Project { '+' } else { '@' }))
+                    .unwrap_or_default(),
+                _ => &parent.description,
+            };
+            (key.is_empty(), key.to_lowercase())
+        });
+    }
+    if reverse {
+        groups.reverse();
+    }
+    groups
+        .into_iter()
+        .flat_map(|(parent, children)| std::iter::once(parent).chain(children))
+        .collect()
 }
 
 /// Supply today's local ISO date to disambiguate creation and completion dates.
