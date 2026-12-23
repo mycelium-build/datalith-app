@@ -180,6 +180,7 @@ pub enum TextKey {
     MoveNodeRight,
     MoveNodeUp,
     MoveNodeDown,
+    RestoredDraft,
 }
 
 #[uniffi::export]
@@ -372,6 +373,9 @@ pub fn text(key: TextKey) -> String {
         TextKey::MoveNodeRight => "Move node right",
         TextKey::MoveNodeUp => "Move node up",
         TextKey::MoveNodeDown => "Move node down",
+        TextKey::RestoredDraft => {
+            "This draft was restored from a backup. What do you want to keep?"
+        }
     })
 }
 
