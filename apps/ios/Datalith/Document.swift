@@ -225,7 +225,8 @@ struct Document: View {
   }
 
   private func save() {
-    if vault.save(draft) { vault.editing = false }
+    let value = draft
+    vault.save({ _ in value }) { vault.editing = false }
   }
 
   private func insert(_ prefix: String, _ suffix: String = "", lineStart: Bool = false) {
@@ -240,7 +241,8 @@ struct Document: View {
 
   private func appendTask() {
     guard !draft.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-    if vault.save(addTask(source: vault.source, input: draft)) {
+    let input = draft
+    vault.save({ addTask(source: $0, input: input) }) {
       let line = UInt64(vault.source.components(separatedBy: "\n").count - 2)
       options = TaskOptions()
       draft = ""

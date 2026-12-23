@@ -67,10 +67,12 @@ struct Recent: Codable, Identifiable {
         guard !Task.isCancelled else { return }
         catalog = index
         if let tree { entries = tree }
-        while index.state() == .loading {
+        var state = await Task.detached { index.state() }.value
+        while state == .loading {
           try await Task.sleep(for: .milliseconds(50))
+          state = await Task.detached { index.state() }.value
         }
-        if !Task.isCancelled { indexState = index.state() }
+        if !Task.isCancelled { indexState = state }
       } catch {
         if !Task.isCancelled { indexState = .error }
       }
@@ -102,49 +104,62 @@ struct Recent: Codable, Identifiable {
   }
 
   func documentation() {
-    close()
-    let welcome = openDocumentation()
-    name = welcome.vault
-    entries = fileTree(files: documentationPaths(), folders: [])
-    current = entries.first { $0.path == "Welcome.md" }
-    source = welcome.text
-    refreshIndex()
+    guard !busy else { return }
+    busy = true
+    Task { @MainActor in
+      let (welcome, tree) = await Task.detached {
+        (openDocumentation(), fileTree(files: documentationPaths(), folders: []))
+      }.value
+      close()
+      name = welcome.vault
+      entries = tree
+      current = entries.first { $0.path == "Welcome.md" }
+      source = welcome.text
+      busy = false
+      refreshIndex()
+    }
   }
 
   func reopen(_ recent: Recent) {
-    do {
+    load {
       var stale = false
-      let url = try URL(resolvingBookmarkData: recent.bookmark, bookmarkDataIsStale: &stale)
-      open(url)
-    } catch { self.error = error.localizedDescription }
+      return try URL(resolvingBookmarkData: recent.bookmark, bookmarkDataIsStale: &stale)
+    }
   }
 
-  func open(_ url: URL) {
-    guard url.startAccessingSecurityScopedResource() else {
-      error = text(key: .unavailable)
-      return
-    }
-    let provider = Folder(root: url)
-    do {
-      let parent = url.deletingLastPathComponent()
-      let recent = Recent(
-        id: url.path, name: url.lastPathComponent,
-        location: FileManager.default.displayName(atPath: parent.path),
-        bookmark: try url.bookmarkData(options: .minimalBookmark))
-      let locked = try url.resourceValues(forKeys: [.isWritableKey]).isWritable == false
-      let session = MobileVault(provider: provider, readOnly: locked)
-      let tree = try session.entries()
-      close()
-      core = session
-      readOnly = locked
-      root = url
-      name = recent.name
-      entries = tree
-      recents = [recent] + recents.filter { $0.id != recent.id }
-      drawer = true
-      refreshIndex()
-    } catch {
-      self.error = error.localizedDescription
+  func open(_ url: URL) { load { url } }
+
+  private func load(_ resolve: @escaping () throws -> URL) {
+    guard !busy else { return }
+    busy = true
+    Task { @MainActor in
+      defer { busy = false }
+      do {
+        let (url, recent, locked, session, tree) = try await Task.detached {
+          let url = try resolve()
+          guard url.startAccessingSecurityScopedResource() else { throw VaultError.Unavailable }
+          let provider = Folder(root: url)
+          let parent = url.deletingLastPathComponent()
+          let recent = Recent(
+            id: url.path, name: url.lastPathComponent,
+            location: FileManager.default.displayName(atPath: parent.path),
+            bookmark: try url.bookmarkData(options: .minimalBookmark))
+          let locked = try url.resourceValues(forKeys: [.isWritableKey]).isWritable == false
+          let session = MobileVault(provider: provider, readOnly: locked)
+          return (url, recent, locked, session, try session.entries())
+        }.value
+        close()
+        core = session
+        readOnly = locked
+        root = url
+        name = recent.name
+        entries = tree
+        recents = [recent] + recents.filter { $0.id != recent.id }
+        drawer = true
+        refreshIndex()
+      } catch {
+        self.error = text(key: .lostAccess)
+      }
     }
   }
 
@@ -198,17 +213,26 @@ struct Recent: Codable, Identifiable {
     }
   }
 
-  @discardableResult func save(_ value: String) -> Bool {
-    guard let core, let current else { return false }
-    do {
-      try core.save(path: current.path, expected: source, data: value)
-      source = value
-      refreshIndex()
-      return true
-    } catch {
-      failedSave += 1
-      self.error = text(key: (error as? VaultError) == .Conflict ? .conflict : .unavailable)
-      return false
+  func save(_ transform: @escaping (String) -> String, success: @escaping () -> Void) {
+    guard let core, let current, !busy else { return }
+    opening?.cancel()
+    busy = true
+    let expected = source
+    Task { @MainActor in
+      defer { busy = false }
+      do {
+        let value = try await Task.detached {
+          let value = transform(expected)
+          try core.save(path: current.path, expected: expected, data: value)
+          return value
+        }.value
+        source = value
+        success()
+        refreshIndex()
+      } catch {
+        failedSave += 1
+        self.error = text(key: (error as? VaultError) == .Conflict ? .conflict : .unavailable)
+      }
     }
   }
 
@@ -340,41 +364,61 @@ final class Folder: DocumentProvider {
     return item
   }
 
+  private func coordinatedRead<T>(_ item: URL, access: (URL) throws -> T) throws -> T {
+    var coordination: NSError?
+    var result: Result<T, Error> = .failure(VaultError.Unavailable)
+    NSFileCoordinator().coordinate(
+      readingItemAt: item, options: .withoutChanges, error: &coordination
+    ) { url in
+      result = Result { try access(url) }
+    }
+    if let coordination { throw coordination }
+    return try result.get()
+  }
+
   func list() throws -> [DocumentInfo] {
-    var entries: [DocumentInfo] = []
-    func visit(_ dir: URL, prefix: String) throws {
-      let keys: Set<URLResourceKey> = [
-        .isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .isHiddenKey,
-      ]
-      for child in try FileManager.default.contentsOfDirectory(
-        at: dir, includingPropertiesForKeys: Array(keys), options: [])
-      {
-        let info = try child.resourceValues(forKeys: keys)
-        let path = prefix + child.lastPathComponent
-        if child.lastPathComponent.hasPrefix(".") {
-          entries.append(DocumentInfo(path: path, folder: info.isDirectory == true))
-          continue
-        }
-        if info.isHidden == true || info.isSymbolicLink == true
-          || (info.isRegularFile != true && info.isDirectory != true)
+    try coordinatedRead(root) { root in
+      var entries: [DocumentInfo] = []
+      func visit(_ dir: URL, prefix: String) throws {
+        let keys: Set<URLResourceKey> = [
+          .isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .isHiddenKey,
+        ]
+        for child in try FileManager.default.contentsOfDirectory(
+          at: dir, includingPropertiesForKeys: Array(keys), options: [])
         {
-          entries.append(DocumentInfo(path: prefix + ".unlisted", folder: false))
-          continue
-        }
-        if info.isDirectory == true {
-          entries.append(DocumentInfo(path: path, folder: true))
-          try visit(child, prefix: path + "/")
-        } else if info.isRegularFile == true {
-          entries.append(DocumentInfo(path: path, folder: false))
+          let info = try child.resourceValues(forKeys: keys)
+          let path = prefix + child.lastPathComponent
+          if child.lastPathComponent.hasPrefix(".") {
+            entries.append(DocumentInfo(path: path, folder: info.isDirectory == true))
+            continue
+          }
+          if info.isHidden == true || info.isSymbolicLink == true
+            || (info.isRegularFile != true && info.isDirectory != true)
+          {
+            entries.append(DocumentInfo(path: prefix + ".unlisted", folder: false))
+            continue
+          }
+          if info.isDirectory == true {
+            entries.append(DocumentInfo(path: path, folder: true))
+            try visit(child, prefix: path + "/")
+          } else if info.isRegularFile == true {
+            entries.append(DocumentInfo(path: path, folder: false))
+          }
         }
       }
+      try visit(root, prefix: "")
+      return entries
     }
-    try visit(root, prefix: "")
-    return entries
   }
 
   func read(path: String) throws -> Data {
-    try Data(contentsOf: url(path))
+    let item = try url(path)
+    if try item.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+      .ubiquitousItemDownloadingStatus == .notDownloaded
+    {
+      try FileManager.default.startDownloadingUbiquitousItem(at: item)
+    }
+    return try coordinatedRead(item) { try Data(contentsOf: $0) }
   }
 
   func write(path: String, expected: Data, data: Data) throws {
@@ -394,7 +438,17 @@ final class Folder: DocumentProvider {
   }
 
   func create(path: String, folder: Bool, data: Data) throws {
-    let item = try url(path)
+    var coordination: NSError?
+    var result: Result<Void, Error> = .failure(VaultError.Unavailable)
+    NSFileCoordinator().coordinate(writingItemAt: try url(path), options: [], error: &coordination)
+    { item in
+      result = Result { try publish(item, folder: folder, data: data) }
+    }
+    if let coordination { throw coordination }
+    try result.get()
+  }
+
+  private func publish(_ item: URL, folder: Bool, data: Data) throws {
     if folder {
       try FileManager.default.createDirectory(at: item, withIntermediateDirectories: false)
     } else {
@@ -419,7 +473,23 @@ final class Folder: DocumentProvider {
   }
 
   func rename(from: String, to: String) throws {
-    try FileManager.default.moveItem(at: url(from), to: url(to))
+    let coordinator = NSFileCoordinator()
+    var coordination: NSError?
+    var result: Result<Void, Error> = .failure(VaultError.Unavailable)
+    coordinator.coordinate(
+      writingItemAt: try url(from), options: .forMoving,
+      writingItemAt: try url(to), options: [], error: &coordination
+    ) { source, destination in
+      result = Result {
+        coordinator.item(at: source, willMoveTo: destination)
+        guard renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
+          throw errno == EEXIST ? VaultError.Conflict : VaultError.Unavailable
+        }
+        coordinator.item(at: source, didMoveTo: destination)
+      }
+    }
+    if let coordination { throw coordination }
+    try result.get()
   }
 
   func delete(path: String, expected: Data?) throws {

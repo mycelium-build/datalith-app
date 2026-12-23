@@ -140,7 +140,7 @@ struct Checklist: View {
               set: { _ in
                 let today = Date.now.formatted(
                   Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
-                if vault.save(toggleTask(source: vault.source, line: row.line, today: today)) {
+                vault.save({ toggleTask(source: $0, line: row.line, today: today) }) {
                   haptic += 1
                 }
               })

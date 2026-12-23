@@ -37,7 +37,8 @@ struct TaskEditor: View {
         }
         ToolbarItem(placement: .confirmationAction) {
           Button {
-            if vault.save(editTask(source: vault.source, line: line, input: value)) { dismiss() }
+            let input = value
+            vault.save({ editTask(source: $0, line: line, input: input) }) { dismiss() }
           } label: {
             commandLabel(.save, "check")
           }.tint(Color(rgba: colors.accent)).disabled(
@@ -49,6 +50,7 @@ struct TaskEditor: View {
     .background {
       if value != original { ConfirmSwipe(confirming: $confirming) }
     }
+    .disabled(vault.busy)
     .presentationDetents([.medium, .large])
   }
 }
