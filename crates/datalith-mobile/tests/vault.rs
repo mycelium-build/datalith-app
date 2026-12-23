@@ -410,6 +410,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_unfinished_definition();
     check_bases();
     check_cards();
+    check_folder_board();
     check_incremental_catalog();
     fs::remove_dir_all(dir).unwrap();
     fs::remove_dir_all(data).unwrap();
@@ -2793,8 +2794,14 @@ views:
     let col = (0..folders.info().unwrap().group_count)
         .find(|i| folders.board_column(*i).unwrap().folder.as_deref() == Some("Books"))
         .unwrap();
-    assert!(folders.move_card_error(0, col).unwrap().contains("File"));
-    assert!(folders.move_card(0, col, original.into()).is_err());
+    let names = base(
+        &catalog,
+        &source.replace("file.folder", "file.name"),
+        Some("Folder"),
+        BaseState::Ready,
+    );
+    assert!(names.move_card_error(0, 0).unwrap().contains("File"));
+    assert!(names.move_card(0, 0, original.into()).is_err());
     assert_eq!(folders.create_card(col).unwrap(), "Books/New Note.md");
     fs::rename(&folder, dir.join("Moved")).unwrap();
     assert!(folders.create_card(col).is_err());
@@ -3065,5 +3072,76 @@ fn check_deleted_backlink() {
     assert!(catalog.acknowledge_relocation(&pending).unwrap());
     drop(catalog);
     assert_eq!(reopen().pending_relocation().unwrap(), Vec::<String>::new());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_folder_board() {
+    let dir = scratch("folder-board");
+    let old = dir.join("Old");
+    fs::create_dir(&old).unwrap();
+    let folder = dir.join("Books");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("B.md"), "body").unwrap();
+    fs::write(old.join("A.md"), "source [[Old/A]]").unwrap();
+    fs::write(dir.join("Links.md"), "[[Old/A]]").unwrap();
+    fs::write(dir.join("Unreadable.md"), [255]).unwrap();
+    let catalog = Arc::new(open(&dir, false))
+        .open_catalog(&dir.to_string_lossy())
+        .unwrap();
+    let request = base(
+        &catalog,
+        "views: [{type: kanban, name: Folder, groupBy: {property: file.folder}}]",
+        None,
+        BaseState::Ready,
+    );
+    let col = (0..request.info().unwrap().group_count)
+        .find(|i| request.board_column(*i).unwrap().folder.as_deref() == Some("Books"))
+        .unwrap();
+    let row = request
+        .rows(0, 100)
+        .into_iter()
+        .find(|r| r.path == "Old/A.md")
+        .unwrap()
+        .index;
+    assert!(request.move_card_error(row, col).is_none());
+    let edit = request
+        .move_card(row, col, "source [[Old/A]]".into())
+        .unwrap();
+    assert!(edit.relocation().is_none());
+    fs::write(folder.join("A.md"), "other").unwrap();
+    assert!(matches!(edit.save(), Err(VaultError::Conflict)));
+    fs::remove_file(folder.join("A.md")).unwrap();
+    fs::write(old.join("A.md"), "different").unwrap();
+    assert!(matches!(edit.save(), Err(VaultError::Conflict)));
+    fs::write(old.join("A.md"), "source [[Old/A]]").unwrap();
+    edit.save().unwrap();
+    let report = edit.relocation().unwrap();
+    assert_eq!(report.path, "Books/A.md");
+    assert_eq!(edit.source(), "source [[Books/A]]");
+    assert_eq!(report.failed, ["Unreadable.md"]);
+    assert_eq!(report.updated, ["Books/A.md", "Links.md"]);
+    assert_eq!(
+        fs::read_to_string(dir.join("Links.md")).unwrap(),
+        "[[Books/A]]"
+    );
+    fs::write(old.join("A.md"), "external").unwrap();
+    assert!(matches!(edit.undo(), Err(VaultError::Conflict)));
+    assert_eq!(fs::read_to_string(old.join("A.md")).unwrap(), "external");
+    fs::remove_file(old.join("A.md")).unwrap();
+    fs::write(folder.join("A.md"), "different").unwrap();
+    assert!(matches!(edit.undo(), Err(VaultError::Conflict)));
+    fs::write(folder.join("A.md"), "source [[Books/A]]").unwrap();
+    edit.undo().unwrap();
+    assert_eq!(edit.path(), "Old/A.md");
+    assert_eq!(
+        fs::read_to_string(old.join("A.md")).unwrap(),
+        "source [[Old/A]]"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("Links.md")).unwrap(),
+        "[[Old/A]]"
+    );
+    drop(request);
+    drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

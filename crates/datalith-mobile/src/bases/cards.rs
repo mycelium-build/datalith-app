@@ -81,7 +81,7 @@ impl ResultSet {
         let group = &self.view()?.as_kanban()?.group.property;
         Some((group, self.board.get(usize::try_from(column).ok()?)?))
     }
-    fn reason(&self, column: u32, creating: bool) -> Option<String> {
+    fn reason(&self, column: u32) -> Option<String> {
         let Some((p, target)) = self.target(column) else {
             return Some("Column unavailable".into());
         };
@@ -92,7 +92,7 @@ impl ResultSet {
             return Some("This column contains different values".into());
         }
         match &p.path {
-            PropertyPath::File(_) if creating && p.source == "file.folder" => None,
+            PropertyPath::File(_) if p.source == "file.folder" => None,
             PropertyPath::File(_) => Some("File properties are read-only".into()),
             PropertyPath::Formula(_) => Some("Formula values are calculated".into()),
             PropertyPath::Note(parts)
@@ -144,8 +144,8 @@ impl BaseRequest {
             property: property.source.clone(),
             value_type,
             raw,
-            move_reason: data.reason(column, false),
-            create_reason: data.reason(column, true),
+            move_reason: data.reason(column),
+            create_reason: data.reason(column),
         })
     }
 
@@ -154,7 +154,7 @@ impl BaseRequest {
         let Some(data) = self.data() else {
             return Some("Board unavailable".into());
         };
-        if let Some(reason) = data.reason(column, false) {
+        if let Some(reason) = data.reason(column) {
             return Some(reason);
         }
         let Some((property, target)) = data.target(column) else {
@@ -166,7 +166,7 @@ impl BaseRequest {
         else {
             return Some("Card unavailable".into());
         };
-        if !data.editable(item, property) {
+        if property.source != "file.folder" && !data.editable(item, property) {
             return Some("This card has no editable group property".into());
         }
         if data.value(item, property).unwrap_or(&Value::Null) == &target.value {
@@ -175,7 +175,7 @@ impl BaseRequest {
         None
     }
 
-    /// Prepare a card property change. Save and undo use the same guards as a cell.
+    /// Prepare a guarded property change or folder relocation.
     /// # Errors
     /// Rejects unavailable, read-only or ambiguous moves and stale source values.
     pub fn move_card(
@@ -194,6 +194,19 @@ impl BaseRequest {
             .rows
             .get(usize::try_from(row).map_err(|_| VaultError::Unavailable)?)
             .ok_or(VaultError::Unavailable)?;
+        if property.source == "file.folder" {
+            return Ok(Arc::new(BaseEdit {
+                vault: self.catalog.session.clone().ok_or(VaultError::ReadOnly)?,
+                path: base::path_text(&item.path),
+                original: expected.clone(),
+                source: expected,
+                folder: Some(super::edit::FolderMove {
+                    catalog: self.catalog.clone(),
+                    destination: target.value.as_str().unwrap_or_default().into(),
+                    result: std::sync::Mutex::default(),
+                }),
+            }));
+        }
         self.property_edit(
             item,
             property,
@@ -206,7 +219,7 @@ impl BaseRequest {
     /// Rejects a missing folder or unsafe target. Create the initialized note exclusively.
     pub fn create_card(&self, column: u32) -> Result<String, VaultError> {
         let data = self.data().ok_or(VaultError::Unavailable)?;
-        if data.reason(column, true).is_some() {
+        if data.reason(column).is_some() {
             return Err(VaultError::ReadOnly);
         }
         let (property, target) = data.target(column).ok_or(VaultError::Unavailable)?;

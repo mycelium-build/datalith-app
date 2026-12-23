@@ -34,6 +34,7 @@ impl MobileVault {
             return Err(VaultError::Unavailable);
         }
         Ok(Arc::new(BaseEdit {
+            folder: None,
             vault: self,
             path,
             original: expected,

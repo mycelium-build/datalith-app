@@ -1,6 +1,6 @@
 use super::{BaseRequest, BaseRow, DisplayProperty, PropertyPath, ResultSet, Value, base};
-use crate::{MobileVault, VaultError};
-use std::sync::Arc;
+use crate::{MobileCatalog, MobileVault, Relocation, VaultError};
+use std::sync::{Arc, Mutex};
 
 /// One exact before/after pair bound to the vault that supplied the row.
 #[derive(uniffi::Object)]
@@ -9,12 +9,55 @@ pub struct BaseEdit {
     pub(super) path: String,
     pub(super) original: String,
     pub(super) source: String,
+    pub(super) folder: Option<FolderMove>,
 }
+pub(super) struct FolderMove {
+    pub(super) catalog: Arc<MobileCatalog>,
+    pub(super) destination: String,
+    pub(super) result: Mutex<Option<(Relocation, String)>>,
+}
+
+impl FolderMove {
+    fn apply(&self, original: &str, expected: &str, undo: bool) -> Result<(), VaultError> {
+        let mut last = self.result.lock().map_err(|_| VaultError::Unavailable)?;
+        let current = last.as_ref().map_or(original, |(r, _)| r.path.as_str());
+        if (current == original) == undo {
+            return Err(VaultError::Conflict);
+        }
+        let parent = if undo {
+            original.rsplit_once('/').map_or("", |(folder, _)| folder)
+        } else {
+            &self.destination
+        };
+        let mut source = last
+            .as_ref()
+            .map_or_else(|| expected.to_owned(), |(_, source)| source.clone());
+        let moved = self
+            .catalog
+            .relocate(current, None, Some(parent), Some(&mut source))?;
+        *last = Some((moved, source));
+        drop(last);
+        Ok(())
+    }
+}
+
 #[uniffi::export]
 impl BaseEdit {
+    /// Result of the latest folder save or undo, including skipped backlinks.
+    #[must_use]
+    pub fn relocation(&self) -> Option<Relocation> {
+        self.folder
+            .as_ref()?
+            .result
+            .lock()
+            .ok()?
+            .as_ref()
+            .map(|(r, _)| r.clone())
+    }
     #[must_use]
     pub fn path(&self) -> String {
-        self.path.clone()
+        self.relocation()
+            .map_or_else(|| self.path.clone(), |r| r.path)
     }
     #[must_use]
     pub fn original(&self) -> String {
@@ -22,16 +65,32 @@ impl BaseEdit {
     }
     #[must_use]
     pub fn source(&self) -> String {
-        self.source.clone()
+        self.folder
+            .as_ref()
+            .and_then(|folder| {
+                folder
+                    .result
+                    .lock()
+                    .ok()?
+                    .as_ref()
+                    .map(|(_, source)| source.clone())
+            })
+            .unwrap_or_else(|| self.source.clone())
     }
     /// # Errors
     /// Rejects changed source bytes, a read-only grant or a failed write.
     pub fn save(&self) -> Result<(), VaultError> {
+        if let Some(folder) = &self.folder {
+            return folder.apply(&self.path, &self.original, false);
+        }
         self.vault.save(self.path(), self.original(), &self.source)
     }
     /// # Errors
     /// Rejects changes since this edit, including another editor's save.
     pub fn undo(&self) -> Result<(), VaultError> {
+        if let Some(folder) = &self.folder {
+            return folder.apply(&self.path, &self.source, true);
+        }
         self.vault.save(self.path(), self.source(), &self.original)
     }
 }
@@ -90,6 +149,7 @@ impl BaseRequest {
         Ok(Arc::new(BaseEdit {
             vault,
             path,
+            folder: None,
             original: expected,
             source,
         }))

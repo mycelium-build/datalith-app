@@ -7,7 +7,7 @@ pub use journal::{RecoveryCopy, private_recovery_copies};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, uniffi::Record)]
+#[derive(Clone, Debug, uniffi::Record)]
 pub struct Relocation {
     pub path: String,
     pub updated: Vec<String>,
@@ -340,31 +340,7 @@ impl MobileCatalog {
         vault.changed(removed, files);
     }
 
-    fn relocate(
-        &self,
-        path: &str,
-        name: Option<&str>,
-        destination: Option<&str>,
-    ) -> Result<Relocation, VaultError> {
-        validate(path)?;
-        let vault = self.vault()?;
-        let _guard = vault.writable()?;
-        self.ensure_ready()?;
-        let entries = vault.entries()?;
-        let item = entries
-            .iter()
-            .find(|e| e.path == path)
-            .ok_or(VaultError::Unavailable)?;
-        let parent = destination.unwrap_or(&item.parent);
-        if !parent.is_empty() {
-            validate(parent)?;
-            if Path::new(parent).starts_with(path)
-                || !entries.iter().any(|e| e.path == parent && e.folder)
-            {
-                return Err(VaultError::Unavailable);
-            }
-        }
-        let old = Path::new(path);
+    fn relocation_leaf(old: &Path, name: Option<&str>, folder: bool) -> Result<String, VaultError> {
         let mut leaf = name.map_or_else(
             || {
                 old.file_name()
@@ -378,13 +354,47 @@ impl MobileCatalog {
             return Err(VaultError::Unavailable);
         }
         if name.is_some()
-            && !item.folder
+            && !folder
             && datalith_core::file_types::FileKind::for_path(Path::new(&leaf)).is_none()
             && let Some(ext) = old.extension()
         {
             leaf.push('.');
             leaf.push_str(&ext.to_string_lossy());
         }
+        Ok(leaf)
+    }
+    pub(crate) fn relocate(
+        &self,
+        path: &str,
+        name: Option<&str>,
+        destination: Option<&str>,
+        expected: Option<&mut String>,
+    ) -> Result<Relocation, VaultError> {
+        validate(path)?;
+        let vault = self.vault()?;
+        let _guard = vault.writable()?;
+        self.ensure_ready()?;
+        let entries = vault.entries()?;
+        let item = entries
+            .iter()
+            .find(|e| e.path == path)
+            .ok_or(VaultError::Unavailable)?;
+        if let Some(expected) = expected.as_ref()
+            && (item.folder || vault.provider.read(path.to_owned())? != expected.as_bytes())
+        {
+            return Err(VaultError::Conflict);
+        }
+        let parent = destination.unwrap_or(&item.parent);
+        if !parent.is_empty() {
+            validate(parent)?;
+            if Path::new(parent).starts_with(path)
+                || !entries.iter().any(|e| e.path == parent && e.folder)
+            {
+                return Err(VaultError::Unavailable);
+            }
+        }
+        let old = Path::new(path);
+        let leaf = Self::relocation_leaf(old, name, item.folder)?;
         let mut result = Relocation {
             path: path.to_owned(),
             updated: Vec::new(),
@@ -438,6 +448,12 @@ impl MobileCatalog {
         }
         result.path = listed_path(&after, &new, item.folder)?.ok_or(VaultError::Conflict)?;
         journal::apply_links(vault, &changes, &new, &mut result);
+        if let Some(expected) = expected
+            && result.updated.contains(&result.path)
+            && let Some((_, _, replacements)) = changes.iter().find(|(target, _, _)| target == &new)
+        {
+            *expected = datalith_core::links::rewrite(expected, replacements);
+        }
         self.finish_move()?;
         let skipped = self.skipped_files();
         result.report_unresolved(path, ambiguous.iter().chain(&skipped));
@@ -451,13 +467,13 @@ impl MobileCatalog {
     /// # Errors
     /// Requires a writable folder and a ready catalog. Inspect failed for partial backlink updates.
     pub fn rename_item(&self, path: &str, name: &str) -> Result<Relocation, VaultError> {
-        self.relocate(path, Some(name), None)
+        self.relocate(path, Some(name), None, None)
     }
 
     /// # Errors
     /// Rejects cycles and occupied destinations.
     pub fn move_item(&self, path: &str, parent: &str) -> Result<Relocation, VaultError> {
-        self.relocate(path, None, Some(parent))
+        self.relocate(path, None, Some(parent), None)
     }
 
     /// # Errors
