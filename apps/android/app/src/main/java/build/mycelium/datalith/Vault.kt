@@ -777,7 +777,18 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
                 check(it.path() == row.path && it.original() == original)
             }
         }
-        saveBaseChange(edit)
+        if (page.request.boardColumn(target.toUInt())?.folder == null) saveBaseChange(edit)
+        else relocateCard(edit, undo = false)
+    }
+
+    private suspend fun relocateCard(edit: BaseEdit, undo: Boolean) {
+        val from = edit.path()
+        val path = mutateIndexed {
+            if (undo) edit.undo() else edit.save()
+            edit.path()
+        }
+        lastEdit = if (undo) null else edit
+        applyRelocation(from, path, requireNotNull(edit.relocation()).failed)
     }
 
     internal fun createCard(page: BaseRows, column: Int) = perform {
@@ -788,6 +799,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
 
     internal fun undoBaseChange() = perform {
         val edit = lastEdit ?: return@perform
+        if (edit.relocation() != null) return@perform relocateCard(edit, undo = true)
         withContext(Dispatchers.IO) { edit.undo() }
         if (edit.path() == current?.path) source = edit.original()
         lastEdit = null
@@ -973,10 +985,14 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
             failures = result.failed
             result.path
         }
+        applyRelocation(item.path, path, failures)
+    }
+
+    private suspend fun applyRelocation(from: String, path: String, failures: List<String>) {
         if (failures.isNotEmpty()) error = text(TextKey.PARTIAL_FAILURE) + "\n" + failures.joinToString("\n")
         fun newPath(old: String) = when {
-            old == item.path -> path
-            old.startsWith(item.path + "/") -> path + old.removePrefix(item.path)
+            old == from -> path
+            old.startsWith(from + "/") -> path + old.removePrefix(from)
             else -> old
         }
         val byPath = entries.associateBy { it.path }

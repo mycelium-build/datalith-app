@@ -350,4 +350,55 @@ class BasesTest {
             folder.delete("$id.base", definition.toByteArray())
         }
     }
+
+    @Test fun folderBoardMovesFileAndBacklinksAndUndoesBoth() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val folder = Folder(compose.activity, tree)
+        val root = UUID.randomUUID().toString()
+        val base = "$root/Books.base"
+        val title = "Book-" + root.take(8)
+        val old = "$root/Alpha/$title"
+        val next = "$root/Beta/$title"
+        val definition = """
+            filters: 'file.inFolder("$root/Alpha") || file.inFolder("$root/Beta")'
+            views:
+              - type: kanban
+                name: Shelves
+                order: [file.name]
+                groupBy:
+                  property: file.folder
+                  direction: ASC
+        """.trimIndent()
+        for (dir in listOf(root, "$root/Alpha", "$root/Beta")) folder.create(dir, true, byteArrayOf())
+        folder.create("$old.md", false, "source [[$old]]".toByteArray())
+        folder.create("$root/Beta/Links.md", false, "[[$old]]".toByteArray())
+        folder.create(base, false, definition.toByteArray())
+        try {
+            session { vault ->
+                compose.runOnIdle { vault.open(tree) }
+                show(vault, base)
+                visible(title)
+                compose.onNodeWithText(title).performSemanticsAction(SemanticsActions.OnLongClick)
+                visible(text(TextKey.MOVE_TO))
+                compose.onNodeWithText("$root/Beta").performClick()
+                await { !vault.busy && vault.lastEdit != null }
+                fun verify(current: String, absent: String) {
+                    assertFalse(vault.entries.any { it.path == "$absent.md" })
+                    assertTrue(vault.entries.any { it.path == "$current.md" })
+                    assertFalse(folder.list().any { it.path == "$absent.md" })
+                    assertEquals("source [[$current]]", String(folder.read("$current.md")))
+                    assertEquals("[[$current]]", String(folder.read("$root/Beta/Links.md")))
+                }
+                verify(next, old)
+                compose.onNodeWithText(text(TextKey.UNDO)).performClick()
+                await { !vault.busy && vault.lastEdit == null }
+                verify(old, next)
+            }
+        } finally {
+            folder.list().filter { it.path.startsWith("$root/") }.sortedByDescending { it.path.length }.forEach {
+                folder.delete(it.path, if (it.folder) null else folder.read(it.path))
+            }
+            folder.delete(root, null)
+        }
+    }
 }
