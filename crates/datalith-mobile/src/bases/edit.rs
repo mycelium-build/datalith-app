@@ -95,6 +95,14 @@ impl BaseEdit {
     }
 }
 
+fn cell_text<'a>(old: Option<&Value>, text: &'a str) -> &'a str {
+    match old {
+        Some(Value::String(initial)) if initial == text => text,
+        None | Some(Value::Null | Value::String(_)) => text.trim_matches(' '),
+        _ => text,
+    }
+}
+
 impl ResultSet {
     fn at(&self, row: u32, column: u32) -> Option<(&BaseRow, &DisplayProperty)> {
         Some((
@@ -112,7 +120,7 @@ impl ResultSet {
             return Err("This cell is read-only".into());
         }
         let old = self.value(row, p);
-        base::edited_value(old, text).map_err(|error| {
+        base::edited_value(old, cell_text(old, text)).map_err(|error| {
             let label = self.snapshot.definition.display_label(p);
             match old {
                 Some(Value::Number(_)) => format!("{label} must be a number"),
@@ -189,5 +197,20 @@ impl BaseRequest {
             .parse_cell(r, p, text)
             .map_err(|_| VaultError::Unavailable)?;
         self.property_edit(r, p, expected, value.as_ref())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_changed_text_cells_lose_outer_spaces() {
+        let old = Value::String(" lu ".into());
+        assert_eq!(cell_text(Some(&old), " lu "), " lu ");
+        assert_eq!(cell_text(Some(&old), " en  cours "), "en  cours");
+        assert_eq!(cell_text(None, "lu "), "lu");
+        assert_eq!(cell_text(Some(&Value::Null), " lu"), "lu");
+        assert_eq!(cell_text(Some(&Value::Bool(true)), " "), " ");
     }
 }
