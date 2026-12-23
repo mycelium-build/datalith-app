@@ -1066,6 +1066,28 @@ final class Folder: DocumentProvider {
     let birthSeconds: Int
     let birthNanoseconds: Int
     let bytes: Data
+    private var reservation: Bool?
+
+    init(reserving path: String, parent: URL) throws {
+      let fd = open(parent.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+      guard fd >= 0 else { throw VaultError.Unavailable }
+      defer { close(fd) }
+      try self.init(path: path, name: ".datalith-" + UUID().uuidString, descriptor: fd, bytes: Data())
+      reservation = true
+    }
+
+    private func matches(_ info: stat) -> Bool {
+      info.st_dev == device && info.st_ino == inode
+        && info.st_birthtimespec.tv_sec == birthSeconds && info.st_birthtimespec.tv_nsec == birthNanoseconds
+    }
+
+    func owns(_ info: stat, parent: URL) -> Bool {
+      guard reservation == true else { return matches(info) }
+      var directory = stat()
+      // Only an empty file can predate the second checkpoint, which records its own inode.
+      return UUID(uuidString: String(name.dropFirst(".datalith-".count))) != nil
+        && info.st_size == 0 && lstat(parent.path, &directory) == 0 && matches(directory)
+    }
 
     init(path: String, name: String, descriptor: Int32, bytes: Data) throws {
       var info = stat()
@@ -1120,21 +1142,20 @@ final class Folder: DocumentProvider {
       guard item.standardizedFileURL == file.standardizedFileURL,
         let metadata = try? item.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
         metadata.isRegularFile == true, metadata.isSymbolicLink == false,
-        (try? available(item)) == true
+        (try? checkWritable(item)) != nil
       else { return }
       let fd = open(item.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_EXLOCK)
       guard fd >= 0 else { return }
       let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
       defer { try? handle.close() }
       var info = stat()
+      var final = stat()
       guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-        info.st_dev == stage.device, info.st_ino == stage.inode, info.st_nlink == 1,
-        info.st_birthtimespec.tv_sec == stage.birthSeconds,
-        info.st_birthtimespec.tv_nsec == stage.birthNanoseconds,
+        info.st_nlink == 1, stage.owns(info, parent: parent),
         info.st_size <= stage.bytes.count,
         let partial = try? handle.read(upToCount: stage.bytes.count + 1) ?? Data(),
         stage.bytes.starts(with: partial),
-        lstat(item.path, &info) == 0, info.st_dev == stage.device, info.st_ino == stage.inode,
+        lstat(item.path, &final) == 0, info.st_dev == final.st_dev, info.st_ino == final.st_ino,
         unlink(item.path) == 0
       else { return }
       try? FileManager.default.removeItem(at: record)
@@ -1407,11 +1428,17 @@ final class Folder: DocumentProvider {
     } else {
       // Publish only complete bytes. A killed writer can leave a hidden staging file,
       // but never a partial document occupying the name required by Undo.
-      var pattern = item.deletingLastPathComponent().appending(component: ".datalith-XXXXXX").path
-        .utf8CString
-      let descriptor = pattern.withUnsafeMutableBufferPointer { mkstemp($0.baseAddress!) }
-      guard descriptor >= 0 else { throw VaultError.Unavailable }
-      let staged = pattern.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+      let parent = item.deletingLastPathComponent()
+      let reservation = try Stage(reserving: path, parent: parent)
+      let staged = parent.appending(component: reservation.name).path
+      if let stageRecord {
+        try JSONEncoder().encode(reservation).write(to: stageRecord, options: .atomic)
+      }
+      let descriptor = open(staged, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK, 0o600)
+      guard descriptor >= 0 else {
+        if let stageRecord { try? FileManager.default.removeItem(at: stageRecord) }
+        throw VaultError.Unavailable
+      }
       let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
       var published = false
       defer { try? handle.close() }
@@ -1421,7 +1448,6 @@ final class Folder: DocumentProvider {
         }
       }
       if let stageRecord {
-        _ = flock(descriptor, LOCK_EX | LOCK_NB)
         let stage = try Stage(
           path: path, name: (staged as NSString).lastPathComponent,
           descriptor: descriptor, bytes: data)

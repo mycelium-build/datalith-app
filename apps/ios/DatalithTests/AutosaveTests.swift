@@ -797,3 +797,30 @@ extension AutosaveTests {
     XCTAssertTrue(picked.displayLocation.contains("Second"))
   }
 }
+
+extension AutosaveTests {
+  func testPublicationReservesStageNameBeforeCreatingAnyFile() throws {
+    let dir = root.appending(component: "Temporary")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+    let date = Date(timeIntervalSince1970: 1_700_000_000)
+    try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: dir.path)
+    let provider = Folder(root: root, stageRecord: root.appending(path: "Absent/record"))
+    XCTAssertThrowsError(try provider.create(path: "Temporary/Note.md", folder: false, data: Data("A".utf8)))
+    XCTAssertEqual(try dir.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, date)
+    XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
+  }
+}
+
+extension AutosaveTests {
+  func testInterruptedBetweenStageCreationAndInodeCheckpoint() throws {
+    let record = root.appending(component: "record")
+    for content in ["", "not written by this operation"] {
+      let reservation = try Folder.Stage(reserving: "Note.md", parent: root)
+      try JSONEncoder().encode(reservation).write(to: record)
+      let file = root.appending(component: reservation.name)
+      try Data(content.utf8).write(to: file)
+      _ = Folder(root: root, stageRecord: record)
+      XCTAssertEqual(FileManager.default.fileExists(atPath: file.path), !content.isEmpty)
+    }
+  }
+}
