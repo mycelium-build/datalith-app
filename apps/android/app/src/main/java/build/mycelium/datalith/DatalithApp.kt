@@ -63,9 +63,9 @@ private fun Workspace(vault: Vault, open: () -> Unit) {
         Settings { settings = false }
         return
     }
-    PredictiveBackHandler(!drawer.isOpen && (vault.editing || vault.hasHistory)) { progress ->
+    PredictiveBackHandler(enabled = !drawer.isOpen) { progress ->
         progress.collect {}
-        if (vault.editing) vault.editing = false else vault.previous()
+        if (vault.editing) vault.editing = false else vault.close()
     }
     ModalNavigationDrawer(
         drawerState = drawer,

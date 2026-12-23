@@ -1,6 +1,7 @@
 package build.mycelium.datalith
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.text.BasicTextField
@@ -14,6 +15,9 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.foundation.text.input.TextFieldState
 import build.mycelium.datalith.core.*
@@ -36,6 +40,12 @@ fun Document(vault: Vault) {
     var draft by remember { mutableStateOf(TextFieldState()) }
     val scope = rememberCoroutineScope()
     val list = if (isList) options.list(vault.source) else null
+    BackHandler(enabled = !vault.showFiles && (adding || options.search)) {
+        if (adding) adding = false else {
+            options.search = false
+            options.query = ""
+        }
+    }
     LaunchedEffect(reveal, list?.rows?.size) {
         if (reveal && list != null) {
             state.scrollToItem(list.rows.size + 1)
@@ -57,7 +67,13 @@ fun Document(vault: Vault) {
             LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(top = Tokens.space6, bottom = inset)) {
                 if (vault.readOnly) item { Text(vault.name, Modifier.padding(horizontal = margin), style = fonts.body(14)) }
                 item {
-                    Text(file?.title ?: text(TextKey.CHOOSE), Modifier.padding(horizontal = margin, vertical = Tokens.space2),
+                    Text(file?.title ?: text(TextKey.CHOOSE),
+                        Modifier.padding(horizontal = margin, vertical = Tokens.space2).semantics {
+                            customActions = listOf(CustomAccessibilityAction("Open drawer") {
+                                vault.showFiles = true
+                                true
+                            })
+                        },
                         style = fonts.title(if ((file?.title?.length ?: 0) > 16) 1 else 0))
                 }
                 when {
@@ -82,7 +98,7 @@ fun Document(vault: Vault) {
                     Tool(TextKey.CANCEL, "close") { vault.editing = false }
                     Spacer(Modifier.width(Tokens.rowAndroid * 3))
                 } else {
-                    Tool(TextKey.FILES, "menu") { vault.showFiles = true }
+                    Tool(TextKey.BACK, "arrow-left", vault.hasHistory, vault::previous)
                     Tool(TextKey.FORWARD, "arrow-right", vault.forward.isNotEmpty(), vault::next)
                     Tool(TextKey.SEARCH, "search") { searching = true }
                     if (isList) {

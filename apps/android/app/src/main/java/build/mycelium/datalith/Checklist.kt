@@ -1,6 +1,5 @@
 package build.mycelium.datalith
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -109,7 +108,6 @@ fun TaskInput(modifier: Modifier, close: () -> Unit, submit: (String, () -> Unit
     fun add() {
         if (value.isNotBlank()) submit(value) { value = ""; focus.requestFocus() }
     }
-    BackHandler { close() }
     Row(modifier.fillMaxWidth().background(rgba(colors().surface)).padding(vertical = Tokens.space2),
         verticalAlignment = Alignment.CenterVertically) {
         Tool(TextKey.CLOSE, "close", action = close)

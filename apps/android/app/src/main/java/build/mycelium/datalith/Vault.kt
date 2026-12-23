@@ -118,7 +118,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
         entries.find { it.path == path }?.let { select(it) } ?: run { error = text(TextKey.UNAVAILABLE) }
     }
 
-    fun previous() = back.lastOrNull()?.let { select(it, -1) } ?: run { showFiles = true }
+    fun previous() { back.lastOrNull()?.let { select(it, -1) } }
     fun next() { forward.lastOrNull()?.let { select(it, 1) } }
 
     fun select(entry: Entry, travel: Int = 0) = perform { display(entry, travel) }
