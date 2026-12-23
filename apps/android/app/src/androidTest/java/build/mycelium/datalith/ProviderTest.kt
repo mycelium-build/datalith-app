@@ -41,4 +41,21 @@ class ProviderTest(private val tree: Uri) {
         folder.delete("$parent/.hidden", data)
         folder.delete(parent, null)
     }
+
+    @Test fun aNameTheProviderAdjustsIsPutBack() {
+        val parent = UUID.randomUUID().toString()
+        val data = "must keep its name".toByteArray()
+        folder.create(parent, true, byteArrayOf())
+        folder.create("$parent/note.md", false, data)
+        folder.create("$parent/taken.md", false, data)
+        val before = folder.list().map { it.path }.toSet()
+        for (name in listOf("Note.md", "Taken.md", "Why?.md")) {
+            assertThrows(VaultException.Conflict::class.java) { folder.rename("$parent/note.md", "$parent/$name") }
+            assertEquals(name, before, folder.list().map { it.path }.toSet())
+        }
+        assertArrayEquals(data, folder.read("$parent/note.md"))
+        folder.delete("$parent/note.md", data)
+        folder.delete("$parent/taken.md", data)
+        folder.delete(parent, null)
+    }
 }

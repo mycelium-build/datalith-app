@@ -115,8 +115,18 @@ class Folder(private val resolver: ContentResolver, val tree: Uri) : DocumentPro
         }
     }
 
-    private fun renamed(uri: Uri, name: String): Uri =
-        DocumentsContract.renameDocument(resolver, uri, name) ?: throw VaultException.Unavailable()
+    /** A provider can adjust a name instead of refusing it. Put the old one back and fail. */
+    private fun renamed(uri: Uri, name: String): Uri {
+        val old = nameOf(uri)
+        val moved = DocumentsContract.renameDocument(resolver, uri, name) ?: throw VaultException.Unavailable()
+        try {
+            if (nameOf(moved) != name) throw VaultException.Conflict()
+            return moved
+        } catch (failure: Throwable) {
+            runCatching { DocumentsContract.renameDocument(resolver, moved, old) }.onFailure(failure::addSuppressed)
+            throw failure
+        }
+    }
 
     // SAF has no conditional replace. Never truncate the original. Keep it until the
     // replacement is verified and put it back on failure without replacing a newcomer.
@@ -150,15 +160,24 @@ class Folder(private val resolver: ContentResolver, val tree: Uri) : DocumentPro
         children[path] = stage(parent(path), path.substringAfterLast('/'), folder, data)
     }
 
+    private fun move(uri: Uri, from: Uri, to: Uri) =
+        DocumentsContract.moveDocument(resolver, uri, from, to) ?: throw VaultException.Unavailable()
+
     @Synchronized override fun rename(from: String, to: String) {
         if (lookup(to) != null) throw VaultException.Conflict()
         val src = checked(from)
         val name = to.substringAfterLast('/')
         val moved = if (parent(from) == parent(to)) renamed(src, name) else {
             if (from.substringAfterLast('/') != name) throw VaultException.Unavailable()
-            DocumentsContract.moveDocument(resolver, src, parent(from), parent(to)) ?: throw VaultException.Unavailable()
+            val there = move(src, parent(from), parent(to))
+            try {
+                if (nameOf(there) != name) throw VaultException.Conflict()
+            } catch (failure: Throwable) {
+                runCatching { renamed(move(there, parent(to), parent(from)), name) }.onFailure(failure::addSuppressed)
+                throw failure
+            }
+            there
         }
-        if (nameOf(moved) != name) throw VaultException.Conflict()
         children.relocate(from, to, moved) { lookup(it) ?: throw VaultException.Unavailable() }
     }
 
