@@ -125,6 +125,18 @@ pub enum TextKey {
     OlderCopy,
     CurrentUnavailable,
     AlreadyInRecents,
+    Views,
+    LoadingBase,
+    NoMatchingFiles,
+    NoCatalog,
+    Summary,
+    ReadOnlyCell,
+    ChangeSaved,
+    Colon,
+    Dash,
+    NewCard,
+    New,
+    CannotMoveCard,
 }
 
 #[uniffi::export]
@@ -260,5 +272,34 @@ pub fn text(key: TextKey) -> String {
         TextKey::AlreadyInRecents => {
             "This folder is already in Recents. Remove it from Recents before reconnecting."
         }
+        TextKey::Views => "Views",
+        TextKey::LoadingBase => "Loading Base...",
+        TextKey::NoMatchingFiles => "No matching files",
+        TextKey::NoCatalog => "No Vault Catalog is available",
+        TextKey::Summary => "Summary",
+        TextKey::ReadOnlyCell => "This cell cannot be edited.",
+        TextKey::ChangeSaved => "Change saved",
+        TextKey::Colon => "Colon",
+        TextKey::Dash => "Dash",
+        TextKey::NewCard => "New card",
+        TextKey::New => "New",
+        TextKey::CannotMoveCard => "This card cannot be moved to another column.",
     })
+}
+
+/// The desktop's notice when a limit cuts a Base view.
+#[uniffi::export]
+#[must_use]
+pub fn showing_text(shown: u64, total: u64) -> String {
+    format!("Showing {shown} of {total} matching files")
+}
+
+/// Where a definition error is. Both numbers start at 1.
+#[uniffi::export]
+#[must_use]
+pub fn position_text(line: u64, column: Option<u64>) -> String {
+    column.map_or_else(
+        || format!("Line {line}"),
+        |column| format!("Line {line}, column {column}"),
+    )
 }

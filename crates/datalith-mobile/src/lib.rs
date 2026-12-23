@@ -14,7 +14,7 @@ mod text;
 
 pub use documentation::{Note, open_documentation, start};
 pub use palette::{Palette, palette};
-pub use text::{TextKey, text};
+pub use text::{TextKey, position_text, showing_text, text};
 
 uniffi::setup_scaffolding!();
 
