@@ -127,6 +127,28 @@ fn guarded_document_access() {
 use datalith_mobile::{IndexState, MobileCatalog, start};
 use std::sync::Arc;
 
+#[test]
+fn a_conflicting_draft_is_kept_beside_its_document() {
+    let dir = scratch("copy");
+    fs::create_dir(dir.join("a")).unwrap();
+    fs::write(dir.join("a/Note.md"), "theirs").unwrap();
+    let vault = open(&dir, false);
+    let first = vault.save_copy("a/Note.md", "mine é").unwrap();
+    let second = vault.save_copy("a/Note.md", "again").unwrap();
+    assert!(first.starts_with("a/") && first != "a/Note.md" && second != first);
+    for (path, text) in [
+        ("a/Note.md", "theirs"),
+        (&*first, "mine é"),
+        (&*second, "again"),
+    ] {
+        assert_eq!(vault.read_text(path.into()).unwrap(), text);
+    }
+    assert!(open(&dir, true).save_copy("a/Note.md", "no").is_err());
+    fs::remove_file(dir.join("a/Note.md")).unwrap();
+    assert_eq!(vault.save_copy("a/Note.md", "kept").unwrap(), "a/Note.md");
+    fs::remove_dir_all(dir).unwrap();
+}
+
 fn wait(catalog: &MobileCatalog) -> IndexState {
     let now = std::time::Instant::now();
     while catalog.state() == IndexState::Loading {

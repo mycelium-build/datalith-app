@@ -22,7 +22,7 @@ fn unavailable<T>(_: T) -> VaultError {
     VaultError::Unavailable
 }
 
-fn free_name(entries: &[Entry], parent: &str, name: &str) -> String {
+pub fn free_name(entries: &[Entry], parent: &str, name: &str) -> String {
     unique_path_with(Path::new(parent), name, |path| {
         entries.iter().any(|e| Path::new(&e.path) == path)
     })

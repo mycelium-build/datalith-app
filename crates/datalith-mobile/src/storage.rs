@@ -144,6 +144,22 @@ impl MobileVault {
         self.replace(path, expected, data)
     }
 
+    /// Keep a conflicting draft beside its document, under a free name, in one exclusive creation.
+    /// # Errors
+    /// Fails without touching any document. Keep the draft in that case.
+    pub fn save_copy(&self, path: &str, data: &str) -> Result<String, VaultError> {
+        validate(path)?;
+        let _guard = self.writable()?;
+        let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let copy = crate::operations::free_name(&self.entries()?, parent, name);
+        self.provider
+            .create(copy.clone(), false, data.as_bytes().to_vec())?;
+        if self.provider.read(copy.clone())? != data.as_bytes() {
+            return Err(VaultError::Unavailable);
+        }
+        Ok(copy)
+    }
+
     /// # Errors
     /// Rejects invalid names and occupied destinations.
     pub fn create_item(
