@@ -274,7 +274,15 @@ private struct DrawerOffset: AnimatableModifier {
   }
 }
 
+struct FixedColumnFrame: PreferenceKey {
+  static let defaultValue = CGRect.null
+  static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+    value = value.union(nextValue())
+  }
+}
+
 struct SlidingDrawer: View {
+  @State private var fixedColumn = CGRect.null
   static func opens(position: CGFloat, velocity: CGFloat, width: CGFloat) -> Bool {
     abs(velocity) >= 70 ? velocity > 0 : position > width / 2
   }
@@ -358,8 +366,10 @@ struct SlidingDrawer: View {
         }
       }
       .animation(drag == nil ? .smooth(duration: 0.28) : nil, value: position)
+      .onPreferenceChange(FixedColumnFrame.self) { fixedColumn = $0 }
       .gesture(
         DrawerPan(
+          excluded: vault.drawer ? .null : fixedColumn,
           enabled: compact && (vault.drawer || vault.canOpenDrawer) && !settings,
           open: vault.drawer
         ) { distance, velocity in
@@ -458,6 +468,7 @@ struct SlidingDrawer: View {
 }
 
 private struct DrawerPan: UIGestureRecognizerRepresentable {
+  let excluded: CGRect
   let enabled: Bool
   let open: Bool
   let move: (CGFloat?, CGFloat?) -> Void
@@ -474,6 +485,7 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
   func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
     pan.isEnabled = enabled
     context.coordinator.open = open
+    context.coordinator.excluded = excluded
   }
 
   func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
@@ -507,13 +519,14 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
 
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
     var open = false
+    var excluded = CGRect.null
     private var allowedAtContact = false
     var began: TimeInterval = 0
     var start: CGFloat = 0
     var samples: [(time: TimeInterval, x: CGFloat)] = []
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-      allowedAtContact = mayStart(at: touch.view)
+      allowedAtContact = !excluded.contains(touch.location(in: nil)) && mayStart(at: touch.view)
       began = touch.timestamp
       start = touch.location(in: nil).x
       return true

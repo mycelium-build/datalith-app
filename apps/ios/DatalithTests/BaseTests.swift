@@ -250,3 +250,20 @@ extension BaseTests {
     XCTAssertEqual(try core.readText(path: "Old/A.md"), "[[Old/A]]")
   }
 }
+
+extension BaseTests {
+  func testPinnedNamePreservesSourceIndicesAndLimitsPhoneWidth() {
+    let columns = [
+      BaseColumn(source: "rating", label: "Rating"),
+      BaseColumn(source: "file.name", label: "Title"),
+      BaseColumn(source: "file.folder", label: "Folder"),
+    ]
+    let table = BaseTable(columns, table: true)
+    XCTAssertEqual(table.pinned, 1)
+    XCTAssertEqual(table.order, [1, 0, 2])
+    XCTAssertEqual(BaseTable(columns, table: false).order, [0, 1, 2])
+    XCTAssertNil(BaseTable([columns[0]], table: true).pinned)
+    XCTAssertEqual(BaseTable.nameWidth(viewport: 320, unit: 88), 128)
+    XCTAssertEqual(BaseTable.nameWidth(viewport: 960, unit: 44), 176)
+  }
+}

@@ -199,3 +199,24 @@ extension BasePages {
     return try request.createCard(column: column)
   }
 }
+
+struct BaseTable {
+  let order: [Int]
+  let pinned: Int?
+
+  init(_ columns: [BaseColumn], table: Bool) {
+    var indices = Array(columns.indices)
+    if table, let index = columns.firstIndex(where: { $0.source == "file.name" }) {
+      pinned = index
+      indices.remove(at: index)
+      indices.insert(index, at: 0)
+    } else {
+      pinned = nil
+    }
+    order = indices
+  }
+
+  static func nameWidth(viewport: CGFloat, unit: CGFloat) -> CGFloat {
+    min(viewport * 0.4, unit * 4)
+  }
+}

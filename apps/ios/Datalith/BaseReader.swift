@@ -5,6 +5,7 @@ struct BaseReader: View {
   @Environment(\.colors) var colors
   @Environment(\.openURL) private var openURL
   @ScaledMetric private var unit = Tokens.rowIos
+  @ScaledMetric private var propertyWidth = Tokens.measure / 6
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.horizontalSizeClass) private var sizeClass
   @State private var approvedImages = Set<Destination>()
@@ -155,37 +156,59 @@ struct BaseReader: View {
     if !Task.isCancelled { pages = result }
   }
 
-  private func width(_ column: BaseColumn) -> CGFloat {
-    unit * (column.source == "file.name" ? 4 : 2.75)
-  }
+  @State private var scrollX: CGFloat = 0
 
   private func rows(_ pages: BasePages, table: Bool) -> some View {
+    GeometryReader { geo in
+      let columns = BaseTable(pages.info.columns, table: table)
+      let width = BaseTable.nameWidth(viewport: geo.size.width, unit: unit)
+      scrollingRows(pages, table: table, columns: columns, nameWidth: width)
+        .preference(
+          key: FixedColumnFrame.self,
+          value: columns.pinned == nil ? .null : geo.frame(in: .global).divided(
+            atDistance: width, from: .minXEdge).slice)
+    }
+  }
+
+  private func scrollingRows(_ pages: BasePages, table: Bool, columns: BaseTable, nameWidth: CGFloat)
+    -> some View
+  {
     let info = pages.info
     return ScrollView(table ? [.horizontal, .vertical] : .vertical) {
       LazyVStack(alignment: .leading, spacing: 0) {
         if table {
           HStack(spacing: 0) {
-            ForEach(info.columns.indices, id: \.self) { i in
+            ForEach(columns.order, id: \.self) { i in
+              let fixed = columns.pinned == i
               Text(info.columns[i].label).font(.caption).foregroundStyle(.secondary)
                 .padding(Tokens.space2)
-                .frame(width: width(info.columns[i]), alignment: .leading)
+                .lineLimit(fixed ? 2 : nil)
+                .frame(width: fixed ? nameWidth : propertyWidth, alignment: .leading)
+                .frame(maxHeight: .infinity, alignment: .leading)
+                .background(Color(rgba: colors.surface))
+                .overlay(alignment: .trailing) { if fixed { Divider() } }
+                .offset(x: fixed ? scrollX : 0)
+                .zIndex(fixed ? 1 : 0)
             }
           }
           Divider()
         }
         if pages.groups.isEmpty {
-          records(pages, table: table, start: 0, count: info.count)
+          records(pages, table: table, columns: columns, nameWidth: nameWidth, start: 0, count: info.count)
         } else {
           ForEach(pages.groups.indices, id: \.self) { i in
             let group = pages.groups[i]
             groupTitle(group)
-            records(pages, table: table, start: group.offset, count: group.count)
+            records(pages, table: table, columns: columns, nameWidth: nameWidth, start: group.offset, count: group.count)
             summary(group.summaries)
           }
         }
         summary(info.summaries)
       }
     }.scrollEdgeEffectStyle(.hard, for: .vertical)
+      .onScrollGeometryChange(for: CGFloat.self) { geometry in
+        columns.pinned == nil ? 0 : geometry.contentOffset.x + geometry.contentInsets.leading
+      } action: { _, x in scrollX = x }
   }
 
   @ViewBuilder private func summary(_ values: [BaseSummary]) -> some View {
@@ -200,7 +223,9 @@ struct BaseReader: View {
     }
   }
 
-  private func records(_ pages: BasePages, table: Bool, start: UInt32, count: UInt32) -> some View {
+  private func records(
+    _ pages: BasePages, table: Bool, columns: BaseTable, nameWidth: CGFloat, start: UInt32, count: UInt32
+  ) -> some View {
     let info = pages.info
     let stack =
       !table
@@ -226,7 +251,8 @@ struct BaseReader: View {
                 .padding(.vertical, Tokens.space3)
             }
             layout {
-              ForEach(row.cells.indices, id: \.self) { i in
+              ForEach(columns.order, id: \.self) { i in
+                let fixed = columns.pinned == i
                 let column = info.columns[i]
                 let title = column.source == "file.name"
                 if !table, !stack, i > 0, let separator = info.separators {
@@ -241,9 +267,14 @@ struct BaseReader: View {
                 }
                 .padding(.leading, stack && i > 0 ? Tokens.space4 : 0)
                 .padding(.horizontal, table ? Tokens.space2 : 0)
-                .frame(width: table ? width(column) : nil, alignment: .leading)
+                .lineLimit(fixed ? 2 : nil)
+                .frame(width: table ? (fixed ? nameWidth : propertyWidth) : nil, alignment: .leading)
                 .frame(maxWidth: table ? nil : .infinity, minHeight: height, alignment: .leading)
+                .frame(maxHeight: table ? .infinity : nil, alignment: .leading)
+                .background { if fixed { Color(rgba: colors.surface) } }
                 .overlay(alignment: .trailing) { if table { Divider() } }
+                .offset(x: fixed ? scrollX : 0)
+                .zIndex(fixed ? 1 : 0)
               }
             }
           }.padding(.horizontal, table ? 0 : Tokens.space3)
