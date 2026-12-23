@@ -1,8 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- Only user-requested HTTPS images contact the network. All other app features are local. -->
+    <!-- Only HTTPS images in the visible note contact the network. All other app features are local. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="Datalith"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/private_data"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.NoActionBar"
