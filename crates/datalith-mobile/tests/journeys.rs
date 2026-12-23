@@ -391,3 +391,35 @@ fn shared_recovery_and_graph_labels() {
         assert_eq!(datalith_mobile::text(key), expected);
     }
 }
+
+#[test]
+fn task_description_preserves_metadata_and_line_bytes() {
+    use datalith_mobile::{set_task_description, task_description};
+    let source = "intro\n\tx 2026-03-01 (C) 2024-02-29 😀  due:2026-12-24 +Home @work  id:007 id:2  \r\nlast";
+    assert_eq!(task_description(source, 1).unwrap(), "😀 +Home @work");
+    let changed = set_task_description(source, 1, "Call +Team @office").unwrap();
+    assert_eq!(
+        changed,
+        source
+            .replace('😀', "Call")
+            .replace("+Home @work", "+Team @office")
+    );
+    assert_eq!(
+        set_task_description(source, 2, "").unwrap(),
+        source.trim_end_matches("last")
+    );
+    assert_eq!(
+        set_task_description("(B) 2026-12-23 text\r\n", 0, "").unwrap(),
+        "(B) 2026-12-23\r\n"
+    );
+    assert_eq!(
+        set_task_description("(B) 2026-12-23", 0, "Text").unwrap(),
+        "(B) 2026-12-23 Text"
+    );
+    assert_eq!(
+        set_task_description("  due:tomorrow  text id:007", 0, "two words").unwrap(),
+        "  due:tomorrow  two words id:007"
+    );
+    assert!(set_task_description(source, 1, "a\nb").is_none());
+    assert!(task_description(source, 3).is_none());
+}

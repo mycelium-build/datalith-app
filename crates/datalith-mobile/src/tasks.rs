@@ -221,6 +221,87 @@ pub fn edit_task(source: &str, line: u64, input: &str) -> String {
     result
 }
 
+// Keep the spelling and separators of extensions, even repeated keys which
+// txtodo's parsed map would coalesce. Anchor each after its visible words.
+fn description_parts(task: &txtodo::Task) -> (String, Vec<(usize, &str)>) {
+    let mut visible = String::new();
+    let mut extensions = Vec::new();
+    let mut rest = task.description.as_str();
+    let mut words = 0usize;
+    while !rest.is_empty() {
+        let start = rest.trim_start();
+        let end = start.find(char::is_whitespace).unwrap_or(start.len());
+        let (word, tail) = start.split_at(end);
+        if word.split_once(':').is_some_and(|(key, value)| {
+            !value.is_empty() && !value.starts_with("//") && task.extensions.contains_key(key)
+        }) {
+            let next = if words == 0 { tail.trim_start() } else { tail };
+            extensions.push((words, rest.strip_suffix(next).unwrap_or_default()));
+            rest = next;
+        } else {
+            visible.push_str(rest.strip_suffix(tail).unwrap_or_default());
+            words = words.saturating_add(1);
+            rest = tail;
+        }
+    }
+    (visible, extensions)
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn task_description(source: &str, line: u64) -> Option<String> {
+    let (_, _, task) = task_line(source, line)?;
+    Some(description_parts(&task).0)
+}
+
+/// Apply the field to the snapshot used to open it, including after clearing it.
+#[uniffi::export]
+#[must_use]
+pub fn set_task_description(source: &str, line: u64, description: &str) -> Option<String> {
+    if description.contains(['\n', '\r']) {
+        return None;
+    }
+    let (offset, raw, task) = task_line(source, line)?;
+    let (visible, extensions) = description_parts(&task);
+    if visible == description {
+        return Some(source.to_owned());
+    }
+    let end = raw.trim_end().len();
+    let mut start = end.checked_sub(task.description.len())?;
+    let mut rest = description.trim();
+    let mut replacement = String::new();
+    let count = visible.split_whitespace().count();
+    let mut consumed = 0usize;
+    for (words, token) in extensions {
+        if words == count && words > 0 {
+            replacement.push_str(rest);
+            rest = "";
+        } else {
+            while consumed < words && !rest.is_empty() {
+                let word = rest.trim_start();
+                let tail = word.get(word.find(char::is_whitespace).unwrap_or(word.len())..)?;
+                replacement.push_str(rest.strip_suffix(tail)?);
+                rest = tail;
+                consumed = consumed.checked_add(1)?;
+            }
+        }
+        replacement.push_str(token);
+        if words == 0 && !rest.is_empty() && !token.ends_with(char::is_whitespace) {
+            replacement.push(' ');
+        }
+    }
+    replacement.push_str(rest);
+    let mut value = replacement.trim().to_owned();
+    if task.description.is_empty() && !value.is_empty() {
+        value.insert(0, ' ');
+    } else if value.is_empty() && start > raw.len().checked_sub(raw.trim_start().len())? {
+        start = start.checked_sub(1)?;
+    }
+    let mut result = source.to_owned();
+    result.replace_range(offset.checked_add(start)?..offset.checked_add(end)?, &value);
+    Some(result)
+}
+
 fn valid_date(value: &str) -> bool {
     TodoTxtParser::new().parse_line(value).is_ok_and(|task| {
         task.creation_date
