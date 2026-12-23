@@ -321,6 +321,9 @@ extension VaultTests {
         method_setImplementation(method, original)
         imp_removeBlock(observer)
       }
+    #else
+      let written = try FileManager.default.attributesOfItem(atPath: journal.path)
+      XCTAssertEqual(written[.protectionKey] as? FileProtectionType, .completeUnlessOpen)
     #endif
     try PrivateFiles.protect(in: directory)
     for url in [old, journal] {
