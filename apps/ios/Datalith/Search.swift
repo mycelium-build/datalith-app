@@ -49,7 +49,7 @@ struct Search: View {
         Button {
           open(hit)
         } label: {
-          SearchResult(hit: hit)
+          SearchResult(hit: hit, bestScore: matches.first?.score ?? hit.score)
         }.buttonStyle(.plain)
       }.listStyle(.plain).scrollDismissesKeyboard(.never)
         .overlay {
@@ -62,10 +62,19 @@ struct Search: View {
           }
         }
       HStack {
-        TextField(text(key: .search), text: $vault.query)
-          .focused($focused).textFieldStyle(.roundedBorder)
-          .submitLabel(.search).onSubmit { if let first = matches.first { open(first) } }
-          .tint(Color(rgba: colors.accent))
+        HStack(spacing: Tokens.space3) {
+          Pixel("search", Tokens.iconSm).foregroundStyle(.secondary)
+          TextField(text(key: .search), text: $vault.query)
+            .focused($focused)
+            .submitLabel(.search).onSubmit { if let first = matches.first { open(first) } }
+            .tint(Color(rgba: colors.accent))
+        }
+        .padding(.horizontal, Tokens.space3).frame(minHeight: Tokens.rowIos)
+        .overlay {
+          Rectangle().strokeBorder(
+            Color(rgba: focused ? colors.accent : colors.textMuted), lineWidth: Tokens.focusWidth
+          ).allowsHitTesting(false)
+        }
         Button(text(key: .cancel)) { dismiss() }
       }.padding(Tokens.space4)
     }
@@ -105,6 +114,11 @@ struct Search: View {
 private struct SearchResult: View {
   @Environment(\.colors) var colors
   let hit: RankedHit
+  let bestScore: Float
+
+  private var relativeScore: Float {
+    bestScore > 0 ? hit.score / bestScore * 100 : 100
+  }
 
   private var excerpt: AttributedString {
     var value = AttributedString(hit.snippet)
@@ -125,7 +139,8 @@ private struct SearchResult: View {
         HStack(alignment: .firstTextBaseline) {
           Text(hit.item.title).bold()
           Spacer()
-          Text(hit.score, format: .number.precision(.significantDigits(3)))
+          Text(relativeScore, format: .number.precision(.fractionLength(0)))
+            .fixedSize()
             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             .padding(.horizontal, Tokens.space2).background(.quaternary, in: Capsule())
         }
