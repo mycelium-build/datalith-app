@@ -388,3 +388,120 @@ extension ReviewTests {
     XCTAssertNil(vault.picked)
   }
 }
+
+extension ReviewTests {
+  private final class ScanGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting = true
+    let entered = DispatchSemaphore(value: 0)
+    let resume = DispatchSemaphore(value: 0)
+
+    func folder(_ root: URL, waitFor name: String = "Note.md") -> Folder {
+      Folder(root: root, cloud: { [self] url in
+        if url.lastPathComponent == name && lock.withLock({
+          defer { waiting = false }
+          return waiting
+        }) {
+          entered.signal()
+          guard resume.wait(timeout: .now() + 15) == .success else { throw VaultError.Unavailable }
+        }
+        return CloudItem()
+      })
+    }
+
+    private func waitForScan() -> Bool { entered.wait(timeout: .now() + 5) == .success }
+
+    func started() async -> Bool {
+      await Task.detached { self.waitForScan() }.value
+    }
+  }
+
+  @MainActor func testTwoRefreshRequestsDuringScanLeaveSearchAvailable() async throws {
+    let gate = ScanGate()
+    let folder = gate.folder(root)
+    let core = MobileVault(provider: folder, readOnly: false)
+    let vault = Vault(core: core, identity: identity, folder: folder)
+    vault.name = "Review"
+    vault.foreground()
+    defer { gate.resume.signal() }
+    let started = await gate.started()
+    XCTAssertTrue(started)
+    XCTAssertEqual(vault.indexState, .loading)
+    vault.foreground()
+    vault.foreground()
+    gate.resume.signal()
+    let deadline = ContinuousClock.now + .seconds(10)
+    while vault.generation < 4 && vault.indexState != .error && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    while vault.indexState == .loading && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    XCTAssertEqual(vault.indexState, .ready)
+    XCTAssertNil(vault.error)
+    let catalog = try XCTUnwrap(vault.catalog)
+    XCTAssertEqual(try catalog.search(query: "Original").first?.item.path, "Note.md")
+  }
+
+  @MainActor func testImmediateReopenDuringFirstScanWaitsForSearch() async throws {
+    let gate = ScanGate()
+    let folder = gate.folder(root)
+    let original = MobileVault(provider: folder, readOnly: false)
+    let previous = try original.openCatalog(identity: identity)
+    let started = await gate.started()
+    XCTAssertTrue(started)
+    defer { gate.resume.signal() }
+    let provider = Folder(root: root)
+    let session = MobileVault(provider: provider, readOnly: false)
+    let vault = Vault(core: session, identity: identity, folder: provider)
+    vault.name = "Review"
+    vault.foreground()
+    try await Task.sleep(for: .milliseconds(3500))
+    XCTAssertEqual(previous.state(), .loading)
+    XCTAssertEqual(vault.indexState, .loading)
+    XCTAssertNil(vault.error)
+    gate.resume.signal()
+    let deadline = ContinuousClock.now + .seconds(10)
+    while vault.indexState == .loading && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    XCTAssertEqual(vault.indexState, .ready)
+    XCTAssertNil(vault.error)
+    let catalog = try XCTUnwrap(vault.catalog)
+    XCTAssertEqual(try catalog.search(query: "Original").first?.item.path, "Note.md")
+  }
+
+  @MainActor func testRecoveredDraftWaitsForInitialTree() async throws {
+    try Data().write(to: root.appending(component: "Other.md"))
+    let gate = ScanGate()
+    let folder = gate.folder(root, waitFor: "Other.md")
+    let core = MobileVault(provider: folder, readOnly: false)
+    let vault = Vault(core: core, identity: identity, folder: folder)
+    vault.name = "Review"
+    defer {
+      UserDefaults.standard.removeObject(forKey: "lastFile:" + identity)
+      UserDefaults.standard.removeObject(forKey: "folders:" + identity)
+      gate.resume.signal()
+    }
+    let entry = try XCTUnwrap(fileTree(files: ["Note.md"], folders: []).first)
+    let journal = Autosave.journalURL(identity: identity, path: entry.path, directory: .applicationSupportDirectory)
+    try JSONEncoder().encode(Autosave.Draft(expected: "Original", value: "Pending")).write(to: journal)
+    vault.foreground()
+    let started = await gate.started()
+    XCTAssertTrue(started)
+    vault.select(entry)
+    try await Task.sleep(for: .milliseconds(200))
+    XCTAssertNil(vault.current)
+    XCTAssertNil(vault.autosave)
+    XCTAssertEqual(try Data(contentsOf: file), Data("Original".utf8))
+    gate.resume.signal()
+    let deadline = ContinuousClock.now + .seconds(10)
+    while vault.autosave == nil && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    let editor = try XCTUnwrap(vault.autosave)
+    let saved = await editor.flush()
+    XCTAssertTrue(saved)
+    XCTAssertEqual(try Data(contentsOf: file), Data("Pending".utf8))
+  }
+}

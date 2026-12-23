@@ -34,6 +34,8 @@ struct FirstLaunch: View {
       .overlay {
         if vault.loading {
           ProgressView(text(key: .loading)).padding(Tokens.space6).background(.regularMaterial)
+        } else if vault.waitingForCache {
+          ProgressView(text(key: .stillLoading)).padding(Tokens.space6).background(.regularMaterial)
         } else if !vault.taskEditing { DownloadProgress() }
       }
       .alert(

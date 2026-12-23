@@ -107,6 +107,12 @@ struct Search: View {
           }
           matches = Array(hits.prefix(25))
           if matches.isEmpty { status = .noResults }
+        } catch VaultError.CacheBusy {
+          guard !Task.isCancelled, index === vault.catalog else { return }
+          status = .indexing
+          vault.foreground()
+        } catch VaultError.Indexing {
+          if !Task.isCancelled { status = .indexing }
         } catch { if !Task.isCancelled { status = .unavailable } }
       }
     }

@@ -307,7 +307,7 @@ extension Entry {
           select(copy)
         } else {
           conflictCopies = [path]
-          refreshIndex()
+          foreground()
         }
       } catch { self.error = text(key: .unavailable) }
     }
@@ -348,7 +348,7 @@ extension Entry {
         generation += 1
       } catch VaultError.Conflict {
         self.error = text(key: .conflict)
-        refreshIndex()
+        foreground()
       } catch VaultError.ReadOnly {
         let detail = row.flatMap { request.moveCardError(row: $0.index, column: column) }
         self.error = detail ?? pages.createReason(column) ?? text(key: .cannotMoveCard)
@@ -767,8 +767,9 @@ extension Entry {
   private func updateState() {
     guard let catalog, indexState != .loading else { return }
     Task {
-      let state = await Task.detached { catalog.state() }.value
-      if self.catalog === catalog && indexState != .loading { indexState = state }
+      let (state, busy) = await Task.detached { (catalog.state(), catalog.cacheBusy()) }.value
+      guard self.catalog === catalog, indexState != .loading else { return }
+      if state == .error && busy { foreground() } else { indexState = state }
     }
   }
 
@@ -778,7 +779,7 @@ extension Entry {
     Task {
       if let file = current { await reread(file, session: session) }
       await pending?.value
-      guard session === core else { return }
+      guard session === core, pending == indexing else { return }
       refreshIndex()
     }
   }
@@ -826,9 +827,6 @@ extension Entry {
     treeReady = previous != nil
     indexing = Task {
       do {
-        if let previous {
-          try await Task.detached { try previous.refresh() }.value
-        }
         let index = try await Task.detached {
           if let previous { return previous }
           if let session, let identity { return try session.openCatalog(identity: identity) }
@@ -837,15 +835,34 @@ extension Entry {
         guard !Task.isCancelled else { return }
         catalog = index
         index.setVerificationPaused(paused: verificationPaused)
-        var state = await Task.detached { index.state() }.value
-        while state == .loading {
+        var refresh = previous != nil
+        var state: IndexState
+        while true {
+          try Task.checkCancellation()
+          if refresh {
+            do {
+              try await Task.detached { try index.refresh() }.value
+            } catch VaultError.CacheBusy {
+              try await Task.sleep(for: .milliseconds(250))
+              continue
+            }
+            refresh = false
+          }
+          let busy: Bool
+          (state, busy) = await Task.detached { (index.state(), index.cacheBusy()) }.value
+          guard !Task.isCancelled, catalog === index else { return }
+          if state == .error && busy {
+            try await Task.sleep(for: .milliseconds(250))
+            refresh = true
+            continue
+          }
+          if state != .loading { break }
           if !treeReady, let tree = await Task.detached(operation: { index.scanTree() }).value {
             guard !Task.isCancelled, catalog === index else { return }
             entries = tree
             treeReady = true
           }
           try await Task.sleep(for: .milliseconds(50))
-          state = await Task.detached { index.state() }.value
         }
         guard !Task.isCancelled, catalog === index else { return }
         treeReady = true
@@ -1237,6 +1254,24 @@ extension Entry {
     return root.appending(path: entry.path)
   }
 
+  private(set) var waitingForCache = false
+
+  private func apply(_ action: FileOperation, in core: MobileVault, catalog: MobileCatalog)
+    async throws -> (String?, [String])
+  {
+    do {
+      return try await Task.detached { try action.apply(to: core, catalog: catalog) }.value
+    } catch VaultError.CacheBusy {
+      guard self.catalog === catalog, self.core === core else { throw CancellationError() }
+      waitingForCache = true
+      defer { waitingForCache = false }
+      if indexState != .loading { refreshIndex() }
+      await indexing?.value
+      guard self.catalog === catalog, self.core === core else { throw CancellationError() }
+      return try await Task.detached { try action.apply(to: core, catalog: catalog) }.value
+    }
+  }
+
   func perform(_ action: FileOperation) {
     guard !busy, !readOnly, let core, let catalog else {
       error = text(key: .unavailable)
@@ -1255,9 +1290,7 @@ extension Entry {
           let paths = try await Task.detached { try folder.dependencies(of: action) }.value
           guard await prepare(paths), self.core === core else { return }
         }
-        let (path, failures) = try await Task.detached {
-          try action.apply(to: core, catalog: catalog)
-        }.value
+        let (path, failures) = try await apply(action, in: core, catalog: catalog)
         guard self.core === core else { return }
         updateState()
         if case .delete(let item) = action { deleted = item.title }
@@ -1311,6 +1344,7 @@ extension Entry {
           }
         }
       } catch {
+        guard self.core === core, self.catalog === catalog else { return }
         await updateRecovery(catalog)
         if case .restore(let id) = action,
           let reason = undoOptions.first(where: { $0.id == id })?.obstacle
@@ -1320,6 +1354,11 @@ extension Entry {
         }
         if (error as? VaultError) == .CannotRestore {
           self.error = text(key: .cannotRestore)
+          return
+        }
+        if (error as? VaultError) == .CacheBusy {
+          foreground()
+          self.error = text(key: .stillLoading)
           return
         }
         if (error as? VaultError) == .Indexing {
