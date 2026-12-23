@@ -19,6 +19,9 @@ struct Document: View {
   @State private var draftBytes = Data()
   @State private var options = TaskOptions()
   var isList: Bool { vault.current?.icon == "todo" }
+  private var showsEditorToolbar: Bool {
+    vault.editing && (!isList || (!vault.taskEditing && !vault.busy))
+  }
 
   var body: some View {
     Group {
@@ -122,7 +125,7 @@ struct Document: View {
       }
     }
     .background(Color(rgba: colors.surfaceBar)).font(fonts.interface.font())
-    .navigationTitle(vault.editing && vault.newTitle == nil ? vault.current?.title ?? "" : "")
+    .navigationTitle(showsEditorToolbar && vault.newTitle == nil ? vault.current?.title ?? "" : "")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       if let cell = vault.cell {
@@ -144,7 +147,7 @@ struct Document: View {
             saveCell(cell)
           }
         }
-      } else if vault.editing {
+      } else if showsEditorToolbar {
         if vertical, #available(iOS 27.1, *) {
           ToolbarItem(placement: .topBarTrailing) {
             done
