@@ -1,3 +1,5 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -5,11 +7,13 @@ plugins {
 
 // scripts/mobile/build-core.sh builds the core and writes its Kotlin bindings and .so here.
 val workspace = rootDir.resolve("../..")
-val desktopVersion = providers.fileContents(layout.projectDirectory.file("../../../Cargo.toml")).asText.map { cargo ->
-    cargo.lineSequence().map { it.trim() }
-        .dropWhile { it != "[workspace.package]" }.drop(1).takeWhile { !it.startsWith("[") }
-        .single { it.substringBefore('=').trim() == "version" }
-        .substringAfter('"').substringBefore('"')
+val desktopVersion = providers.exec {
+    workingDir(workspace)
+    commandLine("cargo", "metadata", "--no-deps", "--format-version", "1", "--locked")
+}.standardOutput.asText.map { json ->
+    val metadata = JsonSlurper().parseText(json) as Map<*, *>
+    val packages = (metadata["packages"] as List<*>).filterIsInstance<Map<*, *>>()
+    packages.single { it["name"] == "datalith-mobile" }["version"] as String
 }
 fun coreOutput(mode: String) = layout.buildDirectory.dir("generated/core/$mode").get().asFile
 

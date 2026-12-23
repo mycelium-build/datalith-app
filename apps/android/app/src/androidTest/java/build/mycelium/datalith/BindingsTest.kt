@@ -24,6 +24,12 @@ class Fields : Structure() {
 
 /** Before JNA 5.18.1, two first uses at once could drop a field of a structure until the app restarted. */
 class BindingsTest {
+    @Test fun installedVersionMatchesTheWorkspace() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
+        assertEquals(build.mycelium.datalith.core.workspaceVersion(), version)
+    }
+
     /** A copy of [Fields] that JNA has not measured yet. */
     private fun unusedFields(): Class<*> {
         val context = InstrumentationRegistry.getInstrumentation().context
