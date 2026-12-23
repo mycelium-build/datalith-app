@@ -12,12 +12,8 @@ use datalith_core::base::{BaseView, CardImageFit};
 use super::super::BaseViewState;
 use super::super::snapshot::BaseRow;
 
-#[derive(Clone, Debug)]
-pub(in crate::viewers::base) enum CardImage {
-    Local(std::path::PathBuf),
-    External(String),
-}
-
+pub(in crate::viewers::base) use datalith_vault::base::CardImage;
+use datalith_vault::base::normalize_card_image_target;
 pub(in crate::viewers::base) fn render_card_image(
     image: CardImage,
     card_width: f32,
@@ -141,27 +137,4 @@ pub(in crate::viewers::base) fn resolve_card_image(
                 .map(CardImage::Local)
         }
     }
-}
-
-pub(in crate::viewers::base) fn normalize_card_image_target(value: &str) -> String {
-    let value = value.trim();
-    let value = value
-        .strip_prefix("![[")
-        .and_then(|value| value.strip_suffix("]]"))
-        .or_else(|| {
-            value
-                .strip_prefix("[[")
-                .and_then(|value| value.strip_suffix("]]"))
-        })
-        .unwrap_or(value);
-    let value = value
-        .split_once("](")
-        .map_or(value, |(_, value)| value.strip_suffix(')').unwrap_or(value));
-    value
-        .split_once('|')
-        .map_or(value, |(target, _)| target)
-        .trim()
-        .trim_start_matches('<')
-        .trim_end_matches('>')
-        .to_string()
 }

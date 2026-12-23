@@ -29,6 +29,7 @@ use gpui_kit::base::actions::{Cancel, SelectDown, SelectLeft, SelectRight, Selec
 
 use crate::actions::{NextView, PreviousView, ResetZoom, ZoomIn, ZoomOut};
 use datalith_core::base::{BaseDefinition, ViewType};
+use datalith_vault::base::edited_value;
 
 /// How much one Zoom in or Zoom out scales the graph.
 const ZOOM_STEP: f32 = 1.25;
@@ -692,31 +693,4 @@ impl Render for BaseViewState {
         }
         root.into_any_element()
     }
-}
-
-fn edited_value(
-    original: Option<&serde_json::Value>,
-    text: &str,
-) -> anyhow::Result<Option<serde_json::Value>> {
-    use serde_json::Value;
-    if text.is_empty() {
-        return Ok(None);
-    }
-    let value = match original {
-        Some(Value::Number(_)) => Value::Number(
-            text.trim()
-                .parse()
-                .map_err(|_| anyhow::anyhow!("Enter a valid number"))?,
-        ),
-        Some(Value::Bool(_)) => Value::Bool(
-            text.trim()
-                .parse()
-                .map_err(|_| anyhow::anyhow!("Enter true or false"))?,
-        ),
-        Some(Value::Array(_) | Value::Object(_)) => {
-            anyhow::bail!("This property requires a structured value")
-        }
-        _ => Value::String(text.to_owned()),
-    };
-    Ok(Some(value))
 }
