@@ -175,15 +175,32 @@ impl MobileVault {
         Ok(())
     }
 
-    /// Keep a conflicting draft beside its document, under a free name, in one exclusive creation.
+    /// Keep a conflicting draft in the nearest existing folder, under a free name.
     /// # Errors
     /// Fails without touching any document. Keep the draft in that case.
     pub fn save_copy(&self, path: &str, data: &str) -> Result<String, VaultError> {
         validate(path)?;
         let _guard = self.writable()?;
-        let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let (mut parent, name) = path.rsplit_once('/').unwrap_or(("", path));
         let entries = self.entries()?;
-        let copy = crate::operations::free_name(&entries, parent, name);
+        while !parent.is_empty()
+            && !entries
+                .iter()
+                .any(|entry| entry.folder && entry.path == parent)
+        {
+            parent = parent.rsplit_once('/').map_or("", |(folder, _)| folder);
+        }
+        let occupied: std::collections::HashSet<_> = entries
+            .iter()
+            .map(|entry| crate::files::name_key(&entry.path))
+            .collect();
+        let copy = datalith_vault::path::unique_path_with(
+            std::path::Path::new(parent),
+            name,
+            |candidate| occupied.contains(&crate::files::name_key(&candidate.to_string_lossy())),
+        )
+        .to_string_lossy()
+        .into_owned();
         crate::files::check_destination(&entries, &copy)?;
         self.provider()?
             .create(copy.clone(), false, data.as_bytes().to_vec())?;

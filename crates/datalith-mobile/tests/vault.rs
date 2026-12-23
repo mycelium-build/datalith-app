@@ -851,3 +851,21 @@ fn check_existing_names() {
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn copies_fall_back_to_the_nearest_folder_and_skip_case_collisions() {
+    let dir = scratch("missing-parent");
+    fs::create_dir(dir.join("Here")).unwrap();
+    fs::write(dir.join("Here/Note.md"), "existing").unwrap();
+    fs::write(dir.join("Here/note 1.md"), "another").unwrap();
+    let vault = open(&dir, false);
+    let path = vault
+        .save_copy("Here/Gone/Also gone/Note.md", "draft")
+        .unwrap();
+    assert_eq!(path, "Here/Note 2.md");
+    assert_eq!(vault.read_text(path).unwrap(), "draft");
+    assert_eq!(vault.read_text("Here/note 1.md".into()).unwrap(), "another");
+    assert_eq!(vault.save_copy("Gone/Note.md", "root").unwrap(), "Note.md");
+    assert_eq!(vault.read_text("Note.md".into()).unwrap(), "root");
+    fs::remove_dir_all(dir).unwrap();
+}
