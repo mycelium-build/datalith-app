@@ -465,15 +465,16 @@ mod tests {
     use super::*;
     #[test]
     fn warning_uses_the_desktop_background_override() {
-        let mut item = serde_json::json!({"colors": {"base.yellow": "#fa0"}});
-        let warning = |item: &Value| {
-            resolve("Example", "Light", item, &mut Vec::new())
+        let warning = |colors: Value| {
+            let item = serde_json::json!({"colors": colors});
+            resolve("Example", "Light", &item, &mut Vec::new())
                 .colors
                 .warning
         };
-        assert_eq!(warning(&item), 0xffaa_00ff);
-        item["colors"]["warning.background"] = serde_json::json!("#fedcba");
-        assert_eq!(warning(&item), 0xfedc_baff);
+        let base = serde_json::json!({"base.yellow": "#fa0"});
+        let custom = serde_json::json!({"base.yellow": "#fa0", "warning.background": "#fedcba"});
+        assert_eq!(warning(base), 0xffaa_00ff);
+        assert_eq!(warning(custom), 0xfedc_baff);
     }
 
     #[test]
