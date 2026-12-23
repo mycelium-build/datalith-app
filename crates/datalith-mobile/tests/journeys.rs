@@ -288,3 +288,34 @@ fn lists_move_once_with_children_and_keep_the_selection() {
     assert!(indent_list("plain".into(), 0, 3, true).is_none());
     assert!(indent_list("- a\n- b".into(), 0, 7, false).is_none());
 }
+
+#[test]
+fn active_styles_follow_markdown_and_utf16_selections() {
+    use datalith_mobile::active_styles;
+    let text = "---\r\nkey: '**hidden**'\r\n---\r\n# 🌲 **one *both* [[Réunion|alias]]** plain\r\n\r\n- [x] parent\r\n  - child\r\n- [ ] second\r\n\r\n`**literal**` [ordinary](Page)";
+    let pos = |needle: &str| {
+        u32::try_from(text.split_once(needle).unwrap().0.encode_utf16().count()).unwrap()
+    };
+    let at = |s| active_styles(text, pos(s), pos(s));
+    assert!(!at("hidden").bold);
+    let nested = at("both");
+    assert!(nested.bold && nested.italic && nested.heading && !nested.link);
+    let alias = at("alias");
+    assert!(alias.link && alias.bold && !alias.italic);
+    assert!(at("ordinary").link);
+    assert!(!at("literal").bold);
+    assert!(!at("**one").bold);
+    assert!(!at(" plain").bold);
+    assert!(!active_styles(text, pos("one"), pos("plain")).bold);
+    assert!(active_styles(text, pos("one"), pos(" plain")).heading);
+    let parent = at("parent");
+    assert!(parent.list && parent.task);
+    let child = at("child");
+    assert!(child.list && !child.task);
+    assert!(at("second").task);
+    let broken = active_styles(text, pos("🌲").saturating_add(1), pos("one"));
+    assert!(!broken.heading && !broken.bold);
+    assert!(active_styles("- last", 6, 6).list);
+    assert!(!active_styles("- last\n", 7, 7).list);
+    assert!(!active_styles("~~~\n- [x] code\n~~~", 11, 11).task);
+}

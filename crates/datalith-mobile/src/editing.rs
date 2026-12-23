@@ -205,3 +205,35 @@ pub fn indent_list(
         source,
     })
 }
+
+#[derive(Default, uniffi::Record)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Each independent formatting key has a selected state in both bindings"
+)]
+pub struct ActiveStyles {
+    pub bold: bool,
+    pub italic: bool,
+    pub link: bool,
+    pub heading: bool,
+    pub list: bool,
+    pub task: bool,
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn active_styles(source: &str, start: u32, end: u32) -> ActiveStyles {
+    use editing::SelectionStyle as Style;
+    let (Some(a), Some(b)) = (byte_at(source, start), byte_at(source, end)) else {
+        return ActiveStyles::default();
+    };
+    let styles = editing::selection_styles(source, a..b);
+    ActiveStyles {
+        bold: styles.contains(&Style::Bold),
+        italic: styles.contains(&Style::Italic),
+        link: styles.contains(&Style::Link),
+        heading: styles.contains(&Style::Heading),
+        list: styles.contains(&Style::List),
+        task: styles.contains(&Style::Task),
+    }
+}

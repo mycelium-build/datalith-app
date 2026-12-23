@@ -243,6 +243,85 @@ pub fn list_indents(
     (!edits.is_empty()).then_some(edits)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SelectionStyle {
+    Bold,
+    Italic,
+    Link,
+    Heading,
+    List,
+    Task,
+}
+
+/// Inline selections must fit inside one marked range. An insertion point
+/// exactly before or after its delimiters is outside that style.
+#[must_use]
+pub fn selection_styles(source: &str, selection: Range<usize>) -> Vec<SelectionStyle> {
+    use SelectionStyle as Style;
+    use pulldown_cmark::{Event, Parser, Tag};
+    let mut styles = Vec::new();
+    let (_, body) = super::extract_frontmatter(source);
+    let offset = source.len().saturating_sub(body.len());
+    if selection.start < offset || source.get(selection.clone()).is_none() {
+        return styles;
+    }
+    let mut quotes = super::Offsets::default();
+    let mut links = super::Offsets::default();
+    let normalized = super::blockquote::normalize(&body, &mut quotes);
+    let converted = super::links::convert(&normalized, &mut links);
+    let original = |byte| offset.saturating_add(quotes.original(links.original(byte)));
+    let line_start = source
+        .get(..selection.start)
+        .and_then(|s| s.rfind('\n'))
+        .map_or(0, |p| p.saturating_add(1));
+    let line_end = source
+        .get(selection.start..)
+        .and_then(|s| s.find('\n'))
+        .map_or(source.len(), |p| p.saturating_add(selection.start));
+    for (event, range) in Parser::new_ext(&converted, super::options()).into_offset_iter() {
+        let start = original(range.start);
+        if start > line_end {
+            break;
+        }
+        let end = original(range.end);
+        let style = match event {
+            Event::TaskListMarker(_) if start >= line_start && selection.end <= line_end => {
+                Style::Task
+            }
+            Event::Start(Tag::Heading { .. } | Tag::List(_))
+                if start <= selection.start
+                    && selection.end <= end
+                    && (selection.start < end
+                        || (end == source.len() && !source.ends_with('\n'))) =>
+            {
+                if matches!(event, Event::Start(Tag::List(_))) {
+                    Style::List
+                } else {
+                    Style::Heading
+                }
+            }
+            Event::Start(tag)
+                if end >= selection.end
+                    && start <= selection.start
+                    && (!selection.is_empty()
+                        || (start < selection.start && selection.end < end)) =>
+            {
+                match tag {
+                    Tag::Strong => Style::Bold,
+                    Tag::Emphasis => Style::Italic,
+                    Tag::Link { .. } => Style::Link,
+                    _ => continue,
+                }
+            }
+            _ => continue,
+        };
+        if !styles.contains(&style) {
+            styles.push(style);
+        }
+    }
+    styles
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

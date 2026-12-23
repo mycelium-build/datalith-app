@@ -136,20 +136,23 @@ pub fn positioned_note(text: &str) -> PositionedNote {
     }
 }
 
+fn options() -> pulldown_cmark::Options {
+    pulldown_cmark::Options::ENABLE_STRIKETHROUGH
+        | pulldown_cmark::Options::ENABLE_TABLES
+        | pulldown_cmark::Options::ENABLE_TASKLISTS
+}
+
 fn body_blocks(body: &str, mut positions: Option<&mut SourcePositions>) -> Vec<MarkdownBlock> {
     use pulldown_cmark::{Event, Tag};
     let mut quotes = Offsets::default();
     let mut links = Offsets::default();
     let normalized = blockquote::normalize(body, &mut quotes);
     let converted = links::convert(&normalized, &mut links);
-    let options = pulldown_cmark::Options::ENABLE_STRIKETHROUGH
-        | pulldown_cmark::Options::ENABLE_TABLES
-        | pulldown_cmark::Options::ENABLE_TASKLISTS;
     let mut image_depth = 0usize;
     let mut code = false;
     let mut bounds = positions.as_ref().map(|_| Vec::new());
     let original = |byte| quotes.original(links.original(byte));
-    let mut events = pulldown_cmark::Parser::new_ext(&converted, options)
+    let mut events = pulldown_cmark::Parser::new_ext(&converted, options())
         .into_offset_iter()
         .map(|(event, range)| {
             let Some(info) = positions.as_deref_mut() else {
