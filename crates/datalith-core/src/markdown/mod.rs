@@ -1,4 +1,5 @@
 mod blockquote;
+pub mod editing;
 mod frontmatter;
 mod links;
 mod parse;

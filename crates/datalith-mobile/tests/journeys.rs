@@ -198,3 +198,31 @@ fn task_tree_preserves_bad_lines_and_undo_checks_its_snapshot() {
     assert_eq!(undo_task_deletion(result, deletion).unwrap(), source);
     assert!(undo_task_deletion("later edit", delete_task(source, 1).unwrap()).is_none());
 }
+
+#[test]
+fn edits_use_utf16_and_keep_the_original_bytes_outside_the_range() {
+    use datalith_mobile::{NoteFormat, continue_list, format_selection};
+    let source = "A😀é\r\nend";
+    let bold = format_selection(source.into(), 1, 4, NoteFormat::Bold).unwrap();
+    assert_eq!(
+        (&*bold.source, bold.start, bold.end),
+        ("A**😀é**\r\nend", 3, 6)
+    );
+    let plain = format_selection(bold.source, 1, 8, NoteFormat::Bold).unwrap();
+    assert_eq!(plain.source, source);
+    assert!(format_selection(source.into(), 2, 4, NoteFormat::Italic).is_none());
+    assert!(format_selection(source.into(), 4, 1, NoteFormat::Italic).is_none());
+    assert_eq!(
+        format_selection(source.into(), 1, 1, NoteFormat::WikiLink)
+            .unwrap()
+            .source,
+        "A[[]]😀é\r\nend"
+    );
+    let list = continue_list("- [X] 😀\r\n- end".into(), 8).unwrap();
+    assert_eq!(
+        (&*list.source, list.start, list.end),
+        ("- [X] 😀\r\n- [ ] \r\n- end", 16, 16)
+    );
+    assert_eq!(continue_list("- ".into(), 2).unwrap().source, "");
+    assert!(continue_list("plain".into(), 5).is_none());
+}

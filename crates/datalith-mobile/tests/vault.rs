@@ -311,6 +311,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     );
     drop(docs);
     check_reader();
+    check_suggestions();
     check_operations(&dir);
     check_hidden_descendants();
     check_skipped_documents();
@@ -1220,5 +1221,39 @@ fn check_stage_cleanup() {
         assert_eq!(catalog.undo_delete().unwrap(), "Folder");
         fs::remove_dir(folder).unwrap();
     }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_suggestions() {
+    let dir = scratch("suggestions");
+    fs::create_dir(dir.join("F")).unwrap();
+    for file in ["Coffee.md", "Cafe.md", "F/Cafe.md", "Cafe source.md"] {
+        fs::write(dir.join(file), "text").unwrap();
+    }
+    let catalog = Arc::new(open(&dir, false))
+        .open_catalog(&dir.to_string_lossy())
+        .unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    let source = "😀 [[Caf]] tail";
+    let current = "Cafe source.md";
+    assert!(catalog.link_suggestions(current, source, 7).is_empty());
+    let choices = catalog.link_suggestions(current, source, 8);
+    assert_eq!(choices.len(), 2);
+    assert!(
+        choices
+            .iter()
+            .all(|c| c.label == "Cafe" && c.path != current)
+    );
+    assert!(
+        catalog
+            .accept_link(current, source.into(), 8, "Coffee.md")
+            .is_none()
+    );
+    let change = catalog
+        .accept_link(current, source.into(), 8, "F/Cafe.md")
+        .unwrap();
+    assert_eq!(change.source, "😀 [[F/Cafe]] tail");
+    assert_eq!((change.start, change.end), (13, 13));
+    drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

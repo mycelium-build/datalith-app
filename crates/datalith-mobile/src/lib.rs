@@ -43,3 +43,6 @@ pub use settings::{read_settings, set_setting};
 
 mod structured;
 pub use structured::*;
+
+mod editing;
+pub use editing::*;
