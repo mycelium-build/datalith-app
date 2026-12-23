@@ -1,14 +1,14 @@
-use gpui_kit::{Point, point};
+use super::{Point, point};
 
 use super::model::ViewNode;
 
-pub(super) const MIN_ZOOM: f32 = 0.1;
-pub(super) const MAX_ZOOM: f32 = 8.0;
+pub const MIN_ZOOM: f32 = 0.1;
+pub const MAX_ZOOM: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Camera {
-    pub(super) pan: Point<f32>,
-    pub(super) zoom: f32,
+pub struct Camera {
+    pub pan: Point,
+    pub zoom: f32,
 }
 
 impl Default for Camera {
@@ -21,21 +21,23 @@ impl Default for Camera {
 }
 
 impl Camera {
-    pub(super) fn world_to_screen(&self, world: Point<f32>, viewport: Point<f32>) -> Point<f32> {
+    #[must_use]
+    pub fn world_to_screen(&self, world: Point, viewport: Point) -> Point {
         point(
             world.x.mul_add(self.zoom, viewport.x / 2.0 + self.pan.x),
             world.y.mul_add(self.zoom, viewport.y / 2.0 + self.pan.y),
         )
     }
 
-    pub(super) fn screen_to_world(&self, screen: Point<f32>, viewport: Point<f32>) -> Point<f32> {
+    #[must_use]
+    pub fn screen_to_world(&self, screen: Point, viewport: Point) -> Point {
         point(
             (screen.x - viewport.x / 2.0 - self.pan.x) / self.zoom,
             (screen.y - viewport.y / 2.0 - self.pan.y) / self.zoom,
         )
     }
 
-    pub(super) fn zoom_at(&mut self, zoom: f32, pointer: Point<f32>, viewport: Point<f32>) {
+    pub fn zoom_at(&mut self, zoom: f32, pointer: Point, viewport: Point) {
         let world = self.screen_to_world(pointer, viewport);
         self.zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
         self.pan = point(
@@ -44,7 +46,10 @@ impl Camera {
         );
     }
 
-    pub(super) fn fit(&mut self, nodes: &[ViewNode], viewport: Point<f32>) {
+    pub fn fit(&mut self, nodes: &[ViewNode], viewport: Point) {
+        self.fit_with_minimum(nodes, viewport, MIN_ZOOM);
+    }
+    pub fn fit_with_minimum(&mut self, nodes: &[ViewNode], viewport: Point, minimum: f32) {
         let Some(first) = nodes.first() else {
             *self = Self::default();
             return;
@@ -69,7 +74,7 @@ impl Camera {
         let content_height = (max_y - min_y).max(1.0);
         self.zoom = (available_width / content_width)
             .min(available_height / content_height)
-            .clamp(MIN_ZOOM, 1.5);
+            .clamp(minimum.clamp(0.0, MIN_ZOOM), 1.5);
         self.pan = point(
             -(min_x + max_x) / 2.0 * self.zoom,
             -(min_y + max_y) / 2.0 * self.zoom,

@@ -24,6 +24,7 @@ pub mod base;
 pub mod catalog;
 pub mod environment;
 pub mod file_ops;
+pub mod graph;
 pub mod path;
 pub mod search;
 pub mod source;

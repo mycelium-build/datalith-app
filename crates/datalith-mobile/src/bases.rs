@@ -15,6 +15,8 @@ use std::sync::{
 mod cards;
 mod definition;
 mod edit;
+mod graph;
+pub use graph::*;
 
 pub use cards::{BaseCardLayout, BoardColumn};
 use definition::issue;
@@ -126,6 +128,7 @@ pub struct BaseRecord {
 }
 
 struct ResultSet {
+    graph: Option<Arc<MobileGraph>>,
     snapshot: BaseSnapshot,
     groups: Vec<BaseGroup>,
     board: Vec<cards::Target>,
@@ -159,6 +162,26 @@ impl MobileCatalog {
         source: String,
         selected_name: Option<String>,
     ) -> Arc<BaseRequest> {
+        self.query_view(source, selected_name, false)
+    }
+
+    #[must_use]
+    pub fn graph_view(
+        self: Arc<Self>,
+        source: String,
+        selected_name: Option<String>,
+    ) -> Arc<BaseRequest> {
+        self.query_view(source, selected_name, true)
+    }
+}
+
+impl MobileCatalog {
+    fn query_view(
+        self: Arc<Self>,
+        source: String,
+        selected_name: Option<String>,
+        allow_graph: bool,
+    ) -> Arc<BaseRequest> {
         let cancelled = Arc::new(AtomicBool::new(false));
         let outcome = Arc::new(OnceLock::new());
         let request = Arc::new(BaseRequest {
@@ -171,7 +194,13 @@ impl MobileCatalog {
             .stack_size(8 * 1024 * 1024)
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    compute(&self, &source, selected_name.as_deref(), &cancelled)
+                    compute(
+                        &self,
+                        &source,
+                        selected_name.as_deref(),
+                        &cancelled,
+                        allow_graph,
+                    )
                 }))
                 .unwrap_or_else(|_| Outcome::failed("Base query failed".into()));
                 if !cancelled.load(Ordering::Acquire) {
@@ -199,6 +228,7 @@ fn compute(
     source: &str,
     selected: Option<&str>,
     cancelled: &AtomicBool,
+    allow_graph: bool,
 ) -> Outcome {
     let definition = match datalith_vault::VaultCatalog::parse_base(source) {
         Ok(d) => d,
@@ -229,7 +259,7 @@ fn compute(
             },
         })
         .collect();
-    let data = load(catalog, definition, selected, cancelled)
+    let data = load(catalog, definition, selected, cancelled, allow_graph)
         .map(Box::new)
         .map_err(|(state, message)| (state, issue(source, message)));
     Outcome { views, data }
@@ -240,13 +270,14 @@ fn load(
     definition: BaseDefinition,
     selected: Option<&str>,
     cancelled: &AtomicBool,
+    allow_graph: bool,
 ) -> Result<ResultSet, (BaseState, String)> {
     let view = definition
         .views
         .iter()
         .find(|v| selected.is_none_or(|name| name == v.name))
         .ok_or_else(|| (BaseState::UnknownView, "View not found".into()))?;
-    if view.view_type == ViewType::Graph {
+    if !allow_graph && view.view_type == ViewType::Graph {
         return Err((BaseState::UnknownView, "Graph view".into()));
     }
     loop {
@@ -277,6 +308,7 @@ fn load(
         }
     }
     let mut result = ResultSet {
+        graph: MobileGraph::from_base(&snapshot),
         board: vec![],
         snapshot,
         groups,
@@ -315,6 +347,10 @@ impl BaseRequest {
 
 #[uniffi::export]
 impl BaseRequest {
+    #[must_use]
+    pub fn graph(&self) -> Option<Arc<MobileGraph>> {
+        self.data()?.graph.clone()
+    }
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
     }
@@ -326,7 +362,11 @@ impl BaseRequest {
         match self.outcome.get().map(|o| &o.data) {
             None => BaseState::Loading,
             Some(Err((state, _))) => *state,
-            Some(Ok(set)) if set.snapshot.rows.is_empty() => BaseState::Empty,
+            Some(Ok(set))
+                if set.snapshot.rows.is_empty() || set.graph.as_ref().is_some_and(|g| g.empty) =>
+            {
+                BaseState::Empty
+            }
             Some(Ok(_)) => BaseState::Ready,
         }
     }

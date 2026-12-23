@@ -2512,6 +2512,7 @@ views:
     filters: 'rating > 90'
   - type: graph
     name: Network";
+    check_graph(&catalog, source);
     let request = base(&catalog, source, None, BaseState::Ready);
     assert_eq!(request.views().len(), 3);
     assert_eq!(request.views().last().unwrap().kind, BaseKind::Graph);
@@ -3170,4 +3171,38 @@ fn check_outline(catalog: &MobileCatalog) {
     assert_eq!(current_heading(headings, at("## Two")), Some(1));
     assert_eq!(current_heading(headings, u32::MAX), Some(2));
     assert_eq!(current_heading(&[], 42), None);
+}
+fn check_graph(catalog: &Arc<MobileCatalog>, source: &str) {
+    let request = catalog
+        .clone()
+        .graph_view(source.into(), Some("Network".into()));
+    let start = std::time::Instant::now();
+    while request.state() == BaseState::Loading {
+        assert!(start.elapsed().as_secs() < 30);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(request.state(), BaseState::Ready, "{:?}", request.issue());
+    let graph = request.graph().unwrap();
+    let model = graph.model();
+    assert_eq!(model.nodes.len(), 2);
+    assert!(model.nodes.iter().any(|n| n.path == "A.md"));
+    assert!(!graph.move_node(0, f32::NAN, 0.));
+    assert!(!graph.move_node(2, 0., 0.));
+    for _ in 0..100 {
+        if graph.advance(4000, None).settled {
+            break;
+        }
+    }
+    let rest = graph.advance(0, None);
+    assert!(rest.settled);
+    assert_eq!(graph.advance(2000, None).positions, rest.positions);
+    assert!(graph.move_node(0, 1234., 345.));
+    assert_eq!(graph.hit_test(1234., 345.), Some(0));
+    let frame = graph.advance(100, Some(0));
+    assert!(!frame.settled);
+    assert!(frame.positions.starts_with(&1234_f32.to_le_bytes()));
+    let c = graph.fit(360., 720.);
+    assert!(graph.labels(c, 360., 720., Some(0)).contains(&0));
+    request.cancel();
+    assert!(request.graph().is_none());
 }

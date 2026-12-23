@@ -1,4 +1,4 @@
-use gpui_kit::{Point, point};
+use super::{Point, point};
 
 use conv::{ConvAsUtil, ConvUtil, UnwrapOrInf};
 
@@ -11,11 +11,11 @@ const BARNES_HUT_THETA: f32 = 1.0;
 const MAX_ACCELERATION: f32 = 4.0;
 const MAX_VELOCITY: f32 = 16.0;
 
-pub(super) fn vector_length(vector: Point<f32>) -> f32 {
+pub(super) fn vector_length(vector: Point) -> f32 {
     vector.x.hypot(vector.y)
 }
 
-pub(super) fn clamp_magnitude(vector: Point<f32>, maximum: f32) -> Point<f32> {
+pub(super) fn clamp_magnitude(vector: Point, maximum: f32) -> Point {
     let length = vector_length(vector);
     if !length.is_finite() {
         return Point::default();
@@ -32,80 +32,59 @@ pub(super) fn link_force_scale(degree: usize) -> f32 {
     1.0 / degree
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Simulation {
+#[derive(Debug)]
+pub struct Simulation {
     alpha: f32,
+    pending: Option<Iteration>,
 }
 
 impl Default for Simulation {
     fn default() -> Self {
-        Self { alpha: 1.0 }
+        Self {
+            alpha: 1.0,
+            pending: None,
+        }
     }
 }
 
 impl Simulation {
-    pub(super) fn step(&mut self, snapshot: &mut GraphSnapshot, pinned: Option<usize>) {
+    pub fn step(&mut self, snapshot: &mut GraphSnapshot, pinned: Option<usize>) {
+        self.run(snapshot, pinned, None);
+    }
+
+    /// Yield between batches of tree insertions, repulsions and link forces.
+    /// Only publish positions after a complete iteration.
+    pub fn advance(
+        &mut self,
+        snapshot: &mut GraphSnapshot,
+        pinned: Option<usize>,
+        budget: std::time::Duration,
+    ) {
+        if let Some(deadline) = std::time::Instant::now().checked_add(budget) {
+            while !self.is_sleeping()
+                && !snapshot.nodes.is_empty()
+                && std::time::Instant::now() < deadline
+            {
+                self.run(snapshot, pinned, Some(deadline));
+            }
+        }
+    }
+
+    fn run(
+        &mut self,
+        snapshot: &mut GraphSnapshot,
+        pinned: Option<usize>,
+        deadline: Option<std::time::Instant>,
+    ) {
         if self.is_sleeping() || snapshot.nodes.is_empty() {
             return;
         }
-
-        let positions: Vec<_> = snapshot.nodes.iter().map(|node| node.position).collect();
-        let tree = QuadTree::new(&positions);
-        let physics = snapshot.physics;
-        let mut forces: Vec<Point<f32>> = vec![Point::default(); snapshot.nodes.len()];
-        let mut link_degrees = vec![0_usize; snapshot.nodes.len()];
-        for edge in &snapshot.edges {
-            if let Some(degree) = link_degrees.get_mut(edge.source) {
-                *degree = degree.saturating_add(1);
-            }
-            if let Some(degree) = link_degrees.get_mut(edge.target) {
-                *degree = degree.saturating_add(1);
-            }
+        let work = self.pending.get_or_insert_with(|| Iteration::new(snapshot));
+        if !work.compute(snapshot, deadline) {
+            return;
         }
-
-        for (index, node) in snapshot.nodes.iter().enumerate() {
-            let repel = tree.repulsion(index, node.position, physics.repulsion.strength);
-            let Some(force) = forces.get_mut(index) else {
-                continue;
-            };
-            force.x += repel.x;
-            force.y += repel.y;
-            force.x =
-                (node.position.x * physics.center.strength).mul_add(-node.center_weight, force.x);
-            force.y =
-                (node.position.y * physics.center.strength).mul_add(-node.center_weight, force.y);
-        }
-
-        for edge in &snapshot.edges {
-            let Some(source) = snapshot.nodes.get(edge.source).map(|node| node.position) else {
-                continue;
-            };
-            let Some(target) = snapshot.nodes.get(edge.target).map(|node| node.position) else {
-                continue;
-            };
-            let delta = point(target.x - source.x, target.y - source.y);
-            let distance = delta.x.hypot(delta.y).max(0.001);
-            let magnitude = (distance - physics.link.distance) * physics.link.strength;
-            let force = point(
-                delta.x / distance * magnitude,
-                delta.y / distance * magnitude,
-            );
-            let source_scale =
-                link_force_scale(link_degrees.get(edge.source).copied().unwrap_or_default());
-            let target_scale =
-                link_force_scale(link_degrees.get(edge.target).copied().unwrap_or_default());
-            let Some(source_force) = forces.get_mut(edge.source) else {
-                continue;
-            };
-            source_force.x = force.x.mul_add(source_scale, source_force.x);
-            source_force.y = force.y.mul_add(source_scale, source_force.y);
-            let Some(target_force) = forces.get_mut(edge.target) else {
-                continue;
-            };
-            target_force.x = force.x.mul_add(-target_scale, target_force.x);
-            target_force.y = force.y.mul_add(-target_scale, target_force.y);
-        }
-
+        let forces = std::mem::take(&mut work.forces);
+        self.pending = None;
         let node_count = snapshot.nodes.len();
         for (index, (node, force)) in snapshot.nodes.iter_mut().zip(forces).enumerate() {
             if pinned == Some(index) {
@@ -135,27 +114,133 @@ impl Simulation {
         self.alpha *= COOLING;
     }
 
-    pub(super) const fn reheat(&mut self) {
+    pub fn reheat(&mut self) {
+        self.pending = None;
         self.alpha = 1.0;
     }
 
-    pub(super) const fn is_sleeping(self) -> bool {
+    #[must_use]
+    pub const fn is_sleeping(&self) -> bool {
         self.alpha <= SLEEP_ALPHA
+    }
+}
+
+#[derive(Debug)]
+struct Iteration {
+    tree: QuadTree,
+    forces: Vec<Point>,
+    link_degrees: Vec<usize>,
+    inserted: usize,
+    repelled: usize,
+    linked: usize,
+}
+
+impl Iteration {
+    fn new(snapshot: &GraphSnapshot) -> Self {
+        let positions: Vec<_> = snapshot.nodes.iter().map(|n| n.position).collect();
+        let tree = QuadTree::new(&positions);
+        let mut link_degrees = vec![0_usize; snapshot.nodes.len()];
+        for edge in &snapshot.edges {
+            if let Some(degree) = link_degrees.get_mut(edge.source) {
+                *degree = degree.saturating_add(1);
+            }
+            if let Some(degree) = link_degrees.get_mut(edge.target) {
+                *degree = degree.saturating_add(1);
+            }
+        }
+
+        Self {
+            tree,
+            link_degrees,
+            forces: vec![Point::default(); snapshot.nodes.len()],
+            inserted: 0,
+            repelled: 0,
+            linked: 0,
+        }
+    }
+
+    fn compute(&mut self, snapshot: &GraphSnapshot, deadline: Option<std::time::Instant>) -> bool {
+        let expired = |index: usize| {
+            index.is_multiple_of(32) && deadline.is_some_and(|end| std::time::Instant::now() >= end)
+        };
+        while self.inserted < snapshot.nodes.len() {
+            if expired(self.inserted) {
+                return false;
+            }
+            self.tree.insert(0, self.inserted, 0);
+            self.inserted = self.inserted.saturating_add(1);
+        }
+        let physics = snapshot.physics;
+        let forces = &mut self.forces;
+        let tree = &self.tree;
+        let link_degrees = &self.link_degrees;
+        for (index, node) in snapshot.nodes.iter().enumerate().skip(self.repelled) {
+            if expired(index) {
+                return false;
+            }
+            self.repelled = index.saturating_add(1);
+            let repel = tree.repulsion(index, node.position, physics.repulsion.strength);
+            let Some(force) = forces.get_mut(index) else {
+                continue;
+            };
+            force.x += repel.x;
+            force.y += repel.y;
+            force.x =
+                (node.position.x * physics.center.strength).mul_add(-node.center_weight, force.x);
+            force.y =
+                (node.position.y * physics.center.strength).mul_add(-node.center_weight, force.y);
+        }
+
+        for (i, edge) in snapshot.edges.iter().enumerate().skip(self.linked) {
+            if expired(i) {
+                return false;
+            }
+            self.linked = i.saturating_add(1);
+            let Some(source) = snapshot.nodes.get(edge.source).map(|node| node.position) else {
+                continue;
+            };
+            let Some(target) = snapshot.nodes.get(edge.target).map(|node| node.position) else {
+                continue;
+            };
+            let delta = point(target.x - source.x, target.y - source.y);
+            let distance = delta.x.hypot(delta.y).max(0.001);
+            let magnitude = (distance - physics.link.distance) * physics.link.strength;
+            let force = point(
+                delta.x / distance * magnitude,
+                delta.y / distance * magnitude,
+            );
+            let source_scale =
+                link_force_scale(link_degrees.get(edge.source).copied().unwrap_or_default());
+            let target_scale =
+                link_force_scale(link_degrees.get(edge.target).copied().unwrap_or_default());
+            let Some(source_force) = forces.get_mut(edge.source) else {
+                continue;
+            };
+            source_force.x = force.x.mul_add(source_scale, source_force.x);
+            source_force.y = force.y.mul_add(source_scale, source_force.y);
+            let Some(target_force) = forces.get_mut(edge.target) else {
+                continue;
+            };
+            target_force.x = force.x.mul_add(-target_scale, target_force.x);
+            target_force.y = force.y.mul_add(-target_scale, target_force.y);
+        }
+
+        true
     }
 }
 
 #[derive(Clone, Debug)]
 struct QuadNode {
-    center: Point<f32>,
+    center: Point,
     half_size: f32,
     mass: f32,
-    mass_center: Point<f32>,
+    mass_center: Point,
     body: Option<usize>,
     children: [Option<usize>; 4],
 }
 
 impl QuadNode {
-    fn new(center: Point<f32>, half_size: f32) -> Self {
+    fn new(center: Point, half_size: f32) -> Self {
         Self {
             center,
             half_size,
@@ -166,7 +251,7 @@ impl QuadNode {
         }
     }
 
-    fn contains(&self, point: Point<f32>) -> bool {
+    fn contains(&self, point: Point) -> bool {
         point.x >= self.center.x - self.half_size
             && point.x <= self.center.x + self.half_size
             && point.y >= self.center.y - self.half_size
@@ -177,11 +262,11 @@ impl QuadNode {
 #[derive(Clone, Debug)]
 struct QuadTree {
     nodes: Vec<QuadNode>,
-    positions: Vec<Point<f32>>,
+    positions: Vec<Point>,
 }
 
 impl QuadTree {
-    fn new(positions: &[Point<f32>]) -> Self {
+    fn new(positions: &[Point]) -> Self {
         let Some(first) = positions.first() else {
             return Self {
                 nodes: Vec::new(),
@@ -202,9 +287,6 @@ impl QuadTree {
             positions: positions.to_vec(),
         };
         tree.nodes.push(QuadNode::new(center, half_size));
-        for body in 0..positions.len() {
-            tree.insert(0, body, 0);
-        }
         tree
     }
 
@@ -254,7 +336,7 @@ impl QuadTree {
         parent: usize,
         body: usize,
         depth: usize,
-        center: Point<f32>,
+        center: Point,
         half_size: f32,
     ) {
         let Some(position) = self.positions.get(body).copied() else {
@@ -288,7 +370,7 @@ impl QuadTree {
         self.insert(child, body, depth);
     }
 
-    fn repulsion(&self, body: usize, position: Point<f32>, strength: f32) -> Point<f32> {
+    fn repulsion(&self, body: usize, position: Point, strength: f32) -> Point {
         if self.nodes.is_empty() {
             Point::default()
         } else {
@@ -300,9 +382,9 @@ impl QuadTree {
         &self,
         node_index: usize,
         body: usize,
-        position: Point<f32>,
+        position: Point,
         strength: f32,
-    ) -> Point<f32> {
+    ) -> Point {
         let Some(node) = self.nodes.get(node_index) else {
             return Point::default();
         };

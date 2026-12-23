@@ -1,18 +1,15 @@
 //! The graph rendering arm of the Base viewer.
 
-mod camera;
-pub(super) mod model;
 mod paint;
-mod physics;
-mod snapshot;
+use datalith_vault::graph::{Point, camera, model, physics, point, snapshot};
 
 use std::path::PathBuf;
 
 use gpui_kit::component::{ActiveTheme, ElementExt, Theme, WindowExt, h_flex};
 use gpui_kit::{
     AnyElement, App, Bounds, Context, FocusHandle, InteractiveElement, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render,
-    ScrollDelta, ScrollEvent, Styled, WeakEntity, Window, div, point, px,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point as ScreenPoint,
+    Render, ScrollDelta, ScrollEvent, Styled, WeakEntity, Window, div, px,
 };
 
 use crate::handler::{FileHandler, FileHandlerEvent};
@@ -37,7 +34,7 @@ pub(super) struct GraphState {
     camera: Camera,
     camera_fitted: bool,
     canvas_bounds: Option<Bounds<Pixels>>,
-    pointer_position: Option<Point<f32>>,
+    pointer_position: Option<Point>,
     hovered_node: Option<usize>,
     interaction: Option<PointerInteraction>,
     simulation: Simulation,
@@ -52,8 +49,8 @@ fn update_canvas_bounds(entity: &WeakEntity<GraphState>, bounds: Bounds<Pixels>,
 
 #[derive(Clone, Copy, Debug)]
 struct PointerInteraction {
-    start: Point<f32>,
-    last: Point<f32>,
+    start: Point,
+    last: Point,
     node: Option<usize>,
     moved: bool,
 }
@@ -123,12 +120,12 @@ impl GraphState {
         cx.notify();
     }
 
-    fn viewport(&self) -> Option<Point<f32>> {
+    fn viewport(&self) -> Option<Point> {
         self.canvas_bounds
             .map(|bounds| point(f32::from(bounds.size.width), f32::from(bounds.size.height)))
     }
 
-    fn local_position(&self, position: Point<Pixels>) -> Option<Point<f32>> {
+    fn local_position(&self, position: ScreenPoint<Pixels>) -> Option<Point> {
         let bounds = self.canvas_bounds?;
         bounds.contains(&position).then(|| {
             point(
