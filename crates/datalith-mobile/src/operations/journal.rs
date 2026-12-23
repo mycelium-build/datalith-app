@@ -10,7 +10,29 @@ use std::path::Path;
 type Manifest = (u64, String, Vec<(String, bool)>);
 type Cursor = (usize, bool, u64, Option<String>);
 
+#[derive(uniffi::Record)]
+pub struct RecoveryCopy {
+    pub original_path: String,
+    pub backup_path: String,
+}
+
 impl Deleted {
+    pub(super) fn protect(&mut self) -> Result<(), VaultError> {
+        let directory = self.backup.parent().ok_or(VaultError::Unavailable)?;
+        let recovery = directory.with_file_name("recovery");
+        if directory == recovery {
+            return Ok(());
+        }
+        fs::create_dir_all(&recovery).map_err(unavailable)?;
+        let destination = recovery.join(self.backup.file_name().ok_or(VaultError::Unavailable)?);
+        if destination.try_exists().map_err(unavailable)? {
+            return Err(VaultError::Conflict);
+        }
+        fs::rename(&self.backup, &destination).map_err(unavailable)?;
+        self.backup = destination;
+        Ok(())
+    }
+
     pub(super) fn prepare(&self, items: &[Entry]) -> Result<(), VaultError> {
         let created = u64::try_from(
             std::time::UNIX_EPOCH
@@ -88,24 +110,31 @@ impl MobileCatalog {
         Ok(lock)
     }
 
-    pub(super) fn history(&self) -> Result<Vec<Deleted>, VaultError> {
+    pub(super) fn history(&self, expire: bool) -> Result<Vec<Deleted>, VaultError> {
         let vault = self.vault()?;
-        let dir = datalith_vault::environment::vault_dir(&self.index.root())
-            .map_err(unavailable)?
-            .join("deleted");
-        if !dir.try_exists().map_err(unavailable)? {
-            return Ok(Vec::new());
-        }
+        let root =
+            datalith_vault::environment::vault_dir(&self.index.root()).map_err(unavailable)?;
         let mut records = Vec::new();
-        for item in fs::read_dir(dir).map_err(unavailable)? {
-            let item = item.map_err(unavailable)?;
-            let backup = item.path();
-            if item.file_type().map_err(unavailable)?.is_dir()
-                && backup.join(".cursor").try_exists().map_err(unavailable)?
-            {
-                let record = Deleted::load(&backup, vault)?;
-                if !record.1.removed.is_empty() {
-                    records.push(record);
+        let now = std::time::UNIX_EPOCH.elapsed().map_err(unavailable)?;
+        for dir in [root.join("deleted"), root.join("recovery")] {
+            if !dir.try_exists().map_err(unavailable)? {
+                continue;
+            }
+            for item in fs::read_dir(dir).map_err(unavailable)? {
+                let item = item.map_err(unavailable)?;
+                let backup = item.path();
+                if item.file_type().map_err(unavailable)?.is_dir()
+                    && backup.join(".cursor").try_exists().map_err(unavailable)?
+                {
+                    let record = Deleted::load(&backup, vault)?;
+                    if expire
+                        && now.saturating_sub(std::time::Duration::from_nanos(record.0))
+                            >= std::time::Duration::from_hours(1)
+                    {
+                        fs::remove_file(backup.join(".cursor")).map_err(unavailable)?;
+                    } else if !record.1.removed.is_empty() {
+                        records.push(record);
+                    }
                 }
             }
         }
@@ -220,6 +249,42 @@ impl MobileCatalog {
 
 #[uniffi::export]
 impl MobileCatalog {
+    /// Absolute, app-private locations for exporting copies left by failed restores.
+    /// # Errors
+    /// Requires a provider catalog and readable private storage.
+    pub fn recovery_copies(&self) -> Result<Vec<RecoveryCopy>, VaultError> {
+        self.vault()?;
+        let _lock = self.operation_lock()?;
+        let dir = datalith_vault::environment::vault_dir(&self.index.root())
+            .map_err(unavailable)?
+            .join("recovery");
+        let mut copies = Vec::new();
+        if !dir.try_exists().map_err(unavailable)? {
+            return Ok(copies);
+        }
+        for item in fs::read_dir(dir).map_err(unavailable)? {
+            let item = item.map_err(unavailable)?;
+            if !item.file_type().map_err(unavailable)?.is_dir() {
+                continue;
+            }
+            let backup = item.path();
+            let (_, original_path, _): Manifest =
+                serde_json::from_slice(&fs::read(backup.join(".manifest")).map_err(unavailable)?)
+                    .map_err(unavailable)?;
+            validate(&original_path)?;
+            let backup_path = backup
+                .join(&original_path)
+                .to_str()
+                .ok_or(VaultError::Unavailable)?
+                .to_owned();
+            copies.push(RecoveryCopy {
+                original_path,
+                backup_path,
+            });
+        }
+        Ok(copies)
+    }
+
     /// An interrupted move still awaiting recovery, with the old and new names
     /// followed by backlink sources to check. Retry with refresh after resolving conflicts.
     /// # Errors

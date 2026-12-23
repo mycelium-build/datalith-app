@@ -14,6 +14,8 @@ struct Directory {
     hang: Option<Arc<std::sync::Barrier>>,
 
     adjust_rename: bool,
+    refuse_create: bool,
+    cannot_recreate: Option<String>,
     interrupt: std::sync::atomic::AtomicBool,
     lost_reply: std::sync::atomic::AtomicBool,
     lost_delete: std::sync::atomic::AtomicBool,
@@ -41,6 +43,11 @@ impl DocumentProvider for Directory {
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .and_then(|d| i64::try_from(d.as_nanos()).ok());
                 items.push(DocumentInfo {
+                    can_recreate: self
+                        .cannot_recreate
+                        .as_ref()
+                        .filter(|name| item.ends_with(name))
+                        .map(|_| false),
                     available: !self.deferred.load(std::sync::atomic::Ordering::Relaxed),
                     size_bytes: metadata.as_ref().map(fs::Metadata::len),
                     modified_ns: modified,
@@ -92,6 +99,9 @@ impl DocumentProvider for Directory {
 
     fn create(&self, path: String, folder: bool, data: Vec<u8>) -> Result<(), VaultError> {
         let _mutation = self.delay.as_ref().map(|delay| delay.try_lock().unwrap());
+        if self.refuse_create {
+            return Err(VaultError::Unavailable);
+        }
         let path = self.root.join(path);
         if data == b"0123456789"
             && self
@@ -310,6 +320,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_dotted_titles();
     check_interrupted_restore();
     check_reopening();
+    check_retained_copy(&data);
     check_during_scan();
     check_hanging_read();
     check_deferred();
@@ -1065,6 +1076,68 @@ fn check_reopening() {
         "original"
     );
     assert!(catalog.undo_delete().is_err());
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_retained_copy(data: &Path) {
+    let dir = scratch("retained");
+    fs::write(dir.join("Impossible.md"), "private backup").unwrap();
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            refuse_create: true,
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.open_catalog(&dir.to_string_lossy()).unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    catalog.delete_item("Impossible.md").unwrap();
+    assert!(catalog.undo_delete().is_err());
+    drop(catalog);
+    let backup = fs::read_dir(data.join("mobile-vaults"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter_map(|d| fs::read_dir(d.path().join(".datalith/recovery")).ok())
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|d| d.path())
+        .find(|dir| dir.join("Impossible.md").is_file())
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(backup.join("Impossible.md")).unwrap(),
+        "private backup"
+    );
+    fs::create_dir(dir.join("F")).unwrap();
+    fs::write(dir.join("F/a.md"), "keep").unwrap();
+    fs::write(dir.join("F/z.md"), "keep too").unwrap();
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            cannot_recreate: Some("a.md".into()),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.open_catalog(&dir.to_string_lossy()).unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    assert!(catalog.delete_item("F").is_err());
+    assert_eq!(fs::read_dir(dir.join("F")).unwrap().count(), 2);
+    let copies = catalog.recovery_copies().unwrap();
+    assert_eq!(copies.len(), 1);
+    let copy = copies.first().unwrap();
+    assert_eq!(copy.original_path, "Impossible.md");
+    assert_eq!(
+        fs::read_to_string(&copy.backup_path).unwrap(),
+        "private backup"
+    );
+    assert_eq!(catalog.undo_delete().unwrap(), "Impossible.md");
+    assert_eq!(
+        fs::read_to_string(dir.join("Impossible.md")).unwrap(),
+        "private backup"
+    );
+    assert_eq!(catalog.recovery_copies().unwrap().len(), 0);
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

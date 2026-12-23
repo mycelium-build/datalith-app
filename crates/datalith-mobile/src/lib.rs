@@ -36,7 +36,7 @@ mod search;
 pub use search::*;
 
 mod operations;
-pub use operations::Relocation;
+pub use operations::{RecoveryCopy, Relocation};
 
 mod settings;
 pub use settings::{read_settings, set_setting};

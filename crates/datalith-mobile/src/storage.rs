@@ -46,6 +46,10 @@ pub struct DocumentInfo {
     /// False for a placeholder that must not trigger a download during indexing.
     #[uniffi(default = true)]
     pub available: bool,
+    /// False if the provider cannot recreate and exclusively publish this exact name.
+    /// Omit when the capability cannot be determined without attempting the operation.
+    #[uniffi(default = None)]
+    pub can_recreate: Option<bool>,
 }
 
 /// Paths are relative to one grant. Implementations must reject occupied destinations,
@@ -92,7 +96,10 @@ pub struct MobileVault {
 }
 
 impl MobileVault {
-    pub(crate) fn listing(&self) -> Result<(Vec<Entry>, Vec<String>), VaultError> {
+    pub(crate) fn listing(
+        &self,
+        deleting: Option<&str>,
+    ) -> Result<(Vec<Entry>, Vec<String>), VaultError> {
         let mut files = Vec::new();
         let mut folders = Vec::new();
         let mut excluded = Vec::new();
@@ -101,6 +108,11 @@ impl MobileVault {
             if validate(&item.path).is_err() {
                 excluded.push(item.path);
                 continue;
+            }
+            if item.can_recreate == Some(false)
+                && deleting.is_some_and(|root| std::path::Path::new(&item.path).starts_with(root))
+            {
+                return Err(VaultError::Unavailable);
             }
             if item.folder {
                 folders.push(item.path);
@@ -155,7 +167,7 @@ impl MobileVault {
     /// # Errors
     /// Returns an error if enumeration fails.
     pub fn entries(&self) -> Result<Vec<Entry>, VaultError> {
-        Ok(self.listing()?.0)
+        Ok(self.listing(None)?.0)
     }
 
     /// # Errors

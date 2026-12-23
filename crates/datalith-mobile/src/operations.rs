@@ -3,6 +3,7 @@ use crate::files::{check_destination, name_key, valid_name};
 use crate::{Entry, IndexState, MobileCatalog, MobileVault, VaultError, storage::validate};
 mod journal;
 use datalith_vault::{file_ops, path::unique_path_with, source::Snapshot};
+pub use journal::RecoveryCopy;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -95,6 +96,9 @@ impl MobileVault {
         if let Err(error) = published {
             let _ = self.provider.delete(stage, (!item.folder).then_some(data));
             return Err(error);
+        }
+        if !item.folder && self.provider.read(item.path.clone())? != data {
+            return Err(VaultError::Unavailable);
         }
         Ok(())
     }
@@ -324,7 +328,7 @@ impl MobileCatalog {
         let vault = self.vault()?;
         let _guard = vault.writable()?;
         self.ensure_ready()?;
-        let (entries, excluded) = vault.listing()?;
+        let (entries, excluded) = vault.listing(Some(path))?;
         let items = subtree(entries, path)?;
         if excluded
             .iter()
@@ -381,7 +385,7 @@ impl MobileCatalog {
                     .collect(),
                 Snapshot::new(),
             );
-            self.history()?;
+            self.history(true)?;
         }
         result
     }
@@ -393,7 +397,7 @@ impl MobileCatalog {
         let _guard = self.vault()?.writable()?;
         let _lock = self.operation_lock()?;
         Ok(self
-            .history()?
+            .history(false)?
             .into_iter()
             .rev()
             .map(|deleted| deleted.path)
@@ -407,8 +411,11 @@ impl MobileCatalog {
         let _guard = vault.writable()?;
         self.ensure_ready()?;
         let _lock = self.operation_lock()?;
-        let mut history = self.history()?;
+        let mut history = self.history(false)?;
         let deleted = history.last_mut().ok_or(VaultError::Unavailable)?;
+        // Preserve the backup beyond normal expiry even if the app stops inside
+        // a provider call or the provider cannot publish the original name.
+        deleted.protect()?;
         let mut restored = Snapshot::new();
         let result = deleted.restore(vault, &mut restored);
         vault.changed(Vec::new(), restored);
