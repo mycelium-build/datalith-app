@@ -10,31 +10,25 @@ struct FirstLaunch: View {
   @State private var settings = false
   var body: some View {
     let colors = palette(dark: scheme == .dark)
-    ZStack(alignment: .leading) {
-      if vault.name.isEmpty {
-        VaultChooser { picking = true }
-      } else {
-        SlidingDrawer(picking: $picking, settings: $settings)
+    SlidingDrawer(picking: $picking, settings: $settings)
+      .sensoryFeedback(.error, trigger: vault.failedSave)
+      .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+        do { vault.open(try result.get()) } catch CocoaError.userCancelled { return } catch {
+          vault.error = error.localizedDescription
+        }
       }
-    }
-    .sensoryFeedback(.error, trigger: vault.failedSave)
-    .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
-      do { vault.open(try result.get()) } catch CocoaError.userCancelled { return } catch {
-        vault.error = error.localizedDescription
+      .sheet(isPresented: $settings) { Settings() }
+      .alert(
+        text(key: .error),
+        isPresented: Binding(get: { vault.error != nil }, set: { if !$0 { vault.error = nil } })
+      ) {
+        Button(text(key: .close), role: .cancel) {}
+      } message: {
+        Text(vault.error ?? "")
       }
-    }
-    .sheet(isPresented: $settings) { Settings() }
-    .alert(
-      text(key: .error),
-      isPresented: Binding(get: { vault.error != nil }, set: { if !$0 { vault.error = nil } })
-    ) {
-      Button(text(key: .close), role: .cancel) {}
-    } message: {
-      Text(vault.error ?? "")
-    }
-    .environment(vault).environment(fonts).environment(\.colors, colors)
-    .onChange(of: bodyPoints, initial: true) { fonts.bodyPoints = bodyPoints }
-    .tint(Color(rgba: colors.accent))
+      .environment(vault).environment(fonts).environment(\.colors, colors)
+      .onChange(of: bodyPoints, initial: true) { fonts.bodyPoints = bodyPoints }
+      .tint(Color(rgba: colors.accent))
   }
 }
 
@@ -43,8 +37,8 @@ struct VaultChooser: View {
   @Environment(Vault.self) var vault
   @Environment(Typography.self) var fonts
   @Environment(\.colors) var colors
+  var home = false
   let pick: () -> Void
-  private var home: Bool { vault.name.isEmpty }
   var body: some View {
     GeometryReader { geo in
       ScrollView {
@@ -61,17 +55,20 @@ struct VaultChooser: View {
                 .accessibilityHidden(true)
             }
             Text(text(key: .appName)).font(fonts.heading(brand: true))
+              .accessibilityAction(named: "Open drawer") { vault.drawer = true }
             Spacer(minLength: Tokens.space8)
           } else {
             Button {
-              dismiss()
+              if !vault.name.isEmpty { dismiss() }
               vault.documentation()
             } label: {
               HStack(spacing: Tokens.space3) {
                 Pixel("book")
                 Text(text(key: .documentation)).font(fonts.interface.font())
                 Spacer()
-                if vault.readOnly { Pixel("check", Tokens.iconSm).foregroundStyle(.tint) }
+                if !vault.name.isEmpty && vault.readOnly {
+                  Pixel("check", Tokens.iconSm).foregroundStyle(.tint)
+                }
               }.frame(minHeight: Tokens.rowIos).contentShape(Rectangle())
             }
           }
@@ -81,7 +78,7 @@ struct VaultChooser: View {
               ForEach(vault.recents) { recent in
                 HStack {
                   Button {
-                    if !home { dismiss() }
+                    if !vault.name.isEmpty { dismiss() }
                     vault.reopen(recent)
                   } label: {
                     HStack(spacing: Tokens.space3) {

@@ -30,6 +30,7 @@ struct Document: View {
               vault.readOnly ? Color(rgba: colors.textMuted) : .primary
             ).font(fonts.heading(file.title.count > 16 ? 1 : 0))
               .padding(.horizontal, Tokens.space6)
+              .accessibilityAction(named: "Open drawer") { vault.drawer = true }
             if isList {
               Checklist(options: $options)
             } else if file.icon == "base" {
@@ -44,6 +45,7 @@ struct Document: View {
         .onChange(of: options) { position.scrollTo(edge: .top) }
       } else {
         Text(text(key: .choose)).frame(maxWidth: .infinity, maxHeight: .infinity)
+          .accessibilityAction(named: "Open drawer") { vault.drawer = true }
       }
     }
     .background(Color(rgba: colors.surfaceBar)).font(fonts.interface.font())
@@ -110,19 +112,10 @@ struct Document: View {
         ToolbarItemGroup(placement: .bottomBar) {
           HStack(spacing: 0) {
             Button {
-              vault.drawer = true
-            } label: {
-              command("menu")
-            }.accessibilityLabel(text(key: .files))
-            Button {
-              if let entry = vault.history.last {
-                vault.select(entry, travel: -1)
-              } else {
-                vault.drawer = true
-              }
+              if let entry = vault.history.last { vault.select(entry, travel: -1) }
             } label: {
               command("arrow-left")
-            }.accessibilityLabel(text(key: .back))
+            }.disabled(vault.history.isEmpty).accessibilityLabel(text(key: .back))
             Button {
               if let entry = vault.forward.last { vault.select(entry, travel: 1) }
             } label: {

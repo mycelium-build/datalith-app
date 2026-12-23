@@ -157,19 +157,30 @@ struct SlidingDrawer: View {
       let position = min(width, max(0, start + (translation ?? 0)))
       let fade = reduceMotion && translation == nil
       ZStack(alignment: .leading) {
-        NavigationStack { Document().id(vault.current?.path) }
-          .accessibilityHidden(vault.drawer)
+        Group {
+          if vault.name.isEmpty {
+            VaultChooser(home: true) { picking = true }
+          } else {
+            NavigationStack { Document().id(vault.current?.path) }
+          }
+        }.accessibilityHidden(vault.drawer)
         Color(rgba: palette(dark: false).text).opacity(0.35 * position / width).ignoresSafeArea()
           .onTapGesture { vault.drawer = false }.accessibilityHidden(true)
-        Drawer(picking: $picking, settings: $settings)
-          .frame(width: width)
-          .offset(x: fade ? 0 : position - width)
-          .opacity(fade && !vault.drawer ? 0 : 1)
-          .allowsHitTesting(vault.drawer)
-          .accessibilityElement(children: .contain)
-          .accessibilityAddTraits(vault.drawer ? .isModal : [])
-          .accessibilityHidden(!vault.drawer)
-          .accessibilityAction(.escape) { vault.drawer = false }
+        Group {
+          if vault.name.isEmpty {
+            VaultChooser { picking = true }
+          } else {
+            Drawer(picking: $picking, settings: $settings)
+          }
+        }
+        .frame(width: width)
+        .offset(x: fade ? 0 : position - width)
+        .opacity(fade && !vault.drawer ? 0 : 1)
+        .allowsHitTesting(vault.drawer)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(vault.drawer ? .isModal : [])
+        .accessibilityHidden(!vault.drawer)
+        .accessibilityAction(.escape) { vault.drawer = false }
       }
       .animation(translation == nil ? .smooth : nil, value: vault.drawer)
       .simultaneousGesture(
