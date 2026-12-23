@@ -122,6 +122,10 @@ internal fun FileDrawer(vault: Vault, files: @Composable () -> Unit, page: @Comp
                             if (abs(delta.x) < viewConfiguration.touchSlop && abs(delta.y) < viewConfiguration.touchSlop) continue
                             if (abs(delta.x) <= 1.2f * abs(delta.y)) break
                             if ((panel.position == 0f && delta.x < 0) || (panel.position == 1f && delta.x > 0)) break
+                            // A second down on selectable text can start word selection
+                            // before the drag crosses slop. Drop its handles only once
+                            // the drawer owns the gesture, even if it later snaps shut.
+                            if (!startedOpen && !vault.editing) focus.clearFocus()
                             origin = panel.position
                         }
                         change.consume()
