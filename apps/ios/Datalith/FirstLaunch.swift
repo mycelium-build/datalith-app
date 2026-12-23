@@ -24,6 +24,12 @@ struct FirstLaunch: View {
       .overlay {
         if vault.loading {
           ProgressView(text(key: .loading)).padding(Tokens.space6).background(.regularMaterial)
+        } else if let path = vault.downloading {
+          VStack {
+            ProgressView(text(key: .downloading))
+            Text(path)
+            Button(text(key: .cancel)) { vault.cancelDownload() }
+          }.padding(Tokens.space6).background(.regularMaterial)
         }
       }
       .alert(

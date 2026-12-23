@@ -41,6 +41,11 @@ struct Recent: Codable, Identifiable {
   var name = ""
   var entries: [Entry] = []
   var loading = false
+  var downloading: String?
+  func cancelDownload() {
+    opening?.cancel()
+    downloading = nil
+  }
   var lostAccess = false
   var taskEditing: Bool { taskDraft?.line != nil }
   private var sessionKey: String { activeID ?? "documentation" }
@@ -91,7 +96,7 @@ struct Recent: Codable, Identifiable {
 
   func beginEditing(near visible: String = "", missing: Bool = false) {
     guard !readOnly, let core, let current, let activeID else { return }
-    opening?.cancel()
+    cancelDownload()
     do {
       let writer = try Autosave(
         session: core, identity: activeID, path: current.path, source: source, missing: missing)
@@ -290,7 +295,8 @@ struct Recent: Codable, Identifiable {
         if session != nil { await updateRecovery(index) }
         guard !Task.isCancelled else { return }
         if let folder, let session, !readOnly {
-          let paths = files
+          let skippedPaths = Set(unavailable)
+          let paths = files.filter { !skippedPaths.contains($0) }
           let result = await Task.detached {
             folder.preserveVersions(in: session, paths: paths)
           }.value
@@ -335,7 +341,7 @@ struct Recent: Codable, Identifiable {
     lostAccess = false
     loading = false
     indexing?.cancel()
-    opening?.cancel()
+    cancelDownload()
     deleted = nil
     query = ""
     passage = nil
@@ -446,10 +452,22 @@ struct Recent: Codable, Identifiable {
       finishEditing { self.select(entry, travel: travel, hit: hit, creating: creating) }
       return
     }
-    opening?.cancel()
+    cancelDownload()
     let session = core
+    let provider = folder
     opening = Task { @MainActor in
       do {
+        if let provider {
+          let pending = try await Task.detached { try provider.needsDownload(entry.path) }.value
+          guard !Task.isCancelled else { return }
+          if pending {
+            downloading = entry.path
+            defer { if !Task.isCancelled { downloading = nil } }
+            try await provider.download(entry.path)
+            try Task.checkCancellation()
+            foreground()
+          }
+        }
         let value = try await Task.detached { try Self.read(entry, core: session) }.value
         guard !Task.isCancelled, !composing else { return }
         passage = hit.map { Passage(hit: $0, query: query) }
@@ -507,7 +525,7 @@ struct Recent: Codable, Identifiable {
   func follow(_ target: String) {
     let names = files
     let path = current?.path ?? ""
-    opening?.cancel()
+    cancelDownload()
     opening = Task {
       let destination = await Task.detached {
         linkPath(files: names, current: path, target: target)
@@ -523,7 +541,7 @@ struct Recent: Codable, Identifiable {
 
   func save(_ transform: @escaping (String) -> String, success: @escaping () -> Void) {
     guard let core, let current, !busy else { return }
-    opening?.cancel()
+    cancelDownload()
     busy = true
     let expected = source
     Task { @MainActor in
@@ -567,7 +585,7 @@ struct Recent: Codable, Identifiable {
       return
     }
     busy = true
-    opening?.cancel()
+    cancelDownload()
     Task { @MainActor in
       defer { busy = false }
       do {
@@ -671,7 +689,16 @@ final class Folder: DocumentProvider {
   let root: URL
   private let exclusiveRenaming: Bool?
 
-  init(root: URL, exclusiveRenaming: (URL) -> Bool? = Folder.volumeCapability) {
+  private let available: @Sendable (URL) throws -> Bool
+
+  init(
+    root: URL, exclusiveRenaming: (URL) -> Bool? = Folder.volumeCapability,
+    available: @escaping @Sendable (URL) throws -> Bool = { item in
+      try item.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+        .ubiquitousItemDownloadingStatus != .notDownloaded
+    }
+  ) {
+    self.available = available
     self.root = root
     self.exclusiveRenaming = exclusiveRenaming(root)
   }
@@ -756,6 +783,7 @@ final class Folder: DocumentProvider {
       func visit(_ dir: URL, prefix: String) throws {
         let keys: Set<URLResourceKey> = [
           .isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .isHiddenKey,
+          .ubiquitousItemDownloadingStatusKey,
         ]
         for child in try FileManager.default.contentsOfDirectory(
           at: dir, includingPropertiesForKeys: Array(keys), options: [])
@@ -776,7 +804,10 @@ final class Folder: DocumentProvider {
             entries.append(DocumentInfo(path: path, folder: true, canRecreate: exclusiveRenaming))
             try visit(child, prefix: path + "/")
           } else if info.isRegularFile == true {
-            entries.append(DocumentInfo(path: path, folder: false, canRecreate: exclusiveRenaming))
+            entries.append(
+              DocumentInfo(
+                path: path, folder: false, available: (try? available(child)) ?? false,
+                canRecreate: exclusiveRenaming))
           }
         }
       }
@@ -785,13 +816,22 @@ final class Folder: DocumentProvider {
     }
   }
 
+  func needsDownload(_ path: String) throws -> Bool {
+    try !available(url(path))
+  }
+
+  func download(_ path: String) async throws {
+    try FileManager.default.startDownloadingUbiquitousItem(at: url(path))
+    while try needsDownload(path) {
+      let status = try url(path).resourceValues(forKeys: [.ubiquitousItemDownloadingErrorKey])
+      if let error = status.ubiquitousItemDownloadingError { throw error }
+      try await Task.sleep(for: .milliseconds(250))
+    }
+  }
+
   func read(path: String) throws -> Data {
     let item = try url(path)
-    if try item.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
-      .ubiquitousItemDownloadingStatus == .notDownloaded
-    {
-      try FileManager.default.startDownloadingUbiquitousItem(at: item)
-    }
+    guard try available(item) else { throw VaultError.Unavailable }
     return try coordinatedRead(item) { try Data(contentsOf: $0) }
   }
 

@@ -36,6 +36,31 @@ final class VaultTests: XCTestCase {
     XCTAssertEqual(catalog.state(), .ready)
   }
 
+  func testPlaceholderSkippedUntilRefresh() async throws {
+    let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let marker = root.appending(component: ".downloaded")
+    let folder = Folder(root: root, available: { url in
+      url.lastPathComponent != "Cloud.md" || FileManager.default.fileExists(atPath: marker.path)
+    })
+    let session = MobileVault(provider: folder, readOnly: false)
+    try folder.create(path: "Cloud.md", folder: false, data: Data("Marzipan".utf8))
+    try folder.create(path: "Local.md", folder: false, data: Data("Tea".utf8))
+    XCTAssertEqual(try session.entries().count, 2)
+    let catalog = try session.openCatalog(identity: root.path)
+    try await ready(catalog)
+    XCTAssertThrowsError(try folder.read(path: "Cloud.md"))
+    XCTAssertEqual(catalog.skippedFiles(), ["Cloud.md"])
+    XCTAssertTrue(try catalog.search(query: "Marzipan").isEmpty)
+    try session.save(path: "Local.md", expected: "Tea", data: "Coffee")
+    try Data().write(to: marker)
+    try catalog.refresh()
+    try await ready(catalog)
+    XCTAssertTrue(catalog.skippedFiles().isEmpty)
+    XCTAssertEqual(try catalog.search(query: "Marzipan").first?.item.path, "Cloud.md")
+  }
+
   private final class LocalVersion: ConflictVersion {
     let url: URL
     var isResolved = false
