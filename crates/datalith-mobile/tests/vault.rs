@@ -746,7 +746,7 @@ fn check_reader() {
     let prop = doc.properties.first().unwrap();
     assert!(
         prop.list
-            && matches!(prop.values.as_slice(),[V::Boolean{value:true},V::Number{..},V::Text{..},V::Link{label,destination:D::Local{path}}] if label=="see" && path=="Page One.md")
+            && matches!(prop.values.as_slice(),[V::Flag{value:true},V::Numeric{..},V::Text{..},V::Link{label,destination:D::Local{path}}] if label=="see" && path=="Page One.md")
     );
     let mut checks = Vec::new();
     let mut spans = Vec::new();

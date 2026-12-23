@@ -24,7 +24,7 @@ pub enum InlineStyle {
 }
 
 #[derive(Clone, Default, Debug, uniffi::Record)]
-pub struct Span {
+pub struct NoteSpan {
     pub value: String,
     pub styles: Vec<InlineStyle>,
     pub link: Option<Destination>,
@@ -38,10 +38,10 @@ pub enum NoteValue {
     Text {
         value: String,
     },
-    Number {
+    Numeric {
         value: String,
     },
-    Boolean {
+    Flag {
         value: bool,
     },
     Link {
@@ -67,12 +67,12 @@ pub struct Checkbox {
 pub enum BlockContent {
     Heading {
         level: u32,
-        spans: Vec<Span>,
+        spans: Vec<NoteSpan>,
     },
     Paragraph {
-        spans: Vec<Span>,
+        spans: Vec<NoteSpan>,
     },
-    List {
+    Items {
         start: Option<u64>,
     },
     Item {
@@ -82,8 +82,8 @@ pub enum BlockContent {
         callout: Option<String>,
     },
     Table {
-        headers: Vec<Vec<Span>>,
-        rows: Vec<Vec<Vec<Span>>>,
+        headers: Vec<Vec<NoteSpan>>,
+        rows: Vec<Vec<Vec<NoteSpan>>>,
     },
     Code {
         language: Option<String>,
@@ -241,9 +241,9 @@ impl Builder<'_> {
 
     fn property(&self, v: PropertyValue) -> NoteValue {
         match v {
-            PropertyValue::Number(value) => NoteValue::Number { value },
+            PropertyValue::Number(value) => NoteValue::Numeric { value },
             PropertyValue::Scalar(FrontmatterValue::Text(value)) => NoteValue::Text { value },
-            PropertyValue::Scalar(FrontmatterValue::Boolean(value)) => NoteValue::Boolean { value },
+            PropertyValue::Scalar(FrontmatterValue::Boolean(value)) => NoteValue::Flag { value },
             PropertyValue::Scalar(FrontmatterValue::Link { label, target }) => NoteValue::Link {
                 label,
                 destination: self.destination(target),
@@ -293,7 +293,7 @@ impl Builder<'_> {
                 Block::List { start, items } => {
                     self.blocks.push(NoteBlock {
                         depth,
-                        content: BlockContent::List { start },
+                        content: BlockContent::Items { start },
                     });
                     for item in items {
                         let checkbox = self.checkbox();
@@ -319,13 +319,13 @@ impl Builder<'_> {
         }
     }
 
-    fn spans(&mut self, items: Vec<Inline>) -> Vec<Span> {
+    fn spans(&mut self, items: Vec<Inline>) -> Vec<NoteSpan> {
         let mut spans = Vec::new();
-        self.append(items, &Span::default(), &mut spans);
+        self.append(items, &NoteSpan::default(), &mut spans);
         spans
     }
 
-    fn append(&mut self, items: Vec<Inline>, style: &Span, out: &mut Vec<Span>) {
+    fn append(&mut self, items: Vec<Inline>, style: &NoteSpan, out: &mut Vec<NoteSpan>) {
         for item in items {
             let mut span = style.clone();
             match item {
