@@ -244,6 +244,25 @@ pub fn documentation_catalog() -> Result<MobileCatalog, VaultError> {
     })
 }
 impl MobileCatalog {
+    pub(crate) fn link_paths(&self) -> crate::files::LinkPaths {
+        use crate::files::LinkPaths;
+        if self.session.is_some() {
+            return self.inventory.lock().map_or_else(
+                |_| LinkPaths::default(),
+                |inventory| {
+                    LinkPaths::new(inventory.tracked.keys().filter_map(|path| path.to_str()))
+                },
+            );
+        }
+        let root = self.index.root();
+        LinkPaths::new(
+            self.index
+                .paths()
+                .iter()
+                .filter_map(|p| p.strip_prefix(&root).ok()?.to_str()),
+        )
+    }
+
     pub(crate) fn rebase_skipped(&self, from: &str, to: &str) {
         if let Ok(mut inventory) = self.inventory.lock() {
             inventory.skipped = inventory

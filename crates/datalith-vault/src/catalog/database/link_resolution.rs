@@ -30,6 +30,25 @@ impl CatalogDatabase {
             .collect())
     }
 
+    pub(crate) async fn authored_links(&self) -> Result<Vec<(String, usize, String)>> {
+        let connection = self.connection().await?;
+        let mut rows = connection
+            .query(
+                "SELECT source_path, ordinal, target FROM wiki_links ORDER BY source_path, ordinal",
+                (),
+            )
+            .await?;
+        let mut links = Vec::new();
+        while let Some(row) = rows.next().await? {
+            links.push((
+                row.get::<String>(0)?,
+                usize::try_from(row.get::<i64>(1)?)?,
+                row.get::<String>(2)?,
+            ));
+        }
+        Ok(links)
+    }
+
     pub(crate) async fn backlinks_under(&self, target: &Path) -> Result<Vec<Backlink>> {
         let relative_target = target
             .strip_prefix(&self.root)

@@ -1,10 +1,10 @@
 //! Preorder blocks avoid recursive foreign records and keep list and quote boundaries.
-use crate::{IndexState, MobileCatalog, VaultError, files::link_names, storage::validate};
+use crate::{IndexState, MobileCatalog, VaultError, storage::validate};
 use datalith_core::file_types::FileKind;
 use datalith_core::markdown::{
     self, FrontmatterValue, MarkdownBlock as Block, MarkdownInline as Inline, PropertyValue,
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::Path;
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -181,33 +181,20 @@ impl MobileCatalog {
                 PropertyValue::Scalar(FrontmatterValue::Link { target, .. }) => Some(target),
                 _ => None,
             });
-        let mut queries = BTreeSet::new();
-        let mut names = HashMap::new();
-        for target in properties.chain(doc.positions.targets.iter().map(|(s, _)| s)) {
-            if !markdown::is_external_url(target)
-                && let Some((local, fallback)) = link_names(current, target)
-            {
-                queries.insert(local.clone());
-                queries.extend(fallback.iter().cloned());
-                names.insert(target.clone(), (local, fallback));
-            }
-        }
         let state = self.state();
-        let root = self.index.root();
-        let paths = if state == IndexState::Ready && !queries.is_empty() {
-            self.index.resolve_paths(queries)
-        } else {
-            std::collections::BTreeMap::new()
-        };
-        let resolve = |key: &str| paths.get(key)?.as_ref()?.strip_prefix(&root).ok()?.to_str();
-        names
-            .into_iter()
-            .map(|(target, (local, fallback))| {
-                let path = resolve(&local)
-                    .filter(|path| {
-                        datalith_core::links::qualified_target(path).eq_ignore_ascii_case(&local)
+        let paths = std::cell::OnceCell::new();
+        properties
+            .chain(doc.positions.targets.iter().map(|(s, _)| s))
+            .filter(|target| !markdown::is_external_url(target))
+            .map(|target| {
+                let target = target.clone();
+                let path = (state == IndexState::Ready)
+                    .then(|| {
+                        paths
+                            .get_or_init(|| self.link_paths())
+                            .resolve(current, &target)
                     })
-                    .or_else(|| resolve(fallback.as_deref()?));
+                    .flatten();
                 let result = match state {
                     IndexState::Loading => Destination::Loading {
                         target: target.clone(),
@@ -219,7 +206,7 @@ impl MobileCatalog {
                         || Destination::Missing {
                             target: target.clone(),
                         },
-                        |p| Destination::Local { path: p.to_owned() },
+                        |path| Destination::Local { path },
                     ),
                 };
                 (target, result)

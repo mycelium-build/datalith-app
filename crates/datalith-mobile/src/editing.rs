@@ -135,7 +135,14 @@ impl MobileCatalog {
             .link_suggestions(current, &source, cursor)
             .into_iter()
             .find(|item| item.path == path)?;
-        let target = self.index.wiki_link_target(path, &item.label);
+        let paths = self.link_paths();
+        let mut target = self.index.wiki_link_target(path, &item.label);
+        if paths.resolve(current, &target).as_deref() != Some(path) {
+            target = datalith_core::links::qualified_target(path);
+            if paths.resolve(current, &target).as_deref() != Some(path) {
+                return None;
+            }
+        }
         let value = format!("[[{target}]]");
         replace(
             source,

@@ -112,20 +112,49 @@ pub fn link_names(current: &str, target: &str) -> Option<(String, Option<String>
 #[uniffi::export]
 #[must_use]
 pub fn link_path(files: &[String], current: &str, target: &str) -> Option<String> {
-    let (local, fallback) = link_names(current, target)?;
-    let candidates = files
-        .iter()
-        .filter(|file| crate::storage::validate(file).is_ok());
-    if let Some(file) = candidates.clone().find(|f| qualified_target(f) == local) {
-        return Some(file.clone());
+    LinkPaths::new(files.iter().map(String::as_str)).resolve(current, target)
+}
+
+// Index only comparison keys. Always return the original, byte-distinct path.
+#[derive(Default)]
+pub struct LinkPaths(std::collections::HashMap<String, Vec<(String, String)>>);
+
+fn link_key(name: &str) -> String {
+    icu_normalizer::ComposingNormalizerBorrowed::new_nfc()
+        .normalize(name)
+        .to_ascii_lowercase()
+}
+
+impl LinkPaths {
+    pub(crate) fn new<'a>(files: impl Iterator<Item = &'a str>) -> Self {
+        let mut paths = Self::default();
+        for path in files.filter(|path| crate::storage::validate(path).is_ok()) {
+            let key = link_key(&qualified_target(path));
+            let name = key.rsplit('/').next().unwrap_or_default();
+            paths
+                .0
+                .entry(name.to_owned())
+                .or_default()
+                .push((key, path.to_owned()));
+        }
+        paths
     }
-    let name = fallback?;
-    let mut matches = candidates.filter(|file| {
-        let path = qualified_target(file);
-        path == name || (!name.contains('/') && Path::new(&path).file_name() == Some(name.as_ref()))
-    });
-    let first = matches.next()?;
-    matches.next().is_none().then(|| first.clone())
+
+    pub(crate) fn resolve(&self, current: &str, target: &str) -> Option<String> {
+        let (local, fallback) = link_names(current, target)?;
+        let local = link_key(&local);
+        let candidates = self.0.get(local.rsplit('/').next()?)?;
+        let mut nearby = candidates.iter().filter(|(key, _)| *key == local);
+        if let Some((_, path)) = nearby.next() {
+            return nearby.next().is_none().then(|| path.clone());
+        }
+        let name = link_key(&fallback?);
+        let mut matches = candidates
+            .iter()
+            .filter(|(key, _)| Path::new(key).ends_with(&name));
+        let (_, path) = matches.next()?;
+        matches.next().is_none().then(|| path.clone())
+    }
 }
 
 pub fn valid_name(name: &str) -> bool {

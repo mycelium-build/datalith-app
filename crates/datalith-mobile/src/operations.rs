@@ -398,7 +398,7 @@ impl MobileCatalog {
             new
         };
         let _lock = self.operation_lock()?;
-        let changes = self.prepare_move(path, &new, item.folder, stage.as_deref())?;
+        let changes = self.prepare_move(path, &new, item.folder, stage.as_deref(), &entries)?;
         let moved = stage.as_deref().map_or_else(
             || vault.provider.rename(path.to_owned(), new.clone()),
             |stage| vault.rename_case(path, stage, &new, item.folder),

@@ -16,6 +16,7 @@ struct Directory {
 
     adjust_rename: bool,
     normalize: Option<fn(String) -> String>,
+    alias: Option<(&'static str, &'static str)>,
     reject_hops: std::sync::atomic::AtomicUsize,
     refuse_create: bool,
     cannot_recreate: Option<String>,
@@ -75,6 +76,15 @@ impl DocumentProvider for Directory {
                 }
             }
         }
+        // Model a provider with byte-distinct names even on a host volume
+        // that cannot store both spellings in the same folder.
+        if let Some((physical, listed)) = self.alias {
+            for item in &mut items {
+                if item.path == physical {
+                    item.path = listed.into();
+                }
+            }
+        }
         Ok(items)
     }
 
@@ -91,7 +101,11 @@ impl DocumentProvider for Directory {
         if self.offline.as_ref() == Some(&path) {
             return Err(VaultError::Unavailable);
         }
-        fs::read(self.root.join(path)).map_err(unavailable)
+        let name = self
+            .alias
+            .filter(|(_, listed)| *listed == path)
+            .map_or(path.as_str(), |(physical, _)| physical);
+        fs::read(self.root.join(name)).map_err(unavailable)
     }
 
     fn write(&self, path: String, expected: Vec<u8>, data: Vec<u8>) -> Result<(), VaultError> {
@@ -329,6 +343,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
             .starts_with(b"\x89PNG")
     );
     drop(docs);
+    check_canonical_links();
     check_reader();
     check_suggestions();
     check_case_rename();
@@ -1733,6 +1748,78 @@ fn check_superseded_move() {
     assert_eq!(
         fs::read_to_string(dir.join("Folder/De\u{301}part.md")).unwrap(),
         "[[Départ]]"
+    );
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_canonical_links() {
+    use datalith_mobile::{BlockContent, Destination};
+    let dir = scratch("composed");
+    let nfd = "Re\u{301}union.md";
+    let nfc = "Réunion.md";
+    let links = dir.join("Links.md");
+    let text = "line\r\n[[Réunion#heading|read]] ![[Réunion.md]] \x20\r\n";
+    fs::write(&links, text).unwrap();
+    fs::write(dir.join("Twin.md"), "second").unwrap();
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            alias: Some(("Twin.md", nfd)),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.clone().open_catalog("composition").unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    let resolve = || {
+        let doc = catalog.reader("Links.md", "[[Réunion]]");
+        match &doc.blocks.first().unwrap().content {
+            BlockContent::Paragraph { spans } => spans.first().and_then(|span| span.link.clone()),
+            _ => None,
+        }
+        .unwrap()
+    };
+    let first = resolve();
+    fs::write(dir.join(nfc), "first").unwrap();
+    catalog.refresh().unwrap();
+    let twins = resolve();
+    assert_eq!(vault.read_text(nfc.into()).unwrap(), "first");
+    assert_eq!(vault.read_text(nfd.into()).unwrap(), "second");
+    let moved = catalog.rename_item(nfc, "Moved").unwrap();
+    let ambiguous_result = (
+        first,
+        twins,
+        moved.updated,
+        fs::read_to_string(&links).unwrap(),
+        resolve(),
+    );
+    drop(catalog);
+    fs::remove_dir_all(&dir).unwrap();
+    let dir = scratch("canonical-rename");
+    let links = dir.join("Links.md");
+    fs::write(&links, text).unwrap();
+    fs::write(dir.join(nfd), "second").unwrap();
+    let catalog = Arc::new(open(&dir, false))
+        .open_catalog("canonical-rename")
+        .unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    let moved = catalog.rename_item(nfd, "Moved").unwrap();
+    let (first, twins, updated, unchanged, remaining) = ambiguous_result;
+    assert_eq!(first, Destination::Local { path: nfd.into() });
+    assert_eq!(
+        twins,
+        Destination::Missing {
+            target: "R%C3%A9union".into()
+        }
+    );
+    assert_eq!(updated, Vec::<String>::new());
+    assert_eq!(unchanged, text);
+    assert_eq!(remaining, Destination::Local { path: nfd.into() });
+    assert_eq!(moved.updated, ["Links.md"]);
+    assert_eq!(
+        fs::read_to_string(&links).unwrap(),
+        text.replace("Réunion", "Moved")
     );
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();

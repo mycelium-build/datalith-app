@@ -270,20 +270,37 @@ impl MobileCatalog {
         to: &str,
         folder: bool,
         stage: Option<&str>,
+        entries: &[Entry],
     ) -> Result<Vec<Change>, VaultError> {
         let root = self.index.root();
         let journal = root.join("relocation.json");
-        let edits = file_ops::rename_edits(&self.index, &root.join(from), &root.join(to))
-            .map_err(unavailable)?;
-        let mut changes = Vec::new();
-        for (source, edits) in edits {
-            let path = source.strip_prefix(&root).map_err(unavailable)?;
-            changes.push((
-                super::rebase(&path.to_string_lossy(), from, to),
-                edits.targets,
-                edits.replacements,
-            ));
+        // A stored target_path can be null or ambiguous. Resolve the original
+        // text using the same rules as the reader and the current provider list.
+        let paths = crate::files::LinkPaths::new(
+            entries
+                .iter()
+                .filter(|e| !e.folder)
+                .map(|e| e.path.as_str()),
+        );
+        let mut edits = std::collections::BTreeMap::<String, file_ops::LinkEdits>::new();
+        for (source, ordinal, target) in self.index.authored_links().map_err(unavailable)? {
+            let Some(path) = paths.resolve(&source, &target) else {
+                continue;
+            };
+            if !Path::new(&path).starts_with(from) {
+                continue;
+            }
+            let renamed = super::rebase(&path, from, to);
+            let replacement =
+                links::replacement_target(&target, Path::new(&renamed), Path::new(""));
+            let edit = edits.entry(super::rebase(&source, from, to)).or_default();
+            edit.targets.push((ordinal, target));
+            edit.replacements.push((ordinal, replacement));
         }
+        let changes: Vec<_> = edits
+            .into_iter()
+            .map(|(path, e)| (path, e.targets, e.replacements))
+            .collect();
         let data = serde_json::to_vec(&(from, to, folder, &changes, stage)).map_err(unavailable)?;
         self.archive_move(&journal)?;
         file_ops::write_atomic(&journal, &data).map_err(unavailable)?;

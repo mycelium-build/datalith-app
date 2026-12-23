@@ -226,3 +226,18 @@ fn edits_use_utf16_and_keep_the_original_bytes_outside_the_range() {
     assert_eq!(continue_list("- ".into(), 2).unwrap().source, "");
     assert!(continue_list("plain".into(), 5).is_none());
 }
+
+#[test]
+fn link_composition_preserves_provider_names_and_rejects_twins() {
+    let nfd = "notes/Re\u{301}union.md";
+    let nfc = "notes/Réunion.md";
+    for (name, target) in [(nfd, "Réunion"), (nfc, "Re\u{301}union")] {
+        assert_eq!(
+            link_path(&[name.into()], "notes/A.md", target).as_deref(),
+            Some(name)
+        );
+        let twins = [nfd.to_owned(), nfc.to_owned()];
+        assert_eq!(link_path(&twins, "notes/A.md", target), None);
+        assert_eq!(link_path(&twins, "A.md", &format!("notes/{target}")), None);
+    }
+}

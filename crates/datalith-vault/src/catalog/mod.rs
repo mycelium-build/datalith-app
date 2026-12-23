@@ -355,6 +355,17 @@ impl VaultCatalog {
         .unwrap_or_default()
     }
 
+    /// Relative source, ordinal and authored target, including unresolved links.
+    /// Providers can resolve these against a fresh listing before moving a file.
+    /// # Errors
+    /// Returns an error if the catalog cannot be read.
+    pub fn authored_links(&self) -> Result<Vec<(String, usize, String)>> {
+        let database = self.inner.database.clone();
+        run_blocking("authored-links", move || {
+            pollster::block_on(database.authored_links())
+        })?
+    }
+
     pub(crate) fn backlinks_under(&self, target: &Path) -> Result<Vec<Backlink>> {
         let root = self.root();
         let database = self.inner.database.clone();
