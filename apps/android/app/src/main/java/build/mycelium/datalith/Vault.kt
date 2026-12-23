@@ -13,7 +13,7 @@ import java.io.IOException
 
 data class Recent(val tree: Uri, val name: String)
 
-class Vault(context: Context, private val scope: CoroutineScope) {
+class Vault(private val context: Context, private val scope: CoroutineScope) {
     private val resolver = context.contentResolver
     private val prefs = context.getSharedPreferences("vaults", Context.MODE_PRIVATE)
     private var folder by mutableStateOf<Folder?>(null)
@@ -156,7 +156,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
             } catch (_: SecurityException) {
                 resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val value = Folder(resolver, tree)
+            val value = Folder(context, tree)
             val opened = MobileVault(value, !value.writable)
             Triple(value, opened, opened.entries())
         }

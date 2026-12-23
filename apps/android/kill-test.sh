@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Kills the app at every step of a save, of a delete and of their repair, then checks what a new process finds.
+#
+#   apps/android/kill-test.sh <emulator-serial> <folder of shared storage>
+#
+# The debug and androidTest APKs are installed, and the app was granted that folder in its picker.
+set -euo pipefail
+[[ $# -eq 2 && $1 == emulator-* ]] || { echo "usage: $0 <emulator-serial> <folder, such as Documents/Scratch>" >&2; exit 2; }
+serial=$1
+shared=/sdcard/$2
+tree="content://com.android.externalstorage.documents/tree/primary%3A${2//\//%2F}"
+failures=0
+cases=0
+
+device() { "${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb" -s "$serial" shell "$@" </dev/null; }
+
+# run <test> <name value>...: one test in a new process.
+run() {
+    local test=$1 extras=""
+    shift
+    while [[ $# -gt 0 ]]; do extras+=" -e $1 '$2'"; shift 2; done
+    device "am instrument -w -e scratchTree '$tree' -e class 'build.mycelium.datalith.InterruptionTest#$test' $extras \
+        build.mycelium.datalith.test/androidx.test.runner.AndroidJUnitRunner" 2>&1
+}
+
+# interrupted <operation> <step> <expected files> [<command between the two processes> [<step of the repair>]]
+interrupted() {
+    local folder output repair="" note=""
+    folder=$(uuidgen)
+    output=$(run killed folder "$folder" operation "$1" killAt "$2")
+    [[ $output == *"Process crashed"* ]] || note=" (step not reached)"
+    [[ -z ${4:-} ]] || { device "cd '$shared' && f=$folder && $4"; }
+    if [[ -n ${5:-} ]]; then
+        repair=" then $5"
+        output=$(run killed folder "$folder" killAt "$5")
+        [[ $output == *"Process crashed"* ]] || repair+=" (not needed)"
+    fi
+    [[ ${4:-} != mv* && ${4:-} != *"; mv"* ]] || folder=$folder-moved
+    output=$(run reopened folder "$folder" expected "$3")
+    cases=$((cases + 1))
+    if [[ -z $note && $output == *"OK (1 test)"* ]]; then
+        echo "ok   $1 killed at $2$repair${4:+, $4}: $3"
+    else
+        failures=$((failures + 1))
+        echo "FAIL $1 killed at $2$note$repair${4:+, $4}: expected $3"
+        grep -m3 -E "Error|Exception|crashed" <<<"$output" || true
+    fi
+}
+
+for repair in "" created replay-drafted replay-restored cleaned; do
+    for step in prepared created staged backed-up; do interrupted save $step "Note.md=old" "" $repair; done
+    for step in installed replay-restored cleaned; do interrupted save $step "Note.md=new" "" $repair; done
+    for step in prepared moved removed; do interrupted delete $step "Note.md=old" "" $repair; done
+done
+
+# Another app writes in the folder before the repair.
+write='echo outside > $f/Note.md'
+interrupted save staged "Note 1.md=new,Note.md=outside" "$write"
+interrupted save backed-up "Note 1.md=new,Note.md=outside" "$write"
+interrupted save backed-up "Note 1.md=new,Note.md=outside" "$write" cleaned
+interrupted save installed "Note 1.md=old,Note.md=outside" "$write"
+interrupted save backed-up "Note.md=new" 'rm $f/Datalith-backup-*'
+interrupted save backed-up "Note.md=old" 'mv $f $f-moved'
+interrupted delete moved "Note 1.md=old,Note.md=outside" "$write"
+interrupted delete removed "Note.md=outside" "$write"
+
+echo "$cases cases, $failures failures"
+[[ $failures -eq 0 ]]

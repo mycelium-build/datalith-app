@@ -4,7 +4,9 @@ import android.net.Uri
 import androidx.core.net.toUri
 import androidx.test.platform.app.InstrumentationRegistry
 import build.mycelium.datalith.core.*
+import java.text.Normalizer
 import java.util.UUID
+import java.util.concurrent.Executors
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,7 +21,7 @@ class ProviderTest(private val tree: Uri) {
     }
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val folder = Folder(context.contentResolver, tree)
+    private val folder = Folder(context, tree)
 
     @Test fun hiddenChildProtectsTheEntireDirectory() {
         start(context.filesDir.path)
@@ -56,6 +58,96 @@ class ProviderTest(private val tree: Uri) {
         assertArrayEquals(data, folder.read("$parent/note.md"))
         folder.delete("$parent/note.md", data)
         folder.delete("$parent/taken.md", data)
+        folder.delete(parent, null)
+    }
+
+    @Test fun accentedNamesAreKeptExactly() {
+        val data = "accents".toByteArray()
+        val changed = "accents changed".toByteArray()
+        for (form in listOf(Normalizer.Form.NFC, Normalizer.Form.NFD)) {
+            fun name(text: String) = Normalizer.normalize(text, form)
+            val parent = "${UUID.randomUUID()}"
+            val inner = "$parent/${name("Réservé")}"
+            fun names() = folder.list().map { it.path }.filter { it.startsWith("$parent/") }.toSet()
+            folder.create(parent, true, byteArrayOf())
+            folder.create(inner, true, byteArrayOf())
+            val first = "$parent/${name("Été.md")}"
+            val second = "$parent/${name("Réunion.md")}"
+            val moved = "$inner/${name("Réunion.md")}"
+            folder.create(first, false, data)
+            assertEquals(setOf(inner, first), names())
+            folder.write(first, data, changed)
+            assertArrayEquals(changed, folder.read(first))
+            folder.rename(first, second)
+            assertEquals(setOf(inner, second), names())
+            folder.rename(second, moved)
+            assertEquals(setOf(inner, moved), names())
+            assertArrayEquals(changed, folder.read(moved))
+            // A name the provider may refuse or change: exactly this one, or nothing at all.
+            val question = "$inner/Pourquoi ?.md"
+            val renamed = runCatching { folder.rename(moved, question) }.isSuccess
+            assertEquals(setOf(inner, if (renamed) question else moved), names())
+            if (renamed) folder.rename(question, moved)
+            val created = runCatching { folder.create(question, false, data) }.isSuccess
+            assertEquals(setOf(inner, moved) + if (created) setOf(question) else emptySet(), names())
+            if (created) folder.delete(question, data)
+            folder.delete(moved, changed)
+            assertEquals(setOf(inner), names())
+            folder.delete(inner, null)
+            folder.delete(parent, null)
+        }
+    }
+
+    @Test fun theCoreRenamesDeletesAndRestoresAccentedNames() {
+        start(context.filesDir.path)
+        val parent = UUID.randomUUID().toString()
+        folder.create(parent, true, byteArrayOf())
+        MobileVault(folder, false).use { session ->
+            session.openCatalog(tree.toString()).use { catalog ->
+                while (catalog.state() == IndexState.LOADING) Thread.sleep(5)
+                fun names() = session.entries().map { it.path }.filter { it.startsWith("$parent/") }
+                for (form in listOf(Normalizer.Form.NFC, Normalizer.Form.NFD)) {
+                    fun name(text: String) = Normalizer.normalize(text, form)
+                    folder.create("$parent/${name("Été.md")}", false, "accents".toByteArray())
+                    val renamed = catalog.renameItem("$parent/${name("Été.md")}", name("Réunion")).path
+                    assertEquals(listOf(renamed), names())
+                    assertThrows(VaultException::class.java) { catalog.renameItem(renamed, "Pourquoi ?") }
+                    assertEquals(listOf(renamed), names())
+                    catalog.deleteItem(renamed)
+                    assertEquals(emptyList<String>(), names())
+                    catalog.undoDelete()
+                    assertEquals(listOf(renamed), names())
+                    assertEquals("accents", session.readText(renamed))
+                    catalog.deleteItem(renamed)
+                }
+                catalog.deleteItem(parent)
+            }
+        }
+    }
+
+    @Test fun overlappingCallsNeverShowATemporaryState() {
+        val parent = UUID.randomUUID().toString()
+        val path = "$parent/Note.md"
+        val texts = List(2) { version -> "version $version ".repeat(2_000).toByteArray() }
+        folder.create(parent, true, byteArrayOf())
+        folder.create(path, false, texts[0])
+        // A second instance on the same tree, as when a vault is reopened.
+        val other = Folder(context, tree)
+        other.list()
+        val threads = Executors.newFixedThreadPool(4)
+        val saving = threads.submit { repeat(20) { folder.write(path, texts[it % 2], texts[(it + 1) % 2]) } }
+        val watching = listOf(folder, folder, other).map { reader ->
+            threads.submit {
+                while (!saving.isDone) {
+                    assertEquals(listOf(path), reader.list().map { it.path }.filter { it.startsWith("$parent/") })
+                    val text = reader.read(path)
+                    assertTrue(texts.any { it.contentEquals(text) })
+                }
+            }
+        }
+        (watching + saving).forEach { it.get() }
+        threads.shutdown()
+        folder.delete(path, texts[0])
         folder.delete(parent, null)
     }
 }
