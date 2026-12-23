@@ -10,7 +10,6 @@ struct Document: View {
   @State private var position = ScrollPosition()
   @State private var selection: TextSelection?
   @State private var visible = ""
-  @State private var adding = false
   @State private var finding = false
   @State private var searching = false
   @State private var options = TaskOptions()
@@ -112,18 +111,20 @@ struct Document: View {
           }.accessibilityLabel(
             text(key: .save))
         }
-      } else {
-        ToolbarItemGroup(placement: vertical ? .topBarLeading : .bottomBar) {
-          Button {
-            if let entry = vault.history.last { vault.select(entry, travel: -1) }
-          } label: {
-            commandLabel(.back, "arrow-left")
-          }.disabled(vault.history.isEmpty)
-          Button {
-            if let entry = vault.forward.last { vault.select(entry, travel: 1) }
-          } label: {
-            commandLabel(.forward, "arrow-right")
-          }.disabled(vault.forward.isEmpty)
+      } else if !vault.adding {
+        if vault.current != nil {
+          ToolbarItemGroup(placement: vertical ? .topBarLeading : .bottomBar) {
+            Button {
+              if let entry = vault.history.last { vault.select(entry, travel: -1) }
+            } label: {
+              commandLabel(.back, "arrow-left")
+            }.disabled(vault.history.isEmpty)
+            Button {
+              if let entry = vault.forward.last { vault.select(entry, travel: 1) }
+            } label: {
+              commandLabel(.forward, "arrow-right")
+            }.disabled(vault.forward.isEmpty)
+          }
         }
         if vertical { ToolbarSpacer(.flexible, placement: .bottomBar) }
         ToolbarItem(placement: .bottomBar) {
@@ -145,8 +146,8 @@ struct Document: View {
           ToolbarItem(placement: .bottomBar) {
             Button {
               if isList {
-                if !adding { draft = "" }
-                adding = true
+                if !vault.adding { draft = "" }
+                vault.adding = true
                 focused = true
               } else {
                 draft = vault.source
@@ -163,14 +164,15 @@ struct Document: View {
         }
       }
     }
+    .toolbarVisibility(vault.adding ? .hidden : .visible, for: .bottomBar)
     .preferDocumentActions()
     .tint(Color(rgba: colors.text))
     .sheet(isPresented: $searching) { Search() }
     .safeAreaInset(edge: .bottom) {
-      if adding {
+      if vault.adding {
         HStack {
           Button {
-            adding = false
+            vault.adding = false
           } label: {
             command("close")
           }.accessibilityLabel(text(key: .close))

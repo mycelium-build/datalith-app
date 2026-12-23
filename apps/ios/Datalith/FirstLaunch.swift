@@ -7,17 +7,15 @@ struct FirstLaunch: View {
   @ScaledMetric(relativeTo: .body) private var bodyPoints: CGFloat = 17
   @State private var fonts = Typography()
   @State private var picking = false
-  @State private var settings = false
   var body: some View {
     let colors = palette(dark: scheme == .dark)
-    SlidingDrawer(picking: $picking, settings: $settings)
+    SlidingDrawer(picking: $picking)
       .sensoryFeedback(.error, trigger: vault.failedSave)
       .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
         do { vault.open(try result.get()) } catch CocoaError.userCancelled { return } catch {
           vault.error = error.localizedDescription
         }
       }
-      .sheet(isPresented: $settings) { Settings() }
       .alert(
         text(key: .error),
         isPresented: Binding(get: { vault.error != nil }, set: { if !$0 { vault.error = nil } })

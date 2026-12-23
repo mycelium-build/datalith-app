@@ -4,11 +4,9 @@ struct Drawer: View {
   @Environment(Vault.self) var vault
   @Environment(Typography.self) var fonts
   @Environment(\.colors) var colors
-  @Binding var picking: Bool
+  @Binding var switching: Bool
   @Binding var settings: Bool
   @State private var kind: TextKey = .newNote
-  @State private var switching = false
-  @State private var importAfterDismiss = false
   @State private var creating = false
   @State private var name = ""
 
@@ -38,14 +36,12 @@ struct Drawer: View {
               }
             } label: {
               HStack(spacing: Tokens.space3) {
-                Pixel(open ? "folder-open" : item.icon).foregroundStyle(
-                  Color(rgba: colors.textLink))
+                Pixel(open ? "folder-open" : item.icon)
                 Text(item.title).foregroundStyle(
                   Color(rgba: selected ? colors.textLink : colors.text))
                 Spacer()
                 if item.folder {
-                  Pixel(open ? "chevron-down" : "chevron-right", Tokens.iconSm).foregroundStyle(
-                    .tint)
+                  Pixel(open ? "chevron-down" : "chevron-right", Tokens.iconSm)
                 }
               }.padding(.leading, CGFloat(item.path.filter { $0 == "/" }.count) * Tokens.iconMd)
                 .padding(.horizontal, Tokens.space3).frame(
@@ -63,13 +59,13 @@ struct Drawer: View {
           switching = true
         } label: {
           HStack {
-            Pixel("folder").foregroundStyle(.tint)
-            Text(vault.name).fixedSize(horizontal: false, vertical: true)
+            Pixel("folder")
+            Text(vault.name).lineLimit(1).truncationMode(.middle)
             Spacer()
             VStack {
               Pixel("chevron-up", Tokens.iconSm)
               Pixel("chevron-down", Tokens.iconSm)
-            }.foregroundStyle(.tint)
+            }
           }.frame(minHeight: Tokens.rowIos).contentShape(Rectangle())
         }
         Menu {
@@ -94,6 +90,7 @@ struct Drawer: View {
         }
         .menuOrder(.fixed).disabled(vault.readOnly).accessibilityLabel(text(key: .create))
         Button {
+          vault.drawer = false
           settings = true
         } label: {
           Pixel("gear").frame(width: Tokens.rowIos, height: Tokens.rowIos)
@@ -102,38 +99,6 @@ struct Drawer: View {
       }.padding(.vertical, Tokens.space2)
     }.padding(.horizontal, Tokens.space4).background(Color(rgba: colors.surface).ignoresSafeArea())
       .font(fonts.interface.font()).buttonStyle(.plain)
-      .sheet(
-        isPresented: $switching,
-        onDismiss: {
-          if importAfterDismiss {
-            importAfterDismiss = false
-            picking = true
-          }
-        }
-      ) {
-        NavigationStack {
-          VaultChooser {
-            importAfterDismiss = true
-            switching = false
-          }
-          .navigationTitle(text(key: .vaults)).navigationBarTitleDisplayMode(.inline)
-          .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-              Button {
-                switching = false
-              } label: {
-                Pixel("close")
-              }.accessibilityLabel(text(key: .close))
-            }
-            ToolbarItem(placement: .primaryAction) {
-              Button(text(key: .home)) {
-                switching = false
-                vault.close()
-              }
-            }
-          }
-        }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
-      }
       .alert(text(key: kind), isPresented: $creating) {
         TextField(text(key: .name), text: $name)
         Button(text(key: .create)) { vault.create(kind, name: name) }.disabled(
@@ -147,8 +112,21 @@ struct SlidingDrawer: View {
   @Environment(Vault.self) var vault
   @Environment(\.accessibilityReduceMotion) var reduceMotion
   @Binding var picking: Bool
-  @Binding var settings: Bool
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  @AppStorage("showFiles") private var showFiles = true
+  @State private var settings = false
+  @State private var switching = false
+  @State private var importAfterDismiss = false
   @State private var translation: CGFloat?
+  private var compact: Bool { sizeClass == .compact }
+
+  private var columns: Binding<NavigationSplitViewVisibility> {
+    Binding(
+      get: { showFiles ? .all : .detailOnly },
+      set: { value in
+        if !compact { showFiles = value != .detailOnly }
+      })
+  }
 
   var body: some View {
     GeometryReader { geo in
@@ -161,41 +139,169 @@ struct SlidingDrawer: View {
           if vault.name.isEmpty {
             VaultChooser(home: true) { picking = true }
           } else {
-            NavigationStack { Document().id(vault.current?.path) }
+            NavigationSplitView(
+              columnVisibility: columns, preferredCompactColumn: .constant(.detail)
+            ) {
+              if !compact {
+                Drawer(switching: $switching, settings: $settings)
+                  .disabled(vault.composing || settings)
+                  .navigationSplitViewColumnWidth(
+                    min: Tokens.measure / 3,
+                    ideal: min(geo.size.width * 0.36, Tokens.measure * 0.4), max: Tokens.measure / 2
+                  )
+              }
+            } detail: {
+              NavigationStack {
+                Document().id(vault.current?.path)
+                  .navigationBarBackButtonHidden(compact)
+                  .navigationDestination(isPresented: $settings) { Settings() }
+              }.navigationSplitViewColumnWidth(min: Tokens.measure / 2, ideal: Tokens.measure)
+            }.navigationSplitViewStyle(.balanced)
           }
-        }.accessibilityHidden(vault.drawer)
-        Color(rgba: palette(dark: false).text).opacity(0.35 * position / width).ignoresSafeArea()
-          .onTapGesture { vault.drawer = false }.accessibilityHidden(true)
-        Group {
-          if vault.name.isEmpty {
-            VaultChooser { picking = true }
-          } else {
-            Drawer(picking: $picking, settings: $settings)
+        }.accessibilityHidden(compact && vault.drawer)
+        if compact {
+          Color(rgba: palette(dark: false).text).opacity(0.35 * position / width).ignoresSafeArea()
+            .onTapGesture { vault.drawer = false }.accessibilityHidden(true)
+          Group {
+            if vault.name.isEmpty {
+              VaultChooser { picking = true }
+            } else {
+              Drawer(switching: $switching, settings: $settings)
+            }
           }
+          .frame(width: width)
+          .offset(x: fade ? 0 : position - width)
+          .opacity(fade && !vault.drawer ? 0 : 1)
+          .allowsHitTesting(vault.drawer)
+          .accessibilityElement(children: .contain)
+          .accessibilityAddTraits(vault.drawer ? .isModal : [])
+          .accessibilityHidden(!vault.drawer)
+          .accessibilityAction(.escape) { vault.drawer = false }
         }
-        .frame(width: width)
-        .offset(x: fade ? 0 : position - width)
-        .opacity(fade && !vault.drawer ? 0 : 1)
-        .allowsHitTesting(vault.drawer)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(vault.drawer ? .isModal : [])
-        .accessibilityHidden(!vault.drawer)
-        .accessibilityAction(.escape) { vault.drawer = false }
       }
       .animation(translation == nil ? .smooth : nil, value: vault.drawer)
-      .simultaneousGesture(
-        DragGesture().onChanged { drag in
-          guard !vault.editing, vault.drawer || drag.startLocation.x < Tokens.space6,
-            abs(drag.translation.width) > abs(drag.translation.height)
-          else { return }
-          translation = drag.translation.width
-        }.onEnded { drag in
-          guard translation != nil else { return }
-          withAnimation(.smooth) {
-            vault.drawer = start + drag.predictedEndTranslation.width > width / 2
-            translation = nil
+      .gesture(
+        DrawerPan(enabled: compact && !vault.composing && !settings, open: vault.drawer) {
+          distance, velocity in
+          if let velocity {
+            withAnimation(.smooth) {
+              vault.drawer = start + distance + velocity * 0.2 > width / 2
+              translation = nil
+            }
+          } else {
+            translation = distance
           }
-        })
+        }
+      )
+      .onChange(of: compact) {
+        translation = nil
+        vault.drawer = false
+      }
+    }
+    .sheet(
+      isPresented: $switching,
+      onDismiss: {
+        if importAfterDismiss {
+          importAfterDismiss = false
+          picking = true
+        }
+      }
+    ) {
+      NavigationStack {
+        VaultChooser {
+          importAfterDismiss = true
+          switching = false
+        }
+        .navigationTitle(text(key: .vaults)).navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button {
+              switching = false
+            } label: {
+              commandLabel(.close, "close")
+            }
+          }
+          ToolbarItem(placement: .primaryAction) {
+            Button(text(key: .home)) {
+              switching = false
+              vault.close()
+            }
+          }
+        }
+      }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+    }
+  }
+}
+
+private struct DrawerPan: UIGestureRecognizerRepresentable {
+  let enabled: Bool
+  let open: Bool
+  let move: (CGFloat, CGFloat?) -> Void
+
+  func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+    let pan = UIPanGestureRecognizer()
+    pan.maximumNumberOfTouches = 1
+    pan.delegate = context.coordinator
+    return pan
+  }
+
+  func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+    pan.isEnabled = enabled
+    context.coordinator.open = open
+  }
+
+  func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+    let distance = pan.translation(in: pan.view).x
+    switch pan.state {
+    case .began, .changed: move(distance, nil)
+    case .ended: move(distance, pan.velocity(in: pan.view).x)
+    case .cancelled, .failed: move(0, 0)
+    default: break
+    }
+  }
+
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    var open = false
+    weak var origin: UIView?
+    var began: TimeInterval = 0
+
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      origin = touch.view
+      began = touch.timestamp
+      return true
+    }
+
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+      guard let pan = gesture as? UIPanGestureRecognizer,
+        ProcessInfo.processInfo.systemUptime - began < 0.4
+      else { return false }
+      let v = pan.velocity(in: pan.view)
+      guard (open ? -v.x : v.x) > abs(v.y) * 1.5 else { return false }
+      var ancestor = origin
+      while let view = ancestor {
+        if view is UITextField { return false }
+        if let text = view as? UITextView, text.isEditable || text.selectedRange.length > 0 {
+          return false
+        }
+        if let scroll = view as? UIScrollView, scroll.isScrollEnabled {
+          let left = -scroll.adjustedContentInset.left
+          let right =
+            scroll.contentSize.width - scroll.bounds.width + scroll.adjustedContentInset.right
+          if v.x > 0 ? scroll.contentOffset.x > left : scroll.contentOffset.x < right {
+            return false
+          }
+        }
+        ancestor = view.superview
+      }
+      return true
+    }
+
+    func gestureRecognizer(
+      _ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool {
+      other.view is UIScrollView
     }
   }
 }

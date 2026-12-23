@@ -28,6 +28,8 @@ struct Recent: Codable, Identifiable {
   var error: String?
   var failedSave = 0
   var editing = false
+  var adding = false
+  var composing: Bool { editing || adding }
   var recents =
     (try? JSONDecoder().decode(
       [Recent].self, from: UserDefaults.standard.data(forKey: "recents") ?? Data())) ?? []

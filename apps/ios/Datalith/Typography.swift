@@ -51,29 +51,19 @@ enum Face: String, CaseIterable {
 
 struct Settings: View {
   @Environment(Typography.self) var fonts
-  @Environment(\.dismiss) var dismiss
   var body: some View {
-    NavigationStack {
-      List {
-        NavigationLink {
-          FontSettings()
-        } label: {
-          HStack {
-            Pixel("variables")
-            Text(text(key: .fonts)).font(fonts.interface.font())
-          }
+    List {
+      NavigationLink {
+        FontSettings()
+      } label: {
+        HStack {
+          Pixel("variables")
+          Text(text(key: .fonts)).font(fonts.interface.font())
         }
       }
-      .listStyle(.plain)
-      .navigationTitle(text(key: .settings)).navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        Button {
-          dismiss()
-        } label: {
-          Pixel("close")
-        }.accessibilityLabel(text(key: .close))
-      }
     }
+    .listStyle(.plain)
+    .navigationTitle(text(key: .settings)).navigationBarTitleDisplayMode(.inline)
   }
 }
 
