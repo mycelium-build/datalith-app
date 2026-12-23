@@ -311,6 +311,45 @@ final class AutosaveTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: record.path))
   }
 
+  func testRevisionChangesWithRestoredDatesAndSameSize() async throws {
+    let date = Date(timeIntervalSince1970: 1_700_000_000)
+    let folder = Folder(root: root)
+    func version() throws -> DocumentInfo {
+      try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+      let info = try XCTUnwrap(try folder.list().first { $0.path == "Note.md" })
+      XCTAssertEqual(info.sizeBytes, 8)
+      XCTAssertEqual(info.modifiedNs, 1_700_000_000_000_000_000)
+      XCTAssertNotNil(info.revision)
+      XCTAssertEqual(try folder.list().first?.revision, info.revision)
+      return info
+    }
+    var previous = try version()
+    let catalog = try session.openCatalog(identity: root.path)
+    let deadline = ContinuousClock.now + .seconds(20)
+    while catalog.state() == .loading && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertEqual(catalog.state(), .ready)
+    for value in ["Replaced", "Notebook", "Newframe"] {
+      let bytes = Data(value.utf8)
+      switch value {
+      case "Replaced": try bytes.write(to: file)
+      case "Notebook":
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.write(contentsOf: bytes)
+        try handle.close()
+      default: try bytes.write(to: file, options: .atomic)
+      }
+      let next = try version()
+      XCTAssertNotEqual(previous.revision, next.revision)
+      previous = next
+      try catalog.refresh()
+      XCTAssertEqual(try catalog.search(query: value).first?.item.path, "Note.md")
+    }
+    let unavailable = Folder(root: root, available: { _ in false })
+    XCTAssertNil(try unavailable.list().first?.revision)
+  }
+
   func testTaskDraftRecovery() throws {
     let url = root.appending(component: "task.draft")
     let edit = TaskDraft(line: 1, original: "Train", value: "Train de nuit")

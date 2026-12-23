@@ -977,6 +977,27 @@ final class Folder: DocumentProvider {
     return (copies, failed)
   }
 
+  private func document(_ item: URL, path: String) -> DocumentInfo {
+    let local = (try? available(item)) ?? false
+    var entry = DocumentInfo(
+      path: path, folder: false, available: local, canRecreate: exclusiveRenaming)
+    // The generation covers in-place changes. It is only meaningful on the same volume and inode.
+    var info = stat()
+    guard local, !FileManager.default.isUbiquitousItem(at: item),
+      let values = try? item.resourceValues(forKeys: [.generationIdentifierKey, .volumeIsLocalKey]),
+      values.volumeIsLocal == true,
+      let generation = values.generationIdentifier as? Data, !generation.isEmpty,
+      lstat(item.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size >= 0,
+      (1..<Int64.max / 1_000_000_000).contains(Int64(info.st_mtimespec.tv_sec))
+    else { return entry }
+    entry.sizeBytes = UInt64(info.st_size)
+    entry.modifiedNs = Int64(info.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(info.st_mtimespec.tv_nsec)
+    entry.revision =
+      "\(info.st_dev):\(info.st_ino):\(info.st_ctimespec.tv_sec):\(info.st_ctimespec.tv_nsec):"
+      + generation.base64EncodedString()
+    return entry
+  }
+
   func list() throws -> [DocumentInfo] {
     try coordinatedRead(root) { root in
       var entries: [DocumentInfo] = []
@@ -1004,10 +1025,7 @@ final class Folder: DocumentProvider {
             entries.append(DocumentInfo(path: path, folder: true, canRecreate: exclusiveRenaming))
             try visit(child, prefix: path + "/")
           } else if info.isRegularFile == true {
-            entries.append(
-              DocumentInfo(
-                path: path, folder: false, available: (try? available(child)) ?? false,
-                canRecreate: exclusiveRenaming))
+            entries.append(document(child, path: path))
           }
         }
       }
