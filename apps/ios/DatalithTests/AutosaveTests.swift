@@ -782,3 +782,18 @@ extension AutosaveTests {
     XCTAssertEqual(vault.autosave?.expected, "From the Mac")
   }
 }
+
+extension AutosaveTests {
+  @MainActor func testReconnectionDistinguishesCopiesWithIdenticalNamesAndParents() throws {
+    let folders = ["First", "Second"].map { root.appending(path: $0 + "/Shared/Vault") }
+    for folder in folders {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    let old = try Recent.identify(folders[0], among: [])
+    let picked = try Recent.identify(folders[1], among: [])
+    XCTAssertEqual(old.name, picked.name)
+    XCTAssertNotEqual(old.displayLocation, picked.displayLocation)
+    XCTAssertTrue(old.displayLocation.contains("First"))
+    XCTAssertTrue(picked.displayLocation.contains("Second"))
+  }
+}

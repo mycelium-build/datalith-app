@@ -8,6 +8,7 @@ struct Recent: Codable, Identifiable {
   let location: String
   let bookmark: Data
   var hidden: Bool?
+  var parentPath: String?
 
   func resolve() throws -> URL {
     var stale = false
@@ -27,10 +28,22 @@ struct Recent: Codable, Identifiable {
     return Recent(
       id: identity ?? UUID().uuidString, name: url.lastPathComponent,
       location: FileManager.default.displayName(atPath: url.deletingLastPathComponent().path),
-      bookmark: try url.bookmarkData())
+      bookmark: try url.bookmarkData(), parentPath: url.deletingLastPathComponent().path)
+  }
+
+  static func locationDescription(_ path: String) -> String {
+    let parts = (path as NSString).pathComponents
+    if let local = parts.lastIndex(of: "File Provider Storage") {
+      let device = text(key: UIDevice.current.userInterfaceIdiom == .pad ? .localTablet : .localPhone)
+      return ([device] + parts.dropFirst(local + 1)).joined(separator: "/")
+    }
+    return path
   }
 
   var displayLocation: String {
+    if let parent = parentPath ?? (try? resolve().deletingLastPathComponent().path) {
+      return Self.locationDescription(parent)
+    }
     if location == "File Provider Storage" {
       return text(key: UIDevice.current.userInterfaceIdiom == .pad ? .localTablet : .localPhone)
     }

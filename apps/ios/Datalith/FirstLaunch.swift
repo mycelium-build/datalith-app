@@ -12,7 +12,10 @@ struct FirstLaunch: View {
   @State private var picked: URL?
   var body: some View {
     let colors = palette(dark: scheme == .dark)
-    SlidingDrawer(picking: $picking)
+    SlidingDrawer(picking: Binding(get: { picking }, set: { showing in
+      if showing { reconnecting = nil }
+      picking = showing
+    }))
       .onAppear { vault.resume() }
       .onChange(
         of: phase != .active || vault.composing || vault.taskEditing || vault.busy, initial: true
@@ -70,15 +73,19 @@ struct FirstLaunch: View {
         }
       }
       .sensoryFeedback(.error, trigger: vault.failedSave)
-      .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+      .fileImporter(isPresented: $picking, allowedContentTypes: [.folder],
+                    allowsMultipleSelection: false) { result in
         do {
-          let url = try result.get()
+          guard let url = try result.get().first else { reconnecting = nil; return }
           if reconnecting != nil { picked = url } else { vault.open(url) }
         } catch {
           reconnecting = nil
           if (error as? CocoaError)?.code == .userCancelled { return }
           vault.error = error.localizedDescription
         }
+      } onCancellation: {
+        reconnecting = nil
+        picked = nil
       }
       .alert(
         text(key: .continueVault),
@@ -98,8 +105,9 @@ struct FirstLaunch: View {
         }
         Button(text(key: .cancel), role: .cancel) { reconnecting = nil }
       } message: { url in
-        Text(
-          [reconnecting?.name, url.lastPathComponent].compactMap { $0 }.joined(separator: " → "))
+        if let previous = reconnecting {
+          Text(previous.displayLocation + "/" + previous.name + "\n→ " + Recent.locationDescription(url.path))
+        }
       }
       .alert(
         text(key: .error),
