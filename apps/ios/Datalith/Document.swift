@@ -12,6 +12,9 @@ struct Document: View {
   @State private var visible = ""
   @State private var searching = false
   @State private var confirming = false
+  @State private var discardDraft = false
+  @State private var exporting = false
+  @State private var draftBytes = Data()
   @State private var options = TaskOptions()
   var isList: Bool { vault.current?.icon == "todo" }
 
@@ -148,6 +151,37 @@ struct Document: View {
       Button(text(key: .keepCopy)) { vault.resolveConflict(keep: true) }
       Button(text(key: .reload), role: .destructive) { vault.resolveConflict(keep: false) }
       Button(text(key: .keepEditing), role: .cancel) {}
+    }
+    .alert(
+      text(key: .copyFailed),
+      isPresented: Binding(get: { vault.copyFailed }, set: { vault.copyFailed = $0 })
+    ) {
+      Button(text(key: .exportDraft)) {
+        guard let writer = vault.autosave else { return }
+        draftBytes = Data(writer.value.utf8)
+        exporting = true
+      }
+      Button(text(key: .discard), role: .destructive) {
+        guard let writer = vault.autosave else { return }
+        draftBytes = Data(writer.value.utf8)
+        discardDraft = true
+      }
+      Button(text(key: .keepEditing), role: .cancel) {}
+    }
+    .fileExporter(
+      isPresented: $exporting, item: draftBytes,
+      defaultFilename: vault.current.map { ($0.path as NSString).lastPathComponent }
+    ) { result in
+      switch result {
+      case .success: vault.finishConflict(matching: draftBytes)
+      case .failure: vault.copyFailed = true
+      }
+    }
+    .alert(text(key: .discardChanges), isPresented: $discardDraft) {
+      Button(text(key: .keepEditing), role: .cancel) {}
+      Button(text(key: .discard), role: .destructive) {
+        vault.finishConflict(matching: draftBytes)
+      }
     }
     .alert(text(key: .discardChanges), isPresented: $confirming) {
       Button(text(key: .keepEditing), role: .cancel) { focused = true }

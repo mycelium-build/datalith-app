@@ -105,6 +105,7 @@ extension MobileCatalog {
   var editing = false
   var autosave: Autosave?
   var conflict = false
+  var copyFailed = false
 
   func beginEditing(near visible: String = "", missing: Bool = false) {
     guard !readOnly, let core, let current, let activeID else { return }
@@ -177,8 +178,33 @@ extension MobileCatalog {
         editing = false
         conflict = false
       } catch {
-        self.error = text(key: .unavailable)
+        conflict = false
+        copyFailed = true
       }
+    }
+  }
+
+  func finishConflict(matching bytes: Data) {
+    guard !busy, let writer = autosave, writer.value.utf8.elementsEqual(bytes),
+      let current, let core
+    else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      let latest = try? await Task.detached { try core.readText(path: current.path) }.value
+      guard writer === autosave, writer.value.utf8.elementsEqual(bytes) else { return }
+      do {
+        try writer.discard()
+        autosave = nil
+        editing = false
+        conflict = false
+        copyFailed = false
+        source = latest ?? ""
+        if latest == nil {
+          self.current = nil
+          drawer = true
+        }
+      } catch { self.error = text(key: .unavailable) }
     }
   }
 

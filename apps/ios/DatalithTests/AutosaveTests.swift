@@ -238,6 +238,41 @@ final class AutosaveTests: XCTestCase {
     XCTAssertEqual(index.received, [shown, next, next])
   }
 
+  private final class NoCopies: MobileVault, @unchecked Sendable {
+    override func saveCopy(path: String, data: String) throws -> String {
+      throw VaultError.Unavailable
+    }
+  }
+
+  @MainActor func testFailedCopyKeepsDraftUntilExportOrConfirmedDiscard() async throws {
+    session = NoCopies(provider: Folder(root: root), readOnly: false)
+    let vault = Vault(core: session)
+    vault.current = try XCTUnwrap(try session.entries().first)
+    let save = try writer()
+    try Data("Outside".utf8).write(to: file)
+    save.edit("Latest 👋")
+    _ = await save.flush()
+    vault.autosave = save
+    vault.editing = true
+    for keep in [true, false] {
+      vault.resolveConflict(keep: keep)
+      while vault.busy { await Task.yield() }
+      XCTAssertTrue(vault.copyFailed)
+      XCTAssertTrue(vault.editing)
+      XCTAssertEqual(try writer().value, "Latest 👋")
+    }
+    XCTAssertEqual(try session.readText(path: "Note.md"), "Outside")
+    vault.finishConflict(matching: Data("earlier".utf8))
+    XCTAssertTrue(vault.editing)
+    XCTAssertEqual(try writer().value, "Latest 👋")
+    vault.finishConflict(matching: Data("Latest 👋".utf8))
+    while vault.busy { await Task.yield() }
+    XCTAssertFalse(vault.editing)
+    XCTAssertNil(vault.autosave)
+    XCTAssertEqual(vault.source, "Outside")
+    XCTAssertEqual(try writer().value, "Outside")
+  }
+
   func testTaskDraftRecovery() throws {
     let url = root.appending(component: "task.draft")
     let edit = TaskDraft(line: 1, original: "Train", value: "Train de nuit")
