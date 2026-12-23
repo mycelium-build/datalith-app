@@ -409,6 +409,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_scan_cost();
     check_unfinished_definition();
     check_bases();
+    check_cell_spaces();
     check_cards();
     check_folder_board();
     check_incremental_catalog();
@@ -2642,6 +2643,35 @@ fn check_cell_edits(request: &BaseRequest, dir: &Path) {
     fs::write(&file, &theirs).unwrap();
     assert!(matches!(flag.undo(), Err(VaultError::Conflict)));
     assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
+}
+
+fn check_cell_spaces() {
+    let dir = scratch("cell-spaces");
+    let file = dir.join("A.md");
+    let original = "---\r\nvide:\r\nstatus: lu\r\n---\r\nBody";
+    fs::write(&file, original).unwrap();
+    let vault = Arc::new(open(&dir, false));
+    let catalog = vault.open_catalog(&dir.to_string_lossy()).unwrap();
+    let request = base(
+        &catalog,
+        "views: [{type: table, name: Notes, order: [vide, status]}]",
+        None,
+        BaseState::Ready,
+    );
+    let empty = request.edit_cell(0, 0, original.into(), " ").unwrap();
+    assert_eq!(empty.source(), original);
+    empty.save().unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    let changed = request
+        .edit_cell(0, 1, original.into(), " en  cours ")
+        .unwrap();
+    changed.save().unwrap();
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        original.replace("lu", "\"en  cours\"")
+    );
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

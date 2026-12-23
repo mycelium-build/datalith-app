@@ -120,7 +120,11 @@ impl ResultSet {
             return Err("This cell is read-only".into());
         }
         let old = self.value(row, p);
-        base::edited_value(old, cell_text(old, text)).map_err(|error| {
+        let text = cell_text(old, text);
+        if text.is_empty() && matches!(old, Some(Value::Null)) {
+            return Ok(Some(Value::Null));
+        }
+        base::edited_value(old, text).map_err(|error| {
             let label = self.snapshot.definition.display_label(p);
             match old {
                 Some(Value::Number(_)) => format!("{label} must be a number"),
