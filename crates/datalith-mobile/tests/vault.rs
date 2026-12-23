@@ -381,6 +381,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_verification_save();
     check_scan_parallelism();
     check_canonical_links();
+    check_extensionless_links();
     check_reader();
     check_source_ranges();
     check_suggestions();
@@ -2285,6 +2286,53 @@ fn check_paused_callback() {
     }
     assert_eq!(catalog.skipped_files(), Vec::<String>::new());
     assert_eq!(catalog.search("fruit").unwrap().len(), 8);
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_extensionless_links() {
+    let dir = scratch("extensionless");
+    for folder in ["Home", "Projects"] {
+        fs::create_dir(dir.join(folder)).unwrap();
+        fs::write(dir.join(folder).join("Index.md"), folder).unwrap();
+    }
+    for file in ["Courses.todotxt", "Planning.base"] {
+        fs::write(dir.join(file), "").unwrap();
+    }
+    let links = dir.join("Links.md");
+    fs::write(&links, "[[Courses]] [[Planning|Plan]] [[Index]]").unwrap();
+    let catalog = Arc::new(open(&dir, false))
+        .open_catalog("extensionless")
+        .unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    let list = catalog.rename_item("Courses.todotxt", "Reading").unwrap();
+    let base = catalog.rename_item("Planning.base", "Schedule").unwrap();
+    let index = catalog.rename_item("Home/Index.md", "Start").unwrap();
+    assert_eq!(
+        (
+            list.updated,
+            base.updated,
+            index.failed,
+            fs::read_to_string(&links).unwrap()
+        ),
+        (
+            vec!["Links.md".into()],
+            vec!["Links.md".into()],
+            vec!["Links.md".into()],
+            "[[Reading]] [[Schedule|Plan]] [[Index]]".into()
+        )
+    );
+    assert!(list.failed.is_empty() && base.failed.is_empty() && index.updated.is_empty());
+    let files = ["Reading.todotxt", "Schedule.base"].map(String::from);
+    for (name, expected) in [
+        ("Reading", "Reading.todotxt"),
+        ("Schedule", "Schedule.base"),
+    ] {
+        assert_eq!(
+            datalith_mobile::link_path(&files, "Links.md", name).as_deref(),
+            Some(expected)
+        );
+    }
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

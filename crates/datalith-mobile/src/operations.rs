@@ -14,6 +14,15 @@ pub struct Relocation {
     pub failed: Vec<String>,
 }
 
+impl Relocation {
+    fn report_unresolved<'a>(&mut self, from: &str, paths: impl Iterator<Item = &'a String>) {
+        self.failed
+            .extend(paths.map(|path| rebase(path, from, &self.path)));
+        self.failed.sort();
+        self.failed.dedup();
+    }
+}
+
 #[derive(uniffi::Record)]
 pub struct UndoOption {
     pub id: String,
@@ -398,7 +407,8 @@ impl MobileCatalog {
             new
         };
         let _lock = self.operation_lock()?;
-        let changes = self.prepare_move(path, &new, item.folder, stage.as_deref(), &entries)?;
+        let (changes, ambiguous) =
+            self.prepare_move(path, &new, item.folder, stage.as_deref(), &entries)?;
         let moved = stage.as_deref().map_or_else(
             || vault.provider.rename(path.to_owned(), new.clone()),
             |stage| vault.rename_case(path, stage, &new, item.folder),
@@ -426,13 +436,8 @@ impl MobileCatalog {
         result.path = listed_path(&after, &new, item.folder)?.ok_or(VaultError::Conflict)?;
         journal::apply_links(vault, &changes, &new, &mut result);
         self.finish_move()?;
-        result.failed.extend(
-            self.skipped_files()
-                .iter()
-                .map(|p| rebase(p, path, &result.path)),
-        );
-        result.failed.sort();
-        result.failed.dedup();
+        let skipped = self.skipped_files();
+        result.report_unresolved(path, ambiguous.iter().chain(&skipped));
         Self::relocated(vault, &entries, path, &result);
         Ok(result)
     }

@@ -271,7 +271,7 @@ impl MobileCatalog {
         folder: bool,
         stage: Option<&str>,
         entries: &[Entry],
-    ) -> Result<Vec<Change>, VaultError> {
+    ) -> Result<(Vec<Change>, Vec<String>), VaultError> {
         let root = self.index.root();
         let journal = root.join("relocation.json");
         // A stored target_path can be null or ambiguous. Resolve the original
@@ -283,14 +283,19 @@ impl MobileCatalog {
                 .map(|e| e.path.as_str()),
         );
         let mut edits = std::collections::BTreeMap::<String, file_ops::LinkEdits>::new();
+        let mut ambiguous = Vec::new();
         for (source, ordinal, target) in self.index.authored_links().map_err(unavailable)? {
-            let Some(path) = paths.resolve(&source, &target) else {
+            let matches = paths.matches(&source, &target);
+            let [path] = matches.as_slice() else {
+                if matches.iter().any(|path| Path::new(path).starts_with(from)) {
+                    ambiguous.push(source);
+                }
                 continue;
             };
-            if !Path::new(&path).starts_with(from) {
+            if !Path::new(path).starts_with(from) {
                 continue;
             }
-            let renamed = super::rebase(&path, from, to);
+            let renamed = super::rebase(path, from, to);
             let replacement =
                 links::replacement_target(&target, Path::new(&renamed), Path::new(""));
             let edit = edits.entry(super::rebase(&source, from, to)).or_default();
@@ -304,7 +309,7 @@ impl MobileCatalog {
         let data = serde_json::to_vec(&(from, to, folder, &changes, stage)).map_err(unavailable)?;
         self.archive_move(&journal)?;
         file_ops::write_atomic(&journal, &data).map_err(unavailable)?;
-        Ok(changes)
+        Ok((changes, ambiguous))
     }
 
     pub(super) fn finish_move(&self) -> Result<(), VaultError> {

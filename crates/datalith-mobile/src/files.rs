@@ -85,12 +85,10 @@ pub fn link_names(current: &str, target: &str) -> Option<(String, Option<String>
         return None;
     }
     let raw = normalized_target(target);
-    let name = qualified_target(
-        &percent_decode_str(&raw)
-            .decode_utf8()
-            .ok()?
-            .replace('\\', "/"),
-    );
+    let name = percent_decode_str(&raw)
+        .decode_utf8()
+        .ok()?
+        .replace('\\', "/");
     if name.is_empty() || name.contains('\0') {
         return None;
     }
@@ -129,31 +127,54 @@ impl LinkPaths {
     pub(crate) fn new<'a>(files: impl Iterator<Item = &'a str>) -> Self {
         let mut paths = Self::default();
         for path in files.filter(|path| crate::storage::validate(path).is_ok()) {
-            let key = link_key(&qualified_target(path));
-            let name = key.rsplit('/').next().unwrap_or_default();
-            paths
-                .0
-                .entry(name.to_owned())
-                .or_default()
-                .push((key, path.to_owned()));
+            paths.insert(path, path);
+            let file = Path::new(path);
+            if FileKind::for_path(file).is_some() {
+                paths.insert(&file.with_extension("").to_string_lossy(), path);
+            }
         }
         paths
     }
 
+    fn insert(&mut self, alias: &str, path: &str) {
+        let key = link_key(alias);
+        let name = key.rsplit('/').next().unwrap_or_default();
+        self.0
+            .entry(name.to_owned())
+            .or_default()
+            .push((key, path.to_owned()));
+    }
+
     pub(crate) fn resolve(&self, current: &str, target: &str) -> Option<String> {
-        let (local, fallback) = link_names(current, target)?;
-        let local = link_key(&local);
-        let candidates = self.0.get(local.rsplit('/').next()?)?;
-        let mut nearby = candidates.iter().filter(|(key, _)| *key == local);
-        if let Some((_, path)) = nearby.next() {
-            return nearby.next().is_none().then(|| path.clone());
+        match self.matches(current, target).as_slice() {
+            [path] => Some((*path).to_owned()),
+            _ => None,
         }
-        let name = link_key(&fallback?);
-        let mut matches = candidates
+    }
+
+    pub(crate) fn matches(&self, current: &str, target: &str) -> Vec<&str> {
+        let Some((local, fallback)) = link_names(current, target) else {
+            return Vec::new();
+        };
+        let local = link_key(&local);
+        let Some(candidates) = self.0.get(local.rsplit('/').next().unwrap_or_default()) else {
+            return Vec::new();
+        };
+        let nearby = candidates.iter().any(|(key, _)| *key == local);
+        let fallback = fallback.as_deref().map(link_key);
+        candidates
             .iter()
-            .filter(|(key, _)| Path::new(key).ends_with(&name));
-        let (_, path) = matches.next()?;
-        matches.next().is_none().then(|| path.clone())
+            .filter(|(key, _)| {
+                if nearby {
+                    *key == local
+                } else {
+                    fallback
+                        .as_ref()
+                        .is_some_and(|name| Path::new(key).ends_with(name))
+                }
+            })
+            .map(|(_, path)| path.as_str())
+            .collect()
     }
 }
 
