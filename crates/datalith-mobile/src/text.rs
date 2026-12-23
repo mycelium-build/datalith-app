@@ -111,6 +111,17 @@ pub enum TextKey {
     UndoOptions,
     OccupiedPath,
     MissingParent,
+    EmptyMarkdown,
+    PropertiesError,
+    ImageUnavailable,
+    LinkMissing,
+    AddSubtask,
+    Created,
+    NoPriority,
+    SearchList,
+    UnreadableLines,
+    TaskDeleted,
+    TaskEditFailed,
 }
 
 #[uniffi::export]
@@ -228,5 +239,16 @@ pub fn text(key: TextKey) -> String {
         TextKey::UndoOptions => "Deleted items",
         TextKey::OccupiedPath => "Name already in use: ",
         TextKey::MissingParent => "Missing folder: ",
+        TextKey::EmptyMarkdown => "Empty markdown",
+        TextKey::PropertiesError => "The properties could not be read",
+        TextKey::ImageUnavailable => "Image unavailable",
+        TextKey::LinkMissing => "Link target not found: ",
+        TextKey::AddSubtask => "Add subtask",
+        TextKey::Created => "Created",
+        TextKey::NoPriority => "No priority",
+        TextKey::SearchList => "Search in list",
+        TextKey::UnreadableLines => "Lines that could not be read",
+        TextKey::TaskDeleted => "Task deleted",
+        TextKey::TaskEditFailed => "This task could not be changed. Nothing was saved.",
     })
 }
