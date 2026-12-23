@@ -541,6 +541,9 @@ extension Entry {
       writer.notify = { [weak self, weak writer] reason in
         guard let writer, writer === self?.autosave else { return }
         self?.failedSave += 1
+        if self?.taskEditing == true {
+          self?.error = text(key: reason == .Conflict ? .conflict : .taskEditFailed)
+        }
         if reason == .Conflict {
           self?.conflict = true
         } else {
@@ -578,6 +581,7 @@ extension Entry {
       }
       busy = false
       source = writer.expected
+      conflict = false
       editing = false
       autosave = nil
       action?()

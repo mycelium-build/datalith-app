@@ -134,6 +134,12 @@ struct TaskEditor: View {
       .rows.first { $0.line == line }
   }
 
+  private func resolve(keep: Bool) {
+    vault.taskDraft = nil
+    vault.conflict = false
+    vault.resolveConflict(keep: keep)
+  }
+
   private func changeField(_ result: String?) {
     guard let result else { vault.error = text(key: .taskEditFailed); return }
     vault.editDescription(value, in: result)
@@ -190,7 +196,13 @@ struct TaskEditor: View {
       .alert(text(key: .error), isPresented: Binding(
         get: { vault.error != nil }, set: { if !$0 { vault.error = nil } }
       )) {
-        Button(text(key: .close), role: .cancel) {}
+        if vault.autosave?.failure == .Conflict {
+          Button(text(key: .keepCopy)) { resolve(keep: true) }
+          Button(text(key: .reload), role: .destructive) { resolve(keep: false) }
+          Button(text(key: .keepEditing), role: .cancel) {}
+        } else {
+          Button(text(key: .close), role: .cancel) {}
+        }
       } message: { Text(vault.error ?? "") }
     }
     .disabled(vault.busy)

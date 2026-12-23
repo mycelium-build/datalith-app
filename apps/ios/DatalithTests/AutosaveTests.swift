@@ -1215,3 +1215,49 @@ extension AutosaveTests {
     XCTAssertEqual(try session.readText(path: "List.todotxt"), "x Plan\n")
   }
 }
+
+extension AutosaveTests {
+  @MainActor func testTaskSheetReportsConflictBeforeClosingAndKeepsTyping() async throws {
+    let vault = try taskSheet("Plan\n")
+    try Data("Desktop\n".utf8).write(to: root.appending(component: "List.todotxt"))
+    vault.taskText = "Phone"
+    let writer = try XCTUnwrap(vault.autosave)
+    _ = await writer.flush()
+    XCTAssertEqual(vault.error, text(key: .conflict))
+    XCTAssertTrue(vault.taskEditing)
+    vault.error = nil
+    vault.taskText = "Phone latest"
+    XCTAssertEqual(writer.value, "Phone latest\n")
+    vault.closeTask()
+    while vault.busy { await Task.yield() }
+    XCTAssertTrue(vault.conflict)
+    vault.resolveConflict(keep: true)
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(vault.source, "Phone latest\n")
+    XCTAssertEqual(try session.readText(path: "List.todotxt"), "Desktop\n")
+  }
+
+  @MainActor func testTaskSheetClearsFailureAfterSuccessfulRetry() async throws {
+    let vault = try taskSheet("Plan\n")
+    let writer = try XCTUnwrap(vault.autosave)
+    let offline = Folder(root: root, available: { _ in throw VaultError.Unavailable })
+    writer.folder = offline
+    vault.taskText = "Phone"
+    _ = await writer.flush()
+    let deadline = ContinuousClock.now + .seconds(3)
+    while !vault.conflict && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertTrue(vault.conflict)
+    XCTAssertEqual(vault.error, text(key: .taskEditFailed))
+    vault.error = nil
+    writer.folder = nil
+    vault.taskText = "Latest"
+    vault.closeTask()
+    while vault.busy { await Task.yield() }
+    XCTAssertFalse(vault.conflict)
+    XCTAssertNil(vault.error)
+    XCTAssertEqual(try session.readText(path: "List.todotxt"), "Latest\n")
+    withExtendedLifetime(offline) {}
+  }
+}
