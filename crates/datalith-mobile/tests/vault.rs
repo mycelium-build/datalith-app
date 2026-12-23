@@ -406,6 +406,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_scan_cost();
     check_unfinished_definition();
     check_bases();
+    check_cards();
     check_incremental_catalog();
     fs::remove_dir_all(dir).unwrap();
     fs::remove_dir_all(data).unwrap();
@@ -2699,5 +2700,99 @@ fn check_unfinished_definition() {
     drop(ready);
     drop(request);
     drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_cards() {
+    use datalith_mobile::{BaseValueType, Destination};
+    let dir = scratch("board");
+    let folder = dir.join("Books");
+    fs::create_dir(&folder).unwrap();
+    let original = "---\r\nstatus: Todo # keep\r\ncover: '![[Art%20One.png|100]]'\r\n---\r\nA";
+    fs::write(folder.join("A.md"), original).unwrap();
+    fs::write(folder.join("Art One.png"), b"image").unwrap();
+    fs::write(
+        dir.join("B.md"),
+        "---\nstatus: Done\ncover: 'https://example.org/a.png'\n---\nB",
+    )
+    .unwrap();
+    fs::write(dir.join("New Note.md"), "unrelated").unwrap();
+    let source = r#"filters: 'file.ext == "md"'
+formulas: {points: 'file.size * 2'}
+views:
+  - {type: cards, name: Books, image: cover, imageFit: contain, cardSize: 211}
+  - {type: kanban, name: Board, groupBy: {property: status}, image: cover, columnWidth: 300}
+  - {type: kanban, name: Folder, groupBy: {property: file.folder}}
+  - {type: kanban, name: Formula, groupBy: {property: formula.points}}"#;
+    let vault = Arc::new(open(&dir, false));
+    let catalog = vault.open_catalog(&dir.to_string_lossy()).unwrap();
+    let cards = base(&catalog, source, None, BaseState::Ready);
+    let layout = cards.card_layout().unwrap();
+    assert!(layout.contain);
+    assert!((layout.width - 211.0).abs() < f32::EPSILON);
+    let board = base(&catalog, source, Some("Board"), BaseState::Ready);
+    assert!((board.card_layout().unwrap().width - 300.0).abs() < f32::EPSILON);
+    assert_eq!(board.info().unwrap().group_count, 3);
+    let rows = board.rows(0, 3);
+    assert!(matches!(
+        rows.first().unwrap().image,
+        Some(Destination::External { .. })
+    ));
+    assert_eq!(
+        rows.get(1).unwrap().image,
+        Some(Destination::Local {
+            path: "Books/Art One.png".into()
+        })
+    );
+    assert_eq!(
+        catalog.image_bytes("Books/Art One.png".into()).unwrap(),
+        b"image"
+    );
+    let target = board.board_column(0).unwrap();
+    assert_eq!(
+        (target.property.as_str(), target.raw.as_str()),
+        ("status", "Done")
+    );
+    assert_eq!(target.value_type, BaseValueType::Text);
+    assert!(board.move_card_error(1, 1).is_some());
+    assert!(board.move_card_error(1, 0).is_none());
+    let change = board.move_card(1, 0, original.into()).unwrap();
+    assert_eq!(change.source(), original.replace("Todo", "\"Done\""));
+    change.save().unwrap();
+    assert_eq!(
+        fs::read_to_string(folder.join("A.md")).unwrap(),
+        change.source()
+    );
+    change.undo().unwrap();
+    assert_eq!(
+        board.board_column(2).unwrap().value_type,
+        BaseValueType::Empty
+    );
+    let clear = board.move_card(1, 2, original.into()).unwrap();
+    assert_eq!(clear.source(), original.replace("status: Todo", ""));
+    let new = board.create_card(0).unwrap();
+    assert_ne!(new, "New Note.md");
+    assert_eq!(
+        fs::read_to_string(dir.join(&new)).unwrap(),
+        "---\n\"status\": \"Done\"\n---\n"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("New Note.md")).unwrap(),
+        "unrelated"
+    );
+    let refreshed = base(&catalog, source, Some("Board"), BaseState::Ready);
+    assert_eq!(refreshed.groups(0, 1).first().unwrap().count, 2);
+    let formula = base(&catalog, source, Some("Formula"), BaseState::Ready);
+    assert!(formula.move_card_error(0, 1).unwrap().contains("Formula"));
+    assert!(formula.create_card(0).is_err());
+    let folders = base(&catalog, source, Some("Folder"), BaseState::Ready);
+    let col = (0..folders.info().unwrap().group_count)
+        .find(|i| folders.board_column(*i).unwrap().folder.as_deref() == Some("Books"))
+        .unwrap();
+    assert!(folders.move_card_error(0, col).unwrap().contains("File"));
+    assert!(folders.move_card(0, col, original.into()).is_err());
+    assert_eq!(folders.create_card(col).unwrap(), "Books/New Note.md");
+    fs::rename(&folder, dir.join("Moved")).unwrap();
+    assert!(folders.create_card(col).is_err());
     fs::remove_dir_all(dir).unwrap();
 }

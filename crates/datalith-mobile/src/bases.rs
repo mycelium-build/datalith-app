@@ -12,6 +12,15 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+mod cards;
+mod definition;
+mod edit;
+
+pub use cards::{BaseCardLayout, BoardColumn};
+use definition::issue;
+pub use definition::validate_base;
+pub use edit::BaseEdit;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum BaseState {
     Loading,
@@ -110,6 +119,7 @@ pub struct BaseCell {
 
 #[derive(Debug, uniffi::Record)]
 pub struct BaseRecord {
+    pub image: Option<Destination>,
     pub index: u32,
     pub path: String,
     pub cells: Vec<BaseCell>,
@@ -118,6 +128,7 @@ pub struct BaseRecord {
 struct ResultSet {
     snapshot: BaseSnapshot,
     groups: Vec<BaseGroup>,
+    board: Vec<cards::Target>,
     paths: LinkPaths,
     writable: bool,
 }
@@ -265,12 +276,15 @@ fn load(
             offset = offset.saturating_add(number(*count));
         }
     }
-    Ok(ResultSet {
+    let mut result = ResultSet {
+        board: vec![],
         snapshot,
         groups,
         paths: catalog.link_paths(),
         writable: catalog.session.as_ref().is_some_and(|s| !s.read_only),
-    })
+    };
+    result.board = result.targets();
+    Ok(result)
 }
 
 fn number(n: usize) -> u32 {
@@ -386,6 +400,7 @@ impl BaseRequest {
             .map(|(i, row)| {
                 let path = base::path_text(&row.path);
                 BaseRecord {
+                    image: data.image(view, row, &path),
                     index: offset.saturating_add(number(i)),
                     cells: view
                         .order
@@ -421,19 +436,7 @@ impl ResultSet {
     }
     fn cell(&self, row: &BaseRow, p: &DisplayProperty, path: &str) -> BaseCell {
         let value = self.value(row, p).unwrap_or(&Value::Null);
-        let value_type = match value {
-            Value::Null => BaseValueType::Empty,
-            Value::Bool(_) => BaseValueType::Boolean,
-            Value::Number(_) => BaseValueType::Number,
-            Value::String(_) => BaseValueType::Text,
-            Value::Array(_) => BaseValueType::List,
-            Value::Object(_) => BaseValueType::Object,
-        };
-        let raw = match value {
-            Value::Null => String::new(),
-            Value::String(s) => s.clone(),
-            _ => value.to_string(),
-        };
+        let (value_type, raw) = value_parts(value);
         let mut text = base::cell_display_text(&self.snapshot, row, p);
         let links = if p.source == "file.name" {
             vec![BaseLink {
@@ -496,9 +499,19 @@ impl ResultSet {
     }
 }
 
-mod edit;
-pub use edit::BaseEdit;
-
-mod definition;
-use definition::issue;
-pub use definition::validate_base;
+fn value_parts(value: &Value) -> (BaseValueType, String) {
+    let value_type = match value {
+        Value::Null => BaseValueType::Empty,
+        Value::Bool(_) => BaseValueType::Boolean,
+        Value::Number(_) => BaseValueType::Number,
+        Value::String(_) => BaseValueType::Text,
+        Value::Array(_) => BaseValueType::List,
+        Value::Object(_) => BaseValueType::Object,
+    };
+    let raw = match value {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        _ => value.to_string(),
+    };
+    (value_type, raw)
+}

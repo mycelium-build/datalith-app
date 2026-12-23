@@ -211,36 +211,7 @@ impl MobileVault {
     /// # Errors
     /// Fails without touching any document. Keep the draft in that case.
     pub fn save_copy(&self, path: &str, data: &str) -> Result<String, VaultError> {
-        validate(path)?;
-        let _guard = self.writable()?;
-        let (mut parent, name) = path.rsplit_once('/').unwrap_or(("", path));
-        let entries = self.entries()?;
-        while !parent.is_empty()
-            && !entries
-                .iter()
-                .any(|entry| entry.folder && entry.path == parent)
-        {
-            parent = parent.rsplit_once('/').map_or("", |(folder, _)| folder);
-        }
-        let occupied: std::collections::HashSet<_> = entries
-            .iter()
-            .map(|entry| crate::files::name_key(&entry.path))
-            .collect();
-        let copy = datalith_vault::path::unique_path_with(
-            std::path::Path::new(parent),
-            name,
-            |candidate| occupied.contains(&crate::files::name_key(&candidate.to_string_lossy())),
-        )
-        .to_string_lossy()
-        .into_owned();
-        crate::files::check_destination(&entries, &copy)?;
-        self.provider
-            .create(copy.clone(), false, data.as_bytes().to_vec())?;
-        if self.provider.read(copy.clone())? != data.as_bytes() {
-            return Err(VaultError::Unavailable);
-        }
-        self.saved((&copy).into(), data);
-        Ok(copy)
+        self.create_available(path, data, true)
     }
 
     /// # Errors
@@ -274,5 +245,48 @@ impl MobileVault {
             self.saved((&path).into(), content);
         }
         Ok(path)
+    }
+}
+
+impl MobileVault {
+    pub(crate) fn create_available(
+        &self,
+        path: &str,
+        data: &str,
+        fallback: bool,
+    ) -> Result<String, VaultError> {
+        validate(path)?;
+        let _guard = self.writable()?;
+        let (mut parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let entries = self.entries()?;
+        while !parent.is_empty()
+            && !entries
+                .iter()
+                .any(|entry| entry.folder && entry.path == parent)
+        {
+            if !fallback {
+                return Err(VaultError::Unavailable);
+            }
+            parent = parent.rsplit_once('/').map_or("", |(folder, _)| folder);
+        }
+        let occupied: std::collections::HashSet<_> = entries
+            .iter()
+            .map(|entry| crate::files::name_key(&entry.path))
+            .collect();
+        let copy = datalith_vault::path::unique_path_with(
+            std::path::Path::new(parent),
+            name,
+            |candidate| occupied.contains(&crate::files::name_key(&candidate.to_string_lossy())),
+        )
+        .to_string_lossy()
+        .into_owned();
+        crate::files::check_destination(&entries, &copy)?;
+        self.provider
+            .create(copy.clone(), false, data.as_bytes().to_vec())?;
+        if self.provider.read(copy.clone())? != data.as_bytes() {
+            return Err(VaultError::Unavailable);
+        }
+        self.saved((&copy).into(), data);
+        Ok(copy)
     }
 }
