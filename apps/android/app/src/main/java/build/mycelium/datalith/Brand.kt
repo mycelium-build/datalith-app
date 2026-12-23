@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.ceil
 import kotlin.math.round
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 import build.mycelium.datalith.core.TextKey
 import build.mycelium.datalith.core.text
 
@@ -92,8 +93,8 @@ class Fonts(context: Context) {
         }
         return with(LocalDensity.current) {
             val size = headingSize(points, body().fontSize.toDp().value, serif, density)
-            val leading = if (serif) size * 1.25f else size / 9 * 12
-            TextStyle(fontSize = size.toSp(), lineHeight = leading.toSp(), fontWeight = FontWeight.Bold,
+            val leading = if (serif) 1.25f else 12f / 9
+            TextStyle(fontSize = size.toSp(), lineHeight = leading.em, fontWeight = FontWeight.Bold,
                 fontFamily = if (serif) family(TextKey.SERIF) else families.getValue(Face.PIXEL))
         }
     }
@@ -119,11 +120,11 @@ fun Title(value: String, modifier: Modifier = Modifier, level: Int = 0, serif: B
                 }
                 val wrapped = wrapTitle(parts, ::fits)
                 val leading = when {
-                    serif -> size * 1.25f
-                    '\n' in wrapped -> size / 9 * 13
-                    else -> size / 9 * 11
+                    serif -> 1.25f
+                    '\n' in wrapped -> 13f / 9
+                    else -> 11f / 9
                 }
-                wrapped to candidate.copy(lineHeight = leading.toSp())
+                wrapped to candidate.copy(lineHeight = leading.em)
             }
         }
         // An unbroken name wider than the screen at the minimum size stays readable by scrolling.
