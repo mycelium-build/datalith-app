@@ -108,6 +108,9 @@ pub enum TextKey {
     Reconnect,
     ExportDraft,
     CopyFailed,
+    UndoOptions,
+    OccupiedPath,
+    MissingParent,
 }
 
 #[uniffi::export]
@@ -222,5 +225,8 @@ pub fn text(key: TextKey) -> String {
         TextKey::Reconnect => "Use previous drafts and undo history",
         TextKey::ExportDraft => "Export draft",
         TextKey::CopyFailed => "Could not save a copy. Export your draft or discard your changes.",
+        TextKey::UndoOptions => "Deleted items",
+        TextKey::OccupiedPath => "Name already in use: ",
+        TextKey::MissingParent => "Missing folder: ",
     })
 }
