@@ -864,6 +864,7 @@ fn check_reader() {
         .unwrap();
     assert_eq!(wait(&catalog), IndexState::Ready);
     let source = "---\r\nflags: [true, 23, '23', '[[Page One|see]]']\r\n---\r\n# 🌲 [[Page One|x]]\r\n\r\n> > deep\r\n> shallow\r\n\r\n> [!NOTE] Tip\r\n\r\n1. [ ] **first**\r\n   - [X] child\r\n\r\n---\r\n\r\n| abc | z |\r\n| --- | --- |\r\n| *a* | `b` |\r\n\r\n![alt](pic.png) ![[Page One]] ![no](missing.png) [ext](https://example.com) [[gone]]\r\n\r\n```rust\r\n- [ ] literal\r\n```";
+    ranges::check(&catalog);
     let doc = catalog.reader("notes/from.md", source);
     let prop = doc.properties.first().unwrap();
     assert!(
@@ -2795,4 +2796,120 @@ views:
     fs::rename(&folder, dir.join("Moved")).unwrap();
     assert!(folders.create_card(col).is_err());
     fs::remove_dir_all(dir).unwrap();
+}
+
+mod ranges {
+    use datalith_mobile::{BlockContent, MobileCatalog, NoteSpan};
+
+    fn inspect(catalog: &MobileCatalog, source: &str) -> Vec<NoteSpan> {
+        let units = source.encode_utf16().collect::<Vec<_>>();
+        let check = |start: u32, end: u32| {
+            let range = usize::try_from(start).unwrap()..usize::try_from(end).unwrap();
+            for boundary in [range.start, range.end] {
+                assert!(
+                    units
+                        .get(..boundary)
+                        .is_some_and(|s| String::from_utf16(s).is_ok())
+                );
+            }
+            assert!(
+                units
+                    .get(range.clone())
+                    .is_some_and(|s| String::from_utf16(s).is_ok()),
+                "{range:?} in {source:?}"
+            );
+        };
+        let mut spans = Vec::new();
+        for block in catalog.reader("From.md", source).blocks {
+            check(block.source_start, block.source_end);
+            for cell in block.table_cells {
+                check(cell.start, cell.end);
+            }
+            match block.content {
+                BlockContent::Heading { spans: s, .. } | BlockContent::Paragraph { spans: s } => {
+                    spans.extend(s);
+                }
+                BlockContent::Table { headers, rows } => spans.extend(
+                    headers
+                        .into_iter()
+                        .chain(rows.into_iter().flatten())
+                        .flatten(),
+                ),
+                BlockContent::Item { checkbox: Some(c) } => check(c.source_start, c.source_end),
+                _ => {}
+            }
+        }
+        for span in &spans {
+            check(span.source_start, span.source_end);
+        }
+        spans
+    }
+
+    pub fn check(catalog: &MobileCatalog) {
+        let source = "| 🌲 | 2 |\r\n|---|---|\r\n| [[Note\\|Name]] | ![[photo.png\\|200]] |";
+        let spans = inspect(catalog, source);
+        let slice = |s: &NoteSpan| {
+            String::from_utf16(
+                source
+                    .encode_utf16()
+                    .collect::<Vec<_>>()
+                    .get(
+                        usize::try_from(s.source_start).unwrap()
+                            ..usize::try_from(s.source_end).unwrap(),
+                    )
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        assert!(
+            spans.iter().any(|s| s.wiki && slice(s) == "Name"),
+            "{spans:?}"
+        );
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.embed && slice(s) == "![[photo.png\\|200]]"),
+            "{spans:?}"
+        );
+        let fragments = [
+            "[[Note\\|Name]]",
+            "![[photo.png\\|200]]",
+            "[[a)]]",
+            "[[:)]]",
+            "[[a]b]]",
+            "[[🌲|🪐]]",
+            "[[Note|**bold**]]",
+            "[a [b](q)](z)",
+            "[![alt](pic.png)](a)",
+            "\\[",
+            "\\|",
+            "|",
+            "🤸🏿‍♂️",
+            "[[",
+            "![[",
+            "%E2%81",
+            "\\",
+            "a]]",
+            "()",
+            "*",
+            "\r\n",
+        ];
+        for a in fragments {
+            for b in fragments {
+                for newline in ["\n", "\r\n"] {
+                    for prefix in [
+                        "| 1 | 2 |\n|---|---|\n| ",
+                        "- [ ] ",
+                        "> > deep\n> ",
+                        "# ",
+                        "---\na: 2\n---\n",
+                        "",
+                    ] {
+                        let source = format!("{prefix}🌲 {a}{b} | 🌲 |\n").replace('\n', newline);
+                        inspect(catalog, &source);
+                    }
+                }
+            }
+        }
+    }
 }

@@ -268,7 +268,7 @@ pub fn selection_styles(source: &str, selection: Range<usize>) -> Vec<SelectionS
     let mut quotes = super::Offsets::default();
     let mut links = super::Offsets::default();
     let normalized = super::blockquote::normalize(&body, &mut quotes);
-    let converted = super::links::convert(&normalized, &mut links);
+    let converted = super::links::convert(&normalized, &mut links, true);
     let original = |byte| offset.saturating_add(quotes.original(links.original(byte)));
     let line_start = source
         .get(..selection.start)

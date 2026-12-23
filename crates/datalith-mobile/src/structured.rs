@@ -137,9 +137,13 @@ impl MobileCatalog {
         let ranges = |ranges: Vec<std::ops::Range<usize>>| {
             ranges
                 .into_iter()
-                .map(|range| SourceRange {
-                    start: offsets.get(range.start).copied().unwrap_or(units),
-                    end: offsets.get(range.end).copied().unwrap_or(units),
+                .map(|range| {
+                    let start = offsets.get(range.start).copied().unwrap_or(units);
+                    let end = offsets.get(range.end).copied().unwrap_or(units);
+                    SourceRange {
+                        start,
+                        end: end.max(start),
+                    }
                 })
                 .collect::<Vec<_>>()
                 .into_iter()

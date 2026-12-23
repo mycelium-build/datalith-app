@@ -201,10 +201,10 @@ fn scan_inline_code(content: &str, line_start: usize, mask: &mut [bool]) {
 
 #[cfg(test)]
 fn convert_wiki_links(text: &str) -> String {
-    convert(text, &mut super::Offsets::default())
+    convert(text, &mut super::Offsets::default(), false)
 }
 
-pub(super) fn convert(text: &str, map: &mut super::Offsets) -> String {
+pub(super) fn convert(text: &str, map: &mut super::Offsets, positioned: bool) -> String {
     let mask = code_mask(text);
     let mut result = String::with_capacity(text.len());
     let mut chars = text.char_indices().peekable();
@@ -217,7 +217,7 @@ pub(super) fn convert(text: &str, map: &mut super::Offsets) -> String {
             chars.next();
             if chars.peek().is_some_and(|&(_, next)| next == '[') {
                 chars.next();
-                consume_wiki_link(&mut chars, true, &mut result, map, index);
+                consume_wiki_link(&mut chars, true, &mut result, map, index, positioned);
                 map.record(result.len(), chars.peek().map_or(text.len(), |(i, _)| *i));
             } else {
                 result.push('!');
@@ -225,7 +225,7 @@ pub(super) fn convert(text: &str, map: &mut super::Offsets) -> String {
             }
         } else if c == '[' && chars.peek().is_some_and(|&(_, next)| next == '[') {
             chars.next();
-            consume_wiki_link(&mut chars, false, &mut result, map, index);
+            consume_wiki_link(&mut chars, false, &mut result, map, index, positioned);
             map.record(result.len(), chars.peek().map_or(text.len(), |(i, _)| *i));
         } else {
             result.push(c);
@@ -240,6 +240,7 @@ fn consume_wiki_link(
     result: &mut String,
     map: &mut super::Offsets,
     start: usize,
+    positioned: bool,
 ) {
     let mut link_text = String::new();
     let mut found_end = false;
@@ -266,7 +267,20 @@ fn consume_wiki_link(
     let display = link_text
         .split_once('|')
         .map_or(link_text.as_str(), |(_, display)| display);
-    let encoded = encode_wiki_target(&link_text);
+    // The positioned reader must keep the generated destination inside
+    // the link. An escaped table separator would otherwise escape its ')'.
+    let encoded = if positioned {
+        let target = link_text
+            .split_once('|')
+            .map_or(link_text.as_str(), |(target, _)| {
+                target.strip_suffix('\\').unwrap_or(target)
+            });
+        encode_wiki_target(target)
+            .replace('(', "%28")
+            .replace(')', "%29")
+    } else {
+        encode_wiki_target(&link_text)
+    };
     result.push_str(if is_image { "![" } else { "[" });
     // The label in the generated Markdown link can start after a long
     // target and a pipe in the original wiki link.

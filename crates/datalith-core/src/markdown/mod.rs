@@ -76,12 +76,16 @@ impl Offsets {
 
     fn original(&self, byte: usize) -> usize {
         let n = self.0.partition_point(|(out, _)| *out <= byte);
-        self.0
+        let input = self
+            .0
             .get(..n)
             .and_then(|v| v.last())
             .map_or(byte, |(out, input)| {
                 input.saturating_add(byte.saturating_sub(*out))
-            })
+            });
+        // Inserted quote markers and generated link destinations have no
+        // source bytes of their own. Never cross the next original boundary.
+        self.0.get(n).map_or(input, |(_, next)| input.min(*next))
     }
 }
 
@@ -147,7 +151,7 @@ fn body_blocks(body: &str, mut positions: Option<&mut SourcePositions>) -> Vec<M
     let mut quotes = Offsets::default();
     let mut links = Offsets::default();
     let normalized = blockquote::normalize(body, &mut quotes);
-    let converted = links::convert(&normalized, &mut links);
+    let converted = links::convert(&normalized, &mut links, positions.is_some());
     let mut image_depth = 0usize;
     let mut code = false;
     let mut bounds = positions.as_ref().map(|_| Vec::new());
