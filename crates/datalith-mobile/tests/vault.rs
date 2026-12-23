@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 
 #[derive(Default)]
 struct ReadProbe {
+    weak: bool,
+    paths: std::sync::Mutex<Vec<String>>,
+    hold: std::sync::Mutex<Option<Arc<std::sync::Barrier>>>,
     active: std::sync::atomic::AtomicUsize,
     peak: std::sync::atomic::AtomicUsize,
 }
@@ -47,7 +50,8 @@ impl DocumentProvider for Directory {
             for item in fs::read_dir(dir).map_err(unavailable)? {
                 let item = item.map_err(unavailable)?.path();
                 let folder = item.is_dir();
-                let metadata = self.revisions.then(|| item.metadata().unwrap());
+                let weak = self.probe.as_ref().is_some_and(|p| p.weak);
+                let metadata = (self.revisions || weak).then(|| item.metadata().unwrap());
                 let modified = metadata
                     .as_ref()
                     .and_then(|m| m.modified().ok())
@@ -62,15 +66,19 @@ impl DocumentProvider for Directory {
                         .map(|_| false),
                     available: !self.deferred.load(std::sync::atomic::Ordering::Relaxed)
                         && !self.placeholder.as_ref().is_some_and(|p| item.ends_with(p)),
+                    weak_metadata: weak,
                     size_bytes: metadata.as_ref().map(fs::Metadata::len),
                     modified_ns: modified,
                     #[cfg(unix)]
-                    revision: metadata.as_ref().map(|m| {
+                    revision: metadata.as_ref().filter(|_| self.revisions).map(|m| {
                         use std::os::unix::fs::MetadataExt;
                         format!("{}:{}:{}", m.ino(), m.ctime(), m.ctime_nsec())
                     }),
                     #[cfg(not(unix))]
-                    revision: metadata.as_ref().map(|m| format!("{:?}", m.created())),
+                    revision: metadata
+                        .as_ref()
+                        .filter(|_| self.revisions)
+                        .map(|m| format!("{:?}", m.created())),
                     path: item
                         .strip_prefix(&self.root)
                         .unwrap()
@@ -99,6 +107,7 @@ impl DocumentProvider for Directory {
         self.pause();
         if let Some(probe) = &self.probe {
             use std::sync::atomic::Ordering::Relaxed;
+            probe.paths.lock().unwrap().push(path.clone());
             let active = probe.active.fetch_add(1, Relaxed).saturating_add(1);
             probe.peak.fetch_max(active, Relaxed);
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -119,7 +128,16 @@ impl DocumentProvider for Directory {
             .alias
             .filter(|(_, listed)| *listed == path)
             .map_or(path.as_str(), |(physical, _)| physical);
-        fs::read(self.root.join(name)).map_err(unavailable)
+        let bytes = fs::read(self.root.join(name)).map_err(unavailable)?;
+        let hold = self
+            .probe
+            .as_ref()
+            .and_then(|p| p.hold.lock().unwrap().take());
+        if let Some(barrier) = hold {
+            barrier.wait();
+            barrier.wait();
+        }
+        Ok(bytes)
     }
 
     fn write(&self, path: String, expected: Vec<u8>, data: Vec<u8>) -> Result<(), VaultError> {
@@ -357,6 +375,9 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
             .starts_with(b"\x89PNG")
     );
     drop(docs);
+    check_weak_metadata();
+    check_verification_cursor();
+    check_verification_save();
     check_scan_parallelism();
     check_canonical_links();
     check_reader();
@@ -1967,6 +1988,242 @@ fn check_scan_parallelism() {
     );
     assert_eq!(reads.load(Relaxed), count);
     assert!((2..=8).contains(&peak));
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_weak_metadata() {
+    use std::sync::atomic::Ordering::Relaxed;
+    use std::time::{Duration, Instant};
+    let dir = scratch("weak");
+    let count: usize = if std::env::var_os("DATALITH_MEASURE_SCAN").is_some() {
+        2000
+    } else {
+        48
+    };
+    for i in 0..count.saturating_sub(4) {
+        fs::write(dir.join(format!("{i}.md")), "orchard").unwrap();
+    }
+    for name in ["same", "dated", "gone", "size"] {
+        fs::write(dir.join(format!("{name}.md")), name).unwrap();
+    }
+    let reads = Arc::default();
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            probe: Some(Arc::new(ReadProbe {
+                weak: true,
+                ..ReadProbe::default()
+            })),
+            reads: Arc::clone(&reads),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let now = Instant::now();
+    let catalog = vault.clone().open_catalog("weak").unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    assert_eq!(reads.swap(0, Relaxed), count);
+    let elapsed = now.elapsed();
+    catalog.set_verification_paused(true);
+    let start = Instant::now();
+    catalog.refresh().unwrap();
+    eprintln!(
+        "WEAK PROBE {count} notes, open {elapsed:?}, refresh {:?}",
+        start.elapsed()
+    );
+    assert_eq!(reads.load(Relaxed), 0);
+    assert_eq!(
+        catalog.verification_remaining().remaining,
+        u64::try_from(count).unwrap()
+    );
+    assert_eq!(
+        catalog.verification_remaining().state,
+        datalith_mobile::VerificationState::Paused
+    );
+    let original = dir.join("same.md").metadata().unwrap().modified().unwrap();
+    fs::write(dir.join("same.md"), "pear").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(dir.join("same.md"))
+        .unwrap()
+        .set_modified(original)
+        .unwrap();
+    fs::write(dir.join("size.md"), "blueberry").unwrap();
+    fs::write(dir.join("dated.md"), "melon").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(dir.join("dated.md"))
+        .unwrap()
+        .set_modified(
+            std::time::UNIX_EPOCH
+                .checked_add(Duration::from_secs(60))
+                .unwrap(),
+        )
+        .unwrap();
+    fs::remove_file(dir.join("gone.md")).unwrap();
+    fs::write(dir.join("new.md"), "apple").unwrap();
+    catalog.refresh().unwrap();
+    assert_eq!(catalog.state(), IndexState::Ready);
+    assert_eq!(reads.load(Relaxed), 3);
+    for term in ["apple", "blueberry", "melon", "same"] {
+        assert_eq!(catalog.search(term).unwrap().len(), 1);
+    }
+    assert!(catalog.search("gone").unwrap().is_empty());
+    assert!(matches!(
+        vault.save("same.md".into(), "same".into(), "lost"),
+        Err(VaultError::Conflict)
+    ));
+    assert_eq!(fs::read(dir.join("same.md")).unwrap(), b"pear");
+    assert_eq!(reads.swap(0, Relaxed), 4);
+    check_verification_run(&catalog, &vault, &reads);
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_verification_run(
+    catalog: &MobileCatalog,
+    vault: &MobileVault,
+    reads: &std::sync::atomic::AtomicUsize,
+) {
+    use std::sync::atomic::Ordering::Relaxed;
+    use std::time::{Duration, Instant};
+    catalog.set_verification_paused(false);
+    let started = Instant::now();
+    while reads.load(Relaxed) < 3 {
+        assert!(started.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    catalog.set_verification_paused(true);
+    std::thread::sleep(Duration::from_millis(100));
+    let stopped = reads.load(Relaxed);
+    std::thread::sleep(Duration::from_millis(350));
+    assert_eq!(reads.load(Relaxed), stopped);
+    assert!(catalog.verification_remaining().remaining > 0);
+    vault
+        .save("0.md".into(), "orchard".into(), "banana")
+        .unwrap();
+    catalog.set_verification_paused(false);
+    while catalog.verification_remaining().remaining > 0 {
+        assert!(started.elapsed() < Duration::from_secs(70));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        catalog.verification_remaining().state,
+        datalith_mobile::VerificationState::Finished
+    );
+    eprintln!("WEAK VERIFIED {:?}", started.elapsed());
+    assert_eq!(catalog.search("pear").unwrap().len(), 1);
+    assert_eq!(catalog.search("banana").unwrap().len(), 1);
+    assert!(
+        catalog
+            .search("same")
+            .unwrap()
+            .iter()
+            .all(|hit| !hit.snippet.contains("same"))
+    );
+    assert_eq!(catalog.state(), IndexState::Ready);
+}
+
+fn check_verification_cursor() {
+    use datalith_mobile::VerificationState;
+    use std::time::{Duration, Instant};
+    let dir = scratch("verify-resume");
+    for i in 0..64 {
+        fs::write(dir.join(format!("{i:02}.md")), "fruit").unwrap();
+    }
+    let probe = Arc::new(ReadProbe {
+        weak: true,
+        ..ReadProbe::default()
+    });
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            probe: Some(probe.clone()),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.clone().open_catalog("resume").unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    probe.paths.lock().unwrap().clear();
+    catalog.refresh().unwrap();
+    assert_eq!(
+        catalog.verification_remaining().state,
+        VerificationState::NotStarted
+    );
+    let start = Instant::now();
+    while catalog.verification_remaining().remaining > 54 {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        catalog.verification_remaining().state,
+        VerificationState::Running
+    );
+    catalog.set_verification_paused(true);
+    drop(catalog);
+    std::thread::sleep(Duration::from_millis(100));
+    probe.paths.lock().unwrap().clear();
+    let catalog = vault.open_catalog("resume").unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    assert_eq!(catalog.verification_remaining().remaining, 64);
+    while catalog.verification_remaining().remaining > 0 {
+        assert!(start.elapsed() < Duration::from_secs(8));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let paths = probe.paths.lock().unwrap().clone();
+    assert_eq!(paths.len(), 64);
+    assert!(paths.iter().take(4).all(|p| p.as_str() < "60.md"));
+    assert!(paths.contains(&"63.md".to_string()));
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_verification_save() {
+    use std::time::{Duration, Instant};
+    let dir = scratch("verify-save");
+    let file = dir.join("race.md");
+    fs::write(&file, "pear").unwrap();
+    let time = file.metadata().unwrap().modified().unwrap();
+    let probe = Arc::new(ReadProbe {
+        weak: true,
+        ..ReadProbe::default()
+    });
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            probe: Some(probe.clone()),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.clone().open_catalog("verify-save").unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    fs::write(&file, "plum").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+    let hold = Arc::new(std::sync::Barrier::new(2));
+    *probe.hold.lock().unwrap() = Some(hold.clone());
+    catalog.refresh().unwrap();
+    hold.wait();
+    vault
+        .save("race.md".into(), "plum".into(), "banana")
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    hold.wait();
+    let start = Instant::now();
+    while catalog.verification_remaining().remaining > 0 {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(catalog.search("plum").unwrap().is_empty());
+    assert_eq!(catalog.search("banana").unwrap().len(), 1);
+    assert_eq!(fs::read(file).unwrap(), b"banana");
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

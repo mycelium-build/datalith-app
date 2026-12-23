@@ -23,6 +23,7 @@ impl MobileCatalog {
     /// # Errors
     /// The caller must wait for the current snapshot before displaying results.
     pub fn search(&self, query: &str) -> Result<Vec<RankedHit>, VaultError> {
+        self.defer_verification();
         match self.state() {
             IndexState::Empty => return Ok(Vec::new()),
             IndexState::Ready => {}

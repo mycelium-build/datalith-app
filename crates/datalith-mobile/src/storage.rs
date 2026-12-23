@@ -35,6 +35,10 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for VaultError {
 }
 
 #[derive(uniffi::Record)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Independent provider capabilities in the native API"
+)]
 pub struct DocumentInfo {
     pub path: String,
     pub folder: bool,
@@ -56,6 +60,10 @@ pub struct DocumentInfo {
     /// Opt in only when both exclusive sibling moves preserve exact spelling.
     #[uniffi(default = false)]
     pub can_rename_case: bool,
+    /// Size and modification time are hints only. With no trusted revision,
+    /// unchanged hints defer the byte check until after Ready.
+    #[uniffi(default = false)]
+    pub weak_metadata: bool,
 }
 
 /// Paths are relative to one grant. Implementations must reject occupied destinations,
@@ -151,6 +159,7 @@ impl MobileVault {
     }
 
     pub(crate) fn writable(&self) -> Result<MutexGuard<'_, ()>, VaultError> {
+        self.user_activity();
         if self.read_only {
             return Err(VaultError::ReadOnly);
         }
@@ -182,6 +191,7 @@ impl MobileVault {
     /// Rejects invalid paths and non-UTF-8 documents without lossy conversion.
     pub fn read_text(&self, path: String) -> Result<String, VaultError> {
         validate(&path)?;
+        self.user_activity();
         String::from_utf8(self.provider.read(path)?).map_err(|_| VaultError::Unavailable)
     }
 

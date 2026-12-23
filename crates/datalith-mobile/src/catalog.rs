@@ -14,6 +14,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::Duration;
 
+mod verification;
+use verification::Verification;
+pub use verification::{VerificationProgress, VerificationState};
+
 const MAX_READS: usize = 8;
 const BATCH_BYTES: usize = 4 * 1024 * 1024;
 
@@ -27,13 +31,16 @@ pub enum IndexState {
 
 // The original two-element checkpoint referred to absolute Tantivy keys.
 // Reject it once so a full sync removes those keys, including old containers.
-const CACHE_VERSION: u8 = 2;
-type Revision = (u64, i64, String);
+const CACHE_VERSION: u8 = 3;
+// Only a provider token can authorize reuse without a byte check. When
+// absent, keep a digest alongside the size and date for deferred comparison.
+type Revision = (u64, i64, Option<String>, Option<[u8; 32]>);
 type Versions = HashMap<PathBuf, Option<Revision>>;
 
 #[derive(Default)]
 struct Inventory {
     tracked: Versions,
+    verify: BTreeSet<PathBuf>,
     initial_batch: Option<Snapshot>,
     tree: Option<Vec<Entry>>,
     skipped: BTreeSet<String>,
@@ -45,6 +52,8 @@ pub struct MobileCatalog {
     inventory: Arc<Mutex<Inventory>>,
     pending: Mutex<Option<Snapshot>>,
     failed: AtomicBool,
+    verification: Mutex<Verification>,
+    owner: Weak<Self>,
     pub(crate) session: Option<Arc<MobileVault>>,
 }
 
@@ -68,7 +77,11 @@ impl MobileVault {
                 return None;
             }
         }
-        let result = self.read_text(path.to_string_lossy().into_owned()).ok();
+        let result = self
+            .provider
+            .read(path.to_string_lossy().into_owned())
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok());
         self.reading.lock().ok()?.remove(path);
         result
     }
@@ -76,15 +89,28 @@ impl MobileVault {
     fn read_batch(
         self: &Arc<Self>,
         paths: &BTreeSet<PathBuf>,
+        limit: usize,
+        cursor: Option<&Path>,
+        ready: impl Fn() -> bool + Clone + Send + 'static,
     ) -> Result<mpsc::Receiver<(PathBuf, Option<String>)>, VaultError> {
-        let jobs = Arc::new(Mutex::new(paths.iter().cloned().collect::<Vec<_>>()));
+        let mut queue = paths.iter().cloned().collect::<Vec<_>>();
+        if let Some(last) = cursor {
+            let at = queue.partition_point(|p| p.as_path() < last);
+            queue.rotate_left(at);
+        }
+        let jobs = Arc::new(Mutex::new(queue));
         let (sender, receiver) = mpsc::sync_channel(0);
         let occupied = self
             .reading
             .lock()
             .map_err(|_| VaultError::Unavailable)?
             .len();
-        for _ in 0..MAX_READS.saturating_sub(occupied).min(paths.len()) {
+        for _ in 0..MAX_READS
+            .saturating_sub(occupied)
+            .min(paths.len())
+            .min(limit)
+        {
+            let ready = ready.clone();
             let jobs = jobs.clone();
             let sender = sender.clone();
             let vault = self.clone();
@@ -94,7 +120,7 @@ impl MobileVault {
                     while let Some(path) = jobs.lock().ok().and_then(|mut queue| queue.pop()) {
                         // Yield to a pending write, but never hold the mutation lock
                         // while waiting on provider I/O.
-                        if vault.mutation.lock().is_err() {
+                        if vault.mutation.lock().is_err() || !ready() {
                             break;
                         }
                         let body = vault.scan_read(&path);
@@ -108,13 +134,7 @@ impl MobileVault {
         Ok(receiver)
     }
 
-    fn snapshot(
-        self: &Arc<Self>,
-        inventory: &Mutex<Inventory>,
-        previous: &Versions,
-        mut commit: impl FnMut(Snapshot) -> Result<(), VaultError>,
-    ) -> Result<(), VaultError> {
-        let mut files = Snapshot::new();
+    fn scan_listing(&self, inventory: &Mutex<Inventory>) -> Result<Inventory, VaultError> {
         let mut seen = Inventory::default();
         let mut names = Vec::new();
         let mut folders = Vec::new();
@@ -137,7 +157,10 @@ impl MobileVault {
             if FileKind::for_path(Path::new(&path)).is_some() {
                 let revision = match (entry.size_bytes, entry.modified_ns, entry.revision) {
                     (Some(size), Some(time), Some(id)) if time > 0 && !id.is_empty() => {
-                        Some((size, time, id))
+                        Some((size, time, Some(id), None))
+                    }
+                    (Some(size), Some(time), None) if time > 0 && entry.weak_metadata => {
+                        Some((size, time, None, None))
                     }
                     _ => None,
                 };
@@ -153,12 +176,30 @@ impl MobileVault {
         }
         inventory.lock().map_err(|_| VaultError::Unavailable)?.tree =
             Some(file_tree(names, folders));
+        Ok(seen)
+    }
+
+    fn snapshot(
+        self: &Arc<Self>,
+        inventory: &Mutex<Inventory>,
+        previous: &Versions,
+        mut commit: impl FnMut(Snapshot) -> Result<(), VaultError>,
+    ) -> Result<(), VaultError> {
+        let mut files = Snapshot::new();
+        let mut seen = self.scan_listing(inventory)?;
         let mut waiting = BTreeSet::new();
         for (path, revision) in &mut seen.tracked {
             let name = path.to_string_lossy();
             if seen.skipped.contains(name.as_ref()) {
                 files.insert(path.clone(), None);
                 *revision = None;
+            } else if let Some((size, time, None, digest)) = revision
+                && let Some(Some((old_size, old_time, None, Some(hash)))) = previous.get(path)
+                && size == old_size
+                && time == old_time
+            {
+                *digest = Some(*hash);
+                seen.verify.insert(path.clone());
             } else if revision.is_none() || previous.get(path) != Some(revision) {
                 if FileKind::for_path(path).is_some_and(|k| k.capabilities().text_search) {
                     waiting.insert(path.clone());
@@ -167,7 +208,7 @@ impl MobileVault {
                 }
             }
         }
-        let receiver = self.read_batch(&waiting)?;
+        let receiver = self.read_batch(&waiting, MAX_READS, None, || true)?;
         let mut bytes = 0usize;
         while !waiting.is_empty() {
             let Ok((path, body)) = receiver.recv_timeout(Duration::from_secs(2)) else {
@@ -184,14 +225,17 @@ impl MobileVault {
             if body.is_none() {
                 seen.skipped.insert(path.to_string_lossy().into_owned());
             }
-            if let Some(revision) = seen.tracked.get_mut(&path)
-                && body.as_ref().is_none_or(|s| {
-                    revision
-                        .as_ref()
-                        .is_some_and(|r| usize::try_from(r.0).ok() != Some(s.len()))
-                })
-            {
-                *revision = None;
+            if let Some(revision) = seen.tracked.get_mut(&path) {
+                match (revision.as_mut(), &body) {
+                    (Some((size, _, token, digest)), Some(text))
+                        if usize::try_from(*size).ok() == Some(text.len()) =>
+                    {
+                        if token.is_none() {
+                            *digest = Some(Sha256::digest(text).into());
+                        }
+                    }
+                    _ => *revision = None,
+                }
             }
             bytes = bytes.saturating_add(body.as_ref().map_or(0, String::len));
             files.insert(path, body);
@@ -278,7 +322,9 @@ impl MobileVault {
         });
         let index = VaultCatalog::prepare_provider(root, scan, registered_file_types())
             .map_err(|_| VaultError::Unavailable)?;
-        let catalog = Arc::new(MobileCatalog {
+        let catalog = Arc::new_cyclic(|owner| MobileCatalog {
+            owner: owner.clone(),
+            verification: Mutex::default(),
             index,
             inventory,
             pending: Mutex::new(Some(Snapshot::new())),
@@ -313,6 +359,8 @@ pub fn documentation_catalog() -> Result<MobileCatalog, VaultError> {
         .map_err(|_| VaultError::Unavailable)?
         .map_err(|_| VaultError::Unavailable)?;
     Ok(MobileCatalog {
+        owner: Weak::new(),
+        verification: Mutex::default(),
         index,
         inventory: Arc::default(),
         pending: Mutex::default(),
@@ -350,14 +398,23 @@ impl MobileCatalog {
         }
     }
 
-    fn apply(&self, removed: Vec<PathBuf>, changes: Snapshot) -> Result<(), VaultError> {
+    fn apply(
+        &self,
+        removed: Vec<PathBuf>,
+        changes: Snapshot,
+        verified: Option<(&Path, Revision)>,
+    ) -> Result<(), VaultError> {
         if removed.is_empty() && changes.is_empty() {
             return Ok(());
         }
-        self.inventory
-            .lock()
-            .map_err(|_| VaultError::Unavailable)?
-            .record(&removed, &changes);
+        let mut inventory = self.inventory.lock().map_err(|_| VaultError::Unavailable)?;
+        inventory.record(&removed, &changes);
+        if let Some((path, revision)) = &verified {
+            inventory
+                .tracked
+                .insert(path.to_path_buf(), Some(revision.clone()));
+        }
+        drop(inventory);
         let root = self.index.root();
         let _lock = cache_lock(&root)?;
         let path = root.join("versions.json");
@@ -370,6 +427,9 @@ impl MobileCatalog {
                     versions.remove(path);
                 }
                 versions.extend(changes.keys().cloned().map(|p| (p, None)));
+                if let Some((path, revision)) = verified {
+                    versions.insert(path.to_path_buf(), Some(revision));
+                }
                 versions
             });
         self.index
@@ -389,7 +449,7 @@ impl MobileCatalog {
             return;
         }
         // A cache error must never make the caller retry a committed provider write.
-        if self.apply(removed, changes).is_err() {
+        if self.apply(removed, changes, None).is_err() {
             self.failed.store(true, Ordering::Release);
         }
     }
@@ -466,11 +526,14 @@ impl MobileCatalog {
             let writes = pending.take().unwrap_or_default();
             if writes.is_empty() || result.is_err() {
                 self.failed.store(result.is_err(), Ordering::Release);
+                if result.is_ok() {
+                    self.begin_verification()?;
+                }
                 return result;
             }
             *pending = Some(Snapshot::new());
             drop(pending);
-            result = self.apply(Vec::new(), writes);
+            result = self.apply(Vec::new(), writes, None);
         }
     }
 }
@@ -525,6 +588,7 @@ impl MobileCatalog {
             if pending.is_some() {
                 return Err(VaultError::Indexing);
             }
+            self.cancel_verification()?;
             *pending = Some(Snapshot::new());
         }
         self.scan()
