@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -34,7 +35,6 @@ fun Document(vault: Vault) {
     val fonts = LocalFonts.current
     val reading = remember(vault.source) { if (file?.icon == "note") readNote(vault.source) else null }
     val context = LocalContext.current
-    var searching by remember { mutableStateOf(false) }
     var reveal by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf(TextFieldState()) }
@@ -52,6 +52,10 @@ fun Document(vault: Vault) {
             reveal = false
         }
     }
+    if (vault.searching) {
+        Search(vault) { vault.searching = false }
+        return
+    }
     val scroll = if (isList || vault.editing) null else behavior
     val margin = Tokens.space4 + Tokens.space1
     val inset = Tokens.space12 * 2
@@ -65,7 +69,6 @@ fun Document(vault: Vault) {
             LaunchedEffect(Unit) { focus.requestFocus() }
         } else {
             LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(top = Tokens.space6, bottom = inset)) {
-                if (vault.readOnly) item { Text(vault.name, Modifier.padding(horizontal = margin), style = fonts.body(14)) }
                 item {
                     Text(file?.title ?: text(TextKey.CHOOSE),
                         Modifier.padding(horizontal = margin, vertical = Tokens.space2).semantics {
@@ -100,7 +103,7 @@ fun Document(vault: Vault) {
                 } else {
                     Tool(TextKey.BACK, "arrow-left", vault.hasHistory, vault::previous)
                     Tool(TextKey.FORWARD, "arrow-right", vault.forward.isNotEmpty(), vault::next)
-                    Tool(TextKey.SEARCH, "search") { searching = true }
+                    Tool(TextKey.SEARCH, "search") { vault.searching = true }
                     if (isList) {
                         TaskMenus(options) { scope.launch { state.scrollToItem(0) } }
                     } else if (file != null) {
@@ -143,7 +146,6 @@ fun Document(vault: Vault) {
             }
         }
     }
-    if (searching) Search(vault) { searching = false }
 }
 
 @Composable
@@ -153,31 +155,48 @@ fun Tool(key: TextKey, icon: String, enabled: Boolean = true, action: () -> Unit
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Search(vault: Vault, close: () -> Unit) {
     var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf(emptyList<Entry>()) }
+    var results by remember(query) { mutableStateOf(emptyList<Entry>()) }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    BackHandler(onBack = close)
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        keyboard?.show()
+    }
     LaunchedEffect(query) {
+        if (query.isBlank()) return@LaunchedEffect
         try {
             results = vault.search(query)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            vault.error = e.localizedMessage
+            vault.error = e.localizedMessage ?: text(TextKey.UNAVAILABLE)
             close()
         }
     }
-    ModalBottomSheet(onDismissRequest = close) {
-        Row(Modifier.padding(horizontal = Tokens.space4), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(query, { query = it }, Modifier.weight(1f), shape = RectangleShape,
-                placeholder = { Text(text(TextKey.SEARCH)) })
+    Column(Modifier.fillMaxSize().systemBarsPadding().displayCutoutPadding().imePadding()) {
+        Row(Modifier.padding(Tokens.space3), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus),
+                singleLine = true, shape = RectangleShape, placeholder = { Text(text(TextKey.SEARCH)) })
             Tool(TextKey.CLOSE, "close", action = close)
         }
-        LazyColumn {
-            items(results, key = { it.path }) {
-                TextButton({ vault.select(it); close() }, shape = RectangleShape) { Text(it.path) }
+        LazyColumn(Modifier.weight(1f), state = key(query) { rememberLazyListState() }) {
+            items(results, key = { it.path }) { result ->
+                SearchResult(result) {
+                    vault.select(result)
+                    close()
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun SearchResult(entry: Entry, open: () -> Unit) {
+    ListItem(onClick = open, leadingContent = { Pixel(entry.icon) }) {
+        Text(entry.path, style = LocalFonts.current.body())
     }
 }

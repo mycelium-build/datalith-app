@@ -26,6 +26,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
     var failedSave by mutableIntStateOf(0)
     val hasHistory get() = back.isNotEmpty()
     var busy by mutableStateOf(false)
+    var searching by mutableStateOf(false)
     var editing by mutableStateOf(false)
     var showFiles by mutableStateOf(false)
     val expanded = mutableStateListOf<String>()
@@ -82,6 +83,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
         forward.clear()
         showFiles = false
         editing = false
+        searching = false
     }
 
     fun open(tree: Uri) = perform {
@@ -111,7 +113,10 @@ class Vault(context: Context, private val scope: CoroutineScope) {
         ?: throw IOException(text(TextKey.UNAVAILABLE))
 
     suspend fun search(query: String): List<Entry> = withContext(Dispatchers.IO) {
-        entries.filter { it.readable && (it.path.contains(query, true) || read(it.path).contains(query, true)) }
+        entries.filter {
+            ensureActive()
+            it.readable && (it.path.contains(query, true) || read(it.path).contains(query, true))
+        }
     }
 
     fun follow(target: String) {

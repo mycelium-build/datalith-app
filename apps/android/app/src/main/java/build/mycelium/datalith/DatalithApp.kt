@@ -70,7 +70,7 @@ private fun Workspace(vault: Vault, open: () -> Unit) {
     }
     ModalNavigationDrawer(
         drawerState = drawer,
-        gesturesEnabled = !vault.editing,
+        gesturesEnabled = !vault.editing && !vault.searching,
         drawerContent = {
             ModalDrawerSheet(drawer, Modifier.fillMaxWidth(0.87f), drawerContainerColor = rgba(colors().surface)) {
                 Files(vault, open) { settings = true }
