@@ -671,3 +671,58 @@ extension AutosaveTests {
     }
   }
 }
+
+extension AutosaveTests {
+  private final class SlowDocument: DocumentProvider, @unchecked Sendable {
+    let base: Folder
+    init(_ root: URL) { base = Folder(root: root) }
+    let started = DispatchSemaphore(value: 0)
+    func hasStarted() -> Bool { started.wait(timeout: .now() + 10) == .success }
+    let resume = DispatchSemaphore(value: 0)
+    func list() throws -> [DocumentInfo] { try base.list() }
+    func read(path: String) throws -> Data {
+      if path == "Slow.md" {
+        started.signal()
+        guard resume.wait(timeout: .now() + 15) == .success else { throw VaultError.Unavailable }
+      }
+      return try base.read(path: path)
+    }
+    func write(path: String, expected: Data, data: Data) throws {
+      try base.write(path: path, expected: expected, data: data)
+    }
+    func create(path: String, folder: Bool, data: Data) throws {
+      try base.create(path: path, folder: folder, data: data)
+    }
+    func rename(from: String, to: String) throws { try base.rename(from: from, to: to) }
+    func delete(path: String, expected: Data?) throws { try base.delete(path: path, expected: expected) }
+  }
+
+  @MainActor func testReturnAndDraftDoNotWaitForUnrelatedBody() async throws {
+    let slow = SlowDocument(root)
+    try Data("Wait".utf8).write(to: root.appending(component: "Slow.md"))
+    session = MobileVault(provider: slow, readOnly: false)
+    let vault = Vault(core: session, identity: root.path)
+    let entry = try XCTUnwrap(try session.entries().first { $0.path == "Note.md" })
+    vault.current = entry
+    vault.source = "Old"
+    vault.name = "Temporary"
+    vault.foreground()
+    defer { slow.resume.signal() }
+    let started = await Task.detached { slow.hasStarted() }.value
+    XCTAssertTrue(started)
+    XCTAssertEqual(vault.source, "Original")
+    let journal = Autosave.journalURL(identity: root.path, path: entry.path, directory: .applicationSupportDirectory)
+    defer { try? FileManager.default.removeItem(at: journal) }
+    try JSONEncoder().encode(Autosave.Draft(expected: "Original", value: "Draft")).write(to: journal)
+    vault.current = nil
+    vault.select(entry)
+    let deadline = ContinuousClock.now + .seconds(2)
+    while vault.current == nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertEqual(vault.current, entry)
+    XCTAssertEqual(vault.indexState, .loading)
+    slow.resume.signal()
+    while vault.indexState == .loading { try await Task.sleep(for: .milliseconds(10)) }
+  }
+}

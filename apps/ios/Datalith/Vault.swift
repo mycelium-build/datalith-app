@@ -390,6 +390,7 @@ extension MobileCatalog {
     }
   }
   private var indexing: Task<Void, Never>?
+  private var treeReady = false
 
   private func updateState() {
     guard let catalog, indexState != .loading else { return }
@@ -403,6 +404,7 @@ extension MobileCatalog {
     guard let session = core else { return }
     let pending = indexing
     Task {
+      if let file = current { await reread(file, session: session) }
       await pending?.value
       guard session === core else { return }
       refreshIndex()
@@ -428,9 +430,14 @@ extension MobileCatalog {
       drawer = true
       return
     }
+    await reread(file, session: session)
+  }
+
+  private func reread(_ file: Entry, session: MobileVault) async {
+    guard !composing, !taskEditing, !busy else { return }
     let original = source
     let value = try? await Task.detached { try Self.read(file, core: session) }.value
-    guard !Task.isCancelled, current == file, !composing, !taskEditing, !busy,
+    guard !Task.isCancelled, session === core, current == file, !composing, !taskEditing, !busy,
       source.utf8.elementsEqual(original.utf8)
     else { return }
     if let value { source = value } else { error = text(key: .unavailable) }
@@ -444,6 +451,7 @@ extension MobileCatalog {
     verification?.cancel()
     indexing?.cancel()
     indexState = .loading
+    treeReady = previous != nil
     indexing = Task {
       do {
         if let previous {
@@ -459,9 +467,16 @@ extension MobileCatalog {
         index.setVerificationPaused(paused: verificationPaused)
         var state = await Task.detached { index.state() }.value
         while state == .loading {
+          if !treeReady, let tree = await Task.detached(operation: { index.scanTree() }).value {
+            guard !Task.isCancelled, catalog === index else { return }
+            entries = tree
+            treeReady = true
+          }
           try await Task.sleep(for: .milliseconds(50))
           state = await Task.detached { index.state() }.value
         }
+        guard !Task.isCancelled, catalog === index else { return }
+        treeReady = true
         let unavailable = await Task.detached { index.skippedFiles() }.value
         guard !Task.isCancelled else { return }
         if let session {
@@ -669,7 +684,9 @@ extension MobileCatalog {
           }
         }
         if let activeID, Autosave.hasDraft(identity: activeID, path: entry.path) {
-          await indexing?.value
+          while !treeReady && indexState == .loading && indexing != nil {
+            try await Task.sleep(for: .milliseconds(25))
+          }
           try Task.checkCancellation()
         }
         let stale = try await Task.detached { try provider?.stale(entry.path) == true }.value
