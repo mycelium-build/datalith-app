@@ -386,7 +386,23 @@ final class Folder: DocumentProvider {
     if folder {
       try FileManager.default.createDirectory(at: item, withIntermediateDirectories: false)
     } else {
-      try data.write(to: item, options: .withoutOverwriting)
+      // Publish only complete bytes. A killed writer can leave a hidden staging file,
+      // but never a partial document occupying the name required by Undo.
+      var pattern = item.deletingLastPathComponent().appending(component: ".datalith-XXXXXX").path
+        .utf8CString
+      let descriptor = pattern.withUnsafeMutableBufferPointer { mkstemp($0.baseAddress!) }
+      guard descriptor >= 0 else { throw VaultError.Unavailable }
+      let staged = pattern.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+      let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+      var published = false
+      defer { if !published { unlink(staged) } }
+      try handle.write(contentsOf: data)
+      try handle.synchronize()
+      try handle.close()
+      guard renamex_np(staged, item.path, UInt32(RENAME_EXCL)) == 0 else {
+        throw errno == EEXIST ? VaultError.Conflict : VaultError.Unavailable
+      }
+      published = true
     }
   }
 

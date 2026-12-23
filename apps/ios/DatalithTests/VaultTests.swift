@@ -18,4 +18,17 @@ final class VaultTests: XCTestCase {
     XCTAssertThrowsError(try folder.read(path: "alias/other.md"))
     XCTAssertThrowsError(try folder.read(path: "../other.md"))
   }
+
+  func testExclusiveCreateNeverReplacesExistingBytes() throws {
+    let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    let manager = FileManager.default
+    try manager.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? manager.removeItem(at: root) }
+    let folder = Folder(root: root)
+    let original = Data(repeating: 42, count: 100_000)
+    try folder.create(path: "A.md", folder: false, data: original)
+    XCTAssertThrowsError(try folder.create(path: "A.md", folder: false, data: Data("new".utf8)))
+    XCTAssertEqual(try folder.read(path: "A.md"), original)
+    XCTAssertEqual(try manager.contentsOfDirectory(atPath: root.path), ["A.md"])
+  }
 }
