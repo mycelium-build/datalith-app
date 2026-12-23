@@ -16,28 +16,50 @@ struct Recent: Codable, Identifiable {
       resolvingBookmarkData: bookmark, options: .withoutUI, bookmarkDataIsStale: &stale)
   }
 
+  struct Draft: Decodable {
+    let identity: String?
+    var path: String?
+    let value: String
+  }
+
+  private static func journals(in directory: URL) throws -> [URL] {
+    try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+      .filter { $0.pathExtension == "draft" }
+  }
+
+  private static func legacyPath(_ url: URL, identity: String) -> String? {
+    guard let path = UserDefaults.standard.string(forKey: "lastFile:" + identity) else { return nil }
+    for key in [path, path + "\0task"] {
+      let expected = Autosave.journalURL(identity: identity, path: key, directory: url.deletingLastPathComponent())
+      if expected.lastPathComponent == url.lastPathComponent { return path }
+    }
+    return nil
+  }
+
+  func drafts(directory: URL = .applicationSupportDirectory) throws -> [Draft] {
+    try Self.journals(in: directory).compactMap { url in
+      var draft = try JSONDecoder().decode(Draft.self, from: Data(contentsOf: url))
+      if draft.identity == id { return draft }
+      guard draft.identity == nil, let path = Self.legacyPath(url, identity: id) else { return nil }
+      draft.path = path
+      return draft
+    }
+  }
+
   static func hasDraft(
     identity: String, known: [Recent], directory: URL = .applicationSupportDirectory
   ) throws -> Bool {
     struct Owner: Decodable { let identity: String? }
-    let journals = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-    for url in journals where url.pathExtension == "draft" {
+    for url in try journals(in: directory) {
       let owner = try JSONDecoder().decode(Owner.self, from: Data(contentsOf: url))
       if let id = owner.identity {
         if id == identity { return true }
         continue
       }
-      // Older journals have only a digest in the filename. A journal of unknown origin
-      // must never be treated as evidence that an identity has no drafts.
-      let other = known.contains { recent in
-        guard recent.id != identity,
-          let path = UserDefaults.standard.string(forKey: "lastFile:" + recent.id) else { return false }
-        return [path, path + "\0task"].contains {
-          Autosave.journalURL(identity: recent.id, path: $0, directory: directory).lastPathComponent
-            == url.lastPathComponent
-        }
+      // A legacy journal of unknown origin cannot establish that an identity has no drafts.
+      if !known.contains(where: { $0.id != identity && legacyPath(url, identity: $0.id) != nil }) {
+        return true
       }
-      if !other { return true }
     }
     return false
   }
@@ -411,7 +433,9 @@ extension MobileCatalog {
   var taskDraft: TaskDraft? {
     didSet {
       guard let url = taskJournal else { return }
-      do { try TaskDraft.store(taskDraft, at: url, identity: activeID) } catch { self.error = text(key: .unavailable) }
+      do {
+        try TaskDraft.store(taskDraft, at: url, identity: activeID, path: current?.path)
+      } catch { self.error = text(key: .unavailable) }
     }
   }
   private var taskJournal: URL? {

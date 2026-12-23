@@ -8,6 +8,7 @@ struct FirstLaunch: View {
   @State private var fonts = Typography()
   @State private var backgrounded = false
   @State private var picking = false
+  @State private var recovering: Recent?
   @State private var reconnecting: Recent?
   @State private var picked: URL?
   var body: some View {
@@ -45,8 +46,12 @@ struct FirstLaunch: View {
           reconnecting = vault.lostVault
           picking = true
         }
+        if let lost = vault.lostVault {
+          Button(text(key: .recoveryCopies)) { recovering = lost }
+        }
         Button(text(key: .close), role: .cancel) {}
       }
+      .sheet(item: $recovering) { LostVaultCopies(recent: $0) }
       .alert(
         text(key: .partialFailure),
         isPresented: Binding(get: { !vault.relocationPaths.isEmpty }, set: { _ in }),
@@ -239,5 +244,80 @@ struct DownloadProgress: View {
         Button(text(key: .cancel)) { vault.cancelDownload() }
       }.padding(Tokens.space6).background(.regularMaterial)
     }
+  }
+}
+
+private struct LostVaultCopies: View {
+  let recent: Recent
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var phase
+  @State private var copies = [RecoveryCopy]()
+  @State private var drafts = [Recent.Draft]()
+  @State private var exporting = false
+  @State private var selected: Recent.Draft?
+  @State private var loading = true
+  @State private var failed = false
+
+  var body: some View {
+    NavigationStack {
+      List {
+        if loading { ProgressView() }
+        if failed { Text(text(key: .unavailable)) }
+        if !failed && !loading && copies.isEmpty && drafts.isEmpty { Text(text(key: .noResults)) }
+        if !drafts.isEmpty {
+          Section(text(key: .exportDraft)) {
+            ForEach(drafts.indices, id: \.self) { i in
+              Button {
+                selected = drafts[i]
+                exporting = true
+              } label: {
+                HStack { Text(drafts[i].path ?? recent.name); Spacer(); Pixel("share") }
+              }
+            }
+          }
+        }
+        ForEach([true, false], id: \.self) { protected in
+          let files = copies.filter { $0.inRecovery == protected }
+          if !files.isEmpty {
+            Section(text(key: protected ? .recoveryCopies : .undoOptions)) {
+              ForEach(files, id: \.backupPath) { copy in
+                ShareLink(item: copy.exportURL) {
+                  HStack { Text(copy.originalPath); Spacer(); Pixel("share") }
+                }.accessibilityLabel(text(key: .share) + " " + copy.originalPath)
+              }
+            }
+          }
+        }
+      }
+      .navigationTitle(recent.name)
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button { dismiss() } label: { commandLabel(.close, "close") }
+        }
+      }
+      .task(id: phase) { if phase == .active { await load() } }
+      .refreshable { await load() }
+      .fileExporter(
+        isPresented: $exporting, item: selected.map { Data($0.value.utf8) },
+        defaultFilename: selected?.path.map { ($0 as NSString).lastPathComponent }
+      ) { result in
+        if case .failure = result { failed = true }
+      }
+    }
+  }
+
+  private func load() async {
+    loading = true
+    let (notes, files) = await Task.detached { [recent] in
+      let notes = try? recent.drafts()
+      let files = try? await Recent.backups(identity: recent.id)
+      return (notes, files)
+    }.value
+    guard !Task.isCancelled else { return }
+    failed = notes == nil || files == nil
+    drafts = notes ?? []
+    copies = files ?? []
+    loading = false
   }
 }

@@ -895,3 +895,28 @@ extension AutosaveTests {
     XCTAssertEqual(try catalog.undoDelete(), "Note.md")
   }
 }
+
+extension AutosaveTests {
+  func testLostVaultExportKeepsOriginalBytesAndIsolatesIdentities() throws {
+    let lost = try Recent.identify(root, among: [])
+    let other = try Recent.identify(root, among: [])
+    let defaults = UserDefaults.standard
+    let key = "lastFile:" + lost.id
+    defaults.set("Note.md", forKey: key)
+    defer { defaults.removeObject(forKey: key) }
+    let legacy = Autosave.journalURL(identity: lost.id, path: "Note.md", directory: root)
+    let original = "A\nété\r\n"
+    let bytes = try JSONEncoder().encode(Autosave.Draft(expected: "Original", value: original))
+    try bytes.write(to: legacy)
+    let task = Autosave.journalURL(identity: lost.id, path: "Gone.todotxt\0task", directory: root)
+    try TaskDraft.store(TaskDraft(value: "Private"), at: task, identity: lost.id, path: "Gone.todotxt")
+    let drafts = try lost.drafts(directory: root)
+    XCTAssertEqual(drafts.count, 2)
+    XCTAssertEqual(drafts.first { $0.path == "Gone.todotxt" }?.value, "Private")
+    let note = try XCTUnwrap(drafts.first { $0.path == "Note.md" })
+    XCTAssertEqual(Data(note.value.utf8), Data(original.utf8))
+    XCTAssertTrue(try other.drafts(directory: root).isEmpty)
+    XCTAssertEqual(try Data(contentsOf: legacy), bytes)
+    XCTAssertEqual(try TaskDraft.read(at: task, source: "")?.value, "Private")
+  }
+}

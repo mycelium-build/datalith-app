@@ -8,6 +8,7 @@ import UIKit
     let value: String
     var saving: String?
     var identity: String?
+    var path: String?
   }
 
   @ObservationIgnored weak var editor: UITextView?
@@ -72,8 +73,8 @@ import UIKit
   }
 
   private func checkpoint() throws {
-    try JSONEncoder().encode(Draft(expected: expected, value: value, saving: saving, identity: identity)).write(
-      to: journal, options: .atomic)
+    let draft = Draft(expected: expected, value: value, saving: saving, identity: identity, path: path)
+    try JSONEncoder().encode(draft).write(to: journal, options: .atomic)
   }
 
   func edit(_ text: String) {

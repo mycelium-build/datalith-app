@@ -5,10 +5,14 @@ struct TaskDraft: Codable, Equatable {
   var original = ""
   var value = ""
   var identity: String?
+  var path: String?
 
-  static func store(_ draft: TaskDraft?, at url: URL, identity: String? = nil) throws {
+  static func store(
+    _ draft: TaskDraft?, at url: URL, identity: String? = nil, path: String? = nil
+  ) throws {
     if var draft, !draft.value.utf8.elementsEqual(draft.original.utf8) {
       draft.identity = identity
+      draft.path = path
       try JSONEncoder().encode(draft).write(to: url, options: .atomic)
     } else if FileManager.default.fileExists(atPath: url.path) {
       try FileManager.default.removeItem(at: url)
