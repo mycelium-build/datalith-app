@@ -115,6 +115,134 @@ pub fn continue_list(source: &str, cursor: usize) -> Option<(Range<usize>, Strin
     ))
 }
 
+struct Row<'a> {
+    start: usize,
+    end: usize,
+    prefix: &'a str,
+    width: usize,
+    parent: Option<usize>,
+    previous: Option<usize>,
+}
+
+fn rows(source: &str) -> Vec<Row<'_>> {
+    use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+    let (_, body) = super::extract_frontmatter(source);
+    let offset = source.len().saturating_sub(body.len());
+    let mut rows = Vec::new();
+    let mut lists = Vec::<Option<usize>>::new();
+    for (event, range) in Parser::new(&body).into_offset_iter() {
+        match event {
+            Event::Start(Tag::List(_)) => lists.push(None),
+            Event::End(TagEnd::List(_)) => {
+                lists.pop();
+            }
+            Event::Start(Tag::Item) => {
+                let marker = offset.saturating_add(range.start);
+                // A tab can make the parser include the previous newline.
+                let marker = marker.saturating_add(source.get(marker..).map_or(0, |s| {
+                    s.len()
+                        .saturating_sub(s.trim_start_matches(['\r', '\n']).len())
+                }));
+                let start = source
+                    .get(..marker)
+                    .and_then(|s| s.rfind('\n'))
+                    .map_or(0, |i| i.saturating_add(1));
+                let line = source
+                    .get(start..)
+                    .and_then(|s| s.split('\n').next())
+                    .unwrap_or_default();
+                let content = line.trim_start_matches([' ', '\t', '>']);
+                let prefix = line.strip_suffix(content).unwrap_or_default();
+                let width = content
+                    .find([' ', '\t', '\r'])
+                    .unwrap_or(content.len())
+                    .saturating_add(1);
+                let parent = lists.iter().rev().nth(1).copied().flatten();
+                let previous = lists.last_mut().and_then(|last| last.replace(rows.len()));
+                rows.push(Row {
+                    start,
+                    end: offset.saturating_add(range.end),
+                    prefix,
+                    width,
+                    parent,
+                    previous,
+                });
+            }
+            _ => {}
+        }
+    }
+    rows
+}
+
+/// Whitespace edits in original byte coordinates, one for each affected line.
+/// A parent already includes all descendants, even when the selection covers both.
+#[must_use]
+pub fn list_indents(
+    source: &str,
+    selection: Range<usize>,
+    outdent: bool,
+) -> Option<Vec<(Range<usize>, String)>> {
+    source.get(selection.clone())?;
+    let rows = rows(source);
+    let first = rows.iter().rposition(|r| {
+        r.start <= selection.start
+            && (selection.start < r.end
+                || (r.end == source.len() && selection.start == r.end && !source.ends_with('\n')))
+    })?;
+    let mut edits = Vec::new();
+    let mut covered = 0;
+    for (i, row) in rows.iter().enumerate().skip(first) {
+        if i != first && !selection.contains(&row.start) {
+            break;
+        }
+        if row.start < covered {
+            continue;
+        }
+        covered = row.end;
+        let parent = row.parent.and_then(|id| rows.get(id));
+        let (prefix, remove, insert) = if outdent {
+            let prefix = parent?.prefix;
+            let unit = row.prefix.strip_prefix(prefix)?;
+            if unit.is_empty() || !unit.trim_matches([' ', '\t']).is_empty() {
+                return None;
+            }
+            (prefix, unit, String::new())
+        } else {
+            let previous = row.previous?;
+            let sibling = rows.get(previous)?;
+            let child = rows
+                .get(previous.checked_add(1)?)
+                .filter(|child| child.parent == Some(previous));
+            let unit = child
+                .and_then(|c| c.prefix.strip_prefix(sibling.prefix))
+                .or_else(|| parent.and_then(|p| row.prefix.strip_prefix(p.prefix)))
+                .or_else(|| {
+                    rows.iter()
+                        .find_map(|r| r.prefix.strip_prefix(rows.get(r.parent?)?.prefix))
+                })
+                .filter(|s| {
+                    (s.contains('\t') || s.len() >= sibling.width)
+                        && s.trim_matches([' ', '\t']).is_empty()
+                })
+                .map_or_else(|| " ".repeat(sibling.width), str::to_owned);
+            (row.prefix, "", unit)
+        };
+        let mut start = row.start;
+        for line in source.get(row.start..row.end)?.split_inclusive('\n') {
+            if !line.trim().is_empty() {
+                let tail = line.strip_prefix(prefix)?;
+                if !tail.starts_with(remove) {
+                    return None;
+                }
+                let at = start.checked_add(prefix.len())?;
+                edits.push((at..at.checked_add(remove.len())?, insert.clone()));
+            }
+            start = start.checked_add(line.len())?;
+        }
+    }
+    (!edits.is_empty()).then_some(edits)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

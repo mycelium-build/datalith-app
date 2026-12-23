@@ -152,3 +152,56 @@ impl MobileCatalog {
         )
     }
 }
+
+#[derive(uniffi::Record)]
+pub struct ListIndentation {
+    pub can_indent: bool,
+    pub can_outdent: bool,
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn list_indentation(source: &str, start: u32, end: u32) -> ListIndentation {
+    let possible = |outdent| {
+        let selection = byte_at(source, start)?..byte_at(source, end)?;
+        editing::list_indents(source, selection, outdent)
+    };
+    ListIndentation {
+        can_indent: possible(false).is_some(),
+        can_outdent: possible(true).is_some(),
+    }
+}
+
+/// Apply one change to the whole selection. Only ASCII indentation changes,
+/// so the byte deltas are also the UTF-16 deltas.
+#[uniffi::export]
+#[must_use]
+pub fn indent_list(
+    mut source: String,
+    start: u32,
+    end: u32,
+    outdent: bool,
+) -> Option<EditorChange> {
+    let mut selection = byte_at(&source, start)?..byte_at(&source, end)?;
+    let edits = editing::list_indents(&source, selection.clone(), outdent)?;
+    for (range, insert) in edits.into_iter().rev() {
+        let shift = |offset: usize| {
+            if offset < range.start {
+                Some(offset)
+            } else {
+                offset
+                    .max(range.end)
+                    .checked_sub(range.len())?
+                    .checked_add(insert.len())
+            }
+        };
+        selection = shift(selection.start)?..shift(selection.end)?;
+        source.replace_range(range, &insert);
+    }
+    let units = |end| u32::try_from(source.get(..end)?.encode_utf16().count()).ok();
+    Some(EditorChange {
+        start: units(selection.start)?,
+        end: units(selection.end)?,
+        source,
+    })
+}

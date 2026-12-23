@@ -241,3 +241,50 @@ fn link_composition_preserves_provider_names_and_rejects_twins() {
         assert_eq!(link_path(&twins, "A.md", &format!("notes/{target}")), None);
     }
 }
+
+#[test]
+fn lists_move_once_with_children_and_keep_the_selection() {
+    use datalith_mobile::{indent_list, list_indentation};
+    let text = "🌲\r\n\r\n- first\r\n- second\r\n  - child\r\n    extended\r\n- last";
+    let at = |s: &str| u32::try_from(text.split_once(s).unwrap().0.encode_utf16().count()).unwrap();
+    let first = at("first");
+    let start = at("second");
+    let end = at("- last");
+    let top = list_indentation(text, first, first);
+    assert!(!top.can_indent && !top.can_outdent);
+    let next = list_indentation(text, start, end);
+    assert!(next.can_indent && !next.can_outdent);
+    assert!(indent_list(text.into(), 1, 1, false).is_none());
+    let change = indent_list(text.into(), start, end, false).unwrap();
+    assert_eq!(
+        change.source,
+        "🌲\r\n\r\n- first\r\n  - second\r\n    - child\r\n      extended\r\n- last"
+    );
+    assert_eq!(
+        (change.start, change.end),
+        (start.saturating_add(2), end.saturating_add(6))
+    );
+    let back = indent_list(change.source, change.start, change.end, true).unwrap();
+    assert_eq!(
+        (back.source, back.start, back.end),
+        (text.into(), start, end)
+    );
+    let tabs = "- first\n\t- child\n- second\n\t- descendant\n- last\n";
+    let change = indent_list(tabs.into(), 20, 20, false).unwrap();
+    assert_eq!(
+        change.source,
+        "- first\n\t- child\n\t- second\n\t\t- descendant\n- last\n"
+    );
+    assert_eq!(
+        indent_list(change.source, change.start, change.end, true)
+            .unwrap()
+            .source,
+        tabs
+    );
+    let ordered = "5. first\n8. second\n9. third\n";
+    let change = indent_list(ordered.into(), 13, 27, false).unwrap();
+    assert_eq!(change.source, "5. first\n   8. second\n   9. third\n");
+    assert!(indent_list("~~~\n- a\n- b\n~~~".into(), 10, 10, false).is_none());
+    assert!(indent_list("plain".into(), 0, 3, true).is_none());
+    assert!(indent_list("- a\n- b".into(), 0, 7, false).is_none());
+}
