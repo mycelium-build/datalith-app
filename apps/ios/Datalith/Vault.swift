@@ -165,7 +165,6 @@ extension Entry {
     didSet {
       if oldValue != current {
         olderCopy = false
-        outlineOpen = false
         taskDeletion = nil
         baseUndo = nil
         pendingCell = nil
@@ -410,7 +409,7 @@ extension Entry {
   }
 
   var canOpenDrawer: Bool {
-    !outlineOpen && !busy && cell == nil && taskDraft == nil && newTitle == nil && (autosave?.selection.length ?? 0) == 0
+    !busy && cell == nil && taskDraft == nil && newTitle == nil && (autosave?.selection.length ?? 0) == 0
       && autosave?.editor?.markedTextRange == nil
   }
 
@@ -437,7 +436,6 @@ extension Entry {
     }
   }
 
-  var outlineOpen = false
   var drawer = false
   var error: String?
   var failedSave = 0

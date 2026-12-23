@@ -554,37 +554,11 @@ extension ReviewTests {
 }
 
 extension ReviewTests {
-  func testMirroredDrawerYieldsToScrollableContent() {
-    let outline = DrawerDirection(trailing: true)
-    let files = DrawerDirection(trailing: false)
-    for (direction, open) in [(outline, false), (files, true)] {
-      XCTAssertTrue(direction.isMovingLeft(open: open))
-      XCTAssertFalse(direction.canStart(open: open, offset: 75, left: -2, right: 90))
-      XCTAssertTrue(direction.canStart(open: open, offset: 90, left: -2, right: 90))
-      XCTAssertFalse(direction.canStart(open: !open, offset: 5, left: -2, right: 90))
-      XCTAssertTrue(direction.canStart(open: !open, offset: -2, left: -2, right: 90))
-    }
-    XCTAssertTrue(SlidingDrawer.opens(position: 0, velocity: outline.distance(-100), width: 300))
-    XCTAssertFalse(SlidingDrawer.opens(position: 250, velocity: outline.distance(100), width: 300))
-  }
-
-  func testOutlineUsesExactRenderedHeadingPositions() throws {
-    let source = "🌙\r\n\r\n# First\r\n\r\n~~~\r\n# hidden\r\n~~~\r\n\r\n## Second\r\n\r\n# First"
-    let catalog = try documentationCatalog()
-    let note = catalog.reader(current: "Note.md", source: source)
-    let headings = note.headings
-    XCTAssertEqual(headings.map(\.text), ["First", "Second", "First"])
-    XCTAssertEqual(headings.map(\.level), [1, 2, 1])
-    XCTAssertEqual(
-      NoteRow.rows(note.blocks).compactMap { row -> UInt32? in
-        if case .heading = row.block.content { return row.block.sourceStart }
-        return nil
-      }, headings.map(\.position))
-    XCTAssertNil(currentHeading(headings: headings, position: 0))
-    for (index, heading) in headings.enumerated() {
-      XCTAssertEqual(currentHeading(headings: headings, position: heading.position), UInt32(index))
-    }
-    XCTAssertTrue(catalog.reader(current: "Note.md", source: "Body").headings.isEmpty)
+  func testFilesDrawerYieldsToScrollableContent() {
+    XCTAssertFalse(SlidingDrawer.canStart(open: true, offset: 75, left: -2, right: 90))
+    XCTAssertTrue(SlidingDrawer.canStart(open: true, offset: 90, left: -2, right: 90))
+    XCTAssertFalse(SlidingDrawer.canStart(open: false, offset: 5, left: -2, right: 90))
+    XCTAssertTrue(SlidingDrawer.canStart(open: false, offset: -2, left: -2, right: 90))
   }
 }
 
