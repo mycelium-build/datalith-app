@@ -16,6 +16,7 @@ pub enum TextKey {
     Name,
     Settings,
     Fonts,
+    Title,
     Headings,
     Pixel,
     Serif,
@@ -67,6 +68,9 @@ pub enum TextKey {
     Expand,
     Collapse,
     Unavailable,
+    DiscardChanges,
+    KeepEditing,
+    Discard,
 }
 
 #[uniffi::export]
@@ -88,7 +92,8 @@ pub fn text(key: TextKey) -> String {
         TextKey::Name => "Name",
         TextKey::Settings => "Settings",
         TextKey::Fonts => "Fonts",
-        TextKey::Headings => "Titles and headings",
+        TextKey::Title => "Title",
+        TextKey::Headings => "Headings",
         TextKey::Pixel => "Pixel",
         TextKey::Serif => "Serif",
         TextKey::Interface => "Interface",
@@ -139,6 +144,9 @@ pub fn text(key: TextKey) -> String {
         TextKey::Expand => "Expand",
         TextKey::Collapse => "Collapse",
         TextKey::Unavailable => "Unable to open this item.",
+        TextKey::DiscardChanges => "Discard changes?",
+        TextKey::KeepEditing => "Keep editing",
+        TextKey::Discard => "Discard",
     }
     .to_owned()
 }
