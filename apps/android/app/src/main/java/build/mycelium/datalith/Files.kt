@@ -197,21 +197,22 @@ private fun FileMenu(item: Entry, close: () -> Unit, choose: (TextKey) -> Unit) 
 @Composable
 internal fun InputDialog(key: TextKey, action: TextKey, close: () -> Unit, initial: String, submit: (String) -> Unit) {
     var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    val name = value.text.trim()
     val cancel = confirmDiscard({ value.text != initial }, close)
     val focus = remember { FocusRequester() }
     AlertDialog(onDismissRequest = cancel, title = { Text(text(key)) },
         text = {
             Column {
                 OutlinedTextField(value, { value = it }, Modifier.focusRequester(focus), singleLine = true, shape = RectangleShape)
-                if (value.text.isNotEmpty() && !validName(value.text)) {
-                    Text(nameError(value.text), color = MaterialTheme.colorScheme.error)
+                if (name.isNotEmpty() && !validName(name)) {
+                    Text(nameError(name), color = MaterialTheme.colorScheme.error)
                 }
             }
             LaunchedEffect(Unit) { focus.requestFocus() }
         },
         confirmButton = {
-            TextButton({ submit(value.text); close() },
-                enabled = validName(value.text)) { Text(text(action)) }
+            TextButton({ submit(name); close() },
+                enabled = validName(name)) { Text(text(action)) }
         },
         dismissButton = { TextButton(cancel, colors = neutralButtonColors()) { Text(text(TextKey.CANCEL)) } })
 }

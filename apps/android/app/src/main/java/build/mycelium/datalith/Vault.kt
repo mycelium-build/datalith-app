@@ -873,11 +873,11 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         conflict = false
     }
 
-    fun enterTitle(keepTemporary: Boolean = false) {
-        val name = draft?.takeIf { it.input == Input.NAME }?.value ?: return
+    fun enterTitle(onBack: Boolean = false) {
+        val name = draft?.takeIf { it.input == Input.NAME }?.value?.trim() ?: return
         val item = current ?: return
         when {
-            keepTemporary || name == item.title -> { endInput(); beginEditing(0) }
+            name == item.title || (onBack && !validName(name)) -> { endInput(); beginEditing(0) }
             validName(name) -> relocate(item, name)
             else -> error = nameError(name)
         }

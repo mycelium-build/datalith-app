@@ -156,6 +156,79 @@ class WritingTest {
         }
     }
 
+    @Test fun folderAndRenameAcceptKeyboardPadding() {
+        val action = androidx.compose.runtime.mutableStateOf(TextKey.NEW_FOLDER)
+        var submitted: String? = null
+        compose.setContent {
+            val kind = action.value
+            androidx.compose.runtime.key(kind) {
+                val rename = kind == TextKey.RENAME
+                MaterialExpressiveTheme {
+                    InputDialog(kind, if (rename) kind else TextKey.CREATE, {}, if (rename) "Old" else "") { submitted = it }
+                }
+            }
+        }
+        for (kind in listOf(TextKey.NEW_FOLDER, TextKey.RENAME)) {
+            compose.runOnIdle { submitted = null; action.value = kind }
+            compose.onNode(hasSetTextAction()).assertIsFocused()
+            compose.runOnIdle {
+                val view = android.view.inspector.WindowInspector.getGlobalWindowViews().single { it.hasWindowFocus() }.findFocus()
+                val input = requireNotNull(view.onCreateInputConnection(android.view.inputmethod.EditorInfo()))
+                assertTrue(input.commitText(" Voyage ", 1))
+            }
+            val confirm = if (kind == TextKey.RENAME) kind else TextKey.CREATE
+            compose.onNode(hasClickAction() and hasText(text(confirm))).assertIsEnabled().performClick()
+            compose.runOnIdle { assertEquals("Voyage", submitted) }
+        }
+    }
+
+    @Test fun keyboardSuggestionKeepsTheTitleOnDoneAndBack() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val context = compose.activity
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val vault = Vault(context, scope)
+        val folder = Folder(context, tree)
+        val root = UUID.randomUUID().toString()
+        folder.create(root, true, byteArrayOf())
+        try {
+            compose.runOnIdle { vault.open(tree) }
+            compose.waitUntil(20_000) { !vault.busy && vault.indexState == IndexState.READY }
+            val fonts = Fonts(context)
+            compose.setContent {
+                CompositionLocalProvider(LocalFonts provides fonts) {
+                    MaterialExpressiveTheme { Document(vault) }
+                }
+            }
+            for ((title, back) in listOf("Voyage" to true, "Second voyage" to false, "" to true)) {
+                val temporary = UUID.randomUUID().toString()
+                compose.runOnIdle { vault.create(TextKey.NEW_NOTE, temporary, root) }
+                compose.waitUntil(15_000) { !vault.busy && vault.naming && vault.indexState == IndexState.READY }
+                compose.onNodeWithContentDescription(text(TextKey.TITLE)).assertIsFocused()
+                compose.runOnIdle {
+                    val view = requireNotNull(context.currentFocus)
+                    val input = requireNotNull(view.onCreateInputConnection(android.view.inputmethod.EditorInfo()))
+                    assertTrue(input.commitText("$title ", 1))
+                }
+                compose.waitUntil(5_000) { vault.draft?.value == "$title " }
+                if (back) compose.runOnIdle { context.onBackPressedDispatcher.onBackPressed() }
+                else compose.onNodeWithContentDescription(text(TextKey.DONE)).performClick()
+                compose.waitUntil(15_000) { !vault.busy }
+                val path = "$root/${title.ifEmpty { temporary }}.md"
+                assertEquals(path, vault.current?.path)
+                assertTrue(vault.editing)
+                assertNull(vault.error)
+                assertTrue(folder.list().any { it.path == path })
+            }
+            compose.runOnIdle { vault.home() }
+            compose.waitUntil(10_000) { !vault.busy && vault.name.isEmpty() }
+        } finally {
+            compose.runOnUiThread { if (vault.draft?.path?.startsWith("$root/") == true) vault.endInput(); vault.close(); scope.cancel() }
+            folder.list().filter { it.path.startsWith("$root/") }.forEach { folder.delete(it.path, folder.read(it.path)) }
+            folder.delete(root, null)
+        }
+    }
+
     @Test fun invalidTitleReportsCharacterAndBackKeepsTemporaryName() {
         val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
         val context = compose.activity
