@@ -6,6 +6,7 @@ struct TaskDraft: Codable, Equatable {
   var value = ""
   var identity: String?
   var path: String?
+  var template: String?
 
   static func store(
     _ draft: TaskDraft?, at url: URL, identity: String? = nil, path: String? = nil
@@ -42,6 +43,36 @@ extension Vault {
     case update, child, delete
   }
 
+  func beginTask(_ draft: TaskDraft) {
+    guard let line = draft.line else { return }
+    // A pre-autosave journal contains a whole edited line.
+    let restored = !draft.value.utf8.elementsEqual(draft.original.utf8)
+    let template = restored ? editTask(source: source, line: line, input: draft.value) : source
+    guard let description = taskDescription(source: template, line: line) else {
+      error = text(key: .taskEditFailed)
+      return
+    }
+    startEditing(near: nil, missing: false)
+    guard let writer = autosave else { return }
+    taskDraft = TaskDraft(line: line, original: draft.original, value: description, template: template)
+    if restored { writer.edit(template) }
+  }
+
+  func editDescription(_ value: String, in template: String) {
+    guard let line = taskDraft?.line, let writer = autosave, !busy,
+      let edited = setTaskDescription(source: template, line: line, description: value)
+    else { error = text(key: .taskEditFailed); return }
+    taskDraft?.template = template
+    taskDraft?.value = value
+    writer.edit(edited)
+  }
+
+  func closeTask(then action: (() -> Void)? = nil) {
+    guard taskEditing, !busy else { return }
+    taskDraft = nil
+    finishEditing(then: action)
+  }
+
   func changeTask(
     _ action: TaskAction, line: UInt64, original: String, input: String, success: @escaping () -> Void
   ) {
@@ -49,10 +80,10 @@ extension Vault {
     let lines = source.components(separatedBy: "\n")
     guard line < lines.count,
       lines[Int(line)].trimmingCharacters(in: .whitespacesAndNewlines).utf8.elementsEqual(original.utf8),
-      !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      action == .delete || !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       !input.contains(where: \.isNewline)
     else { error = text(key: .taskEditFailed); return }
-    let edited = editTask(source: source, line: line, input: input)
+    let edited = autosave?.value ?? editTask(source: source, line: line, input: input)
     let deletion: TaskDeletion?
     let next: String?
     switch action {
@@ -64,15 +95,19 @@ extension Vault {
       let today = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
       next = addSubtask(source: edited, line: line, today: today, description: "")
     case .delete:
-      guard input.utf8.elementsEqual(original.utf8) else { error = text(key: .taskEditFailed); return }
-      deletion = deleteTask(source: source, line: line)
+      deletion = deleteTask(source: source, line: line).map {
+        TaskDeletion(source: $0.source, original: edited)
+      }
       next = deletion?.source
     }
     guard let next else { error = text(key: .taskEditFailed); return }
-    save({ _ in next }) {
-      self.taskDeletion = deletion
-      success()
+    let commit = {
+      self.save({ _ in next }) {
+        self.taskDeletion = deletion
+        success()
+      }
     }
+    if autosave != nil { closeTask(then: commit) } else { commit() }
   }
 
   func undoTask(_ deletion: TaskDeletion) {
@@ -90,28 +125,19 @@ struct TaskEditor: View {
   let line: UInt64
   let original: String
   private var value: String { vault.taskText }
-  @State private var confirming = false
-  @State private var deleting = false
-  private var changed: Bool { !value.utf8.elementsEqual(original.utf8) }
-  private var valid: Bool {
-    !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !value.contains(where: \.isNewline)
-  }
+  private var template: String { vault.taskDraft?.template ?? "" }
   private var row: TaskRow? {
-    tasks(source: value, filter: .all, priority: "", sort: .fileOrder, reverse: false, query: "").rows.first
+    tasks(source: template, filter: .all, priority: "", sort: .fileOrder, reverse: false, query: "")
+      .rows.first { $0.line == line }
   }
 
   private func changeField(_ result: String?) {
     guard let result else { vault.error = text(key: .taskEditFailed); return }
-    vault.taskText = result
+    vault.editDescription(value, in: result)
   }
 
   private func apply(_ action: Vault.TaskAction) {
-    vault.changeTask(action, line: line, original: original, input: value) { dismiss() }
-  }
-
-  @ViewBuilder private var discardActions: some View {
-    Button(text(key: .keepEditing), role: .cancel) {}
-    Button(text(key: .discard), role: .destructive) { dismiss() }
+    vault.changeTask(action, line: line, original: original, input: value) {}
   }
 
   var body: some View {
@@ -126,7 +152,7 @@ struct TaskEditor: View {
           let row = row
           Picker(text(key: .priority), selection: Binding(
             get: { row?.priority ?? "" },
-            set: { changeField(setTaskPriority(source: value, line: 0, priority: $0)) }
+            set: { changeField(setTaskPriority(source: template, line: line, priority: $0)) }
           )) {
             Text(text(key: .noPriority)).tag("")
             ForEach(["A", "B", "C", "D", "E"], id: \.self) { Text($0).tag($0) }
@@ -135,38 +161,24 @@ struct TaskEditor: View {
           let created = row?.date ?? ""
           Toggle(text(key: .created), isOn: Binding(
             get: { !created.isEmpty },
-            set: { changeField(setTaskDate(source: value, line: 0, date: $0 ? Date.now.formatted(format) : "")) }
+            set: { changeField(setTaskDate(source: template, line: line, date: $0 ? Date.now.formatted(format) : "")) }
           ))
           if let date = try? format.parse(created) {
             DatePicker(text(key: .date), selection: Binding(
-              get: { date }, set: { changeField(setTaskDate(source: value, line: 0, date: $0.formatted(format))) }
+              get: { date }, set: { changeField(setTaskDate(source: template, line: line, date: $0.formatted(format))) }
             ), displayedComponents: .date)
           }
-        }.disabled(!valid)
+        }
         Button { apply(.child) } label: { commandLabel(.addSubtask, "plus") }
-          .disabled(!valid)
-        Button(role: .destructive) { deleting = true } label: { commandLabel(.delete, "trash") }
-          .disabled(changed)
-          .confirmationDialog(text(key: .delete), isPresented: $deleting, titleVisibility: .visible) {
-            Button(text(key: .delete), role: .destructive) { apply(.delete) }
-            Button(text(key: .cancel), role: .cancel) {}
-          } message: { Text(original) }
+          .disabled(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        Button(role: .destructive) { apply(.delete) } label: { commandLabel(.delete, "trash") }
       }
       .navigationTitle(text(key: .editTask)).navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button {
-            if changed { confirming = true } else { dismiss() }
-          } label: {
+          Button { dismiss() } label: {
             commandLabel(.close, "close")
           }.accessibilityLabel(text(key: .close))
-        }
-        ToolbarItem(placement: .confirmationAction) {
-          Button {
-            apply(.update)
-          } label: {
-            commandLabel(.save, "check")
-          }.tint(Color(rgba: colors.accent)).disabled(!valid)
         }
       }
       .alert(text(key: .error), isPresented: Binding(
@@ -174,54 +186,10 @@ struct TaskEditor: View {
       )) {
         Button(text(key: .close), role: .cancel) {}
       } message: { Text(vault.error ?? "") }
-      .alert(text(key: .discardChanges), isPresented: $confirming) { discardActions }
-    }
-    .background {
-      if changed { ConfirmSwipe(confirming: $confirming) }
     }
     .disabled(vault.busy)
     .overlay { DownloadProgress() }
     .presentationDetents([.fraction(0.75), .large])
-  }
-}
-
-private struct ConfirmSwipe: UIViewControllerRepresentable {
-  @Binding var confirming: Bool
-
-  func makeUIViewController(context: Context) -> Controller { Controller() }
-
-  func updateUIViewController(_ controller: Controller, context: Context) {
-    controller.confirm = { confirming = true }
-  }
-
-  static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
-    if controller.sheet?.delegate === controller {
-      controller.sheet?.delegate = controller.previous
-    }
-  }
-
-  final class Controller: UIViewController, UIAdaptivePresentationControllerDelegate {
-    var confirm: (() -> Void)?
-    weak var previous: UIAdaptivePresentationControllerDelegate?
-    weak var sheet: UIPresentationController?
-
-    override func didMove(toParent parent: UIViewController?) {
-      super.didMove(toParent: parent)
-      guard let presentation = parent?.presentationController, presentation.delegate !== self else {
-        return
-      }
-      sheet = presentation
-      previous = presentation.delegate
-      presentation.delegate = self
-    }
-
-    func presentationControllerShouldDismiss(_ controller: UIPresentationController) -> Bool {
-      false
-    }
-
-    func presentationControllerDidAttemptToDismiss(_ controller: UIPresentationController) {
-      confirm?()
-    }
   }
 }
 

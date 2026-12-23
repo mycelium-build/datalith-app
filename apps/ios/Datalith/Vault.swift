@@ -508,7 +508,7 @@ extension Entry {
     }
   }
 
-  private func startEditing(near anchor: NoteAnchor?, missing: Bool) {
+  func startEditing(near anchor: NoteAnchor?, missing: Bool) {
     guard !readOnly, let core, let current, let activeID else { return }
     cancelDownload()
     do {
@@ -649,7 +649,7 @@ extension Entry {
   }
   var taskDraft: TaskDraft? {
     didSet {
-      guard let url = taskJournal else { return }
+      guard taskDraft?.template == nil, let url = taskJournal else { return }
       do {
         try TaskDraft.store(taskDraft, at: url, identity: activeID, path: current?.path)
       } catch { self.error = text(key: .unavailable) }
@@ -662,7 +662,13 @@ extension Entry {
   }
   var taskText: String {
     get { taskDraft?.value ?? "" }
-    set { taskDraft?.value = newValue }
+    set {
+      if let template = taskDraft?.template {
+        editDescription(newValue, in: template)
+      } else {
+        taskDraft?.value = newValue
+      }
+    }
   }
   var adding: Bool { taskDraft != nil && !taskEditing }
   var composing: Bool { editing || adding || cell != nil }
@@ -1171,7 +1177,14 @@ extension Entry {
           newTitle = pendingTitle ?? entry.title
           editing = true
         } else if !readOnly, let taskJournal {
-          do { taskDraft = try TaskDraft.read(at: taskJournal, source: source) } catch {
+          do {
+            if let activeID, Autosave.hasDraft(identity: activeID, path: entry.path) {
+              startEditing(near: nil, missing: false)
+              if !conflict { finishEditing() }
+            } else if let draft = try TaskDraft.read(at: taskJournal, source: source) {
+              if draft.line == nil { taskDraft = draft } else { beginTask(draft) }
+            }
+          } catch {
             self.error = text(key: .unavailable)
           }
         } else if let activeID, Autosave.hasDraft(identity: activeID, path: entry.path) {

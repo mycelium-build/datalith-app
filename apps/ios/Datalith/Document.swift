@@ -24,7 +24,7 @@ struct Document: View {
     Group {
       if let title = vault.newTitle {
         NewTitle(initial: title) { if let file = vault.current { submitTitle(file) } }
-      } else if let writer = vault.autosave {
+      } else if !isList, let writer = vault.autosave {
         SourceEditor(
           document: writer, note: vault.current?.icon == "note",
           catalog: vault.catalog, path: vault.current?.path ?? ""
@@ -74,6 +74,7 @@ struct Document: View {
               .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
             if isList {
               Checklist(options: $options, position: $position)
+                .disabled(vault.editing && !vault.taskEditing)
             } else if file.icon == "image" {
               VaultImage(file: file).id(vault.generation)
             } else {
@@ -244,7 +245,7 @@ struct Document: View {
     }
     .alert(
       text(key: .conflict),
-      isPresented: Binding(get: { vault.conflict && !searching }, set: { vault.conflict = $0 })
+      isPresented: Binding(get: { vault.conflict && !searching && !vault.taskEditing }, set: { vault.conflict = $0 })
     ) {
       Button(text(key: .keepCopy)) { vault.resolveConflict(keep: true) }
       Button(text(key: .reload), role: .destructive) { vault.resolveConflict(keep: false) }

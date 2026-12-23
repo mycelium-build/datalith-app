@@ -1,9 +1,10 @@
 import SwiftUI
 
 struct TaskOptions: Equatable {
+  static let sorts = [TextKey.priority, .date, .description, .project, .context]
   var filter = TextKey.all
   var priority = ""
-  var sort = TextKey.fileOrder
+  var sort = TextKey.date
   var reverse = false
   var query = ""
   var search = false
@@ -50,7 +51,7 @@ struct TaskMenus: ToolbarContent {
       Menu {
         Picker(text(key: .sort), selection: $options.sort) {
           ForEach(
-            [TextKey.fileOrder, .priority, .date, .description, .project, .context], id: \.self
+            TaskOptions.sorts, id: \.self
           ) { key in
             Text(text(key: key)).tag(key)
           }
@@ -205,7 +206,7 @@ struct Checklist: View {
               let original = lines[Int(row.line)].trimmingCharacters(in: .whitespacesAndNewlines)
               vault.prepareEditor {
                 guard rendered.source.utf8.elementsEqual(vault.source.utf8) else { return }
-                vault.taskDraft = TaskDraft(line: row.line, original: original, value: original)
+                vault.beginTask(TaskDraft(line: row.line, original: original, value: original))
               }
             }
           if row.hasChildren && !options.active {
@@ -238,7 +239,7 @@ struct Checklist: View {
       ).sensoryFeedback(.selection, trigger: haptic)
       .sheet(
         isPresented: Binding(
-          get: { vault.taskEditing }, set: { if !$0 && vault.taskEditing { vault.taskDraft = nil } })
+          get: { vault.taskEditing }, set: { if !$0 { vault.closeTask() } })
       ) {
         if let draft = vault.taskDraft, let line = draft.line {
           TaskEditor(line: line, original: draft.original)

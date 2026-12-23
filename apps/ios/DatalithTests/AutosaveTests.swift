@@ -1088,3 +1088,101 @@ extension AutosaveTests {
     }
   }
 }
+
+extension AutosaveTests {
+  @MainActor private func taskSheet(_ source: String, identity: String = UUID().uuidString) throws -> Vault {
+    let path = "List.todotxt"
+    try Data(source.utf8).write(to: root.appending(component: path))
+    let vault = Vault(core: session, identity: identity, folder: Folder(root: root))
+    vault.current = try XCTUnwrap(try session.entries().first { $0.path == path })
+    vault.source = source
+    let row = try XCTUnwrap(source.components(separatedBy: "\n").first)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    vault.beginTask(TaskDraft(line: 0, original: row, value: row))
+    XCTAssertTrue(vault.taskEditing)
+    return vault
+  }
+
+  @MainActor func testTaskTypingBackgroundAndClosePreserveMetadata() async throws {
+    let original = "\tx 2026-12-24 (B) 2026-12-23 Plan +project @desk  id:007  \r\nLast"
+    let vault = try taskSheet(original)
+    XCTAssertEqual(vault.taskText, "Plan +project @desk")
+    vault.taskText = "Call +new @home"
+    vault.flushBackground()
+    let writer = try XCTUnwrap(vault.autosave)
+    let saved = await writer.flush()
+    XCTAssertTrue(saved)
+    XCTAssertEqual(try session.readText(path: "List.todotxt"),
+                   original.replacingOccurrences(of: "Plan +project @desk", with: "Call +new @home"))
+    vault.taskText = ""
+    let template = try XCTUnwrap(vault.taskDraft?.template)
+    vault.editDescription("", in: try XCTUnwrap(setTaskPriority(source: template, line: 0, priority: "C")))
+    vault.closeTask()
+    while vault.busy { await Task.yield() }
+    XCTAssertNil(vault.autosave)
+    XCTAssertFalse(vault.taskEditing)
+    XCTAssertEqual(try session.readText(path: "List.todotxt"), "\tx 2026-12-24 (C) 2026-12-23 id:007  \r\nLast")
+  }
+
+  @MainActor func testTaskRestartFromLastKeystrokeBeforeWriterRuns() async throws {
+    let id = UUID().uuidString
+    let source = "(B) 2026-12-23 Plan\n  Child\n"
+    let vault = try taskSheet(source, identity: id)
+    let entry = try XCTUnwrap(vault.current)
+    let journal = Autosave.journalURL(identity: id, path: entry.path, directory: .applicationSupportDirectory)
+    vault.taskText = ""
+    vault.taskText = "Last 🌙 +trip"
+    // Capture exactly what a process stop leaves on disk before yielding to the writer.
+    let pending = try Data(contentsOf: journal)
+    let disk = try Data(contentsOf: root.appending(component: entry.path))
+    XCTAssertEqual(disk, Data(source.utf8))
+    vault.closeTask()
+    while vault.busy { await Task.yield() }
+    try disk.write(to: root.appending(component: entry.path))
+    try pending.write(to: journal)
+    let reopened = Vault(core: session, identity: id, folder: Folder(root: root))
+    reopened.select(entry)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while (reopened.current == nil || reopened.busy) && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertEqual(try session.readText(path: entry.path), "(B) 2026-12-23 Last 🌙 +trip\n  Child\n")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: journal.path))
+    XCTAssertFalse(reopened.conflict)
+  }
+
+  @MainActor func testTaskConcurrentChangeKeepsBothVersions() async throws {
+    let vault = try taskSheet("Plan\n")
+    try Data("Desktop\n".utf8).write(to: root.appending(component: "List.todotxt"))
+    vault.taskText = "Phone"
+    vault.closeTask()
+    while vault.busy { await Task.yield() }
+    XCTAssertTrue(vault.conflict)
+    XCTAssertEqual(vault.autosave?.value, "Phone\n")
+    vault.resolveConflict(keep: false)
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(vault.source, "Desktop\n")
+    let copy = try XCTUnwrap(try session.entries().first { $0.icon == "todo" && $0.path != "List.todotxt" })
+    XCTAssertEqual(try session.readText(path: copy.path), "Phone\n")
+  }
+
+  @MainActor func testTaskDeleteDuringTypingUndoesToLatestEdit() async throws {
+    let vault = try taskSheet("Plan\n  Child\nPeer\n")
+    vault.taskText = "Updated"
+    vault.changeTask(.delete, line: 0, original: "Plan", input: vault.taskText) {}
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(try session.readText(path: "List.todotxt"), "Peer\n")
+    vault.undoTask(try XCTUnwrap(vault.taskDeletion))
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(try session.readText(path: "List.todotxt"), "Updated\n  Child\nPeer\n")
+  }
+
+  func testTaskMenuAndInitialCreationOrder() {
+    let options = TaskOptions()
+    XCTAssertFalse(TaskOptions.sorts.contains(.fileOrder))
+    XCTAssertEqual(options.sort, .date)
+    let list = tasks(source: "No date\n2026-12-01 Late\n2026-01-01 First\n  2026-12-30 Child",
+                     filter: options.filter, priority: "", sort: options.sort, reverse: options.reverse, query: "")
+    XCTAssertEqual(list.rows.map(\.line), [2, 3, 1, 0])
+  }
+}
