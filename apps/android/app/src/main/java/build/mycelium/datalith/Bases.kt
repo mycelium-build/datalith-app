@@ -84,7 +84,7 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) 
         }
     }
     val selected = views.getOrNull(rows?.info?.selected?.toInt() ?: 0)?.name
-    val label = name ?: selected ?: text(TextKey.VIEWS)
+    val label = name?.takeIf { views.isNotEmpty() } ?: selected ?: text(TextKey.VIEWS)
     Column(Modifier.fillMaxSize()) {
         FlowRow(Modifier.fillMaxWidth().padding(start = Tokens.space4, top = Tokens.space4, end = Tokens.space2),
             horizontalArrangement = Arrangement.End, itemVerticalAlignment = Alignment.CenterVertically) {
