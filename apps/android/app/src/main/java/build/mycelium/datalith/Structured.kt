@@ -27,7 +27,7 @@ internal val ReaderModel.hasProperties get() = properties.isNotEmpty() || proper
 
 internal data class BodyRow(
     val content: BlockContent, val indent: Int, val quote: Boolean, val callout: Boolean,
-    val marker: String?, val check: Check?,
+    val marker: String?, val check: Check?, val start: Int, val end: Int,
 )
 
 internal fun ReaderModel.rows(): List<BodyRow> = buildList {
@@ -55,7 +55,7 @@ internal fun ReaderModel.rows(): List<BodyRow> = buildList {
                 val quotes = parents.filterIsInstance<BlockContent.Quote>()
                 val indent = parents.count { it is BlockContent.Item } - if (marker == null) 0 else 1
                 add(BodyRow(item, indent.coerceIn(0, 6), quotes.isNotEmpty(),
-                    quotes.any { it.callout != null }, marker, check))
+                    quotes.any { it.callout != null }, marker, check, block.sourceStart.toInt(), block.sourceEnd.toInt()))
                 marker = null
                 check = null
             }
@@ -74,7 +74,7 @@ internal fun ReaderModel.readerIndex(paragraph: Int): Int {
 }
 
 internal fun LazyListScope.structured(
-    vault: Vault, source: String, model: ReaderModel, rows: List<BodyRow>, images: Images, highlighted: Int?,
+    vault: Vault, source: String, model: ReaderModel, rows: List<BodyRow>, images: Images, highlighted: Int?, tap: ReadingTap?,
 ) {
     val margin = Tokens.space4 + Tokens.space1
     if (model.hasProperties) item {
@@ -126,13 +126,18 @@ internal fun LazyListScope.structured(
             Column(Modifier.weight(1f).padding(vertical = Tokens.space2)) {
                 val fonts = LocalFonts.current
                 when (val content = row.content) {
-                    is BlockContent.Heading -> RichText(vault, content.spans, images, fonts.title(content.level.toInt(), fonts.serifHeadings))
-                    is BlockContent.Paragraph -> RichText(vault, content.spans, images, fonts.body(role = TextKey.READING))
-                    is BlockContent.Table -> Table(vault, content, images)
-                    is BlockContent.Code -> SelectionContainer {
+                    is BlockContent.Heading -> RichText(vault, content.spans, images, fonts.title(content.level.toInt(), fonts.serifHeadings), tap)
+                    is BlockContent.Paragraph -> RichText(vault, content.spans, images, fonts.body(role = TextKey.READING), tap)
+                    is BlockContent.Table -> Table(vault, content, images, tap)
+                    is BlockContent.Code -> {
                         Column(Modifier.fillMaxWidth().background(rgba(palette.surfaceSunken)).padding(Tokens.space3)) {
                             content.language?.let { Text(it, color = rgba(palette.textMuted), style = fonts.body(14)) }
-                            Text(content.value, style = fonts.body(role = TextKey.CODE))
+                            val start = source.indexOf(content.value, row.start)
+                            val code = buildAnnotatedString {
+                                append(content.value)
+                                if (start >= 0 && start + length <= row.end) addStringAnnotation("source", start.toString(), 0, length)
+                            }
+                            ReadingText(code, fonts.body(role = TextKey.CODE), tap)
                         }
                     }
                     BlockContent.Rule -> HorizontalDivider(color = rgba(palette.hairline))
@@ -144,7 +149,7 @@ internal fun LazyListScope.structured(
 }
 
 @Composable
-private fun Table(vault: Vault, table: BlockContent.Table, images: Images) {
+private fun Table(vault: Vault, table: BlockContent.Table, images: Images, tap: ReadingTap?) {
     val scroll = rememberScrollState()
     val color = rgba(colors().hairline)
     Column(Modifier.fillMaxWidth().reserveDrag(vault, scroll).horizontalScroll(scroll)) {
@@ -153,7 +158,8 @@ private fun Table(vault: Vault, table: BlockContent.Table, images: Images) {
                 cells.forEach { spans ->
                     Column(Modifier.width(Tokens.measure / 4).fillMaxHeight().border(Tokens.borderWidth, color)
                         .padding(Tokens.space2)) {
-                        RichText(vault, spans, images, LocalFonts.current.body(15, TextKey.READING, index == 0))
+                        RichText(vault, spans, images, LocalFonts.current.body(15, TextKey.READING, index == 0),
+                            tap.takeUnless { spans.any { it.link != null } })
                     }
                 }
             }
@@ -179,7 +185,7 @@ internal fun annotation(vault: Vault, target: Destination): LinkAnnotation {
 }
 
 @Composable
-private fun RichText(vault: Vault, spans: List<NoteSpan>, images: Images, style: TextStyle) {
+private fun RichText(vault: Vault, spans: List<NoteSpan>, images: Images, style: TextStyle, tap: ReadingTap?) {
     val fonts = LocalFonts.current
     val palette = colors()
     var builder = AnnotatedString.Builder()
@@ -187,7 +193,7 @@ private fun RichText(vault: Vault, spans: List<NoteSpan>, images: Images, style:
         val media = span.media
         if (media != null) {
             val previous = builder.toAnnotatedString()
-            if (previous.isNotEmpty()) SelectionContainer { Text(previous, style = style) }
+            if (previous.isNotEmpty()) ReadingText(previous, style, tap)
             builder = AnnotatedString.Builder()
             Media(vault, images, media, span.value)
             continue
@@ -200,8 +206,15 @@ private fun RichText(vault: Vault, spans: List<NoteSpan>, images: Images, style:
             fontFamily = if (code) fonts.family(TextKey.CODE) else null,
             background = if (code) rgba(palette.surfaceSunken) else Color.Unspecified,
         )) {
-            if (link == null) append(span.value) else withLink(link) { append(span.value) }
+            if (link != null) withLink(link) { append(span.value) }
+            else {
+                val start = length
+                append(span.value)
+                if (tap != null && span.sourceEnd > span.sourceStart && length > start) {
+                    addStringAnnotation("source", span.sourceStart.toString(), start, length)
+                }
+            }
         }
     }
-    if (builder.length > 0) SelectionContainer { Text(builder.toAnnotatedString(), style = style) }
+    if (builder.length > 0) ReadingText(builder.toAnnotatedString(), style, tap)
 }

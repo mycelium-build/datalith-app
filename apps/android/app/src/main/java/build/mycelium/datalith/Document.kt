@@ -150,7 +150,10 @@ fun Document(vault: Vault) {
             }
             return@Box
         } else if (file?.icon != "note" || model != null || reading != null) {
-            LazyColumn(Modifier.fillMaxSize().onSizeChanged { height = it.height }, state = state, contentPadding = PaddingValues(top = Tokens.space6, bottom = inset)) {
+            val tap = if (model != null && vault.canEdit) remember(file?.path, source) {
+                ReadingTap(vault, state, position, source)
+            } else null
+            LazyColumn(Modifier.fillMaxSize().then(tap?.belowText ?: Modifier).onSizeChanged { height = it.height }, state = state, contentPadding = PaddingValues(top = Tokens.space6, bottom = inset)) {
                 item {
                     Title(file?.title ?: text(when (vault.indexState) {
                         IndexState.LOADING -> TextKey.LOADING
@@ -165,7 +168,7 @@ fun Document(vault: Vault) {
                 }
                 when {
                     list != null -> checklist(vault, source, options, list, highlighted)
-                    model != null -> structured(vault, source, model, rows, images, highlighted)
+                    model != null -> structured(vault, source, model, rows, images, highlighted, tap)
                     reading != null -> note(vault, reading, highlighted)
                 }
             }

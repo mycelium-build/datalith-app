@@ -137,4 +137,55 @@ class PassageTest {
             if (folder.list().any { it.path == path }) folder.delete(path, source.toByteArray())
         }
     }
+
+    @Test fun tapFormattedWordAndDoubleTapToSelect() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val context = compose.activity
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val vault = Vault(context, scope)
+        val folder = Folder(context, tree)
+        val path = "${UUID.randomUUID()}.md"
+        val source = "# Trip\n\n🌿 Some **formatted** word.\n\n" + (1..25).joinToString("\n\n") { "More $it" }
+        folder.create(path, false, source.toByteArray())
+        try {
+            compose.runOnIdle { vault.open(tree) }
+            compose.waitUntil(20_000) { !vault.busy && vault.indexState == IndexState.READY }
+            compose.runOnIdle { vault.select(vault.entries.single { it.path == path }) }
+            compose.waitUntil(10_000) { !vault.busy && vault.current?.path == path }
+            val fonts = Fonts(context)
+            compose.setContent {
+                CompositionLocalProvider(LocalFonts provides fonts) { MaterialExpressiveTheme { Workspace(vault) {} } }
+            }
+            val paragraph = "🌿 Some formatted word."
+            compose.waitUntil(10_000) { compose.onAllNodesWithText(paragraph).fetchSemanticsNodes().isNotEmpty() }
+            val node = compose.onNodeWithText(paragraph)
+            val layout = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            val letter = layout.single().getBoundingBox(paragraph.indexOf("formatted") + 2)
+            val target = androidx.compose.ui.geometry.Offset(letter.left + letter.width * .2f, letter.center.y)
+            val before = node.fetchSemanticsNode().positionInRoot.y + letter.top
+            node.performTouchInput { click(target) }
+            compose.waitUntil(5_000) { vault.editing }
+            val cursor = requireNotNull(vault.editor).field.selection.start
+            assertEquals(source.indexOf("formatted") + 2, cursor)
+            val field = compose.onNode(hasSetTextAction())
+            val sourceLayout = mutableListOf<TextLayoutResult>()
+            field.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(sourceLayout) }
+            val caret = sourceLayout.single().getCursorRect(cursor)
+            assertEquals(before, field.fetchSemanticsNode().positionInRoot.y + caret.top, caret.height)
+            compose.onNodeWithContentDescription(text(TextKey.SAVE)).performClick()
+            compose.waitUntil(10_000) { !vault.editing && !vault.busy }
+            node.performTouchInput { doubleClick(target) }
+            compose.waitForIdle()
+            assertFalse(vault.editing)
+            val selection = node.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.TextSelectionRange]
+            assertEquals("formatted", paragraph.substring(selection.min, selection.max))
+            compose.runOnIdle { vault.home() }
+            compose.waitUntil(10_000) { !vault.busy && vault.name.isEmpty() }
+        } finally {
+            compose.runOnUiThread { vault.close(); scope.cancel() }
+            folder.delete(path, source.toByteArray())
+        }
+    }
 }
