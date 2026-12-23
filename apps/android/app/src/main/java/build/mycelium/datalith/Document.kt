@@ -132,7 +132,9 @@ fun Document(vault: Vault) {
     val pageInsets = if (readingPage) safe.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) else safe
     Box(Modifier.fillMaxSize().windowInsetsPadding(pageInsets).imePadding()
         .then(if (scroll != null) Modifier.nestedScroll(scroll) else Modifier)) {
-        if (file?.icon == "image") {
+        if (file?.icon == "base" && editor == null) {
+            BasePage(vault, file)
+        } else if (file?.icon == "image") {
             val scrollImage = androidx.compose.foundation.rememberScrollState()
             Box(Modifier.fillMaxSize().padding(bottom = Tokens.rowAndroid * 2)
                 .verticalScroll(scrollImage), contentAlignment = Alignment.Center) {
@@ -164,7 +166,6 @@ fun Document(vault: Vault) {
                     list != null -> checklist(vault, source, options, list, highlighted)
                     model != null -> structured(vault, source, model, rows, images, highlighted)
                     reading != null -> note(vault, reading, highlighted)
-                    file?.icon == "base" -> item { Text(vault.source, Modifier.padding(margin), style = fonts.body(role = TextKey.CODE)) }
                 }
             }
         }
@@ -193,6 +194,8 @@ fun Document(vault: Vault) {
                     Tool(TextKey.SEARCH, "search") { vault.searching = true }
                     if (isList) {
                         TaskMenus(options) { scope.launch { state.scrollToItem(0) } }
+                    } else if (file?.icon == "base") {
+                        if (!vault.readOnly) RenameBase(vault, file)
                     } else if (file != null) {
                         Tool(TextKey.SHARE, "download") {
                             vault.share(context, file)
@@ -212,7 +215,7 @@ fun Document(vault: Vault) {
                             onClick = {
                                 if (isList) vault.beginTask()
                                 else {
-                                    vault.beginEditing(position.enter(state, blocks, headers, blockPadding))
+                                    vault.beginEditing(if (file.icon == "base") 0 else position.enter(state, blocks, headers, blockPadding))
                                 }
                             }) { Pixel(if (isList) "plus" else "pen") }
                     })

@@ -162,7 +162,7 @@ private fun Table(vault: Vault, table: BlockContent.Table, images: Images) {
 }
 
 @Composable
-private fun annotation(vault: Vault, target: Destination): LinkAnnotation {
+internal fun annotation(vault: Vault, target: Destination): LinkAnnotation {
     val handler = LocalUriHandler.current
     val style = TextLinkStyles(SpanStyle(color = rgba(colors().textLink), textDecoration = TextDecoration.Underline))
     return LinkAnnotation.Clickable(target.toString(), style) {

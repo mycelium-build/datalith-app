@@ -194,7 +194,7 @@ private fun FileMenu(item: Entry, close: () -> Unit, choose: (TextKey) -> Unit) 
 }
 
 @Composable
-private fun InputDialog(key: TextKey, action: TextKey, close: () -> Unit, initial: String, submit: (String) -> Unit) {
+internal fun InputDialog(key: TextKey, action: TextKey, close: () -> Unit, initial: String, submit: (String) -> Unit) {
     var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
     val cancel = confirmDiscard({ value.text != initial }, close)
     val focus = remember { FocusRequester() }
