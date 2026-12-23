@@ -9,14 +9,17 @@ import java.io.File
 import java.io.IOException
 import org.json.JSONObject
 
-internal enum class Input { NOTE, NAME, TASK, ADD, CHANGE }
+internal enum class Input { NOTE, NAME, TASK, ADD, SUBTASK, CHANGE }
 
 internal data class Draft(
     val path: String, val expected: String, val value: String, val input: Input,
-    val line: ULong? = null,
+    val line: ULong? = null, val date: String? = null,
 ) {
     fun document() = when (input) {
         Input.ADD -> addTask(expected, value)
+        Input.SUBTASK -> requireNotNull(addSubtask(expected, requireNotNull(line), requireNotNull(date), value)) {
+            text(TextKey.TASK_EDIT_FAILED)
+        }
         Input.TASK -> editTask(expected, requireNotNull(line), value)
         else -> value
     }
@@ -31,13 +34,14 @@ internal class DraftFile(root: File, tree: Uri) {
         if (!file.exists()) return null
         val data = JSONObject(file.readText())
         return Draft(data.getString("path"), data.getString("expected"), data.getString("value"),
-            Input.valueOf(data.getString("input")), data.optString("line").toULongOrNull())
+            Input.valueOf(data.getString("input")), data.optString("line").toULongOrNull(),
+            data.optString("date").ifEmpty { null })
     }
 
     fun write(draft: Draft) {
         val temp = File(file.path + ".new")
         temp.writeText(JSONObject().put("path", draft.path).put("expected", draft.expected)
-            .put("input", draft.input.name).put("line", draft.line?.toString())
+            .put("input", draft.input.name).put("line", draft.line?.toString()).put("date", draft.date)
             .put("value", draft.value).toString())
         if (!temp.renameTo(file)) throw IOException(file.name)
     }

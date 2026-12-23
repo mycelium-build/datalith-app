@@ -15,10 +15,13 @@ class TaskOptions {
     var reverse by mutableStateOf(false)
     var query by mutableStateOf("")
     var search by mutableStateOf(false)
+    val collapsed = mutableStateListOf<ULong>()
+    var deletion by mutableStateOf<TaskDeletion?>(null)
     val active get() = filter != TextKey.ALL || query.isNotEmpty()
     val label get() = listOf(text(filter), letter, query).filter { it.isNotBlank() }.joinToString(" ")
 
-    fun list(source: String) = tasks(source, filter, letter, sort, reverse, query)
+    fun list(source: String) = tasksCollapsed(source, filter, letter, sort, reverse, query,
+        if (active) emptyList() else collapsed.toList())
     fun reset() {
         filter = TextKey.ALL
         letter = ""
@@ -42,7 +45,7 @@ fun TaskMenus(options: TaskOptions, top: () -> Unit) {
             Pixel("funnel", tint = if (options.active) rgba(colors().accent) else LocalContentColor.current)
         }
         DropdownMenu(menu == TextKey.FILTER, { menu = null }) {
-            Choice(TextKey.SEARCH, options.search) { apply { options.search = !options.search; options.query = "" } }
+            Choice(TextKey.SEARCH_LIST, options.search) { apply { options.search = !options.search; options.query = "" } }
             listOf(TextKey.ALL, TextKey.INCOMPLETE, TextKey.COMPLETED).forEach {
                 Choice(it, it == options.filter) { apply { options.filter = it; options.letter = "" } }
             }

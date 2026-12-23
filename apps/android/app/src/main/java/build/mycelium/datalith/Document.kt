@@ -45,6 +45,9 @@ fun Document(vault: Vault) {
     val options = remember { TaskOptions() }
     val fonts = LocalFonts.current
     val source = vault.source
+    LaunchedEffect(source) {
+        if (options.deletion?.source != source) options.deletion = null
+    }
     val editor = vault.editor
     val position = remember(file?.path) { Passage() }
     val raw = editor?.field?.text?.toString() ?: source
@@ -69,7 +72,7 @@ fun Document(vault: Vault) {
     var reveal by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val list = key(source) { produceState<TaskList?>(null, source, options.filter, options.letter, options.sort,
-        options.reverse, options.query) {
+        options.reverse, options.query, options.collapsed.toList()) {
         if (isList) value = withContext(Dispatchers.Default) { options.list(source) }
     }.value }
     if (vault.naming && file != null) {
@@ -77,7 +80,7 @@ fun Document(vault: Vault) {
         return
     }
     BackHandler(enabled = vault.editing && !vault.showFiles) { vault.finishEditing() }
-    vault.draft?.takeIf { it.input == Input.TASK }?.let { TaskSheet(vault, it) }
+    vault.draft?.takeIf { it.input == Input.TASK || it.input == Input.SUBTASK }?.let { TaskSheet(vault, it, options) }
     BackHandler(enabled = !vault.showFiles && !vault.adding && !vault.searching && options.search) {
         options.search = false
         options.query = ""
@@ -148,6 +151,20 @@ fun Document(vault: Vault) {
             }
         }
         val bottom = Modifier.align(Alignment.BottomCenter)
+        if (isList) {
+            val deletion = options.deletion
+            if (deletion != null && source == deletion.source && !vault.composing) {
+                Snackbar(Modifier.align(Alignment.BottomCenter).padding(bottom = inset, start = margin, end = margin),
+                    action = {
+                        TextButton({ vault.transform(source, { undoTaskDeletion(it, deletion) }) {
+                            options.deletion = null
+                            options.collapsed.clear()
+                        } }, enabled = !vault.busy) { Text(text(TextKey.UNDO)) }
+                    }, dismissAction = { Tool(TextKey.CLOSE, "close") { options.deletion = null } }) {
+                    Text(text(TextKey.TASK_DELETED))
+                }
+            }
+        }
         if (vault.adding) {
             TaskInput(vault, bottom) { options.reset(); reveal = true }
         } else {

@@ -464,14 +464,14 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         rememberFile()
         showFiles = false
         reveal(requireNotNull(current))
-        val value = withContext(Dispatchers.Default) { saved.document() }
-        if (saved.input != Input.NAME && latest == value && value != saved.expected) {
+        val value = withContext(Dispatchers.Default) { runCatching { saved.document() }.getOrNull() }
+        if (value != null && saved.input != Input.NAME && latest == value && value != saved.expected) {
             file?.clear()
             return
         }
         draft = saved
         if (saved.input == Input.NOTE) startEditor(saved.value, saved.value.length)
-        if (latest != saved.expected || readOnly || saved.input == Input.CHANGE) conflict = true
+        if (value == null || latest != saved.expected || readOnly || saved.input == Input.CHANGE) conflict = true
         else if (editing) background()
     }
 
@@ -566,8 +566,14 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     fun beginTask(line: ULong? = null) {
         if (busy || composing || !canEdit) return
         val path = current?.path ?: return
-        val initial = line?.let { source.lines()[it.toInt()].trim() }.orEmpty()
+        val initial = line?.let { source.split('\n')[it.toInt()].trim() }.orEmpty()
         draft = Draft(path, source, initial, if (line == null) Input.ADD else Input.TASK, line)
+    }
+
+    fun beginSubtask(source: String, line: ULong) {
+        if (busy || composing || !canEdit || this.source != source) return
+        val path = current?.path ?: return
+        draft = Draft(path, source, "", Input.SUBTASK, line, java.time.LocalDate.now().toString())
     }
 
     fun changeInput(value: String) {
@@ -689,7 +695,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
 
     fun submitTask(saved: () -> Unit) = perform(leave = false) {
         val active = draft ?: return@perform
-        if (active.input !in listOf(Input.TASK, Input.ADD)) return@perform
+        if (!canEdit || active.input !in listOf(Input.TASK, Input.ADD, Input.SUBTASK)) return@perform
         val value = withContext(Dispatchers.Default) { active.document() }
         if (active.value.isBlank() || active.value.any { it == '\n' || it == '\r' }) {
             error = text(TextKey.UNAVAILABLE)
@@ -702,12 +708,16 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
 
     fun save(value: String, onSaved: () -> Unit = {}) = transform(source, { value }, onSaved)
 
-    fun transform(expected: String, edit: (String) -> String, onSaved: () -> Unit = {}) = perform(leave = false) {
+    fun transform(expected: String, edit: (String) -> String?, onSaved: () -> Unit = {}) = perform(leave = false) {
         if (source != expected || !canEdit) return@perform
         val item = current ?: return@perform
         if (draft != null && !naming) return@perform
         if (naming) endInput()
         val value = withContext(Dispatchers.Default) { edit(expected) }
+        if (value == null) {
+            error = text(TextKey.TASK_EDIT_FAILED)
+            return@perform
+        }
         val active = Draft(item.path, source, value, Input.CHANGE)
         draft = active
         checkpoint(active)
