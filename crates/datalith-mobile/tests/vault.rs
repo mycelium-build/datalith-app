@@ -338,6 +338,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_dotted_titles();
     check_interrupted_restore();
     check_reopening();
+    check_undo_selection(&data);
     check_stage_cleanup();
     check_retained_copy(&data);
     check_during_scan();
@@ -1584,4 +1585,75 @@ fn check_moved_scores(base: &Path, before: bool) {
         if before { "Orchard.md" } else { "Fruit.md" }
     );
     assert_eq!(first.display_score, 100);
+}
+
+fn check_undo_selection(data: &Path) {
+    let dir = scratch("undo-selection");
+    let id = "undo-selection";
+    let reopen = || {
+        let catalog = Arc::new(open(&dir, false)).open_catalog(id).unwrap();
+        assert_eq!(wait(&catalog), IndexState::Ready);
+        catalog
+    };
+    fs::write(dir.join("Stay.md"), "keep").unwrap();
+    fs::write(dir.join("A.md"), "first\r\n").unwrap();
+    fs::write(dir.join("B.md"), "second").unwrap();
+    let catalog = reopen();
+    catalog.delete_item("Stay.md").unwrap();
+    drop(catalog);
+    // Reconstruct the durable state between the intent checkpoint and delete.
+    let deleted = provider_cache(data, id).join(".datalith/deleted");
+    let backup = fs::read_dir(&deleted)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::copy(backup.join("Stay.md"), dir.join("Stay.md")).unwrap();
+    fs::write(backup.join(".cursor"), "[1,true,0,null]").unwrap();
+    let catalog = reopen();
+    assert_eq!(catalog.undo_paths().unwrap(), Vec::<String>::new());
+    assert_eq!(fs::read(dir.join("Stay.md")).unwrap(), b"keep");
+    catalog.delete_item("A.md").unwrap();
+    catalog.delete_item("B.md").unwrap();
+    fs::write(dir.join("B.md"), "other").unwrap();
+    assert!(catalog.undo_delete().is_err());
+    drop(catalog);
+    let catalog = reopen();
+    assert_eq!(catalog.undo_paths().unwrap(), ["B.md", "A.md"]);
+    assert_eq!(catalog.recovery_copies().unwrap().len(), 2);
+    let options = catalog.undo_options().unwrap();
+    let newest = options.first().unwrap();
+    assert_eq!(newest.occupied_path.as_deref(), Some("B.md"));
+    let older = options.last().unwrap();
+    assert_eq!(older.path, "A.md");
+    assert_eq!(catalog.undo_delete_by_id(&older.id).unwrap(), "A.md");
+    assert!(catalog.undo_delete_by_id(&older.id).is_err());
+    assert_eq!(fs::read(dir.join("A.md")).unwrap(), b"first\r\n");
+    assert_eq!(fs::read(dir.join("B.md")).unwrap(), b"other");
+    fs::create_dir(dir.join("Folder")).unwrap();
+    fs::write(dir.join("Folder/C.md"), "third").unwrap();
+    catalog.delete_item("Folder/C.md").unwrap();
+    fs::remove_dir(dir.join("Folder")).unwrap();
+    assert!(catalog.undo_delete().is_err());
+    let options = catalog.undo_options().unwrap();
+    assert_eq!(
+        options.first().unwrap().missing_parent.as_deref(),
+        Some("Folder")
+    );
+    for copy in catalog.recovery_copies().unwrap() {
+        let manifest = Path::new(&copy.backup_path)
+            .ancestors()
+            .find(|p| p.join(".manifest").is_file())
+            .unwrap()
+            .join(".manifest");
+        let (_, name, items): (u64, String, serde_json::Value) =
+            serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+        fs::write(manifest, serde_json::to_vec(&(1, name, items)).unwrap()).unwrap();
+    }
+    catalog.delete_item("Stay.md").unwrap();
+    assert_eq!(catalog.undo_paths().unwrap(), ["Stay.md"]);
+    assert_eq!(catalog.recovery_copies().unwrap().len(), 2);
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
 }

@@ -14,6 +14,14 @@ pub struct Relocation {
     pub failed: Vec<String>,
 }
 
+#[derive(uniffi::Record)]
+pub struct UndoOption {
+    pub id: String,
+    pub path: String,
+    pub occupied_path: Option<String>,
+    pub missing_parent: Option<String>,
+}
+
 struct Deleted {
     backup: PathBuf,
     path: String,
@@ -23,12 +31,33 @@ struct Deleted {
 }
 
 impl Deleted {
-    fn stage_name(&self, item: &Entry) -> Result<String, VaultError> {
-        let id = self
-            .backup
+    fn id(&self) -> Result<&str, VaultError> {
+        self.backup
             .file_name()
-            .ok_or(VaultError::Unavailable)?
-            .to_string_lossy();
+            .and_then(|s| s.to_str())
+            .ok_or(VaultError::Unavailable)
+    }
+
+    fn option(&self, entries: &[Entry]) -> Result<UndoOption, VaultError> {
+        let next = self.removed.last().ok_or(VaultError::Unavailable)?;
+        let key = name_key(&next.path);
+        let occupied_path = entries
+            .iter()
+            .find(|e| name_key(&e.path) == key)
+            .map(|e| e.path.clone());
+        let missing_parent = (!next.parent.is_empty()
+            && !entries.iter().any(|e| e.folder && e.path == next.parent))
+        .then(|| next.parent.clone());
+        Ok(UndoOption {
+            id: self.id()?.to_owned(),
+            path: self.path.clone(),
+            occupied_path,
+            missing_parent,
+        })
+    }
+
+    fn stage_name(&self, item: &Entry) -> Result<String, VaultError> {
+        let id = self.id()?;
         Ok(Path::new(&item.parent)
             .join(format!("Datalith-restore-{id}-{}", self.attempt))
             .to_string_lossy()
@@ -524,18 +553,55 @@ impl MobileCatalog {
             .collect())
     }
 
+    /// Newest first. The reported blockers are advisory. A retry rechecks the provider.
+    /// # Errors
+    /// Requires a writable provider, a listing and readable private backups.
+    pub fn undo_options(&self) -> Result<Vec<UndoOption>, VaultError> {
+        let vault = self.vault()?;
+        let _guard = vault.writable()?;
+        let _lock = self.operation_lock()?;
+        let history = self.history(false)?;
+        if history.is_empty() {
+            return Ok(Vec::new());
+        }
+        let entries = vault.entries()?;
+        history
+            .iter()
+            .rev()
+            .map(|deleted| deleted.option(&entries))
+            .collect()
+    }
+
     /// # Errors
     /// Fails without replacing an occupied name. A retry resumes at that name.
     pub fn undo_delete(&self) -> Result<String, VaultError> {
+        self.restore_deleted(None)
+    }
+
+    /// Restore the exact record returned by `undo_options`, even for repeated names.
+    /// # Errors
+    /// Fails for a stale id or if the provider refuses the restoration.
+    pub fn undo_delete_by_id(&self, id: &str) -> Result<String, VaultError> {
+        self.restore_deleted(Some(id))
+    }
+}
+
+impl MobileCatalog {
+    fn restore_deleted(&self, id: Option<&str>) -> Result<String, VaultError> {
         let vault = self.vault()?;
         let _guard = vault.writable()?;
         self.ensure_ready()?;
         let _lock = self.operation_lock()?;
         let mut history = self.history(false)?;
-        let deleted = history.last_mut().ok_or(VaultError::Unavailable)?;
-        // Preserve the backup beyond normal expiry even if the app stops inside
-        // a provider call or the provider cannot publish the original name.
-        deleted.protect()?;
+        let selected = history
+            .iter()
+            .rposition(|record| id.is_none_or(|id| record.id().is_ok_and(|value| value == id)))
+            .ok_or(VaultError::Unavailable)?;
+        // A blocked restore must not leave the older copies exposed to expiry.
+        for record in &mut history {
+            record.protect()?;
+        }
+        let deleted = history.get_mut(selected).ok_or(VaultError::Unavailable)?;
         let mut restored = Snapshot::new();
         let result = deleted.restore(vault, &mut restored);
         vault.changed(Vec::new(), restored);
