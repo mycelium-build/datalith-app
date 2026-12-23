@@ -100,6 +100,7 @@ pub enum TextKey {
     OpenDrawer,
     ToggleSidebar,
     Format,
+    ConflictCopies,
 }
 
 #[uniffi::export]
@@ -206,5 +207,6 @@ pub fn text(key: TextKey) -> String {
         TextKey::OpenDrawer => "Open drawer",
         TextKey::ToggleSidebar => "Show or hide files",
         TextKey::Format => "Format",
+        TextKey::ConflictCopies => "Conflicting versions saved as copies: ",
     })
 }
