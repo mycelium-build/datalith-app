@@ -113,8 +113,24 @@ pub struct NoteBlock {
     pub table_cells: Vec<SourceRange>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct NoteHeading {
+    pub level: u32,
+    pub text: String,
+    pub position: u32,
+}
+
+/// Index in the ordered reader outline, or None before its first heading.
+#[uniffi::export]
+#[must_use]
+pub fn current_heading(headings: &[NoteHeading], position: u32) -> Option<u32> {
+    let next = headings.partition_point(|heading| heading.position <= position);
+    u32::try_from(next.checked_sub(1)?).ok()
+}
+
 #[derive(Debug, uniffi::Record)]
 pub struct ReaderModel {
+    pub headings: Vec<NoteHeading>,
     pub properties: Vec<NoteProperty>,
     pub property_error: Option<String>,
     pub blocks: Vec<NoteBlock>,
@@ -173,7 +189,27 @@ impl MobileCatalog {
             })
             .collect();
         builder.blocks(doc.blocks, 0);
+        let headings = builder
+            .blocks
+            .iter()
+            .filter_map(|block| {
+                let BlockContent::Heading { level, spans } = &block.content else {
+                    return None;
+                };
+                let text = spans
+                    .iter()
+                    .map(|s| s.value.as_str())
+                    .collect::<String>()
+                    .replace('\n', " ");
+                Some(NoteHeading {
+                    level: *level,
+                    text,
+                    position: block.source_start,
+                })
+            })
+            .collect();
         ReaderModel {
+            headings,
             properties,
             property_error: doc.error,
             blocks: builder.blocks,

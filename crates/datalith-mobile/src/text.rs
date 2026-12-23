@@ -32,6 +32,8 @@ pub enum TextKey {
     Editing,
     OpenDocumentsIn,
     ExportBeforeRemoval,
+    Outline,
+    NoHeadings,
     Settings,
     Fonts,
     Title,
@@ -195,6 +197,8 @@ pub fn text(key: TextKey) -> String {
         TextKey::ExportBeforeRemoval => {
             "This vault has private drafts or copies. Export them before removing it from Recents."
         }
+        TextKey::Outline => "Outline",
+        TextKey::NoHeadings => "No headings",
         TextKey::Settings => "Settings",
         TextKey::Fonts => "Fonts",
         TextKey::Title => "Title",

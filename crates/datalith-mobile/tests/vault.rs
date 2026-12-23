@@ -869,6 +869,7 @@ fn check_reader() {
     assert_eq!(wait(&catalog), IndexState::Ready);
     let source = "---\r\nflags: [true, 23, '23', '[[Page One|see]]']\r\n---\r\n# 🌲 [[Page One|x]]\r\n\r\n> > deep\r\n> shallow\r\n\r\n> [!NOTE] Tip\r\n\r\n1. [ ] **first**\r\n   - [X] child\r\n\r\n---\r\n\r\n| abc | z |\r\n| --- | --- |\r\n| *a* | `b` |\r\n\r\n![alt](pic.png) ![[Page One]] ![no](missing.png) [ext](https://example.com) [[gone]]\r\n\r\n```rust\r\n- [ ] literal\r\n```";
     ranges::check(&catalog);
+    check_outline(&catalog);
     let doc = catalog.reader("notes/from.md", source);
     let prop = doc.properties.first().unwrap();
     assert!(
@@ -3144,4 +3145,29 @@ fn check_folder_board() {
     drop(request);
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_outline(catalog: &MobileCatalog) {
+    use datalith_mobile::current_heading;
+    let source = "---\r\nname: title\r\n---\r\n🌲\r\n\r\n# **One** [[Notes|Alias]]\r\n\r\n~~~\r\n# hidden\r\n~~~\r\n\r\n## Two `code`\r\n\r\nTwo\r\n---\r\n";
+    let doc = catalog.reader("From.md", source);
+    let at =
+        |s: &str| u32::try_from(source.split_once(s).unwrap().0.encode_utf16().count()).unwrap();
+    let headings = &doc.headings;
+    assert_eq!(
+        headings
+            .iter()
+            .map(|h| (h.level, h.text.as_str(), h.position))
+            .collect::<Vec<_>>(),
+        [
+            (1, "One Alias", at("# **One")),
+            (2, "Two code", at("## Two")),
+            (2, "Two", at("Two\r\n---"))
+        ]
+    );
+    assert_eq!(current_heading(headings, 0), None);
+    assert_eq!(current_heading(headings, at("# hidden")), Some(0));
+    assert_eq!(current_heading(headings, at("## Two")), Some(1));
+    assert_eq!(current_heading(headings, u32::MAX), Some(2));
+    assert_eq!(current_heading(&[], 42), None);
 }
