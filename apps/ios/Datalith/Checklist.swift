@@ -165,9 +165,9 @@ struct Checklist: View {
           .trailing, Tokens.space4
         )
         .frame(minHeight: Tokens.rowIos)
-        Divider().id(row.line)
+        .overlay(alignment: .bottom) { Divider() }
       }
-    }.sensoryFeedback(.selection, trigger: haptic)
+    }.scrollTargetLayout().sensoryFeedback(.selection, trigger: haptic)
       .sheet(item: $changing) { row in
         TaskEditor(
           line: row.line,

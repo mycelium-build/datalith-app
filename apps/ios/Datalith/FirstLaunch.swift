@@ -60,7 +60,8 @@ struct VaultChooser: View {
             } label: {
               HStack(spacing: Tokens.space3) {
                 Pixel("book")
-                Text(text(key: .documentation)).font(fonts.interface.font())
+                Text(text(key: .documentation)).font(fonts.interface.font()).lineLimit(1)
+                  .minimumScaleFactor(0.65)
                 Spacer()
                 if !vault.name.isEmpty && vault.readOnly {
                   Pixel("check", Tokens.iconSm).foregroundStyle(Color(rgba: colors.accent))
@@ -121,7 +122,7 @@ struct VaultChooser: View {
             } label: {
               HStack {
                 Pixel("book")
-                Text(text(key: .openDocumentation))
+                Text(text(key: .openDocumentation)).lineLimit(2).minimumScaleFactor(0.7)
               }
               .frame(maxWidth: .infinity, minHeight: Tokens.rowIos).foregroundStyle(
                 Color(rgba: colors.text))

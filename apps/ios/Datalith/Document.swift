@@ -6,10 +6,10 @@ struct Document: View {
   @Environment(\.colors) var colors
   @Environment(\.usesVerticalBar) var vertical
   @Environment(\.horizontalSizeClass) private var sizeClass
-  let divided: Bool
+  private var editingMenu: Bool { vertical || sizeClass == .regular }
   @State private var draft = ""
   @FocusState private var focused: Bool
-  @State private var position = ScrollPosition()
+  @State private var position = ScrollPosition(idType: UInt64.self)
   @State private var selection: TextSelection?
   @State private var visible = ""
   @State private var finding = false
@@ -26,6 +26,7 @@ struct Document: View {
         )
         .tint(Color(rgba: colors.accent))
         .frame(maxWidth: Tokens.measure)
+        .scrollEdgeEffectStyle(.hard, for: .vertical)
         .findNavigator(isPresented: $finding)
         .padding(.horizontal, Tokens.space4)
       } else if let file = vault.current {
@@ -42,10 +43,11 @@ struct Document: View {
               Reader(source: vault.source, visible: $visible).padding(.horizontal, Tokens.space6)
             }
           }.frame(maxWidth: Tokens.measure, alignment: .leading).padding(.vertical, Tokens.space6)
-        }.scrollEdgeEffectStyle(.hard, for: .vertical).scrollPosition($position).frame(
-          maxWidth: .infinity
-        )
-        .onChange(of: options) { position.scrollTo(edge: .top) }
+        }.scrollEdgeEffectStyle(.hard, for: .vertical).scrollPosition($position, anchor: .top)
+          .frame(
+            maxWidth: .infinity
+          )
+          .onChange(of: options) { position.scrollTo(edge: .top) }
       } else {
         Text(text(key: .choose)).frame(maxWidth: .infinity, maxHeight: .infinity)
           .accessibilityAction(named: "Open drawer") { vault.drawer = true }
@@ -71,7 +73,7 @@ struct Document: View {
           .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent))
         }
         if vault.editing {
-          if divided {
+          if editingMenu {
             ToolbarItem(placement: .topBarTrailing) {
               Menu {
                 editingCommands
@@ -172,12 +174,12 @@ struct Document: View {
       Button {
         insert("**", "**")
       } label: {
-        Text(verbatim: divided ? text(key: .bold) : "B").bold()
+        Text(verbatim: editingMenu ? text(key: .bold) : "B").bold()
       }.accessibilityLabel(text(key: .bold))
       Button {
         insert("*", "*")
       } label: {
-        Text(verbatim: divided ? text(key: .italic) : "I").italic()
+        Text(verbatim: editingMenu ? text(key: .italic) : "I").italic()
       }.accessibilityLabel(text(key: .italic))
       Button {
         insert("[", "]()")
@@ -187,7 +189,7 @@ struct Document: View {
       Button {
         insert("# ", lineStart: true)
       } label: {
-        Text(verbatim: divided ? text(key: .heading) : "H")
+        Text(verbatim: editingMenu ? text(key: .heading) : "H")
       }.accessibilityLabel(text(key: .heading))
       Button {
         insert("- [ ] ", lineStart: true)

@@ -96,7 +96,7 @@ struct Drawer: View {
           vault.drawer = false
           settings = true
         } label: {
-          Pixel("gear").frame(width: Tokens.rowIos, height: Tokens.rowIos)
+          Pixel("gear").frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(Rectangle())
         }
         .accessibilityLabel(text(key: .settings))
       }.padding(.vertical, Tokens.space2)
@@ -158,7 +158,7 @@ struct SlidingDrawer: View {
               }
             } detail: {
               NavigationStack {
-                Document(divided: fold != nil).id(vault.current?.path)
+                Document().id(vault.current?.path)
                   .navigationBarBackButtonHidden(compact)
                   .navigationDestination(isPresented: $settings) { Settings() }
               }

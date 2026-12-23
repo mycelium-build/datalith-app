@@ -31,7 +31,7 @@ struct Reader: View {
         }.padding(.horizontal, Tokens.space4).font(fonts.interface.font(15)).background(
           Color(rgba: colors.surfaceSunken))
       }
-      ForEach(Array(reading.paragraphs.enumerated()), id: \.offset) { _, paragraph in
+      ForEach(Array(reading.paragraphs.enumerated()), id: \.offset) { index, paragraph in
         Group {
           if paragraph.heading > 0 {
             Heading(formatted(paragraph), level: paragraph.heading)
@@ -46,8 +46,10 @@ struct Reader: View {
         .padding(paragraph.code ? Tokens.space3 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(paragraph.code ? Color(rgba: colors.surfaceSunken) : .clear)
+        .id(UInt64(index))
       }
     }
+    .scrollTargetLayout()
     .tint(Color(rgba: colors.textLink))
     .environment(
       \.openURL,
