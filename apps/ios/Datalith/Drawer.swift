@@ -91,6 +91,8 @@ struct Drawer: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       Heading(AttributedString(text(key: .files)), brand: true).padding(.vertical, Tokens.space6)
+      @Bindable var vault = vault
+      ScrollViewReader { proxy in
       ScrollView {
         LazyVStack(spacing: 0) {
           if vault.entries.isEmpty { Text(text(key: .emptyVault)).foregroundStyle(.secondary) }
@@ -149,6 +151,12 @@ struct Drawer: View {
                   Rectangle())
             }.contextMenu { actions(item) }.menuOrder(.fixed)
           }
+        }.scrollTargetLayout()
+      }.scrollPosition($vault.filesPosition)
+        .onChange(of: vault.drawer, initial: true) {
+          guard vault.drawer, let path = vault.current?.path, path != vault.lastDrawerFile else { return }
+          vault.lastDrawerFile = path
+          proxy.scrollTo(path)
         }
       }
       Divider()
@@ -236,7 +244,31 @@ struct Drawer: View {
   }
 }
 
+private final class DrawerFrame {
+  var x: CGFloat?
+}
+
+private struct DrawerOffset: AnimatableModifier {
+  var x: CGFloat
+  let frame: DrawerFrame
+  var animatableData: CGFloat {
+    get { x }
+    set { x = newValue; frame.x = x }
+  }
+  func body(content: Content) -> some View {
+    content.offset(x: x)
+  }
+}
+
 struct SlidingDrawer: View {
+  static func opens(position: CGFloat, velocity: CGFloat, width: CGFloat) -> Bool {
+    abs(velocity) >= 80 ? velocity > 0 : position > width / 2
+  }
+
+  @State private var displayed = DrawerFrame()
+  @State private var origin: CGFloat?
+  @State private var drag: CGFloat?
+
   @Environment(Vault.self) var vault
   @Environment(\.accessibilityReduceMotion) var reduceMotion
   @Binding var picking: Bool
@@ -246,7 +278,6 @@ struct SlidingDrawer: View {
   @State private var settings = false
   @State private var switching = false
   @State private var importAfterDismiss = false
-  @State private var translation: CGFloat?
   private var compact: Bool { sizeClass == .compact }
 
   private var columns: Binding<NavigationSplitViewVisibility> {
@@ -263,8 +294,8 @@ struct SlidingDrawer: View {
       let sidebar = fold?.midX ?? min(geo.size.width * 0.36, Tokens.measure * 0.4)
       let width = min(geo.size.width * 0.86, Tokens.measure / 2)
       let start = vault.drawer ? width : 0
-      let position = min(width, max(0, start + (translation ?? 0)))
-      let fade = reduceMotion && translation == nil
+      let position = drag ?? start
+      let fade = reduceMotion && drag == nil
       ZStack(alignment: .leading) {
         Group {
           if vault.name.isEmpty {
@@ -303,8 +334,8 @@ struct SlidingDrawer: View {
             }
           }
           .frame(width: width)
-          .offset(x: fade ? 0 : position - width)
-          .opacity(!vault.drawer && (fade || position == 0) ? 0 : 1)
+          .modifier(DrawerOffset(x: fade ? 0 : position - width, frame: displayed))
+          .opacity(fade && !vault.drawer ? 0 : 1)
           .allowsHitTesting(vault.drawer)
           .accessibilityElement(children: .contain)
           .accessibilityAddTraits(vault.drawer ? .isModal : [])
@@ -312,25 +343,36 @@ struct SlidingDrawer: View {
           .accessibilityAction(.escape) { vault.drawer = false }
         }
       }
-      .animation(translation == nil ? .smooth : nil, value: vault.drawer)
+      .animation(drag == nil ? .smooth(duration: 0.28) : nil, value: position)
       .gesture(
-        DrawerPan(enabled: compact && !vault.composing && !settings, open: vault.drawer) {
-          distance, velocity in
-          if let velocity {
-            withAnimation(.smooth) {
-              vault.drawer = start + distance + velocity * 0.2 > width / 2
-              translation = nil
-            }
+        DrawerPan(enabled: compact && (vault.drawer || vault.canOpenDrawer) && !settings,
+                  open: vault.drawer) { distance, velocity in
+          guard let distance else { drag = nil; origin = nil; return }
+          if origin == nil {
+            origin = reduceMotion ? start : (displayed.x.map { width + $0 } ?? start)
+          }
+          let next = min(width, max(0, (origin ?? start) + distance))
+          guard let velocity else { drag = next; return }
+          origin = nil
+          if Self.opens(position: next, velocity: velocity, width: width) {
+            vault.openDrawer { drag = nil }
           } else {
-            translation = distance
+            vault.drawer = false
+            drag = nil
           }
         }
       )
+      .onChange(of: geo.size) { origin = nil; drag = nil }
+      .onChange(of: vault.drawer) {
+        if compact { UIAccessibility.post(notification: .screenChanged, argument: nil) }
+      }
       .onChange(of: compactColumn) {
         if compact && compactColumn != .detail { compactColumn = .detail }
       }
       .onChange(of: compact) {
-        translation = nil
+        origin = nil
+        drag = nil
+        displayed = DrawerFrame()
         compactColumn = .detail
         vault.drawer = false
       }
@@ -392,7 +434,7 @@ struct SlidingDrawer: View {
 private struct DrawerPan: UIGestureRecognizerRepresentable {
   let enabled: Bool
   let open: Bool
-  let move: (CGFloat, CGFloat?) -> Void
+  let move: (CGFloat?, CGFloat?) -> Void
 
   func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
@@ -413,7 +455,7 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
     switch pan.state {
     case .began, .changed: move(distance, nil)
     case .ended: move(distance, pan.velocity(in: pan.view).x)
-    case .cancelled, .failed: move(0, 0)
+    case .cancelled, .failed: move(nil, nil)
     default: break
     }
   }
@@ -434,11 +476,11 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
         ProcessInfo.processInfo.systemUptime - began < 0.4
       else { return false }
       let v = pan.velocity(in: pan.view)
-      guard (open ? -v.x : v.x) > abs(v.y) * 1.5 else { return false }
+      guard (open ? -v.x : v.x) > abs(v.y) * 1.2 else { return false }
       var ancestor = origin
       while let view = ancestor {
         if view is UITextField { return false }
-        if let text = view as? UITextView, text.isEditable || text.selectedRange.length > 0 {
+        if let text = view as? UITextView, text.markedTextRange != nil || text.selectedRange.length > 0 {
           return false
         }
         if let scroll = view as? UIScrollView, scroll.isScrollEnabled {

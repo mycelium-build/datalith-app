@@ -34,6 +34,7 @@ struct SourceEditor: UIViewRepresentable {
 
   func makeTextView(coordinator: Coordinator) -> UITextView {
     let view = EditingView(usingTextLayoutManager: true)
+    document.editor = view
     view.smartQuotesType = .no
     view.smartDashesType = .no
     view.smartInsertDeleteType = .no

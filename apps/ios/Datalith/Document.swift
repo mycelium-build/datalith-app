@@ -26,12 +26,13 @@ struct Document: View {
         SourceEditor(document: writer, note: vault.current?.icon == "note")
           .frame(maxWidth: Tokens.measure)
           .padding(.horizontal, Tokens.space4)
+          .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
       } else if let file = vault.current {
         ScrollView {
           VStack(alignment: .leading, spacing: Tokens.space3) {
             Heading(AttributedString(file.title))
               .padding(.horizontal, Tokens.space6)
-              .accessibilityAction(named: text(key: .openDrawer)) { vault.drawer = true }
+              .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
             if isList {
               Checklist(options: $options, position: $position)
             } else if file.icon == "base" {
@@ -51,7 +52,7 @@ struct Document: View {
         Text(text(key: vault.entries.isEmpty ? .emptyVault : .choose)).frame(
           maxWidth: .infinity, maxHeight: .infinity
         )
-        .accessibilityAction(named: text(key: .openDrawer)) { vault.drawer = true }
+        .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
       }
     }
     .background(Color(rgba: colors.surfaceBar)).font(fonts.interface.font())

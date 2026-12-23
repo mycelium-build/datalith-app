@@ -1,5 +1,5 @@
 import CryptoKit
-import Foundation
+import UIKit
 import Observation
 
 @MainActor @Observable final class Autosave {
@@ -9,6 +9,7 @@ import Observation
     var saving: String?
   }
 
+  @ObservationIgnored weak var editor: UITextView?
   var selection = NSRange(location: 0, length: 0)
 
   nonisolated static func journalURL(identity: String, path: String, directory: URL) -> URL {

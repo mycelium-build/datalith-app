@@ -241,3 +241,39 @@ final class VaultTests: XCTestCase {
       try manager.destinationOfSymbolicLink(atPath: root.appending(path: "W/link").path), root.path)
   }
 }
+
+extension VaultTests {
+  @MainActor func testDrawerRelease() {
+    for travel in [8, 20, 60, 100] {
+      XCTAssertTrue(SlidingDrawer.opens(position: CGFloat(travel), velocity: 200, width: 344))
+    }
+    XCTAssertFalse(SlidingDrawer.opens(position: 210, velocity: -80, width: 344))
+    XCTAssertFalse(SlidingDrawer.opens(position: 172, velocity: 60, width: 344))
+    XCTAssertTrue(SlidingDrawer.opens(position: 180, velocity: -60, width: 344))
+  }
+
+  @MainActor func testDrawerFlushAndConflict() async throws {
+    let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let folder = Folder(root: root)
+    try folder.create(path: "Note.md", folder: false, data: Data())
+    let session = MobileVault(provider: folder, readOnly: false)
+    let writer = try Autosave(session: session, identity: root.path, path: "Note.md", source: "", directory: root)
+    let vault = Vault()
+    vault.autosave = writer
+    vault.editing = true
+    writer.edit("first")
+    await withCheckedContinuation { continuation in vault.openDrawer { continuation.resume() } }
+    XCTAssertTrue(vault.drawer && vault.editing)
+    XCTAssertEqual(try session.readText(path: "Note.md"), "first")
+    vault.drawer = false
+    try session.save(path: "Note.md", expected: "first", data: "external")
+    writer.edit("second")
+    await withCheckedContinuation { continuation in vault.openDrawer { continuation.resume() } }
+    XCTAssertFalse(vault.drawer)
+    XCTAssertTrue(vault.conflict)
+    XCTAssertEqual(writer.value, "second")
+    XCTAssertEqual(try session.readText(path: "Note.md"), "external")
+  }
+}

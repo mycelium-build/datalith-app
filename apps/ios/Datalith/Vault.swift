@@ -1,6 +1,6 @@
 import Foundation
 import Observation
-import UIKit
+import SwiftUI
 
 struct Recent: Codable, Identifiable {
   let id: String
@@ -78,6 +78,7 @@ extension MobileCatalog {
   }
 
   private func restoreFile(fallback: String? = nil) {
+    expanded = Set(UserDefaults.standard.stringArray(forKey: "folders:" + sessionKey) ?? [])
     UserDefaults.standard.set(sessionKey, forKey: "lastVault")
     guard let path = UserDefaults.standard.string(forKey: fileKey) ?? fallback else { return }
     if let entry = entries.first(where: { $0.path == path && $0.readable }) {
@@ -98,7 +99,41 @@ extension MobileCatalog {
   private var opening: Task<Void, Never>?
   var history: [Entry] = []
   var forward: [Entry] = []
-  var expanded: Set<String> = []
+  var expanded: Set<String> = [] {
+    didSet {
+      if !name.isEmpty {
+        UserDefaults.standard.set(Array(expanded), forKey: "folders:" + sessionKey)
+      }
+    }
+  }
+  var filesPosition = ScrollPosition(idType: String.self)
+  var lastDrawerFile: String?
+  var canOpenDrawer: Bool {
+    !busy && taskDraft == nil && newTitle == nil && (autosave?.selection.length ?? 0) == 0
+      && autosave?.editor?.markedTextRange == nil
+  }
+
+  func openDrawer(completion: @escaping () -> Void = {}) {
+    guard canOpenDrawer else { completion(); return }
+    guard let writer = autosave else {
+      drawer = true
+      completion()
+      return
+    }
+    Task {
+      defer { completion() }
+      let saved = await writer.flush()
+      guard autosave === writer, canOpenDrawer else { return }
+      guard saved else {
+        if writer.failure == .Conflict { conflict = true }
+        else { error = text(key: .unavailable) }
+        return
+      }
+      writer.editor?.resignFirstResponder()
+      drawer = true
+    }
+  }
+
   var drawer = false
   var error: String?
   var failedSave = 0
@@ -460,6 +495,8 @@ extension MobileCatalog {
     history = []
     forward = []
     expanded = []
+    filesPosition = ScrollPosition(idType: String.self)
+    lastDrawerFile = nil
     drawer = false
   }
 
