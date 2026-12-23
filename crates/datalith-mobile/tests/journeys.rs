@@ -423,3 +423,15 @@ fn task_description_preserves_metadata_and_line_bytes() {
     assert!(set_task_description(source, 1, "a\nb").is_none());
     assert!(task_description(source, 3).is_none());
 }
+
+#[test]
+fn task_description_edits_times_references_and_addresses() {
+    use datalith_mobile::{set_task_description, task_description};
+    let text = "Dentiste 14:30 Paul 16:9 Jean 3:16 mailto:a@b.fr HTTP:example.org https://a.fr";
+    let source = format!("(A) {text} due:2026-12-24 rec:1w pri:A");
+    assert_eq!(task_description(&source, 0).unwrap(), text);
+    let revised = "Dentiste 15:00 Paul MAILTO:b@a.fr http://a.fr HTTPS:example.org";
+    let changed = set_task_description(&source, 0, revised).unwrap();
+    assert_eq!(changed, source.replace(text, revised));
+    assert_eq!(task_description(&changed, 0).unwrap(), revised);
+}
