@@ -122,6 +122,9 @@ pub enum TextKey {
     UnreadableLines,
     TaskDeleted,
     TaskEditFailed,
+    OlderCopy,
+    CurrentUnavailable,
+    AlreadyInRecents,
 }
 
 #[uniffi::export]
@@ -250,5 +253,12 @@ pub fn text(key: TextKey) -> String {
         TextKey::UnreadableLines => "Lines that could not be read",
         TextKey::TaskDeleted => "Task deleted",
         TextKey::TaskEditFailed => "This task could not be changed. Nothing was saved.",
+        TextKey::OlderCopy => "Showing an older copy",
+        TextKey::CurrentUnavailable => {
+            "The current version could not be downloaded. Nothing was changed."
+        }
+        TextKey::AlreadyInRecents => {
+            "This folder is already in Recents. Remove it from Recents before reconnecting."
+        }
     })
 }
