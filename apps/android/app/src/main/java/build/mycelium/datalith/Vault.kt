@@ -533,6 +533,10 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         rememberFile()
         showFiles = false
         reveal(requireNotNull(current))
+        if (saved.input == Input.CELL) {
+            draft = saved
+            return
+        }
         val value = withContext(Dispatchers.Default) { runCatching { saved.document() }.getOrNull() }
         if (value != null && saved.input != Input.NAME && latest == value && value != saved.expected) {
             file?.clear()
@@ -541,7 +545,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         draft = saved
         if (saved.input == Input.NOTE) startEditor(saved.value, saved.value.length)
         restoredDraft = file?.restored == true
-        if (restoredDraft || value == null || latest != saved.expected || readOnly || saved.input == Input.CHANGE || saved.input == Input.CELL) conflict = true
+        if (restoredDraft || value == null || latest != saved.expected || readOnly || saved.input == Input.CHANGE) conflict = true
         else if (editing) background()
     }
 
@@ -793,7 +797,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
             check(edit.path() == active.path && edit.original() == active.expected)
             saveBaseChange(edit)
         } catch (_: VaultException.Conflict) {
-            conflict = true
+            // Preparation failed before a complete note could be made.
+            saveError = true
         }
     }
 
@@ -933,6 +938,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
 
     fun resolveConflict(keep: Boolean) = perform(leave = false) {
         val active = draft ?: return@perform
+        if (active.input == Input.CELL) return@perform
         val session = core ?: return@perform
         val value = withContext(Dispatchers.Default) { active.document() }
         val original = if (keep) null else withContext(Dispatchers.IO) { session.readText(active.path) }

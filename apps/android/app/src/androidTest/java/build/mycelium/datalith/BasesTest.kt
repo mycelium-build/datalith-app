@@ -202,6 +202,81 @@ class BasesTest {
         }
     }
 
+    @Test fun unfinishedCellIsNotANoteConflict() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val folder = Folder(compose.activity, tree)
+        val path = "${UUID.randomUUID()}.md"
+        val note = "---\nstatus: old\n---\nOriginal"
+        val file = DraftFile(compose.activity, tree)
+        assertNull(file.read())
+        folder.create(path, false, note.toByteArray())
+        try {
+            val draft = Draft(path, note, "in progress", Input.CELL, property = "status")
+            file.write(draft)
+            session { vault ->
+                compose.runOnIdle { vault.open(tree) }
+                await { !vault.busy && vault.draft == draft }
+                compose.setContent { MaterialExpressiveTheme { Recovery(vault) } }
+                assertFalse(vault.conflict)
+                compose.onNodeWithText(draft.document(), substring = true).assertExists()
+                compose.onNodeWithText(text(TextKey.KEEP_COPY)).assertDoesNotExist()
+                compose.onNodeWithText(text(TextKey.RELOAD)).assertDoesNotExist()
+                compose.onNodeWithText(text(TextKey.EXPORT_DRAFT)).assertExists()
+                compose.onNodeWithText(text(TextKey.DISCARD)).assertExists()
+                compose.runOnIdle { vault.resolveConflict(true) }
+                await { !vault.busy }
+                assertEquals(draft, file.read())
+                compose.runOnIdle { vault.discardConflict() }
+                await { !vault.busy && !vault.composing }
+                assertNull(file.read())
+                assertEquals(note, String(folder.read(path)))
+            }
+        } finally {
+            if (file.read()?.path == path) file.clear()
+            folder.delete(path, note.toByteArray())
+        }
+    }
+
+    @Test fun multilinePropertyIsNotAConflict() = unsafeProperty("|\n  Before\n  more")
+
+    @Test fun anchoredPropertyIsNotAConflict() = unsafeProperty("&anchor Before")
+
+    private fun unsafeProperty(value: String) {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val folder = Folder(compose.activity, tree)
+        val id = UUID.randomUUID().toString()
+        val path = "$id.md"
+        val key = "status" + id.take(8)
+        val note = "---\n$key: $value\n---\nOriginal"
+        val definition = "filters: '$key != null'\nviews: [{type: table, name: Books, order: [file.name, $key]}]"
+        folder.create(path, false, note.toByteArray())
+        folder.create("$id.base", false, definition.toByteArray())
+        try {
+            session { vault ->
+                compose.runOnIdle { vault.open(tree) }
+                show(vault, "$id.base")
+                val before = hasText("Before", substring = true)
+                await { compose.onAllNodes(before).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNode(before).performClick()
+                await { vault.cell != null && !vault.busy }
+                compose.onNode(hasSetTextAction()).performTextReplacement("After")
+                button(TextKey.SAVE).performClick()
+                await { !vault.busy }
+                assertFalse(vault.conflict)
+                assertTrue(vault.saveError)
+                assertEquals("After", vault.draft?.value)
+                assertEquals(note, String(folder.read(path)))
+                compose.runOnIdle { vault.discardConflict() }
+                await { !vault.busy && !vault.composing }
+            }
+        } finally {
+            val file = DraftFile(compose.activity, tree)
+            if (file.read()?.path == path) file.clear()
+            folder.delete(path, note.toByteArray())
+            folder.delete("$id.base", definition.toByteArray())
+        }
+    }
+
     @Test fun invalidDefinitionCanBeSavedReopenedAndUndone() {
         val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
         val folder = Folder(compose.activity, tree)

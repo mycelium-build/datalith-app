@@ -23,26 +23,32 @@ fun Recovery(vault: Vault) {
     var shown by remember(vault.activeTree, vault.notice) { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(paths) { if (paths.isEmpty()) shown = emptyList() }
     val active = vault.draft
+    val cell = active?.input == Input.CELL
     when {
         vault.error != null -> Unit
         vault.lostAccess != null -> OfflineDialog(vault, requireNotNull(vault.lostAccess), null)
         vault.removing != null -> vault.removing?.let { OfflineDialog(vault, it.tree, it) }
-        (vault.conflict || vault.saveError) && active != null -> AlertDialog(onDismissRequest = {},
+        active != null && (vault.conflict || vault.saveError || cell && vault.cell == null) -> AlertDialog(onDismissRequest = {},
             text = {
                 val reason = when {
+                    cell && vault.saveError -> TextKey.READ_ONLY_CELL
+                    cell -> TextKey.UNSAVED_CELL
                     vault.restoredDraft -> TextKey.RESTORED_DRAFT
                     vault.conflict -> TextKey.CONFLICT
                     else -> TextKey.UNAVAILABLE
                 }
-                Text(text(reason) + "\n" + active.path, Modifier.verticalScroll(rememberScrollState()))
+                val detail = if (cell) listOfNotNull(active.path, active.property, active.value).joinToString("\n\n") else active.path
+                Text(text(reason) + "\n" + detail, Modifier.verticalScroll(rememberScrollState()))
             },
             confirmButton = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (!vault.conflict) TextButton({ vault.saveError = false }, colors = neutralButtonColors()) { Text(text(TextKey.KEEP_EDITING)) }
-                    TextButton({ vault.resolveConflict(true) }, enabled = !vault.busy && !vault.readOnly) {
-                        Text(text(TextKey.KEEP_COPY))
+                    if (!cell) {
+                        if (!vault.conflict) TextButton({ vault.saveError = false }, colors = neutralButtonColors()) { Text(text(TextKey.KEEP_EDITING)) }
+                        TextButton({ vault.resolveConflict(true) }, enabled = !vault.busy && !vault.readOnly) {
+                            Text(text(TextKey.KEEP_COPY))
+                        }
+                        TextButton({ vault.resolveConflict(false) }, colors = neutralButtonColors(), enabled = !vault.busy) { Text(text(TextKey.RELOAD)) }
                     }
-                    TextButton({ vault.resolveConflict(false) }, colors = neutralButtonColors(), enabled = !vault.busy) { Text(text(TextKey.RELOAD)) }
                     TextButton({ export.launch(active.path.substringAfterLast('/')) }, colors = neutralButtonColors(), enabled = !vault.busy) {
                         Text(text(TextKey.EXPORT_DRAFT))
                     }
