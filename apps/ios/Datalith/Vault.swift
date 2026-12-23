@@ -381,7 +381,18 @@ extension Entry {
       } catch VaultError.Indexing {
         self.error = text(key: .stillLoading)
       } catch VaultError.Conflict {
-        self.error = text(key: .conflict)
+        var message = text(key: .conflict)
+        if let row, let folder = request.boardColumn(column: column)?.folder,
+          let name = row.path.split(separator: "/").last
+        {
+          let target = (folder.isEmpty ? "" : folder + "/") + name
+          let files = try? await Task.detached { try core.entries() }.value
+          if let occupied = files?.first(where: { $0.path.caseInsensitiveCompare(target) == .orderedSame }) {
+            message = text(key: .occupiedPath) + occupied.path
+          }
+        }
+        guard self.core === core, self.current == current else { return }
+        self.error = message
         foreground()
       } catch VaultError.ReadOnly {
         let detail = row.flatMap { request.moveCardError(row: $0.index, column: column) }

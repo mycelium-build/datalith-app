@@ -318,3 +318,45 @@ extension BaseTests {
     }
   }
 }
+
+extension BaseTests {
+  @MainActor func testOccupiedBoardDestinationOutsideFilterPreservesBothNotes() async throws {
+    let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    for name in ["Old", "Books"] {
+      try FileManager.default.createDirectory(
+        at: root.appending(component: name), withIntermediateDirectories: true)
+    }
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = """
+      filters: 'visible == true'
+      views: [{type: kanban, name: Folder, groupBy: {property: file.folder}}]
+      """
+    let note = "---\nvisible: true\n---\nSource"
+    let files = ["Old/A.md": note, "Books/Z.md": note, "Books/A.md": "Destination", "Board.base": source]
+    for (name, value) in files { try Data(value.utf8).write(to: root.appending(path: name)) }
+    let folder = Folder(root: root)
+    let core = MobileVault(provider: folder, readOnly: false)
+    let vault = Vault(core: core, identity: root.path, folder: folder)
+    vault.name = "Folder"
+    vault.foreground()
+    let deadline = ContinuousClock.now + .seconds(10)
+    while vault.indexState == .loading && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    let catalog = try XCTUnwrap(vault.catalog)
+    vault.current = try XCTUnwrap(vault.entries.first { $0.path == "Board.base" })
+    vault.source = source
+    let request = catalog.baseView(source: source, selectedName: nil)
+    try await waitForResult(request)
+    let pages = BasePages(request, info: try XCTUnwrap(request.info()))
+    let row = try XCTUnwrap(request.rows(offset: 0, count: 10).first { $0.path == "Old/A.md" })
+    let books = try XCTUnwrap(
+      pages.groups.indices.first { request.boardColumn(column: UInt32($0))?.folder == "Books" })
+    vault.changeBoard(pages, column: UInt32(books), moving: row)
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(vault.error, text(key: .occupiedPath) + "Books/A.md")
+    XCTAssertNil(vault.baseUndo)
+    XCTAssertEqual(try core.readText(path: "Old/A.md"), note)
+    XCTAssertEqual(try core.readText(path: "Books/A.md"), "Destination")
+  }
+}
