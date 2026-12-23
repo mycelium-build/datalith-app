@@ -58,6 +58,8 @@ struct Document: View {
           .frame(maxWidth: Tokens.measure)
           .padding(.horizontal, Tokens.space4)
           .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
+      } else if let file = vault.current, file.icon == "base" {
+        BaseReader(file: file)
       } else if let file = vault.current {
         ScrollView {
           VStack(alignment: .leading, spacing: Tokens.space3) {
@@ -72,8 +74,6 @@ struct Document: View {
               Checklist(options: $options, position: $position)
             } else if file.icon == "image" {
               VaultImage(file: file).id(vault.generation)
-            } else if file.icon == "base" {
-              Text(vault.source).font(fonts.code.font()).padding(Tokens.space6)
             } else {
               Reader(source: vault.source, place: place, position: $position).padding(
                 .horizontal, Tokens.space6)
