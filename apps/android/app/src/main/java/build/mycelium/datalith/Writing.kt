@@ -207,7 +207,9 @@ private fun FindText(field: TextFieldState, close: () -> Unit) {
 }
 
 @Composable
-internal fun WritingPage(vault: Vault, editor: Editor, focus: FocusRequester) {
+internal fun WritingPage(
+    vault: Vault, editor: Editor, focus: FocusRequester, model: ReaderModel?, blocks: List<NoteBlock>, position: Passage,
+) {
     val scroll = rememberScrollState()
     val field = editor.field
     val style = LocalFonts.current.body(role = TextKey.READING).copy(color = rgba(colors().text))
@@ -216,27 +218,49 @@ internal fun WritingPage(vault: Vault, editor: Editor, focus: FocusRequester) {
     val margin = Tokens.space4 + Tokens.space1
     val density = LocalDensity.current
     val selection = field.selection
+    val source = field.text.toString()
+    val transform = styledSource(source, model)
+    var placed by remember(editor) { mutableStateOf(position.entry == null) }
+    var top by remember(editor) { mutableIntStateOf(0) }
+    LaunchedEffect(layout, placed, selection, blocks, top) {
+        val result = layout ?: return@LaunchedEffect
+        if (placed && result.layoutInput.text.text == source) {
+            snapshotFlow { scroll.value to scroll.viewportSize }.collect { (offset, height) ->
+                position.track(result, selection.end, offset - top, height, blocks)
+            }
+        }
+    }
     val reserve = with(density) { (Tokens.rowAndroid + Tokens.space4).toPx() }
     LaunchedEffect(layout, selection, scroll.viewportSize) {
         val result = layout ?: return@LaunchedEffect
         if (result.layoutInput.text.text != field.text.toString() || scroll.viewportSize == 0) return@LaunchedEffect
         val caret = result.getCursorRect(selection.end)
+        if (!placed) {
+            val anchor = position.entry ?: return@LaunchedEffect
+            val difference = caret.top.roundToInt() - anchor.y
+            top = maxOf(0, -difference)
+            scroll.scrollTo(maxOf(0, difference))
+            placed = true
+            return@LaunchedEffect
+        }
         val room = if (selection.collapsed) caret.height else maxOf(reserve, caret.height)
-        val lower = (caret.bottom + room - scroll.viewportSize).roundToInt()
-        val upper = caret.top.roundToInt()
+        val lower = (top + caret.bottom + room - scroll.viewportSize).roundToInt()
+        val upper = top + caret.top.roundToInt()
         val target = scroll.value.coerceIn(minOf(upper, lower), upper)
         if (target != scroll.value) scroll.scrollTo(target)
     }
     Column(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val viewport = maxHeight
-            val height = with(density) { (layout?.size?.height ?: 0).toDp() }
+            val height = with(density) { ((layout?.size?.height ?: 0) + top).toDp() }
             val space = if (height > viewport) maxOf(viewport * .45f, Tokens.rowAndroid + with(density) {
                 style.lineHeight.toDp()
             }) else viewport - height
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = margin)) {
+                if (top > 0) Spacer(Modifier.height(with(density) { top.toDp() }))
                 BasicTextField(field, Modifier.fillMaxWidth().focusRequester(focus),
                     inputTransformation = editor.input, readOnly = vault.busy || !vault.canEdit,
+                    outputTransformation = transform,
                     onTextLayout = { layout = it() }, textStyle = style)
                 Spacer(Modifier.fillMaxWidth().height(space).pointerInput(editor) {
                     detectTapGestures {

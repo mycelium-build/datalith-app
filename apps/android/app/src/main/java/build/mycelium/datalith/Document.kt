@@ -46,9 +46,21 @@ fun Document(vault: Vault) {
     val fonts = LocalFonts.current
     val source = vault.source
     val editor = vault.editor
+    val position = remember(file?.path) { Passage() }
+    val raw = editor?.field?.text?.toString() ?: source
+    val model = sourceModel(vault, raw)
+    val blocks = remember(model) { model?.bodyBlocks().orEmpty() }
+    val blockPadding = with(androidx.compose.ui.platform.LocalDensity.current) { Tokens.space2.roundToPx() }
     val reading = produceState<Reading?>(null, source, editor) {
         if (file?.icon == "note" && editor == null) value = withContext(Dispatchers.Default) { readNote(source) }
     }.value
+    val headers = if (reading?.properties.isNullOrEmpty()) 1 else 2
+    LaunchedEffect(editor, model, reading) {
+        if (editor == null && reading != null && model != null && position.entry != null) {
+            withFrameNanos { }
+            position.leave(state, blocks, headers, blockPadding)
+        }
+    }
     val context = LocalContext.current
     var reveal by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -102,7 +114,7 @@ fun Document(vault: Vault) {
         .then(if (scroll != null) Modifier.nestedScroll(scroll) else Modifier)) {
         if (editor != null) {
             val focus = remember { FocusRequester() }
-            WritingPage(vault, editor, focus)
+            WritingPage(vault, editor, focus, model, blocks, position)
             LaunchedEffect(editor) {
                 focus.requestFocus()
                 snapshotFlow { editor.field.text.toString() }.collect { editor.sync() }
@@ -156,10 +168,7 @@ fun Document(vault: Vault) {
                             onClick = {
                                 if (isList) vault.beginTask()
                                 else {
-                                    val headers = if (reading?.properties.isNullOrEmpty()) 1 else 2
-                                    val index = state.firstVisibleItemIndex - headers
-                                    val run = reading?.paragraphs?.getOrNull(index)?.runs?.firstOrNull()
-                                    vault.beginEditing(run?.let { source.indexOf(it.value) } ?: 0)
+                                    vault.beginEditing(position.enter(state, blocks, headers, blockPadding))
                                 }
                             }) { Pixel(if (isList) "plus" else "pen") }
                     })

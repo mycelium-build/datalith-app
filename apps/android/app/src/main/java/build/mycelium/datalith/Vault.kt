@@ -28,7 +28,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("vaults", Context.MODE_PRIVATE)
     private var folder by mutableStateOf<Folder?>(null)
     private var core: MobileVault? = null
-    internal var catalog: MobileCatalog? = null
+    internal var catalog by mutableStateOf<MobileCatalog?>(null)
         private set
     private var indexing: Job? = null
     private var verification: Job? = null
@@ -147,6 +147,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
                         index to index.state()
                     } else provider.scanning {
                         val index = previous?.also { it.refresh() } ?: session.openCatalog(identity.toString())
+                        withContext(Dispatchers.Main) { if (core === session) catalog = index }
                         while (index.state() == IndexState.LOADING) delay(50)
                         index to index.state()
                     }
