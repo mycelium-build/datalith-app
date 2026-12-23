@@ -172,4 +172,56 @@ class BasesTest {
             folder.delete(base, definition.toByteArray())
         }
     }
+
+    @Test fun invalidDefinitionCanBeSavedReopenedAndUndone() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val folder = Folder(compose.activity, tree)
+        val path = "${UUID.randomUUID()}.base"
+        val definition = "views:\n  - type: table\n    name: My table\n    order: [file.name]\n"
+        val invalid = "# draft 🌿\nviews: [\n"
+        val repaired = definition.replace("My table", "Repaired")
+        folder.create(path, false, definition.toByteArray())
+        try {
+            session { vault ->
+                compose.runOnIdle { vault.open(tree) }
+                show(vault, path)
+                visible("My table")
+                fun change(value: String) {
+                    button(TextKey.EDIT).performClick()
+                    await { vault.editing && !vault.busy }
+                    compose.onNode(hasSetTextAction()).performTextReplacement(value)
+                    await { vault.draft?.value == value }
+                }
+                fun save(value: String) {
+                    button(TextKey.SAVE).performClick()
+                    await { !vault.busy && !vault.editing && vault.source == value }
+                    folder.list()
+                    assertEquals(value, String(folder.read(path)))
+                }
+                change(invalid)
+                val issue = requireNotNull(validateBase(invalid)).description()
+                visible(issue)
+                save(invalid)
+                visible(issue)
+                compose.runOnIdle { vault.select(vault.entries.first { it.icon == "note" }) }
+                await { !vault.busy && vault.current?.icon == "note" }
+                compose.runOnIdle { vault.previous() }
+                await { !vault.busy && vault.current?.path == path }
+                visible(issue)
+                change(repaired)
+                button(TextKey.VIEWS).performClick()
+                visible("Repaired")
+                save(repaired)
+                visible("Repaired")
+                compose.onNodeWithText(text(TextKey.UNDO)).performClick()
+                await { !vault.busy && vault.source == invalid }
+                visible(issue)
+                folder.list()
+                assertEquals(invalid, String(folder.read(path)))
+            }
+        } finally {
+            folder.list()
+            folder.delete(path, folder.read(path))
+        }
+    }
 }

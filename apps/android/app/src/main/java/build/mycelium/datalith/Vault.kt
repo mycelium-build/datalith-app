@@ -641,7 +641,16 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         val target = core ?: return false
         check(active.path == current?.path && active.expected == source)
         try {
-            withContext(Dispatchers.IO) { target.save(active.path, active.expected, value) }
+            val definition = current?.icon == "base"
+            val change = withContext(Dispatchers.IO) {
+                if (definition && validateBase(value) == null) {
+                    target.editBase(active.path, active.expected, value).also { it.save() }
+                } else {
+                    target.save(active.path, active.expected, value)
+                    null
+                }
+            }
+            if (core === target && definition) lastEdit = change
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -724,6 +733,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     internal fun undoBaseChange() = perform {
         val edit = lastEdit ?: return@perform
         withContext(Dispatchers.IO) { edit.undo() }
+        if (edit.path() == current?.path) source = edit.original()
         lastEdit = null
         generation++
         settle()

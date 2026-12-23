@@ -49,11 +49,16 @@ private data class Selection(val source: String, val range: TextRange) {
         return EditorChange(source.substring(0, offset) + marker + source.substring(offset), start + count, end + count)
     }
 
-    fun edit(key: TextKey): EditorChange? = when (key) {
+    fun edit(key: TextKey, markdown: Boolean): EditorChange? = when (key) {
+        TextKey.COLON, TextKey.DASH -> {
+            val value = source.replaceRange(range.min, range.max, if (key == TextKey.COLON) ":" else "-")
+            EditorChange(value, start + 1u, start + 1u)
+        }
         TextKey.BOLD -> formatSelection(source, start, end, NoteFormat.BOLD)
         TextKey.ITALIC -> formatSelection(source, start, end, NoteFormat.ITALIC)
         TextKey.LINK -> formatSelection(source, start, end, NoteFormat.WIKI_LINK)
-        TextKey.INDENT, TextKey.OUTDENT -> indentList(source, start, end, key == TextKey.OUTDENT)
+        TextKey.INDENT, TextKey.OUTDENT -> if (markdown) indentList(source, start, end, key == TextKey.OUTDENT)
+            else indentYaml(source, range, key == TextKey.OUTDENT)
         TextKey.HEADING -> prefix("# ")
         TextKey.ADD_TASK -> prefix("- [ ] ")
         else -> null
@@ -96,7 +101,7 @@ internal fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester) {
             else -> scope.launch {
                 val change = withContext(Dispatchers.Default) {
                     if (link != null) runCatching { catalog?.acceptLink(path, current.source, current.start, link.path) }.getOrNull()
-                    else current.edit(key)
+                    else current.edit(key, editor.markdown)
                 }
                 if (change != null && vault.editor === editor && !vault.busy && vault.canEdit &&
                     field.selection == current.range && field.text.toString() == current.source) editor.apply(change)
@@ -130,7 +135,13 @@ internal fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester) {
                     Pixel(icon, tint = tint)
                 } else {
                     val italic = key == TextKey.ITALIC
-                    val label = when (key) { TextKey.BOLD -> "B"; TextKey.ITALIC -> "I"; else -> "H" }
+                    val label = when (key) {
+                        TextKey.BOLD -> "B"
+                        TextKey.ITALIC -> "I"
+                        TextKey.COLON -> ":"
+                        TextKey.DASH -> "-"
+                        else -> "H"
+                    }
                     Text(label, color = tint, style = LocalFonts.current.body(bold = !italic),
                         fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal)
                 }
@@ -160,6 +171,11 @@ internal fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester) {
                     command(TextKey.HEADING, selected = active?.heading == true)
                     command(TextKey.ADD_TASK, "todo", active?.task == true)
                 }
+            } else {
+                command(TextKey.COLON)
+                command(TextKey.DASH)
+                command(TextKey.OUTDENT, "arrow-left")
+                command(TextKey.INDENT, "arrow-right")
             }
             command(TextKey.FIND_IN_NOTE, "search")
         }
@@ -212,7 +228,7 @@ internal fun WritingPage(
 ) {
     val scroll = rememberScrollState()
     val field = editor.field
-    val style = LocalFonts.current.body(role = TextKey.READING).copy(color = rgba(colors().text))
+    val style = LocalFonts.current.body(role = if (editor.markdown) TextKey.READING else TextKey.CODE).copy(color = rgba(colors().text))
     var layout by remember(editor) { mutableStateOf<TextLayoutResult?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
     val margin = Tokens.space4 + Tokens.space1
@@ -250,6 +266,7 @@ internal fun WritingPage(
         if (target != scroll.value) scroll.scrollTo(target)
     }
     Column(Modifier.fillMaxSize()) {
+        if (!editor.markdown) Definition(vault, source)
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val viewport = maxHeight
             val height = with(density) { ((layout?.size?.height ?: 0) + top).toDp() }
@@ -274,5 +291,57 @@ internal fun WritingPage(
             }
         }
         WritingBar(vault, editor, focus)
+    }
+}
+
+internal fun indentYaml(source: String, range: TextRange, remove: Boolean): EditorChange {
+    val result = StringBuilder(source)
+    var first = range.min
+    var last = range.max
+    var line = source.lastIndexOf('\n', maxOf(first, last - 1) - 1) + 1
+    while (true) {
+        val count = if (remove) {
+            val spaces = when {
+                source.startsWith("  ", line) -> 2
+                source.startsWith(" ", line) || source.startsWith("\t", line) -> 1
+                else -> 0
+            }
+            result.delete(line, line + spaces)
+            -spaces
+        } else {
+            result.insert(line, "  ")
+            2
+        }
+        if (first >= line) first = maxOf(line, first + count)
+        last = maxOf(line, last + count)
+        if (line <= range.min) break
+        line = source.lastIndexOf('\n', line - 2) + 1
+    }
+    return EditorChange(result.toString(), first.toUInt(), last.toUInt())
+}
+
+@Composable
+private fun ColumnScope.Definition(vault: Vault, source: String) {
+    val file = vault.current ?: return
+    var preview by remember { mutableStateOf(false) }
+    var checked by remember { mutableStateOf(source) }
+    var issue by remember { mutableStateOf<BaseIssue?>(null) }
+    LaunchedEffect(source) {
+        kotlinx.coroutines.delay(150)
+        issue = withContext(Dispatchers.Default) { validateBase(source) }
+        checked = source
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.space3), verticalAlignment = Alignment.CenterVertically) {
+        Text(file.title, Modifier.weight(1f), style = LocalFonts.current.body(16, bold = true),
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Tool(if (preview) TextKey.CLOSE else TextKey.VIEWS, if (preview) "close" else "eye") { preview = !preview }
+    }
+    if (preview) {
+        Box(Modifier.fillMaxWidth().weight(.85f)) { BasePage(vault, file, checked) }
+        HorizontalDivider()
+    } else issue?.let {
+        Text(it.description(), Modifier.fillMaxWidth().heightIn(max = Tokens.rowAndroid * 2)
+            .background(MaterialTheme.colorScheme.errorContainer).verticalScroll(rememberScrollState()).padding(Tokens.space2),
+            color = MaterialTheme.colorScheme.onErrorContainer, style = LocalFonts.current.body(14))
     }
 }

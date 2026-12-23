@@ -53,14 +53,13 @@ internal fun RenameBase(vault: Vault, file: Entry) {
 }
 
 @Composable
-internal fun BasePage(vault: Vault, file: Entry) {
+internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) {
     val catalog = vault.catalog
     var name by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
-    val source = vault.source
     val list = key(name) { rememberLazyListState() }
     val horizontal = key(name) { rememberScrollState() }
-    val generation = vault.generation
+    val generation = if (vault.editing) 0 else vault.generation
     val current = vault.cell
     val request = remember(catalog, name, source, generation) {
         current?.page?.request ?: catalog?.baseView(source, name)
@@ -186,7 +185,7 @@ private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: Lazy
                         },
                             verticalAlignment = Alignment.CenterVertically) {
                             if (needsLink) {
-                                IconButton({ vault.openRow(row) }, Modifier.semantics { contentDescription = row.path }) { Pixel("note") }
+                                IconButton({ vault.openRow(row) }, Modifier.semantics { contentDescription = row.path }, enabled = !vault.composing) { Pixel("note") }
                             }
                             if (!table) {
                                 val marker = when (info.markers) {
@@ -279,7 +278,7 @@ private fun BaseValue(vault: Vault, page: BaseRows, row: BaseRecord, index: Int,
     }
     val name = column.source == "file.name"
     val style = LocalFonts.current.body(16, bold = name)
-    val modifier = Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid).clickable(enabled = input == null && !vault.busy) {
+    val modifier = Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid).clickable(enabled = input == null && !vault.composing && !vault.busy) {
         if (name) vault.openRow(row)
         else vault.beginCell(page, row, index)
     }.padding(Tokens.space2).wrapContentHeight()
