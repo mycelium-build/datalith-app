@@ -19,6 +19,7 @@ use verification::Verification;
 pub use verification::{VerificationProgress, VerificationState};
 
 const MAX_READS: usize = 8;
+const READ_TIMEOUT: Duration = Duration::from_secs(2);
 const BATCH_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Eq, PartialEq, uniffi::Enum)]
@@ -70,10 +71,21 @@ impl MobileVault {
         }
     }
 
-    fn scan_read(&self, path: &Path) -> Option<String> {
+    fn scan_read(&self, path: &Path, ready: &impl Fn() -> bool) -> Option<String> {
         {
-            let mut active = self.reading.lock().ok()?;
-            if active.len() >= MAX_READS || !active.insert(path.to_owned()) {
+            // A read admitted before pause can still be in the provider.
+            // Wait for that path only, without holding the mutation lock.
+            let (mut active, wait) = self
+                .read_finished
+                .wait_timeout_while(self.reading.lock().ok()?, READ_TIMEOUT, |paths| {
+                    paths.contains(path)
+                })
+                .ok()?;
+            if wait.timed_out()
+                || active.len() >= MAX_READS
+                || !ready()
+                || !active.insert(path.to_owned())
+            {
                 return None;
             }
         }
@@ -83,6 +95,7 @@ impl MobileVault {
             .ok()
             .and_then(|b| String::from_utf8(b).ok());
         self.reading.lock().ok()?.remove(path);
+        self.read_finished.notify_all();
         result
     }
 
@@ -123,7 +136,7 @@ impl MobileVault {
                         if vault.mutation.lock().is_err() || !ready() {
                             break;
                         }
-                        let body = vault.scan_read(&path);
+                        let body = vault.scan_read(&path, &ready);
                         if sender.send((path, body)).is_err() {
                             break;
                         }
@@ -211,7 +224,7 @@ impl MobileVault {
         let receiver = self.read_batch(&waiting, MAX_READS, None, || true)?;
         let mut bytes = 0usize;
         while !waiting.is_empty() {
-            let Ok((path, body)) = receiver.recv_timeout(Duration::from_secs(2)) else {
+            let Ok((path, body)) = receiver.recv_timeout(READ_TIMEOUT) else {
                 // Foreign callbacks cannot be cancelled. Abandon this receiver,
                 // keep their slots reserved and retry missing paths next scan.
                 for path in waiting {

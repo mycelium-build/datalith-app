@@ -377,6 +377,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     drop(docs);
     check_weak_metadata();
     check_verification_cursor();
+    check_paused_callback();
     check_verification_save();
     check_scan_parallelism();
     check_canonical_links();
@@ -2163,7 +2164,12 @@ fn check_verification_cursor() {
     );
     catalog.set_verification_paused(true);
     drop(catalog);
-    std::thread::sleep(Duration::from_millis(100));
+    // Every outstanding callback owns the session. Wait until only this
+    // test retains it before counting reads from the next opening.
+    while Arc::strong_count(&vault) != 1 {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::yield_now();
+    }
     probe.paths.lock().unwrap().clear();
     let catalog = vault.open_catalog("resume").unwrap();
     assert_eq!(wait(&catalog), IndexState::Ready);
@@ -2174,6 +2180,14 @@ fn check_verification_cursor() {
     }
     let paths = probe.paths.lock().unwrap().clone();
     assert_eq!(paths.len(), 64);
+    assert_eq!(
+        paths
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        64
+    );
+    assert_eq!(catalog.skipped_files(), Vec::<String>::new());
     assert!(paths.iter().take(4).all(|p| p.as_str() < "60.md"));
     assert!(paths.contains(&"63.md".to_string()));
     drop(catalog);
@@ -2224,6 +2238,53 @@ fn check_verification_save() {
     assert!(catalog.search("plum").unwrap().is_empty());
     assert_eq!(catalog.search("banana").unwrap().len(), 1);
     assert_eq!(fs::read(file).unwrap(), b"banana");
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_paused_callback() {
+    use datalith_mobile::VerificationState;
+    use std::time::{Duration, Instant};
+    let dir = scratch("verify-flight");
+    for i in 0..8 {
+        fs::write(dir.join(format!("{i}.md")), "fruit").unwrap();
+    }
+    let probe = Arc::new(ReadProbe {
+        weak: true,
+        ..ReadProbe::default()
+    });
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            probe: Some(probe.clone()),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.open_catalog("verify-flight").unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    let hold = Arc::new(std::sync::Barrier::new(2));
+    *probe.hold.lock().unwrap() = Some(hold.clone());
+    catalog.refresh().unwrap();
+    hold.wait();
+    catalog.set_verification_paused(true);
+    assert_eq!(
+        catalog.verification_remaining().state,
+        VerificationState::Paused
+    );
+    catalog.set_verification_paused(false);
+    let start = Instant::now();
+    while catalog.verification_remaining().remaining > 1 {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    hold.wait();
+    while catalog.verification_remaining().remaining > 0 {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(catalog.skipped_files(), Vec::<String>::new());
+    assert_eq!(catalog.search("fruit").unwrap().len(), 8);
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

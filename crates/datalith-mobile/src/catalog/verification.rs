@@ -117,9 +117,13 @@ impl MobileCatalog {
             .as_ref()
             .map(|text| <[u8; 32]>::from(Sha256::digest(text)));
         let session = self.session.as_ref().ok_or(VaultError::Unavailable)?;
-        let Ok(guard) = session.mutation.try_lock() else {
-            return Ok(false);
-        };
+        // Other readers briefly take this lock before dispatch. Contention
+        // alone must not restart the queue over their in-flight reads. Wait
+        // behind any writer, then check whether this result still applies.
+        let guard = session
+            .mutation
+            .lock()
+            .map_err(|_| VaultError::Unavailable)?;
         {
             let state = self
                 .verification
@@ -257,7 +261,7 @@ fn verify(owner: &Weak<MobileCatalog>, generation: u64) {
             return;
         };
         while !paths.is_empty() && ready() {
-            let result = receiver.recv_timeout(Duration::from_secs(2));
+            let result = receiver.recv_timeout(super::READ_TIMEOUT);
             if !ready() {
                 break;
             }
