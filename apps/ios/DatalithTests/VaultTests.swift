@@ -31,4 +31,36 @@ final class VaultTests: XCTestCase {
     XCTAssertEqual(try folder.read(path: "A.md"), original)
     XCTAssertEqual(try manager.contentsOfDirectory(atPath: root.path), ["A.md"])
   }
+
+  func testHiddenChildrenAndLinksPreventPartialDeletion() async throws {
+    let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    let manager = FileManager.default
+    let hidden = root.appending(path: "W/.hidden")
+    try manager.createDirectory(at: hidden, withIntermediateDirectories: true)
+    defer { try? manager.removeItem(at: root) }
+    let dotFile = root.appending(path: "W/.private")
+    try Data("private".utf8).write(to: dotFile)
+    try Data("secret".utf8).write(to: hidden.appending(component: "secret.md"))
+    try manager.createSymbolicLink(at: root.appending(path: "W/link"), withDestinationURL: root)
+    let folder = Folder(root: root)
+    let source = Data("visible".utf8)
+    try folder.create(path: "W/A.md", folder: false, data: source)
+    let paths = try folder.list().map(\.path)
+    XCTAssertTrue(paths.contains("W/.private"))
+    XCTAssertTrue(paths.contains("W/.hidden"))
+    XCTAssertTrue(paths.contains("W/.unlisted"))
+    XCTAssertFalse(paths.contains("W/.hidden/secret.md"))
+    let session = MobileVault(provider: folder, readOnly: false)
+    XCTAssertEqual(try session.entries().map(\.path), ["W", "W/A.md"])
+    let index = try session.openCatalog(identity: root.path)
+    XCTAssertThrowsError(try index.deleteItem(path: "W")) {
+      XCTAssertEqual($0 as? VaultError, .UnlistedChildren)
+    }
+    XCTAssertEqual(try folder.read(path: "W/A.md"), source)
+    XCTAssertEqual(try Data(contentsOf: dotFile), Data("private".utf8))
+    XCTAssertEqual(
+      try Data(contentsOf: hidden.appending(component: "secret.md")), Data("secret".utf8))
+    XCTAssertEqual(
+      try manager.destinationOfSymbolicLink(atPath: root.appending(path: "W/link").path), root.path)
+  }
 }

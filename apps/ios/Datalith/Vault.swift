@@ -298,7 +298,8 @@ struct Recent: Codable, Identifiable {
             deleted = entry.title
           }
         }
-        self.error = text(key: .unavailable)
+        self.error = text(
+          key: (error as? VaultError) == .UnlistedChildren ? .unlistedChildren : .unavailable)
       }
     }
   }
@@ -342,13 +343,24 @@ final class Folder: DocumentProvider {
   func list() throws -> [DocumentInfo] {
     var entries: [DocumentInfo] = []
     func visit(_ dir: URL, prefix: String) throws {
-      let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey]
+      let keys: Set<URLResourceKey> = [
+        .isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .isHiddenKey,
+      ]
       for child in try FileManager.default.contentsOfDirectory(
-        at: dir, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
+        at: dir, includingPropertiesForKeys: Array(keys), options: [])
       {
         let info = try child.resourceValues(forKeys: keys)
-        if info.isSymbolicLink == true { continue }
         let path = prefix + child.lastPathComponent
+        if child.lastPathComponent.hasPrefix(".") {
+          entries.append(DocumentInfo(path: path, folder: info.isDirectory == true))
+          continue
+        }
+        if info.isHidden == true || info.isSymbolicLink == true
+          || (info.isRegularFile != true && info.isDirectory != true)
+        {
+          entries.append(DocumentInfo(path: prefix + ".unlisted", folder: false))
+          continue
+        }
         if info.isDirectory == true {
           entries.append(DocumentInfo(path: path, folder: true))
           try visit(child, prefix: path + "/")
