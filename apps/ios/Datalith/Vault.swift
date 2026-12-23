@@ -446,7 +446,10 @@ extension Entry {
     busy = true
     let original = source
     Task {
-      defer { busy = false }
+      defer {
+        if autosave == nil && newTitle == nil { editing = false }
+        busy = false
+      }
       guard await prepare([current.path]), self.core === core, self.current == current else { return }
       do {
         let latest = try await Task.detached { try core.readText(path: current.path) }.value
@@ -1214,7 +1217,11 @@ extension Entry {
     busy = true
     cancelDownload()
     Task { @MainActor in
-      defer { busy = false }
+      var startBody = false
+      defer {
+        busy = false
+        if startBody { beginEditing() }
+      }
       do {
         if let folder {
           let paths = try await Task.detached { try folder.dependencies(of: action) }.value
@@ -1270,8 +1277,7 @@ extension Entry {
           if enteringBody { newTitle = nil }
           self.current = item
           if enteringBody {
-            busy = false
-            beginEditing()
+            startBody = true
           } else {
             select(item)
           }

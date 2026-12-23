@@ -173,3 +173,119 @@ extension ReviewTests {
     XCTAssertEqual(NSRange(sourceStart: 4, sourceEnd: 8, limit: 8), NSRange(location: 4, length: 4))
   }
 }
+
+extension ReviewTests {
+  @MainActor func testFailedOrCancelledPreparationAfterTitleLeavesReadingAvailable() async throws {
+    for cancel in [false, true] {
+      let provider = Folder(
+        root: root, cloud: { _ in CloudItem(status: .downloaded) },
+        requestDownload: { _ in if !cancel { throw URLError(.notConnectedToInternet) } })
+      let core = MobileVault(provider: provider, readOnly: false)
+      let vault = Vault(core: core, identity: identity, folder: provider)
+      let note = try XCTUnwrap(try core.entries().first)
+      vault.current = note
+      vault.source = "Original"
+      vault.editing = true
+      vault.newTitle = note.title
+      vault.newTitle = nil
+      vault.beginEditing()
+      if cancel {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while vault.downloading == nil && ContinuousClock.now < deadline {
+          try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(vault.downloading, note.path)
+        vault.cancelDownload()
+      }
+      while vault.busy { await Task.yield() }
+      XCTAssertNil(vault.autosave)
+      XCTAssertFalse(vault.editing)
+      XCTAssertEqual(vault.error, cancel ? nil : text(key: .currentUnavailable))
+      XCTAssertEqual(vault.source, "Original")
+    }
+  }
+
+  @MainActor func testChangedTaskListCannotStartStaleEdit() async throws {
+    let list = root.appending(component: "Tasks.todotxt")
+    try Data("External".utf8).write(to: list)
+    let provider = Folder(root: root)
+    let core = MobileVault(provider: provider, readOnly: false)
+    let vault = Vault(core: core, identity: identity, folder: provider)
+    vault.current = try XCTUnwrap(try core.entries().first { $0.path == "Tasks.todotxt" })
+    vault.source = "Earlier"
+    vault.prepareEditor { XCTFail("Stale list entered editing") }
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(vault.source, "External")
+    XCTAssertEqual(vault.error, text(key: .conflict))
+    XCTAssertFalse(vault.editing)
+  }
+}
+
+extension ReviewTests {
+  @MainActor func testOldCopyNoticeAndCurrentVersionArrival() async throws {
+    let ready = root.appending(component: ".ready")
+    let provider = Folder(
+      root: root, cloud: { _ in
+        CloudItem(status: FileManager.default.fileExists(atPath: ready.path) ? .current : .downloaded)
+      }, requestDownload: { _ in })
+    let core = MobileVault(provider: provider, readOnly: false)
+    let vault = Vault(core: core, identity: identity, folder: provider)
+    vault.entries = try core.entries()
+    let entry = try XCTUnwrap(vault.entries.first)
+    vault.select(entry)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while vault.current == nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertTrue(vault.olderCopy)
+    XCTAssertEqual(vault.source, "Original")
+    try Data("From the Mac".utf8).write(to: file)
+    try Data().write(to: ready)
+    while (vault.olderCopy || vault.source != "From the Mac"), ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertFalse(vault.olderCopy)
+    XCTAssertEqual(vault.source, "From the Mac")
+    XCTAssertEqual(vault.current, entry)
+    XCTAssertFalse(vault.editing)
+  }
+}
+
+extension ReviewTests {
+  @MainActor func testSuccessfulTitleChangeKeepsEditorAndWritesToRenamedNote() async throws {
+    let provider = Folder(root: root)
+    let session = MobileVault(provider: provider, readOnly: false)
+    let vault = Vault(core: session, identity: identity, folder: provider)
+    vault.name = "Review"
+    defer {
+      UserDefaults.standard.removeObject(forKey: "lastFile:" + identity)
+      UserDefaults.standard.removeObject(forKey: "folders:" + identity)
+      try? FileManager.default.removeItem(
+        at: Autosave.journalURL(identity: identity, path: "Title.md", directory: .applicationSupportDirectory))
+    }
+    vault.foreground()
+    let deadline = ContinuousClock.now + .seconds(5)
+    while vault.indexState == .loading && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let entry = try XCTUnwrap(vault.entries.first)
+    vault.current = entry
+    vault.source = "Original"
+    vault.editing = true
+    vault.newTitle = "Title"
+    vault.perform(.rename(entry, "Title.md"))
+    while vault.busy && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertNil(vault.newTitle)
+    XCTAssertEqual(vault.current?.path, "Title.md")
+    XCTAssertTrue(vault.editing)
+    let editor = try XCTUnwrap(vault.autosave)
+    editor.edit("Body")
+    vault.finishEditing()
+    while vault.busy { await Task.yield() }
+    XCTAssertFalse(vault.editing)
+    XCTAssertEqual(try session.readText(path: "Title.md"), "Body")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+  }
+}
