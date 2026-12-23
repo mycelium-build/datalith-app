@@ -412,8 +412,11 @@ struct BaseReader: View {
               Button {
                 vault.changeBoard(pages, column: target)
               } label: {
-                commandLabel(.new, "plus")
-              }.frame(minHeight: Tokens.rowIos).disabled(reason != nil)
+                commandLabel(.new, "plus").frame(minHeight: Tokens.rowIos)
+              }
+              .accessibilityValue(group.label)
+              .layoutPriority(1)
+              .disabled(reason != nil)
               if let reason { Text(reason).foregroundStyle(.secondary).font(.caption) }
               ScrollView {
                 LazyVStack(alignment: .leading, spacing: Tokens.space3) {
@@ -428,23 +431,6 @@ struct BaseReader: View {
           }
         }.scrollTargetLayout()
       }.scrollTargetBehavior(.viewAligned(limitBehavior: single ? .alwaysByOne : .automatic))
-    }
-    .toolbar {
-      ToolbarItem(placement: .bottomBar) {
-        Menu {
-          ForEach(pages.groups.indices, id: \.self) { i in
-            let reason = pages.createReason(UInt32(i))
-            Button {
-              vault.changeBoard(pages, column: UInt32(i))
-            } label: {
-              Text(pages.groups[i].label)
-              if let reason { Text(reason) }
-            }.disabled(reason != nil)
-          }
-        } label: {
-          commandLabel(.newCard, "plus")
-        }
-      }
     }
   }
 
