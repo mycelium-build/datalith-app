@@ -82,8 +82,10 @@ struct Document: View {
             } else if file.icon == "image" {
               VaultImage(file: file).id(vault.generation)
             } else {
-              Reader(source: vault.source, place: place, headings: $headings, position: $position).padding(
-                .horizontal, Tokens.space6)
+              Reader(
+                source: vault.source, place: place, headings: $headings, position: $position,
+                visible: !searching && !vault.drawer
+              ).padding(.horizontal, Tokens.space6)
             }
           }.frame(maxWidth: Tokens.measure, alignment: .leading).padding(.vertical, Tokens.space6)
             .padding(.bottom, readingRoom)

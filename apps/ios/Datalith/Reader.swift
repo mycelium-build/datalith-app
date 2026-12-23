@@ -211,7 +211,7 @@ struct Reader: View {
   @State private var rendered: NoteRequest?
   @State private var haptic = 0
   @State private var media = NSCache<NSString, UIImage>()
-  @State private var approvedImages = Set<Destination>()
+  let visible: Bool
   @State private var marked: UInt64?
   @State private var reading: ReaderModel?
   @State private var rows: [NoteRow] = []
@@ -237,9 +237,6 @@ struct Reader: View {
         return (model, NoteRow.rows(model.blocks))
       }.value
       guard !Task.isCancelled else { return }
-      if rendered?.index !== request.index || rendered?.path != request.path {
-        approvedImages = []
-      }
       if rendered?.index !== request.index || rendered?.generation != request.generation {
         media = NSCache()
         media.totalCostLimit = 32 * 1024 * 1024
@@ -391,7 +388,7 @@ struct Reader: View {
           if let destination = parts[i].media {
             NoteImage(
               destination: destination, label: parts[i].value, request: rendered, cache: media,
-              approved: $approvedImages)
+              noteVisible: visible)
               .frame(width: table ? Tokens.space12 : nil)
               .id(ImageKey(destination: destination, cache: ObjectIdentifier(media)))
           } else if i == 0 || parts[i - 1].media != nil {
@@ -512,7 +509,8 @@ struct NoteImage: View {
   let label: String
   let request: NoteRequest
   let cache: NSCache<NSString, UIImage>
-  @Binding var approved: Set<Destination>
+  let noteVisible: Bool
+  @Environment(\.scenePhase) private var phase
   var cover: BaseCardLayout? = nil
   @Environment(\.openURL) private var openURL
   @State private var ratio: CGFloat?
@@ -524,23 +522,25 @@ struct NoteImage: View {
 
   private var external: URL? {
     guard case .external(let raw) = destination else { return nil }
-    return URL(string: raw)
+    guard let url = URL(string: raw), ["http", "https"].contains(url.scheme?.lowercased()),
+      url.host?.isEmpty == false, url.user == nil, url.password == nil else { return nil }
+    return url
   }
 
   private var permitted: Bool {
     switch destination {
-    case .external: return approved.contains(destination)
+    case .external:
+      return RemoteImage.permitted(external, noteVisible: noteVisible, cover: cover != nil)
     default: return true
     }
   }
 
   private var placeholder: some View {
     Button {
-      if let url = external, url.scheme?.lowercased() == "http" {
+      if let url = external, !permitted {
         openURL(url)
       } else {
         failed = false
-        approved.insert(destination)
       }
     } label: {
       VStack {
@@ -597,8 +597,11 @@ struct NoteImage: View {
       }
     }
     .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
-    .task(id: visible && permitted && !failed) {
-      guard visible, permitted, !failed else { if !preview { bitmap = nil }; return }
+    .task(id: visible && permitted && !failed && phase == .active) {
+      guard visible, permitted, !failed, phase == .active else {
+        if !preview { bitmap = nil }
+        return
+      }
       guard let index = request.index else { return }
       let key = "\(destination)" as NSString
       if let cached = cache.object(forKey: key) {
@@ -652,6 +655,11 @@ struct NoteImage: View {
 
 final class RemoteImage: NSObject, URLSessionTaskDelegate {
   static let byteLimit = 12 * 1024 * 1024
+
+  static func permitted(_ url: URL?, noteVisible: Bool, cover: Bool) -> Bool {
+    guard noteVisible, !cover, let url else { return false }
+    return request(url) != nil
+  }
 
   static func canDecode(width: Int, height: Int) -> Bool {
     (1...16384).contains(width) && (1...16384).contains(height) && width * height <= 40_000_000

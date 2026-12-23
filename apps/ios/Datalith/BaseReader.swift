@@ -8,7 +8,6 @@ struct BaseReader: View {
   @ScaledMetric private var propertyWidth = Tokens.measure / 6
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.horizontalSizeClass) private var sizeClass
-  @State private var approvedImages = Set<Destination>()
   @State private var media = NSCache<NSString, UIImage>()
   let file: Entry
   @State private var selected: String?
@@ -489,7 +488,7 @@ struct BaseReader: View {
       if let destination = row.image {
         NoteImage(
           destination: destination, label: name, request: input, cache: media,
-          approved: $approvedImages, cover: layout
+          noteVisible: false, cover: layout
         )
         .id(destination)
       }

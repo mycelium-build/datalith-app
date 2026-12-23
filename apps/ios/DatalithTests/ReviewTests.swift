@@ -585,3 +585,17 @@ extension ReviewTests {
     XCTAssertTrue(catalog.reader(current: "Note.md", source: "Body").headings.isEmpty)
   }
 }
+
+extension ReviewTests {
+  func testAutomaticRemoteImagesAreLimitedToTheVisibleNote() throws {
+    let https = try XCTUnwrap(URL(string: "https://example.invalid/title.png"))
+    let http = try XCTUnwrap(URL(string: "http://example.invalid/title.png"))
+    XCTAssertTrue(RemoteImage.permitted(https, noteVisible: true, cover: false))
+    XCTAssertFalse(RemoteImage.permitted(http, noteVisible: true, cover: false))
+    XCTAssertFalse(RemoteImage.permitted(https, noteVisible: false, cover: false))
+    XCTAssertFalse(RemoteImage.permitted(https, noteVisible: true, cover: true))
+    XCTAssertFalse(RemoteImage.permitted(nil, noteVisible: true, cover: false))
+    XCTAssertFalse(RemoteImage.permitted(
+      URL(string: "https://user@example.invalid/title.png"), noteVisible: true, cover: false))
+  }
+}
