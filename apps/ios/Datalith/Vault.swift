@@ -7,6 +7,7 @@ struct Recent: Codable, Identifiable {
   let name: String
   let location: String
   let bookmark: Data
+  var hidden: Bool?
 
   func resolve() throws -> URL {
     var stale = false
@@ -17,12 +18,12 @@ struct Recent: Codable, Identifiable {
   static func identify(_ url: URL, among recents: [Recent], reopening: String? = nil) throws
     -> Recent
   {
-    let identity =
-      reopening
-      ?? recents.first { recent in
-        guard let previous = try? recent.resolve() else { return false }
-        return previous.standardizedFileURL == url.standardizedFileURL
-      }?.id
+    let known = recents.first { recent in
+      guard let previous = try? recent.resolve() else { return false }
+      return previous.standardizedFileURL == url.standardizedFileURL
+    }
+    if let reopening, let known, known.id != reopening { throw VaultError.Conflict }
+    let identity = reopening ?? known?.id
     return Recent(
       id: identity ?? UUID().uuidString, name: url.lastPathComponent,
       location: FileManager.default.displayName(atPath: url.deletingLastPathComponent().path),
@@ -211,11 +212,28 @@ struct Recent: Codable, Identifiable {
   }
   var adding: Bool { taskDraft != nil && !taskEditing }
   var composing: Bool { editing || adding }
-  var recents =
+  private var knownVaults =
     (try? JSONDecoder().decode(
       [Recent].self, from: UserDefaults.standard.data(forKey: "recents") ?? Data())) ?? []
   {
-    didSet { UserDefaults.standard.set(try? JSONEncoder().encode(recents), forKey: "recents") }
+    didSet { UserDefaults.standard.set(try? JSONEncoder().encode(knownVaults), forKey: "recents") }
+  }
+  var recents: [Recent] {
+    get { knownVaults.filter { $0.hidden != true } }
+    set {
+      let visible = Set(newValue.map(\.id))
+      let removed = knownVaults.filter { !visible.contains($0.id) }
+      knownVaults = newValue + removed.map {
+        var hidden = $0
+        hidden.hidden = true
+        return hidden
+      }
+    }
+  }
+  private(set) var lostVault: Recent?
+  private func accessLost(_ id: String?) {
+    lostVault = knownVaults.first { $0.id == id }
+    lostAccess = true
   }
   private var folder: Folder?
   private var root: URL? { folder?.root }
@@ -349,7 +367,7 @@ struct Recent: Codable, Identifiable {
     Task {
       let accessible = await Task.detached { (try? session.entries()) != nil }.value
       guard core === session else { return }
-      if !accessible { lostAccess = true } else { error = text(key: .unavailable) }
+      if !accessible { accessLost(activeID) } else { error = text(key: .unavailable) }
     }
   }
 
@@ -408,7 +426,7 @@ struct Recent: Codable, Identifiable {
     load(reopening: recent.id) { try recent.resolve() }
   }
 
-  func open(_ url: URL) { load { url } }
+  func open(_ url: URL, continuing recent: Recent? = nil) { load(reopening: recent?.id) { url } }
 
   private func load(reopening: String? = nil, _ resolve: @escaping () throws -> URL) {
     guard !busy else { return }
@@ -420,7 +438,7 @@ struct Recent: Codable, Identifiable {
         loading = false
       }
       do {
-        let known = recents
+        let known = knownVaults
         let (provider, recent, locked, session, tree) = try await Task.detached {
           let url = try resolve()
           guard url.startAccessingSecurityScopedResource() else { throw VaultError.Unavailable }
@@ -455,8 +473,10 @@ struct Recent: Codable, Identifiable {
         drawer = true
         restoreFile()
         refreshIndex()
+      } catch VaultError.Conflict {
+        error = text(key: .conflict)
       } catch {
-        lostAccess = true
+        accessLost(reopening)
       }
     }
   }

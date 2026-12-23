@@ -8,6 +8,8 @@ struct FirstLaunch: View {
   @State private var fonts = Typography()
   @State private var backgrounded = false
   @State private var picking = false
+  @State private var reconnecting: Recent?
+  @State private var picked: URL?
   var body: some View {
     let colors = palette(dark: scheme == .dark)
     SlidingDrawer(picking: $picking)
@@ -36,7 +38,10 @@ struct FirstLaunch: View {
         text(key: .lostAccess),
         isPresented: Binding(get: { vault.lostAccess }, set: { vault.lostAccess = $0 })
       ) {
-        Button(text(key: .pickAgain)) { picking = true }
+        Button(text(key: .pickAgain)) {
+          reconnecting = vault.lostVault
+          picking = true
+        }
         Button(text(key: .close), role: .cancel) {}
       }
       .alert(
@@ -57,9 +62,34 @@ struct FirstLaunch: View {
       }
       .sensoryFeedback(.error, trigger: vault.failedSave)
       .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
-        do { vault.open(try result.get()) } catch CocoaError.userCancelled { return } catch {
+        do {
+          let url = try result.get()
+          if reconnecting != nil { picked = url } else { vault.open(url) }
+        } catch {
+          reconnecting = nil
+          if (error as? CocoaError)?.code == .userCancelled { return }
           vault.error = error.localizedDescription
         }
+      }
+      .alert(
+        text(key: .continueVault),
+        isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }),
+        presenting: picked
+      ) { url in
+        let previous = reconnecting
+        Button(text(key: .reconnect)) {
+          reconnecting = nil
+          vault.open(url, continuing: previous)
+        }
+        if !vault.composing && !vault.taskEditing {
+          Button(text(key: .openFolder)) {
+            reconnecting = nil
+            vault.open(url)
+          }
+        }
+        Button(text(key: .cancel), role: .cancel) { reconnecting = nil }
+      } message: { url in
+        Text([reconnecting?.name, url.lastPathComponent].compactMap { $0 }.joined(separator: " → "))
       }
       .alert(
         text(key: .error),

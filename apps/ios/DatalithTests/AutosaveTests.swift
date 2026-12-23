@@ -65,6 +65,26 @@ final class AutosaveTests: XCTestCase {
     XCTAssertNotEqual(try Recent.identify(old, among: [reopened]).id, original.id)
   }
 
+  @MainActor func testRemovedVaultAndExplicitReconnection() throws {
+    let defaults = UserDefaults.standard
+    let before = defaults.data(forKey: "recents")
+    defer { defaults.set(before, forKey: "recents") }
+    let recent = try Recent.identify(root, among: [])
+    let vault = Vault()
+    vault.recents = [recent]
+    vault.recents.removeAll { $0.id == recent.id }
+    XCTAssertTrue(Vault().recents.isEmpty)
+    let known = try JSONDecoder().decode(
+      [Recent].self, from: XCTUnwrap(defaults.data(forKey: "recents")))
+    XCTAssertEqual(try Recent.identify(root, among: known).id, recent.id)
+    let other = root.appending(component: "Restored")
+    try FileManager.default.createDirectory(at: other, withIntermediateDirectories: false)
+    let separate = try Recent.identify(other, among: known)
+    XCTAssertNotEqual(separate.id, recent.id)
+    XCTAssertEqual(try Recent.identify(other, among: known, reopening: recent.id).id, recent.id)
+    XCTAssertThrowsError(try Recent.identify(other, among: [separate], reopening: recent.id))
+  }
+
   func testTaskDraftRecovery() throws {
     let url = root.appending(component: "task.draft")
     let edit = TaskDraft(line: 1, original: "Train", value: "Train de nuit")
