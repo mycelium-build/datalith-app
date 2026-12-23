@@ -170,12 +170,28 @@ struct Recent: Codable, Identifiable {
     }
   }
 
+  private(set) var backgroundTask = UIBackgroundTaskIdentifier.invalid
+  private var flushing = false
+
+  private func endBackgroundTask() {
+    guard backgroundTask != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(backgroundTask)
+    backgroundTask = .invalid
+  }
+
   func flushBackground() {
-    guard let writer = autosave else { return }
-    let id = UIApplication.shared.beginBackgroundTask()
+    guard busy || autosave != nil else { return }
+    if backgroundTask == .invalid {
+      backgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in
+        self?.endBackgroundTask()
+      }
+    }
+    guard let writer = autosave, !flushing else { return }
+    flushing = true
     Task {
       _ = await writer.flush()
-      if id != .invalid { UIApplication.shared.endBackgroundTask(id) }
+      flushing = false
+      if !busy { endBackgroundTask() }
     }
   }
   var taskDraft: TaskDraft? {
@@ -204,13 +220,22 @@ struct Recent: Codable, Identifiable {
   private var folder: Folder?
   private var root: URL? { folder?.root }
   var conflictCopies: [String] = []
+  private(set) var undoPath: String?
   private(set) var recoveryCopies: [RecoveryCopy] = []
 
   private func updateRecovery(_ index: MobileCatalog) async {
     do {
-      let copies = try await Task.detached { try index.recoveryCopies() }.value
+      let writable = !readOnly
+      let (copies, undo, pending) = try await Task.detached {
+        (try index.recoveryCopies(), writable ? try index.undoPaths().first : nil,
+         try index.pendingRelocation())
+      }.value
       guard !Task.isCancelled, index === catalog else { return }
       recoveryCopies = copies
+      undoPath = undo
+      if !pending.isEmpty {
+        error = ([text(key: .partialFailure)] + pending).joined(separator: "\n")
+      }
     } catch {
       if index === catalog { self.error = text(key: .unavailable) }
     }
@@ -351,6 +376,7 @@ struct Recent: Codable, Identifiable {
     folder = nil
     conflictCopies = []
     recoveryCopies = []
+    undoPath = nil
     name = ""
     current = nil
     source = ""
@@ -562,7 +588,9 @@ struct Recent: Codable, Identifiable {
     }
   }
 
-  var busy = false
+  var busy = false {
+    didSet { if !busy && !flushing { endBackgroundTask() } }
+  }
   var deleted: String?
   private var titleKey: String? {
     guard let activeID, let current else { return nil }
@@ -595,10 +623,8 @@ struct Recent: Codable, Identifiable {
         guard self.core === core else { return }
         updateState()
         if case .delete(let item) = action { deleted = item.title }
-        if case .restore = action {
-          deleted = nil
-          await updateRecovery(catalog)
-        }
+        if case .restore = action { deleted = nil }
+        await updateRecovery(catalog)
         if !failures.isEmpty {
           error = ([text(key: .partialFailure)] + failures).joined(separator: "\n")
         }
@@ -647,7 +673,7 @@ struct Recent: Codable, Identifiable {
           }
         }
       } catch {
-        if case .restore = action { await updateRecovery(catalog) }
+        await updateRecovery(catalog)
         if (error as? VaultError) == .CannotRestore {
           self.error = text(key: .cannotRestore)
           return

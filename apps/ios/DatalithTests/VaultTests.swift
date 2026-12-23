@@ -61,6 +61,40 @@ final class VaultTests: XCTestCase {
     XCTAssertEqual(try catalog.search(query: "Marzipan").first?.item.path, "Cloud.md")
   }
 
+  @MainActor func testBackgroundTaskCoversOperationWithNoEditor() {
+    let vault = Vault()
+    vault.busy = true
+    vault.flushBackground()
+    XCTAssertNotEqual(vault.backgroundTask, .invalid)
+    let id = vault.backgroundTask
+    vault.flushBackground()
+    XCTAssertEqual(vault.backgroundTask, id)
+    vault.busy = false
+    XCTAssertEqual(vault.backgroundTask, .invalid)
+  }
+
+  func testPersistentUndoOnReopen() async throws {
+    let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let folder = Folder(root: root)
+    try folder.create(path: "Note.md", folder: false, data: Data("original".utf8))
+    try folder.create(path: "Other.md", folder: false, data: Data("other".utf8))
+    do {
+      let session = MobileVault(provider: folder, readOnly: false)
+      let catalog = try session.openCatalog(identity: root.path)
+      try await ready(catalog)
+      try catalog.deleteItem(path: "Note.md")
+    }
+    let session = MobileVault(provider: folder, readOnly: false)
+    let reopened = try session.openCatalog(identity: root.path)
+    try await ready(reopened)
+    XCTAssertEqual(try reopened.undoPaths().first, "Note.md")
+    XCTAssertEqual(try reopened.undoDelete(), "Note.md")
+    XCTAssertEqual(try session.readText(path: "Note.md"), "original")
+    XCTAssertTrue(try reopened.undoPaths().isEmpty)
+  }
+
   private final class LocalVersion: ConflictVersion {
     let url: URL
     var isResolved = false

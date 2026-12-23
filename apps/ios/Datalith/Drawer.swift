@@ -182,6 +182,18 @@ struct Drawer: View {
                 }
               }
             }
+            if let path = vault.undoPath {
+              Divider()
+              Button {
+                vault.perform(.restore)
+              } label: {
+                Label {
+                  Text(text(key: .undo) + " " + path)
+                } icon: {
+                  Pixel("undo").image
+                }
+              }
+            }
           } label: {
             Pixel("plus").frame(width: Tokens.rowIos, height: Tokens.rowIos)
           }
