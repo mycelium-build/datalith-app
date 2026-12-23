@@ -148,9 +148,7 @@ pub fn name_key(path: &str) -> String {
 }
 
 pub fn check_destination(entries: &[Entry], path: &str) -> Result<(), crate::VaultError> {
-    if !valid_name(path.rsplit('/').next().unwrap_or_default()) {
-        return Err(crate::VaultError::Unavailable);
-    }
+    crate::storage::validate(path)?;
     let key = name_key(path);
     if entries.iter().any(|entry| name_key(&entry.path) == key) {
         return Err(crate::VaultError::Conflict);

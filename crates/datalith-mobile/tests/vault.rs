@@ -283,6 +283,8 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_hidden_descendants();
     check_skipped_documents();
     check_provider_names();
+    #[cfg(unix)]
+    check_existing_names();
     check_dotted_titles();
     check_interrupted_restore();
     check_during_scan();
@@ -824,6 +826,28 @@ fn check_reader() {
     assert!(catalog.image_bytes("../pic.png".into()).is_err());
     let broken = catalog.reader("a.md", "---\nkey: [\n---\nbody");
     assert!(broken.property_error.is_some() && !broken.blocks.is_empty());
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+fn check_existing_names() {
+    let dir = scratch("existing-names");
+    fs::create_dir(dir.join("Folder")).unwrap();
+    let path = "Folder/Pourquoi ?:*\"<>|.md";
+    fs::write(dir.join(path), "original").unwrap();
+    let vault = Arc::new(open(&dir, false));
+    let catalog = vault.clone().open_catalog(&dir.to_string_lossy()).unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    catalog.delete_item("Folder").unwrap();
+    assert_eq!(catalog.undo_delete().unwrap(), "Folder");
+    assert_eq!(vault.read_text(path.into()).unwrap(), "original");
+    let copy = vault.save_copy(path, "draft").unwrap();
+    assert_eq!(vault.read_text(copy).unwrap(), "draft");
+    let duplicate = catalog.duplicate(path).unwrap();
+    assert_eq!(vault.read_text(duplicate).unwrap(), "original");
+    let moved = catalog.move_item(path, "").unwrap();
+    assert_eq!(vault.read_text(moved.path).unwrap(), "original");
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

@@ -220,7 +220,7 @@ impl MobileCatalog {
             },
             |s| s.trim().to_owned(),
         );
-        if !valid_name(&leaf) || name.is_some_and(|s| s.contains(char::is_control)) {
+        if name.is_some_and(|s| !valid_name(&leaf) || s.contains(char::is_control)) {
             return Err(VaultError::Unavailable);
         }
         if name.is_some()
@@ -323,9 +323,6 @@ impl MobileCatalog {
         let items = subtree(entries, path)?;
         let mut names = std::collections::BTreeSet::new();
         for item in &items {
-            if !valid_name(item.path.rsplit('/').next().unwrap_or_default()) {
-                return Err(VaultError::Unavailable);
-            }
             if !names.insert(name_key(&item.path)) {
                 return Err(VaultError::Conflict);
             }
