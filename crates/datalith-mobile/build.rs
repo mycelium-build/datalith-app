@@ -7,9 +7,13 @@ mod bundle_docs;
 use serde_json::Value;
 use std::{fmt::Write as _, fs, path::Path};
 
+#[path = "notices/build.rs"]
+mod notices;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=DATALITH_MOBILE_INPUTS");
     bundle_docs::bundle_docs()?;
+    notices::bundle()?;
+    notices::revision();
     let root = Path::new("../../assets/themes");
     println!("cargo:rerun-if-changed={}", root.display());
     let mut files = fs::read_dir(root)?

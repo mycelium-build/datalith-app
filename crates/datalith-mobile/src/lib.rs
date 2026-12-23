@@ -51,3 +51,6 @@ pub use editing::*;
 
 mod bases;
 pub use bases::*;
+
+mod about;
+pub use about::*;
