@@ -133,3 +133,68 @@ fn sort_and_reverse_move_whole_task_groups() {
         );
     }
 }
+
+#[test]
+fn task_fields_splice_only_the_requested_token() {
+    use datalith_mobile::{set_task_date, set_task_priority};
+    let source = "intro\n\tx 2026-03-01 (C) 2024-02-29 😀  +Home @work  \r\nlast";
+    let edited = set_task_priority(source, 1, "A").unwrap();
+    assert_eq!(edited, source.replace("(C)", "(A)"));
+    let edited = set_task_date(&edited, 1, "2024-01-01").unwrap();
+    assert_eq!(edited, source.replace("(C) 2024-02-29", "(A) 2024-01-01"));
+    let bare = set_task_priority(&set_task_date(&edited, 1, "").unwrap(), 1, "").unwrap();
+    assert_eq!(bare, source.replace("(C) 2024-02-29 ", ""));
+    assert_eq!(
+        set_task_date(&set_task_priority(&bare, 1, "C").unwrap(), 1, "2024-02-29").unwrap(),
+        source
+    );
+    for date in ["2025-02-29", "2024-1-01", "2024-12-01\nmore"] {
+        assert!(set_task_date(source, 1, date).is_none());
+    }
+    assert!(set_task_priority(source, 1, "F").is_none());
+    assert!(set_task_priority("x (A) 2024-01-01 hello", 0, "").is_none());
+    assert!(set_task_date("x hello", 0, "2024-01-01").is_none());
+    assert!(set_task_priority("  (A)  text", 0, "").is_none());
+    assert_eq!(
+        set_task_date("\t(A)  text  ", 0, "2024-12-01").unwrap(),
+        "\t(A) 2024-12-01  text  "
+    );
+}
+
+#[test]
+fn task_tree_preserves_bad_lines_and_undo_checks_its_snapshot() {
+    use datalith_mobile::{add_subtask, delete_task, tasks_collapsed, undo_task_deletion};
+    let source =
+        "head\nParent\r\n\r\n2025-02-29 broken\n\t\tChild\n\t\t  grand +Cafe due:tomorrow\r\nnext";
+    let list = tasks_collapsed(
+        source,
+        TextKey::All,
+        "",
+        TextKey::FileOrder,
+        false,
+        "TOMORROW",
+        &[4],
+    );
+    assert_eq!(list.parse_errors, [3]);
+    assert_eq!(
+        list.rows
+            .iter()
+            .map(|r| (r.line, r.depth, r.has_children))
+            .collect::<Vec<_>>(),
+        [(1, 0, true), (4, 1, true)]
+    );
+    assert_eq!(
+        add_subtask(source, 1, "2026-02-03", "😀").unwrap(),
+        source.replacen("Parent\r\n", "Parent\r\n\t\t2026-02-03 😀\r\n", 1)
+    );
+    assert_eq!(
+        add_subtask("x test\r\n\tparent", 1, "2026-02-03", "").unwrap(),
+        "x test\r\n\tparent\r\n\t 2026-02-03 New subtask"
+    );
+    assert!(delete_task(source, 3).is_none());
+    let deletion = delete_task(source, 1).unwrap();
+    let result = "head\n\r\n2025-02-29 broken\nnext";
+    assert_eq!(deletion.source, result);
+    assert_eq!(undo_task_deletion(result, deletion).unwrap(), source);
+    assert!(undo_task_deletion("later edit", delete_task(source, 1).unwrap()).is_none());
+}
