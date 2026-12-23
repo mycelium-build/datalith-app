@@ -26,43 +26,19 @@ struct BaseReader: View {
     VStack(alignment: .leading, spacing: Tokens.space2) {
       if vault.olderCopy { Text(text(key: .olderCopy)).font(.caption) }
       if vault.cell == nil {
-        HStack(spacing: Tokens.space2) {
-          Heading(AttributedString(file.title), compactTitle: true)
-            .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
-          if let current = pages.map({ views[Int($0.info.selected)].name }) ?? selected ?? views.first?.name {
-            Menu {
-              ForEach(views.indices, id: \.self) { i in
-                let view = views[i]
-                Button {
-                  selected = view.name
-                } label: {
-                  Label {
-                    Text(view.name)
-                  } icon: {
-                    Pixel(view.kind == .graph ? "graph" : view.name == current ? "check" : "base").image
-                  }
-                  if view.kind == .graph { Text(text(key: .graphNotAvailable)) }
-                }
-                .disabled(view.kind == .graph)
-                .accessibilityAddTraits(view.name == current && view.kind != .graph ? .isSelected : [])
-              }
-              Divider()
-              Button {
-                name = (file.path as NSString).lastPathComponent
-                rename = true
-              } label: {
-                commandLabel(.rename, "pen")
-              }.disabled(vault.readOnly || vault.pendingCell != nil)
-            } label: {
-              HStack {
-                Text(current).bold().lineLimit(1)
-                Pixel("chevron-down", Tokens.iconSm)
-              }
-              .frame(minHeight: Tokens.rowIos)
-            }
-            .accessibilityHint(text(key: .views))
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: Tokens.space2) {
+            Heading(AttributedString(file.title), singleLine: true)
+            Spacer(minLength: 0)
+            viewSelector
           }
-        }.padding(.horizontal, Tokens.space4)
+          VStack(alignment: .trailing, spacing: Tokens.space2) {
+            Heading(AttributedString(file.title))
+            viewSelector
+          }
+        }
+        .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
+        .padding(.horizontal, Tokens.space4)
       }
       if let backup = vault.pendingCell {
         VStack(alignment: .leading) {
@@ -117,6 +93,42 @@ struct BaseReader: View {
     let input: NoteRequest
     let name: String?
     let failed: Bool
+  }
+
+  @ViewBuilder private var viewSelector: some View {
+    if let current = pages.map({ views[Int($0.info.selected)].name }) ?? selected ?? views.first?.name {
+      Menu {
+        ForEach(views.indices, id: \.self) { i in
+          let view = views[i]
+          Button {
+            selected = view.name
+          } label: {
+            Label {
+              Text(view.name)
+            } icon: {
+              Pixel(view.kind == .graph ? "graph" : view.name == current ? "check" : "base").image
+            }
+            if view.kind == .graph { Text(text(key: .graphNotAvailable)) }
+          }
+          .disabled(view.kind == .graph)
+          .accessibilityAddTraits(view.name == current && view.kind != .graph ? .isSelected : [])
+        }
+        Divider()
+        Button {
+          name = (file.path as NSString).lastPathComponent
+          rename = true
+        } label: {
+          commandLabel(.rename, "pen")
+        }.disabled(vault.readOnly || vault.pendingCell != nil)
+      } label: {
+        HStack {
+          Text(current).bold().lineLimit(1)
+          Pixel("chevron-down", Tokens.iconSm)
+        }
+        .frame(minHeight: Tokens.rowIos)
+      }
+      .accessibilityHint(text(key: .views))
+    }
   }
 
   private func load(_ input: NoteRequest) async {
