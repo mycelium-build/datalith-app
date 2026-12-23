@@ -199,6 +199,17 @@ struct Recent: Codable, Identifiable {
   private var folder: Folder?
   private var root: URL? { folder?.root }
   var conflictCopies: [String] = []
+  private(set) var recoveryCopies: [RecoveryCopy] = []
+
+  private func updateRecovery(_ index: MobileCatalog) async {
+    do {
+      let copies = try await Task.detached { try index.recoveryCopies() }.value
+      guard !Task.isCancelled, index === catalog else { return }
+      recoveryCopies = copies
+    } catch {
+      if index === catalog { self.error = text(key: .unavailable) }
+    }
+  }
   private var core: MobileVault?
   private(set) var catalog: MobileCatalog?
   private(set) var indexState = IndexState.loading
@@ -276,6 +287,8 @@ struct Recent: Codable, Identifiable {
         guard !Task.isCancelled else { return }
         indexState = state
         skipped = unavailable
+        if session != nil { await updateRecovery(index) }
+        guard !Task.isCancelled else { return }
         if let folder, let session, !readOnly {
           let paths = files
           let result = await Task.detached {
@@ -331,6 +344,7 @@ struct Recent: Codable, Identifiable {
     readOnly = true
     folder = nil
     conflictCopies = []
+    recoveryCopies = []
     name = ""
     current = nil
     source = ""
@@ -563,7 +577,10 @@ struct Recent: Codable, Identifiable {
         guard self.core === core else { return }
         updateState()
         if case .delete(let item) = action { deleted = item.title }
-        if case .restore = action { deleted = nil }
+        if case .restore = action {
+          deleted = nil
+          await updateRecovery(catalog)
+        }
         if !failures.isEmpty {
           error = ([text(key: .partialFailure)] + failures).joined(separator: "\n")
         }
@@ -612,6 +629,11 @@ struct Recent: Codable, Identifiable {
           }
         }
       } catch {
+        if case .restore = action { await updateRecovery(catalog) }
+        if (error as? VaultError) == .CannotRestore {
+          self.error = text(key: .cannotRestore)
+          return
+        }
         if (error as? VaultError) == .Indexing {
           self.error = text(key: .stillLoading)
           return
@@ -647,7 +669,16 @@ extension NSFileVersion: ConflictVersion {}
 
 final class Folder: DocumentProvider {
   let root: URL
-  init(root: URL) { self.root = root }
+  private let exclusiveRenaming: Bool?
+
+  init(root: URL, exclusiveRenaming: (URL) -> Bool? = Folder.volumeCapability) {
+    self.root = root
+    self.exclusiveRenaming = exclusiveRenaming(root)
+  }
+
+  private static func volumeCapability(_ root: URL) -> Bool? {
+    try? root.resourceValues(forKeys: [.volumeSupportsExclusiveRenamingKey]).volumeSupportsExclusiveRenaming
+  }
   deinit { root.stopAccessingSecurityScopedResource() }
 
   private func url(_ path: String) throws -> URL {
@@ -742,10 +773,10 @@ final class Folder: DocumentProvider {
             continue
           }
           if info.isDirectory == true {
-            entries.append(DocumentInfo(path: path, folder: true))
+            entries.append(DocumentInfo(path: path, folder: true, canRecreate: exclusiveRenaming))
             try visit(child, prefix: path + "/")
           } else if info.isRegularFile == true {
-            entries.append(DocumentInfo(path: path, folder: false))
+            entries.append(DocumentInfo(path: path, folder: false, canRecreate: exclusiveRenaming))
           }
         }
       }

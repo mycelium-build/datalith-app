@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension RecoveryCopy {
+  var exportURL: URL { URL(filePath: backupPath) }
+}
+
 struct Drawer: View {
   @Environment(Vault.self) var vault
   @Environment(Typography.self) var fonts
@@ -90,6 +94,19 @@ struct Drawer: View {
       ScrollView {
         LazyVStack(spacing: 0) {
           if vault.entries.isEmpty { Text(text(key: .emptyVault)).foregroundStyle(.secondary) }
+          if !vault.recoveryCopies.isEmpty {
+            DisclosureGroup(text(key: .recoveryCopies)) {
+              ForEach(vault.recoveryCopies, id: \.backupPath) { copy in
+                ShareLink(item: copy.exportURL) {
+                  HStack {
+                    Text(copy.originalPath)
+                    Spacer()
+                    Pixel("share")
+                  }.frame(minHeight: Tokens.rowIos)
+                }.accessibilityLabel(text(key: .share) + " " + copy.originalPath)
+              }
+            }
+          }
           if vault.indexState == .error {
             Text(text(key: .unavailable))
           } else if !vault.skipped.isEmpty {

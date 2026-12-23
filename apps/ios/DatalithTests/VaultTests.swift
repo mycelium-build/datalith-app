@@ -3,6 +3,39 @@ import XCTest
 @testable import Datalith
 
 final class VaultTests: XCTestCase {
+  func testUnsafeVolumeRefusesDeletionAndFailedUndoRemainsExportable() async throws {
+    let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let folder = Folder(root: root, exclusiveRenaming: { _ in false })
+    try folder.create(path: "Note.md", folder: false, data: Data("original".utf8))
+    let unsafe = MobileVault(provider: folder, readOnly: false)
+    let protected = try unsafe.openCatalog(identity: root.path)
+    try await ready(protected)
+    XCTAssertThrowsError(try protected.deleteItem(path: "Note.md")) {
+      XCTAssertEqual($0 as? VaultError, .CannotRestore)
+    }
+    XCTAssertEqual(try unsafe.readText(path: "Note.md"), "original")
+    let ordinary = MobileVault(provider: Folder(root: root), readOnly: false)
+    let catalog = try ordinary.openCatalog(identity: UUID().uuidString)
+    try await ready(catalog)
+    try catalog.deleteItem(path: "Note.md")
+    try folder.create(path: "Note.md", folder: false, data: Data("other".utf8))
+    XCTAssertThrowsError(try catalog.undoDelete())
+    let copy = try XCTUnwrap(try catalog.recoveryCopies().first)
+    XCTAssertEqual(copy.originalPath, "Note.md")
+    XCTAssertEqual(try Data(contentsOf: copy.exportURL), Data("original".utf8))
+    XCTAssertEqual(try ordinary.readText(path: "Note.md"), "other")
+  }
+
+  private func ready(_ catalog: MobileCatalog) async throws {
+    let deadline = ContinuousClock.now + .seconds(10)
+    while catalog.state() == .loading && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertEqual(catalog.state(), .ready)
+  }
+
   private final class LocalVersion: ConflictVersion {
     let url: URL
     var isResolved = false
