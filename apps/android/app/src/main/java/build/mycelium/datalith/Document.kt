@@ -84,7 +84,7 @@ fun Document(vault: Vault) {
         return
     }
     BackHandler(enabled = vault.editing && !vault.showFiles && !vault.showOutline) { vault.finishEditing() }
-    vault.draft?.takeIf { it.input == Input.TASK || it.input == Input.SUBTASK }?.let { TaskSheet(vault, it, options) }
+    vault.draft?.takeIf { it.input == Input.TASK || it.input == Input.SUBTASK }?.let { key(it.input, it.path, it.line) { TaskSheet(vault, it, options) } }
     BackHandler(enabled = !vault.showFiles && !vault.adding && !vault.searching && options.search) {
         options.search = false
         options.query = ""
@@ -247,7 +247,6 @@ fun Document(vault: Vault) {
                             TaskMenus(options) { scope.launch { state.scrollToItem(0) } }
                         } else if (file?.icon == "base") {
                             if (!vault.readOnly) {
-                                RenameBase(vault, file)
                                 board?.let { AddCard(vault, it) }
                             }
                         } else if (file != null && menu) {

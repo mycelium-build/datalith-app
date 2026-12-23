@@ -39,11 +39,11 @@ internal class ReadingTap(
     var selecting = false
     var clearing = false
 
-    fun edit(offset: Int, line: Float) {
+    fun edit(offset: Int, line: Float, baseline: Boolean = false) {
         if (list.isScrollInProgress || vault.busy || !vault.canEdit || vault.composing || vault.showFiles ||
             vault.source != source || offset !in 0..source.length) return
         val safe = if (offset in 1 until source.length && source[offset].isLowSurrogate()) offset - 1 else offset
-        passage.entry = Anchor(safe, (line - top).roundToInt())
+        passage.entry = Anchor(safe, (line - top).roundToInt(), baseline)
         passage.exit = null
         vault.beginEditing(safe)
     }
@@ -98,7 +98,7 @@ internal fun ReadingText(value: AnnotatedString, style: TextStyle, tap: ReadingT
         val bounds = coordinates?.takeIf { it.isAttached } ?: return
         val range = value.getStringAnnotations("source", index, index + 1).firstOrNull() ?: return
         val offset = range.item.toInt() + index - range.start
-        tap.edit(offset, bounds.positionInRoot().y + result.getCursorRect(index).top)
+        tap.edit(offset, bounds.positionInRoot().y + result.getLineBaseline(result.getLineForOffset(index)), baseline = true)
     }
     val interaction = Modifier.onGloballyPositioned { coordinates = it }.semantics {
         val first = value.getStringAnnotations("source", 0, value.length).firstOrNull()

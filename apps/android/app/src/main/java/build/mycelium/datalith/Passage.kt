@@ -12,7 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-internal data class Anchor(val offset: Int, val y: Int)
+internal data class Anchor(val offset: Int, val y: Int, val baseline: Boolean = false)
 
 internal fun String.validSourceRange(start: Int, end: Int): Boolean {
     fun boundary(i: Int) = i == 0 || i == length || !this[i].isLowSurrogate() || !this[i - 1].isHighSurrogate()

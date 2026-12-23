@@ -66,6 +66,7 @@ private fun TaskItem(row: TaskRow, vault: Vault, source: String, options: TaskOp
         "D" -> palette.prioDInk
         else -> palette.prioEInk
     }
+    var menu by remember(source, row.line) { mutableStateOf<TextKey?>(null) }
     Row(Modifier.fillMaxWidth().padding(start = Tokens.space4 * row.depth.coerceAtMost(5uL).toInt(), end = Tokens.space2)) {
         if (row.hasChildren && !options.active) {
             val closed = row.line in options.collapsed
@@ -90,15 +91,21 @@ private fun TaskItem(row: TaskRow, vault: Vault, source: String, options: TaskOp
         Text(if (row.priority.isEmpty()) "" else "(${row.priority})",
             Modifier.widthIn(min = Tokens.space8).padding(top = Tokens.space3, end = Tokens.space2),
             style = fonts.body(14, bold = true), color = rgba(ink))
-        Column(Modifier.weight(1f).clickable(enabled = vault.canEdit) { if (vault.source == source) vault.beginTask(row.line) }
-            .heightIn(min = Tokens.rowAndroid).padding(vertical = Tokens.space3)) {
-            Text(row.description, style = fonts.body(),
-                color = rgba(palette.text).copy(alpha = if (row.done) Tokens.opacityDone else 1f),
-                textDecoration = if (row.done) TextDecoration.LineThrough else null)
-            if (row.tags.isNotEmpty()) Text(row.tags, color = rgba(palette.textMuted), style = fonts.body(14))
-            if (row.date.isNotEmpty()) Text(row.date, color = rgba(palette.textMuted), style = fonts.body(14))
+        Box(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxWidth().combinedClickable(
+                enabled = vault.canEdit && !vault.busy && !vault.composing,
+                onClickLabel = text(TextKey.EDIT_TASK),
+                onLongClick = { menu = TextKey.EDIT_TASK },
+                onClick = { if (vault.source == source) vault.beginTask(row.line) })
+                .heightIn(min = Tokens.rowAndroid).padding(vertical = Tokens.space3)) {
+                Text(row.description, style = fonts.body(),
+                    color = rgba(palette.text).copy(alpha = if (row.done) Tokens.opacityDone else 1f),
+                    textDecoration = if (row.done) TextDecoration.LineThrough else null)
+                if (row.tags.isNotEmpty()) Text(row.tags, color = rgba(palette.textMuted), style = fonts.body(14))
+                if (row.date.isNotEmpty()) Text(row.date, color = rgba(palette.textMuted), style = fonts.body(14))
+            }
+            if (menu != null) TaskActions(vault, source, row, options, menu) { menu = it }
         }
-        if (vault.canEdit) TaskActions(vault, source, row, options)
     }
 }
 
@@ -110,24 +117,69 @@ internal fun TaskSheet(vault: Vault, draft: Draft, options: TaskOptions) {
     val value by rememberUpdatedState(draft.value)
     val cancel by rememberUpdatedState(confirmDiscard({ value != original }, vault::endInput))
     val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden, confirmValueChange = { target ->
-        if (target == SheetValue.Hidden && value != original) {
+        if (target == SheetValue.Hidden && vault.busy) false
+        else if (target == SheetValue.Hidden && value != original) {
             cancel()
             false
         } else true
     })
-    ModalBottomSheet(onDismissRequest = cancel, sheetState = sheet) {
-        Column(Modifier.padding(Tokens.space4).imePadding()) {
+    val ready = !vault.busy && vault.canEdit && !vault.conflict
+    val valid = ready && value.isNotBlank() && '\n' !in value && '\r' !in value
+    ModalBottomSheet(onDismissRequest = { if (!vault.busy) cancel() }, sheetState = sheet,
+        containerColor = rgba(colors().surface), contentColor = rgba(colors().text)) {
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(Tokens.space4)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Tool(TextKey.CLOSE, "close", !vault.busy, cancel)
                 Text(text(if (child) TextKey.ADD_SUBTASK else TextKey.EDIT_TASK), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                TextButton({ vault.submitTask { if (child) { options.collapsed.clear(); options.reset() } } }, colors = neutralButtonColors(), enabled = !vault.busy && value.isNotBlank()) {
+                TextButton({ vault.submitTask { if (child) { options.collapsed.clear(); options.reset() } } }, enabled = valid) {
                     Text(text(TextKey.SAVE))
                 }
             }
             val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { focus.requestFocus() }
-            OutlinedTextField(value, vault::changeInput, Modifier.fillMaxWidth().focusRequester(focus),
-                enabled = !vault.busy && vault.canEdit, singleLine = true, shape = RectangleShape)
+            if (child) LaunchedEffect(Unit) { focus.requestFocus() }
+            OutlinedTextField(value, { if (ready) vault.changeInput(it) },
+                Modifier.fillMaxWidth().focusRequester(focus).named(TextKey.DESCRIPTION),
+                readOnly = !ready, maxLines = 5, shape = RectangleShape,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done))
+            if (!child) {
+                val row = remember(value) { tasks(value, TextKey.ALL, "", TextKey.FILE_ORDER, false, "").rows.firstOrNull() }
+                var menu by remember { mutableStateOf<TextKey?>(null) }
+                Box {
+                    Column {
+                        for (key in listOf(TextKey.PRIORITY, TextKey.CREATED, TextKey.ADD_SUBTASK, TextKey.DELETE)) {
+                            val enabled = if (key == TextKey.DELETE) ready && value == original else valid
+                            TextButton({
+                                if (key == TextKey.ADD_SUBTASK) vault.submitTask(addChild = true) {}
+                                else menu = key
+                            }, Modifier.fillMaxWidth(), enabled = enabled,
+                                colors = if (key == TextKey.DELETE) destructiveButtonColors() else neutralButtonColors()) {
+                                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                                    itemVerticalAlignment = Alignment.CenterVertically) {
+                                    Text(text(key), Modifier.padding(end = Tokens.space2))
+                                    Row(verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(Tokens.space2)) {
+                                        when (key) {
+                                            TextKey.PRIORITY -> {
+                                                Text(row?.priority.orEmpty().ifEmpty { text(TextKey.NO_PRIORITY) })
+                                                Pixel("chevron-down", Tokens.iconSm)
+                                            }
+                                            TextKey.CREATED -> { Text(row?.date.orEmpty()); Pixel("calendar", Tokens.iconSm) }
+                                            TextKey.ADD_SUBTASK -> Pixel("plus", Tokens.iconSm)
+                                            else -> Pixel("trash", Tokens.iconSm)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    TaskFields(menu, row?.priority.orEmpty(), row?.date.orEmpty(), 0uL, { menu = null }) { edit ->
+                        val next = edit(value)
+                        if (next != null) vault.changeInput(next) else vault.error = text(TextKey.TASK_EDIT_FAILED)
+                    }
+                }
+                if (menu == TextKey.DELETE) ConfirmTaskDeletion(vault, draft.expected, requireNotNull(draft.line),
+                    original, options, { menu = null }, fromSheet = true)
+            }
         }
     }
 }
@@ -153,38 +205,42 @@ fun TaskInput(vault: Vault, modifier: Modifier, added: () -> Unit) {
 }
 
 @Composable
-private fun TaskActions(vault: Vault, source: String, row: TaskRow, options: TaskOptions) {
-    var menu by remember(source, row.line) { mutableStateOf<TextKey?>(null) }
+private fun TaskActions(vault: Vault, source: String, row: TaskRow, options: TaskOptions,
+                        menu: TextKey?, show: (TextKey?) -> Unit) {
     val line = row.line
-    fun change(edit: (String) -> String?) {
-        menu = null
-        vault.transform(source, edit)
+    DropdownMenu(menu == TextKey.EDIT_TASK, { show(null) }) {
+        DropdownMenuItem({ Text(text(TextKey.EDIT_TASK)) }, {
+            show(null)
+            if (vault.source == source) vault.beginTask(line)
+        })
+        DropdownMenuItem({ Text(text(TextKey.PRIORITY)) }, { show(TextKey.PRIORITY) })
+        DropdownMenuItem({ Text(text(TextKey.CREATED)) }, { show(TextKey.CREATED) })
+        DropdownMenuItem({ Text(text(TextKey.ADD_SUBTASK)) }, { show(null); vault.beginSubtask(source, line) })
+        DropdownMenuItem({ Text(text(TextKey.DELETE)) }, { show(TextKey.DELETE) })
     }
-    Box {
-        Tool(TextKey.EDIT_TASK, "ellipsis", !vault.busy && !vault.composing) { menu = TextKey.EDIT_TASK }
-        DropdownMenu(menu == TextKey.EDIT_TASK, { menu = null }) {
-            DropdownMenuItem({ Text(text(TextKey.EDIT_TASK)) }, {
-                menu = null
-                if (vault.source == source) vault.beginTask(line)
-            })
-            DropdownMenuItem({ Text(text(TextKey.PRIORITY)) }, { menu = TextKey.PRIORITY })
-            DropdownMenuItem({ Text(text(TextKey.CREATED)) }, { menu = TextKey.CREATED })
-            DropdownMenuItem({ Text(text(TextKey.ADD_SUBTASK)) }, { menu = null; vault.beginSubtask(source, line) })
-            DropdownMenuItem({ Text(text(TextKey.DELETE)) }, { menu = TextKey.DELETE })
-        }
-        DropdownMenu(menu == TextKey.PRIORITY, { menu = null }) {
-            listOf("", "A", "B", "C", "D", "E").forEach { letter ->
-                SelectableDropdownMenuItem(letter == row.priority, {
-                    change { setTaskPriority(it, line, letter) }
-                }, { Text(letter.ifEmpty { text(TextKey.NO_PRIORITY) }) }, MenuDefaults.itemShapes(),
-                    selectedLeadingIcon = { Pixel("check", Tokens.iconSm) })
-            }
+    TaskFields(menu, row.priority, row.date, line, { show(null) }) { edit -> vault.transform(source, edit) }
+    if (menu == TextKey.DELETE) ConfirmTaskDeletion(vault, source, line, row.description, options, { show(null) })
+}
+
+@Composable
+private fun TaskFields(menu: TextKey?, priority: String, date: String, line: ULong,
+                       close: () -> Unit, apply: ((String) -> String?) -> Unit) {
+    fun change(edit: (String) -> String?) {
+        close()
+        apply(edit)
+    }
+    DropdownMenu(menu == TextKey.PRIORITY, { close() }) {
+        listOf("", "A", "B", "C", "D", "E").forEach { letter ->
+            SelectableDropdownMenuItem(letter == priority, {
+                change { setTaskPriority(it, line, letter) }
+            }, { Text(letter.ifEmpty { text(TextKey.NO_PRIORITY) }) }, MenuDefaults.itemShapes(),
+                selectedLeadingIcon = { Pixel("check", Tokens.iconSm) })
         }
     }
     if (menu == TextKey.CREATED) {
-        val selected = rememberDatePickerState(initialSelectedDateMillis = row.date.takeIf { it.isNotEmpty() }
+        val selected = rememberDatePickerState(initialSelectedDateMillis = date.takeIf { it.isNotEmpty() }
             ?.let { LocalDate.parse(it).toEpochDay() * MILLIS_PER_DAY })
-        DatePickerDialog(onDismissRequest = { menu = null },
+        DatePickerDialog(onDismissRequest = { close() },
             confirmButton = {
                 TextButton({
                     val day = selected.selectedDateMillis ?: return@TextButton
@@ -192,19 +248,25 @@ private fun TaskActions(vault: Vault, source: String, row: TaskRow, options: Tas
                 }, enabled = selected.selectedDateMillis != null) { Text(text(TextKey.SAVE)) }
             }, dismissButton = {
                 Row {
-                    if (row.date.isNotEmpty()) TextButton({ change { setTaskDate(it, line, "") } }, colors = destructiveButtonColors()) {
+                    if (date.isNotEmpty()) TextButton({ change { setTaskDate(it, line, "") } }, colors = destructiveButtonColors()) {
                         Text(text(TextKey.REMOVE))
                     }
-                    TextButton({ menu = null }, colors = neutralButtonColors()) { Text(text(TextKey.CANCEL)) }
+                    TextButton({ close() }, colors = neutralButtonColors()) { Text(text(TextKey.CANCEL)) }
                 }
             }) { DatePicker(selected) }
     }
-    if (menu == TextKey.DELETE) AlertDialog(onDismissRequest = { menu = null },
+}
+
+@Composable
+private fun ConfirmTaskDeletion(vault: Vault, source: String, line: ULong, description: String,
+                                options: TaskOptions, close: () -> Unit, fromSheet: Boolean = false) {
+    AlertDialog(onDismissRequest = close,
         title = { Text(text(TextKey.DELETE)) },
-        text = { Text(row.description) },
+        text = { Text(description) },
         confirmButton = {
             TextButton({
-                menu = null
+                close()
+                if (fromSheet) vault.endInput()
                 var deletion: TaskDeletion? = null
                 vault.transform(source, {
                     deletion = deleteTask(it, line)
@@ -215,7 +277,7 @@ private fun TaskActions(vault: Vault, source: String, row: TaskRow, options: Tas
                 }
             }, colors = destructiveButtonColors()) { Text(text(TextKey.DELETE)) }
         },
-        dismissButton = { TextButton({ menu = null }, colors = neutralButtonColors()) { Text(text(TextKey.CANCEL)) } })
+        dismissButton = { TextButton(close, colors = neutralButtonColors()) { Text(text(TextKey.CANCEL)) } })
 }
 
 private const val MILLIS_PER_DAY = 86_400_000L

@@ -253,7 +253,8 @@ internal fun WritingPage(
         val caret = result.getCursorRect(selection.end)
         if (!placed) {
             val anchor = position.entry ?: return@LaunchedEffect
-            val difference = caret.top.roundToInt() - anchor.y
+            val y = if (anchor.baseline) result.getLineBaseline(result.getLineForOffset(selection.end)) else caret.top
+            val difference = y.roundToInt() - anchor.y
             top = maxOf(0, -difference)
             scroll.scrollTo(maxOf(0, difference))
             placed = true

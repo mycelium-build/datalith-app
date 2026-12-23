@@ -51,7 +51,7 @@ class TasksTest {
                 compose.onNodeWithText("2025-02-29 broken", substring = true).assertExists()
             }
             fun action(key: TextKey) {
-                compose.onAllNodesWithContentDescription(text(TextKey.EDIT_TASK))[0].performClick()
+                compose.onNodeWithText("Parent").performTouchInput { longClick() }
                 pick(key)
             }
             expect(initial)
@@ -66,6 +66,14 @@ class TasksTest {
             button(TextKey.CLOSE).performClick()
             button(TextKey.EXPAND).performClick()
             await("Child")
+            compose.onNodeWithText("Parent").performClick()
+            pick(TextKey.PRIORITY)
+            compose.onNodeWithText("A").performClick()
+            compose.waitUntil(5_000) { vault.draft?.value?.startsWith("(A)") == true }
+            assertEquals(initial, String(folder.read(path)))
+            compose.onNodeWithContentDescription(text(TextKey.CLOSE)).performClick()
+            pick(TextKey.DISCARD)
+            expect(initial)
             action(TextKey.PRIORITY)
             compose.onNodeWithText("A").performClick()
             val urgent = initial.replace("(B)", "(A)")

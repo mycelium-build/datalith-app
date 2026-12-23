@@ -883,7 +883,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    fun submitTask(saved: () -> Unit) = perform(leave = false) {
+    fun submitTask(addChild: Boolean = false, saved: () -> Unit) = perform(leave = false) {
         val active = draft ?: return@perform
         if (!canEdit || active.input !in listOf(Input.TASK, Input.ADD, Input.SUBTASK)) return@perform
         val value = withContext(Dispatchers.Default) { active.document() }
@@ -892,6 +892,9 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         } else if (value == active.expected || write(active, value)) {
             endInput()
             if (active.input == Input.ADD) draft = Draft(active.path, value, "", Input.ADD)
+            if (addChild && active.input == Input.TASK) {
+                draft = Draft(active.path, value, "", Input.SUBTASK, active.line, java.time.LocalDate.now().toString())
+            }
             saved()
         }
     }

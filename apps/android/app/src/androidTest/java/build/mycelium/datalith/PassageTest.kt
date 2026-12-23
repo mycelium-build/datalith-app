@@ -165,6 +165,8 @@ class PassageTest {
             val letter = layout.single().getBoundingBox(paragraph.indexOf("formatted") + 2)
             val target = androidx.compose.ui.geometry.Offset(letter.left + letter.width * .2f, letter.center.y)
             val before = node.fetchSemanticsNode().positionInRoot.y + letter.top
+            val baseline = node.fetchSemanticsNode().positionInRoot.y + layout.single().getLineBaseline(
+                layout.single().getLineForOffset(paragraph.indexOf("formatted") + 2))
             node.performTouchInput { click(target) }
             compose.waitUntil(5_000) { vault.editing }
             val cursor = requireNotNull(vault.editor).field.selection.start
@@ -174,6 +176,10 @@ class PassageTest {
             field.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(sourceLayout) }
             val caret = sourceLayout.single().getCursorRect(cursor)
             assertEquals(before, field.fetchSemanticsNode().positionInRoot.y + caret.top, caret.height)
+            val actual = field.fetchSemanticsNode().positionInRoot.y + sourceLayout.single().getLineBaseline(
+                sourceLayout.single().getLineForOffset(cursor))
+            Log.i("PassageTest", "tap baseline before=$baseline editing=$actual")
+            assertEquals(baseline, actual, 1f)
             compose.onNodeWithContentDescription(text(TextKey.SAVE)).performClick()
             compose.waitUntil(10_000) { !vault.editing && !vault.busy }
             node.performTouchInput { doubleClick(target) }

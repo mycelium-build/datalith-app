@@ -53,13 +53,6 @@ internal fun BaseIssue.description(): String {
 }
 
 @Composable
-internal fun RenameBase(vault: Vault, file: Entry) {
-    var open by remember { mutableStateOf(false) }
-    Tool(TextKey.RENAME, "pen", !vault.busy) { open = true }
-    if (open) InputDialog(TextKey.RENAME, TextKey.RENAME, { open = false }, file.title.substringBeforeLast('.')) { vault.relocate(file, it) }
-}
-
-@Composable
 internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source, board: (BaseRows?) -> Unit = {}) {
     val catalog = vault.catalog
     var name by remember { mutableStateOf<String?>(null) }
