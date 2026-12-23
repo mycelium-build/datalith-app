@@ -10,6 +10,11 @@ struct Document: View {
   @FocusState private var focused: Bool
   @State private var position = ScrollPosition(idType: UInt64.self)
   @State private var place = NotePosition()
+  @State private var headings: [NoteHeading] = []
+  @State private var section: UInt32?
+  private var outline: Binding<Bool> {
+    Binding(get: { vault.outlineOpen }, set: { vault.outlineOpen = $0 })
+  }
   @State private var viewport = CGRect.zero
   @State private var readingRoom: CGFloat = 0
   @State private var searching = false
@@ -77,7 +82,7 @@ struct Document: View {
             } else if file.icon == "image" {
               VaultImage(file: file).id(vault.generation)
             } else {
-              Reader(source: vault.source, place: place, position: $position).padding(
+              Reader(source: vault.source, place: place, headings: $headings, position: $position).padding(
                 .horizontal, Tokens.space6)
             }
           }.frame(maxWidth: Tokens.measure, alignment: .leading).padding(.vertical, Tokens.space6)
@@ -104,6 +109,10 @@ struct Document: View {
         }
         .onPreferenceChange(BlockFrames.self) { frames in
           place.update(frames, viewport: viewport, scroll: &position)
+          if !headings.isEmpty {
+            let first = frames.filter { $0.value.maxY > viewport.minY }.keys.min()
+            section = first.flatMap { currentHeading(headings: headings, position: UInt32($0)) }
+          }
         }
         .scrollEdgeEffectStyle(.hard, for: .vertical).scrollPosition($position, anchor: .top)
         .frame(
@@ -111,6 +120,19 @@ struct Document: View {
         )
         .onChange(of: vault.passage?.id) { if vault.passage != nil { options = TaskOptions() } }
         .onChange(of: options) { position.scrollTo(edge: .top) }
+        .modifier(OutlinePanel(headings: headings, section: section, open: outline, position: $position))
+        .accessibilityActions {
+          if !headings.isEmpty {
+            Button(text(key: .outline)) { vault.outlineOpen = true }
+          }
+        }
+        .onChange(of: headings) {
+          if headings.isEmpty { vault.outlineOpen = false; section = nil }
+        }
+        .onDisappear {
+          headings = []
+          vault.outlineOpen = false
+        }
       } else {
         Text(text(key: vault.entries.isEmpty ? .emptyVault : .choose)).frame(
           maxWidth: .infinity, maxHeight: .infinity
@@ -180,10 +202,15 @@ struct Document: View {
           TaskMenus(options: $options)
         } else if vault.current != nil {
           ToolbarItem(placement: .bottomBar) {
-            if let file = vault.current, let url = vault.shareURL(file) {
-              ShareLink(item: url) { commandLabel(.share, "share") }
+            if headings.isEmpty {
+              share
             } else {
-              ShareLink(item: vault.source) { commandLabel(.share, "share") }
+              Menu {
+                Button(text(key: .outline)) { vault.outlineOpen = true }
+                share
+              } label: {
+                Pixel("menu").accessibilityLabel(text(key: .outline) + ", " + text(key: .share))
+              }
             }
           }
         }
@@ -320,6 +347,14 @@ struct Document: View {
       commandLabel(.done, "check")
     }
     .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent))
+  }
+
+  @ViewBuilder private var share: some View {
+    if let file = vault.current, let url = vault.shareURL(file) {
+      ShareLink(item: url) { commandLabel(.share, "share") }
+    } else {
+      ShareLink(item: vault.source) { commandLabel(.share, "share") }
+    }
   }
 
   private func travel(back: Bool) -> some View {

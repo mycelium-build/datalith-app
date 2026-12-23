@@ -467,10 +467,136 @@ struct SlidingDrawer: View {
   }
 }
 
+struct DrawerDirection {
+  let trailing: Bool
+
+  func distance(_ translation: CGFloat) -> CGFloat { trailing ? -translation : translation }
+
+  func isMovingLeft(open: Bool) -> Bool { open != trailing }
+
+  func canStart(open: Bool, offset: CGFloat, left: CGFloat, right: CGFloat) -> Bool {
+    isMovingLeft(open: open) ? offset >= right : offset <= left
+  }
+}
+
+struct OutlinePanel: ViewModifier {
+  @Environment(Vault.self) private var vault
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.colors) private var colors
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  @AccessibilityFocusState private var focused: Bool
+  @State private var displayed = DrawerFrame()
+  @State private var origin: CGFloat?
+  @State private var drag: CGFloat?
+  let headings: [NoteHeading]
+  let section: UInt32?
+  @Binding var open: Bool
+  @Binding var position: ScrollPosition
+
+  func body(content: Content) -> some View {
+    GeometryReader { geo in
+      let width = min(geo.size.width * 0.86, Tokens.measure * 0.4)
+      let fixed = !headings.isEmpty && sizeClass == .regular && geo.size.width >= Tokens.measure + width
+      let start = open ? width : 0
+      let distance = drag ?? start
+      let fade = reduceMotion && drag == nil
+      ZStack(alignment: .trailing) {
+        content.padding(.trailing, fixed ? width : 0)
+          .accessibilityHidden(!fixed && open)
+        if !fixed {
+          Color(rgba: colors.text).opacity(0.35 * distance / width).ignoresSafeArea()
+            .onTapGesture { open = false }.accessibilityHidden(true)
+        }
+        if !headings.isEmpty {
+          panel
+          .frame(width: width)
+          .background(Color(rgba: colors.surface).ignoresSafeArea())
+          .overlay(alignment: .leading) { Divider() }
+          .modifier(DrawerOffset(x: fade || fixed ? 0 : width - distance, frame: displayed))
+          .opacity(!fixed && fade && !open ? 0 : 1)
+          .allowsHitTesting(fixed || open)
+          .accessibilityElement(children: .contain)
+          .accessibilityHidden(!fixed && !open)
+          .accessibilityAddTraits(!fixed && open ? .isModal : [])
+          .accessibilityAction(.escape) { open = false }
+        }
+      }
+      .animation(!fixed && drag == nil ? .smooth(duration: 0.28) : nil, value: distance)
+      .gesture(
+        DrawerPan(
+          excluded: .null, enabled: !headings.isEmpty && !fixed && !vault.drawer && (open || vault.canOpenDrawer),
+          open: open, trailing: true
+        ) { delta, velocity in
+          guard let delta else { drag = nil; origin = nil; return }
+          if origin == nil {
+            origin = reduceMotion ? start : (displayed.x.map { width - $0 } ?? start)
+          }
+          let next = min(width, max(0, (origin ?? start) + delta))
+          if let velocity {
+            open = SlidingDrawer.opens(position: next, velocity: velocity, width: width)
+            drag = nil
+            origin = nil
+          } else {
+            drag = next
+          }
+        })
+      .onChange(of: geo.size) {
+        drag = nil
+        origin = nil
+        displayed = DrawerFrame()
+        open = false
+      }
+      .onChange(of: open) {
+        if open {
+          focused = true
+          if fixed { open = false }
+        } else if !fixed {
+          UIAccessibility.post(notification: .screenChanged, argument: nil)
+        }
+      }
+    }
+  }
+
+  private var panel: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(text(key: .outline)).bold().accessibilityAddTraits(.isHeader)
+        .accessibilityFocused($focused)
+        .padding(Tokens.space4)
+      ScrollViewReader { reader in
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(headings.indices, id: \.self) { i in
+              let heading = headings[i]
+              let current = section == UInt32(i)
+              Button {
+                open = false
+                position.scrollTo(id: UInt64(heading.position), anchor: .top)
+              } label: {
+                Text(heading.text).multilineTextAlignment(.leading).bold(current)
+                  .padding(.leading, CGFloat(max(1, Int(heading.level)) - 1) * Tokens.space3)
+                  .padding(.horizontal, Tokens.space4)
+                  .frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
+                  .background(current ? Color(rgba: colors.selection) : .clear)
+                  .contentShape(Rectangle())
+              }.buttonStyle(.plain)
+                .accessibilityAddTraits(current ? .isSelected : [])
+                .id(i)
+            }
+          }
+        }
+        .onChange(of: open, initial: true) {
+          if open, let section { reader.scrollTo(Int(section), anchor: .center) }
+        }
+      }
+    }
+  }
+}
+
 private struct DrawerPan: UIGestureRecognizerRepresentable {
   let excluded: CGRect
   let enabled: Bool
   let open: Bool
+  var trailing = false
   let move: (CGFloat?, CGFloat?) -> Void
 
   func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
@@ -484,13 +610,14 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
 
   func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
     pan.isEnabled = enabled
+    context.coordinator.direction = DrawerDirection(trailing: trailing)
     context.coordinator.open = open
     context.coordinator.excluded = excluded
   }
 
   func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
     let tracker = context.coordinator
-    let distance = pan.location(in: nil).x - tracker.start
+    let distance = tracker.direction.distance(pan.location(in: nil).x - tracker.start)
     let time = ProcessInfo.processInfo.systemUptime
     if pan.state == .began { tracker.samples = [(tracker.began, 0)] }
     if pan.state == .changed || pan.state == .began {
@@ -500,7 +627,7 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
     switch pan.state {
     case .began, .changed: move(distance, nil)
     case .ended:
-      var velocity = pan.velocity(in: pan.view).x
+      var velocity = tracker.direction.distance(pan.velocity(in: pan.view).x)
       if let first = tracker.samples.first, let last = tracker.samples.last {
         if time - last.time > 0.1 {
           velocity = 0
@@ -518,6 +645,7 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
   }
 
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    var direction = DrawerDirection(trailing: false)
     var open = false
     var excluded = CGRect.null
     private var allowedAtContact = false
@@ -537,7 +665,7 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
         ProcessInfo.processInfo.systemUptime - began < 0.4
       else { return false }
       let v = pan.velocity(in: pan.view)
-      guard (open ? -v.x : v.x) > abs(v.y) * 1.2 else { return false }
+      guard (direction.isMovingLeft(open: open) ? -v.x : v.x) > abs(v.y) * 1.2 else { return false }
       return allowedAtContact
     }
 
@@ -554,7 +682,7 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
           let left = -scroll.adjustedContentInset.left
           let right =
             scroll.contentSize.width - scroll.bounds.width + scroll.adjustedContentInset.right
-          if open ? scroll.contentOffset.x < right : scroll.contentOffset.x > left {
+          if !direction.canStart(open: open, offset: scroll.contentOffset.x, left: left, right: right) {
             return false
           }
         }

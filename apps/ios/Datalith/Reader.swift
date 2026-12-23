@@ -206,6 +206,7 @@ struct Reader: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   let source: String
   let place: NotePosition
+  @Binding var headings: [NoteHeading]
   @Binding var position: ScrollPosition
   @State private var rendered: NoteRequest?
   @State private var haptic = 0
@@ -246,6 +247,7 @@ struct Reader: View {
       rendered = request
       reading = model
       rows = lines
+      headings = model.headings
     }
   }
 
@@ -363,7 +365,7 @@ struct Reader: View {
   }
 
   private func write(_ rendered: NoteRequest, offset: Int?, y: CGFloat) {
-    guard !vault.busy, !vault.readOnly, !vault.composing, !vault.drawer,
+    guard !vault.busy, !vault.readOnly, !vault.composing, !vault.drawer, !vault.outlineOpen,
       let offset, let current = vault.current, current.icon == "note",
       rendered.path.utf8.elementsEqual(current.path.utf8), rendered.index === vault.catalog,
       rendered.source.utf8.elementsEqual(vault.source.utf8) else { return }
