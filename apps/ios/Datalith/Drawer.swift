@@ -182,16 +182,28 @@ struct Drawer: View {
                 }
               }
             }
-            if let path = vault.undoPath {
+            if let newest = vault.undoOptions.first {
               Divider()
               Button {
-                vault.perform(.restore)
+                vault.perform(.restore(newest.id))
               } label: {
                 Label {
-                  Text(text(key: .undo) + " " + path)
+                  Text(text(key: .undo) + " " + newest.path)
                 } icon: {
                   Pixel("undo").image
                 }
+              }
+              if vault.undoOptions.count > 1 || newest.obstacle != nil {
+                Menu(text(key: .undoOptions)) {
+                  ForEach(vault.undoOptions, id: \.id) { item in
+                    Button {
+                      vault.perform(.restore(item.id))
+                    } label: {
+                      Text(item.path)
+                      if let reason = item.obstacle { Text(reason) }
+                    }
+                  }
+                }.menuOrder(.fixed)
               }
             }
           } label: {
@@ -329,7 +341,9 @@ struct SlidingDrawer: View {
         HStack {
           Text(title + text(key: .deleted))
           Spacer()
-          Button(text(key: .undo)) { vault.perform(.restore) }
+          if let newest = vault.undoOptions.first {
+            Button(text(key: .undo)) { vault.perform(.restore(newest.id)) }
+          }
           Button {
             vault.deleted = nil
           } label: {

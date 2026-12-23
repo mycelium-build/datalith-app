@@ -1,12 +1,20 @@
 import SwiftUI
 
+extension UndoOption {
+  var obstacle: String? {
+    if let occupiedPath { return text(key: .occupiedPath) + occupiedPath }
+    if let missingParent { return text(key: .missingParent) + missingParent }
+    return nil
+  }
+}
+
 enum FileOperation {
   case create(TextKey, String, String)
   case rename(Entry, String)
   case move(Entry, String)
   case duplicate(Entry)
   case delete(Entry)
-  case restore
+  case restore(String)
 
   func apply(to core: MobileVault, catalog: MobileCatalog) throws -> (String?, [String]) {
     switch self {
@@ -32,7 +40,7 @@ enum FileOperation {
     case .delete(let entry):
       try catalog.deleteItem(path: entry.path)
       return (nil, [])
-    case .restore: return (try catalog.undoDelete(), [])
+    case .restore(let id): return (try catalog.undoDeleteById(id: id), [])
     }
   }
 }

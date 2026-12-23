@@ -112,6 +112,33 @@ final class AutosaveTests: XCTestCase {
     XCTAssertEqual(vault.taskDraft, TaskDraft(value: "Edited"))
   }
 
+  func testChooseOlderUndoWhenNewestIsBlocked() async throws {
+    let second = root.appending(component: "Other.md")
+    try Data("Second".utf8).write(to: second)
+    let catalog = try session.openCatalog(identity: root.path)
+    let deadline = ContinuousClock.now + .seconds(10)
+    while catalog.state() == .loading && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try catalog.deleteItem(path: "Note.md")
+    try catalog.deleteItem(path: "Other.md")
+    try Data("Occupied".utf8).write(to: second)
+    let options = try catalog.undoOptions()
+    XCTAssertEqual(options.map(\.path), ["Other.md", "Note.md"])
+    XCTAssertEqual(options.first?.occupiedPath, "Other.md")
+    XCTAssertEqual(options.first?.obstacle, text(key: .occupiedPath) + "Other.md")
+    let older = try XCTUnwrap(options.last)
+    XCTAssertNil(older.obstacle)
+    XCTAssertEqual(
+      UndoOption(id: "1", path: "F/B", occupiedPath: nil, missingParent: "F").obstacle,
+      text(key: .missingParent) + "F")
+    let (path, _) = try FileOperation.restore(older.id).apply(to: session, catalog: catalog)
+    XCTAssertEqual(path, older.path)
+    XCTAssertEqual(try session.readText(path: older.path), "Original")
+    XCTAssertEqual(try session.readText(path: "Other.md"), "Occupied")
+    XCTAssertEqual(try catalog.undoOptions().first?.id, options.first?.id)
+  }
+
   func testTaskDraftRecovery() throws {
     let url = root.appending(component: "task.draft")
     let edit = TaskDraft(line: 1, original: "Train", value: "Train de nuit")

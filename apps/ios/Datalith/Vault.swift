@@ -238,19 +238,19 @@ struct Recent: Codable, Identifiable {
   private var folder: Folder?
   private var root: URL? { folder?.root }
   var conflictCopies: [String] = []
-  private(set) var undoPath: String?
+  private(set) var undoOptions: [UndoOption] = []
   private(set) var recoveryCopies: [RecoveryCopy] = []
 
   private func updateRecovery(_ index: MobileCatalog) async {
     do {
       let writable = !readOnly
       let (copies, undo, pending) = try await Task.detached {
-        (try index.recoveryCopies(), writable ? try index.undoPaths().first : nil,
+        (try index.recoveryCopies(), writable ? try index.undoOptions() : [],
          try index.pendingRelocation())
       }.value
       guard !Task.isCancelled, index === catalog else { return }
       recoveryCopies = copies
-      undoPath = undo
+      undoOptions = undo
       if !pending.isEmpty {
         error = ([text(key: .partialFailure)] + pending).joined(separator: "\n")
       }
@@ -398,7 +398,7 @@ struct Recent: Codable, Identifiable {
     folder = nil
     conflictCopies = []
     recoveryCopies = []
-    undoPath = nil
+    undoOptions = []
     name = ""
     current = nil
     source = ""
@@ -717,6 +717,12 @@ struct Recent: Codable, Identifiable {
         }
       } catch {
         await updateRecovery(catalog)
+        if case .restore(let id) = action,
+          let reason = undoOptions.first(where: { $0.id == id })?.obstacle
+        {
+          self.error = reason
+          return
+        }
         if (error as? VaultError) == .CannotRestore {
           self.error = text(key: .cannotRestore)
           return
