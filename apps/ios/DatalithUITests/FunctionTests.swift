@@ -13,7 +13,9 @@ final class FunctionTests: XCTestCase {
         XCTAssertTrue(open.waitForExistence(timeout: 10))
         keep("before")
         open.tap()
-        XCTAssertTrue(app.navigationBars["Datalith Documentation"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Welcome"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.navigationBars["Datalith Documentation"].exists)
+        XCTAssertFalse(app.buttons["Edit"].exists)
         let welcome = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "You are reading")).firstMatch
         XCTAssertTrue(welcome.waitForExistence(timeout: 10))
         keep("after")
