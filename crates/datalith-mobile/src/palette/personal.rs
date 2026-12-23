@@ -289,6 +289,7 @@ fn resolve(family: &str, name: &str, item: &Value, ignored: &mut Vec<String>) ->
             })
             .unwrap_or(text)
     };
+    let red = base("base.red");
     let yellow = base("base.yellow");
     Inputs {
         family,
@@ -311,9 +312,10 @@ fn resolve(family: &str, name: &str, item: &Value, ignored: &mut Vec<String>) ->
             .unwrap_or_else(|| (blend(surface, accent, 0.1) & 0xffff_ff00) | 0x33),
         secondary: fallback("secondary.background", 0xe5e5_e5ff, 0x2626_26ff),
         pressed: get("secondary.active.background"),
-        red: base("base.red"),
+        red,
         yellow,
         warning: get("warning.background").unwrap_or(yellow),
+        danger: get("danger.background").unwrap_or(red),
         green: base("base.green"),
         blue: base("base.blue"),
         cyan: base("base.cyan"),
@@ -463,6 +465,22 @@ fn named(name: &str, scale: usize) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn danger_preserves_the_desktop_override_and_red_fallbacks() {
+        let danger = |mode: &str, colors: Value| {
+            let item = serde_json::json!({"mode": mode, "colors": colors});
+            resolve("Example", "Custom", &item, &mut Vec::new())
+                .colors
+                .danger
+        };
+        assert_eq!(danger("light", serde_json::json!({})), 0xdc26_26ff);
+        assert_eq!(danger("dark", serde_json::json!({})), 0xf871_71ff);
+        let base = serde_json::json!({"base.red": "#fab"});
+        let custom = serde_json::json!({"base.red": "#fab", "danger.background": "#12345680"});
+        assert_eq!(danger("light", base), 0xffaa_bbff);
+        assert_eq!(danger("dark", custom), 0x1234_5680);
+    }
+
     #[test]
     fn warning_uses_the_desktop_background_override() {
         let warning = |colors: Value| {

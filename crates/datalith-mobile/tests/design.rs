@@ -268,3 +268,32 @@ fn check_personal_themes() {
     ));
     assert_eq!(personal_themes().unwrap()[0].revision, new.revision);
 }
+
+#[test]
+fn danger_matches_each_desktop_theme() {
+    let themes = datalith_mobile::built_in_themes();
+    let mut checked = 0;
+    for file in std::fs::read_dir("../../assets/themes").unwrap() {
+        let path = file.unwrap().path();
+        if path.extension().is_none_or(|ext| ext != "json") {
+            continue;
+        }
+        let family: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        for variant in family["themes"].as_array().unwrap() {
+            let name = variant["name"].as_str().unwrap();
+            let colors = &variant["colors"];
+            let hex = colors["danger.background"]
+                .as_str()
+                .unwrap_or_else(|| colors["base.red"].as_str().unwrap());
+            let mut expected = hex.to_ascii_lowercase();
+            if expected.len() == 7 {
+                expected.push_str("ff");
+            }
+            let mobile = themes.iter().find(|t| t.name == name).unwrap();
+            assert_eq!(format!("#{:08x}", mobile.colors.danger), expected, "{name}");
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, themes.len());
+}

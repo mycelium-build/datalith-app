@@ -72,6 +72,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ("red", "base.red"),
                 ("yellow", "base.yellow"),
                 ("warning", "warning.background base.yellow"),
+                ("danger", "danger.background base.red"),
                 ("green", "base.green"),
                 ("cyan", "base.cyan"),
                 ("blue", "base.blue"),
