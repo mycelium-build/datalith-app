@@ -56,8 +56,7 @@ struct Reader: View {
       OpenURLAction { url in
         if url.scheme == "https" || url.scheme == "http" { return .systemAction }
         guard url.scheme == "vault" else { return .discarded }
-        vault.follow(
-          String(url.absoluteString.dropFirst("vault:".count)).removingPercentEncoding ?? "")
+        vault.follow(String(url.absoluteString.dropFirst("vault:".count)))
         return .handled
       })
   }

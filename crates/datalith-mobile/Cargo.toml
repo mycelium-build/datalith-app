@@ -17,6 +17,7 @@ crate-type = ["lib"]
 datalith-vault.workspace = true
 datalith-core.workspace = true
 txtodo.workspace = true
+percent-encoding.workspace = true
 uniffi.workspace = true
 
 [build-dependencies]

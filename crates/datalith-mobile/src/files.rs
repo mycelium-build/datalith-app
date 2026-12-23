@@ -43,8 +43,6 @@ fn entry(path: String, folder: bool) -> Entry {
     let name = p.file_name().unwrap_or_default().to_string_lossy();
     let icon = if folder {
         "folder"
-    } else if name.eq_ignore_ascii_case("todo.txt") {
-        "todo"
     } else {
         match FileKind::for_path(p) {
             Some(FileKind::Markdown) => "note",
@@ -78,21 +76,54 @@ fn entry(path: String, folder: bool) -> Entry {
 #[uniffi::export]
 #[must_use]
 pub fn link_path(files: &[String], current: &str, target: &str) -> Option<String> {
-    let name = qualified_target(&normalized_target(target));
-    let local = Path::new(&current).parent()?.join(&name);
-    let mut matches = files.iter().filter(|file| {
+    use datalith_vault::path::resolve_relative_link;
+    use percent_encoding::percent_decode_str;
+
+    let safe = |path: &str| {
+        !path.is_empty()
+            && !path.contains(['\\', '\0'])
+            && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+    };
+    if !safe(current) || target.trim_start().starts_with(['/', '\\']) {
+        return None;
+    }
+    let raw = normalized_target(target);
+    let name = qualified_target(
+        &percent_decode_str(&raw)
+            .decode_utf8()
+            .ok()?
+            .replace('\\', "/"),
+    );
+    if name.is_empty() || name.contains('\0') {
+        return None;
+    }
+    // Track depth before normalization so two excess ".." cannot cancel each other.
+    name.split('/')
+        .try_fold(current.matches('/').count(), |depth, part| match part {
+            "." | "" => Some(depth),
+            ".." => depth.checked_sub(1),
+            _ => depth.checked_add(1),
+        })?;
+    let local = resolve_relative_link(Path::new(current), &name, Path::new(""))?;
+    if !safe(local.to_str()?) {
+        return None;
+    }
+    let candidates = files.iter().filter(|file| safe(file));
+    if let Some(file) = candidates
+        .clone()
+        .find(|f| Path::new(&qualified_target(f)) == local)
+    {
+        return Some(file.clone());
+    }
+    if !safe(&name) {
+        return None;
+    }
+    let mut matches = candidates.filter(|file| {
         let path = qualified_target(file);
         path == name || (!name.contains('/') && Path::new(&path).file_name() == Some(name.as_ref()))
     });
     let first = matches.next()?;
-    if let Some(second) = matches.next() {
-        return std::iter::once(first)
-            .chain(std::iter::once(second))
-            .chain(matches)
-            .find(|f| Path::new(&qualified_target(f)) == local)
-            .cloned();
-    }
-    Some(first.clone())
+    matches.next().is_none().then(|| first.clone())
 }
 
 /// A single safe child name, with the appropriate extension for the creation menu.

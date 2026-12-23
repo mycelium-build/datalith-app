@@ -65,3 +65,46 @@ fn edit_keeps_the_parent_and_line_endings() {
     );
     assert_eq!(datalith_mobile::edit_task(source, 1, "one\ntwo"), source);
 }
+
+#[test]
+fn links_decode_once_and_stay_within_the_vault() {
+    let files = [
+        "A B.md",
+        "d/A B.md",
+        "d/A%20B.md",
+        "d/é.md",
+        "other/Else.md",
+    ]
+    .map(String::from);
+    let resolve = |target| link_path(&files, "d/from.md", target);
+    assert_eq!(resolve("A%20B").as_deref(), Some("d/A B.md"));
+    assert_eq!(resolve("./%C3%A9.md#heading").as_deref(), Some("d/é.md"));
+    assert_eq!(resolve("../A%20B|alias").as_deref(), Some("A B.md"));
+    assert_eq!(resolve("A%2520B").as_deref(), Some("d/A%20B.md"));
+    for target in [
+        "./Else",
+        "../../A B",
+        "../../../A B",
+        "%2e%2e/%2e%2e/A B",
+        "..\\..\\A B",
+        "/A B",
+        "%2fA B",
+    ] {
+        assert_eq!(resolve(target), None, "{target}");
+    }
+}
+
+#[test]
+fn only_todotxt_opens_as_tasks() {
+    let entries = file_tree(vec!["todo.txt".into(), "list.todotxt".into()], vec![]);
+    assert!(
+        entries
+            .iter()
+            .any(|e| e.path == "todo.txt" && !e.readable && e.icon == "file")
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|e| e.path == "list.todotxt" && e.readable && e.icon == "todo")
+    );
+}
