@@ -6,6 +6,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -27,6 +34,20 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
     var switcher by remember { mutableStateOf(false) }
     var create by remember { mutableStateOf(false) }
     var kind by remember { mutableStateOf<TextKey?>(null) }
+    var target by remember { mutableStateOf<Entry?>(null) }
+    val context = LocalContext.current
+    fun choose(action: TextKey, item: Entry? = null) {
+        target = item
+        when (action) {
+            TextKey.NEW_NOTE -> vault.create(action, text(action), item?.destination.orEmpty())
+            TextKey.DUPLICATE -> vault.duplicate(requireNotNull(item))
+            TextKey.DELETE -> vault.delete(requireNotNull(item))
+            TextKey.SHARE -> vault.share(context, requireNotNull(item))
+            TextKey.COPY_PATH -> context.getSystemService(ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newPlainText(text(action), requireNotNull(item).path))
+            else -> kind = action
+        }
+    }
     val fonts = LocalFonts.current
     val accent = rgba(colors().accent)
     Column(Modifier.fillMaxSize().padding(horizontal = Tokens.space4)) {
@@ -39,17 +60,21 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
                     if (expanded) vault.expanded.remove(item.path) else vault.expanded.add(item.path)
                     true
                 }
-                Surface(modifier = Modifier.animateItem().semantics {
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                Surface(modifier = Modifier.animateItem().combinedClickable(
+                    enabled = !vault.busy,
+                    onLongClick = if (vault.readOnly) null else ({ menu = true }),
+                    onClick = { if (item.folder) toggle() else vault.select(item) },
+                ).semantics {
+                    this.selected = selected
                     if (item.folder) {
                         if (expanded) collapse(action = toggle) else expand(action = toggle)
                     }
-                }, selected = selected, enabled = item.folder || item.readable, shape = RectangleShape,
+                }, shape = RectangleShape,
                     color = if (selected) rgba(colors().selection) else Color.Transparent,
                     contentColor = if (selected) accent else rgba(colors().text),
-                    onClick = {
-                        if (!item.folder) vault.select(item)
-                        else toggle()
-                    }) {
+                ) {
                     Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid + Tokens.space1)
                         .padding(horizontal = Tokens.space3).padding(start = Tokens.iconMd * item.path.count { it == '/' }),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -58,7 +83,18 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
                         if (item.folder) Pixel(if (expanded) "chevron-down" else "chevron-right", Tokens.iconSm)
                     }
                 }
+                if (menu) FileMenu(item, { menu = false }) { choose(it, item) }
+                }
             }
+        }
+        vault.deleted?.let { deleted ->
+            LaunchedEffect(deleted) {
+                kotlinx.coroutines.delay(10000)
+                vault.deleted = null
+            }
+            Snackbar(action = {
+                TextButton(vault::undoDelete, enabled = !vault.busy) { Text(text(TextKey.UNDO)) }
+            }) { Text(deleted.title + text(TextKey.DELETED)) }
         }
         HorizontalDivider(color = rgba(colors().hairline))
         Row(Modifier.fillMaxWidth().padding(vertical = Tokens.space2), verticalAlignment = Alignment.CenterVertically) {
@@ -74,14 +110,14 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
                     }
                 }
             }
-            Box {
-                IconButton({ create = true }, Modifier.named(TextKey.CREATE), enabled = !vault.readOnly) { Pixel("plus") }
+            if (!vault.readOnly) Box {
+                IconButton({ create = true }, Modifier.named(TextKey.CREATE), enabled = !vault.busy) { Pixel("plus") }
                 DropdownMenuPopup(create, { create = false },
                     popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Above)) {
                     DropdownMenuGroup(MenuDefaults.groupShapes()) {
                         mapOf(TextKey.NEW_NOTE to "note", TextKey.NEW_FOLDER to "folder", TextKey.NEW_TASKS to "todo",
                             TextKey.NEW_BASE to "base").forEach { (type, icon) ->
-                            DropdownMenuItem({ Text(text(type)) }, { create = false; kind = type }, leadingIcon = { Pixel(icon) })
+                            DropdownMenuItem({ Text(text(type)) }, { create = false; choose(type) }, leadingIcon = { Pixel(icon) })
                         }
                     }
                 }
@@ -90,19 +126,86 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
         }
     }
     if (switcher) VaultSwitcher(vault, open) { switcher = false }
-    kind?.let { type ->
-        InputDialog(type, TextKey.CREATE, { kind = null }, { childName(type, it) != null }) { vault.create(type, it) }
+    val close = { kind = null }
+    when (val type = kind) {
+        null -> Unit
+        TextKey.MOVE_TO -> MoveDialog(vault, requireNotNull(target), close)
+        TextKey.RENAME -> {
+            val item = requireNotNull(target)
+            val name = item.path.substringAfterLast('/')
+            InputDialog(type, type, close, if (item.folder) name else name.substringBeforeLast('.')) {
+                vault.relocate(item, it)
+            }
+        }
+        else -> InputDialog(type, TextKey.CREATE, close, "") { vault.create(type, it, target?.destination.orEmpty()) }
+    }
+}
+
+private val Entry.destination get() = if (folder) path else parent
+
+@Composable
+private fun FileMenu(item: Entry, close: () -> Unit, choose: (TextKey) -> Unit) {
+    DropdownMenu(true, close) {
+        val actions = listOf(TextKey.NEW_NOTE to "note", TextKey.NEW_FOLDER to "folder-plus",
+            TextKey.RENAME to "pen", TextKey.MOVE_TO to "folder", TextKey.DUPLICATE to "copy",
+            TextKey.COPY_PATH to "link", TextKey.SHARE to "download", TextKey.DELETE to "trash")
+        for ((key, icon) in actions) {
+            if (item.folder && key == TextKey.SHARE) continue
+            DropdownMenuItem({ Text(text(key)) }, { close(); choose(key) }, leadingIcon = { Pixel(icon) })
+        }
     }
 }
 
 @Composable
-fun InputDialog(key: TextKey, action: TextKey, close: () -> Unit, valid: (String) -> Boolean, submit: (String) -> Unit) {
-    var value by remember { mutableStateOf("") }
-    val cancel = confirmDiscard({ value.isNotEmpty() }, close)
+private fun InputDialog(key: TextKey, action: TextKey, close: () -> Unit, initial: String, submit: (String) -> Unit) {
+    var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    val cancel = confirmDiscard({ value.text != initial }, close)
+    val focus = remember { FocusRequester() }
     AlertDialog(onDismissRequest = cancel, title = { Text(text(key)) },
-        text = { OutlinedTextField(value, { value = it }, singleLine = true, shape = RectangleShape) },
-        confirmButton = { TextButton({ submit(value); close() }, colors = neutralButtonColors(), enabled = valid(value)) { Text(text(action)) } },
+        text = {
+            OutlinedTextField(value, { value = it }, Modifier.focusRequester(focus), singleLine = true, shape = RectangleShape)
+            LaunchedEffect(Unit) { focus.requestFocus() }
+        },
+        confirmButton = {
+            TextButton({ submit(value.text); close() }, colors = neutralButtonColors(),
+                enabled = validName(value.text)) { Text(text(action)) }
+        },
         dismissButton = { TextButton(cancel, colors = neutralButtonColors()) { Text(text(TextKey.CANCEL)) } })
+}
+
+fun validName(value: String) = value.isNotBlank() && !value.trimStart().startsWith('.') &&
+    value.none { it == '/' || it == '\\' || it.code == 0 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MoveDialog(vault: Vault, item: Entry, close: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf<String?>(null) }
+    val folders = remember(item, vault.entries) {
+        listOf("") + vault.entries.filter { it.folder && it != item && !it.path.startsWith(item.path + "/") }.map { it.path }
+    }
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))) {
+        Column(Modifier.fillMaxSize().imePadding().padding(horizontal = Tokens.space4)) {
+            Text(text(TextKey.MOVE_TO), style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                placeholder = { Text(text(TextKey.FILTER_FOLDERS)) })
+            LazyColumn(Modifier.weight(1f)) {
+                items(folders.filter { it.ifEmpty { vault.name }.contains(query, true) }) { path ->
+                    ListItem(onClick = { selected = path }, enabled = path != item.parent,
+                        leadingContent = { Pixel("folder") },
+                        trailingContent = { if (selected == path) Pixel("check", tint = rgba(colors().accent)) }) {
+                        Text(path.ifEmpty { vault.name })
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(close, colors = neutralButtonColors()) { Text(text(TextKey.CANCEL)) }
+                Button({ vault.relocate(item, requireNotNull(selected), move = true); close() },
+                    enabled = selected != null && !vault.busy) { Text(text(TextKey.MOVE)) }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

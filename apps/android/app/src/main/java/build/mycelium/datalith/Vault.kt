@@ -70,6 +70,8 @@ class Vault(context: Context, private val scope: CoroutineScope) {
     var searching by mutableStateOf(false)
     var adding by mutableStateOf(false)
     var editing by mutableStateOf(false)
+    var naming by mutableStateOf(false)
+    var deleted by mutableStateOf<Entry?>(null)
     var showFiles by mutableStateOf(false)
     val expanded = mutableStateListOf<String>()
     private val back = mutableStateListOf<Entry>()
@@ -136,6 +138,8 @@ class Vault(context: Context, private val scope: CoroutineScope) {
         back.clear()
         forward.clear()
         showFiles = false
+        naming = false
+        deleted = null
         editing = false
         adding = false
         searching = false
@@ -216,12 +220,16 @@ class Vault(context: Context, private val scope: CoroutineScope) {
         passage = null
         source = content
         current = entry
+        reveal(entry)
+        showFiles = false
+    }
+
+    private fun reveal(entry: Entry) {
         var parent = entry.parent
         while (parent.isNotEmpty()) {
             if (parent !in expanded) expanded.add(parent)
             parent = parent.substringBeforeLast('/', "")
         }
-        showFiles = false
     }
 
     fun save(value: String, onSaved: () -> Unit = {}) = perform {
@@ -239,14 +247,109 @@ class Vault(context: Context, private val scope: CoroutineScope) {
         onSaved()
     }
 
-    fun create(kind: TextKey, input: String) = perform {
-        val target = core ?: return@perform
-        val (loaded, path) = withContext(Dispatchers.IO) {
-            val created = target.createItem("", kind, input)
-            target.entries() to created
+    fun share(context: Context, item: Entry) = perform {
+        val provider = folder
+        val share = if (provider != null) {
+            val (uri, mime) = withContext(Dispatchers.IO) {
+                val uri = provider.uri(item.path)
+                uri to resolver.getType(uri)
+            }
+            Intent(Intent.ACTION_SEND).setType(mime ?: "application/octet-stream")
+                .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } else Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, source)
+        context.startActivity(Intent.createChooser(share, text(TextKey.SHARE)))
+    }
+
+    private suspend fun mutate(operation: (MobileVault, MobileCatalog) -> String): String {
+        val session = core ?: throw VaultException.Unavailable()
+        indexing?.join()
+        val index = catalog ?: throw VaultException.Unavailable()
+        try {
+            return withContext(Dispatchers.IO) { operation(session, index) }
+        } finally {
+            try {
+                entries = withContext(Dispatchers.IO) { session.entries() }
+            } finally {
+                refreshIndex()
+            }
         }
-        entries = loaded
-        refreshIndex()
-        loaded.find { it.path == path && it.readable }?.let { display(it, 0) }
+    }
+
+    fun create(kind: TextKey, input: String, parent: String) = perform {
+        val path = mutate { session, _ ->
+            val names = entries.filter { it.parent == parent }.map { it.path.substringAfterLast('/') }.toSet()
+            var name = input
+            var number = 2
+            while (childName(kind, name) in names) name = "$input ${number++}"
+            session.createItem(parent, kind, name)
+        }
+        if (parent.isNotEmpty() && parent !in expanded) expanded.add(parent)
+        entries.find { it.path == path && it.readable }?.let {
+            display(it, 0)
+            if (kind == TextKey.NEW_NOTE) {
+                naming = true
+                editing = true
+            }
+        }
+    }
+
+    fun relocate(item: Entry, value: String, move: Boolean = false) = perform {
+        var failures = emptyList<String>()
+        val path = mutate { _, index ->
+            val result = if (move) index.moveItem(item.path, value) else index.renameItem(item.path, value)
+            failures = result.failed
+            result.path
+        }
+        if (failures.isNotEmpty()) error = text(TextKey.PARTIAL_FAILURE) + "\n" + failures.joinToString("\n")
+        fun newPath(old: String) = when {
+            old == item.path -> path
+            old.startsWith(item.path + "/") -> path + old.removePrefix(item.path)
+            else -> old
+        }
+        val byPath = entries.associateBy { it.path }
+        for (stack in listOf(back, forward)) {
+            val mapped = stack.mapNotNull { byPath[newPath(it.path)] }
+            stack.clear()
+            stack.addAll(mapped)
+        }
+        expanded.replaceAll(::newPath)
+        current?.let { active ->
+            val updated = byPath[newPath(active.path)]
+            current = updated
+            if (updated != null) {
+                source = withContext(Dispatchers.IO) { read(updated.path) }
+                reveal(updated)
+            }
+        }
+        naming = false
+    }
+
+    fun duplicate(item: Entry) = perform {
+        val path = mutate { _, index -> index.duplicate(item.path) }
+        entries.find { it.path == path && it.readable }?.let { display(it, 0) }
+    }
+
+    fun delete(item: Entry) = perform {
+        val before = entries
+        try {
+            mutate { _, index -> index.deleteItem(item.path); item.path }
+        } finally {
+            val remaining = entries.mapTo(mutableSetOf()) { it.path }
+            if (before.any { (it.path == item.path || it.path.startsWith(item.path + "/")) && it.path !in remaining }) {
+                deleted = item
+                back.removeAll { it.path !in remaining }
+                forward.removeAll { it.path !in remaining }
+                expanded.removeAll { it !in remaining }
+                if (current?.path !in remaining) {
+                    current = null
+                    source = ""
+                }
+            }
+        }
+    }
+
+    fun undoDelete() = perform {
+        mutate { _, index -> index.undoDelete() }
+        deleted = null
     }
 }

@@ -1,6 +1,8 @@
 package build.mycelium.datalith
 
-import android.content.Intent
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -46,6 +48,10 @@ fun Document(vault: Vault) {
         options.reverse, options.query) {
         if (isList) value = withContext(Dispatchers.Default) { options.list(source) }
     }.value
+    if (vault.naming && file != null) {
+        NewNoteTitle(vault, file)
+        return
+    }
     val cancelEdit = confirmDiscard({ draft.text.toString() != vault.source }) { vault.editing = false }
     BackHandler(enabled = vault.editing) { if (!vault.busy) cancelEdit() }
     BackHandler(enabled = !vault.showFiles && !vault.adding && !vault.searching && options.search) {
@@ -125,8 +131,7 @@ fun Document(vault: Vault) {
                         TaskMenus(options) { scope.launch { state.scrollToItem(0) } }
                     } else if (file != null) {
                         Tool(TextKey.SHARE, "download") {
-                            val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, vault.source)
-                            context.startActivity(Intent.createChooser(share, text(TextKey.SHARE)))
+                            vault.share(context, file)
                         }
                     }
                 }
@@ -175,3 +180,24 @@ fun Tool(key: TextKey, icon: String, enabled: Boolean = true, action: () -> Unit
 
 @Composable
 fun Modifier.passage(active: Boolean) = if (active) background(rgba(colors().selection)) else this
+
+@Composable
+private fun NewNoteTitle(vault: Vault, file: Entry) {
+    val name = remember { TextFieldState(file.title, TextRange(0, file.title.length)) }
+    val focus = remember { FocusRequester() }
+    fun enter() {
+        if (name.text.toString() == file.title) vault.naming = false
+        else if (validName(name.text.toString())) vault.relocate(file, name.text.toString())
+        else vault.error = text(TextKey.UNAVAILABLE)
+    }
+    BackHandler { if (!vault.busy) enter() }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(Tokens.space4)) {
+        BasicTextField(name, Modifier.fillMaxWidth().named(TextKey.TITLE).focusRequester(focus),
+            lineLimits = TextFieldLineLimits.SingleLine, readOnly = vault.busy,
+            textStyle = LocalFonts.current.title(serif = LocalFonts.current.serifTitle).copy(color = rgba(colors().text)),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), onKeyboardAction = { enter() })
+        Spacer(Modifier.weight(1f))
+        Box(Modifier.align(Alignment.End)) { Tool(TextKey.DONE, "check", !vault.busy, ::enter) }
+    }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+}

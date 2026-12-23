@@ -63,6 +63,8 @@ class Folder(private val resolver: ContentResolver, val tree: Uri) : DocumentPro
     private fun bytes(uri: Uri) = resolver.openInputStream(uri)?.use { it.readBytes() }
         ?: throw VaultException.Unavailable()
 
+    @Synchronized fun uri(path: String) = children.getValue(path)
+
     @Synchronized override fun read(path: String) = bytes(children.getValue(path))
 
     private fun remove(uri: Uri) {
