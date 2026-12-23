@@ -31,7 +31,8 @@ fun visibleEntries(entries: List<Entry>, expanded: Collection<String>): List<Ent
 }
 
 @Composable
-fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean, settings: () -> Unit) {
+fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean, settings: () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val indentLimit = maxWidth / 4
     val rows = remember(vault.entries, vault.expanded.toList()) { visibleEntries(vault.entries, vault.expanded) }
     val path = vault.current?.path
     LaunchedEffect(visible, path) {
@@ -96,7 +97,7 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
                         else rgba(colors().text),
                 ) {
                     Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid + Tokens.space1)
-                        .padding(horizontal = Tokens.space3).padding(start = Tokens.iconMd * item.path.count { it == '/' }),
+                        .padding(horizontal = Tokens.space3).padding(start = minOf(indentLimit, Tokens.iconMd * item.path.count { it == '/' })),
                         verticalAlignment = Alignment.CenterVertically) {
                         Pixel(if (expanded) "folder-open" else item.icon)
                         Text(item.title, Modifier.padding(start = Tokens.space3).weight(1f), style = fonts.body())

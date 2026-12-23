@@ -104,8 +104,9 @@ internal fun Workspace(vault: Vault, open: () -> Unit) {
         }
         val document = @Composable { key(vault.current?.path) { Document(vault) } }
         if (wide) {
+            val filesWidth = minOf(Tokens.measure / 2, maxWidth * .35f)
             Row(Modifier.fillMaxSize()) {
-                Box(Modifier.widthIn(max = Tokens.measure / 2).fillMaxWidth(.35f).safeDrawingPadding()) {
+                Box(Modifier.width(filesWidth).safeDrawingPadding()) {
                     Files(vault, open, fileState, true) { settings = true }
                 }
                 VerticalDivider()

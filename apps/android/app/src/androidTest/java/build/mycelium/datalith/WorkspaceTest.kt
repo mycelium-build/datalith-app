@@ -1,6 +1,14 @@
 package build.mycelium.datalith
 
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.core.net.toUri
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.util.UUID
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -52,6 +60,61 @@ class WorkspaceTest {
             compose.waitUntil(5_000) { vault.name.isEmpty() }
         } finally {
             compose.runOnUiThread { vault.close(); scope.cancel() }
+        }
+    }
+
+    @Test fun deepFileNameWrapsAtLargestTextSize() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val context = compose.activity
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val fonts = Fonts(context)
+        val vault = Vault(context, scope)
+        val folder = Folder(context, tree)
+        val title = "Atelier de peinture - Mercredi après-midi"
+        val dirs = mutableListOf<String>()
+        val first = "Atelier-" + UUID.randomUUID().toString().take(6)
+        var parent = ""
+        try {
+            for (name in listOf(first) + (1..10).map { "Dossier $it" }) {
+                parent = if (parent.isEmpty()) name else "$parent/$name"
+                folder.create(parent, true, byteArrayOf())
+                dirs.add(parent)
+            }
+            val path = "$parent/$title.md"
+            folder.create(path, false, byteArrayOf())
+            try {
+                compose.runOnIdle { vault.open(tree) }
+                compose.waitUntil(20_000) { !vault.busy && vault.indexState == IndexState.READY }
+                compose.runOnIdle { vault.expanded.addAll(dirs) }
+                compose.setContent {
+                    CompositionLocalProvider(LocalFonts provides fonts, LocalDensity provides Density(1f, 2f)) {
+                        MaterialExpressiveTheme { Workspace(vault) {} }
+                    }
+                }
+                compose.onNodeWithContentDescription(text(TextKey.SEARCH)).assertIsDisplayed()
+                compose.onAllNodes(hasScrollToIndexAction())[0]
+                    .performScrollToNode(hasText(title))
+                val label = compose.onNodeWithText(title, useUnmergedTree = true)
+                label.assertIsDisplayed()
+                val results = mutableListOf<TextLayoutResult>()
+                label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+                val layout = results.single()
+                assertFalse(layout.hasVisualOverflow)
+                assertTrue("Wrapped to ${layout.lineCount} lines", layout.lineCount in 2..6)
+                assertEquals(title.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
+                val evidence = File(context.filesDir, "evidence").apply { mkdirs() }
+                File(evidence, "expanded.png").outputStream().use {
+                    compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+                compose.runOnIdle { vault.expanded.removeAll(dirs.toSet()); vault.home() }
+                compose.waitUntil(10_000) { !vault.busy && vault.name.isEmpty() }
+            } finally {
+                folder.delete(path, byteArrayOf())
+            }
+        } finally {
+            compose.runOnUiThread { vault.close(); scope.cancel() }
+            for (dir in dirs.asReversed()) folder.delete(dir, null)
         }
     }
 }
