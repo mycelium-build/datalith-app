@@ -25,11 +25,10 @@ android {
     packaging.jniLibs.keepDebugSymbols += "**/libdatalith_mobile.so"
     lint {
         warningsAsErrors = true
-        // Versions are Renovate's, the core is built for arm64 only, and the launcher icon comes
-        // with the design system.
+        // Versions are Renovate's and the core is built for arm64 only.
         disable += setOf(
             "GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi",
-            "ChromeOsAbiSupport", "MissingApplicationIcon",
+            "ChromeOsAbiSupport",
         )
     }
     for (mode in listOf("debug", "release")) {
