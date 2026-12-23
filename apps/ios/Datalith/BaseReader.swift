@@ -25,38 +25,41 @@ struct BaseReader: View {
       generation: vault.generation)
     VStack(alignment: .leading, spacing: Tokens.space2) {
       if vault.olderCopy { Text(text(key: .olderCopy)).font(.caption) }
-      Heading(AttributedString(file.title))
-        .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
-        .padding(.horizontal, Tokens.space4)
-      if let current = selected ?? views.first?.name {
-        Menu {
-          ForEach(views.indices, id: \.self) { i in
-            let view = views[i]
-            Button {
-              selected = view.name
-            } label: {
-              Label {
-                Text(view.name)
-              } icon: {
-                Pixel(view.name == current ? "check" : view.kind == .graph ? "graph" : "base").image
+      if vault.cell == nil {
+        HStack(spacing: Tokens.space2) {
+          Heading(AttributedString(file.title), compactTitle: true)
+            .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
+          if let current = selected ?? views.first?.name {
+            Menu {
+              ForEach(views.indices, id: \.self) { i in
+                let view = views[i]
+                Button {
+                  selected = view.name
+                } label: {
+                  Label {
+                    Text(view.name)
+                  } icon: {
+                    Pixel(view.name == current ? "check" : view.kind == .graph ? "graph" : "base").image
+                  }
+                }.accessibilityAddTraits(view.name == current ? .isSelected : [])
               }
-            }.accessibilityAddTraits(view.name == current ? .isSelected : [])
+              Divider()
+              Button {
+                name = (file.path as NSString).lastPathComponent
+                rename = true
+              } label: {
+                commandLabel(.rename, "pen")
+              }.disabled(vault.readOnly || vault.pendingCell != nil)
+            } label: {
+              HStack {
+                Text(current).bold().lineLimit(1)
+                Pixel("chevron-down", Tokens.iconSm)
+              }
+              .frame(minHeight: Tokens.rowIos)
+            }
+            .accessibilityHint(text(key: .views))
           }
-          Divider()
-          Button {
-            name = (file.path as NSString).lastPathComponent
-            rename = true
-          } label: {
-            commandLabel(.rename, "pen")
-          }.disabled(vault.readOnly || vault.pendingCell != nil)
-        } label: {
-          HStack {
-            Text(current).bold()
-            Pixel("chevron-down", Tokens.iconSm)
-          }
-          .frame(minHeight: Tokens.rowIos)
-        }.disabled(vault.cell != nil).padding(.horizontal, Tokens.space4)
-          .accessibilityHint(text(key: .views))
+        }.padding(.horizontal, Tokens.space4)
       }
       if let backup = vault.pendingCell {
         VStack(alignment: .leading) {
@@ -69,19 +72,19 @@ struct BaseReader: View {
         ScrollView { Text(failure).textSelection(.enabled).padding(Tokens.space4) }
       } else if let pages {
         let info = pages.info
-        if info.omitted > 0 {
+        if info.omitted > 0, vault.cell == nil {
           Text(showingText(shown: UInt64(info.count), total: info.total))
             .font(.caption).padding(.horizontal, Tokens.space4)
         }
         let kind = views[Int(info.selected)].kind
         if kind == .kanban, !pages.groups.isEmpty, let layout = pages.request.cardLayout() {
-          board(pages, layout: layout, input: input).id(selected)
+          board(pages, layout: layout, input: input).clipped().id(selected)
         } else if info.count == 0 {
           Text(text(key: .noMatchingFiles)).padding(Tokens.space4)
         } else if kind == .cards, let layout = pages.request.cardLayout() {
           cardGrid(pages, layout: layout, input: input).id(selected)
         } else {
-          rows(pages, table: kind == .table).id(selected)
+          rows(pages, table: kind == .table).clipped().id(selected)
         }
       } else {
         ProgressView(text(key: .loadingBase)).padding(Tokens.space4)
@@ -156,12 +159,17 @@ struct BaseReader: View {
   }
 
   @State private var scrollX: CGFloat = 0
+  @State private var tablePosition = ScrollPosition()
+
+  private var columnRule: some View {
+    Rectangle().fill(Color(rgba: colors.border)).frame(width: Tokens.borderWidth)
+  }
 
   private func rows(_ pages: BasePages, table: Bool) -> some View {
     GeometryReader { geo in
       let columns = BaseTable(pages.info.columns, table: table)
       let width = BaseTable.nameWidth(viewport: geo.size.width, unit: unit)
-      scrollingRows(pages, table: table, columns: columns, nameWidth: width)
+      scrollingRows(pages, table: table, columns: columns, nameWidth: width, viewport: geo.size.width)
         .preference(
           key: FixedColumnFrame.self,
           value: columns.pinned == nil ? .null : geo.frame(in: .global).divided(
@@ -169,10 +177,24 @@ struct BaseReader: View {
     }
   }
 
-  private func scrollingRows(_ pages: BasePages, table: Bool, columns: BaseTable, nameWidth: CGFloat)
+  private func scrollingRows(_ pages: BasePages, table: Bool, columns: BaseTable, nameWidth: CGFloat, viewport: CGFloat)
     -> some View
   {
     let info = pages.info
+    let offset = table ? scrollX : 0
+    let room = viewport - (columns.pinned == nil ? 0 : nameWidth)
+    let columnWidth = min(propertyWidth, room)
+    let editRange: ClosedRange<CGFloat>? = vault.cell.flatMap { draft in
+      guard table, draft.request === pages.request,
+        let index = columns.order.firstIndex(of: Int(draft.column))
+      else { return nil }
+      let start = CGFloat(index - (columns.pinned == nil ? 0 : 1)) * columnWidth
+      return (start - (room - columnWidth))...start
+    }
+    func revealField() {
+      guard let editRange, !editRange.contains(scrollX) else { return }
+      tablePosition.scrollTo(x: max(0, min(max(scrollX, editRange.lowerBound), editRange.upperBound)))
+    }
     return ScrollView(table ? [.horizontal, .vertical] : .vertical) {
       LazyVStack(alignment: .leading, spacing: 0) {
         if table {
@@ -182,10 +204,10 @@ struct BaseReader: View {
               Text(info.columns[i].label).font(.caption).foregroundStyle(.secondary)
                 .padding(Tokens.space2)
                 .lineLimit(fixed ? 2 : nil)
-                .frame(width: fixed ? nameWidth : propertyWidth, alignment: .leading)
+                .frame(width: fixed ? nameWidth : columnWidth, alignment: .leading)
                 .frame(maxHeight: .infinity, alignment: .leading)
                 .background(Color(rgba: colors.surface))
-                .overlay(alignment: .trailing) { if fixed { Divider() } }
+                .overlay(alignment: .trailing) { columnRule }
                 .offset(x: fixed ? scrollX : 0)
                 .zIndex(fixed ? 1 : 0)
             }
@@ -193,20 +215,23 @@ struct BaseReader: View {
           Divider()
         }
         if pages.groups.isEmpty {
-          records(pages, table: table, columns: columns, nameWidth: nameWidth, start: 0, count: info.count)
+          records(pages, table: table, columns: columns, nameWidth: nameWidth, columnWidth: columnWidth, start: 0, count: info.count)
         } else {
           ForEach(pages.groups.indices, id: \.self) { i in
             let group = pages.groups[i]
-            groupTitle(group)
-            records(pages, table: table, columns: columns, nameWidth: nameWidth, start: group.offset, count: group.count)
-            summary(group.summaries)
+            groupTitle(group).frame(width: viewport).offset(x: offset)
+            records(pages, table: table, columns: columns, nameWidth: nameWidth, columnWidth: columnWidth, start: group.offset, count: group.count)
+            summary(group.summaries).frame(width: viewport, alignment: .leading).offset(x: offset)
           }
         }
-        summary(info.summaries)
+        summary(info.summaries).frame(width: viewport, alignment: .leading).offset(x: offset)
       }
     }.scrollEdgeEffectStyle(.hard, for: .vertical)
+      .scrollPosition($tablePosition)
+      .onChange(of: editRange, initial: true) { revealField() }
+      .onChange(of: viewport) { revealField() }
       .onScrollGeometryChange(for: CGFloat.self) { geometry in
-        columns.pinned == nil ? 0 : geometry.contentOffset.x + geometry.contentInsets.leading
+        table ? geometry.contentOffset.x + geometry.contentInsets.leading : 0
       } action: { _, x in scrollX = x }
   }
 
@@ -223,7 +248,7 @@ struct BaseReader: View {
   }
 
   private func records(
-    _ pages: BasePages, table: Bool, columns: BaseTable, nameWidth: CGFloat, start: UInt32, count: UInt32
+    _ pages: BasePages, table: Bool, columns: BaseTable, nameWidth: CGFloat, columnWidth: CGFloat, start: UInt32, count: UInt32
   ) -> some View {
     let info = pages.info
     let stack =
@@ -267,11 +292,11 @@ struct BaseReader: View {
                 .padding(.leading, stack && i > 0 ? Tokens.space4 : 0)
                 .padding(.horizontal, table ? Tokens.space2 : 0)
                 .lineLimit(fixed ? 2 : nil)
-                .frame(width: table ? (fixed ? nameWidth : propertyWidth) : nil, alignment: .leading)
+                .frame(width: table ? (fixed ? nameWidth : columnWidth) : nil, alignment: .leading)
                 .frame(maxWidth: table ? nil : .infinity, minHeight: height, alignment: .leading)
                 .frame(maxHeight: table ? .infinity : nil, alignment: .leading)
                 .background { if fixed { Color(rgba: colors.surface) } }
-                .overlay(alignment: .trailing) { if table { Divider() } }
+                .overlay(alignment: .trailing) { if table { columnRule } }
                 .offset(x: fixed ? scrollX : 0)
                 .zIndex(fixed ? 1 : 0)
               }

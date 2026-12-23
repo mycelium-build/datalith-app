@@ -81,15 +81,18 @@ struct Heading: View {
   var level: UInt32
   var brand: Bool
   var centered = false
+  var compactTitle = false
 
   var write: ((Int, CGFloat) -> Void)?
 
   init(
     _ value: AttributedString, level: UInt32 = 0, brand: Bool = false, centered: Bool = false,
+    compactTitle: Bool = false,
     write: ((Int, CGFloat) -> Void)? = nil
   ) {
     self.write = write
     self.centered = centered
+    self.compactTitle = compactTitle
     self.value = value
     self.level = level
     self.brand = brand
@@ -98,10 +101,10 @@ struct Heading: View {
   var body: some View {
     let serif = !brand && (level == 0 ? fonts.serifTitle : fonts.serifHeadings)
     let available = width > 0 ? width : Tokens.measure
-    let chunks = Self.words(value)
+    let chunks = compactTitle ? [value] : Self.words(value)
     let font = Self.fittedFont(
       fonts, serif: serif, scale: scale, bodyPoints: bodyPoints, chunks: chunks, width: width,
-      level: level)
+      level: compactTitle ? 2 : level)
     let lines = wrap(chunks, font: font, available: available)
     let heading = Text(lines.text).font(Font(font))
       .lineHeight(serif ? nil : .exact(points: font.pointSize / 9 * (lines.wrapped ? 13 : 11)))
