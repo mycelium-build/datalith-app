@@ -305,21 +305,37 @@ struct Recent: Codable, Identifiable {
 
 }
 
-private final class Folder: DocumentProvider {
+final class Folder: DocumentProvider {
   let root: URL
   init(root: URL) { self.root = root }
   deinit { root.stopAccessingSecurityScopedResource() }
 
   private func url(_ path: String) throws -> URL {
-    var item = root
-    for part in path.split(separator: "/") {
-      item.append(component: String(part))
-      if (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+    let parts = path.components(separatedBy: "/")
+    guard let leaf = parts.last,
+      !parts.contains(where: {
+        $0.isEmpty || $0.hasPrefix(".") || $0.contains("\0") || $0.contains("\\")
+      })
+    else { throw VaultError.Unavailable }
+    var parent = root
+    for part in parts.dropLast() {
+      parent.append(component: part)
+      let info = try parent.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+      guard info.isDirectory == true, info.isSymbolicLink == false else {
         throw VaultError.Unavailable
       }
     }
-    guard item.resolvingSymlinksInPath().path.hasPrefix(root.resolvingSymlinksInPath().path + "/")
-    else { throw VaultError.Unavailable }
+    // A missing leaf can retain /private even when the existing root resolves without it.
+    let base = root.resolvingSymlinksInPath().path
+    let resolved = parent.resolvingSymlinksInPath().path
+    guard resolved == base || resolved.hasPrefix(base + "/") else { throw VaultError.Unavailable }
+    let item = parent.appending(component: leaf)
+    var info = stat()
+    if lstat(item.path, &info) == 0 {
+      guard info.st_mode & S_IFMT != S_IFLNK else { throw VaultError.Unavailable }
+    } else if errno != ENOENT {
+      throw VaultError.Unavailable
+    }
     return item
   }
 

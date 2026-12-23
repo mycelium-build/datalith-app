@@ -79,6 +79,17 @@ targets:
         LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(CARGO_TARGET_DIR)/$(RUST_TRIPLE)/$(RUST_PROFILE)"]
         SWIFT_INCLUDE_PATHS: ["$(inherited)", "$(SRCROOT)/build/core/include"]
         OTHER_LDFLAGS: ["$(inherited)", "-ldatalith_mobile"]
+  DatalithTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [DatalithTests]
+    dependencies:
+      - target: Datalith
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_INCLUDE_PATHS: ["$(inherited)", "$(SRCROOT)/build/core/include"]
   DatalithUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -97,4 +108,4 @@ schemes:
       targets:
         Datalith: all
     test:
-      targets: [DatalithUITests]
+      targets: [DatalithTests, DatalithUITests]
