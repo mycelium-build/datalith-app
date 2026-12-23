@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
 use turso::Value;
@@ -21,6 +22,7 @@ impl CatalogDatabase {
         &self,
         connection: &turso::Connection,
         query: BaseQuery,
+        cancelled: &AtomicBool,
     ) -> Result<BaseSelection> {
         let mut projection_compiler = BaseQueryCompiler::new(0);
         let mut projection_sql: BTreeMap<String, String> = BTreeMap::new();
@@ -83,6 +85,7 @@ impl CatalogDatabase {
         }
 
         // Total matched rows ignore the display limit.
+        anyhow::ensure!(!cancelled.load(Ordering::Relaxed), "Base query cancelled");
         let count_sql = format!("SELECT count(*) FROM documents WHERE ({aggregate_filter_sql})");
         let mut total_rows = connection
             .query(
@@ -146,6 +149,7 @@ impl CatalogDatabase {
         let mut row_params = projection_compiler.parameters.clone();
         row_params.extend(filter_compiler.parameters.clone());
         row_params.extend(class_compiler.parameters.clone());
+        anyhow::ensure!(!cancelled.load(Ordering::Relaxed), "Base query cancelled");
         let mut rows = connection
             .query(select_sql, turso::params_from_iter(row_params))
             .await
@@ -155,6 +159,7 @@ impl CatalogDatabase {
         let class_count = query.classes.len();
         let mut documents = Vec::new();
         while let Some(row) = rows.next().await.context("main row")? {
+            anyhow::ensure!(!cancelled.load(Ordering::Relaxed), "Base query cancelled");
             let mut values = Vec::with_capacity(projection_count);
             for index in 0..projection_count {
                 values.push(turso_to_json(row.get_value(index.saturating_add(1))?));
@@ -181,10 +186,11 @@ impl CatalogDatabase {
         }
         drop(rows);
 
-        self.attach_outgoing_links(connection, &mut documents)
+        self.attach_outgoing_links(connection, &mut documents, cancelled)
             .await
             .context("attach links")?;
 
+        anyhow::ensure!(!cancelled.load(Ordering::Relaxed), "Base query cancelled");
         let summaries = self
             .compute_summaries(
                 connection,
@@ -206,6 +212,7 @@ impl CatalogDatabase {
         &self,
         connection: &turso::Connection,
         documents: &mut [BaseDocument],
+        cancelled: &AtomicBool,
     ) -> Result<()> {
         if documents.is_empty() {
             return Ok(());
@@ -236,6 +243,7 @@ impl CatalogDatabase {
                 .iter()
                 .map(|path| Value::Text((*path).clone()))
                 .collect::<Vec<_>>();
+            anyhow::ensure!(!cancelled.load(Ordering::Relaxed), "Base query cancelled");
             let mut rows = connection
                 .query(sql, turso::params_from_iter(params))
                 .await?;

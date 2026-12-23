@@ -393,6 +393,17 @@ impl VaultCatalog {
         let _ = run_blocking("refresh", move || sync::reconcile_paths(&inner, paths));
     }
 
+    pub(crate) async fn query_on_worker(
+        &self,
+        query: BaseQuery,
+        cancelled: &std::sync::atomic::AtomicBool,
+    ) -> Result<BaseSelection> {
+        self.inner
+            .database
+            .query_cancellable(query, cancelled)
+            .await
+    }
+
     // Callers await from UI code even though the body runs on a blocking thread.
     #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
     ///

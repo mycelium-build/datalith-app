@@ -105,7 +105,7 @@ pub fn validate(path: &str) -> Result<(), VaultError> {
 pub struct MobileVault {
     pub(crate) provider: Box<dyn DocumentProvider>,
     pub(crate) active: Mutex<Vec<Weak<crate::MobileCatalog>>>,
-    read_only: bool,
+    pub(crate) read_only: bool,
     pub(crate) mutation: Mutex<()>,
     pub(crate) read_finished: std::sync::Condvar,
     pub(crate) reading: Mutex<std::collections::BTreeSet<std::path::PathBuf>>,

@@ -1,6 +1,7 @@
 //! Executes compiled Base query plans against the catalog database.
 
 use anyhow::Result;
+use std::sync::atomic::AtomicBool;
 use turso::Value;
 
 use crate::catalog::{BaseQuery, BaseSelection};
@@ -13,9 +14,17 @@ mod summaries;
 
 impl CatalogDatabase {
     pub(crate) async fn query_base(&self, query: BaseQuery) -> Result<BaseSelection> {
+        self.query_cancellable(query, &AtomicBool::new(false)).await
+    }
+
+    pub(crate) async fn query_cancellable(
+        &self,
+        query: BaseQuery,
+        cancelled: &AtomicBool,
+    ) -> Result<BaseSelection> {
         let connection = self.connection().await?;
         connection.execute("BEGIN DEFERRED", ()).await?;
-        let result = self.query_base_on(&connection, query).await;
+        let result = self.query_base_on(&connection, query, cancelled).await;
         let _ = connection.execute("ROLLBACK", ()).await;
         result
     }

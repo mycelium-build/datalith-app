@@ -404,6 +404,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_hanging_read();
     check_deferred();
     check_scan_cost();
+    check_bases();
     check_incremental_catalog();
     fs::remove_dir_all(dir).unwrap();
     fs::remove_dir_all(data).unwrap();
@@ -627,6 +628,8 @@ fn check_incremental_catalog() {
     let catalog = vault.clone().open_catalog(&dir.to_string_lossy()).unwrap();
     assert_eq!(wait(&catalog), IndexState::Ready);
     reads.store(0, Ordering::Relaxed);
+    check_base_window(&catalog);
+    assert_eq!(reads.load(Ordering::Relaxed), 0);
     let start = std::time::Instant::now();
     vault
         .save("Note0.md".into(), "orchard 0".into(), "apricot")
@@ -2430,4 +2433,130 @@ fn check_private_exports(base: &Path, data: &Path, before: bool) {
         assert_eq!(private_recovery_copies(id).unwrap().len(), 2);
         assert_eq!(fs::read(cursor).unwrap(), checkpoint);
     }
+}
+
+use datalith_mobile::{BaseRequest, BaseState};
+fn base(
+    catalog: &Arc<MobileCatalog>,
+    source: &str,
+    selected: Option<&str>,
+    state: BaseState,
+) -> Arc<BaseRequest> {
+    let request = catalog
+        .clone()
+        .base_view(source.into(), selected.map(String::from));
+    let now = std::time::Instant::now();
+    while request.state() == BaseState::Loading {
+        assert!(now.elapsed().as_secs() < 30);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(request.state(), state, "{:?}", request.issue());
+    request
+}
+
+fn check_base_window(catalog: &Arc<MobileCatalog>) {
+    let source = "views: [{type: table, name: Notes, order: [file.name, rating, file.size], sort: [{property: file.name}]}]";
+    let stale = catalog.clone().base_view(source.into(), None);
+    stale.cancel();
+    assert_eq!(stale.state(), BaseState::Cancelled);
+    let start = std::time::Instant::now();
+    let request = base(catalog, source, None, BaseState::Ready);
+    let query = start.elapsed();
+    assert_eq!(request.info().unwrap().count, 2000);
+    let start = std::time::Instant::now();
+    let first = request.rows(0, 2000);
+    eprintln!(
+        "2000 notes, Base query {query:?}, page of 128 {:?}",
+        start.elapsed()
+    );
+    assert_eq!(first.len(), 128);
+    assert_eq!(first.first().unwrap().path, "Note0.md");
+    assert_eq!(request.rows(1997, 128).len(), 3);
+    assert!(request.rows(u32::MAX, 1).is_empty());
+    assert!(stale.rows(0, 1).is_empty());
+    request.cancel();
+    assert!(request.info().is_none());
+}
+
+fn check_bases() {
+    use datalith_mobile::{BaseKind, BaseValueType, Destination};
+    let dir = scratch("bases");
+    fs::write(
+        dir.join("A.md"),
+        "---\nrating: 4.123456\nflag: true\nstatus: Open\nref: '[[B|Other]]'\nitems: [1,2]\n---\n",
+    )
+    .unwrap();
+    fs::write(dir.join("B.md"), "---\nrating: 2\n---\n").unwrap();
+    let vault = Arc::new(open(&dir, false));
+    let catalog = vault.open_catalog(&dir.to_string_lossy()).unwrap();
+    let source = r"formulas: {twice: 'rating * 2'}
+properties: {rating: {displayName: Rating}}
+views:
+  - type: table
+    name: Sorted
+    order: [file.name, rating, flag, ref, items, formula.twice]
+    groupBy: {property: status}
+    summaries: {rating: Sum}
+    limit: 1
+  - type: list
+    name: None
+    markers: numbers
+    filters: 'rating > 90'
+  - type: graph
+    name: Network";
+    let request = base(&catalog, source, None, BaseState::Ready);
+    assert_eq!(request.views().len(), 3);
+    assert_eq!(request.views().last().unwrap().kind, BaseKind::Graph);
+    let info = request.info().unwrap();
+    assert_eq!((info.count, info.total, info.omitted), (1, 2, 1));
+    assert_eq!(info.columns.get(1).unwrap().label, "Rating");
+    assert_eq!(info.summaries.first().unwrap().text, "6.123");
+    assert_eq!(request.groups(0, 1).first().unwrap().label, "Open");
+    let row = request.rows(0, 1).pop().unwrap();
+    assert_eq!(row.path, "A.md");
+    let cells = &row.cells;
+    assert!(!cells.first().unwrap().editable);
+    assert_eq!(cells.get(1).unwrap().raw, "4.123456");
+    assert_eq!(cells.get(1).unwrap().text, "4.123");
+    assert!(cells.get(1).unwrap().editable);
+    assert_eq!(cells.get(2).unwrap().value_type, BaseValueType::Boolean);
+    assert_eq!(
+        cells.get(3).unwrap().links.first().unwrap().destination,
+        Destination::Local {
+            path: "B.md".into()
+        }
+    );
+    assert_eq!(cells.get(3).unwrap().text, "Other");
+    assert!(!cells.get(4).unwrap().editable);
+    assert!(!cells.last().unwrap().editable);
+    assert_eq!(cells.last().unwrap().text, "8.247");
+    let empty = base(&catalog, source, Some("None"), BaseState::Empty);
+    assert_eq!(empty.info().unwrap().markers.as_deref(), Some("numbers"));
+    assert_eq!(
+        base(&catalog, source, Some("Network"), BaseState::UnknownView)
+            .views()
+            .len(),
+        3
+    );
+    assert_eq!(
+        base(
+            &catalog,
+            "views:\n  - type: pivot\n    name: Bad",
+            None,
+            BaseState::UnknownView
+        )
+        .issue()
+        .unwrap()
+        .line,
+        2
+    );
+    assert!(
+        base(&catalog, "views: [", None, BaseState::Invalid)
+            .issue()
+            .unwrap()
+            .line
+            > 0
+    );
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
 }

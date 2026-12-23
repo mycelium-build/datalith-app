@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 
 use crate::{BaseDocument, BaseQuery, SummaryRef, VaultCatalog};
 use datalith_core::base::{
@@ -280,7 +281,7 @@ pub fn path_text(path: &std::path::Path) -> String {
 pub fn file_name(path: &std::path::Path) -> Option<&str> {
     path.file_stem().and_then(|value| value.to_str())
 }
-#[allow(clippy::too_many_lines)]
+
 /// Run a parsed view against the catalog. Resolve images with the platform's file access.
 /// # Errors
 /// Returns the query error or a missing view.
@@ -288,6 +289,34 @@ pub async fn load_snapshot(
     definition: BaseDefinition,
     selected_name: Option<&str>,
     catalog: &VaultCatalog,
+) -> anyhow::Result<BaseSnapshot> {
+    snapshot(definition, selected_name, catalog, None).await
+}
+
+/// Run on a background worker. Keep the original note types for editing in
+/// the same transaction, since SQLite projects booleans as integers.
+/// # Errors
+/// Returns selection errors or cancellation.
+pub fn editable_snapshot(
+    definition: BaseDefinition,
+    selected_name: Option<&str>,
+    catalog: &VaultCatalog,
+    cancelled: &AtomicBool,
+) -> anyhow::Result<BaseSnapshot> {
+    pollster::block_on(snapshot(
+        definition,
+        selected_name,
+        catalog,
+        Some(cancelled),
+    ))
+}
+
+#[allow(clippy::too_many_lines)]
+async fn snapshot(
+    definition: BaseDefinition,
+    selected_name: Option<&str>,
+    catalog: &VaultCatalog,
+    cancelled: Option<&AtomicBool>,
 ) -> anyhow::Result<BaseSnapshot> {
     let view_index = selected_name
         .and_then(|name| definition.views.iter().position(|view| view.name == name))
@@ -297,7 +326,10 @@ pub async fn load_snapshot(
         .get(view_index)
         .ok_or_else(|| anyhow::anyhow!("Base view is missing"))?;
 
-    let projections = collect_projection_sources(view);
+    let mut projections = collect_projection_sources(view);
+    if cancelled.is_some() && !projections.iter().any(|key| key == "file.properties") {
+        projections.push("file.properties".into());
+    }
     let summaries = resolve_view_summaries(&definition, view)?;
     let classes = view.as_graph().map_or_else(Vec::new, |config| {
         config
@@ -306,25 +338,28 @@ pub async fn load_snapshot(
             .map(|class| class.filters.clone())
             .collect()
     });
-    let selection = catalog
-        .query_base(BaseQuery {
-            filters: definition.combined_filters(view),
-            formulas: definition.formulas.clone(),
-            projections: projections.clone(),
-            sort: view
-                .sort
-                .iter()
-                .map(|rule| (rule.source.clone(), rule.direction))
-                .collect(),
-            group_by: view
-                .group_by
-                .as_ref()
-                .map(|group| (group.property.source.clone(), group.direction)),
-            summaries,
-            classes,
-            limit: Some(effective_limit(view.limit)),
-        })
-        .await?;
+    let query = BaseQuery {
+        filters: definition.combined_filters(view),
+        formulas: definition.formulas.clone(),
+        projections: projections.clone(),
+        sort: view
+            .sort
+            .iter()
+            .map(|rule| (rule.source.clone(), rule.direction))
+            .collect(),
+        group_by: view
+            .group_by
+            .as_ref()
+            .map(|group| (group.property.source.clone(), group.direction)),
+        summaries,
+        classes,
+        limit: Some(effective_limit(view.limit)),
+    };
+    let selection = if let Some(flag) = cancelled {
+        catalog.query_on_worker(query, flag).await?
+    } else {
+        catalog.query_base(query).await?
+    };
 
     let root = catalog.root();
     let rows = selection

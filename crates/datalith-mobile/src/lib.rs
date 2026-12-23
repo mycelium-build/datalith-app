@@ -48,3 +48,6 @@ pub use structured::*;
 
 mod editing;
 pub use editing::*;
+
+mod bases;
+pub use bases::*;
