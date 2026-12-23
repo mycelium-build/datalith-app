@@ -132,9 +132,9 @@ struct Recent: Codable, Identifiable {
           forward = []
           updateState()
         } else {
-          let latest = try await Task.detached { try core.readText(path: current.path) }.value
-          try writer.discard()
-          source = latest
+          source = try await writer.reload()
+          entries = try await Task.detached { try core.entries() }.value
+          updateState()
         }
         autosave = nil
         editing = false

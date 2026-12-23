@@ -18,6 +18,36 @@ final class AutosaveTests: XCTestCase {
     try FileManager.default.removeItem(at: root)
   }
 
+  private final class SlowSave: MobileVault, @unchecked Sendable {
+    let entered = DispatchSemaphore(value: 0)
+    let resume = DispatchSemaphore(value: 0)
+    func started() -> Bool { entered.wait(timeout: .now() + 5) == .success }
+    override func save(path: String, expected: String, data: String) throws {
+      entered.signal()
+      guard resume.wait(timeout: .now() + 10) == .success else { throw VaultError.Unavailable }
+      try super.save(path: path, expected: expected, data: data)
+    }
+  }
+
+  @MainActor func testRecoveryBetweenSuccessfulAndPendingSave() async throws {
+    let slow = SlowSave(provider: Folder(root: root), readOnly: false)
+    session = slow
+    let save = try writer()
+    save.edit("first")
+    let started = await Task.detached { slow.started() }.value
+    XCTAssertTrue(started)
+    save.edit("first and last")
+    slow.resume.signal()
+    let second = await Task.detached { slow.started() }.value
+    XCTAssertTrue(second)
+    let recovered = try writer()
+    slow.resume.signal()
+    _ = await save.flush()
+    XCTAssertEqual(recovered.value, "first and last")
+    XCTAssertEqual(recovered.expected, "first")
+    XCTAssertNil(recovered.failure)
+  }
+
   func testCatalogTimings() async throws {
     for number in 1..<2000 {
       let value =
@@ -93,6 +123,19 @@ final class AutosaveTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     let copy = try await recovered.copy()
     XCTAssertEqual(try session.readText(path: copy), "Recovered")
+  }
+
+  @MainActor func testReloadKeepsLastWordsInAVisibleCopy() async throws {
+    let save = try writer()
+    try Data("external".utf8).write(to: file)
+    save.edit("last words")
+    _ = await save.flush()
+    XCTAssertEqual(save.failure, .Conflict)
+    let latest = try await save.reload()
+    XCTAssertEqual(latest, "external")
+    let copy = try XCTUnwrap(try session.entries().first { $0.readable && $0.path != "Note.md" })
+    XCTAssertEqual(try session.readText(path: copy.path), "last words")
+    XCTAssertEqual(try writer().value, "external")
   }
 
   @MainActor func testExternalChangePreservesBothVersions() async throws {

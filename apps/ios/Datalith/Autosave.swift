@@ -58,12 +58,14 @@ import Observation
     }
   }
 
+  private func checkpoint() throws {
+    try JSONEncoder().encode(Draft(expected: expected, value: value)).write(
+      to: journal, options: .atomic)
+  }
+
   func edit(_ text: String) {
     value = text
-    do {
-      try JSONEncoder().encode(Draft(expected: expected, value: text)).write(
-        to: journal, options: .atomic)
-    } catch { notify?(.Unavailable) }
+    do { try checkpoint() } catch { notify?(.Unavailable) }
     start()
   }
 
@@ -84,6 +86,7 @@ import Observation
             }
           }.value
           expected = next
+          if !expected.utf8.elementsEqual(value.utf8) { try checkpoint() }
         }
         try discard()
       } catch {
@@ -99,6 +102,18 @@ import Observation
     start()
     await writer?.value
     return failure == nil && expected.utf8.elementsEqual(value.utf8)
+  }
+
+  func reload() async throws -> String {
+    let source = try await Task.detached { [session, path] in
+      try session.readText(path: path)
+    }.value
+    if !source.utf8.elementsEqual(value.utf8) {
+      _ = try await copy()
+    } else {
+      try discard()
+    }
+    return source
   }
 
   func copy() async throws -> String {
