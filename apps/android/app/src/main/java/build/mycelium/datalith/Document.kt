@@ -80,7 +80,11 @@ fun Document(vault: Vault) {
         return
     }
     BackHandler(enabled = vault.editing && !vault.showFiles) { vault.finishEditing() }
-    vault.draft?.takeIf { it.taskSheet || it.input == Input.SUBTASK }?.let { key(it.input, it.path, it.line) { TaskSheet(vault, it, options) } }
+    if (!vault.conflict && !vault.saveError) {
+        vault.draft?.takeIf { it.taskSheet || it.input == Input.SUBTASK }?.let {
+            key(it.input, it.path, it.line) { TaskSheet(vault, it, options) }
+        }
+    }
     BackHandler(enabled = !vault.showFiles && !vault.adding && !vault.searching && options.search) {
         options.search = false
         options.query = ""

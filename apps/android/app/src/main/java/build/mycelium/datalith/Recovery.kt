@@ -28,7 +28,7 @@ fun Recovery(vault: Vault) {
         vault.error != null -> Unit
         vault.lostAccess != null -> OfflineDialog(vault, requireNotNull(vault.lostAccess), null)
         vault.removing != null -> vault.removing?.let { OfflineDialog(vault, it.tree, it) }
-        active != null && (vault.conflict || vault.saveError || cell && vault.cell == null) -> AlertDialog(onDismissRequest = {},
+        active != null && (vault.conflict || vault.saveError || cell && vault.cell == null) -> AlertDialog(onDismissRequest = vault::homeKeepingDraft,
             text = {
                 val reason = when {
                     cell && vault.saveError -> TextKey.READ_ONLY_CELL
@@ -51,6 +51,9 @@ fun Recovery(vault: Vault) {
                     }
                     TextButton({ export.launch(active.path.substringAfterLast('/')) }, colors = neutralButtonColors(), enabled = !vault.busy) {
                         Text(text(TextKey.EXPORT_DRAFT))
+                    }
+                    TextButton(vault::homeKeepingDraft, colors = neutralButtonColors(), enabled = !vault.busy) {
+                        Text(text(TextKey.HOME))
                     }
                     val discard = confirmDiscard({ true }, vault::discardConflict)
                     HorizontalDivider(Modifier.padding(vertical = Tokens.space2))

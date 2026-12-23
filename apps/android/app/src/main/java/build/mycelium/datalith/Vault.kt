@@ -387,6 +387,15 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         }
     }
 
+    fun homeKeepingDraft() = perform(leave = false) {
+        writing.withLock {
+            val active = draft ?: return@withLock
+            requireNotNull(file).write(active)
+            prefs.edit { remove("last") }
+            close()
+        }
+    }
+
     fun home() = perform {
         prefs.edit { remove("last") }
         close()

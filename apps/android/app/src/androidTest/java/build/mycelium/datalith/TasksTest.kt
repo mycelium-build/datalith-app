@@ -18,6 +18,91 @@ import org.junit.Test
 class TasksTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun restoredTaskConflictLeavesRecoveryActionsAccessible() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val context = compose.activity
+        val prefs = context.getSharedPreferences("vaults", 0)
+        val last = prefs.getString("last", null)
+        val folder = Folder(context, tree)
+        val id = UUID.randomUUID().toString()
+        val path = "$id.todotxt"
+        val draft = Draft(path, "Original", "Typed locally", Input.NOTE, 0u)
+        val journal = DraftFile(context, tree)
+        assertNull(journal.read())
+        folder.create(path, false, "External".toByteArray())
+        try {
+            journal.write(draft)
+            prefs.edit().putString("last", tree.toString()).apply()
+            androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                fun checkRecovery() {
+                    compose.waitUntil(15_000) {
+                        compose.onAllNodesWithText(text(TextKey.CONFLICT), substring = true).fetchSemanticsNodes().isNotEmpty()
+                    }
+                    compose.onNodeWithText(text(TextKey.EDIT_TASK)).assertDoesNotExist()
+                    compose.onNodeWithText(text(TextKey.KEEP_COPY)).assertIsDisplayed().assertIsEnabled()
+                }
+                checkRecovery()
+                scenario.recreate()
+                checkRecovery()
+                compose.onNodeWithText(text(TextKey.KEEP_COPY)).performTouchInput { click() }
+                compose.waitUntil(15_000) { journal.read() == null }
+                val copy = folder.list().single { it.path.startsWith(id) && it.path != path }
+                assertEquals(draft.value, String(folder.read(copy.path)))
+                assertEquals("External", String(folder.read(path)))
+                folder.delete(copy.path, draft.value.toByteArray())
+            }
+        } finally {
+            prefs.edit().putString("last", last).apply()
+            if (journal.read() == draft) journal.clear()
+            folder.delete(path, "External".toByteArray())
+        }
+    }
+
+    @Test fun restoredCellAndFailedTaskSaveCanReturnHomeWithDraft() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val context = compose.activity
+        val prefs = context.getSharedPreferences("vaults", 0)
+        val last = prefs.getString("last", null)
+        val folder = Folder(context, tree)
+        val journal = DraftFile(context, tree)
+        assertNull(journal.read())
+        fun checkExit(draft: Draft, reason: TextKey) {
+            folder.create(draft.path, false, draft.expected.toByteArray())
+            val partial = java.io.File(context.noBackupFilesDir, "provider-journal/" + digest(tree.toString().toByteArray()) + ".new")
+            val marker = partial.resolve("occupied")
+            if (draft.taskSheet) {
+                assertTrue(partial.mkdir())
+                assertTrue(marker.createNewFile())
+            }
+            try {
+                journal.write(draft)
+                prefs.edit().putString("last", tree.toString()).apply()
+                androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use {
+                    compose.waitUntil(15_000) {
+                        compose.onAllNodesWithText(text(reason), substring = true).fetchSemanticsNodes().isNotEmpty()
+                    }
+                    compose.onNodeWithText(text(TextKey.EDIT_TASK)).assertDoesNotExist()
+                    compose.onNodeWithText(text(TextKey.HOME)).performTouchInput { click() }
+                    compose.waitUntil(10_000) { !prefs.contains("last") }
+                    assertEquals(draft, journal.read())
+                    assertEquals(draft.expected, String(folder.read(draft.path)))
+                }
+            } finally {
+                prefs.edit().putString("last", last).apply()
+                if (journal.read() == draft) journal.clear()
+                if (draft.taskSheet) {
+                    assertTrue(marker.delete())
+                    assertTrue(partial.delete())
+                }
+                folder.delete(draft.path, draft.expected.toByteArray())
+            }
+        }
+        checkExit(Draft("${UUID.randomUUID()}.md", "---\nrating: 4\n---", "4x", Input.CELL, property = "rating"),
+            TextKey.UNSAVED_CELL)
+        val task = Draft("${UUID.randomUUID()}.todotxt", "Original", "Typed locally", Input.NOTE, 0u)
+        checkExit(task, TextKey.UNAVAILABLE)
+    }
+
     @Test fun actionsKeepTheOriginalLineAndUnreadableText() {
         val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
         val context = compose.activity
