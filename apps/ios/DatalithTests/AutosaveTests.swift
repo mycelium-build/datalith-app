@@ -344,21 +344,26 @@ final class AutosaveTests: XCTestCase {
     }
     let start = ContinuousClock.now
     let index = try session.openCatalog(identity: root.path)
-    func ready() async throws {
+    func ready(_ index: MobileCatalog) async throws {
       let deadline = ContinuousClock.now + .seconds(90)
       while index.state() == .loading && ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(10))
       }
       XCTAssertEqual(index.state(), .ready)
     }
-    try await ready()
+    try await ready(index)
     let opened = ContinuousClock.now
     try index.refresh()
-    try await ready()
+    try await ready(index)
     let refreshed = ContinuousClock.now
     let hits = try index.search(query: "Orchid")
     let searched = ContinuousClock.now
     XCTAssertFalse(hits.isEmpty)
+    let reopened = try session.openCatalog(identity: root.path)
+    try await ready(reopened)
+    let finished = ContinuousClock.now
+    XCTAssertFalse(try reopened.search(query: "Orchid").isEmpty)
+    print("timings: reopen \(finished - searched)")
     print(
       "timings: open \(opened - start) refresh \(refreshed - opened) search \(searched - refreshed)"
     )
