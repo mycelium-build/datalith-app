@@ -200,7 +200,10 @@ class BasesTest {
                     assertEquals(value, String(folder.read(path)))
                 }
                 change(invalid)
-                val issue = requireNotNull(validateBase(invalid)).description()
+                val diagnostic = requireNotNull(validateBase(invalid))
+                val issue = diagnostic.description()
+                val position = positionText(diagnostic.line.toULong(), diagnostic.column.toULong())
+                assertEquals(1, issue.split(position, ignoreCase = true).size - 1)
                 visible(issue)
                 save(invalid)
                 visible(issue)
