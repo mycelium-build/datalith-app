@@ -15,6 +15,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -109,7 +111,10 @@ fun Document(vault: Vault) {
             vault.passage = null
         }
     }
-    val scroll = if (isList || vault.editing) null else behavior
+    val readingPage = !isList && !vault.editing
+    val atEnd = !state.canScrollForward
+    LaunchedEffect(atEnd) { if (atEnd) behavior.state.offset = 0f }
+    val scroll = if (readingPage && !atEnd) behavior else null
     val margin = Tokens.space4 + Tokens.space1
     var height by remember { mutableIntStateOf(0) }
     val overflow by remember(state) { derivedStateOf {
@@ -120,7 +125,11 @@ fun Document(vault: Vault) {
     val inset = with(androidx.compose.ui.platform.LocalDensity.current) {
         if (isList || !overflow) Tokens.space12 * 2 else maxOf(Tokens.space12 * 2, height.toDp() * .45f)
     }
-    Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+    // Material computes the exit distance from the toolbar's parent. Include the
+    // bottom system inset in that parent and pad the toolbar itself instead.
+    val safe = WindowInsets.safeDrawing
+    val pageInsets = if (readingPage) safe.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) else safe
+    Box(Modifier.fillMaxSize().windowInsetsPadding(pageInsets).imePadding()
         .then(if (scroll != null) Modifier.nestedScroll(scroll) else Modifier)) {
         if (editor != null) {
             val focus = remember { FocusRequester() }
@@ -139,7 +148,9 @@ fun Document(vault: Vault) {
                         IndexState.EMPTY -> TextKey.EMPTY_VAULT
                         else -> TextKey.CHOOSE
                     }),
-                        Modifier.passage(highlighted == 0).padding(horizontal = margin, vertical = Tokens.space2),
+                        Modifier.passage(highlighted == 0).fillMaxWidth().pointerInput(behavior) {
+                            detectTapGestures { behavior.state.offset = 0f }
+                        }.padding(horizontal = margin, vertical = Tokens.space2),
                         serif = file != null && fonts.serifTitle)
                 }
                 when {
@@ -151,6 +162,7 @@ fun Document(vault: Vault) {
             }
         }
         val bottom = Modifier.align(Alignment.BottomCenter)
+            .then(if (readingPage) Modifier.windowInsetsPadding(safe.only(WindowInsetsSides.Bottom)) else Modifier)
         if (isList) {
             val deletion = options.deletion
             if (deletion != null && source == deletion.source && !vault.composing) {
