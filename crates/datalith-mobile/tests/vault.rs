@@ -3206,3 +3206,42 @@ fn check_graph(catalog: &Arc<MobileCatalog>, source: &str) {
     request.cancel();
     assert!(request.graph().is_none());
 }
+
+#[test]
+fn shared_notes_are_exclusive_and_keep_the_original_body() {
+    use datalith_mobile::shared_note_title;
+    let dir = scratch("incoming");
+    let vault = open(&dir, false);
+    fs::create_dir(dir.join("Inbox")).unwrap();
+    fs::write(dir.join("Inbox/Test.md"), "original").unwrap();
+    let url = "https://example.com/a?x=1&y=2";
+    assert_eq!(
+        vault.save_shared_note("Inbox", "Test", url).unwrap(),
+        "Inbox/Test 1.md"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("Inbox/Test.md")).unwrap(),
+        "original"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("Inbox/Test 1.md")).unwrap(),
+        format!("---\ntitle: \"Test\"\nsource: \"{url}\"\n---\n\n{url}")
+    );
+    let text = "---\r\nnot: metadata\r\n---\r\n🌲";
+    let name = shared_note_title(" ../Bad\\Name: *? ", text);
+    let path = vault.save_shared_note("", &name, text).unwrap();
+    assert!(!path.contains('/'));
+    assert!(fs::read_to_string(dir.join(path)).unwrap().ends_with(text));
+    assert!(shared_note_title("", &"🌲".repeat(300)).len() <= 200);
+    for title in ["", "..", "a/b", "a\\b", "bad\nname", ".hidden"] {
+        assert!(vault.save_shared_note("", title, text).is_err());
+    }
+    for folder in ["../x", "/", "Gone", ".datalith", "Inbox/../other"] {
+        assert!(vault.save_shared_note(folder, "Safe", text).is_err());
+    }
+    assert!(matches!(
+        open(&dir, true).save_shared_note("", "Read only", text),
+        Err(VaultError::ReadOnly)
+    ));
+    fs::remove_dir_all(dir).unwrap();
+}
