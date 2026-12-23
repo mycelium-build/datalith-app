@@ -359,6 +359,8 @@ class TimingTest(private val tree: Uri) {
             val field = compose.onNode(hasSetTextAction())
             compose.waitForIdle()
             assertTrue(vault.verifying)
+            val index = requireNotNull(vault.catalog)
+            compose.waitUntil(5_000) { index.verificationRemaining().state == VerificationState.RUNNING }
             val typed = StringBuilder()
             compose.runOnUiThread { Choreographer.getInstance().postFrameCallback(frames) }
             val generation = vault.generation
@@ -366,12 +368,24 @@ class TimingTest(private val tree: Uri) {
                 val letter = ('a' + it % 26).toString()
                 field.performTextInput(letter)
                 typed.append(letter)
+                if (it == 0) {
+                    val first = index.verificationRemaining()
+                    Log.i("VaultTiming", "first key: ${first.state} ${first.remaining}")
+                    assertEquals(VerificationState.PAUSED, first.state)
+                    Thread.sleep(650)
+                    val gap = index.verificationRemaining()
+                    Log.i("VaultTiming", "650 ms word gap: ${gap.state} ${gap.remaining}")
+                    assertEquals(VerificationState.PAUSED, gap.state)
+                    assertEquals(first.remaining, gap.remaining)
+                }
+                assertEquals(VerificationState.PAUSED, index.verificationRemaining().state)
                 if (it % 8 == 0) compose.runOnUiThread { vault.background() }
                 Thread.sleep(35)
             }
             compose.runOnUiThread { Choreographer.getInstance().removeFrameCallback(frames) }
             val gaps = times.zipWithNext { a, b -> (b - a) / 1e6 }.sorted()
             Log.i("VaultTiming", "frames=${gaps.size} over25ms=${gaps.count { it > 25 }} p95=${gaps[gaps.size * 95 / 100]} worst=${gaps.last()} saves=${vault.generation - generation}")
+            compose.waitUntil(5_000) { index.verificationRemaining().state == VerificationState.RUNNING }
             compose.runOnIdle { vault.finishEditing() }
             compose.waitUntil(15_000) { !vault.editing && !vault.busy }
             assertEquals(initial + typed, vault.source)

@@ -118,12 +118,7 @@ fun Document(vault: Vault) {
                         IndexState.EMPTY -> TextKey.EMPTY_VAULT
                         else -> TextKey.CHOOSE
                     }),
-                        Modifier.passage(highlighted == 0).padding(horizontal = margin, vertical = Tokens.space2).semantics {
-                            customActions = listOf(CustomAccessibilityAction(text(TextKey.OPEN_DRAWER)) {
-                                vault.showFiles = true
-                                true
-                            })
-                        },
+                        Modifier.passage(highlighted == 0).padding(horizontal = margin, vertical = Tokens.space2),
                         serif = file != null && fonts.serifTitle)
                 }
                 when {

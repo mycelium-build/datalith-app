@@ -3,6 +3,7 @@ package build.mycelium.datalith
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,7 +31,15 @@ fun visibleEntries(entries: List<Entry>, expanded: Collection<String>): List<Ent
 }
 
 @Composable
-fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
+fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean, settings: () -> Unit) {
+    val rows = remember(vault.entries, vault.expanded.toList()) { visibleEntries(vault.entries, vault.expanded) }
+    val path = vault.current?.path
+    LaunchedEffect(visible, path) {
+        if (!visible || path == vault.lastRevealed) return@LaunchedEffect
+        val index = rows.indexOfFirst { it.path == path }
+        if (index >= 0 && state.layoutInfo.visibleItemsInfo.none { it.key == path }) state.scrollToItem(index)
+        vault.lastRevealed = path
+    }
     var switcher by remember { mutableStateOf(false) }
     var create by remember { mutableStateOf(false) }
     var kind by remember { mutableStateOf<TextKey?>(null) }
@@ -54,7 +63,7 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
         Title(text(TextKey.FILES), Modifier.padding(vertical = Tokens.space6, horizontal = Tokens.space2))
         RecoveryMenu(vault)
         val enabled = !vault.busy && (!vault.composing || vault.editing)
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(Modifier.weight(1f), state = state) {
             if (vault.entries.isEmpty() || vault.indexState == IndexState.ERROR) item {
                 Text(text(when (vault.indexState) {
                     IndexState.LOADING -> TextKey.LOADING
@@ -62,7 +71,7 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
                     else -> TextKey.EMPTY_VAULT
                 }))
             }
-            items(visibleEntries(vault.entries, vault.expanded), key = { it.path }) { item ->
+            items(rows, key = { it.path }) { item ->
                 val expanded = item.path in vault.expanded
                 val selected = vault.current == item
                 val toggle = {

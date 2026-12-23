@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -88,6 +89,7 @@ fun DatalithApp(lifecycle: Lifecycle) {
 
 @Composable
 internal fun Workspace(vault: Vault, open: () -> Unit) {
+    val fileState = rememberLazyListState()
     var settings by remember { mutableStateOf(false) }
     if (settings) {
         Settings { settings = false }
@@ -95,15 +97,8 @@ internal fun Workspace(vault: Vault, open: () -> Unit) {
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth.value >= 840
-        val drawer = rememberDrawerState(if (vault.showFiles) DrawerValue.Open else DrawerValue.Closed)
-        LaunchedEffect(wide, vault.showFiles) {
-            if (wide) vault.showFiles = false
-            else if (vault.showFiles) drawer.open() else drawer.close()
-        }
-        LaunchedEffect(wide, drawer) {
-            if (!wide) snapshotFlow { drawer.currentValue }.collect { vault.showFiles = it == DrawerValue.Open }
-        }
-        PredictiveBackHandler(enabled = (wide || !drawer.isOpen) && !vault.composing && !vault.searching) { progress ->
+        LaunchedEffect(wide) { if (wide) vault.showFiles = false }
+        PredictiveBackHandler(enabled = (wide || !vault.showFiles) && !vault.composing && !vault.searching) { progress ->
             progress.collect {}
             vault.home()
         }
@@ -111,22 +106,16 @@ internal fun Workspace(vault: Vault, open: () -> Unit) {
         if (wide) {
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.widthIn(max = Tokens.measure / 2).fillMaxWidth(.35f).safeDrawingPadding()) {
-                    Files(vault, open) { settings = true }
+                    Files(vault, open, fileState, true) { settings = true }
                 }
                 VerticalDivider()
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
                     Box(Modifier.widthIn(max = Tokens.measure)) { document() }
                 }
             }
-        } else ModalNavigationDrawer(
-            drawerState = drawer,
-            gesturesEnabled = !vault.composing && !vault.searching,
-            drawerContent = {
-                ModalDrawerSheet(drawer, Modifier.fillMaxWidth(0.87f), drawerContainerColor = rgba(colors().surface)) {
-                    Files(vault, open) { settings = true }
-                }
-            },
-        ) { document() }
+        } else FileDrawer(vault, files = {
+            Files(vault, open, fileState, vault.showFiles) { settings = true }
+        }, page = document)
     }
 }
 

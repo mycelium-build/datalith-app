@@ -9,7 +9,7 @@ import androidx.core.net.toUri
 import androidx.compose.runtime.*
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import java.io.IOException
 import java.io.File
@@ -24,35 +24,42 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("vaults", Context.MODE_PRIVATE)
     private var folder by mutableStateOf<Folder?>(null)
     private var core: MobileVault? = null
-    private var catalog: MobileCatalog? = null
+    internal var catalog: MobileCatalog? = null
+        private set
     private var indexing: Job? = null
     private var verification: Job? = null
-    private var foreground by mutableStateOf(true)
-    private var typing by mutableStateOf(false)
+    private var foreground = true
+    private val pauseChecks = MutableStateFlow(false)
     private var idle: Job? = null
-    var touching by mutableStateOf(false)
+    var touching = false
+        set(value) {
+            field = value
+            if (value) pauseChecks.value = true
+        }
     var verifying by mutableStateOf(false)
         private set
     var skipped by mutableStateOf(emptyList<String>())
         private set
 
     fun interaction() {
-        typing = true
+        pauseChecks.value = true
         idle?.cancel()
-        idle = scope.launch { delay(300); typing = false }
+        idle = scope.launch {
+            delay(1500)
+            if (foreground && !touching) pauseChecks.value = false
+        }
     }
 
     fun pause() {
         foreground = false
+        pauseChecks.value = true
         background()
     }
 
     private fun verify(index: MobileCatalog, provider: Folder) {
         verification = scope.launch {
-            val activity = launch {
-                snapshotFlow { !foreground || touching || typing || busy }.collectLatest { pause ->
-                    withContext(Dispatchers.IO) { index.setVerificationPaused(pause) }
-                }
+            val activity = launch(Dispatchers.IO) {
+                pauseChecks.collect { index.setVerificationPaused(it) }
             }
             try {
                 provider.scanning {
@@ -205,6 +212,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     }
     fun resume() {
         foreground = true
+        if (!touching && idle?.isActive != true) pauseChecks.value = false
         if (busy) return
         if (name.isNotEmpty()) refreshIndex()
         else when (val last = prefs.getString("last", null)) {
@@ -214,6 +222,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         }
     }
     var deleted by mutableStateOf<Entry?>(null)
+    var lastRevealed: String? = null
     var showFiles by mutableStateOf(false)
     val expanded = mutableStateListOf<String>()
     val back = mutableStateListOf<Entry>()
@@ -284,6 +293,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         conflict = false
         editor = null
         positions.clear()
+        lastRevealed = null
         generation++
         undoOptions = emptyList()
         recoveryCopies = emptyList()
@@ -294,7 +304,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         indexing?.cancel()
         verification?.cancel()
         idle?.cancel()
-        typing = false
+        pauseChecks.value = !foreground
         touching = false
         verifying = false
         skipped = emptyList()
