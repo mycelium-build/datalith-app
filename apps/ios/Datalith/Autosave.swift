@@ -95,7 +95,11 @@ import UIKit
           try await folder?.waitForCurrent(path, timeout: .seconds(5))
           try await Task.detached { [session, path, expected] in
             do {
-              try session.save(path: path, expected: expected, data: next)
+              if (path as NSString).pathExtension.lowercased() == "base" {
+                try BaseSource.save(next, path: path, expected: expected, vault: session)
+              } else {
+                try session.save(path: path, expected: expected, data: next)
+              }
             } catch {
               if let current = try? session.readText(path: path),
                 current.utf8.elementsEqual(next.utf8)

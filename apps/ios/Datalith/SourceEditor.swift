@@ -391,8 +391,8 @@ struct SourceEditor: UIViewRepresentable {
           switch command {
           case .undo: button.isEnabled = view.undoManager?.canUndo == true
           case .redo: button.isEnabled = view.undoManager?.canRedo == true
-          case .indent: button.isEnabled = indentation?.canIndent == true
-          case .outdent: button.isEnabled = indentation?.canOutdent == true
+          case .indent: button.isEnabled = !note || indentation?.canIndent == true
+          case .outdent: button.isEnabled = !note || indentation?.canOutdent == true
           case .bold: button.isSelected = styles.bold
           case .italic: button.isSelected = styles.italic
           case .heading: button.isSelected = styles.heading
@@ -432,6 +432,8 @@ struct SourceEditor: UIViewRepresentable {
       if note {
         keys += [.bold, .italic, .link]
         keys += inList ? [.indent, .outdent] : [.heading, .addTask]
+      } else {
+        keys += [.indent, .outdent, .colon, .dash]
       }
       keys.append(.findInNote)
       guard commands != keys else { return }
@@ -449,6 +451,8 @@ struct SourceEditor: UIViewRepresentable {
           })
         button.accessibilityLabel = text(key: command)
         switch command {
+        case .colon, .dash:
+          button.setTitle(command == .colon ? ":" : "-", for: .normal)
         case .bold, .italic, .heading:
           button.setTitle(command == .bold ? "B" : command == .italic ? "I" : "H", for: .normal)
           button.titleLabel?.font =
@@ -503,8 +507,12 @@ struct SourceEditor: UIViewRepresentable {
           source: source.replacingCharacters(
             in: NSRange(location: location, length: 0), with: marker), start: start + count,
           end: end + count)
+      case .colon, .dash:
+        view.insertText(key == .colon ? ":" : "-")
       case .indent, .outdent:
-        change = indentList(source: view.text, start: start, end: end, outdent: key == .outdent)
+        change = note
+          ? indentList(source: view.text, start: start, end: end, outdent: key == .outdent)
+          : BaseSource.indent(view.text, range: range, outdent: key == .outdent)
       case .findInNote: view.findInteraction?.presentFindNavigator(showingReplace: false)
       default: break
       }

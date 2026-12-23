@@ -69,3 +69,43 @@ extension BaseTests {
     XCTAssertEqual(try session.readText(path: record.path), external)
   }
 }
+
+extension BaseTests {
+  @MainActor
+  func testDefinitionAutosavesInvalidSourceAndReopensWithoutNormalization() async throws {
+    let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let vault = MobileVault(provider: Folder(root: root), readOnly: false)
+    let path = try vault.createItem(parent: "", kind: .newBase, name: "Books")
+    let original = try vault.readText(path: path)
+    let writer = try Autosave(
+      session: vault, identity: root.path, path: path, source: original, directory: root)
+    let draft = "views: [\r\n# 🌙\r\n"
+    writer.edit(draft)
+    let saved = await writer.flush()
+    XCTAssertTrue(saved)
+    let opened = try vault.readText(path: path)
+    XCTAssertEqual(Data(opened.utf8), Data(draft.utf8))
+    XCTAssertNotNil(validateBase(source: opened))
+    let repaired = "views: [{type: list, name: Books}]\r\n# 🌙\r\n"
+    writer.edit(repaired)
+    let finished = await writer.flush()
+    XCTAssertTrue(finished)
+    XCTAssertEqual(Data(try vault.readText(path: path).utf8), Data(repaired.utf8))
+    try vault.editBase(path: path, expected: draft, source: repaired).undo()
+    XCTAssertEqual(Data(try vault.readText(path: path).utf8), Data(draft.utf8))
+  }
+
+  func testDefinitionIndentPreservesSelectionOnMultipleLines() throws {
+    let lines = "é🌙\r\n  name: Table\r\nother: text"
+    let range = (lines as NSString).range(of: "é🌙\r\n  name: Table")
+    let added = try XCTUnwrap(BaseSource.indent(lines, range: range, outdent: false))
+    XCTAssertEqual(added.source, "  é🌙\r\n    name: Table\r\nother: text")
+    let selection = NSRange(location: Int(added.start), length: Int(added.end - added.start))
+    let restored = try XCTUnwrap(BaseSource.indent(added.source, range: selection, outdent: true))
+    XCTAssertEqual(restored.source, lines)
+    XCTAssertEqual(Int(restored.start), range.location)
+    XCTAssertEqual(Int(restored.end), NSMaxRange(range))
+  }
+}

@@ -111,3 +111,40 @@ struct CellBackup: Codable {
     return edit
   }
 }
+
+enum BaseSource {
+  static func save(_ source: String, path: String, expected: String, vault: MobileVault) throws {
+    if validateBase(source: source) == nil {
+      try vault.editBase(path: path, expected: expected, source: source).save()
+    } else {
+      try vault.save(path: path, expected: expected, data: source)
+    }
+  }
+
+  static func indent(_ source: String, range: NSRange, outdent: Bool) -> EditorChange? {
+    let text = source as NSString
+    guard range.location != NSNotFound, NSMaxRange(range) <= text.length else { return nil }
+    var cursor = text.lineRange(for: range).location
+    var edits = [NSRange]()
+    repeat {
+      let line = text.lineRange(for: NSRange(location: cursor, length: 0))
+      let prefix = text.substring(with: NSRange(location: cursor, length: min(2, line.length)))
+      let length = prefix.hasPrefix("  ") ? 2 : prefix.hasPrefix(" ") || prefix.hasPrefix("\t") ? 1 : 0
+      if !outdent || length > 0 {
+        edits.append(NSRange(location: cursor, length: outdent ? length : 0))
+      }
+      cursor = NSMaxRange(line)
+    } while cursor < NSMaxRange(range)
+    guard !edits.isEmpty else { return nil }
+    let result = NSMutableString(string: source)
+    var start = range.location
+    var end = NSMaxRange(range)
+    for edit in edits.reversed() {
+      result.replaceCharacters(in: edit, with: outdent ? "" : "  ")
+      let delta = outdent ? -edit.length : 2
+      if edit.location <= start { start = max(edit.location, start + delta) }
+      end = max(edit.location, end + delta)
+    }
+    return EditorChange(source: result as String, start: UInt32(start), end: UInt32(end))
+  }
+}

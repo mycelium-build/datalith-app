@@ -30,7 +30,9 @@ struct Document: View {
           catalog: vault.catalog, path: vault.current?.path ?? ""
         ).id(ObjectIdentifier(writer))
           .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !writer.suggestions.isEmpty {
+            if vault.current?.icon == "base" {
+              DefinitionStatus(writer: writer)
+            } else if !writer.suggestions.isEmpty {
               ScrollView {
                 VStack(spacing: 0) {
                   ForEach(writer.suggestions, id: \.path) { item in
@@ -300,7 +302,7 @@ struct Document: View {
       if vault.newTitle != nil, let file = vault.current {
         submitTitle(file)
       } else {
-        if let view = vault.autosave?.editor,
+        if vault.current?.icon == "note", let view = vault.autosave?.editor,
           let coordinator = view.delegate as? SourceEditor.Coordinator
         {
           place.returning = coordinator.readingAnchor(view)
@@ -465,6 +467,46 @@ private struct CellFeedback: View {
     .alert(text(key: .discardChanges), isPresented: $cell.discarding) {
       Button(text(key: .discard), role: .destructive) { vault.cancelCell() }
       Button(text(key: .keepEditing), role: .cancel) {}
+    }
+  }
+}
+
+private struct DefinitionStatus: View {
+  let writer: Autosave
+  @Environment(Vault.self) private var vault
+  @State private var message: String?
+
+  var body: some View {
+    let draft = writer.value
+    let input = NoteRequest(path: vault.current?.path ?? "", source: draft,
+                            index: vault.catalog, generation: vault.generation)
+    VStack(alignment: .leading) {
+      if let message {
+        Text(message).font(.caption).lineLimit(3).padding(Tokens.space2)
+          .frame(maxWidth: .infinity, alignment: .leading).background(.regularMaterial)
+      }
+    }
+    .task(id: input) {
+      try? await Task.sleep(for: .milliseconds(180))
+      guard !Task.isCancelled else { return }
+      let issue = await Task.detached { validateBase(source: draft) }.value
+      guard !Task.isCancelled else { return }
+      if let issue {
+        message = issue.explanation
+        return
+      }
+      guard let index = input.index else { message = text(key: .noCatalog); return }
+      let request = index.baseView(source: draft, selectedName: nil)
+      defer { request.cancel() }
+      while request.state() == .loading && !Task.isCancelled {
+        try? await Task.sleep(for: .milliseconds(20))
+      }
+      guard !Task.isCancelled else { return }
+      if let info = request.info(), let view = request.views().first {
+        message = view.name + " · " + showingText(shown: UInt64(info.count), total: info.total)
+      } else {
+        message = request.issue()?.explanation
+      }
     }
   }
 }

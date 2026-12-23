@@ -317,6 +317,9 @@ extension Entry {
       do {
         try await Task.detached { try edit.undo() }.value
         guard self.core === core, edit === baseUndo else { return }
+        if let current, current.icon == "base", edit.path().utf8.elementsEqual(current.path.utf8) {
+          source = edit.original()
+        }
         baseUndo = nil
         generation += 1
       } catch VaultError.Conflict { self.error = text(key: .conflict) }
@@ -456,11 +459,21 @@ extension Entry {
     busy = true
     Task {
       let saved = await writer.flush()
-      busy = false
       guard saved else {
+        busy = false
         conflict = writer.failure == .Conflict
         return
       }
+      if let current, current.icon == "base", let core, !source.utf8.elementsEqual(writer.expected.utf8) {
+        let before = source
+        let after = writer.expected
+        baseUndo = await Task.detached {
+          try? core.editBase(path: current.path, expected: before, source: after)
+        }.value
+        guard self.current == current, self.core === core, autosave === writer,
+          writer.value.utf8.elementsEqual(after.utf8) else { busy = false; return }
+      }
+      busy = false
       source = writer.expected
       editing = false
       autosave = nil
