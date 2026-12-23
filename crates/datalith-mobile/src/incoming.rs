@@ -89,7 +89,7 @@ pub fn shared_note_title(title: &str, content: &str) -> String {
         if name.len().saturating_add(c.len_utf8()) > 200 {
             break;
         }
-        if c.is_control() || matches!(c, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*') {
+        if crate::files::refused_name_character(c) {
             name.push(' ');
         } else {
             name.push(c);

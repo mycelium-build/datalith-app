@@ -319,3 +319,74 @@ fn active_styles_follow_markdown_and_utf16_selections() {
     assert!(!active_styles("- last\n", 7, 7).list);
     assert!(!active_styles("~~~\n- [x] code\n~~~", 11, 11).task);
 }
+
+#[test]
+fn typed_names_reject_trailing_spaces_before_adding_extensions() {
+    for kind in [
+        TextKey::NewNote,
+        TextKey::NewFolder,
+        TextKey::NewTasks,
+        TextKey::NewBase,
+    ] {
+        assert_eq!(child_name(kind, "Report "), None);
+    }
+}
+
+#[test]
+fn typed_names_and_existing_leaf_names_have_distinct_rules() {
+    use datalith_mobile::{has_refused_name_character, invalid_name_text};
+    for name in ["Café", "  Note", "July 12.05", "📁"] {
+        assert_eq!(invalid_name_text(name), None);
+        assert!(child_name(TextKey::NewNote, name).is_some());
+        assert!(!has_refused_name_character(name));
+    }
+    for (name, reason) in [
+        ("", "Enter a name."),
+        ("   ", "Enter a name."),
+        ("  .hidden", "A name cannot start with a dot."),
+        ("Report.", "A name cannot end with a dot."),
+        ("Report ", "A name cannot end with a space."),
+    ] {
+        assert_eq!(invalid_name_text(name).as_deref(), Some(reason));
+        assert_eq!(child_name(TextKey::NewNote, name), None);
+        assert!(!has_refused_name_character(name));
+    }
+    for bad in "/\\\"*:<>?|".chars() {
+        let name = format!("a{bad}b");
+        assert_eq!(
+            invalid_name_text(&name),
+            Some(format!("A name cannot contain “{bad}”."))
+        );
+        assert!(has_refused_name_character(&name));
+        assert_eq!(child_name(TextKey::NewFolder, &name), None);
+    }
+    for invalid in ["\tA", "A\n", "A\u{85}", "\u{7f}"] {
+        assert_eq!(
+            invalid_name_text(invalid).as_deref(),
+            Some("A name cannot contain a control character.")
+        );
+        assert!(has_refused_name_character(invalid));
+        assert_eq!(child_name(TextKey::NewFolder, invalid), None);
+    }
+}
+
+#[test]
+fn shared_recovery_and_graph_labels() {
+    for (key, expected) in [
+        (
+            TextKey::DamagedDraft,
+            "A damaged draft was set aside. You can export it.",
+        ),
+        (TextKey::Folder, "Folder"),
+        (TextKey::Vault, "Vault"),
+        (TextKey::ZoomIn, "Zoom in"),
+        (TextKey::ZoomOut, "Zoom out"),
+        (TextKey::HighlightNode, "Highlight node"),
+        (TextKey::MoveNodeLeft, "Move node left"),
+        (TextKey::MoveNodeRight, "Move node right"),
+        (TextKey::MoveNodeUp, "Move node up"),
+        (TextKey::MoveNodeDown, "Move node down"),
+    ] {
+        assert_eq!(datalith_mobile::text(key), expected);
+    }
+}

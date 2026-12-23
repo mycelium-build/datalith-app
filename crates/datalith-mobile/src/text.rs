@@ -170,6 +170,16 @@ pub enum TextKey {
     NewCard,
     New,
     CannotMoveCard,
+    DamagedDraft,
+    Folder,
+    Vault,
+    ZoomIn,
+    ZoomOut,
+    HighlightNode,
+    MoveNodeLeft,
+    MoveNodeRight,
+    MoveNodeUp,
+    MoveNodeDown,
 }
 
 #[uniffi::export]
@@ -352,6 +362,16 @@ pub fn text(key: TextKey) -> String {
         TextKey::NewCard => "New card",
         TextKey::New => "New",
         TextKey::CannotMoveCard => "This card cannot be moved to another column.",
+        TextKey::DamagedDraft => "A damaged draft was set aside. You can export it.",
+        TextKey::Folder => "Folder",
+        TextKey::Vault => "Vault",
+        TextKey::ZoomIn => "Zoom in",
+        TextKey::ZoomOut => "Zoom out",
+        TextKey::HighlightNode => "Highlight node",
+        TextKey::MoveNodeLeft => "Move node left",
+        TextKey::MoveNodeRight => "Move node right",
+        TextKey::MoveNodeUp => "Move node up",
+        TextKey::MoveNodeDown => "Move node down",
     })
 }
 

@@ -22,7 +22,9 @@ mod files;
 mod reader;
 mod tasks;
 pub use documentation::{documentation_file, documentation_paths};
-pub use files::{Entry, child_name, file_tree, link_path};
+pub use files::{
+    Entry, child_name, file_tree, has_refused_name_character, invalid_name_text, link_path,
+};
 pub use reader::*;
 pub use tasks::*;
 

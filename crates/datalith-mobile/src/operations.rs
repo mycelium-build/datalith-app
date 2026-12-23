@@ -1,5 +1,5 @@
 //! Provider mutations use relative names. Only undo copies go through the private filesystem.
-use crate::files::{check_destination, name_key, valid_name};
+use crate::files::{check_destination, invalid_name_text, name_key};
 use crate::{Entry, IndexState, MobileCatalog, MobileVault, VaultError, storage::validate};
 pub mod backups;
 mod journal;
@@ -356,6 +356,9 @@ impl MobileCatalog {
     }
 
     fn relocation_leaf(old: &Path, name: Option<&str>, folder: bool) -> Result<String, VaultError> {
+        if name.and_then(invalid_name_text).is_some() {
+            return Err(VaultError::Unavailable);
+        }
         let mut leaf = name.map_or_else(
             || {
                 old.file_name()
@@ -363,11 +366,8 @@ impl MobileCatalog {
                     .to_string_lossy()
                     .into_owned()
             },
-            |s| s.trim().to_owned(),
+            |s| s.trim_start().to_owned(),
         );
-        if name.is_some_and(|s| !valid_name(&leaf) || s.contains(char::is_control)) {
-            return Err(VaultError::Unavailable);
-        }
         if name.is_some()
             && !folder
             && datalith_core::file_types::FileKind::for_path(Path::new(&leaf)).is_none()

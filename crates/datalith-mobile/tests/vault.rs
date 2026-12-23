@@ -570,7 +570,20 @@ fn check_provider_names() {
     ));
     let catalog = vault.clone().open_catalog(&dir.to_string_lossy()).unwrap();
     assert_eq!(wait(&catalog), IndexState::Ready);
-    for name in ["Why?", "a*", "a:", "a<", "a>", "a|", "a\"", "a\u{1}", "a."] {
+    for name in [
+        "a ",
+        "  .hidden",
+        "a\t",
+        "Why?",
+        "a*",
+        "a:",
+        "a<",
+        "a>",
+        "a|",
+        "a\"",
+        "a\u{1}",
+        "a.",
+    ] {
         assert!(vault.create_item("", TextKey::NewNote, name).is_err());
         assert!(catalog.rename_item("A.md", name).is_err());
     }
