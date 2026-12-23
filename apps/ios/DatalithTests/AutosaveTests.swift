@@ -824,3 +824,74 @@ extension AutosaveTests {
     }
   }
 }
+
+extension AutosaveTests {
+  func testReconnectHiddenCopyAndTwoHistoriesForSameLocation() throws {
+    let restored = root.appending(component: "Restored")
+    try FileManager.default.createDirectory(at: restored, withIntermediateDirectories: false)
+    let old = try Recent.identify(root, among: [])
+    var second = try Recent.identify(restored, among: [])
+    XCTAssertThrowsError(try Recent.identify(restored, among: [second, old], reopening: old.id))
+    second.hidden = true
+    let linked = try Recent.identify(restored, among: [second, old], reopening: old.id)
+    XCTAssertEqual(linked.id, old.id)
+    second.hidden = false
+    XCTAssertEqual(try Recent.identify(restored, among: [second, linked], reopening: old.id).id, old.id)
+    XCTAssertEqual(try Recent.identify(restored, among: [linked, second], reopening: second.id).id, second.id)
+    XCTAssertEqual(try Recent.identify(restored, among: [second, linked]).id, second.id)
+  }
+}
+
+extension AutosaveTests {
+  func testReconnectOnlyHidesAnEmptyVisibleHistory() throws {
+    let other = root.appending(component: "Restored")
+    try FileManager.default.createDirectory(at: other, withIntermediateDirectories: false)
+    let previous = try Recent.identify(root, among: [])
+    let recent = try Recent.identify(other, among: [])
+    let known = [previous, recent]
+    let draft = Autosave.journalURL(identity: recent.id, path: "Gone.todotxt\0task", directory: root)
+    func reconnect() throws -> Recent {
+      try Recent.identify(other, among: known, reopening: previous.id) { id in
+        (try? Recent.hasDraft(identity: id, known: known, directory: root)) == false
+      }
+    }
+    try TaskDraft.store(TaskDraft(value: "Recovered"), at: draft, identity: recent.id)
+    XCTAssertThrowsError(try reconnect())
+    XCTAssertEqual(try TaskDraft.read(at: draft, source: "")?.value, "Recovered")
+    try TaskDraft.store(nil, at: draft)
+    let journal = Autosave.journalURL(identity: previous.id, path: "Note.md", directory: root)
+    let note = Autosave.Draft(expected: "Original", value: "Not saved", identity: previous.id)
+    try JSONEncoder().encode(note).write(to: journal)
+    XCTAssertEqual(try reconnect().id, previous.id)
+    XCTAssertTrue(try Recent.hasDraft(identity: previous.id, known: known, directory: root))
+    XCTAssertEqual(try JSONDecoder().decode(Autosave.Draft.self, from: Data(contentsOf: journal)).value, note.value)
+  }
+}
+
+extension AutosaveTests {
+  func testReconnectRequiresNoRecoveryOrUndoCopies() async throws {
+    let other = root.appending(component: "Restored")
+    try FileManager.default.createDirectory(at: other, withIntermediateDirectories: false)
+    let old = try Recent.identify(other, among: [])
+    let recent = try Recent.identify(root, among: [])
+    let known = [old, recent]
+    let (linked, hidden) = try await Recent.reconnect(root, among: known, reopening: old.id, directory: root)
+    XCTAssertEqual(hidden, [recent.id])
+    XCTAssertEqual(linked.id, old.id)
+    let catalog = try session.openCatalog(identity: recent.id)
+    let deadline = ContinuousClock.now + .seconds(10)
+    while catalog.state() == .loading && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try catalog.deleteItem(path: "Note.md")
+    do {
+      _ = try await Recent.reconnect(root, among: known, reopening: old.id, directory: root)
+      XCTFail("An undo entry must never be hidden automatically")
+    } catch VaultError.Conflict {}
+    let copies = try await Recent.backups(identity: recent.id)
+    let copy = try XCTUnwrap(copies.first)
+    XCTAssertFalse(copy.inRecovery)
+    XCTAssertEqual(try Data(contentsOf: copy.exportURL), Data("Original".utf8))
+    XCTAssertEqual(try catalog.undoDelete(), "Note.md")
+  }
+}

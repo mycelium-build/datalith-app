@@ -16,15 +16,74 @@ struct Recent: Codable, Identifiable {
       resolvingBookmarkData: bookmark, options: .withoutUI, bookmarkDataIsStale: &stale)
   }
 
-  static func identify(_ url: URL, among recents: [Recent], reopening: String? = nil) throws
-    -> Recent
-  {
-    let known = recents.first { recent in
+  static func hasDraft(
+    identity: String, known: [Recent], directory: URL = .applicationSupportDirectory
+  ) throws -> Bool {
+    struct Owner: Decodable { let identity: String? }
+    let journals = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+    for url in journals where url.pathExtension == "draft" {
+      let owner = try JSONDecoder().decode(Owner.self, from: Data(contentsOf: url))
+      if let id = owner.identity {
+        if id == identity { return true }
+        continue
+      }
+      // Older journals have only a digest in the filename. A journal of unknown origin
+      // must never be treated as evidence that an identity has no drafts.
+      let other = known.contains { recent in
+        guard recent.id != identity,
+          let path = UserDefaults.standard.string(forKey: "lastFile:" + recent.id) else { return false }
+        return [path, path + "\0task"].contains {
+          Autosave.journalURL(identity: recent.id, path: $0, directory: directory).lastPathComponent
+            == url.lastPathComponent
+        }
+      }
+      if !other { return true }
+    }
+    return false
+  }
+
+  static func backups(identity: String) async throws -> [RecoveryCopy] {
+    for delay in [100, 300, 600] {
+      do { return try privateRecoveryCopies(identity: identity) } catch {
+        try await Task.sleep(for: .milliseconds(delay))
+      }
+    }
+    return try privateRecoveryCopies(identity: identity)
+  }
+
+  static func reconnect(
+    _ url: URL, among known: [Recent], reopening: String?,
+    directory: URL = .applicationSupportDirectory
+  ) async throws -> (Recent, Set<String>) {
+    var hidden = Set<String>()
+    let recent = try identify(url, among: known, reopening: reopening) { id in
+      hidden.insert(id)
+      return true
+    }
+    for id in hidden {
+      guard try !hasDraft(identity: id, known: known, directory: directory),
+        try await backups(identity: id).isEmpty
+      else { throw VaultError.Conflict }
+    }
+    return (recent, hidden)
+  }
+
+  static func identify(
+    _ url: URL, among recents: [Recent], reopening: String? = nil,
+    canHide: (String) -> Bool = { _ in false }
+  ) throws -> Recent {
+    let matches = recents.filter { recent in
       guard let previous = try? recent.resolve() else { return false }
       return previous.standardizedFileURL == url.standardizedFileURL
     }
-    if let reopening, let known, known.id != reopening { throw VaultError.Conflict }
-    let identity = reopening ?? known?.id
+    let visible = matches.filter { $0.hidden != true }
+    if let reopening, !matches.contains(where: { $0.id == reopening }) {
+      for other in visible {
+        guard recents.contains(where: { $0.id == reopening }), canHide(other.id)
+        else { throw VaultError.Conflict }
+      }
+    }
+    let identity = reopening ?? visible.first?.id ?? matches.first?.id
     return Recent(
       id: identity ?? UUID().uuidString, name: url.lastPathComponent,
       location: FileManager.default.displayName(atPath: url.deletingLastPathComponent().path),
@@ -352,7 +411,7 @@ extension MobileCatalog {
   var taskDraft: TaskDraft? {
     didSet {
       guard let url = taskJournal else { return }
-      do { try TaskDraft.store(taskDraft, at: url) } catch { self.error = text(key: .unavailable) }
+      do { try TaskDraft.store(taskDraft, at: url, identity: activeID) } catch { self.error = text(key: .unavailable) }
     }
   }
   private var taskJournal: URL? {
@@ -676,12 +735,13 @@ extension MobileCatalog {
       }
       do {
         let known = knownVaults
-        let (provider, recent, locked, session, tree) = try await Task.detached {
+        let (provider, recent, locked, session, tree, hidden) = try await Task.detached {
           let url = try resolve()
           guard url.startAccessingSecurityScopedResource() else { throw VaultError.Unavailable }
           let recent: Recent
+          let hidden: Set<String>
           do {
-            recent = try Recent.identify(url, among: known, reopening: reopening)
+            (recent, hidden) = try await Recent.reconnect(url, among: known, reopening: reopening)
           } catch {
             url.stopAccessingSecurityScopedResource()
             throw error
@@ -692,7 +752,7 @@ extension MobileCatalog {
           let provider = Folder(root: url, stageRecord: record)
           let locked = try url.resourceValues(forKeys: [.isWritableKey]).isWritable == false
           let session = MobileVault(provider: provider, readOnly: locked)
-          return (provider, recent, locked, session, try session.entries())
+          return (provider, recent, locked, session, try session.entries(), hidden)
         }.value
         if composing || taskEditing {
           guard recent.id == activeID else { throw VaultError.Unavailable }
@@ -702,7 +762,7 @@ extension MobileCatalog {
           name = recent.name
           entries = tree
           catalog = nil
-          recents = [recent] + recents.filter { $0.id != recent.id }
+          recents = [recent] + recents.filter { $0.id != recent.id && !hidden.contains($0.id) }
           autosave?.session = session
           autosave?.folder = provider
           flushBackground()
@@ -716,12 +776,12 @@ extension MobileCatalog {
         activeID = recent.id
         name = recent.name
         entries = tree
-        recents = [recent] + recents.filter { $0.id != recent.id }
+        recents = [recent] + recents.filter { $0.id != recent.id && !hidden.contains($0.id) }
         drawer = true
         restoreFile()
         refreshIndex()
       } catch VaultError.Conflict {
-        error = text(key: .conflict)
+        error = text(key: .alreadyInRecents)
       } catch {
         accessLost(reopening)
       }

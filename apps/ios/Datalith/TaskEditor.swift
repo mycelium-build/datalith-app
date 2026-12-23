@@ -4,9 +4,11 @@ struct TaskDraft: Codable, Equatable {
   var line: UInt64?
   var original = ""
   var value = ""
+  var identity: String?
 
-  static func store(_ draft: TaskDraft?, at url: URL) throws {
-    if let draft, !draft.value.utf8.elementsEqual(draft.original.utf8) {
+  static func store(_ draft: TaskDraft?, at url: URL, identity: String? = nil) throws {
+    if var draft, !draft.value.utf8.elementsEqual(draft.original.utf8) {
+      draft.identity = identity
       try JSONEncoder().encode(draft).write(to: url, options: .atomic)
     } else if FileManager.default.fileExists(atPath: url.path) {
       try FileManager.default.removeItem(at: url)

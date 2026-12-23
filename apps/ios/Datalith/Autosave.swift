@@ -7,6 +7,7 @@ import UIKit
     let expected: String
     let value: String
     var saving: String?
+    var identity: String?
   }
 
   @ObservationIgnored weak var editor: UITextView?
@@ -29,6 +30,7 @@ import UIKit
   weak var folder: Folder?
   var session: MobileVault
   private let path: String
+  private let identity: String
   private let journal: URL
   private var saving: String?
   private var writer: Task<Void, Never>?
@@ -43,6 +45,7 @@ import UIKit
   ) throws {
     self.session = session
     self.path = path
+    self.identity = identity
     journal = Self.journalURL(identity: identity, path: path, directory: directory)
     expected = source
     value = source
@@ -69,7 +72,7 @@ import UIKit
   }
 
   private func checkpoint() throws {
-    try JSONEncoder().encode(Draft(expected: expected, value: value, saving: saving)).write(
+    try JSONEncoder().encode(Draft(expected: expected, value: value, saving: saving, identity: identity)).write(
       to: journal, options: .atomic)
   }
 
