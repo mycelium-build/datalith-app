@@ -3,29 +3,52 @@ import SwiftUI
 struct TaskEditor: View {
   @Environment(Vault.self) var vault
   @Environment(\.dismiss) var dismiss
+  @Environment(\.colors) var colors
   let line: UInt64
-  @State var value: String
+  let original: String
+  @State private var value: String
+  @State private var confirming = false
+
+  init(line: UInt64, value: String) {
+    self.line = line
+    original = value
+    _value = State(initialValue: value)
+  }
+
+  @ViewBuilder private var discardActions: some View {
+    Button(text(key: .keepEditing), role: .cancel) {}
+    Button(text(key: .discard), role: .destructive) { dismiss() }
+  }
+
   var body: some View {
     NavigationStack {
-      TextField(text(key: .description), text: $value, axis: .vertical)
-        .padding(Tokens.space4).frame(maxHeight: .infinity, alignment: .top)
-        .navigationTitle(text(key: .editTask)).navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-          ToolbarItem(placement: .cancellationAction) {
-            Button {
-              dismiss()
-            } label: {
-              Pixel("close")
-            }.accessibilityLabel(text(key: .close))
-          }
-          ToolbarItem(placement: .confirmationAction) {
-            Button(text(key: .save)) {
-              if vault.save(editTask(source: vault.source, line: line, input: value)) { dismiss() }
-            }.disabled(
-              value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || value.contains("\n"))
-          }
+      TextField(text(key: .description), text: $value, axis: .vertical).tint(
+        Color(rgba: colors.accent)
+      )
+      .padding(Tokens.space4).frame(maxHeight: .infinity, alignment: .top)
+      .navigationTitle(text(key: .editTask)).navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button {
+            if value == original { dismiss() } else { confirming = true }
+          } label: {
+            commandLabel(.close, "close")
+          }.accessibilityLabel(text(key: .close))
         }
-    }.presentationDetents([.medium, .large])
+        ToolbarItem(placement: .confirmationAction) {
+          Button {
+            if vault.save(editTask(source: vault.source, line: line, input: value)) { dismiss() }
+          } label: {
+            commandLabel(.save, "check")
+          }.tint(Color(rgba: colors.accent)).disabled(
+            value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || value.contains("\n"))
+        }
+      }
+      .alert(text(key: .discardChanges), isPresented: $confirming) { discardActions }
+    }.dismissalConfirmationDialog(text(key: .discardChanges), shouldPresent: value != original) {
+      discardActions
+    }
+    .presentationDetents([.medium, .large])
   }
 }
 

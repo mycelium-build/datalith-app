@@ -12,6 +12,7 @@ struct Document: View {
   @State private var visible = ""
   @State private var finding = false
   @State private var searching = false
+  @State private var confirming = false
   @State private var options = TaskOptions()
   var isList: Bool { vault.current?.icon == "todo" }
 
@@ -21,6 +22,7 @@ struct Document: View {
         TextEditor(text: $draft, selection: $selection).focused($focused).font(
           vault.current?.icon == "note" ? fonts.reading.font() : fonts.code.font()
         )
+        .tint(Color(rgba: colors.accent))
         .findNavigator(isPresented: $finding)
         .padding(.horizontal, Tokens.space4)
       } else if let file = vault.current {
@@ -50,66 +52,70 @@ struct Document: View {
     .navigationTitle(vault.editing ? vault.current?.title ?? "" : "")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      if vault.editing {
+      if vault.composing {
         ToolbarItem(placement: .cancellationAction) {
           Button {
-            vault.editing = false
+            cancel()
           } label: {
             commandLabel(.cancel, "close")
           }
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
-          Button(action: save) { commandLabel(.save, "check") }
-            .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent))
-        }
-        ToolbarItemGroup(placement: .keyboard) {
-          Button {
-            finding = true
-          } label: {
-            commandLabel(.search, "search")
-          }.accessibilityLabel(text(key: .search))
-          if vault.current?.icon == "note" {
-            Button {
-              insert("**", "**")
-            } label: {
-              Text(verbatim: "B").bold().frame(width: Tokens.rowIos, height: Tokens.rowIos)
-                .contentShape(Rectangle())
-            }.accessibilityLabel(text(key: .bold))
-            Button {
-              insert("*", "*")
-            } label: {
-              Text(verbatim: "I").italic().frame(width: Tokens.rowIos, height: Tokens.rowIos)
-                .contentShape(Rectangle())
-            }.accessibilityLabel(text(key: .italic))
-            Button {
-              insert("[", "]()")
-            } label: {
-              commandLabel(.link, "link")
-            }.accessibilityLabel(text(key: .link))
-            Button {
-              insert("# ", lineStart: true)
-            } label: {
-              Text(verbatim: "H").frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(
-                Rectangle())
-            }.accessibilityLabel(text(key: .heading))
-            Button {
-              insert("- [ ] ", lineStart: true)
-            } label: {
-              commandLabel(.addTask, "todo")
-            }.accessibilityLabel(text(key: .addTask))
-            Button {
-              insert("    ", lineStart: true)
-            } label: {
-              commandLabel(.indent, "arrow-right")
-            }.accessibilityLabel(text(key: .indent))
+          Button(action: vault.adding ? appendTask : save) {
+            commandLabel(vault.adding ? .add : .save, vault.adding ? "plus" : "check")
           }
-          Button(action: save) {
-            commandLabel(.save, "check").foregroundStyle(Color(rgba: colors.accent))
-          }.accessibilityLabel(
-            text(key: .save))
+          .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent))
         }
-      } else if !vault.adding {
+        if vault.editing {
+          ToolbarItemGroup(placement: .keyboard) {
+            Button {
+              finding = true
+            } label: {
+              commandLabel(.search, "search")
+            }.accessibilityLabel(text(key: .search))
+            if vault.current?.icon == "note" {
+              Button {
+                insert("**", "**")
+              } label: {
+                Text(verbatim: "B").bold().frame(width: Tokens.rowIos, height: Tokens.rowIos)
+                  .contentShape(Rectangle())
+              }.accessibilityLabel(text(key: .bold))
+              Button {
+                insert("*", "*")
+              } label: {
+                Text(verbatim: "I").italic().frame(width: Tokens.rowIos, height: Tokens.rowIos)
+                  .contentShape(Rectangle())
+              }.accessibilityLabel(text(key: .italic))
+              Button {
+                insert("[", "]()")
+              } label: {
+                commandLabel(.link, "link")
+              }.accessibilityLabel(text(key: .link))
+              Button {
+                insert("# ", lineStart: true)
+              } label: {
+                Text(verbatim: "H").frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(
+                  Rectangle())
+              }.accessibilityLabel(text(key: .heading))
+              Button {
+                insert("- [ ] ", lineStart: true)
+              } label: {
+                commandLabel(.addTask, "todo")
+              }.accessibilityLabel(text(key: .addTask))
+              Button {
+                insert("    ", lineStart: true)
+              } label: {
+                commandLabel(.indent, "arrow-right")
+              }.accessibilityLabel(text(key: .indent))
+            }
+            Button(action: save) {
+              commandLabel(.save, "check").foregroundStyle(Color(rgba: colors.accent))
+            }.accessibilityLabel(
+              text(key: .save))
+          }
+        }
+      } else {
         if vault.current != nil {
           ToolbarItemGroup(placement: vertical ? .topBarLeading : .bottomBar) {
             Button {
@@ -144,7 +150,7 @@ struct Document: View {
           ToolbarItem(placement: .bottomBar) {
             Button {
               if isList {
-                if !vault.adding { draft = "" }
+                draft = ""
                 vault.adding = true
                 focused = true
               } else {
@@ -162,28 +168,37 @@ struct Document: View {
         }
       }
     }
-    .toolbarVisibility(vault.adding ? .hidden : .visible, for: .bottomBar)
+    .toolbarVisibility(.visible, for: .bottomBar)
     .preferDocumentActions()
     .tint(Color(rgba: colors.text))
     .sheet(isPresented: $searching) { Search() }
     .safeAreaInset(edge: .bottom) {
       if vault.adding {
-        HStack {
-          Button {
-            vault.adding = false
-          } label: {
-            command("close")
-          }.accessibilityLabel(text(key: .close))
-          TextField(text(key: .addTask), text: $draft).focused($focused).onSubmit(appendTask)
-          Button(action: appendTask) { command("plus") }.accessibilityLabel(text(key: .add))
-        }.overlay(
-          Rectangle().strokeBorder(.tint, lineWidth: Tokens.focusWidth).allowsHitTesting(false)
-        ).padding(Tokens.space4).background(Color(rgba: colors.surfaceBar))
+        TextField(text(key: .addTask), text: $draft).focused($focused)
+          .tint(Color(rgba: colors.accent)).onSubmit(appendTask)
+          .padding(Tokens.space3)
+          .overlay(
+            Rectangle().strokeBorder(
+              Color(rgba: focused ? colors.accent : colors.textMuted), lineWidth: Tokens.focusWidth
+            ).allowsHitTesting(false)
+          )
+          .padding(Tokens.space4).background(Color(rgba: colors.surfaceBar))
       }
     }
+    .alert(text(key: .discardChanges), isPresented: $confirming) {
+      Button(text(key: .keepEditing), role: .cancel) { focused = true }
+      Button(text(key: .discard), role: .destructive, action: discard)
+    }
   }
-  private func command(_ icon: String) -> some View {
-    Pixel(icon).frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(Rectangle())
+
+  private func cancel() {
+    if draft != (vault.adding ? "" : vault.source) { confirming = true } else { discard() }
+  }
+
+  private func discard() {
+    vault.editing = false
+    vault.adding = false
+    focused = false
   }
 
   private func save() {
@@ -218,23 +233,52 @@ struct Document: View {
 private struct Search: View {
   @Environment(Vault.self) var vault
   @Environment(\.dismiss) var dismiss
+  @Environment(\.colors) var colors
   @State private var query = ""
+  @FocusState private var focused: Bool
+
+  private var matches: [Entry] {
+    guard !query.isEmpty else { return [] }
+    return vault.entries.filter { item in
+      item.readable
+        && (item.path.localizedCaseInsensitiveContains(query)
+          || (try? vault.read(item).localizedCaseInsensitiveContains(query)) == true)
+    }
+  }
+
   var body: some View {
     NavigationStack {
-      List(
-        vault.entries.filter { item in
-          item.readable
-            && (query.isEmpty || item.path.localizedCaseInsensitiveContains(query)
-              || (try? vault.read(item).localizedCaseInsensitiveContains(query)) == true)
-        }, id: \.path
-      ) { item in
-        Button(item.path) {
-          dismiss()
-          vault.select(item)
+      VStack(spacing: 0) {
+        TextField(text(key: .search), text: $query)
+          .focused($focused).textFieldStyle(.roundedBorder)
+          .tint(Color(rgba: colors.accent)).padding(Tokens.space4)
+        List(matches, id: \.path) { item in
+          Button {
+            dismiss()
+            vault.select(item)
+          } label: {
+            SearchResult(item: item)
+          }.buttonStyle(.plain)
+        }.listStyle(.plain).scrollDismissesKeyboard(.never)
+      }
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button {
+            dismiss()
+          } label: {
+            commandLabel(.close, "close")
+          }
         }
-      }.searchable(text: $query).navigationTitle(text(key: .search))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button(text(key: .close)) { dismiss() } }
+      }
+      .onAppear { focused = true }
     }
+  }
+}
+
+private struct SearchResult: View {
+  let item: Entry
+  var body: some View {
+    Text(item.path).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
   }
 }
