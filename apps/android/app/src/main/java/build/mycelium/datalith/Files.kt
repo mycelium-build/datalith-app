@@ -108,7 +108,9 @@ fun InputDialog(key: TextKey, action: TextKey, close: () -> Unit, valid: (String
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VaultSwitcher(vault: Vault, open: () -> Unit, close: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = close, containerColor = rgba(colors().surface)) {
+    val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
+    ModalBottomSheet(onDismissRequest = close, sheetState = sheet, containerColor = rgba(colors().surface)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.space2),
             verticalAlignment = Alignment.CenterVertically) {
             Tool(TextKey.CLOSE, "close", action = close)
