@@ -255,4 +255,58 @@ class VaultTest(private val tree: Uri) {
             folder.delete(item, typed.toByteArray())
         }
     }
+
+    @Test fun hiddenFilesDoNotBlockANewTitleOrFolderOperations() {
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val vault = onMain { Vault(context, scope) }
+        val folder = Folder(context, tree)
+        val root = UUID.randomUUID().toString()
+        val hidden = "Hidden".toByteArray()
+        folder.create(root, true, byteArrayOf())
+        folder.create("$root/.hidden.md", false, hidden)
+        folder.create("$root/Books", true, byteArrayOf())
+        folder.create("$root/Other", true, byteArrayOf())
+        folder.create("$root/Books/.DS_Store", false, hidden)
+        try {
+            onMain { vault.open(tree) }
+            await("ready") { !vault.busy && vault.indexState == IndexState.READY }
+            onMain { vault.create(TextKey.NEW_NOTE, "Test", "$root/Books") }
+            await("created") { !vault.busy && vault.naming }
+            onMain { vault.relocate(requireNotNull(vault.current), "Reading") }
+            await("named") { !vault.busy }
+            assertNull(vault.error)
+            assertTrue(vault.editing)
+            assertNotNull(vault.editor)
+            assertEquals("$root/Books/Reading.md", vault.current?.path)
+            onMain { vault.finishEditing() }
+            await("closed") { !vault.busy && !vault.composing }
+            fun entry(path: String) = vault.entries.single { it.path == "$root/$path" }
+            onMain { vault.relocate(entry("Books"), "Shelf") }
+            await("renamed") { !vault.busy }
+            assertNull(vault.error)
+            onMain { vault.relocate(entry("Shelf"), "$root/Other", move = true) }
+            await("moved") { !vault.busy }
+            assertNull(vault.error)
+            onMain { vault.duplicate(entry("Other/Shelf")) }
+            await("copied") { !vault.busy }
+            assertNull(vault.error)
+            assertEquals(2, vault.entries.count { it.path.startsWith("$root/Other/") && it.title == "Reading" })
+            onMain { vault.delete(entry("Other/Shelf")) }
+            await("refused") { !vault.busy }
+            assertEquals(text(TextKey.UNLISTED_CHILDREN), vault.error)
+            folder.list()
+            assertArrayEquals(hidden, folder.read("$root/Other/Shelf/.DS_Store"))
+            assertArrayEquals(hidden, folder.read("$root/.hidden.md"))
+            onMain { vault.home() }
+            await("home") { vault.name.isEmpty() && !vault.busy }
+        } finally {
+            onMain { vault.close(); scope.cancel() }
+            folder.list().filter { it.path.startsWith("$root/") }.sortedByDescending { it.path.length }.forEach {
+                folder.delete(it.path, if (it.folder) null else folder.read(it.path))
+            }
+            folder.delete(root, null)
+        }
+    }
 }

@@ -23,6 +23,16 @@ import org.junit.Test
 class PassageTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun refuseInvalidSourceRanges() {
+        val source = "A🌿B"
+        assertTrue(source.validSourceRange(1, 3))
+        assertFalse(source.validSourceRange(3, 1))
+        assertFalse(source.validSourceRange(0, 5))
+        assertFalse(source.validSourceRange(-1, 0))
+        assertFalse(source.validSourceRange(2, 4))
+        assertFalse(source.validSourceRange(1, 2))
+    }
+
     @Test fun normal() = checkPositions(1f)
     @Test fun largest() = checkPositions(2f)
 
@@ -82,6 +92,49 @@ class PassageTest {
         } finally {
             compose.runOnUiThread { vault.close(); scope.cancel() }
             folder.delete(path, source.toByteArray())
+        }
+    }
+
+    @Test fun escapedTableLinksOpenInEditorAndDeletedNoteCanBeSavedAsACopy() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val context = compose.activity
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val vault = Vault(context, scope)
+        val folder = Folder(context, tree)
+        val path = "${UUID.randomUUID()}.md"
+        val source = "| Name | Image |\n|---|---|\n| [[Note\\|Name]] | ![[photo.png\\|200]] |\n\n🌿 [[a)]]\n"
+        val mine = source + "My change"
+        folder.create(path, false, source.toByteArray())
+        try {
+            compose.runOnIdle { vault.open(tree) }
+            compose.waitUntil(20_000) { !vault.busy && vault.indexState == IndexState.READY }
+            compose.runOnIdle { vault.select(vault.entries.single { it.path == path }) }
+            compose.waitUntil(10_000) { !vault.busy && vault.current?.path == path }
+            val fonts = Fonts(context)
+            compose.setContent {
+                CompositionLocalProvider(LocalFonts provides fonts) { MaterialExpressiveTheme { Document(vault) } }
+            }
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Name").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription(text(TextKey.EDIT)).performClick()
+            val field = compose.onNode(hasSetTextAction())
+            field.assertIsDisplayed().assertTextEquals(source)
+            folder.delete(path, source.toByteArray())
+            field.performTextReplacement(mine)
+            compose.onNodeWithContentDescription(text(TextKey.SAVE)).performClick()
+            compose.waitUntil(15_000) { !vault.busy && vault.conflict }
+            assertEquals(mine, DraftFile(context.noBackupFilesDir, tree).read()?.value)
+            compose.runOnIdle { vault.resolveConflict(true) }
+            compose.waitUntil(15_000) { !vault.busy && !vault.composing && !vault.conflict }
+            folder.list()
+            val copy = requireNotNull(vault.current).path
+            assertEquals(mine, String(folder.read(copy)))
+            folder.delete(copy, mine.toByteArray())
+            compose.runOnIdle { vault.home() }
+            compose.waitUntil(10_000) { !vault.busy && vault.name.isEmpty() }
+        } finally {
+            compose.runOnUiThread { vault.close(); scope.cancel() }
+            if (folder.list().any { it.path == path }) folder.delete(path, source.toByteArray())
         }
     }
 }

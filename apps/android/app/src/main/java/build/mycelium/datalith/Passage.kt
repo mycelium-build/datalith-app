@@ -14,6 +14,11 @@ import kotlin.math.roundToInt
 
 internal data class Anchor(val offset: Int, val y: Int)
 
+internal fun String.validSourceRange(start: Int, end: Int): Boolean {
+    fun boundary(i: Int) = i == 0 || i == length || !this[i].isLowSurrogate() || !this[i - 1].isHighSurrogate()
+    return start >= 0 && start < end && end <= length && boundary(start) && boundary(end)
+}
+
 internal class Passage {
     var entry: Anchor? = null
     var exit: Anchor? = null
@@ -37,7 +42,7 @@ internal class Passage {
         val position = if (caret.top >= scroll && caret.bottom <= scroll + height) cursor
             else layout.getLineStart(layout.getLineForVerticalPosition(scroll.toFloat()))
         val block = blocks.lastOrNull { it.sourceStart.toInt() <= position }
-        val offset = block?.sourceStart?.toInt() ?: position
+        val offset = block?.sourceStart?.toInt()?.takeIf { it in 0..layout.layoutInput.text.length } ?: position
         val y = layout.getCursorRect(offset).top.roundToInt() - scroll
         exit = Anchor(offset, y)
     }
@@ -91,6 +96,7 @@ internal fun styledSource(source: String, model: ReaderModel?, yaml: Boolean): O
             for (block in model?.blocks.orEmpty()) {
                 val start = block.sourceStart.toInt()
                 val end = block.sourceEnd.toInt()
+                if (!source.validSourceRange(start, end)) continue
                 val spans = when (val content = block.content) {
                     is BlockContent.Heading -> {
                         addStyle(if (content.level == 1u) first else heading, start, end)
@@ -105,6 +111,7 @@ internal fun styledSource(source: String, model: ReaderModel?, yaml: Boolean): O
                 spans.forEach { span ->
                     val from = span.sourceStart.toInt()
                     val to = span.sourceEnd.toInt()
+                    if (from < start || to > end || !source.validSourceRange(from, to)) return@forEach
                     if (last < from) addStyle(muted, last, from)
                     if (span.link != null) addStyle(link, from, to)
                     for (style in span.styles) addStyle(when (style) {

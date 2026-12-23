@@ -891,7 +891,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         val result = runCatching { withContext(Dispatchers.IO) { operation(session) } }
         val failure = result.exceptionOrNull()
         // Refused before any change.
-        if (failure is VaultException.Indexing || failure is CancellationException) throw failure
+        if (failure is VaultException.Indexing || failure is VaultException.UnlistedChildren || failure is CancellationException) throw failure
         try {
             entries = withContext(Dispatchers.IO) { session.entries() }
         } finally {
