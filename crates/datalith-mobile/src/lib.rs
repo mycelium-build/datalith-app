@@ -22,3 +22,6 @@ pub use documentation::{documentation_file, documentation_paths};
 pub use files::*;
 pub use reader::*;
 pub use tasks::*;
+
+mod storage;
+pub use storage::*;

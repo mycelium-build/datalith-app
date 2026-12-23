@@ -17,6 +17,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
     private val resolver = context.contentResolver
     private val prefs = context.getSharedPreferences("vaults", Context.MODE_PRIVATE)
     private var folder by mutableStateOf<Folder?>(null)
+    private var core: MobileVault? = null
     val activeTree get() = folder?.tree
     var name by mutableStateOf("")
     var current by mutableStateOf<Entry?>(null)
@@ -33,7 +34,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
     val expanded = mutableStateListOf<String>()
     private val back = mutableStateListOf<Entry>()
     val forward = mutableStateListOf<Entry>()
-    val readOnly get() = folder == null
+    val readOnly get() = folder?.writable != true
     var recents by mutableStateOf(
         JSONArray(prefs.getString("trees", "[]")).let { list ->
             List(list.length()) { i ->
@@ -65,6 +66,12 @@ class Vault(context: Context, private val scope: CoroutineScope) {
                 action()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: VaultException) {
+                error = text(when (e) {
+                    is VaultException.Conflict -> TextKey.CONFLICT
+                    is VaultException.ReadOnly -> TextKey.READ_ONLY
+                    else -> TextKey.UNAVAILABLE
+                })
             } catch (e: Exception) {
                 error = e.localizedMessage ?: text(TextKey.UNAVAILABLE)
             } finally {
@@ -74,6 +81,8 @@ class Vault(context: Context, private val scope: CoroutineScope) {
     }
 
     fun close() {
+        core?.close()
+        core = null
         folder = null
         name = ""
         entries = emptyList()
@@ -89,12 +98,18 @@ class Vault(context: Context, private val scope: CoroutineScope) {
     }
 
     fun open(tree: Uri) = perform {
-        val (newFolder, loaded) = withContext(Dispatchers.IO) {
-            resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        val (newFolder, session, loaded) = withContext(Dispatchers.IO) {
+            try {
+                resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
             val value = Folder(resolver, tree)
-            value to value.scan()
+            val opened = MobileVault(value, !value.writable)
+            Triple(value, opened, opened.entries())
         }
         close()
+        core = session
         folder = newFolder
         name = newFolder.name
         entries = loaded
@@ -111,7 +126,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
         source = note.text
     }
 
-    private fun read(path: String) = folder?.read(path) ?: documentationFile(path)
+    private fun read(path: String) = core?.readText(path) ?: documentationFile(path)
         ?: throw IOException(text(TextKey.UNAVAILABLE))
 
     suspend fun search(query: String): List<Entry> = withContext(Dispatchers.IO) {
@@ -153,10 +168,10 @@ class Vault(context: Context, private val scope: CoroutineScope) {
     }
 
     fun save(value: String, onSaved: () -> Unit = {}) = perform {
-        val target = folder ?: return@perform
+        val target = core ?: return@perform
         val file = current ?: return@perform
         try {
-            withContext(Dispatchers.IO) { target.write(file.path, source, value) }
+            withContext(Dispatchers.IO) { target.save(file.path, source, value) }
         } catch (e: Exception) {
             failedSave++
             throw e
@@ -167,11 +182,10 @@ class Vault(context: Context, private val scope: CoroutineScope) {
     }
 
     fun create(kind: TextKey, input: String) = perform {
-        val target = folder ?: return@perform
-        val child = childName(kind, input) ?: return@perform
+        val target = core ?: return@perform
         val (loaded, path) = withContext(Dispatchers.IO) {
-            val id = target.create(kind, child)
-            target.scan() to target.pathOf(id)
+            val created = target.createItem("", kind, input)
+            target.entries() to created
         }
         entries = loaded
         loaded.find { it.path == path }?.let { display(it, 0) }

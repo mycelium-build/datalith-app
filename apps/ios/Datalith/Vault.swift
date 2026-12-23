@@ -37,12 +37,14 @@ struct Recent: Codable, Identifiable {
     didSet { UserDefaults.standard.set(try? JSONEncoder().encode(recents), forKey: "recents") }
   }
   private var root: URL?
+  private var core: MobileVault?
+  private(set) var readOnly = true
   var activeID: String? { root?.path }
-  var readOnly: Bool { root == nil }
   var files: [String] { entries.filter(\.readable).map(\.path) }
 
   func close() {
-    root?.stopAccessingSecurityScopedResource()
+    core = nil
+    readOnly = true
     root = nil
     name = ""
     current = nil
@@ -76,50 +78,31 @@ struct Recent: Codable, Identifiable {
       error = text(key: .unavailable)
       return
     }
+    let provider = Folder(root: url)
     do {
       let parent = url.deletingLastPathComponent()
       let recent = Recent(
         id: url.path, name: url.lastPathComponent,
         location: FileManager.default.displayName(atPath: parent.path),
         bookmark: try url.bookmarkData(options: .minimalBookmark))
-      let tree = try scan(url)
+      let locked = try url.resourceValues(forKeys: [.isWritableKey]).isWritable == false
+      let session = MobileVault(provider: provider, readOnly: locked)
+      let tree = try session.entries()
       close()
+      core = session
+      readOnly = locked
       root = url
       name = recent.name
       entries = tree
       recents = [recent] + recents.filter { $0.id != recent.id }
       drawer = true
     } catch {
-      url.stopAccessingSecurityScopedResource()
       self.error = error.localizedDescription
     }
   }
 
-  private func scan(_ url: URL) throws -> [Entry] {
-    var documents: [String] = []
-    var folders: [String] = []
-    func visit(_ dir: URL, prefix: String) throws {
-      let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey]
-      for child in try FileManager.default.contentsOfDirectory(
-        at: dir, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
-      {
-        let info = try child.resourceValues(forKeys: keys)
-        if info.isSymbolicLink == true { continue }
-        let path = prefix + child.lastPathComponent
-        if info.isDirectory == true {
-          folders.append(path)
-          try visit(child, prefix: path + "/")
-        } else if info.isRegularFile == true {
-          documents.append(path)
-        }
-      }
-    }
-    try visit(url, prefix: "")
-    return fileTree(files: documents, folders: folders)
-  }
-
   func read(_ entry: Entry) throws -> String {
-    if let root { return try String(contentsOf: root.appending(path: entry.path), encoding: .utf8) }
+    if let core { return try core.readText(path: entry.path) }
     guard let value = documentationFile(name: entry.path) else {
       throw CocoaError(.fileReadNoSuchFile)
     }
@@ -159,35 +142,100 @@ struct Recent: Codable, Identifiable {
   }
 
   @discardableResult func save(_ value: String) -> Bool {
-    guard let root, let current else { return false }
+    guard let core, let current else { return false }
     do {
-      guard try read(current) == source else {
-        failedSave += 1
-        error = text(key: .conflict)
-        return false
-      }
-      try value.write(to: root.appending(path: current.path), atomically: true, encoding: .utf8)
+      try core.save(path: current.path, expected: source, data: value)
       source = value
       return true
     } catch {
       failedSave += 1
-      self.error = error.localizedDescription
+      self.error = text(key: (error as? VaultError) == .Conflict ? .conflict : .unavailable)
       return false
     }
   }
 
   func create(_ kind: TextKey, name: String) {
-    guard let root, let child = childName(kind: kind, input: name) else { return }
+    guard let core else { return }
     do {
-      let url = root.appending(component: child)
-      if kind == .newFolder {
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
-      } else {
-        let content = kind == .newBase ? "views:\n  - type: table\n    name: Table\n" : ""
-        try Data(content.utf8).write(to: url, options: .withoutOverwriting)
-      }
-      entries = try scan(root)
+      let child = try core.createItem(parent: "", kind: kind, name: name)
+      entries = try core.entries()
       if let entry = entries.first(where: { $0.path == child && $0.readable }) { select(entry) }
-    } catch { self.error = error.localizedDescription }
+    } catch { self.error = text(key: .unavailable) }
+  }
+}
+
+private final class Folder: DocumentProvider {
+  let root: URL
+  init(root: URL) { self.root = root }
+  deinit { root.stopAccessingSecurityScopedResource() }
+
+  private func url(_ path: String) throws -> URL {
+    var item = root
+    for part in path.split(separator: "/") {
+      item.append(component: String(part))
+      if (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+        throw VaultError.Unavailable
+      }
+    }
+    guard item.resolvingSymlinksInPath().path.hasPrefix(root.resolvingSymlinksInPath().path + "/")
+    else { throw VaultError.Unavailable }
+    return item
+  }
+
+  func list() throws -> [DocumentInfo] {
+    var entries: [DocumentInfo] = []
+    func visit(_ dir: URL, prefix: String) throws {
+      let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey]
+      for child in try FileManager.default.contentsOfDirectory(
+        at: dir, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
+      {
+        let info = try child.resourceValues(forKeys: keys)
+        if info.isSymbolicLink == true { continue }
+        let path = prefix + child.lastPathComponent
+        if info.isDirectory == true {
+          entries.append(DocumentInfo(path: path, folder: true))
+          try visit(child, prefix: path + "/")
+        } else if info.isRegularFile == true {
+          entries.append(DocumentInfo(path: path, folder: false))
+        }
+      }
+    }
+    try visit(root, prefix: "")
+    return entries
+  }
+
+  func read(path: String) throws -> Data {
+    try Data(contentsOf: url(path))
+  }
+
+  func write(path: String, expected: Data, data: Data) throws {
+    var coordination: NSError?
+    var result: Result<Void, Error> = .failure(VaultError.Unavailable)
+    NSFileCoordinator().coordinate(writingItemAt: try url(path), options: .forReplacing,
+                                   error: &coordination) { item in
+      result = Result {
+        guard try Data(contentsOf: item) == expected else { throw VaultError.Conflict }
+        try data.write(to: item, options: .atomic)
+      }
+    }
+    if let coordination { throw coordination }
+    try result.get()
+  }
+
+  func create(path: String, folder: Bool, data: Data) throws {
+    let item = try url(path)
+    if folder {
+      try FileManager.default.createDirectory(at: item, withIntermediateDirectories: false)
+    } else {
+      try data.write(to: item, options: .withoutOverwriting)
+    }
+  }
+
+  func rename(from: String, to: String) throws {
+    try FileManager.default.moveItem(at: url(from), to: url(to))
+  }
+
+  func delete(path: String) throws {
+    try FileManager.default.removeItem(at: url(path))
   }
 }

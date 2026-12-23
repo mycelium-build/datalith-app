@@ -6,9 +6,10 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import build.mycelium.datalith.core.*
 import java.io.IOException
+import java.util.UUID
 
 /** Keep provider document IDs opaque. Relative paths are only for display and link resolution. */
-class Folder(private val resolver: ContentResolver, val tree: Uri) {
+class Folder(private val resolver: ContentResolver, val tree: Uri) : DocumentProvider {
     private val rootId = DocumentsContract.getTreeDocumentId(tree)
     private fun document(id: String) = DocumentsContract.buildDocumentUriUsingTree(tree, id)
     private val children = mutableMapOf<String, Uri>()
@@ -17,12 +18,14 @@ class Folder(private val resolver: ContentResolver, val tree: Uri) {
         if (it.moveToFirst()) it.getString(0) else null
     } ?: throw IOException(text(TextKey.UNAVAILABLE))
 
-    fun scan(): List<Entry> {
-        val folders = mutableListOf<String>()
+    val writable = resolver.persistedUriPermissions.any { it.uri == tree && it.isWritePermission }
+
+    @Synchronized override fun list(): List<DocumentInfo> {
+        val entries = mutableListOf<DocumentInfo>()
         val files = mutableMapOf<String, Uri>()
         val visited = mutableSetOf<String>()
         fun visit(id: String, prefix: String) {
-            if (!visited.add(id)) return
+            if (!visited.add(id)) throw VaultException.Unavailable()
             val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
             val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
             val pending = mutableListOf<Pair<String, String>>()
@@ -30,12 +33,15 @@ class Folder(private val resolver: ContentResolver, val tree: Uri) {
                 while (it.moveToNext()) {
                     val child = it.getString(0)
                     val name = it.getString(1)
-                    if (name.startsWith('.') || '/' in name) continue
+                    if (name.startsWith('.')) continue
+                    if ('/' in name) throw VaultException.Unavailable()
                     val path = prefix + name
-                    if (it.getString(2) == Document.MIME_TYPE_DIR) {
-                        folders.add(path)
+                    if (files.put(path, document(child)) != null) throw VaultException.Conflict()
+                    val directory = it.getString(2) == Document.MIME_TYPE_DIR
+                    entries.add(DocumentInfo(path, directory))
+                    if (directory) {
                         pending.add(child to "$path/")
-                    } else files[path] = document(child)
+                    }
                 }
             } ?: throw IOException(text(TextKey.UNAVAILABLE))
             pending.forEach { (child, path) -> visit(child, path) }
@@ -43,30 +49,96 @@ class Folder(private val resolver: ContentResolver, val tree: Uri) {
         visit(rootId, "")
         children.clear()
         children.putAll(files)
-        return fileTree(files.keys.toList(), folders)
+        return entries
     }
 
-    fun read(path: String): String = resolver.openInputStream(children.getValue(path))
-        ?.use { it.readBytes().decodeToString(throwOnInvalidSequence = true) }
-        ?: throw IOException(text(TextKey.UNAVAILABLE))
-
-    fun write(path: String, expected: String, data: String) {
-        if (read(path) != expected) throw IOException(text(TextKey.CONFLICT))
-        resolver.openOutputStream(children.getValue(path), "wt")?.use { it.write(data.toByteArray()) }
-            ?: throw IOException(text(TextKey.UNAVAILABLE))
+    private fun parent(path: String) = path.substringBeforeLast('/', "").let {
+        if (it.isEmpty()) root else children.getValue(it)
     }
 
-    fun create(kind: TextKey, name: String): String? {
-        val mime = if (kind == TextKey.NEW_FOLDER) Document.MIME_TYPE_DIR else "application/octet-stream"
-        val uri = DocumentsContract.createDocument(resolver, root, mime, name)
-            ?: throw IOException(text(TextKey.UNAVAILABLE))
-        if (kind == TextKey.NEW_BASE) {
-            resolver.openOutputStream(uri)?.bufferedWriter()?.use {
-                it.write("views:\n  - type: table\n    name: Table\n")
-            } ?: throw IOException(text(TextKey.UNAVAILABLE))
+    private fun nameOf(uri: Uri) = resolver.query(uri, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
+        if (it.moveToFirst()) it.getString(0) else null
+    } ?: throw VaultException.Unavailable()
+
+    private fun bytes(uri: Uri) = resolver.openInputStream(uri)?.use { it.readBytes() }
+        ?: throw VaultException.Unavailable()
+
+    @Synchronized override fun read(path: String) = bytes(children.getValue(path))
+
+    private fun remove(uri: Uri) {
+        if (!DocumentsContract.deleteDocument(resolver, uri)) throw VaultException.Unavailable()
+    }
+
+    private fun stage(directory: Uri, name: String, folder: Boolean, data: ByteArray): Uri {
+        val mime = if (folder) Document.MIME_TYPE_DIR else "application/octet-stream"
+        val uri = DocumentsContract.createDocument(resolver, directory, mime, name)
+            ?: throw VaultException.Unavailable()
+        try {
+            if (nameOf(uri) != name) throw VaultException.Conflict()
+            if (!folder) {
+                resolver.openOutputStream(uri, "wt")?.use { it.write(data) } ?: throw VaultException.Unavailable()
+                if (!bytes(uri).contentEquals(data)) throw VaultException.Unavailable()
+            }
+            return uri
+        } catch (failure: Exception) {
+            runCatching { remove(uri) }
+            throw failure
         }
-        return DocumentsContract.getDocumentId(uri)
     }
 
-    fun pathOf(id: String?) = children.entries.firstOrNull { DocumentsContract.getDocumentId(it.value) == id }?.key
+    private fun renamed(uri: Uri, name: String): Uri =
+        DocumentsContract.renameDocument(resolver, uri, name) ?: throw VaultException.Unavailable()
+
+    // SAF has no conditional replace. Never truncate the original. Keep it until the
+    // replacement is verified and put it back on failure without replacing a newcomer.
+    @Synchronized override fun write(path: String, expected: ByteArray, data: ByteArray) {
+        val original = children.getValue(path)
+        val name = path.substringAfterLast('/')
+        val staged = stage(parent(path), "Datalith-draft-" + UUID.randomUUID(), false, data)
+        var backup: Uri? = null
+        var installed: Uri? = null
+        try {
+            if (!bytes(original).contentEquals(expected)) throw VaultException.Conflict()
+            backup = renamed(original, "Datalith-backup-" + UUID.randomUUID())
+            if (!bytes(backup).contentEquals(expected)) throw VaultException.Conflict()
+            list()
+            if (path in children) throw VaultException.Conflict()
+            installed = renamed(staged, name)
+            if (nameOf(installed) != name || !bytes(installed).contentEquals(data)) throw VaultException.Conflict()
+            children[path] = installed
+            if (!bytes(backup).contentEquals(expected)) throw VaultException.Conflict()
+            remove(backup)
+        } catch (failure: Exception) {
+            if (installed == null) runCatching { remove(staged) }
+            if (backup != null) {
+                list()
+                if (path !in children) children[path] = renamed(backup, name)
+            }
+            throw failure
+        }
+    }
+
+    @Synchronized override fun create(path: String, folder: Boolean, data: ByteArray) {
+        list()
+        if (path in children) throw VaultException.Conflict()
+        children[path] = stage(parent(path), path.substringAfterLast('/'), folder, data)
+    }
+
+    @Synchronized override fun rename(from: String, to: String) {
+        list()
+        if (to in children) throw VaultException.Conflict()
+        val src = children.getValue(from)
+        val name = to.substringAfterLast('/')
+        val moved = if (parent(from) == parent(to)) renamed(src, name) else {
+            if (from.substringAfterLast('/') != name) throw VaultException.Unavailable()
+            DocumentsContract.moveDocument(resolver, src, parent(from), parent(to)) ?: throw VaultException.Unavailable()
+        }
+        list()
+        if (nameOf(moved) != name) throw VaultException.Conflict()
+    }
+
+    @Synchronized override fun delete(path: String) {
+        remove(children.getValue(path))
+        children.remove(path)
+    }
 }

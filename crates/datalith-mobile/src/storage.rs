@@ -1,0 +1,166 @@
+//! Native grants stay with the host. A vault never accepts an absolute document path.
+use crate::{Entry, TextKey, child_name, file_tree, text};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+#[derive(Debug, uniffi::Error)]
+pub enum VaultError {
+    Conflict,
+    ReadOnly,
+    Unavailable,
+}
+
+impl std::fmt::Display for VaultError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&text(match self {
+            Self::Conflict => TextKey::Conflict,
+            Self::ReadOnly => TextKey::ReadOnly,
+            Self::Unavailable => TextKey::Unavailable,
+        }))
+    }
+}
+
+impl std::error::Error for VaultError {}
+
+impl From<uniffi::UnexpectedUniFFICallbackError> for VaultError {
+    fn from(_: uniffi::UnexpectedUniFFICallbackError) -> Self {
+        Self::Unavailable
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct DocumentInfo {
+    pub path: String,
+    pub folder: bool,
+}
+
+/// Paths are relative to one grant. Implementations must reject occupied destinations,
+/// recheck expected bytes at replacement and propagate failures to the caller.
+#[uniffi::export(callback_interface)]
+pub trait DocumentProvider: Send + Sync {
+    /// # Errors
+    /// Fails for an incomplete or ambiguous listing.
+    fn list(&self) -> Result<Vec<DocumentInfo>, VaultError>;
+    /// # Errors
+    /// Fails if the document cannot be read in full.
+    fn read(&self, path: String) -> Result<Vec<u8>, VaultError>;
+    /// # Errors
+    /// Rejects stale bytes and incomplete writes.
+    fn write(&self, path: String, expected: Vec<u8>, data: Vec<u8>) -> Result<(), VaultError>;
+    /// # Errors
+    /// Fails if the name exists or cannot be created exactly.
+    fn create(&self, path: String, folder: bool, data: Vec<u8>) -> Result<(), VaultError>;
+    /// # Errors
+    /// Fails if the destination exists or the move is unsupported.
+    fn rename(&self, from: String, to: String) -> Result<(), VaultError>;
+    /// # Errors
+    /// Fails if removal is denied.
+    fn delete(&self, path: String) -> Result<(), VaultError>;
+}
+
+fn validate(path: &str) -> Result<(), VaultError> {
+    if path.contains(['\\', '\0']) || path.split('/').any(|p| p.is_empty() || p.starts_with('.')) {
+        Err(VaultError::Unavailable)
+    } else {
+        Ok(())
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct MobileVault {
+    pub(crate) provider: Arc<dyn DocumentProvider>,
+    read_only: bool,
+    mutation: Mutex<()>,
+}
+
+impl MobileVault {
+    pub(crate) fn writable(&self) -> Result<MutexGuard<'_, ()>, VaultError> {
+        if self.read_only {
+            return Err(VaultError::ReadOnly);
+        }
+        self.mutation.lock().map_err(|_| VaultError::Unavailable)
+    }
+}
+
+#[uniffi::export]
+impl MobileVault {
+    #[uniffi::constructor]
+    #[must_use]
+    pub fn new(provider: Box<dyn DocumentProvider>, read_only: bool) -> Self {
+        Self {
+            provider: provider.into(),
+            read_only,
+            mutation: Mutex::new(()),
+        }
+    }
+
+    /// # Errors
+    /// Returns an error if enumeration fails or a provider returns an unsafe path.
+    pub fn entries(&self) -> Result<Vec<Entry>, VaultError> {
+        let mut files = Vec::new();
+        let mut folders = Vec::new();
+        for item in self.provider.list()? {
+            validate(&item.path)?;
+            if item.folder {
+                folders.push(item.path);
+            } else {
+                files.push(item.path);
+            }
+        }
+        Ok(file_tree(files, folders))
+    }
+
+    /// # Errors
+    /// Rejects invalid paths and non-UTF-8 documents without lossy conversion.
+    pub fn read_text(&self, path: String) -> Result<String, VaultError> {
+        validate(&path)?;
+        String::from_utf8(self.provider.read(path)?).map_err(|_| VaultError::Unavailable)
+    }
+
+    /// # Errors
+    /// Rejects stale edits, read-only grants and incomplete writes.
+    pub fn save(&self, path: String, expected: String, data: &str) -> Result<(), VaultError> {
+        validate(&path)?;
+        let _guard = self.writable()?;
+        if self.provider.read(path.clone())? != expected.as_bytes() {
+            return Err(VaultError::Conflict);
+        }
+        self.provider.write(
+            path.clone(),
+            expected.into_bytes(),
+            data.as_bytes().to_vec(),
+        )?;
+        if self.provider.read(path)? != data.as_bytes() {
+            return Err(VaultError::Conflict);
+        }
+        Ok(())
+    }
+
+    /// # Errors
+    /// Rejects invalid names and occupied destinations.
+    pub fn create_item(
+        &self,
+        parent: &str,
+        kind: TextKey,
+        name: &str,
+    ) -> Result<String, VaultError> {
+        let _guard = self.writable()?;
+        let child = child_name(kind, name).ok_or(VaultError::Unavailable)?;
+        let path = if parent.is_empty() {
+            child
+        } else {
+            format!("{parent}/{child}")
+        };
+        validate(&path)?;
+        let content = if kind == TextKey::NewBase {
+            datalith_vault::file_ops::NEW_BASE_CONTENT
+        } else {
+            ""
+        };
+        self.provider.create(
+            path.clone(),
+            kind == TextKey::NewFolder,
+            content.as_bytes().to_vec(),
+        )?;
+        Ok(path)
+    }
+}
