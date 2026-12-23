@@ -1,4 +1,11 @@
 //! Package identity is native. Only the core and its source stamp come from Cargo.
+/// The mobile package inherits the desktop workspace version.
+#[uniffi::export]
+#[must_use]
+pub fn workspace_version() -> String {
+    env!("CARGO_PKG_VERSION").into()
+}
+
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 const MIT: &str = include_str!("../../../LICENSE");
 const NOTICES: &str = include_str!(concat!(env!("OUT_DIR"), "/notices.txt"));
@@ -40,7 +47,7 @@ pub fn mobile_about(app_version: String) -> MobileAbout {
     let public = option_env!("DATALITH_PUBLIC_REVISION");
     MobileAbout {
         app_version,
-        core_version: env!("CARGO_PKG_VERSION").into(),
+        core_version: workspace_version(),
         revision: option_env!("DATALITH_MOBILE_REVISION")
             .or(public)
             .map(str::to_owned),
@@ -99,6 +106,7 @@ mod tests {
     #[test]
     fn native_and_core_versions_are_distinct() {
         let about = mobile_about("0.1-preview".into());
+        assert_eq!(workspace_version(), about.core_version);
         assert_eq!(about.app_version, "0.1-preview");
         assert_eq!(about.core_version, env!("CARGO_PKG_VERSION"));
         assert_eq!(about.copyright, "Copyright (c) 2026 mycelium-build");
