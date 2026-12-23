@@ -34,23 +34,25 @@ struct Document: View {
           VStack(alignment: .leading, spacing: Tokens.space3) {
             Heading(AttributedString(file.title))
               .padding(.horizontal, Tokens.space6)
-              .accessibilityAction(named: "Open drawer") { vault.drawer = true }
+              .accessibilityAction(named: text(key: .openDrawer)) { vault.drawer = true }
             if isList {
-              Checklist(options: $options)
+              Checklist(options: $options, position: $position)
             } else if file.icon == "base" {
               Text(vault.source).font(fonts.code.font()).padding(Tokens.space6)
             } else {
-              Reader(source: vault.source, visible: $visible).padding(.horizontal, Tokens.space6)
+              Reader(source: vault.source, visible: $visible, position: $position).padding(
+                .horizontal, Tokens.space6)
             }
           }.frame(maxWidth: Tokens.measure, alignment: .leading).padding(.vertical, Tokens.space6)
         }.scrollEdgeEffectStyle(.hard, for: .vertical).scrollPosition($position, anchor: .top)
           .frame(
             maxWidth: .infinity
           )
+          .onChange(of: vault.passage?.id) { if vault.passage != nil { options = TaskOptions() } }
           .onChange(of: options) { position.scrollTo(edge: .top) }
       } else {
         Text(text(key: .choose)).frame(maxWidth: .infinity, maxHeight: .infinity)
-          .accessibilityAction(named: "Open drawer") { vault.drawer = true }
+          .accessibilityAction(named: text(key: .openDrawer)) { vault.drawer = true }
       }
     }
     .background(Color(rgba: colors.surfaceBar)).font(fonts.interface.font())
@@ -240,95 +242,5 @@ struct Document: View {
         position.scrollTo(id: line, anchor: .bottom)
       }
     }
-  }
-}
-
-private struct Search: View {
-  @Environment(Vault.self) var vault
-  @Environment(\.dismiss) var dismiss
-  @Environment(\.colors) var colors
-  @State private var query = ""
-  @FocusState private var focused: Bool
-
-  @State private var matches: [RankedHit] = []
-
-  private struct Request: Equatable {
-    let query: String
-    let state: IndexState
-  }
-
-  var body: some View {
-    NavigationStack {
-      VStack(spacing: 0) {
-        TextField(text(key: .search), text: $query)
-          .focused($focused).textFieldStyle(.roundedBorder)
-          .tint(Color(rgba: colors.accent)).padding(Tokens.space4)
-        List(matches, id: \.item.path) { hit in
-          Button {
-            dismiss()
-            vault.select(hit.item)
-          } label: {
-            SearchResult(hit: hit)
-          }.buttonStyle(.plain)
-        }.listStyle(.plain).scrollDismissesKeyboard(.never)
-      }
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button {
-            dismiss()
-          } label: {
-            commandLabel(.close, "close")
-          }
-        }
-      }
-      .onAppear { focused = true }
-      .task(id: Request(query: query, state: vault.indexState)) {
-        matches = []
-        let term = query
-        guard !term.isEmpty else { return }
-        if vault.indexState == .error {
-          vault.error = text(key: .unavailable)
-          return
-        }
-        guard vault.indexState == .ready, let index = vault.catalog else { return }
-        do {
-          let hits = try await Task.detached { try index.search(query: term) }.value
-          guard !Task.isCancelled, term == query, index === vault.catalog,
-            vault.indexState == .ready else { return }
-          matches = hits
-        } catch {
-          if !Task.isCancelled && vault.indexState == .ready { vault.error = text(key: .unavailable) }
-        }
-      }
-    }
-  }
-}
-
-private struct SearchResult: View {
-  let hit: RankedHit
-
-  private var excerpt: AttributedString {
-    var value = AttributedString(hit.snippet)
-    for match in hit.highlights {
-      let range = NSRange(location: Int(match.start), length: Int(match.end - match.start))
-      if let indices = Range(range, in: hit.snippet), let span = Range(indices, in: value) {
-        value[span].inlinePresentationIntent = .stronglyEmphasized
-      }
-    }
-    return value
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: Tokens.space1) {
-      HStack {
-        Text(hit.item.path)
-        Spacer()
-        Text(hit.score, format: .number.precision(.fractionLength(2)))
-          .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-          .padding(.horizontal, Tokens.space2).background(.quaternary, in: Capsule())
-      }
-      Text(excerpt).font(.subheadline).lineLimit(3)
-    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
   }
 }

@@ -5,14 +5,22 @@ struct Reader: View {
   @Environment(Typography.self) var fonts
   @Environment(\.colors) var colors
   @Environment(\.dynamicTypeSize) private var typeSize
-  let reading: Reading
+  let source: String
   @Binding var visible: String
-  init(source: String, visible: Binding<String>) {
-    reading = readNote(source: source)
-    self._visible = visible
-  }
+  @Binding var position: ScrollPosition
+  @State private var marked: UInt64?
+  @State private var reading: Reading?
 
   var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      if let reading { content(reading) } else { ProgressView() }
+    }.task(id: source) {
+      let value = await Task.detached { readNote(source: source) }.value
+      if !Task.isCancelled { reading = value }
+    }
+  }
+
+  private func content(_ reading: Reading) -> some View {
     LazyVStack(alignment: .leading, spacing: Tokens.space4) {
       if !reading.properties.isEmpty {
         VStack(spacing: 0) {
@@ -46,10 +54,18 @@ struct Reader: View {
         .padding(paragraph.code ? Tokens.space3 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(paragraph.code ? Color(rgba: colors.surfaceSunken) : .clear)
+        .background(marked == UInt64(index) ? Color(rgba: colors.selection) : .clear)
         .id(UInt64(index))
       }
     }
     .scrollTargetLayout()
+    .modifier(
+      PassageScroll(position: $position, marked: $marked) {
+        reading.paragraphs.enumerated().map {
+          (UInt64($0.offset), $0.element.runs.map(\.value).joined())
+        }
+      }
+    )
     .tint(Color(rgba: colors.textLink))
     .environment(
       \.openURL,

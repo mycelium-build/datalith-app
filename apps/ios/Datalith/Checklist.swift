@@ -88,10 +88,30 @@ struct Checklist: View {
       "E": colors.prioEInk,
     ]
   }
+  @Binding var position: ScrollPosition
+  @State private var marked: UInt64?
+  @State private var result: TaskList?
+  private struct Request: Equatable {
+    let source: String
+    let options: TaskOptions
+  }
+
   var body: some View {
-    let list = tasks(
-      source: vault.source, filter: options.filter, priority: options.priority, sort: options.sort,
-      reverse: options.reverse, query: options.query)
+    let request = Request(source: vault.source, options: options)
+    VStack(alignment: .leading, spacing: 0) {
+      if let result { content(result) } else { ProgressView() }
+    }.task(id: request) {
+      let list = await Task.detached {
+        let options = request.options
+        return tasks(
+          source: request.source, filter: options.filter, priority: options.priority,
+          sort: options.sort, reverse: options.reverse, query: options.query)
+      }.value
+      if !Task.isCancelled { result = list }
+    }
+  }
+
+  @ViewBuilder private func content(_ list: TaskList) -> some View {
     let parents = parents(in: list.rows)
     let groups = Set(parents.values)
     let visible = list.rows.filter { row in
@@ -165,9 +185,17 @@ struct Checklist: View {
           .trailing, Tokens.space4
         )
         .frame(minHeight: Tokens.rowIos)
+        .background(marked == row.line ? Color(rgba: colors.selection) : .clear)
+        .id(row.line)
         .overlay(alignment: .bottom) { Divider() }
       }
-    }.scrollTargetLayout().sensoryFeedback(.selection, trigger: haptic)
+    }.scrollTargetLayout()
+      .modifier(
+        PassageScroll(position: $position, marked: $marked) {
+          collapsed = []
+          return list.rows.map { ($0.line, $0.description + " " + $0.tags + " " + $0.date) }
+        }
+      ).sensoryFeedback(.selection, trigger: haptic)
       .sheet(item: $changing) { row in
         TaskEditor(
           line: row.line,

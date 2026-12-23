@@ -59,7 +59,7 @@ struct VaultChooser: View {
                 .accessibilityHidden(true)
             }
             Heading(AttributedString(text(key: .appName)), brand: true, centered: true)
-              .accessibilityAction(named: "Open drawer") { vault.drawer = true }
+              .accessibilityAction(named: text(key: .openDrawer)) { vault.drawer = true }
             Spacer(minLength: Tokens.space8)
           } else {
             Button {

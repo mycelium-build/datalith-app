@@ -21,6 +21,9 @@ struct Recent: Codable, Identifiable {
   var entries: [Entry] = []
   var current: Entry?
   var source = ""
+  var query = ""
+  var passage: Passage?
+  private var opening: Task<Void, Never>?
   var history: [Entry] = []
   var forward: [Entry] = []
   var expanded: Set<String> = []
@@ -80,6 +83,9 @@ struct Recent: Codable, Identifiable {
 
   func close() {
     indexing?.cancel()
+    opening?.cancel()
+    query = ""
+    passage = nil
     catalog = nil
     core = nil
     readOnly = true
@@ -141,7 +147,7 @@ struct Recent: Codable, Identifiable {
     }
   }
 
-  func read(_ entry: Entry) throws -> String {
+  static func read(_ entry: Entry, core: MobileVault?) throws -> String {
     if let core { return try core.readText(path: entry.path) }
     guard let value = documentationFile(name: entry.path) else {
       throw CocoaError(.fileReadNoSuchFile)
@@ -149,27 +155,33 @@ struct Recent: Codable, Identifiable {
     return value
   }
 
-  func select(_ entry: Entry, travel: Int = 0) {
-    do {
-      let value = try read(entry)
-      if let current, current != entry {
-        if travel < 0 {
-          forward.append(current)
-          history.removeLast()
-        } else {
-          history.append(current)
-          if travel > 0 { forward.removeLast() } else { forward = [] }
+  func select(_ entry: Entry, travel: Int = 0, hit: RankedHit? = nil) {
+    opening?.cancel()
+    let session = core
+    opening = Task { @MainActor in
+      do {
+        let value = try await Task.detached { try Self.read(entry, core: session) }.value
+        guard !Task.isCancelled, !composing else { return }
+        passage = hit.map { Passage(hit: $0, query: query) }
+        if let current, current != entry {
+          if travel < 0 {
+            forward.append(current)
+            history.removeLast()
+          } else {
+            history.append(current)
+            if travel > 0 { forward.removeLast() } else { forward = [] }
+          }
         }
-      }
-      source = value
-      current = entry
-      var parent = entry.parent
-      while !parent.isEmpty {
-        expanded.insert(parent)
-        parent = (parent as NSString).deletingLastPathComponent
-      }
-      drawer = false
-    } catch { self.error = error.localizedDescription }
+        source = value
+        current = entry
+        var parent = entry.parent
+        while !parent.isEmpty {
+          expanded.insert(parent)
+          parent = (parent as NSString).deletingLastPathComponent
+        }
+        drawer = false
+      } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
   }
 
   func follow(_ target: String) {
@@ -253,8 +265,10 @@ private final class Folder: DocumentProvider {
   func write(path: String, expected: Data, data: Data) throws {
     var coordination: NSError?
     var result: Result<Void, Error> = .failure(VaultError.Unavailable)
-    NSFileCoordinator().coordinate(writingItemAt: try url(path), options: .forReplacing,
-                                   error: &coordination) { item in
+    NSFileCoordinator().coordinate(
+      writingItemAt: try url(path), options: .forReplacing,
+      error: &coordination
+    ) { item in
       result = Result {
         guard try Data(contentsOf: item) == expected else { throw VaultError.Conflict }
         try data.write(to: item, options: .atomic)
@@ -280,8 +294,10 @@ private final class Folder: DocumentProvider {
   func delete(path: String, expected: Data?) throws {
     var coordination: NSError?
     var result: Result<Void, Error> = .failure(VaultError.Unavailable)
-    NSFileCoordinator().coordinate(writingItemAt: try url(path), options: .forDeleting,
-                                   error: &coordination) { item in
+    NSFileCoordinator().coordinate(
+      writingItemAt: try url(path), options: .forDeleting,
+      error: &coordination
+    ) { item in
       result = Result {
         if let expected {
           guard try Data(contentsOf: item) == expected else { throw VaultError.Conflict }
