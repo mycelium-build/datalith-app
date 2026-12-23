@@ -2,6 +2,87 @@ import CryptoKit
 import Observation
 import UIKit
 
+enum PrivateFiles {
+  static func write<T: Encodable>(_ value: T, to url: URL) throws {
+    let data = try JSONEncoder().encode(value)
+    try data.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
+  }
+
+  private static func exclude(_ item: URL) throws {
+    let values = try item.resourceValues(forKeys: [.isSymbolicLinkKey, .isExcludedFromBackupKey])
+    guard values.isSymbolicLink != true, values.isExcludedFromBackup != true else { return }
+    var url = item
+    var attributes = URLResourceValues()
+    attributes.isExcludedFromBackup = true
+    try url.setResourceValues(attributes)
+  }
+
+  private static func lock(_ url: URL) throws {
+    #if os(iOS)
+      let manager = FileManager.default
+      guard manager.fileExists(atPath: url.path) else { return }
+      let info = try manager.attributesOfItem(atPath: url.path)
+      guard info[.type] as? FileAttributeType == .typeRegular,
+        info[.protectionKey] as? FileProtectionType != .completeUnlessOpen,
+        info[.protectionKey] as? FileProtectionType != .complete else { return }
+      try manager.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: url.path)
+    #endif
+  }
+
+  static func protect(
+    in directory: URL = .applicationSupportDirectory, identity: String? = nil
+  ) throws {
+    let manager = FileManager.default
+    guard manager.fileExists(atPath: directory.path) else { return }
+    let stores = directory.appending(component: "mobile-vaults")
+    if identity == nil {
+      for file in try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+      where ["cell", "draft"].contains(file.pathExtension) {
+        try lock(file)
+      }
+    }
+    guard manager.fileExists(atPath: stores.path),
+      try stores.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true
+    else { return }
+    let roots: [URL]
+    if let identity {
+      let key = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+      roots = [stores.appending(component: key)]
+    } else {
+      roots = try manager.contentsOfDirectory(at: stores, includingPropertiesForKeys: nil)
+    }
+    for root in roots where manager.fileExists(atPath: root.path) {
+      let database = root.appending(component: ".datalith")
+      guard try root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true,
+        manager.fileExists(atPath: database.path),
+        try database.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true
+      else { continue }
+      let versions = root.appending(component: "versions.json")
+      if manager.fileExists(atPath: versions.path) {
+        try lock(versions)
+        try exclude(versions)
+      }
+      for url in try manager.contentsOfDirectory(at: database, includingPropertiesForKeys: nil) {
+        guard try url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else { continue }
+        try lock(url)
+        #if os(iOS)
+          if try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true,
+            let files = manager.enumerator(at: url, includingPropertiesForKeys: nil)
+          {
+            for case let file as URL in files { try lock(file) }
+          }
+        #endif
+        switch url.lastPathComponent {
+        case "search_index", "catalog.db", "catalog.db-wal", "catalog.db-shm", "catalog.db-journal",
+          "relocation.json", "relocation-notices":
+          try exclude(url)
+        default: break
+        }
+      }
+    }
+  }
+}
+
 @MainActor @Observable final class Autosave {
   struct Draft: Codable {
     let expected: String
@@ -74,7 +155,7 @@ import UIKit
 
   private func checkpoint() throws {
     let draft = Draft(expected: expected, value: value, saving: saving, identity: identity, path: path)
-    try JSONEncoder().encode(draft).write(to: journal, options: .atomic)
+    try PrivateFiles.write(draft, to: journal)
   }
 
   func edit(_ text: String) {

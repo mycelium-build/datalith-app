@@ -13,7 +13,7 @@ struct TaskDraft: Codable, Equatable {
     if var draft, !draft.value.utf8.elementsEqual(draft.original.utf8) {
       draft.identity = identity
       draft.path = path
-      try JSONEncoder().encode(draft).write(to: url, options: .atomic)
+      try PrivateFiles.write(draft, to: url)
     } else if FileManager.default.fileExists(atPath: url.path) {
       try FileManager.default.removeItem(at: url)
     }

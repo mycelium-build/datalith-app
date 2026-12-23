@@ -16,6 +16,10 @@ struct FirstLaunch: View {
       picking = showing
     }))
       .onAppear { vault.resume() }
+      .task {
+        do { try await Task.detached(priority: .utility) { try PrivateFiles.protect() }.value }
+        catch { vault.error = text(key: .unavailable) }
+      }
       .onChange(
         of: phase != .active || vault.composing || vault.taskEditing || vault.busy, initial: true
       ) {

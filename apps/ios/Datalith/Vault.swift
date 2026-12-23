@@ -634,6 +634,7 @@ extension Entry {
   }
 
   func flushBackground() {
+    Task { await protectCache() }
     guard busy || autosave != nil else { return }
     if backgroundTask == .invalid {
       backgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in
@@ -741,6 +742,15 @@ extension Entry {
     }
   }
 
+  private func protectCache() async {
+    guard let identity = activeID else { return }
+    do {
+      try await Task.detached(priority: .utility) { try PrivateFiles.protect(identity: identity) }.value
+    } catch {
+      if activeID == identity { self.error = text(key: .unavailable) }
+    }
+  }
+
   private func updateRecovery(_ index: MobileCatalog) async {
     do {
       let writable = !readOnly
@@ -754,6 +764,7 @@ extension Entry {
       recoveryCopies = copies
       undoOptions = undo
       if relocationPaths.isEmpty { relocationPaths = pending }
+      await protectCache()
     } catch {
       if index === catalog { self.error = text(key: .unavailable) }
     }
@@ -787,6 +798,7 @@ extension Entry {
           guard !Task.isCancelled, index === catalog else { return }
           skipped = paths
           generation += 1
+          await protectCache()
           return
         case .failed:
           indexState = .error

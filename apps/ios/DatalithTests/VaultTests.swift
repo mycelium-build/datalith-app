@@ -285,3 +285,21 @@ extension VaultTests {
     XCTAssertEqual(installed, workspaceVersion())
   }
 }
+
+extension VaultTests {
+  func testJournalWritesAndMigratedCopiesUseFileProtection() throws {
+    let directory = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    let recovery = directory.appending(path: "mobile-vaults/key/.datalith/recovery")
+    try FileManager.default.createDirectory(at: recovery, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let old = recovery.appending(component: "Note.md")
+    try Data("Private text".utf8).write(to: old, options: .completeFileProtectionUntilFirstUserAuthentication)
+    let journal = directory.appending(component: "file.draft")
+    try PrivateFiles.write(["value": "Private text"], to: journal)
+    try PrivateFiles.protect(in: directory)
+    for url in [old, journal] {
+      let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+      XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .completeUnlessOpen)
+    }
+  }
+}

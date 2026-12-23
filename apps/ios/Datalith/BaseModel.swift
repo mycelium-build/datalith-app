@@ -104,7 +104,7 @@ struct CellBackup: Codable {
       return
     }
     let snapshot = CellBackup(identity: identity, path: path, label: label, text: text, note: nil)
-    try JSONEncoder().encode(snapshot).write(to: journal, options: .atomic)
+    try PrivateFiles.write(snapshot, to: journal)
   }
 
   var backup: CellBackup {

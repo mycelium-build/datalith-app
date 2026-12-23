@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 
 @testable import Datalith
@@ -597,5 +598,27 @@ extension ReviewTests {
     XCTAssertFalse(RemoteImage.permitted(nil, noteVisible: true, cover: false))
     XCTAssertFalse(RemoteImage.permitted(
       URL(string: "https://user@example.invalid/title.png"), noteVisible: true, cover: false))
+  }
+}
+
+extension ReviewTests {
+  func testBackupExclusionFollowsPrivateIndexesAndReplacedJournals() throws {
+    let key = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+    let base = root.appending(path: "mobile-vaults/" + key)
+    let database = base.appending(component: ".datalith")
+    let search = database.appending(component: "search_index")
+    try FileManager.default.createDirectory(at: search, withIntermediateDirectories: true)
+    let cache = ["catalog.db", "catalog.db-wal", "catalog.db-shm", "relocation.json"]
+      .map { database.appending(component: $0) } + [base.appending(component: "versions.json")]
+    for index in 0...1 {
+      for url in cache { try Data([UInt8(index)]).write(to: url, options: .atomic) }
+      try PrivateFiles.protect(in: root, identity: index == 0 ? nil : identity)
+      for url in cache + [search] {
+        let fresh = URL(fileURLWithPath: url.path)
+        XCTAssertEqual(try fresh.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+      }
+    }
+    XCTAssertNotEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    XCTAssertEqual(try Data(contentsOf: file), Data("Original".utf8))
   }
 }
