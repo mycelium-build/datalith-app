@@ -45,10 +45,51 @@ struct TaskEditor: View {
         }
       }
       .alert(text(key: .discardChanges), isPresented: $confirming) { discardActions }
-    }.dismissalConfirmationDialog(text(key: .discardChanges), shouldPresent: value != original) {
-      discardActions
+    }
+    .background {
+      if value != original { ConfirmSwipe(confirming: $confirming) }
     }
     .presentationDetents([.medium, .large])
+  }
+}
+
+private struct ConfirmSwipe: UIViewControllerRepresentable {
+  @Binding var confirming: Bool
+
+  func makeUIViewController(context: Context) -> Controller { Controller() }
+
+  func updateUIViewController(_ controller: Controller, context: Context) {
+    controller.confirm = { confirming = true }
+  }
+
+  static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
+    if controller.sheet?.delegate === controller {
+      controller.sheet?.delegate = controller.previous
+    }
+  }
+
+  final class Controller: UIViewController, UIAdaptivePresentationControllerDelegate {
+    var confirm: (() -> Void)?
+    weak var previous: UIAdaptivePresentationControllerDelegate?
+    weak var sheet: UIPresentationController?
+
+    override func didMove(toParent parent: UIViewController?) {
+      super.didMove(toParent: parent)
+      guard let presentation = parent?.presentationController, presentation.delegate !== self else {
+        return
+      }
+      sheet = presentation
+      previous = presentation.delegate
+      presentation.delegate = self
+    }
+
+    func presentationControllerShouldDismiss(_ controller: UIPresentationController) -> Bool {
+      false
+    }
+
+    func presentationControllerDidAttemptToDismiss(_ controller: UIPresentationController) {
+      confirm?()
+    }
   }
 }
 
