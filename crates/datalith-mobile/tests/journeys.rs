@@ -108,3 +108,15 @@ fn only_todotxt_opens_as_tasks() {
             .any(|e| e.path == "list.todotxt" && e.readable && e.icon == "todo")
     );
 }
+
+#[test]
+fn matching_descendants_keep_their_ancestors_only() {
+    let source = "Root\n    Other\n    Branch\n        x Needle\nNext";
+    for (filter, query) in [(TextKey::Completed, ""), (TextKey::All, "needle")] {
+        let list = tasks(source, filter, "", TextKey::FileOrder, false, query);
+        assert_eq!(
+            list.rows.iter().map(|row| row.line).collect::<Vec<_>>(),
+            [0, 2, 3]
+        );
+    }
+}

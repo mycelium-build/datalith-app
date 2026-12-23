@@ -32,6 +32,7 @@ pub fn tasks(
 ) -> TaskList {
     let parser = TodoTxtParser::new();
     let mut rows = Vec::new();
+    let mut pending = Vec::new();
     let mut done = 0usize;
     let mut total = 0usize;
     let query = query.to_lowercase();
@@ -46,18 +47,21 @@ pub fn tasks(
         total = total.saturating_add(1);
         done = done.saturating_add(usize::from(task.completed));
         let letter = task.priority.map_or_default(|p| p.as_char().to_string());
-        if (filter == TextKey::Incomplete && task.completed)
+        let matches = !((filter == TextKey::Incomplete && task.completed)
             || (filter == TextKey::Completed && !task.completed)
-            || (filter == TextKey::Priority && letter != priority)
-            || !raw.to_lowercase().contains(&query)
+            || (filter == TextKey::Priority && letter != priority))
+            && raw.to_lowercase().contains(&query);
+        while pending
+            .last()
+            .is_some_and(|(level, _)| *level >= task.indent_level)
         {
-            continue;
+            pending.pop();
         }
         let (tags, words): (Vec<_>, Vec<_>) = task
             .description
             .split_whitespace()
             .partition(|w| w.starts_with(['+', '@']) && w.len() > 1);
-        rows.push(TaskRow {
+        let row = TaskRow {
             line: u64::try_from(line).unwrap_or_default(),
             nested: task.indent_level > 0,
             done: task.completed,
@@ -65,7 +69,16 @@ pub fn tasks(
             date: task.creation_date.map_or_default(|d| d.to_string()),
             description: words.join(" "),
             tags: tags.join(" "),
-        });
+        };
+        // Emit each ancestor once, only when it or a descendant matches.
+        if matches {
+            for (_, ancestor) in std::mem::take(&mut pending) {
+                rows.push(ancestor);
+            }
+            rows.push(row);
+        } else {
+            pending.push((task.indent_level, row));
+        }
     }
     if sort != TextKey::FileOrder {
         rows.sort_by_cached_key(|r| {
