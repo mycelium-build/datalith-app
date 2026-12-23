@@ -32,7 +32,7 @@ import Observation
   var notify: ((VaultError) -> Void)?
 
   init(
-    session: MobileVault, identity: String, path: String, source: String,
+    session: MobileVault, identity: String, path: String, source: String, missing: Bool = false,
     directory: URL = .applicationSupportDirectory
   ) throws {
     self.session = session
@@ -42,12 +42,12 @@ import Observation
     value = source
     if FileManager.default.fileExists(atPath: journal.path) {
       let draft = try JSONDecoder().decode(Draft.self, from: Data(contentsOf: journal))
-      if draft.value.utf8.elementsEqual(source.utf8) {
+      if !missing && draft.value.utf8.elementsEqual(source.utf8) {
         try discard()
       } else {
         value = draft.value
         expected = draft.expected
-        if !source.utf8.elementsEqual(expected.utf8) { failure = .Conflict }
+        if missing || !source.utf8.elementsEqual(expected.utf8) { failure = .Conflict }
       }
     }
   }
@@ -75,7 +75,13 @@ import Observation
         while !expected.utf8.elementsEqual(value.utf8) {
           let next = value
           try await Task.detached { [session, path, expected] in
-            try session.save(path: path, expected: expected, data: next)
+            do {
+              try session.save(path: path, expected: expected, data: next)
+            } catch VaultError.Unavailable {
+              let tree = try session.entries()
+              guard tree.contains(where: { $0.path == path }) else { throw VaultError.Conflict }
+              throw VaultError.Unavailable
+            }
           }.value
           expected = next
         }

@@ -6,12 +6,32 @@ struct FirstLaunch: View {
   @Environment(\.scenePhase) var phase
   @State private var vault = Vault()
   @State private var fonts = Typography()
+  @State private var backgrounded = false
   @State private var picking = false
   var body: some View {
     let colors = palette(dark: scheme == .dark)
     SlidingDrawer(picking: $picking)
+      .onAppear { vault.resume() }
       .onChange(of: phase) {
-        if phase == .active { vault.refreshIndex() } else { vault.flushBackground() }
+        if phase == .background {
+          backgrounded = true
+          vault.flushBackground()
+        } else if phase == .active && backgrounded {
+          backgrounded = false
+          vault.foreground()
+        }
+      }
+      .overlay {
+        if vault.loading {
+          ProgressView(text(key: .loading)).padding(Tokens.space6).background(.regularMaterial)
+        }
+      }
+      .alert(
+        text(key: .lostAccess),
+        isPresented: Binding(get: { vault.lostAccess }, set: { vault.lostAccess = $0 })
+      ) {
+        Button(text(key: .pickAgain)) { picking = true }
+        Button(text(key: .close), role: .cancel) {}
       }
       .onChange(of: fonts.error, initial: true) {
         if let message = fonts.error {

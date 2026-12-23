@@ -45,8 +45,10 @@ struct Document: View {
           .onChange(of: vault.passage?.id) { if vault.passage != nil { options = TaskOptions() } }
           .onChange(of: options) { position.scrollTo(edge: .top) }
       } else {
-        Text(text(key: .choose)).frame(maxWidth: .infinity, maxHeight: .infinity)
-          .accessibilityAction(named: text(key: .openDrawer)) { vault.drawer = true }
+        Text(text(key: vault.entries.isEmpty ? .emptyVault : .choose)).frame(
+          maxWidth: .infinity, maxHeight: .infinity
+        )
+        .accessibilityAction(named: text(key: .openDrawer)) { vault.drawer = true }
       }
     }
     .background(Color(rgba: colors.surfaceBar)).font(fonts.interface.font())

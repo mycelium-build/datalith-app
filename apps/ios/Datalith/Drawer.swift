@@ -89,6 +89,14 @@ struct Drawer: View {
       Heading(AttributedString(text(key: .files)), brand: true).padding(.vertical, Tokens.space6)
       ScrollView {
         LazyVStack(spacing: 0) {
+          if vault.entries.isEmpty { Text(text(key: .emptyVault)).foregroundStyle(.secondary) }
+          if vault.indexState == .error {
+            Text(text(key: .unavailable))
+          } else if !vault.skipped.isEmpty {
+            DisclosureGroup(text(key: .unavailable)) {
+              ForEach(vault.skipped, id: \.self) { Text($0) }
+            }
+          }
           ForEach(rows(""), id: \.path) { item in
             let open = vault.expanded.contains(item.path)
             let selected = item == vault.current
@@ -108,7 +116,10 @@ struct Drawer: View {
                 Text(item.title).lineLimit(typeSize.isAccessibilitySize ? 1 : nil).truncationMode(
                   .middle
                 ).foregroundStyle(
-                  Color(rgba: selected ? colors.textLink : colors.text))
+                  Color(
+                    rgba: selected
+                      ? colors.textLink
+                      : item.folder || item.readable ? colors.text : colors.textMuted))
                 Spacer()
                 if item.folder {
                   Pixel(open ? "chevron-down" : "chevron-right", Tokens.iconSm)

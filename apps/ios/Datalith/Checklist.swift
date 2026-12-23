@@ -100,15 +100,16 @@ struct Checklist: View {
     let request = Request(source: vault.source, options: options)
     VStack(alignment: .leading, spacing: 0) {
       if let result { content(result) } else { ProgressView() }
-    }.task(id: request) {
-      let list = await Task.detached {
-        let options = request.options
-        return tasks(
-          source: request.source, filter: options.filter, priority: options.priority,
-          sort: options.sort, reverse: options.reverse, query: options.query)
-      }.value
-      if !Task.isCancelled { result = list }
-    }
+    }.onChange(of: changing?.line) { vault.taskEditing = changing != nil }
+      .task(id: request) {
+        let list = await Task.detached {
+          let options = request.options
+          return tasks(
+            source: request.source, filter: options.filter, priority: options.priority,
+            sort: options.sort, reverse: options.reverse, query: options.query)
+        }.value
+        if !Task.isCancelled { result = list }
+      }
   }
 
   @ViewBuilder private func content(_ list: TaskList) -> some View {
@@ -197,10 +198,12 @@ struct Checklist: View {
         }
       ).sensoryFeedback(.selection, trigger: haptic)
       .sheet(item: $changing) { row in
-        TaskEditor(
-          line: row.line,
-          value: vault.source.components(separatedBy: "\n")[Int(row.line)].trimmingCharacters(
-            in: .whitespacesAndNewlines))
+        let lines = vault.source.components(separatedBy: "\n")
+        if lines.indices.contains(Int(row.line)) {
+          TaskEditor(
+            line: row.line,
+            value: lines[Int(row.line)].trimmingCharacters(in: .whitespacesAndNewlines))
+        }
       }
   }
 }

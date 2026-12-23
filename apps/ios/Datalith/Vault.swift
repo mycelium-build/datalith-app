@@ -19,7 +19,42 @@ struct Recent: Codable, Identifiable {
 @MainActor @Observable final class Vault {
   var name = ""
   var entries: [Entry] = []
-  var current: Entry?
+  var loading = false
+  var lostAccess = false
+  var taskEditing = false
+  private var renewedGrant: Folder?
+  private var sessionKey: String { activeID ?? "documentation" }
+  private var fileKey: String { "lastFile:" + sessionKey }
+  var current: Entry? {
+    didSet {
+      if !name.isEmpty { UserDefaults.standard.set(current?.path, forKey: fileKey) }
+    }
+  }
+
+  func resume() {
+    guard name.isEmpty, let id = UserDefaults.standard.string(forKey: "lastVault") else { return }
+    if let recent = recents.first(where: { $0.id == id }) {
+      reopen(recent)
+    } else if id == "documentation" {
+      documentation()
+    }
+  }
+
+  private func restoreFile(fallback: String? = nil) {
+    UserDefaults.standard.set(sessionKey, forKey: "lastVault")
+    guard let path = UserDefaults.standard.string(forKey: fileKey) ?? fallback else { return }
+    if let entry = entries.first(where: { $0.path == path && $0.readable }) {
+      select(entry)
+    } else if let activeID, Autosave.hasDraft(identity: activeID, path: path) {
+      Task {
+        let entry = await Task.detached {
+          fileTree(files: [path], folders: []).first { $0.path == path }
+        }.value
+        if let entry, activeID == self.activeID, current == nil { select(entry) }
+      }
+    }
+  }
+
   var source = ""
   var query = ""
   var passage: Passage?
@@ -34,12 +69,12 @@ struct Recent: Codable, Identifiable {
   var autosave: Autosave?
   var conflict = false
 
-  func beginEditing(near visible: String = "") {
+  func beginEditing(near visible: String = "", missing: Bool = false) {
     guard !readOnly, let core, let current, let activeID else { return }
     opening?.cancel()
     do {
       let writer = try Autosave(
-        session: core, identity: activeID, path: current.path, source: source)
+        session: core, identity: activeID, path: current.path, source: source, missing: missing)
       if let range = writer.value.range(of: visible), !visible.isEmpty {
         writer.selection = NSRange(location: NSRange(range, in: writer.value).location, length: 0)
       }
@@ -48,7 +83,7 @@ struct Recent: Codable, Identifiable {
         if reason == .Conflict {
           self?.conflict = true
         } else {
-          self?.error = text(key: .unavailable)
+          self?.checkAccess(core)
         }
       }
       autosave = writer
@@ -130,6 +165,7 @@ struct Recent: Codable, Identifiable {
   private var core: MobileVault?
   private(set) var catalog: MobileCatalog?
   private(set) var indexState = IndexState.loading
+  private(set) var skipped: [String] = []
   private var indexing: Task<Void, Never>?
 
   private func updateState() {
@@ -140,37 +176,82 @@ struct Recent: Codable, Identifiable {
     }
   }
 
-  func refreshIndex() {
+  func foreground() {
+    guard let session = core else { return }
+    let pending = indexing
+    Task {
+      await pending?.value
+      guard session === core else { return }
+      refreshIndex()
+    }
+  }
+
+  private func reconcile(_ tree: [Entry], session: MobileVault) async {
+    let paths = Set(tree.map(\.path))
+    entries = tree
+    history.removeAll { !paths.contains($0.path) }
+    forward.removeAll { !paths.contains($0.path) }
+    expanded.formIntersection(paths)
+    guard let file = current, !composing, !taskEditing, !busy else { return }
+    guard paths.contains(file.path) else {
+      current = nil
+      source = ""
+      drawer = true
+      return
+    }
+    let original = source
+    let value = try? await Task.detached { try Self.read(file, core: session) }.value
+    guard !Task.isCancelled, current == file, !composing, !taskEditing, !busy,
+      source.utf8.elementsEqual(original.utf8)
+    else { return }
+    if let value { source = value } else { error = text(key: .unavailable) }
+  }
+
+  private func refreshIndex() {
     guard !name.isEmpty else { return }
     let session = core
     let identity = activeID
     let previous = catalog
     indexing?.cancel()
     indexState = .loading
-    indexing = Task { @MainActor in
+    indexing = Task {
       do {
-        let (index, tree) = try await Task.detached {
-          if let previous {
-            if session != nil { try previous.refresh() }
-            return (previous, try session?.entries())
-          }
-          if let session, let identity {
-            return (try session.openCatalog(identity: identity), try session.entries())
-          }
-          return (try documentationCatalog(), nil)
+        if let previous, let session {
+          let tree = try await Task.detached { try session.entries() }.value
+          guard !Task.isCancelled else { return }
+          await reconcile(tree, session: session)
+          guard !Task.isCancelled else { return }
+          try await Task.detached { try previous.refresh() }.value
+        }
+        let index = try await Task.detached {
+          if let previous { return previous }
+          if let session, let identity { return try session.openCatalog(identity: identity) }
+          return try documentationCatalog()
         }.value
         guard !Task.isCancelled else { return }
         catalog = index
-        if let tree { entries = tree }
         var state = await Task.detached { index.state() }.value
         while state == .loading {
           try await Task.sleep(for: .milliseconds(50))
           state = await Task.detached { index.state() }.value
         }
-        if !Task.isCancelled { indexState = state }
+        let unavailable = await Task.detached { index.skippedFiles() }.value
+        guard !Task.isCancelled else { return }
+        indexState = state
+        skipped = unavailable
       } catch {
-        if !Task.isCancelled { indexState = .error }
+        guard !Task.isCancelled else { return }
+        indexState = .error
+        if let session { checkAccess(session) }
       }
+    }
+  }
+
+  private func checkAccess(_ session: MobileVault) {
+    Task {
+      let accessible = await Task.detached { (try? session.entries()) != nil }.value
+      guard core === session else { return }
+      if !accessible { lostAccess = true } else { error = text(key: .unavailable) }
     }
   }
 
@@ -179,6 +260,11 @@ struct Recent: Codable, Identifiable {
   var files: [String] { entries.filter(\.readable).map(\.path) }
 
   func close() {
+    UserDefaults.standard.removeObject(forKey: "lastVault")
+    skipped = []
+    renewedGrant = nil
+    lostAccess = false
+    loading = false
     indexing?.cancel()
     opening?.cancel()
     deleted = nil
@@ -202,14 +288,14 @@ struct Recent: Codable, Identifiable {
     guard !busy else { return }
     busy = true
     Task { @MainActor in
+      loading = true
       let (welcome, tree) = await Task.detached {
         (openDocumentation(), fileTree(files: documentationPaths(), folders: []))
       }.value
       close()
       name = welcome.vault
       entries = tree
-      current = entries.first { $0.path == "Welcome.md" }
-      source = welcome.text
+      restoreFile(fallback: "Welcome.md")
       busy = false
       refreshIndex()
     }
@@ -228,7 +314,11 @@ struct Recent: Codable, Identifiable {
     guard !busy else { return }
     busy = true
     Task { @MainActor in
-      defer { busy = false }
+      loading = true
+      defer {
+        busy = false
+        loading = false
+      }
       do {
         let (url, recent, locked, session, tree) = try await Task.detached {
           let url = try resolve()
@@ -243,6 +333,14 @@ struct Recent: Codable, Identifiable {
           let session = MobileVault(provider: provider, readOnly: locked)
           return (url, recent, locked, session, try session.entries())
         }.value
+        if composing || taskEditing {
+          guard recent.id == activeID else { throw VaultError.Unavailable }
+          guard url.startAccessingSecurityScopedResource() else { throw VaultError.Unavailable }
+          renewedGrant = Folder(root: url)
+          recents = [recent] + recents.filter { $0.id != recent.id }
+          flushBackground()
+          return
+        }
         close()
         core = session
         readOnly = locked
@@ -251,9 +349,10 @@ struct Recent: Codable, Identifiable {
         entries = tree
         recents = [recent] + recents.filter { $0.id != recent.id }
         drawer = true
+        restoreFile()
         refreshIndex()
       } catch {
-        self.error = text(key: .lostAccess)
+        lostAccess = true
       }
     }
   }
@@ -267,6 +366,10 @@ struct Recent: Codable, Identifiable {
   }
 
   func select(_ entry: Entry, travel: Int = 0, hit: RankedHit? = nil, creating: Bool = false) {
+    guard entry.readable else {
+      error = text(key: .unsupported)
+      return
+    }
     if editing {
       finishEditing { self.select(entry, travel: travel, hit: hit, creating: creating) }
       return
@@ -302,16 +405,36 @@ struct Recent: Codable, Identifiable {
           parent = (parent as NSString).deletingLastPathComponent
         }
         drawer = false
-      } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+      } catch {
+        guard !Task.isCancelled, !composing else { return }
+        if let activeID, Autosave.hasDraft(identity: activeID, path: entry.path), !readOnly {
+          source = ""
+          current = entry
+          drawer = false
+          beginEditing(missing: true)
+        } else if let session {
+          checkAccess(session)
+        } else {
+          self.error = text(key: .unavailable)
+        }
+      }
     }
   }
 
   func follow(_ target: String) {
-    let path = linkPath(files: files, current: current?.path ?? "", target: target)
-    if let entry = entries.first(where: { $0.path == path }) {
-      select(entry)
-    } else {
-      error = text(key: .unavailable)
+    let names = files
+    let path = current?.path ?? ""
+    opening?.cancel()
+    opening = Task {
+      let destination = await Task.detached {
+        linkPath(files: names, current: path, target: target)
+      }.value
+      guard !Task.isCancelled else { return }
+      if let entry = entries.first(where: { $0.path == destination }) {
+        select(entry)
+      } else {
+        error = text(key: .unavailable)
+      }
     }
   }
 

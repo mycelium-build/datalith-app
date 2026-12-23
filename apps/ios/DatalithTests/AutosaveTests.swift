@@ -78,6 +78,23 @@ final class AutosaveTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: file), Data(save.value.utf8))
   }
 
+  @MainActor func testMissingOriginalRecoversDraftWithoutRecreatingIt() async throws {
+    let save = try writer()
+    try FileManager.default.removeItem(at: file)
+    save.edit("Recovered")
+    let success = await save.flush()
+    XCTAssertFalse(success)
+    XCTAssertEqual(save.failure, .Conflict)
+    let recovered = try Autosave(
+      session: session, identity: root.path, path: "Note.md", source: "", missing: true,
+      directory: root)
+    XCTAssertEqual(recovered.value, "Recovered")
+    XCTAssertEqual(recovered.failure, .Conflict)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    let copy = try await recovered.copy()
+    XCTAssertEqual(try session.readText(path: copy), "Recovered")
+  }
+
   @MainActor func testExternalChangePreservesBothVersions() async throws {
     let save = try writer()
     try Data("external".utf8).write(to: file)
