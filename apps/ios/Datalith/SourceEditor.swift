@@ -144,11 +144,24 @@ struct SourceEditor: UIViewRepresentable {
 
     func restyle(_ view: UITextView) {
       let source = view.text ?? ""
-      guard note, let catalog, let fonts, let baseFont, let ink, let muted,
+      guard let fonts, let baseFont, let ink, let muted,
         view.markedTextRange == nil, styledSource?.utf8.elementsEqual(source.utf8) != true
       else { return }
       styleTask?.cancel()
       styledSource = source
+      if !note {
+        let storage = view.textStorage
+        storage.beginEditing()
+        storage.addAttribute(
+          .foregroundColor, value: ink, range: NSRange(location: 0, length: storage.length))
+        Self.colorYAML(storage, frontMatter: false, key: accent, muted: muted)
+        storage.endEditing()
+        return
+      }
+      guard let catalog else {
+        styledSource = nil
+        return
+      }
       styleTask = Task { [weak self, weak view, path] in
         let model = await Task.detached { catalog.reader(current: path, source: source) }.value
         guard !Task.isCancelled, let self, let view, document.editor === view,
@@ -207,11 +220,43 @@ struct SourceEditor: UIViewRepresentable {
               [.font: run, .foregroundColor: span.link == nil ? ink : accent], range: inner)
           }
         }
+        Self.colorYAML(storage, frontMatter: true, key: accent, muted: muted)
         storage.endEditing()
         view.layoutIfNeeded()
         if let anchor = document.entryAnchor, view.window != nil {
           Self.align(view, anchor: anchor)
           document.entryAnchor = nil
+        }
+      }
+    }
+
+    static func colorYAML(_ storage: NSTextStorage, frontMatter: Bool, key: UIColor, muted: UIColor)
+    {
+      let text = storage.string as NSString
+      var cursor = 0
+      if frontMatter {
+        guard text.hasPrefix("---"), text.length > 3 else { return }
+        let opening = text.lineRange(for: NSRange(location: 0, length: 0))
+        guard text.substring(with: opening).trimmingCharacters(in: .whitespacesAndNewlines) == "---"
+        else { return }
+        cursor = NSMaxRange(opening)
+        storage.addAttribute(.foregroundColor, value: muted, range: opening)
+      }
+      while cursor < text.length {
+        let line = text.lineRange(for: NSRange(location: cursor, length: 0))
+        cursor = NSMaxRange(line)
+        let content = text.substring(with: line).trimmingCharacters(in: .whitespacesAndNewlines)
+        let end = frontMatter && (content == "---" || content == "...")
+        if end || content.hasPrefix("#") {
+          storage.addAttribute(.foregroundColor, value: muted, range: line)
+          if end { break }
+        } else if let colon = content.firstIndex(of: ":"),
+          content[content.index(after: colon)...].first?.isWhitespace != false
+        {
+          let token = text.range(of: String(content[...colon]), options: .literal, range: line)
+          if token.location != NSNotFound {
+            storage.addAttribute(.foregroundColor, value: key, range: token)
+          }
         }
       }
     }
@@ -392,7 +437,8 @@ struct SourceEditor: UIViewRepresentable {
       guard commands != keys else { return }
       commands = keys
       buttons = [:]
-      let row = UIStackView()
+      let row = KeyRow()
+      row.distribution = .fillEqually
       for command in commands {
         let button = UIButton(
           type: .system,
@@ -416,22 +462,9 @@ struct SourceEditor: UIViewRepresentable {
         }
         buttons[command] = button
         row.addArrangedSubview(button)
-        button.widthAnchor.constraint(equalToConstant: Tokens.rowIos).isActive = true
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
       }
-      let scroll = KeyScroll()
-      scroll.showsHorizontalScrollIndicator = false
-      scroll.addSubview(row)
-      row.translatesAutoresizingMaskIntoConstraints = false
-      let guide = scroll.contentLayoutGuide
-      NSLayoutConstraint.activate([
-        row.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
-        row.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
-        row.topAnchor.constraint(equalTo: guide.topAnchor),
-        row.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
-        row.heightAnchor.constraint(equalToConstant: Tokens.rowIos),
-      ])
-      scroll.keyCount = commands.count
-      let item = UIBarButtonItem(customView: scroll)
+      let item = UIBarButtonItem(customView: row)
       item.hidesSharedBackground = true
       item.isPaddingRemoved = true
       toolbar.items = [.flexibleSpace(), item, .flexibleSpace()]
@@ -480,27 +513,8 @@ struct SourceEditor: UIViewRepresentable {
   }
 }
 
-private final class KeyScroll: UIScrollView {
-  var keyCount = 0
+private final class KeyRow: UIStackView {
   override var intrinsicContentSize: CGSize {
-    CGSize(width: CGFloat(keyCount) * Tokens.rowIos, height: Tokens.rowIos)
-  }
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    guard contentSize.width > bounds.width, bounds.width > 0 else {
-      layer.mask = nil
-      return
-    }
-    let mask = CAGradientLayer()
-    mask.frame = bounds
-    mask.startPoint = CGPoint(x: 0, y: 0.5)
-    mask.endPoint = CGPoint(x: 1, y: 0.5)
-    let ink = UIColor.label.cgColor
-    mask.colors = [
-      contentOffset.x > 0 ? UIColor.clear.cgColor : ink, ink, ink,
-      bounds.maxX < contentSize.width ? UIColor.clear.cgColor : ink,
-    ]
-    mask.locations = [0, 0.05, 0.95, 1]
-    layer.mask = mask
+    CGSize(width: CGFloat(arrangedSubviews.count) * Tokens.rowIos, height: Tokens.rowIos)
   }
 }

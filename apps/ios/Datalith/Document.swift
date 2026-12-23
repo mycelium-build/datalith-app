@@ -70,6 +70,8 @@ struct Document: View {
               .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
             if isList {
               Checklist(options: $options, position: $position)
+            } else if file.icon == "image" {
+              VaultImage(file: file).id(vault.generation)
             } else if file.icon == "base" {
               Text(vault.source).font(fonts.code.font()).padding(Tokens.space6)
             } else {
@@ -164,7 +166,7 @@ struct Document: View {
             }
           }
         }
-        if vault.current != nil && !vault.readOnly {
+        if let file = vault.current, file.icon != "image", !vault.readOnly {
           ToolbarSpacer(vertical ? .fixed : .flexible, placement: .bottomBar)
           ToolbarItem(placement: .bottomBar) {
             Button {
@@ -380,5 +382,31 @@ private struct NewTitle: View {
       await Task.yield()
       selection = TextSelection(range: initial.startIndex..<initial.endIndex)
     }
+  }
+}
+
+private struct VaultImage: View {
+  @Environment(Vault.self) private var vault
+  let file: Entry
+  @State private var bitmap: UIImage?
+  @State private var failed = false
+
+  var body: some View {
+    Group {
+      if let bitmap {
+        Image(uiImage: bitmap).resizable().scaledToFit().accessibilityLabel(file.title)
+      } else if failed || vault.indexState == .error {
+        Text(text(key: .imageUnavailable))
+      } else {
+        ProgressView()
+      }
+    }.frame(maxWidth: .infinity)
+      .task(id: vault.catalog.map(ObjectIdentifier.init)) {
+        guard let catalog = vault.catalog else { return }
+        let image = await NoteImage.load(.local(path: file.path), catalog: catalog)
+        guard !Task.isCancelled else { return }
+        bitmap = image
+        failed = image == nil
+      }
   }
 }

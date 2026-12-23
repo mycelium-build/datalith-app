@@ -401,7 +401,7 @@ private struct ImageKey: Hashable {
   let cache: ObjectIdentifier
 }
 
-private struct NoteImage: View {
+struct NoteImage: View {
   let destination: Destination
   let label: String
   let request: NoteRequest
@@ -492,7 +492,7 @@ private struct NoteImage: View {
     }
   }
 
-  private static func load(_ destination: Destination, catalog: MobileCatalog) async -> UIImage? {
+  static func load(_ destination: Destination, catalog: MobileCatalog) async -> UIImage? {
     let bytes: Data
     switch destination {
     case .local(let path):

@@ -143,6 +143,10 @@ extension MobileCatalog {
   }
 }
 
+extension Entry {
+  var canOpen: Bool { readable || icon == "image" }
+}
+
 @MainActor @Observable final class Vault {
   var name = ""
   var entries: [Entry] = [] { didSet { generation += 1 } }
@@ -180,7 +184,7 @@ extension MobileCatalog {
     expanded = Set(UserDefaults.standard.stringArray(forKey: "folders:" + sessionKey) ?? [])
     UserDefaults.standard.set(sessionKey, forKey: "lastVault")
     guard let path = UserDefaults.standard.string(forKey: fileKey) ?? fallback else { return }
-    if let entry = entries.first(where: { $0.path == path && $0.readable }) {
+    if let entry = entries.first(where: { $0.path == path && $0.canOpen }) {
       select(entry)
     } else if let activeID, Autosave.hasDraft(identity: activeID, path: path) {
       Task {
@@ -274,7 +278,7 @@ extension MobileCatalog {
   }
 
   func prepareEditor(_ action: @escaping () -> Void) {
-    guard !readOnly, let core, let current, !busy else { return }
+    guard !readOnly, let core, let current, current.icon != "image", !busy else { return }
     cancelDownload()
     busy = true
     let original = source
@@ -692,7 +696,7 @@ extension MobileCatalog {
   private(set) var readOnly = true
   private(set) var activeID: String?
   var rootPath: String? { root?.path }
-  var files: [String] { entries.filter(\.readable).map(\.path) }
+  var files: [String] { entries.filter(\.canOpen).map(\.path) }
 
   func close() {
     awaitingCurrent?.cancel()
@@ -816,6 +820,7 @@ extension MobileCatalog {
   }
 
   nonisolated static func read(_ entry: Entry, core: MobileVault?) throws -> String {
+    if entry.icon == "image" { return "" }
     if let core { return try core.readText(path: entry.path) }
     guard let value = documentationFile(name: entry.path) else {
       throw CocoaError(.fileReadNoSuchFile)
@@ -824,7 +829,7 @@ extension MobileCatalog {
   }
 
   func select(_ entry: Entry, travel: Int = 0, hit: RankedHit? = nil, creating: Bool = false) {
-    guard entry.readable else {
+    guard entry.canOpen else {
       error = text(key: .unsupported)
       return
     }
@@ -1045,13 +1050,13 @@ extension MobileCatalog {
         let child = tree.first { $0.path == path }
         switch action {
         case .create(let kind, _, _):
-          if let child, child.readable { select(child, creating: kind == .newNote) }
+          if let child, child.canOpen { select(child, creating: kind == .newNote) }
           if let child, child.folder {
             expanded.insert(child.path)
             expanded.insert(child.parent)
           }
         case .duplicate, .restore:
-          if let child, child.readable { select(child) }
+          if let child, child.canOpen { select(child) }
         case .delete, .rename, .move:
           func rebase(_ path: String) -> String {
             switch action {
@@ -1069,7 +1074,7 @@ extension MobileCatalog {
           forward = forward.compactMap { items[rebase($0.path)] }
           expanded = Set(expanded.map(rebase).filter { items[$0] != nil })
           guard let current else { return }
-          guard let item = items[rebase(current.path)], item.readable else {
+          guard let item = items[rebase(current.path)], item.canOpen else {
             self.current = nil
             source = ""
             return

@@ -1039,3 +1039,50 @@ extension AutosaveTests {
     XCTAssertEqual(vault.error, text(key: .taskEditFailed))
   }
 }
+
+extension AutosaveTests {
+  @MainActor func testColoringPreservesTextAndFont() {
+    let source = "---\r\nname: É🌙\r\n# comment\r\n---\r\nbody: unchanged"
+    let font = UIFont.preferredFont(forTextStyle: .body)
+    let storage = NSTextStorage(string: source, attributes: [.font: font])
+    SourceEditor.Coordinator.colorYAML(storage, frontMatter: true, key: .link, muted: .secondaryLabel)
+    XCTAssertEqual(Data(storage.string.utf8), Data(source.utf8))
+    let string = source as NSString
+    XCTAssertEqual(storage.attribute(.foregroundColor, at: string.range(of: "name").location,
+      effectiveRange: nil) as? UIColor, .link)
+    XCTAssertNil(storage.attribute(.foregroundColor, at: string.range(of: "body").location,
+      effectiveRange: nil))
+    storage.enumerateAttribute(.font, in: NSRange(location: 0, length: storage.length)) { face, _, _ in
+      XCTAssertEqual(face as? UIFont, font)
+    }
+  }
+
+  @MainActor func testImageOpensWithoutReadingText() async throws {
+    let size = CGSize(width: 8, height: 12)
+    let png = UIGraphicsImageRenderer(size: size).pngData { context in
+      context.fill(CGRect(origin: .zero, size: size))
+    }
+    try png.write(to: root.appending(component: "Cover.png"))
+    let entry = try XCTUnwrap(try session.entries().first { $0.path == "Cover.png" })
+    XCTAssertTrue(entry.canOpen)
+    XCTAssertEqual(try Vault.read(entry, core: session), "")
+    let catalog = try session.openCatalog(identity: root.path)
+    let image = await NoteImage.load(.local(path: entry.path), catalog: catalog)
+    XCTAssertEqual(try XCTUnwrap(image).size.width / image!.size.height, 2 / 3, accuracy: 0.001)
+  }
+
+  @MainActor func testNarrowKeyboardShowsEveryAction() throws {
+    let editor = SourceEditor(document: try writer(), note: true)
+    let coordinator = editor.makeCoordinator()
+    let view = editor.makeTextView(coordinator: coordinator)
+    coordinator.update(view)
+    let row = try XCTUnwrap(coordinator.toolbar.items?.compactMap(\.customView).first as? UIStackView)
+    row.frame = CGRect(x: 0, y: 0, width: 224, height: 44)
+    row.layoutIfNeeded()
+    XCTAssertEqual(row.arrangedSubviews.count, 8)
+    for button in row.arrangedSubviews {
+      XCTAssertTrue(row.bounds.contains(button.frame))
+      XCTAssertGreaterThanOrEqual(button.bounds.width, Tokens.iconMd)
+    }
+  }
+}

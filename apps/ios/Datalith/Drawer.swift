@@ -145,7 +145,7 @@ struct Drawer: View {
                       Color(
                         rgba: selected
                           ? colors.textLink
-                          : item.folder || item.readable ? colors.text : colors.textMuted))
+                          : item.folder || item.canOpen ? colors.text : colors.textMuted))
                   if item.folder {
                     Pixel(open ? "chevron-down" : "chevron-right", Tokens.iconSm)
                   }
