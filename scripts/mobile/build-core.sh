@@ -63,7 +63,8 @@ case "$platform" in
     android)
         ndk=${ANDROID_NDK_HOME:-$(ls -d "${ANDROID_HOME:-$HOME/Library/Android/sdk}"/ndk/* | sort -V | tail -1)}
         export ANDROID_NDK_HOME=$ndk
-        cargo ndk -t arm64-v8a --platform 29 rustc --locked -p datalith-mobile --lib \
+        # The release profile strips the UniFFI metadata that bindgen reads. Strip afterwards.
+        CARGO_PROFILE_RELEASE_STRIP=none cargo ndk -t arm64-v8a --platform 29 rustc --locked -p datalith-mobile --lib \
             ${release[@]+"${release[@]}"} --crate-type cdylib
         library=$CARGO_TARGET_DIR/aarch64-linux-android/$mode/libdatalith_mobile.so
         "$bindgen" generate --no-format --language kotlin --out-dir "$out/kotlin" --library "$library"
