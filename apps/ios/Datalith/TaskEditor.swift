@@ -58,7 +58,8 @@ extension Vault {
     if restored { writer.edit(template) }
   }
 
-  func editDescription(_ value: String, in template: String) {
+  func editDescription(_ input: String, in template: String) {
+    let value = String(input.map { $0.isNewline ? " " : $0 })
     guard let line = taskDraft?.line, let writer = autosave, !busy,
       let edited = setTaskDescription(source: template, line: line, description: value)
     else { error = text(key: .taskEditFailed); return }

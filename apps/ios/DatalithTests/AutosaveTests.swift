@@ -1261,3 +1261,17 @@ extension AutosaveTests {
     withExtendedLifetime(offline) {}
   }
 }
+
+extension AutosaveTests {
+  @MainActor func testTaskReturnAndPastedLineBreaksBecomeSpaces() async throws {
+    let vault = try taskSheet("Plan\n  Child\n")
+    vault.taskText = "Plan\n"
+    XCTAssertEqual(vault.taskText, "Plan ")
+    vault.taskText = "Plan\r\nnext\rthen\u{2028}finish"
+    XCTAssertEqual(vault.taskText, "Plan next then finish")
+    XCTAssertNil(vault.error)
+    vault.closeTask()
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(try session.readText(path: "List.todotxt"), "Plan next then finish\n  Child\n")
+  }
+}
