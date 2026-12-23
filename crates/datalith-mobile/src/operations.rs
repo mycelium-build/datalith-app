@@ -109,6 +109,72 @@ impl Deleted {
 }
 
 impl MobileVault {
+    fn case_stage(
+        &self,
+        entries: &[Entry],
+        from: &str,
+        to: &str,
+        parent: &str,
+    ) -> Result<String, VaultError> {
+        let nfc = icu_normalizer::ComposingNormalizerBorrowed::new_nfc();
+        let key = name_key(to);
+        if nfc.normalize(from) == nfc.normalize(to)
+            || entries
+                .iter()
+                .any(|e| e.path != from && name_key(&e.path) == key)
+            || !self
+                .provider
+                .list()?
+                .iter()
+                .any(|e| e.path == from && e.can_rename_case)
+        {
+            return Err(VaultError::Conflict);
+        }
+        let nonce = std::time::UNIX_EPOCH
+            .elapsed()
+            .map_err(unavailable)?
+            .as_nanos();
+        let mut stage = Path::new(parent).join(format!("Datalith-rename-{nonce}"));
+        if let Some(ext) = Path::new(from).extension() {
+            stage.set_extension(ext);
+        }
+        let stage = stage.to_string_lossy().into_owned();
+        check_destination(entries, &stage)?;
+        Ok(stage)
+    }
+
+    fn rename_case(
+        &self,
+        from: &str,
+        stage: &str,
+        to: &str,
+        folder: bool,
+    ) -> Result<(), VaultError> {
+        let first = self.provider.rename(from.to_owned(), stage.to_owned());
+        let list = self.entries()?;
+        if list.iter().any(|e| e.path == from)
+            || !list.iter().any(|e| e.path == stage && e.folder == folder)
+        {
+            return Err(first.err().unwrap_or(VaultError::Conflict));
+        }
+        // A provider can publish a move and then lose the reply. Reconcile
+        // exact directory entries before attempting rollback or editing links.
+        let second = check_destination(&list, to)
+            .and_then(|()| self.provider.rename(stage.to_owned(), to.to_owned()));
+        let list = self.entries()?;
+        if !list.iter().any(|e| e.path == stage)
+            && list.iter().any(|e| e.path == to && e.folder == folder)
+        {
+            return Ok(());
+        }
+        if list.iter().any(|e| e.path == stage && e.folder == folder)
+            && check_destination(&list, from).is_ok()
+        {
+            let _ = self.provider.rename(stage.to_owned(), from.to_owned());
+        }
+        Err(second.err().unwrap_or(VaultError::Conflict))
+    }
+
     fn restore_item(&self, item: &Entry, stage: String, data: Vec<u8>) -> Result<(), VaultError> {
         let created = self
             .provider
@@ -271,18 +337,33 @@ impl MobileCatalog {
         if Path::new(parent).join(&leaf) == old {
             return Ok(result);
         }
-        let new = free_name(&entries, parent, &leaf);
-        if destination.is_some() && Path::new(&new).file_name() != old.file_name() {
-            return Err(VaultError::Conflict);
-        }
-        check_destination(&entries, &new)?;
+        let requested = Path::new(parent).join(&leaf).to_string_lossy().into_owned();
+        let stage = if name.is_some() && name_key(path) == name_key(&requested) {
+            Some(vault.case_stage(&entries, path, &requested, parent)?)
+        } else {
+            None
+        };
+        let new = if stage.is_some() {
+            requested
+        } else {
+            let new = free_name(&entries, parent, &leaf);
+            if destination.is_some() && Path::new(&new).file_name() != old.file_name() {
+                return Err(VaultError::Conflict);
+            }
+            check_destination(&entries, &new)?;
+            new
+        };
         let _lock = self.operation_lock()?;
-        let changes = self.prepare_move(path, &new, item.folder)?;
-        if let Err(error) = vault.provider.rename(path.to_owned(), new.clone()) {
-            if vault
-                .entries()
-                .is_ok_and(|list| list.iter().any(|e| e.path == path))
-            {
+        let changes = self.prepare_move(path, &new, item.folder, stage.as_deref())?;
+        let moved = stage.as_deref().map_or_else(
+            || vault.provider.rename(path.to_owned(), new.clone()),
+            |stage| vault.rename_case(path, stage, &new, item.folder),
+        );
+        if let Err(error) = moved {
+            if vault.entries().is_ok_and(|list| {
+                list.iter().any(|e| e.path == path)
+                    && !list.iter().any(|e| stage.as_ref() == Some(&e.path))
+            }) {
                 self.finish_move()?;
             }
             return Err(error);

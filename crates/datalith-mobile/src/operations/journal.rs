@@ -173,7 +173,15 @@ impl MobileCatalog {
 
 type Targets = Vec<(usize, String)>;
 type Change = (String, Targets, Targets);
-type MovePlan = (String, String, bool, Vec<Change>);
+type MovePlan = (String, String, bool, Vec<Change>, Option<String>);
+
+fn read_plan(path: &Path) -> Result<MovePlan, VaultError> {
+    let bytes = fs::read(path).map_err(unavailable)?;
+    serde_json::from_slice(&bytes).or_else(|_| {
+        let (from, to, folder, changes) = serde_json::from_slice(&bytes).map_err(unavailable)?;
+        Ok((from, to, folder, changes, None))
+    })
+}
 
 pub(super) fn apply_links(vault: &MobileVault, changes: &[Change], result: &mut Relocation) {
     for (target, expected, replacements) in changes {
@@ -213,6 +221,7 @@ impl MobileCatalog {
         from: &str,
         to: &str,
         folder: bool,
+        stage: Option<&str>,
     ) -> Result<Vec<Change>, VaultError> {
         let root = self.index.root();
         let journal = root.join("relocation.json");
@@ -230,7 +239,7 @@ impl MobileCatalog {
                 edits.replacements,
             ));
         }
-        let data = serde_json::to_vec(&(from, to, folder, &changes)).map_err(unavailable)?;
+        let data = serde_json::to_vec(&(from, to, folder, &changes, stage)).map_err(unavailable)?;
         file_ops::write_atomic(&journal, &data).map_err(unavailable)?;
         Ok(changes)
     }
@@ -247,11 +256,28 @@ impl MobileCatalog {
         let vault = self.vault()?;
         let _guard = vault.writable()?;
         let _lock = self.operation_lock()?;
-        let (from, to, folder, changes): MovePlan =
-            serde_json::from_slice(&fs::read(path).map_err(unavailable)?).map_err(unavailable)?;
+        let (from, to, folder, changes, stage) = read_plan(&path)?;
+        validate(&from)?;
+        validate(&to)?;
         let entries = vault.entries()?;
         let before = entries.iter().any(|e| e.path == from && e.folder == folder);
         let after = entries.iter().any(|e| e.path == to && e.folder == folder);
+        if let Some(stage) = stage
+            && entries
+                .iter()
+                .any(|e| e.path == stage && e.folder == folder)
+        {
+            validate(&stage)?;
+            super::check_destination(&entries, &from)?;
+            vault.provider.rename(stage.clone(), from.clone())?;
+            let list = vault.entries()?;
+            if !list.iter().any(|e| e.path == from && e.folder == folder)
+                || list.iter().any(|e| e.path == stage)
+            {
+                return Err(VaultError::Conflict);
+            }
+            return self.finish_move();
+        }
         if before && !after {
             return self.finish_move();
         }
@@ -310,7 +336,8 @@ impl MobileCatalog {
     }
 
     /// An interrupted move still awaiting recovery, with the old and new names
-    /// followed by backlink sources to check. Retry with refresh after resolving conflicts.
+    /// followed by any temporary path and backlink sources to check.
+    /// Retry with refresh after resolving conflicts.
     /// # Errors
     /// Returns an error if the private journal is unreadable.
     pub fn pending_relocation(&self) -> Result<Vec<String>, VaultError> {
@@ -318,9 +345,9 @@ impl MobileCatalog {
         if !path.try_exists().map_err(unavailable)? {
             return Ok(Vec::new());
         }
-        let (from, to, _, changes): MovePlan =
-            serde_json::from_slice(&fs::read(path).map_err(unavailable)?).map_err(unavailable)?;
+        let (from, to, _, changes, stage) = read_plan(&path)?;
         let mut paths = vec![from, to];
+        paths.extend(stage);
         paths.extend(changes.into_iter().map(|(target, ..)| target));
         Ok(paths)
     }

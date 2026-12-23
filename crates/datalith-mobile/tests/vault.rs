@@ -14,6 +14,7 @@ struct Directory {
     hang: Option<Arc<std::sync::Barrier>>,
 
     adjust_rename: bool,
+    reject_hops: std::sync::atomic::AtomicUsize,
     refuse_create: bool,
     cannot_recreate: Option<String>,
     interrupt: std::sync::atomic::AtomicBool,
@@ -43,6 +44,7 @@ impl DocumentProvider for Directory {
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .and_then(|d| i64::try_from(d.as_nanos()).ok());
                 items.push(DocumentInfo {
+                    can_rename_case: !self.adjust_rename,
                     can_recreate: self
                         .cannot_recreate
                         .as_ref()
@@ -123,6 +125,18 @@ impl DocumentProvider for Directory {
 
     fn rename(&self, from: String, to: String) -> Result<(), VaultError> {
         let _mutation = self.delay.as_ref().map(|delay| delay.try_lock().unwrap());
+        if from.starts_with("Datalith-rename-")
+            && self
+                .reject_hops
+                .try_update(
+                    std::sync::atomic::Ordering::Relaxed,
+                    std::sync::atomic::Ordering::Relaxed,
+                    |n| n.checked_sub(1),
+                )
+                .is_ok()
+        {
+            return Err(VaultError::Unavailable);
+        }
         let to = if self.adjust_rename {
             format!("{to}.adjusted")
         } else {
@@ -312,6 +326,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     drop(docs);
     check_reader();
     check_suggestions();
+    check_case_rename();
     check_operations(&dir);
     check_hidden_descendants();
     check_skipped_documents();
@@ -344,6 +359,8 @@ fn check_ranked_search(catalog: &MobileCatalog, dir: &Path) {
     let first = hits.first().unwrap();
     let last = hits.last().unwrap();
     assert!(first.score > last.score && last.score > 0.0);
+    assert_eq!(first.display_score, 100);
+    assert!((1..=100).contains(&last.display_score));
     assert_eq!(first.item.icon, "todo");
     assert_eq!(last.item.path, "A.md");
     assert_eq!(last.item.title, "A");
@@ -1254,6 +1271,81 @@ fn check_suggestions() {
         .unwrap();
     assert_eq!(change.source, "😀 [[F/Cafe]] tail");
     assert_eq!((change.start, change.end), (13, 13));
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_case_rename() {
+    assert_eq!(
+        datalith_mobile::text(TextKey::Conflict),
+        "This file changed somewhere else. What do you want to keep?"
+    );
+    let dir = scratch("case");
+    let reopen = |reject_hops: usize| {
+        let catalog = Arc::new(MobileVault::new(
+            Box::new(Directory {
+                root: dir.clone(),
+                reject_hops: reject_hops.into(),
+                lost_reply: true.into(),
+                ..Directory::default()
+            }),
+            false,
+        ))
+        .open_catalog(&dir.to_string_lossy())
+        .unwrap();
+        assert_eq!(wait(&catalog), IndexState::Ready);
+        catalog
+    };
+    fs::write(dir.join("Lost.md"), "data\r\n").unwrap();
+    let links = dir.join("Links.md");
+    fs::write(&links, "[[Lost]]\r\n").unwrap();
+    let catalog = reopen(1);
+    assert!(catalog.rename_item("Lost.md", "lost").is_err());
+    assert_eq!(catalog.pending_relocation().unwrap(), Vec::<String>::new());
+    assert_eq!(fs::read_to_string(&links).unwrap(), "[[Lost]]\r\n");
+    assert_eq!(fs::read_to_string(dir.join("Lost.md")).unwrap(), "data\r\n");
+    drop(catalog);
+
+    let catalog = reopen(2);
+    assert!(catalog.rename_item("Lost.md", "lost").is_err());
+    let pending = catalog.pending_relocation().unwrap();
+    let stage = pending.get(2).unwrap();
+    assert!(stage.starts_with("Datalith-rename-"));
+    assert_eq!(fs::read_to_string(dir.join(stage)).unwrap(), "data\r\n");
+    drop(catalog);
+
+    fs::write(dir.join("lost.md"), "foreign").unwrap();
+    let catalog = reopen(0);
+    assert_eq!(catalog.pending_relocation().unwrap(), pending);
+    assert_eq!(fs::read_to_string(dir.join(stage)).unwrap(), "data\r\n");
+    assert_eq!(fs::read_to_string(dir.join("lost.md")).unwrap(), "foreign");
+    assert_eq!(fs::read_to_string(&links).unwrap(), "[[Lost]]\r\n");
+    drop(catalog);
+    fs::remove_file(dir.join("lost.md")).unwrap();
+
+    let catalog = reopen(0);
+    assert!(!dir.join(stage).exists());
+    assert_eq!(catalog.pending_relocation().unwrap(), Vec::<String>::new());
+    let result = catalog.rename_item("Lost.md", "lost").unwrap();
+    assert_eq!(result.path, "lost.md");
+    assert_eq!(fs::read_to_string(dir.join("lost.md")).unwrap(), "data\r\n");
+    assert_eq!(fs::read_to_string(&links).unwrap(), "[[lost]]\r\n");
+    assert_eq!(catalog.pending_relocation().unwrap(), Vec::<String>::new());
+    drop(catalog);
+
+    fs::create_dir(dir.join("Folder")).unwrap();
+    fs::write(dir.join("Folder/Note.md"), "untouched").unwrap();
+    fs::write(&links, "[[Folder/Note]]").unwrap();
+    let catalog = reopen(0);
+    assert_eq!(
+        catalog.rename_item("Folder", "folder").unwrap().path,
+        "folder"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("folder/Note.md")).unwrap(),
+        "untouched"
+    );
+    assert_eq!(fs::read_to_string(&links).unwrap(), "[[folder/Note]]");
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

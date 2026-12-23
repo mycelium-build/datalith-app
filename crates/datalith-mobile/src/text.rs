@@ -162,7 +162,7 @@ pub fn text(key: TextKey) -> String {
         TextKey::FileOrder => "File order",
         TextKey::NoTasks => "No tasks to display",
         TextKey::ReadOnly => "Read only",
-        TextKey::Conflict => "The file changed on disk. Reopen it before saving.",
+        TextKey::Conflict => "This file changed somewhere else. What do you want to keep?",
         TextKey::LocalPhone => "On My iPhone",
         TextKey::LocalTablet => "On My iPad",
         TextKey::Bold => "Bold",

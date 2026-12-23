@@ -53,6 +53,9 @@ pub struct DocumentInfo {
     /// Omit when the capability cannot be determined without attempting the operation.
     #[uniffi(default = None)]
     pub can_recreate: Option<bool>,
+    /// Opt in only when both exclusive sibling moves preserve exact spelling.
+    #[uniffi(default = false)]
+    pub can_rename_case: bool,
 }
 
 /// Paths are relative to one grant. Implementations must reject occupied destinations,
