@@ -6,7 +6,6 @@ struct Document: View {
   @Environment(\.colors) var colors
   @Environment(\.usesVerticalBar) var vertical
   @Environment(\.horizontalSizeClass) private var sizeClass
-  @State private var keys = SourceEditor.Keys()
   @State private var draft = ""
   @FocusState private var focused: Bool
   @State private var position = ScrollPosition(idType: UInt64.self)
@@ -21,7 +20,7 @@ struct Document: View {
       if let title = vault.newTitle {
         NewTitle(initial: title) { if let file = vault.current { submitTitle(file) } }
       } else if let writer = vault.autosave {
-        SourceEditor(keys: keys, document: writer, note: vault.current?.icon == "note")
+        SourceEditor(document: writer, note: vault.current?.icon == "note")
           .frame(maxWidth: Tokens.measure)
           .padding(.horizontal, Tokens.space4)
       } else if let file = vault.current {
@@ -57,47 +56,15 @@ struct Document: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       if vault.editing {
-        if let file = vault.current, vault.newTitle != nil {
-          ToolbarItem(placement: .confirmationAction) {
-            Button {
-              submitTitle(file)
-            } label: {
-              commandLabel(.done, "check")
-            }
-          }
+        if vertical, #available(iOS 27.1, *) {
+          ToolbarItem(placement: .topBarTrailing) {
+            done
+          }.axisBehavior(.verticalPreferred).visibilityPriority(.high)
         } else {
-          if vertical, #available(iOS 27.1, *) {
-            ToolbarItemGroup(placement: .topBarLeading) {
-              Button {
-                keys.perform(.undo)
-              } label: {
-                commandLabel(.undo, "undo")
-              }
-              Menu {
-                ForEach(keys.commands(note: vault.current?.icon == "note").dropFirst(), id: \.self)
-                { command in
-                  Button(text(key: command)) { keys.perform(command) }
-                }
-              } label: {
-                Text(verbatim: "Aa")
-              }.menuOrder(.fixed).accessibilityLabel(text(key: .format))
-            }.axisBehavior(.verticalPreferred)
-            ToolbarItem(placement: .topBarTrailing) {
-              done
-            }.axisBehavior(.verticalPreferred).visibilityPriority(.high)
-          } else {
-            if !vault.history.isEmpty {
-              ToolbarItem(placement: .topBarLeading) { travel(back: true) }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-              Button {
-                searching = true
-              } label: {
-                commandLabel(.search, "search")
-              }
-            }
-            ToolbarItem(placement: .confirmationAction) { done }
+          if vault.newTitle == nil && !vault.history.isEmpty {
+            ToolbarItem(placement: .topBarLeading) { travel(back: true) }
           }
+          ToolbarItem(placement: .confirmationAction) { done }
         }
       } else if vault.adding {
         ToolbarItem(placement: .cancellationAction) {
@@ -189,7 +156,11 @@ struct Document: View {
 
   private var done: some View {
     Button {
-      vault.finishEditing()
+      if vault.newTitle != nil, let file = vault.current {
+        submitTitle(file)
+      } else {
+        vault.finishEditing()
+      }
     } label: {
       commandLabel(.done, "check")
     }
@@ -236,11 +207,10 @@ struct Document: View {
   }
 
   private func cancel() {
-    if draft != (vault.adding ? "" : vault.source) { confirming = true } else { discard() }
+    if !draft.isEmpty { confirming = true } else { discard() }
   }
 
   private func discard() {
-    vault.editing = false
     vault.adding = false
     focused = false
   }
@@ -265,6 +235,10 @@ private struct NewTitle: View {
   @Environment(Vault.self) var vault
   @Environment(\.colors) var colors
   @FocusState private var focused: Bool
+  @Environment(Typography.self) private var fonts
+  @Environment(\.displayScale) private var scale
+  @ScaledMetric(relativeTo: .body) private var bodyPoints: CGFloat = 17
+  @State private var width: CGFloat = 0
   @State private var selection: TextSelection?
   let initial: String
   let submit: () -> Void
@@ -274,7 +248,18 @@ private struct NewTitle: View {
       text(key: .title), text: Binding(get: { vault.newTitle ?? "" }, set: { vault.newTitle = $0 }),
       selection: $selection
     )
-    .font(.title.bold()).tint(Color(rgba: colors.accent)).focused($focused)
+    .font(
+      Font(
+        Heading.fittedFont(
+          fonts, serif: fonts.serifTitle, scale: scale, bodyPoints: bodyPoints,
+          chunks: Heading.words(AttributedString(initial)), width: width))
+    )
+    .onGeometryChange(for: CGFloat.self) {
+      $0.size.width
+    } action: {
+      width = $0
+    }
+    .tint(Color(rgba: colors.accent)).focused($focused)
     .submitLabel(.next).onSubmit(submit)
     .padding(Tokens.space6).frame(
       maxWidth: Tokens.measure, maxHeight: .infinity, alignment: .topLeading

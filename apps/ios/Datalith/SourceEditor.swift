@@ -4,13 +4,12 @@ struct SourceEditor: UIViewRepresentable {
   @Environment(Typography.self) var fonts
   @Environment(\.colors) var colors
   @Environment(\.isEnabled) var enabled
-  @Environment(\.usesVerticalBar) private var vertical
+  @Environment(\.horizontalSizeClass) private var sizeClass
   @ScaledMetric(relativeTo: .body) private var bodyPoints: CGFloat = 17
-  let keys: Keys
   let document: Autosave
   let note: Bool
 
-  func makeCoordinator() -> Coordinator { Coordinator(document, note: note, keys: keys) }
+  func makeCoordinator() -> Coordinator { Coordinator(document, note: note) }
 
   func makeUIView(context: Context) -> UITextView {
     let view = UITextView(usingTextLayoutManager: true)
@@ -21,47 +20,49 @@ struct SourceEditor: UIViewRepresentable {
     view.selectedRange = document.selection
     let coordinator = context.coordinator
     view.delegate = coordinator
-    keys.view = view
-    view.inputAccessoryView = vertical ? nil : coordinator.toolbar
+    view.inputAccessoryView = coordinator.toolbar
     coordinator.toolbar.sizeToFit()
-    coordinator.update(view)
-    DispatchQueue.main.async {
-      view.becomeFirstResponder()
-      view.scrollRangeToVisible(view.selectedRange)
-    }
     return view
   }
 
   func updateUIView(_ view: UITextView, context: Context) {
     if view.isEditable != enabled { view.isEditable = enabled }
-    if vertical != (view.inputAccessoryView == nil) {
-      view.inputAccessoryView = vertical ? nil : context.coordinator.toolbar
-      view.reloadInputViews()
-    }
     let face = note ? fonts.reading : fonts.code
     view.font =
       UIFont(name: face.postScriptName(bold: false), size: bodyPoints)
       ?? .preferredFont(forTextStyle: .body)
     view.tintColor = UIColor(Color(rgba: colors.accent))
     view.textColor = UIColor(Color(rgba: colors.text))
-    context.coordinator.toolbar.tintColor = view.textColor
-    context.coordinator.update(view)
+    let coordinator = context.coordinator
+    coordinator.toolbar.tintColor = view.textColor
+    coordinator.update(view)
+    if enabled && coordinator.sizeClass != sizeClass {
+      coordinator.sizeClass = sizeClass
+      // Collapsing the split view can resign the editor during the transition.
+      DispatchQueue.main.async {
+        guard view.window != nil, view.isEditable,
+          view.findInteraction?.isFindNavigatorVisible != true
+        else { return }
+        view.becomeFirstResponder()
+        view.scrollRangeToVisible(view.selectedRange)
+      }
+    }
   }
 
   @MainActor final class Coordinator: NSObject, UITextViewDelegate {
     let toolbar = UIToolbar()
     let note: Bool
     let document: Autosave
+    var sizeClass: UserInterfaceSizeClass?
     private var list: Bool?
-    let keys: Keys
-    init(_ document: Autosave, note: Bool, keys: Keys) {
+    init(_ document: Autosave, note: Bool) {
       self.note = note
-      self.keys = keys
       self.document = document
     }
 
     func textViewDidChange(_ view: UITextView) {
       document.edit(view.text)
+      view.scrollRangeToVisible(view.selectedRange)
       update(view)
     }
 
@@ -79,7 +80,6 @@ struct SourceEditor: UIViewRepresentable {
         current.range(of: #"^\s*(?:[-*+]|\d+[.)])\s"#, options: .regularExpression) != nil
       guard list != inList else { return }
       list = inList
-      keys.inList = inList
       func action(_ command: TextKey) -> UIAction {
         var title = text(key: command)
         var icon: UIImage?
@@ -88,44 +88,32 @@ struct SourceEditor: UIViewRepresentable {
         case .italic: title = "I"
         case .heading: title = "H"
         case .redo: icon = Pixel("undo").artworkImage.withHorizontallyFlippedOrientation()
-        default: icon = Pixel(Keys.icon(command)).artworkImage
+        default: icon = Pixel(Self.icon(command)).artworkImage
         }
         icon?.accessibilityLabel = text(key: command)
-        let action = UIAction(title: title, image: icon) { [weak keys] _ in keys?.perform(command) }
+        let action = UIAction(title: title, image: icon) { [weak view] _ in
+          if let view, view.isEditable { Self.perform(command, in: view) }
+        }
         action.accessibilityLabel = text(key: command)
         return action
       }
-      func group(_ commands: [TextKey]) -> UIBarButtonItem {
-        let control = UISegmentedControl(frame: .zero, actions: commands.map(action))
-        control.isMomentary = true
-        for index in commands.indices {
-          control.setWidth(Tokens.rowIos - Tokens.space1, forSegmentAt: index)
-        }
-        let item = UIBarButtonItem(customView: control)
-        item.hidesSharedBackground = true
-        item.isPaddingRemoved = true
-        return item
-      }
-      var items = [group([.undo, .redo])]
-      if note {
-        items.append(group([.bold, .italic, .link]))
-        items.append(group(inList ? [.outdent, .indent] : [.heading, .addTask]))
-      }
-      items.append(UIBarButtonItem(primaryAction: action(.findInNote)))
-      toolbar.items = items
-    }
-  }
-
-  @MainActor @Observable final class Keys {
-    @ObservationIgnored weak var view: UITextView?
-    var inList = false
-    func commands(note: Bool) -> [TextKey] {
       var commands: [TextKey] = [.undo, .redo]
       if note {
         commands += [.bold, .italic, .link]
-        commands += inList ? [.outdent, .indent] : [.heading, .addTask]
+        commands += inList ? [.indent, .outdent] : [.heading, .addTask]
       }
-      return commands + [.findInNote]
+      commands.append(.findInNote)
+
+      // One momentary group keeps UIKit from moving individual keys into overflow.
+      let control = UISegmentedControl(frame: .zero, actions: commands.map(action))
+      control.isMomentary = true
+      for index in commands.indices {
+        control.setWidth(Tokens.rowIos - Tokens.space1, forSegmentAt: index)
+      }
+      let item = UIBarButtonItem(customView: control)
+      item.hidesSharedBackground = true
+      item.isPaddingRemoved = true
+      toolbar.items = [item]
     }
 
     static func icon(_ key: TextKey) -> String {
@@ -139,8 +127,7 @@ struct SourceEditor: UIViewRepresentable {
       }
     }
 
-    func perform(_ key: TextKey) {
-      guard let view, view.isEditable else { return }
+    private static func perform(_ key: TextKey, in view: UITextView) {
       switch key {
       case .undo: view.undoManager?.undo()
       case .redo: view.undoManager?.redo()

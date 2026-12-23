@@ -91,16 +91,11 @@ struct Heading: View {
 
   var body: some View {
     let serif = !brand && (level == 0 ? fonts.serifTitle : fonts.serifHeadings)
-    let base: CGFloat = level == 0 ? 36 : (level == 1 ? 27 : 18)
-    let unit = 9 / scale
-    let minimum = ceil(18 / unit)
-    let scaled = base * bodyPoints / 17
-    let name = serif ? fonts.title.postScriptName(bold: true) : "PixeloidSans-Bold"
     let available = width > 0 ? width : Tokens.measure
-    let chunks = words
-    let initial = max(minimum, (scaled / unit).rounded())
-    let font = fittedFont(
-      name, chunks: chunks, available: available, steps: initial, minimum: minimum, unit: unit)
+    let chunks = Self.words(value)
+    let font = Self.fittedFont(
+      fonts, serif: serif, scale: scale, bodyPoints: bodyPoints, chunks: chunks, width: width,
+      level: level)
     let lines = wrap(chunks, font: font, available: available)
     let heading = Text(lines.text).font(Font(font))
       .lineHeight(serif ? nil : .exact(points: font.pointSize / 9 * (lines.wrapped ? 13 : 11)))
@@ -121,7 +116,7 @@ struct Heading: View {
   }
 
   // Keep the separator with its word, preserving links and emphasis across line breaks.
-  private var words: [AttributedString] {
+  static func words(_ value: AttributedString) -> [AttributedString] {
     var start = value.startIndex
     var result: [AttributedString] = []
     for i in value.characters.indices where " .-_".contains(value.characters[i]) {
@@ -133,15 +128,21 @@ struct Heading: View {
     return result
   }
 
-  private func measure(_ part: AttributedString, _ font: UIFont) -> CGFloat {
+  private static func measure(_ part: AttributedString, _ font: UIFont) -> CGFloat {
     (String(part.characters) as NSString).size(withAttributes: [.font: font]).width
   }
 
-  private func fittedFont(
-    _ name: String, chunks: [AttributedString], available: CGFloat, steps: CGFloat,
-    minimum: CGFloat, unit: CGFloat
+  static func fittedFont(
+    _ fonts: Typography, serif: Bool, scale: CGFloat, bodyPoints: CGFloat,
+    chunks: [AttributedString], width: CGFloat, level: UInt32 = 0
   ) -> UIFont {
-    var steps = steps
+    let base: CGFloat = level == 0 ? 36 : (level == 1 ? 27 : 18)
+    let unit = 9 / scale
+    let minimum = ceil(18 / unit)
+    let scaled = base * bodyPoints / 17
+    let name = serif ? fonts.title.postScriptName(bold: true) : "PixeloidSans-Bold"
+    let available = width > 0 ? width : Tokens.measure
+    var steps = max(minimum, (scaled / unit).rounded())
     while true {
       let points = steps * unit
       let font = UIFont(name: name, size: points) ?? UIFont.boldSystemFont(ofSize: points)
@@ -158,7 +159,7 @@ struct Heading: View {
     var wrapped = false
     var overflow = false
     for part in chunks {
-      let length = measure(part, font)
+      let length = Self.measure(part, font)
       if used > 0 && used + length > available {
         if result.characters.last == " " { result.characters.removeLast() }
         result += AttributedString("\n")
