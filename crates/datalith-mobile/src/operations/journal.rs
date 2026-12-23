@@ -183,6 +183,14 @@ fn read_plan(path: &Path) -> Result<MovePlan, VaultError> {
     })
 }
 
+fn matches_links(occurrences: &[links::LinkOccurrence], targets: &Targets) -> bool {
+    targets.iter().all(|(ordinal, value)| {
+        occurrences
+            .get(*ordinal)
+            .is_some_and(|link| link.target == *value)
+    })
+}
+
 pub(super) fn apply_links(
     vault: &MobileVault,
     changes: &[Change],
@@ -194,17 +202,10 @@ pub(super) fn apply_links(
         let update = || {
             let content = vault.read_text(target.clone())?;
             let occurrences = links::occurrences(&content);
-            let matches = |targets: &Targets| {
-                targets.iter().all(|(ordinal, value)| {
-                    occurrences
-                        .get(*ordinal)
-                        .is_some_and(|link| link.target == *value)
-                })
-            };
-            if matches(replacements) {
+            if matches_links(&occurrences, replacements) {
                 return Ok(());
             }
-            if !matches(expected) {
+            if !matches_links(&occurrences, expected) {
                 return Err(VaultError::Conflict);
             }
             let rewritten = links::rewrite(&content, replacements);
@@ -427,15 +428,43 @@ impl MobileCatalog {
     /// # Errors
     /// Requires a writable provider and access to the private journal.
     pub fn acknowledge_relocation(&self, paths: &[String]) -> Result<bool, VaultError> {
-        let _guard = self.vault()?.writable()?;
+        let vault = self.vault()?;
+        let _guard = vault.writable()?;
         let _lock = self.operation_lock()?;
-        let Some(notice) = self.oldest_notice()? else {
-            return Ok(false);
-        };
-        if reported_paths(&notice)? != paths {
+        if let Some(notice) = self.oldest_notice()? {
+            if reported_paths(&notice)? != paths {
+                return Ok(false);
+            }
+            fs::remove_file(notice).map_err(unavailable)?;
+            return Ok(true);
+        }
+        let journal = self.index.root().join("relocation.json");
+        if !journal.try_exists().map_err(unavailable)? || reported_paths(&journal)? != paths {
             return Ok(false);
         }
-        fs::remove_file(notice).map_err(unavailable)?;
+        // Never retire a temporary rename or a backlink that can still be replayed.
+        let (from, to, folder, changes, stage) = read_plan(&journal)?;
+        let entries = vault.entries()?;
+        let Some(after) = super::listed_path(&entries, &to, folder)? else {
+            return Ok(false);
+        };
+        if super::listed_path(&entries, &from, folder)?.is_some()
+            || entries.iter().any(|e| stage.as_ref() == Some(&e.path))
+        {
+            return Ok(false);
+        }
+        for (target, expected, replacements) in changes {
+            let path = super::rebase(&target, &to, &after);
+            let Ok(content) = vault.read_text(path) else {
+                return Ok(false);
+            };
+            let occurrences = links::occurrences(&content);
+            if matches_links(&occurrences, &expected) && !matches_links(&occurrences, &replacements)
+            {
+                return Ok(false);
+            }
+        }
+        self.finish_move()?;
         Ok(true)
     }
 }

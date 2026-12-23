@@ -396,6 +396,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_interrupted_restore();
     check_reopening();
     check_superseded_move();
+    check_dismissed_move();
     check_undo_selection(&data);
     check_stage_cleanup();
     check_retained_copy(&data);
@@ -2333,6 +2334,46 @@ fn check_extensionless_links() {
             Some(expected)
         );
     }
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_dismissed_move() {
+    let dir = scratch("dismiss-move");
+    fs::write(dir.join("Old.md"), "original").unwrap();
+    let links = dir.join("Links.md");
+    fs::write(&links, "[[Old]]").unwrap();
+    let reopen = || {
+        let catalog = Arc::new(MobileVault::new(
+            Box::new(Directory {
+                root: dir.clone(),
+                lost_reply: true.into(),
+                ..Directory::default()
+            }),
+            false,
+        ))
+        .open_catalog("dismiss-move")
+        .unwrap();
+        assert_eq!(wait(&catalog), IndexState::Ready);
+        catalog
+    };
+    let catalog = reopen();
+    assert!(catalog.rename_item("Old.md", "lost").is_err());
+    let active = catalog.pending_relocation().unwrap();
+    assert_eq!(active, ["Old.md", "lost.md", "Links.md"]);
+    assert!(!catalog.acknowledge_relocation(&active).unwrap());
+    drop(catalog);
+    fs::write(&links, "[[External]]").unwrap();
+    let catalog = reopen();
+    assert_eq!(catalog.pending_relocation().unwrap(), active);
+    assert!(!catalog.acknowledge_relocation(&["stale".into()]).unwrap());
+    assert!(catalog.acknowledge_relocation(&active).unwrap());
+    assert_eq!(catalog.pending_relocation().unwrap(), Vec::<String>::new());
+    drop(catalog);
+    fs::write(&links, "[[Old]]").unwrap();
+    let catalog = reopen();
+    assert_eq!(catalog.pending_relocation().unwrap(), Vec::<String>::new());
+    assert_eq!(fs::read_to_string(links).unwrap(), "[[Old]]");
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }
