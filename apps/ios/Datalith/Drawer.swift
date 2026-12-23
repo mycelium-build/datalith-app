@@ -11,6 +11,7 @@ struct Drawer: View {
   @Binding var switching: Bool
   @Binding var settings: Bool
   @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.verticalSizeClass) private var heightClass
   @State private var kind: TextKey = .newNote
   @State private var creating = false
   @State private var name = ""
@@ -89,6 +90,9 @@ struct Drawer: View {
   }
 
   var body: some View {
+    let large = typeSize.isAccessibilitySize
+    let stack = large && heightClass != .compact
+    let footer = stack ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
     VStack(alignment: .leading, spacing: 0) {
       Heading(AttributedString(text(key: .files)), brand: true).padding(.vertical, Tokens.space6)
       @Bindable var vault = vault
@@ -130,21 +134,23 @@ struct Drawer: View {
                   vault.select(item)
                 }
               } label: {
-                HStack(spacing: Tokens.space3) {
+                HStack(spacing: large ? Tokens.space1 : Tokens.space3) {
                   Pixel(open ? "folder-open" : item.icon)
-                  Text(item.title).lineLimit(typeSize.isAccessibilitySize ? 1 : nil).truncationMode(
-                    .middle
-                  ).foregroundStyle(
-                    Color(
-                      rgba: selected
-                        ? colors.textLink
-                        : item.folder || item.readable ? colors.text : colors.textMuted))
-                  Spacer()
+                  Text(item.title)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, Tokens.space2)
+                    .foregroundStyle(
+                      Color(
+                        rgba: selected
+                          ? colors.textLink
+                          : item.folder || item.readable ? colors.text : colors.textMuted))
                   if item.folder {
                     Pixel(open ? "chevron-down" : "chevron-right", Tokens.iconSm)
                   }
                 }.padding(.leading, CGFloat(item.path.filter { $0 == "/" }.count) * Tokens.iconMd)
-                  .padding(.horizontal, Tokens.space3).frame(
+                  .padding(.horizontal, large ? Tokens.space1 : Tokens.space3).frame(
                     minHeight: Tokens.space12 + Tokens.space1
                   )
                   .background(selected ? Color(rgba: colors.selection) : .clear).contentShape(
@@ -162,13 +168,13 @@ struct Drawer: View {
           }
       }
       Divider()
-      HStack(spacing: 0) {
+      footer {
         Button {
           switching = true
         } label: {
           HStack {
             Pixel("folder")
-            Text(vault.name).lineLimit(1).truncationMode(.middle)
+            Text(vault.name).lineLimit(stack ? 2 : 1).multilineTextAlignment(.leading).truncationMode(.middle)
             Spacer()
             VStack {
               Pixel("chevron-up", Tokens.iconSm)
@@ -176,60 +182,63 @@ struct Drawer: View {
             }
           }.frame(minHeight: Tokens.rowIos).contentShape(Rectangle())
         }
-        if !vault.readOnly && !vault.editing {
-          Menu {
-            ForEach([TextKey.newNote, .newFolder, .newTasks, .newBase], id: \.self) { key in
-              Button {
-                create(key, at: "")
-              } label: {
-                Label {
-                  Text(text(key: key))
-                } icon: {
-                  Pixel(
-                    key == .newFolder
-                      ? "folder" : key == .newBase ? "base" : key == .newTasks ? "todo" : "note"
-                  ).image
-                }
-              }
-            }
-            if let newest = vault.undoOptions.first {
-              Divider()
-              Button {
-                vault.perform(.restore(newest.id))
-              } label: {
-                Label {
-                  Text(text(key: .undo) + " " + newest.path)
-                } icon: {
-                  Pixel("undo").image
-                }
-              }
-              if vault.undoOptions.count > 1 || newest.obstacle != nil {
-                Menu(text(key: .undoOptions)) {
-                  ForEach(vault.undoOptions, id: \.id) { item in
-                    Button {
-                      vault.perform(.restore(item.id))
-                    } label: {
-                      Text(item.path)
-                      if let reason = item.obstacle { Text(reason) }
-                    }
+        HStack(spacing: 0) {
+          if stack { Spacer() }
+          if !vault.readOnly && !vault.editing {
+            Menu {
+              ForEach([TextKey.newNote, .newFolder, .newTasks, .newBase], id: \.self) { key in
+                Button {
+                  create(key, at: "")
+                } label: {
+                  Label {
+                    Text(text(key: key))
+                  } icon: {
+                    Pixel(
+                      key == .newFolder
+                        ? "folder" : key == .newBase ? "base" : key == .newTasks ? "todo" : "note"
+                    ).image
                   }
-                }.menuOrder(.fixed)
+                }
               }
+              if let newest = vault.undoOptions.first {
+                Divider()
+                Button {
+                  vault.perform(.restore(newest.id))
+                } label: {
+                  Label {
+                    Text(text(key: .undo) + " " + newest.path)
+                  } icon: {
+                    Pixel("undo").image
+                  }
+                }
+                if vault.undoOptions.count > 1 || newest.obstacle != nil {
+                  Menu(text(key: .undoOptions)) {
+                    ForEach(vault.undoOptions, id: \.id) { item in
+                      Button {
+                        vault.perform(.restore(item.id))
+                      } label: {
+                        Text(item.path)
+                        if let reason = item.obstacle { Text(reason) }
+                      }
+                    }
+                  }.menuOrder(.fixed)
+                }
+              }
+            } label: {
+              Pixel("plus").frame(width: Tokens.rowIos, height: Tokens.rowIos)
             }
-          } label: {
-            Pixel("plus").frame(width: Tokens.rowIos, height: Tokens.rowIos)
+            .menuOrder(.fixed).accessibilityLabel(text(key: .create))
           }
-          .menuOrder(.fixed).accessibilityLabel(text(key: .create))
+          Button {
+            vault.drawer = false
+            settings = true
+          } label: {
+            Pixel("gear").frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(Rectangle())
+          }
+          .accessibilityLabel(text(key: .settings))
         }
-        Button {
-          vault.drawer = false
-          settings = true
-        } label: {
-          Pixel("gear").frame(width: Tokens.rowIos, height: Tokens.rowIos).contentShape(Rectangle())
-        }
-        .accessibilityLabel(text(key: .settings))
       }.disabled(vault.editing).padding(.vertical, Tokens.space2)
-    }.padding(.horizontal, Tokens.space4).background(Color(rgba: colors.surface).ignoresSafeArea())
+    }.padding(.horizontal, large ? Tokens.space2 : Tokens.space4).background(Color(rgba: colors.surface).ignoresSafeArea())
       .font(fonts.interface.font()).buttonStyle(.plain)
       .sheet(item: $moving) { MoveSheet(entry: $0) }
       .alert(text(key: renaming == nil ? kind : .rename), isPresented: $creating) {
