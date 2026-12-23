@@ -394,7 +394,7 @@ struct Reader: View {
   }
 
   @ViewBuilder private func inlineContent<Label: View>(
-    _ parts: [NoteSpan], rendered: NoteRequest, table: Bool = false,
+    _ parts: [NoteSpan], rendered: NoteRequest, table: Bool = false, codeSize: CGFloat = 15,
     @ViewBuilder label: @escaping (AttributedString, ((Int, CGFloat) -> Void)?) -> Label
   ) -> some View {
     if parts.contains(where: { $0.media != nil }) {
@@ -408,19 +408,19 @@ struct Reader: View {
               .id(ImageKey(destination: destination, cache: ObjectIdentifier(media)))
           } else if i == 0 || parts[i - 1].media != nil {
             let run = parts[i...].prefix { $0.media == nil }
-            label(formatted(Array(run)), action(Array(run), rendered: rendered, table: table))
+            label(formatted(Array(run), codeSize: codeSize), action(Array(run), rendered: rendered, table: table))
           }
         }
       }
     } else {
-      label(formatted(parts), action(parts, rendered: rendered, table: table))
+      label(formatted(parts, codeSize: codeSize), action(parts, rendered: rendered, table: table))
     }
   }
 
   @ViewBuilder private func block(_ block: NoteBlock, rendered: NoteRequest) -> some View {
     switch block.content {
     case .heading(let level, let parts):
-      inlineContent(parts, rendered: rendered) { Heading($0, level: level, write: $1) }
+      inlineContent(parts, rendered: rendered, codeSize: 17) { Heading($0, level: level, write: $1) }
     case .paragraph(let parts):
       inlineContent(parts, rendered: rendered) {
         Text($0).font(fonts.reading.font()).lineSpacing(Tokens.space1).writeOnTap(String($0.characters), $1)
@@ -482,7 +482,7 @@ struct Reader: View {
     return URL(string: "vault://\(kind)/\(Data(target.utf8).base64EncodedString())")
   }
 
-  private func formatted(_ parts: [NoteSpan]) -> AttributedString {
+  private func formatted(_ parts: [NoteSpan], codeSize: CGFloat) -> AttributedString {
     var result = AttributedString()
     for run in parts {
       var part = AttributedString(run.value)
@@ -491,7 +491,7 @@ struct Reader: View {
       if run.styles.contains(.emphasis) { traits.insert(.emphasized) }
       if !traits.isEmpty { part.inlinePresentationIntent = traits }
       if run.styles.contains(.code) {
-        part.font = fonts.code.font(15)
+        part.font = fonts.code.font(codeSize)
         part.backgroundColor = Color(rgba: colors.surfaceSunken)
       }
       if let target = run.link {

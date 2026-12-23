@@ -193,9 +193,11 @@ struct SourceEditor: UIViewRepresentable {
             sourceStart: block.sourceStart, sourceEnd: block.sourceEnd, limit: storage.length)
           else { continue }
           var face = baseFont
+          var inlineCode = code
           let spans: [NoteSpan]
           switch block.content {
           case .heading(let level, let parts):
+            inlineCode = code.withSize(points)
             face = Heading.fittedFont(
               fonts, serif: fonts.serifHeadings, scale: view.traitCollection.displayScale,
               bodyPoints: points,
@@ -216,7 +218,7 @@ struct SourceEditor: UIViewRepresentable {
             guard let inner = NSRange(
               sourceStart: span.sourceStart, sourceEnd: span.sourceEnd, limit: storage.length)
             else { continue }
-            var run = span.styles.contains(.code) ? code : face
+            var run = span.styles.contains(.code) ? inlineCode : face
             var traits = run.fontDescriptor.symbolicTraits
             if span.styles.contains(.strong) { traits.insert(.traitBold) }
             if span.styles.contains(.emphasis) { traits.insert(.traitItalic) }

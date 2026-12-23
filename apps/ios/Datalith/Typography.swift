@@ -49,8 +49,7 @@ enum Face: String, CaseIterable {
   }
   var serifHeadings: Bool {
     get {
-      values["serifHeadings"].flatMap(Bool.init)
-        ?? (UserDefaults.standard.object(forKey: "serifHeadings") as? Bool) ?? true
+      values["serifHeadings"].flatMap(Bool.init) ?? UserDefaults.standard.bool(forKey: "serifHeadings")
     }
     set { store("serifHeadings", String(newValue)) }
   }
@@ -158,7 +157,7 @@ struct Heading: View {
   ) -> UIFont {
     let base: CGFloat = level == 0 ? 36 : (level == 1 ? 27 : 18)
     let unit = 9 / scale
-    let minimum = ceil(18 / unit)
+    let minimum = ceil(max(18, bodyPoints) / unit)
     let scaled = base * bodyPoints / 17
     let name = serif ? fonts.title.postScriptName(bold: true) : "PixeloidSans-Bold"
     let available = width > 0 ? width : Tokens.measure
