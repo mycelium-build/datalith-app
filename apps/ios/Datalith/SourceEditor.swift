@@ -189,30 +189,35 @@ struct SourceEditor: UIViewRepresentable {
       if commands.isEmpty { configure(view, inList: false) }
       contextTask = Task { [weak self, weak view, catalog, path, note] in
         let result = await Task.detached {
-          let inList = note && (catalog?.reader(current: path, source: source).blocks.contains {
-            if case .item = $0.content { return $0.sourceStart <= start && start <= $0.sourceEnd }
-            return false
-          } == true)
+          let styles = activeStyles(source: source, start: start, end: end)
+          let inList = styles.list
           let indentation = inList ? listIndentation(source: source, start: start, end: end) : nil
           let links =
             note && start == end
             ? catalog?.linkSuggestions(current: path, source: source, cursor: start) : nil
-          return (inList, indentation, links ?? [])
+          return (styles, indentation, links ?? [])
         }.value
         guard !Task.isCancelled, let self, let view, document.editor === view,
           range == view.selectedRange, source.utf8.elementsEqual(view.text.utf8)
         else { return }
-        let (inList, indentation, links) = result
-        configure(view, inList: inList)
+        let (styles, indentation, links) = result
+        configure(view, inList: styles.list)
         for (command, button) in buttons {
           switch command {
           case .undo: button.isEnabled = view.undoManager?.canUndo == true
           case .redo: button.isEnabled = view.undoManager?.canRedo == true
           case .indent: button.isEnabled = indentation?.canIndent == true
           case .outdent: button.isEnabled = indentation?.canOutdent == true
+          case .bold: button.isSelected = styles.bold
+          case .italic: button.isSelected = styles.italic
+          case .heading: button.isSelected = styles.heading
+          case .addTask: button.isSelected = styles.task
+          case .link: button.isSelected = styles.link
           default: break
           }
           button.tintColor = button.isSelected ? accent : toolbar.tintColor
+          button.layer.borderWidth = button.isSelected ? Tokens.focusWidth : 0
+          button.layer.borderColor = accent.cgColor
           button.backgroundColor =
             button.isSelected ? accent.withAlphaComponent(Tokens.opacityDisabled) : .clear
         }
