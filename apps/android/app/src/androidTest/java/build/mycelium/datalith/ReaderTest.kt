@@ -114,7 +114,7 @@ class ReaderTest {
         }
     }
 
-    @Test fun headingsRespectHorizontalScrollAndMoveTheCaret() {
+    @Test fun swipingLeftKeepsTheNoteInPlaceAndTablesStillScroll() {
         val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
         val context = compose.activity
         start(context.filesDir.path)
@@ -141,7 +141,6 @@ class ReaderTest {
                     }
                 }
             }
-            val headings = text(TextKey.OUTLINE)
             fun waitFor(label: String) {
                 compose.waitUntil(10_000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
             }
@@ -149,40 +148,20 @@ class ReaderTest {
             val table = compose.onNode(hasScrollAction() and !hasScrollToIndexAction() and hasAnyDescendant(hasText("Country")))
             table.performTouchInput { swipeLeft() }
             compose.onNodeWithText("Miles").assertIsDisplayed()
-            assertFalse(vault.showOutline)
-            fun left() = compose.onRoot().performTouchInput {
+            val first = compose.onNodeWithText("First")
+            val before = first.fetchSemanticsNode().positionInRoot
+            compose.onRoot().performTouchInput {
                 swipe(Offset(width * .85f, height * .42f), Offset(width * .1f, height * .42f), 250)
             }
-            left()
-            compose.waitUntil(5_000) { vault.showOutline }
-            assertFalse(vault.editing || vault.showFiles)
-            compose.onNodeWithText("First").assertIsSelected()
-            compose.onNodeWithText("Last").performClick()
-            compose.waitUntil(5_000) { !vault.showOutline }
-            compose.onNodeWithText("Here").assertIsDisplayed()
-            compose.onNodeWithContentDescription(headings).performClick()
-            compose.onNodeWithText(headings).performClick()
-            compose.waitUntil(5_000) { vault.showOutline }
-            compose.onNodeWithText("Last").assertIsSelected()
-            compose.onRoot().performTouchInput {
-                swipe(Offset(width * .25f, height * .42f), Offset(width * .9f, height * .42f), 250)
-            }
-            compose.waitUntil(5_000) { !vault.showOutline }
-            assertFalse(vault.showFiles)
-            compose.onNodeWithContentDescription(text(TextKey.EDIT)).performClick()
-            compose.waitUntil(10_000) { vault.editing }
             compose.waitForIdle()
-            left()
-            compose.waitUntil(5_000) { vault.showOutline }
-            compose.onNodeWithText("First").performClick()
-            compose.waitUntil(5_000) { !vault.showOutline && vault.editor?.field?.selection?.start == 0 }
-            compose.runOnIdle { vault.finishEditing() }
-            compose.waitUntil(10_000) { !vault.busy && !vault.editing }
+            assertFalse(vault.editing || vault.showFiles)
+            assertEquals(before, first.fetchSemanticsNode().positionInRoot)
+            compose.onNodeWithContentDescription(text(TextKey.SHARE)).assertIsDisplayed()
             compose.runOnIdle { expanded.value = true }
-            waitFor(headings)
-            compose.onNodeWithText(headings).assertIsDisplayed()
+            waitFor("Country")
             compose.onNodeWithText("Country").assertIsDisplayed()
-            assertFalse(vault.showOutline)
+            compose.onNodeWithText("First").assertIsDisplayed()
+            compose.onNodeWithContentDescription(text(TextKey.SHARE)).assertIsDisplayed()
         } finally {
             compose.runOnUiThread { vault.close(); scope.cancel() }
             folder.delete(path, source.toByteArray())

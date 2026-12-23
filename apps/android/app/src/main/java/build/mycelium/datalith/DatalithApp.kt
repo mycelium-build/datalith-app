@@ -117,7 +117,7 @@ internal fun Workspace(vault: Vault, open: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth.value >= 840
         LaunchedEffect(wide) { if (wide) vault.showFiles = false }
-        PredictiveBackHandler(enabled = (wide || !vault.showFiles) && !vault.composing && !vault.searching && !vault.showOutline) { progress ->
+        PredictiveBackHandler(enabled = (wide || !vault.showFiles) && !vault.composing && !vault.searching) { progress ->
             progress.collect {}
             vault.home()
         }
@@ -130,8 +130,7 @@ internal fun Workspace(vault: Vault, open: () -> Unit) {
                 }
                 VerticalDivider()
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-                    val limit = if (vault.current?.icon == "note" && !vault.searching) Tokens.measure + Tokens.measure / 3 else Tokens.measure
-                    Box(Modifier.widthIn(max = limit)) { document() }
+                    Box(Modifier.widthIn(max = Tokens.measure)) { document() }
                 }
             }
         } else FileDrawer(vault, files = {

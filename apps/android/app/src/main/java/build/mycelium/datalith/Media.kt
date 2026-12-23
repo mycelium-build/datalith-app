@@ -133,7 +133,7 @@ internal fun Media(vault: Vault, images: Images, target: Destination, label: Str
     val inNote = layout == null && vault.current?.icon == "note"
     val remote = inNote && uri?.scheme.equals("https", true)
     var visible by remember(target) { mutableStateOf(false) }
-    val load = external == null || (remote && visible && vault.foreground && !vault.showFiles && !vault.showOutline)
+    val load = external == null || (remote && visible && vault.foreground && !vault.showFiles)
     val result = key(images, target, attempt) {
         produceState<Result<Bitmap>?>(null, load) {
             if (load && value == null) value = try {

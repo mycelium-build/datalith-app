@@ -62,28 +62,22 @@ private fun Vault.canDrag(): Boolean {
 @Composable
 internal fun FileDrawer(
     vault: Vault, files: @Composable () -> Unit, page: @Composable () -> Unit,
-    right: Boolean = false, enabled: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
-    val open = if (right) vault.showOutline else vault.showFiles
-    val direction = if (right) -1 else 1
-    val title = if (right) TextKey.OUTLINE else TextKey.FILES
+    val open = vault.showFiles
     val panel = remember { Panel(scope, open) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val pageFocus = remember { FocusRequester() }
     val fileFocus = remember { FocusRequester() }
     fun close() {
-        if (right) vault.showOutline = false else vault.showFiles = false
+        vault.showFiles = false
         panel.settle(false)
     }
     fun requestOpen() {
-        if (if (right) vault.showOutline else vault.showFiles) panel.settle(true)
+        if (vault.showFiles) panel.settle(true)
         else if (!vault.canDrag()) panel.settle(false)
-        else if (right) {
-            keyboard?.hide()
-            vault.showOutline = true
-        } else vault.flushDrawer {
+        else vault.flushDrawer {
             focus.clearFocus()
             keyboard?.hide()
             vault.showFiles = true
@@ -97,7 +91,7 @@ internal fun FileDrawer(
         if (open) {
             visited = true
             fileFocus.requestFocus()
-        } else if (visited && (!right || !vault.editing)) pageFocus.requestFocus()
+        } else if (visited) pageFocus.requestFocus()
     }
     val density = LocalDensity.current
     val keyboardHeight = WindowInsets.ime.getBottom(density)
@@ -111,9 +105,8 @@ internal fun FileDrawer(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 if (down.position.x !in edge..(size.width - edge) || !vault.canDrag()) return@awaitEachGesture
-                if (if (right) vault.showFiles else vault.showOutline) return@awaitEachGesture
-                if (right) vault.childForward = false else vault.childDrag = false
-                val startedOpen = if (right) vault.showOutline else vault.showFiles
+                vault.childDrag = false
+                val startedOpen = vault.showFiles
                 val tracker = VelocityTracker()
                 tracker.addPosition(down.uptimeMillis, down.position)
                 var lastMove = down.uptimeMillis
@@ -128,10 +121,10 @@ internal fun FileDrawer(
                             tracker.addPosition(change.uptimeMillis, change.position)
                         }
                         if (origin == null) {
-                            if ((if (right) vault.childForward else vault.childDrag) || !change.pressed || change.uptimeMillis - down.uptimeMillis >= 400 || !vault.canDrag()) break
+                            if (vault.childDrag || !change.pressed || change.uptimeMillis - down.uptimeMillis >= 400 || !vault.canDrag()) break
                             if (abs(delta.x) < viewConfiguration.touchSlop && abs(delta.y) < viewConfiguration.touchSlop) continue
                             if (abs(delta.x) <= 1.2f * abs(delta.y)) break
-                            if ((panel.position == 0f && direction * delta.x < 0) || (panel.position == 1f && direction * delta.x > 0)) break
+                            if ((panel.position == 0f && delta.x < 0) || (panel.position == 1f && delta.x > 0)) break
                             // A second down on selectable text can start word selection
                             // before the drag crosses slop. Drop its handles only once
                             // the drawer owns the gesture, even if it later snaps shut.
@@ -139,9 +132,9 @@ internal fun FileDrawer(
                             origin = panel.position
                         }
                         change.consume()
-                        panel.drag(origin + direction * delta.x / pixels)
+                        panel.drag(origin + delta.x / pixels)
                         if (!change.pressed) {
-                            val velocity = if (change.uptimeMillis - lastMove > 50) 0f else direction * tracker.calculateVelocity().x
+                            val velocity = if (change.uptimeMillis - lastMove > 50) 0f else tracker.calculateVelocity().x
                             val expand = if (abs(velocity) >= threshold) velocity > 0 else panel.position > .5f
                             origin = null
                             if (expand) requestOpen() else close()
@@ -153,10 +146,10 @@ internal fun FileDrawer(
                 }
             }
         }
-        Box(Modifier.fillMaxSize().then(if (enabled) gestures else Modifier)) {
+        Box(Modifier.fillMaxSize().then(gestures)) {
             Box(Modifier.fillMaxSize().focusRequester(pageFocus).focusable().then(
                 if (open) Modifier.clearAndSetSemantics {} else Modifier.semantics {
-                    if (enabled) customActions = listOf(CustomAccessibilityAction(text(if (right) title else TextKey.OPEN_DRAWER)) { requestOpen(); true })
+                    customActions = listOf(CustomAccessibilityAction(text(TextKey.OPEN_DRAWER)) { requestOpen(); true })
                 }
             )) { page() }
             val visible by remember { derivedStateOf { panel.position > 0f } }
@@ -166,10 +159,10 @@ internal fun FileDrawer(
                     contentDescription = text(TextKey.CLOSE)
                     onClick { close(); true }
                 }) { drawRect(scrim, alpha = panel.position * scrim.alpha) }
-                ModalDrawerSheet(Modifier.align(if (right) Alignment.CenterEnd else Alignment.CenterStart)
-                    .offset { IntOffset(((panel.position - 1f) * direction * pixels).roundToInt(), 0) }
+                ModalDrawerSheet(Modifier.align(Alignment.CenterStart)
+                    .offset { IntOffset(((panel.position - 1f) * pixels).roundToInt(), 0) }
                     .width(width).focusRequester(fileFocus).focusable().semantics {
-                        paneTitle = text(title)
+                        paneTitle = text(TextKey.FILES)
                         dismiss { close(); true }
                     }, drawerContainerColor = rgba(colors().surface)) {
                     files()
@@ -200,6 +193,5 @@ internal fun Modifier.reserveDrag(vault: Vault, scroll: androidx.compose.foundat
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             if (scroll == null || scroll.canScrollBackward) vault.childDrag = true
-            if (scroll == null || scroll.canScrollForward) vault.childForward = true
         }
     }
