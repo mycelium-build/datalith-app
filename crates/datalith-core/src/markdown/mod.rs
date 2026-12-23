@@ -87,6 +87,10 @@ impl Offsets {
 
 #[derive(Default)]
 pub struct SourcePositions {
+    /// Original byte ranges in reader order, including list items as blocks.
+    pub blocks: Vec<std::ops::Range<usize>>,
+    pub spans: Vec<std::ops::Range<usize>>,
+    pub cells: Vec<std::ops::Range<usize>>,
     /// Original byte offset of the opening bracket, one slot per list item in preorder.
     pub markers: Vec<Option<usize>>,
     /// Link and media destinations in preorder, with their original wiki syntax flag.
@@ -108,6 +112,15 @@ pub fn positioned_note(text: &str) -> PositionedNote {
     let prefix = text.len().saturating_sub(body.len());
     for offset in positions.markers.iter_mut().flatten() {
         *offset = offset.saturating_add(prefix);
+    }
+    for range in positions
+        .blocks
+        .iter_mut()
+        .chain(&mut positions.spans)
+        .chain(&mut positions.cells)
+    {
+        range.start = range.start.saturating_add(prefix);
+        range.end = range.end.saturating_add(prefix);
     }
     let properties =
         frontmatter.map_or_else(|| Ok(Vec::new()), |s| frontmatter::typed_properties(&s));
@@ -133,44 +146,70 @@ fn body_blocks(body: &str, mut positions: Option<&mut SourcePositions>) -> Vec<M
         | pulldown_cmark::Options::ENABLE_TABLES
         | pulldown_cmark::Options::ENABLE_TASKLISTS;
     let mut image_depth = 0usize;
+    let mut code = false;
+    let mut bounds = positions.as_ref().map(|_| Vec::new());
+    let original = |byte| quotes.original(links.original(byte));
     let mut events = pulldown_cmark::Parser::new_ext(&converted, options)
         .into_offset_iter()
         .map(|(event, range)| {
-            if let Some(info) = positions.as_deref_mut() {
-                match &event {
-                    Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) => {
-                        if image_depth == 0 {
-                            let original = normalized
-                                .get(links.original(range.start)..)
-                                .unwrap_or_default();
-                            info.targets.push((
-                                dest_url.to_string(),
-                                original.starts_with("[[") || original.starts_with("![["),
-                            ));
-                        }
-                        if matches!(event, Event::Start(Tag::Image { .. })) {
-                            image_depth = image_depth.saturating_add(1);
-                        }
-                    }
-                    Event::End(pulldown_cmark::TagEnd::Image) => {
-                        image_depth = image_depth.saturating_sub(1);
-                    }
-                    Event::Start(Tag::Item) => info.markers.push(None),
-                    Event::TaskListMarker(_) => {
-                        let pos = quotes.original(links.original(range.start));
-                        if let Some(slot) = info.markers.last_mut()
-                            && body.get(pos..pos.saturating_add(3)) == converted.get(range)
-                        {
-                            *slot = Some(pos);
-                        }
-                    }
-                    _ => {}
+            let Some(info) = positions.as_deref_mut() else {
+                return (event, range);
+            };
+            let source = original(range.start)..original(range.end);
+            match &event {
+                Event::Start(Tag::CodeBlock(_)) => code = true,
+                Event::End(pulldown_cmark::TagEnd::CodeBlock) => code = false,
+                Event::Start(Tag::TableCell) => info.cells.push(source.clone()),
+                Event::Text(_)
+                | Event::Html(_)
+                | Event::InlineHtml(_)
+                | Event::Code(_)
+                | Event::SoftBreak
+                | Event::HardBreak
+                | Event::Start(Tag::Image { .. })
+                    if image_depth == 0 && !code =>
+                {
+                    info.spans.push(source.clone());
                 }
+                _ => {}
             }
-            event
+            match &event {
+                Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) => {
+                    if image_depth == 0 {
+                        let original = normalized
+                            .get(links.original(range.start)..)
+                            .unwrap_or_default();
+                        info.targets.push((
+                            dest_url.to_string(),
+                            original.starts_with("[[") || original.starts_with("![["),
+                        ));
+                    }
+                    if matches!(event, Event::Start(Tag::Image { .. })) {
+                        image_depth = image_depth.saturating_add(1);
+                    }
+                }
+                Event::End(pulldown_cmark::TagEnd::Image) => {
+                    image_depth = image_depth.saturating_sub(1);
+                }
+                Event::Start(Tag::Item) => info.markers.push(None),
+                Event::TaskListMarker(_) => {
+                    let pos = quotes.original(links.original(range.start));
+                    if let Some(slot) = info.markers.last_mut()
+                        && body.get(pos..pos.saturating_add(3)) == converted.get(range)
+                    {
+                        *slot = Some(pos);
+                    }
+                }
+                _ => {}
+            }
+            (event, source)
         })
         .peekable();
-    parse::parse_blocks(&mut events, None)
+    let blocks = parse::parse_blocks(&mut events, None, &mut bounds);
+    if let Some(info) = positions {
+        info.blocks = bounds.unwrap_or_default();
+    }
+    blocks
 }
 
 #[cfg(test)]

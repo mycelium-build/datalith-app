@@ -345,6 +345,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     drop(docs);
     check_canonical_links();
     check_reader();
+    check_source_ranges();
     check_suggestions();
     check_case_rename();
     check_operations(&dir);
@@ -1823,4 +1824,84 @@ fn check_canonical_links() {
     );
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_source_ranges() {
+    use datalith_mobile::BlockContent as B;
+    let catalog = datalith_mobile::documentation_catalog().unwrap();
+    let source = "---\r\nkey: 🌲\r\n---\r\n# 🌙 **same** and *same*\r\n\r\n> > [[Réunion|**alias**]]\r\n> ![[pic.png]]\r\n\r\n- [x] same\r\n  - child\r\n\r\n| Head | Two |\r\n| --- | --- |\r\n| [read](Page) | 🌲 |\r\n| | `code` |\r\n\r\n~~~\r\nsame\r\n~~~\r\n\r\nlast \\* &amp; text";
+    let doc = catalog.reader("From.md", source);
+    let units = source.encode_utf16().collect::<Vec<_>>();
+    let slice = |a: u32, b: u32| {
+        String::from_utf16(
+            units
+                .get(usize::try_from(a).unwrap()..usize::try_from(b).unwrap())
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let mut seen = Vec::new();
+    let mut last = 0;
+    for block in doc.blocks {
+        let start = block.source_start;
+        let end = block.source_end;
+        let raw = slice(start, end);
+        assert!(start >= last && end > start, "{raw:?}");
+        last = start;
+        let spans = match block.content {
+            B::Heading { spans, .. } => {
+                assert!(raw.starts_with("# 🌙"));
+                spans
+            }
+            B::Paragraph { spans } => spans,
+            B::Item { checkbox: Some(c) } => {
+                assert_eq!(c.offset, c.source_start);
+                assert_eq!(slice(c.source_start, c.source_end), "[x]");
+                continue;
+            }
+            B::Table { headers, rows } => {
+                let cells = block
+                    .table_cells
+                    .iter()
+                    .map(|r| slice(r.start, r.end).trim().to_string())
+                    .collect::<Vec<_>>();
+                assert_eq!(cells, ["Head", "Two", "[read](Page)", "🌲", "", "`code`"]);
+                headers
+                    .into_iter()
+                    .chain(rows.into_iter().flatten())
+                    .flatten()
+                    .collect()
+            }
+            B::Code { .. } => {
+                assert!(raw.starts_with("~~~"));
+                continue;
+            }
+            _ => continue,
+        };
+        let mut previous = start;
+        for span in spans {
+            let text = slice(span.source_start, span.source_end);
+            assert!(
+                span.source_start >= previous && span.source_end <= end,
+                "{raw:?}: {text:?}"
+            );
+            previous = span.source_end;
+            if span.media.is_some() {
+                assert_eq!(text, "![[pic.png]]");
+            } else if span.value == "code" {
+                assert_eq!(text, "`code`");
+            } else if span.value == "&" {
+                assert_eq!(text, "&amp;");
+            } else if span.value == "*" {
+                assert_eq!(text, "*");
+            } else {
+                assert_eq!(text, span.value);
+            }
+            seen.push(span.value);
+        }
+    }
+    assert_eq!(seen.iter().filter(|s| *s == "same").count(), 3);
+    for expected in ["alias", "child", "read", "🌲", "&"] {
+        assert!(seen.iter().any(|s| s == expected), "{expected}: {seen:?}");
+    }
 }

@@ -217,7 +217,7 @@ pub(super) fn convert(text: &str, map: &mut super::Offsets) -> String {
             chars.next();
             if chars.peek().is_some_and(|&(_, next)| next == '[') {
                 chars.next();
-                consume_wiki_link(&mut chars, true, &mut result);
+                consume_wiki_link(&mut chars, true, &mut result, map, index);
                 map.record(result.len(), chars.peek().map_or(text.len(), |(i, _)| *i));
             } else {
                 result.push('!');
@@ -225,7 +225,7 @@ pub(super) fn convert(text: &str, map: &mut super::Offsets) -> String {
             }
         } else if c == '[' && chars.peek().is_some_and(|&(_, next)| next == '[') {
             chars.next();
-            consume_wiki_link(&mut chars, false, &mut result);
+            consume_wiki_link(&mut chars, false, &mut result, map, index);
             map.record(result.len(), chars.peek().map_or(text.len(), |(i, _)| *i));
         } else {
             result.push(c);
@@ -234,7 +234,13 @@ pub(super) fn convert(text: &str, map: &mut super::Offsets) -> String {
     result
 }
 
-fn consume_wiki_link(chars: &mut Peekable<CharIndices<'_>>, is_image: bool, result: &mut String) {
+fn consume_wiki_link(
+    chars: &mut Peekable<CharIndices<'_>>,
+    is_image: bool,
+    result: &mut String,
+    map: &mut super::Offsets,
+    start: usize,
+) {
     let mut link_text = String::new();
     let mut found_end = false;
     while let Some((_, c)) = chars.next() {
@@ -262,6 +268,13 @@ fn consume_wiki_link(chars: &mut Peekable<CharIndices<'_>>, is_image: bool, resu
         .map_or(link_text.as_str(), |(_, display)| display);
     let encoded = encode_wiki_target(&link_text);
     result.push_str(if is_image { "![" } else { "[" });
+    // The label in the generated Markdown link can start after a long
+    // target and a pipe in the original wiki link.
+    let content = start.saturating_add(if is_image { 3 } else { 2 });
+    map.record(
+        result.len(),
+        content.saturating_add(link_text.len().saturating_sub(display.len())),
+    );
     result.push_str(display);
     result.push_str("](");
     result.push_str(&encoded);

@@ -25,6 +25,8 @@ pub enum InlineStyle {
 
 #[derive(Clone, Default, Debug, uniffi::Record)]
 pub struct NoteSpan {
+    pub source_start: u32,
+    pub source_end: u32,
     pub value: String,
     pub styles: Vec<InlineStyle>,
     pub link: Option<Destination>,
@@ -59,6 +61,8 @@ pub struct NoteProperty {
 
 #[derive(Debug, uniffi::Record)]
 pub struct Checkbox {
+    pub source_start: u32,
+    pub source_end: u32,
     pub offset: u32,
     pub checked: bool,
 }
@@ -92,10 +96,21 @@ pub enum BlockContent {
     Rule,
 }
 
+/// Half-open UTF-16 offsets in the original, unmodified note.
+#[derive(Debug, Default, uniffi::Record)]
+pub struct SourceRange {
+    pub start: u32,
+    pub end: u32,
+}
+
 #[derive(Debug, uniffi::Record)]
 pub struct NoteBlock {
+    pub source_start: u32,
+    pub source_end: u32,
     pub depth: u32,
     pub content: BlockContent,
+    /// Header cells first, then body rows from left to right, including empty cells.
+    pub table_cells: Vec<SourceRange>,
 }
 
 #[derive(Debug, uniffi::Record)]
@@ -110,13 +125,34 @@ impl MobileCatalog {
     #[must_use]
     pub fn reader(&self, current: &str, source: &str) -> ReaderModel {
         let doc = markdown::positioned_note(source);
+        // Block and child spans overlap, so a single forward cursor would
+        // repeatedly rescan long parents. Translate all byte boundaries once.
+        let mut offsets = Vec::with_capacity(source.len().saturating_add(1));
+        let mut units = 0u32;
+        for ch in source.chars() {
+            offsets.extend(std::iter::repeat_n(units, ch.len_utf8()));
+            units = units.saturating_add(u32::try_from(ch.len_utf16()).unwrap_or_default());
+        }
+        offsets.push(units);
+        let ranges = |ranges: Vec<std::ops::Range<usize>>| {
+            ranges
+                .into_iter()
+                .map(|range| SourceRange {
+                    start: offsets.get(range.start).copied().unwrap_or(units),
+                    end: offsets.get(range.end).copied().unwrap_or(units),
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+        };
         let mut builder = Builder {
-            source,
             targets: self.destinations(current, &doc),
+            block_ranges: ranges(doc.positions.blocks),
+            span_ranges: ranges(doc.positions.spans),
+            cells: ranges(doc.positions.cells),
+            source,
             syntax: doc.positions.targets.into_iter(),
             markers: doc.positions.markers.into_iter(),
-            byte: 0,
-            units: 0,
+            offsets: &offsets,
             blocks: Vec::new(),
         };
         let properties = doc
@@ -158,11 +194,13 @@ impl MobileCatalog {
 }
 
 struct Builder<'a> {
+    block_ranges: std::vec::IntoIter<SourceRange>,
+    span_ranges: std::vec::IntoIter<SourceRange>,
+    cells: std::vec::IntoIter<SourceRange>,
     source: &'a str,
     syntax: std::vec::IntoIter<(String, bool)>,
     markers: std::vec::IntoIter<Option<usize>>,
-    byte: usize,
-    units: u32,
+    offsets: &'a [u32],
     blocks: Vec<NoteBlock>,
     targets: HashMap<String, Destination>,
 }
@@ -240,22 +278,24 @@ impl Builder<'_> {
 
     fn checkbox(&mut self) -> Option<Checkbox> {
         let byte = self.markers.next()??;
-        let delta = self.source.get(self.byte..byte)?.encode_utf16().count();
-        self.units = self.units.checked_add(u32::try_from(delta).ok()?)?;
-        self.byte = byte;
+        let offset = *self.offsets.get(byte)?;
         let checked = match self.source.get(byte..byte.checked_add(3)?)? {
             "[x]" | "[X]" => true,
             "[ ]" => false,
             _ => return None,
         };
         Some(Checkbox {
-            offset: self.units,
+            offset,
+            source_start: offset,
+            source_end: offset.checked_add(3)?,
             checked,
         })
     }
 
     fn blocks(&mut self, blocks: Vec<Block>, depth: u32) {
         for block in blocks {
+            let range = self.block_ranges.next().unwrap_or_default();
+            let mut table_cells = Vec::new();
             let deeper = depth.saturating_add(1);
             let content = match block {
                 Block::Heading { level, content } => BlockContent::Heading {
@@ -270,21 +310,34 @@ impl Builder<'_> {
                     language,
                     value: content,
                 },
-                Block::Table { headers, rows } => BlockContent::Table {
-                    headers: headers.into_iter().map(|c| self.spans(c)).collect(),
-                    rows: rows
-                        .into_iter()
-                        .map(|row| row.into_iter().map(|c| self.spans(c)).collect())
-                        .collect(),
-                },
+                Block::Table { headers, rows } => {
+                    let count = rows
+                        .iter()
+                        .fold(headers.len(), |count, row| count.saturating_add(row.len()));
+                    table_cells.extend(self.cells.by_ref().take(count));
+                    BlockContent::Table {
+                        headers: headers.into_iter().map(|c| self.spans(c)).collect(),
+                        rows: rows
+                            .into_iter()
+                            .map(|row| row.into_iter().map(|c| self.spans(c)).collect())
+                            .collect(),
+                    }
+                }
                 Block::List { start, items } => {
                     self.blocks.push(NoteBlock {
+                        source_start: range.start,
+                        source_end: range.end,
+                        table_cells,
                         depth,
                         content: BlockContent::Items { start },
                     });
                     for item in items {
+                        let range = self.block_ranges.next().unwrap_or_default();
                         let checkbox = self.checkbox();
                         self.blocks.push(NoteBlock {
+                            source_start: range.start,
+                            source_end: range.end,
+                            table_cells: Vec::new(),
                             depth: deeper,
                             content: BlockContent::Item { checkbox },
                         });
@@ -295,6 +348,9 @@ impl Builder<'_> {
                 Block::BlockQuote(children) => {
                     let callout = callout(&children);
                     self.blocks.push(NoteBlock {
+                        source_start: range.start,
+                        source_end: range.end,
+                        table_cells,
                         depth,
                         content: BlockContent::Quote { callout },
                     });
@@ -302,7 +358,13 @@ impl Builder<'_> {
                     continue;
                 }
             };
-            self.blocks.push(NoteBlock { depth, content });
+            self.blocks.push(NoteBlock {
+                source_start: range.start,
+                source_end: range.end,
+                table_cells,
+                depth,
+                content,
+            });
         }
     }
 
@@ -350,6 +412,9 @@ impl Builder<'_> {
                     continue;
                 }
             }
+            let range = self.span_ranges.next().unwrap_or_default();
+            span.source_start = range.start;
+            span.source_end = range.end;
             out.push(span);
         }
     }
