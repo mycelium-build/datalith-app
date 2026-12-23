@@ -836,8 +836,7 @@ extension Entry {
         if session != nil { await updateRecovery(index) }
         guard !Task.isCancelled else { return }
         if let folder, let session, !readOnly {
-          let skippedPaths = Set(unavailable)
-          let paths = files.filter { !skippedPaths.contains($0) }
+          let paths = versionPaths
           let result = await Task.detached {
             folder.preserveVersions(in: session, paths: paths)
           }.value
@@ -850,7 +849,7 @@ extension Entry {
             updateState()
           }
           if !result.failed.isEmpty {
-            error = ([text(key: .unavailable)] + result.failed).joined(separator: "\n")
+            error = ([text(key: .conflict)] + result.failed).joined(separator: "\n")
           }
         }
       } catch {
@@ -881,6 +880,7 @@ extension Entry {
   private(set) var activeID: String?
   var rootPath: String? { root?.path }
   var files: [String] { entries.filter(\.canOpen).map(\.path) }
+  var versionPaths: [String] { entries.filter { !$0.folder }.map(\.path) }
 
   func close() {
     awaitingCurrent?.cancel()
@@ -1515,10 +1515,7 @@ final class Folder: DocumentProvider {
         for version in conflicts where !version.isResolved {
           do {
             let data = try coordinatedRead(version.url) { try Data(contentsOf: $0) }
-            guard let source = String(data: data, encoding: .utf8) else {
-              throw VaultError.Unavailable
-            }
-            copies.append(try session.saveCopy(path: path, data: source))
+            copies.append(try session.saveCopyBytes(path: path, data: data))
             version.isResolved = true
           } catch { failed.append(path) }
         }

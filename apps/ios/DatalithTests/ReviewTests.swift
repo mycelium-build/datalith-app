@@ -289,3 +289,36 @@ extension ReviewTests {
     XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
   }
 }
+
+extension ReviewTests {
+  private final class Version: ConflictVersion {
+    let url: URL
+    var isResolved = false
+    init(_ url: URL) { self.url = url }
+  }
+
+  @MainActor func testBinaryVersionsKeepExactBytesAndResolveOnlyAfterPublication() throws {
+    let provider = Folder(root: root)
+    let session = MobileVault(provider: provider, readOnly: false)
+    let bytes = Data([0, 0xFF, 0x80, 0xCC, 0x0D, 0x0A])
+    let remote = root.appending(component: ".version")
+    try bytes.write(to: remote)
+    let failure = Version(root.appending(component: ".missing"))
+    for name in ["Photo.png", "Report.pdf", "Unreadable.md"] {
+      try Data([0xFE]).write(to: root.appending(component: name))
+      let vault = Vault(core: session, identity: identity, folder: provider)
+      vault.entries = try session.entries()
+      XCTAssertTrue(vault.versionPaths.contains(name))
+      let version = Version(remote)
+      let result = provider.preserveVersions(in: session, paths: [name]) { _ in [failure, version] }
+      XCTAssertTrue(version.isResolved)
+      XCTAssertFalse(failure.isResolved)
+      XCTAssertEqual(result.failed, [name])
+      let copy = try XCTUnwrap(result.copies.first)
+      XCTAssertNotEqual(copy, name)
+      XCTAssertEqual((copy as NSString).pathExtension, (name as NSString).pathExtension)
+      XCTAssertEqual(try provider.read(path: copy), bytes)
+      XCTAssertEqual(try provider.read(path: name), Data([0xFE]))
+    }
+  }
+}
