@@ -2662,6 +2662,20 @@ fn check_cell_spaces() {
     assert_eq!(empty.source(), original);
     empty.save().unwrap();
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+    let modified = file.metadata().unwrap().modified().unwrap();
+    let edit = request.edit_cell(0, 1, original.into(), "lu ").unwrap();
+    assert_eq!(edit.source(), original);
+    edit.save().unwrap();
+    assert_eq!(file.metadata().unwrap().modified().unwrap(), modified);
+    edit.undo().unwrap();
+    assert_eq!(file.metadata().unwrap().modified().unwrap(), modified);
+
     let changed = request
         .edit_cell(0, 1, original.into(), " en  cours ")
         .unwrap();
@@ -2670,6 +2684,8 @@ fn check_cell_spaces() {
         fs::read_to_string(&file).unwrap(),
         original.replace("lu", "\"en  cours\"")
     );
+    assert!(matches!(edit.save(), Err(VaultError::Conflict)));
+    assert!(matches!(edit.undo(), Err(VaultError::Conflict)));
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

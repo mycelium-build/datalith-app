@@ -41,6 +41,23 @@ impl FolderMove {
     }
 }
 
+impl BaseEdit {
+    fn save_content(&self, expected: &str, data: &str) -> Result<(), VaultError> {
+        if expected != data {
+            return self
+                .vault
+                .save(self.path.clone(), expected.to_owned(), data);
+        }
+        // An unchanged cell still has to match the note the user opened.
+        crate::storage::validate(&self.path)?;
+        let _guard = self.vault.writable()?;
+        if self.vault.provider.read(self.path.clone())? != expected.as_bytes() {
+            return Err(VaultError::Conflict);
+        }
+        Ok(())
+    }
+}
+
 #[uniffi::export]
 impl BaseEdit {
     /// Result of the latest folder save or undo, including skipped backlinks.
@@ -83,7 +100,7 @@ impl BaseEdit {
         if let Some(folder) = &self.folder {
             return folder.apply(&self.path, &self.original, false);
         }
-        self.vault.save(self.path(), self.original(), &self.source)
+        self.save_content(&self.original, &self.source)
     }
     /// # Errors
     /// Rejects changes since this edit, including another editor's save.
@@ -91,7 +108,7 @@ impl BaseEdit {
         if let Some(folder) = &self.folder {
             return folder.apply(&self.path, &self.source, true);
         }
-        self.vault.save(self.path(), self.source(), &self.original)
+        self.save_content(&self.source, &self.original)
     }
 }
 
