@@ -16,13 +16,19 @@ internal data class Draft(
     val path: String, val expected: String, val value: String, val input: Input,
     val line: ULong? = null, val date: String? = null, val property: String? = null,
 ) {
+    // A task sheet uses the notes writer with a source line. TASK is the old raw-line journal.
+    val taskSheet get() = input == Input.NOTE && line != null
+
     fun document() = when (input) {
         Input.CELL -> requireNotNull(property) + "\n\n" + value
         Input.ADD -> addTask(expected, value)
         Input.SUBTASK -> requireNotNull(addSubtask(expected, requireNotNull(line), requireNotNull(date), value)) {
             text(TextKey.TASK_EDIT_FAILED)
         }
-        Input.TASK -> editTask(expected, requireNotNull(line), value)
+        Input.TASK -> {
+            require(value.isNotBlank() && '\n' !in value && '\r' !in value)
+            editTask(expected, requireNotNull(line), value)
+        }
         else -> value
     }
 }

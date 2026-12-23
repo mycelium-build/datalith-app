@@ -228,8 +228,12 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         private set
     internal var draft by mutableStateOf<Draft?>(null)
         private set
+    internal var taskTemplate by mutableStateOf("")
+        private set
+    internal var taskText by mutableStateOf("")
+        private set
     val naming get() = draft?.input == Input.NAME
-    val editing get() = editor != null
+    val editing get() = draft?.input == Input.NOTE
     val adding get() = draft?.input == Input.ADD
     val composing get() = draft != null
     internal var cell by mutableStateOf<CellInput?>(null)
@@ -289,7 +293,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         if (source == latest) return
         val active = draft
         if (active == null) source = latest
-        else if (active.input == Input.NOTE && active.value == active.expected) {
+        else if (editor != null && active.value == active.expected) {
             val caret = editor?.field?.selection?.start ?: 0
             file?.clear()
             source = latest
@@ -393,6 +397,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         deadline = null
         file = null
         draft = null
+        taskTemplate = ""
+        taskText = ""
         restoredDraft = false
         cell = null
         conflict = false
@@ -544,10 +550,15 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
             file?.clear()
             return
         }
-        draft = saved
-        if (saved.input == Input.NOTE) startEditor(saved.value, saved.value.length)
+        // Old task journals contain just one raw line. Reconstruct only against their own snapshot.
+        val restored = if (saved.input == Input.TASK && value != null && saved.line != null &&
+            taskDescription(value, saved.line) != null) saved.copy(input = Input.NOTE, value = value) else saved
+        draft = restored
+        if (restored.taskSheet) startTask(restored)
+        else if (restored.input == Input.NOTE) startEditor(restored.value, restored.value.length)
         restoredDraft = file?.restored == true
-        if (restoredDraft || value == null || latest != saved.expected || readOnly || saved.input == Input.CHANGE) conflict = true
+        if (restoredDraft || value == null || latest != saved.expected || readOnly ||
+            restored.input == Input.TASK || restored.input == Input.CHANGE) conflict = true
         else if (editing) background()
     }
 
@@ -666,18 +677,42 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
     fun beginTask(line: ULong? = null) {
         if (busy || composing || !canEdit) return
         val path = current?.path ?: return
-        val initial = line?.let { source.split('\n')[it.toInt()].trim() }.orEmpty()
-        draft = Draft(path, source, initial, if (line == null) Input.ADD else Input.TASK, line)
+        draft = if (line == null) Draft(path, source, "", Input.ADD)
+            else Draft(path, source, source, Input.NOTE, line).also(::startTask)
     }
 
-    fun beginSubtask(source: String, line: ULong) {
-        if (busy || composing || !canEdit || this.source != source) return
-        val path = current?.path ?: return
+    private fun startTask(active: Draft) {
+        val description = taskDescription(active.value, requireNotNull(active.line))
+        taskTemplate = if (description == null) active.expected else active.value
+        taskText = description.orEmpty()
+    }
+
+    internal fun changeTask(template: String?, description: String) {
+        val active = draft ?: return
+        if (!active.taskSheet || conflict || busy) return
+        // Keep the opening line even after an autosave of an empty description.
+        val next = template?.let { setTaskDescription(it, requireNotNull(active.line), description) }
+        if (next == null) {
+            error = text(TextKey.TASK_EDIT_FAILED)
+            return
+        }
+        taskTemplate = template
+        taskText = description
+        updateDraft(active, next)
+    }
+
+    fun beginSubtask(source: String, line: ULong) = perform {
+        if (!canEdit || this.source != source) return@perform
+        val path = current?.path ?: return@perform
         draft = Draft(path, source, "", Input.SUBTASK, line, java.time.LocalDate.now().toString())
     }
 
     fun changeInput(value: String) {
         val active = draft ?: return
+        if (active.taskSheet) changeTask(taskTemplate, value) else updateDraft(active, value)
+    }
+
+    private fun updateDraft(active: Draft, value: String) {
         if (value == active.value) return
         interaction()
         val next = active.copy(value = value)
@@ -878,6 +913,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         }
         saveError = false
         draft = null
+        taskTemplate = ""
+        taskText = ""
         restoredDraft = false
         cell = null
         editor = null
@@ -897,25 +934,22 @@ class Vault(private val context: Context, private val scope: CoroutineScope) {
         if (invalid == null) relocate(item, name.trim()) else error = invalid
     }
 
-    fun submitTask(addChild: Boolean = false, saved: () -> Unit) = perform(leave = false) {
+    fun submitTask(saved: () -> Unit) = perform(leave = false) {
         val active = draft ?: return@perform
-        if (!canEdit || active.input !in listOf(Input.TASK, Input.ADD, Input.SUBTASK)) return@perform
+        if (!canEdit || active.input !in listOf(Input.ADD, Input.SUBTASK)) return@perform
         val value = withContext(Dispatchers.Default) { active.document() }
         if (active.value.isBlank() || active.value.any { it == '\n' || it == '\r' }) {
             error = text(TextKey.UNAVAILABLE)
         } else if (value == active.expected || write(active, value)) {
             endInput()
             if (active.input == Input.ADD) draft = Draft(active.path, value, "", Input.ADD)
-            if (addChild && active.input == Input.TASK) {
-                draft = Draft(active.path, value, "", Input.SUBTASK, active.line, java.time.LocalDate.now().toString())
-            }
             saved()
         }
     }
 
     fun save(value: String, onSaved: () -> Unit = {}) = transform(source, { value }, onSaved)
 
-    fun transform(expected: String, edit: (String) -> String?, onSaved: () -> Unit = {}) = perform(leave = false) {
+    fun transform(expected: String, edit: (String) -> String?, onSaved: () -> Unit = {}) = perform(leave = draft?.taskSheet == true) {
         if (source != expected || !canEdit) return@perform
         val item = current ?: return@perform
         if (draft != null && !naming) return@perform

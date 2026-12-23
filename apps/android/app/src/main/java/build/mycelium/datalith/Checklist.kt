@@ -113,12 +113,13 @@ private fun TaskItem(row: TaskRow, vault: Vault, source: String, options: TaskOp
 @Composable
 internal fun TaskSheet(vault: Vault, draft: Draft, options: TaskOptions) {
     val child = draft.input == Input.SUBTASK
-    val original = remember { if (child) "" else draft.expected.split('\n')[requireNotNull(draft.line).toInt()].trim() }
-    val value by rememberUpdatedState(draft.value)
-    val cancel by rememberUpdatedState(confirmDiscard({ value != original }, vault::endInput))
+    val line = requireNotNull(draft.line)
+    val value = if (child) draft.value else vault.taskText
+    val cancel by rememberUpdatedState(if (child) confirmDiscard({ value.isNotEmpty() }, vault::endInput)
+        else vault::finishEditing)
     val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden, confirmValueChange = { target ->
         if (target == SheetValue.Hidden && vault.busy) false
-        else if (target == SheetValue.Hidden && value != original) {
+        else if (target == SheetValue.Hidden && (!child || vault.draft?.value?.isNotEmpty() == true)) {
             cancel()
             false
         } else true
@@ -130,8 +131,8 @@ internal fun TaskSheet(vault: Vault, draft: Draft, options: TaskOptions) {
         Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(Tokens.space4)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Tool(TextKey.CLOSE, "close", !vault.busy, cancel)
-                Text(text(if (child) TextKey.ADD_SUBTASK else TextKey.EDIT_TASK), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                TextButton({ vault.submitTask { if (child) { options.collapsed.clear(); options.reset() } } }, enabled = valid) {
+                Text(text(if (child) TextKey.ADD_SUBTASK else TextKey.EDIT_TASK), Modifier.weight(1f), style = LocalFonts.current.body(18, bold = true))
+                if (child) TextButton({ vault.submitTask { options.collapsed.clear(); options.reset() } }, enabled = valid) {
                     Text(text(TextKey.SAVE))
                 }
             }
@@ -139,31 +140,38 @@ internal fun TaskSheet(vault: Vault, draft: Draft, options: TaskOptions) {
             if (child) LaunchedEffect(Unit) { focus.requestFocus() }
             OutlinedTextField(value, { if (ready) vault.changeInput(it) },
                 Modifier.fillMaxWidth().focusRequester(focus).named(TextKey.DESCRIPTION),
-                readOnly = !ready, maxLines = 5, shape = RectangleShape,
+                textStyle = LocalFonts.current.body(), readOnly = !ready, maxLines = 5, shape = RectangleShape,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done))
             if (!child) {
-                val row = remember(value) { tasks(value, TextKey.ALL, "", TextKey.FILE_ORDER, false, "").rows.firstOrNull() }
+                val template = vault.taskTemplate
+                val row = remember(template) {
+                    tasks(template, TextKey.ALL, "", TextKey.FILE_ORDER, false, "").rows.firstOrNull { it.line == line }
+                }
                 var menu by remember { mutableStateOf<TextKey?>(null) }
                 Box {
                     Column {
                         for (key in listOf(TextKey.PRIORITY, TextKey.CREATED, TextKey.ADD_SUBTASK, TextKey.DELETE)) {
-                            val enabled = if (key == TextKey.DELETE) ready && value == original else valid
+                            val enabled = if (key == TextKey.ADD_SUBTASK) valid else ready
                             TextButton({
-                                if (key == TextKey.ADD_SUBTASK) vault.submitTask(addChild = true) {}
-                                else menu = key
+                                val latest = vault.draft?.value ?: return@TextButton
+                                when (key) {
+                                    TextKey.ADD_SUBTASK -> vault.beginSubtask(latest, line)
+                                    TextKey.DELETE -> removeTask(vault, latest, line, options, vault.taskTemplate)
+                                    else -> menu = key
+                                }
                             }, Modifier.fillMaxWidth(), enabled = enabled,
                                 colors = if (key == TextKey.DELETE) destructiveButtonColors() else neutralButtonColors()) {
                                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                                     itemVerticalAlignment = Alignment.CenterVertically) {
-                                    Text(text(key), Modifier.padding(end = Tokens.space2))
+                                    Text(text(key), Modifier.padding(end = Tokens.space2), style = LocalFonts.current.body())
                                     Row(verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(Tokens.space2)) {
                                         when (key) {
                                             TextKey.PRIORITY -> {
-                                                Text(row?.priority.orEmpty().ifEmpty { text(TextKey.NO_PRIORITY) })
+                                                Text(row?.priority.orEmpty().ifEmpty { text(TextKey.NO_PRIORITY) }, style = LocalFonts.current.body(16))
                                                 Pixel("chevron-down", Tokens.iconSm)
                                             }
-                                            TextKey.CREATED -> { Text(row?.date.orEmpty()); Pixel("calendar", Tokens.iconSm) }
+                                            TextKey.CREATED -> { Text(row?.date.orEmpty(), style = LocalFonts.current.body(16)); Pixel("calendar", Tokens.iconSm) }
                                             TextKey.ADD_SUBTASK -> Pixel("plus", Tokens.iconSm)
                                             else -> Pixel("trash", Tokens.iconSm)
                                         }
@@ -172,13 +180,10 @@ internal fun TaskSheet(vault: Vault, draft: Draft, options: TaskOptions) {
                             }
                         }
                     }
-                    TaskFields(menu, row?.priority.orEmpty(), row?.date.orEmpty(), 0uL, { menu = null }) { edit ->
-                        val next = edit(value)
-                        if (next != null) vault.changeInput(next) else vault.error = text(TextKey.TASK_EDIT_FAILED)
+                    TaskFields(menu, row?.priority.orEmpty(), row?.date.orEmpty(), line, { menu = null }) { edit ->
+                        vault.changeTask(edit(vault.taskTemplate), vault.taskText)
                     }
                 }
-                if (menu == TextKey.DELETE) ConfirmTaskDeletion(vault, draft.expected, requireNotNull(draft.line),
-                    original, options, { menu = null }, fromSheet = true)
             }
         }
     }
@@ -216,10 +221,12 @@ private fun TaskActions(vault: Vault, source: String, row: TaskRow, options: Tas
         DropdownMenuItem({ Text(text(TextKey.PRIORITY)) }, { show(TextKey.PRIORITY) })
         DropdownMenuItem({ Text(text(TextKey.CREATED)) }, { show(TextKey.CREATED) })
         DropdownMenuItem({ Text(text(TextKey.ADD_SUBTASK)) }, { show(null); vault.beginSubtask(source, line) })
-        DropdownMenuItem({ Text(text(TextKey.DELETE)) }, { show(TextKey.DELETE) })
+        DropdownMenuItem({ Text(text(TextKey.DELETE), color = MaterialTheme.colorScheme.error) }, {
+            show(null)
+            removeTask(vault, source, line, options)
+        })
     }
     TaskFields(menu, row.priority, row.date, line, { show(null) }) { edit -> vault.transform(source, edit) }
-    if (menu == TextKey.DELETE) ConfirmTaskDeletion(vault, source, line, row.description, options, { show(null) })
 }
 
 @Composable
@@ -257,27 +264,16 @@ private fun TaskFields(menu: TextKey?, priority: String, date: String, line: ULo
     }
 }
 
-@Composable
-private fun ConfirmTaskDeletion(vault: Vault, source: String, line: ULong, description: String,
-                                options: TaskOptions, close: () -> Unit, fromSheet: Boolean = false) {
-    AlertDialog(onDismissRequest = close,
-        title = { Text(text(TextKey.DELETE)) },
-        text = { Text(description) },
-        confirmButton = {
-            TextButton({
-                close()
-                if (fromSheet) vault.endInput()
-                var deletion: TaskDeletion? = null
-                vault.transform(source, {
-                    deletion = deleteTask(it, line)
-                    deletion?.source
-                }) {
-                    options.deletion = deletion
-                    options.collapsed.clear()
-                }
-            }, colors = destructiveButtonColors()) { Text(text(TextKey.DELETE)) }
-        },
-        dismissButton = { TextButton(close, colors = neutralButtonColors()) { Text(text(TextKey.CANCEL)) } })
+private fun removeTask(vault: Vault, source: String, line: ULong, options: TaskOptions, template: String = source) {
+    var deletion: TaskDeletion? = null
+    vault.transform(source, {
+        // The template still identifies the subtree when the last edit left a blank line.
+        deletion = deleteTask(template, line)?.copy(original = it)
+        deletion?.source
+    }) {
+        options.deletion = deletion
+        options.collapsed.clear()
+    }
 }
 
 private const val MILLIS_PER_DAY = 86_400_000L

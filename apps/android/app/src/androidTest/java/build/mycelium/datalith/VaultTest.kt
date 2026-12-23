@@ -217,6 +217,43 @@ class VaultTest(private val tree: Uri) {
         }
     }
 
+    @Test fun rawTaskDraftRecoversItsDocumentAndConflictKeepsBothVersions() {
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        val folder = Folder(context, tree)
+        val scope = MainScope()
+        val vault = onMain { Vault(context, scope) }
+        val id = UUID.randomUUID().toString()
+        val path = "$id.todotxt"
+        val original = "Before\r\n(B) Old\r\nAfter"
+        val recovered = original.replace("(B) Old", "(A) New +tag @home")
+        val external = "Inserted\r\n$recovered"
+        folder.create(path, false, original.toByteArray())
+        try {
+            DraftFile(context, tree).write(Draft(path, original, "(A) New +tag @home", Input.TASK, 1u))
+            onMain { vault.open(tree) }
+            await("old draft") { !vault.busy && vault.source == recovered }
+            assertEquals(recovered, String(folder.read(path)))
+            assertEquals("New +tag @home", onMain { vault.taskText })
+            folder.write(path, recovered.toByteArray(), external.toByteArray())
+            onMain { vault.changeInput("Local"); vault.pause() }
+            await("conflict") { vault.conflict && !vault.busy }
+            val local = recovered.replace("New +tag @home", "Local")
+            assertEquals(local, DraftFile(context, tree).read()?.document())
+            onMain { vault.resolveConflict(false) }
+            await("reloaded") { !vault.busy && !vault.composing && vault.source == external }
+            val copy = folder.list().single { it.path.startsWith(id) && it.path != path }
+            assertEquals(local, String(folder.read(copy.path)))
+            assertEquals(external, String(folder.read(path)))
+            folder.delete(copy.path, local.toByteArray())
+            onMain { vault.home() }
+            await("home") { !vault.busy && vault.name.isEmpty() }
+        } finally {
+            onMain { vault.close(); scope.cancel() }
+            folder.delete(path, folder.read(path))
+        }
+    }
+
     @Test fun killedDuringInput() {
         val args = InstrumentationRegistry.getArguments()
         val item = args.getString("draftPath") ?: return
@@ -227,8 +264,10 @@ class VaultTest(private val tree: Uri) {
         val vault = onMain { Vault(context, scope) }
         val tasks = item.endsWith(".todotxt")
         val typed = "café 🍊 $item"
+        val original = if (tasks) "(B) 2026-01-03 original id:1\r\nOther" else "original"
+        val expected = original.replace("original", typed)
         if (args.getString("killAt") != null) {
-            folder.create(item, false, "original".toByteArray())
+            folder.create(item, false, original.toByteArray())
             onMain { vault.open(tree) }
             await("open") { !vault.busy && vault.indexState == IndexState.READY }
             onMain { vault.select(vault.entries.single { it.path == item }) }
@@ -242,17 +281,19 @@ class VaultTest(private val tree: Uri) {
             onMain { vault.resume() }
             await("restored") { !vault.busy && vault.current?.path == item }
             if (tasks) {
-                assertEquals(typed, onMain { vault.draft?.value })
+                assertEquals(typed, onMain { vault.taskText })
+                assertEquals(expected, onMain { vault.draft?.value })
                 assertEquals(0uL, onMain { vault.draft?.line })
-                onMain { vault.submitTask {} }
-            } else onMain { vault.finishEditing() }
-            await("saved") { !vault.busy && vault.source == typed }
+                await("autosaved") { vault.source == expected }
+            }
+            onMain { vault.finishEditing() }
+            await("saved") { !vault.busy && vault.source == expected }
             folder.list()
-            assertEquals(typed, String(folder.read(item)))
+            assertEquals(expected, String(folder.read(item)))
             onMain { vault.home() }
             await("home") { vault.name.isEmpty() && !vault.busy }
             onMain { scope.cancel() }
-            folder.delete(item, typed.toByteArray())
+            folder.delete(item, expected.toByteArray())
         }
     }
 

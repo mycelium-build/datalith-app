@@ -11,7 +11,7 @@ import build.mycelium.datalith.core.*
 class TaskOptions {
     var filter by mutableStateOf(TextKey.ALL)
     var letter by mutableStateOf("")
-    var sort by mutableStateOf(TextKey.FILE_ORDER)
+    var sort by mutableStateOf(TextKey.DATE)
     var reverse by mutableStateOf(false)
     var query by mutableStateOf("")
     var search by mutableStateOf(false)
@@ -26,7 +26,7 @@ class TaskOptions {
         filter = TextKey.ALL
         letter = ""
         query = ""
-        sort = TextKey.FILE_ORDER
+        sort = TextKey.DATE
         reverse = false
         search = false
     }
@@ -61,7 +61,7 @@ fun TaskMenus(options: TaskOptions, top: () -> Unit) {
             Pixel("arrow-down-a-z")
         }
         DropdownMenu(menu == TextKey.SORT, { menu = null }) {
-            listOf(TextKey.FILE_ORDER, TextKey.PRIORITY, TextKey.DATE, TextKey.DESCRIPTION, TextKey.PROJECT, TextKey.CONTEXT).forEach {
+            listOf(TextKey.PRIORITY, TextKey.DATE, TextKey.DESCRIPTION, TextKey.PROJECT, TextKey.CONTEXT).forEach {
                 Choice(it, options.sort == it) { apply { options.sort = it } }
             }
             Choice(TextKey.REVERSE, options.reverse) { apply { options.reverse = !options.reverse } }

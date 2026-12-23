@@ -70,13 +70,16 @@ class TasksTest {
             pick(TextKey.PRIORITY)
             compose.onNodeWithText("A").performClick()
             compose.waitUntil(5_000) { vault.draft?.value?.startsWith("(A)") == true }
-            assertEquals(initial, String(folder.read(path)))
-            compose.onNodeWithContentDescription(text(TextKey.CLOSE)).performClick()
-            pick(TextKey.DISCARD)
+            val urgent = initial.replace("(B)", "(A)")
+            expect(urgent)
+            button(TextKey.CLOSE).performClick()
+            compose.waitUntil(5_000) { !vault.composing && !vault.busy }
+            expect(urgent)
+            action(TextKey.PRIORITY)
+            compose.onNodeWithText("B").performClick()
             expect(initial)
             action(TextKey.PRIORITY)
             compose.onNodeWithText("A").performClick()
-            val urgent = initial.replace("(B)", "(A)")
             expect(urgent)
             action(TextKey.CREATED)
             pick(TextKey.REMOVE)
@@ -93,13 +96,78 @@ class TasksTest {
             expect(withChild)
             await("New child")
             action(TextKey.DELETE)
-            pick(TextKey.DELETE)
             val deleted = requireNotNull(deleteTask(withChild, 0u)).source
             assertEquals("2025-02-29 broken\r\nOther", deleted)
             expect(deleted)
             pick(TextKey.UNDO)
             expect(withChild)
             assertNull(undoTaskDeletion("elsewhere", requireNotNull(deleteTask(withChild, 0u))))
+            compose.runOnIdle { vault.home() }
+            compose.waitUntil(10_000) { !vault.busy && vault.name.isEmpty() }
+        } finally {
+            compose.runOnUiThread { vault.close(); scope.cancel() }
+            folder.delete(path, folder.read(path))
+        }
+    }
+
+    @Test fun creationOrderDescriptionAutosaveAndImmediateUndo() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val context = compose.activity
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val vault = Vault(context, scope)
+        val folder = Folder(context, tree)
+        val path = "${UUID.randomUUID()}.todotxt"
+        val initial = "Undated\r\n2026-03-04 Later\r\n(B) 2025-02-28 Parent +home @desk id:1 id:2  \r\n\t2026-12-01 Child"
+        folder.create(path, false, initial.toByteArray())
+        try {
+            compose.runOnIdle { vault.open(tree) }
+            compose.waitUntil(20_000) { !vault.busy && vault.indexState == IndexState.READY }
+            compose.runOnIdle { vault.select(vault.entries.single { it.path == path }) }
+            compose.waitUntil(10_000) { !vault.busy && vault.current?.path == path }
+            val fonts = Fonts(context)
+            compose.setContent {
+                CompositionLocalProvider(LocalFonts provides fonts) {
+                    MaterialExpressiveTheme { Document(vault) }
+                }
+            }
+            fun expect(next: String) {
+                compose.waitUntil(12_000) { !vault.busy && vault.source == next }
+                assertEquals(next, String(folder.read(path)))
+            }
+            fun click(key: TextKey) = compose.onNode(hasText(text(key)) and hasClickAction()).performClick()
+            val options = TaskOptions()
+            assertEquals(listOf(2uL, 3uL, 1uL, 0uL), options.list(initial).rows.map { it.line })
+            options.sort = TextKey.PRIORITY
+            options.reverse = true
+            options.reset()
+            assertEquals(TextKey.DATE, options.sort)
+            assertFalse(options.reverse)
+            compose.onNodeWithContentDescription(text(TextKey.SORT)).performClick()
+            compose.onNodeWithText(text(TextKey.FILE_ORDER)).assertDoesNotExist()
+            click(TextKey.DATE)
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Parent id:1 id:2").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Parent id:1 id:2").performClick()
+            compose.onNodeWithText(text(TextKey.SAVE)).assertDoesNotExist()
+            val field = compose.onNode(hasSetTextAction())
+            field.assertTextEquals("Parent +home @desk")
+            field.performTextReplacement("Edited +work @here")
+            val edited = initial.replace("Parent +home @desk", "Edited +work @here")
+            expect(edited)
+            field.performTextReplacement("Latest +work @here")
+            click(TextKey.DELETE)
+            expect("Undated\r\n2026-03-04 Later\r\n")
+            click(TextKey.UNDO)
+            val latest = edited.replace("Edited", "Latest")
+            expect(latest)
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Undated").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Undated").performClick()
+            field.performTextClearance()
+            expect(latest.removePrefix("Undated"))
+            field.performTextReplacement("Restored")
+            compose.onNodeWithContentDescription(text(TextKey.CLOSE)).performClick()
+            expect(latest.replace("Undated", "Restored"))
+            assertFalse(vault.composing)
             compose.runOnIdle { vault.home() }
             compose.waitUntil(10_000) { !vault.busy && vault.name.isEmpty() }
         } finally {
