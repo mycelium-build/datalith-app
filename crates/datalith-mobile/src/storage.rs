@@ -162,7 +162,9 @@ impl MobileVault {
         validate(path)?;
         let _guard = self.writable()?;
         let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
-        let copy = crate::operations::free_name(&self.entries()?, parent, name);
+        let entries = self.entries()?;
+        let copy = crate::operations::free_name(&entries, parent, name);
+        crate::files::check_destination(&entries, &copy)?;
         self.provider
             .create(copy.clone(), false, data.as_bytes().to_vec())?;
         if self.provider.read(copy.clone())? != data.as_bytes() {
@@ -187,6 +189,7 @@ impl MobileVault {
             format!("{parent}/{child}")
         };
         validate(&path)?;
+        crate::files::check_destination(&self.entries()?, &path)?;
         let content = if kind == TextKey::NewBase {
             datalith_vault::file_ops::NEW_BASE_CONTENT
         } else {

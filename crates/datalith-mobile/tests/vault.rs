@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 struct Directory {
     root: PathBuf,
     offline: Option<String>,
+    adjust_rename: bool,
 }
 
 fn unavailable(_: std::io::Error) -> VaultError {
@@ -64,6 +65,11 @@ impl DocumentProvider for Directory {
     }
 
     fn rename(&self, from: String, to: String) -> Result<(), VaultError> {
+        let to = if self.adjust_rename {
+            format!("{to}.adjusted")
+        } else {
+            to
+        };
         if self.root.join(&to).exists() {
             return Err(VaultError::Conflict);
         }
@@ -225,6 +231,7 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_operations(&dir);
     check_hidden_descendants();
     check_skipped_documents();
+    check_provider_names();
     fs::remove_dir_all(dir).unwrap();
     fs::remove_dir_all(data).unwrap();
 }
@@ -337,6 +344,7 @@ fn check_skipped_documents() {
         Box::new(Directory {
             root: dir.clone(),
             offline: Some("offline.md".into()),
+            ..Directory::default()
         }),
         false,
     ));
@@ -358,6 +366,52 @@ fn check_skipped_documents() {
     );
     let moved = catalog.move_item("Home/A.md", "").unwrap();
     assert_eq!(moved.failed, renamed.failed);
+    assert_eq!(fs::read_to_string(dir.join("Links.md")).unwrap(), "[[A]]");
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_provider_names() {
+    let dir = scratch("names");
+    fs::create_dir(dir.join("W")).unwrap();
+    for path in ["A.md", "Café.md", "W/a.md"] {
+        fs::write(dir.join(path), "original").unwrap();
+    }
+    fs::write(dir.join("Links.md"), "[[A]]").unwrap();
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            adjust_rename: true,
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.clone().open_catalog(&dir.to_string_lossy()).unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    for name in ["Why?", "a*", "a:", "a<", "a>", "a|", "a\"", "a\u{1}", "a."] {
+        assert!(vault.create_item("", TextKey::NewNote, name).is_err());
+        assert!(catalog.rename_item("A.md", name).is_err());
+    }
+    for name in ["a", "CAFÉ", "Cafe\u{301}"] {
+        assert!(matches!(
+            vault.create_item("", TextKey::NewNote, name),
+            Err(VaultError::Conflict)
+        ));
+        assert!(matches!(
+            catalog.rename_item("A.md", name),
+            Err(VaultError::Conflict)
+        ));
+    }
+    assert!(matches!(
+        catalog.move_item("A.md", "W"),
+        Err(VaultError::Conflict)
+    ));
+    assert!(dir.join("A.md").exists());
+    assert!(matches!(
+        catalog.rename_item("A.md", "B"),
+        Err(VaultError::Conflict)
+    ));
+    assert!(dir.join("B.md.adjusted").exists());
     assert_eq!(fs::read_to_string(dir.join("Links.md")).unwrap(), "[[A]]");
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();

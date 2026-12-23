@@ -1,4 +1,5 @@
 //! Provider mutations use relative names. Only undo copies go through the private filesystem.
+use crate::files::{check_destination, name_key, valid_name};
 use crate::{Entry, IndexState, MobileCatalog, MobileVault, VaultError, storage::validate};
 use datalith_core::links;
 use datalith_vault::{file_ops, path::unique_path_with};
@@ -69,7 +70,6 @@ impl MobileCatalog {
         if !matches!(self.state(), IndexState::Ready | IndexState::Empty) {
             return Err(VaultError::Unavailable);
         }
-        self.refresh()?;
         let entries = vault.entries()?;
         let item = entries
             .iter()
@@ -94,8 +94,7 @@ impl MobileCatalog {
             },
             |s| s.trim().to_owned(),
         );
-        validate(&leaf)?;
-        if leaf.contains('/') {
+        if !valid_name(&leaf) || name.is_some_and(|s| s.contains(char::is_control)) {
             return Err(VaultError::Unavailable);
         }
         if !item.folder
@@ -117,10 +116,20 @@ impl MobileCatalog {
         if destination.is_some() && Path::new(&new).file_name() != old.file_name() {
             return Err(VaultError::Conflict);
         }
+        check_destination(&entries, &new)?;
+        self.refresh()?;
         let root = self.index.root();
         let edits = file_ops::rename_edits(&self.index, &root.join(old), &root.join(&new))
             .map_err(unavailable)?;
         vault.provider.rename(path.to_owned(), new.clone())?;
+        let after = vault.provider.list()?;
+        if after.iter().any(|e| e.path == path)
+            || !after
+                .iter()
+                .any(|e| e.path == new && e.folder == item.folder)
+        {
+            return Err(VaultError::Conflict);
+        }
         for (source, edits) in edits {
             let source = source.strip_prefix(&root).map_err(unavailable)?;
             let target = rebase(&source.to_string_lossy(), path, &new);
@@ -182,7 +191,18 @@ impl MobileCatalog {
             .ok_or(VaultError::Unavailable)?;
         let name = path.rsplit('/').next().ok_or(VaultError::Unavailable)?;
         let new = free_name(&entries, &item.parent, name);
-        for item in subtree(entries, path)? {
+        check_destination(&entries, &new)?;
+        let items = subtree(entries, path)?;
+        let mut names = std::collections::BTreeSet::new();
+        for item in &items {
+            if !valid_name(item.path.rsplit('/').next().unwrap_or_default()) {
+                return Err(VaultError::Unavailable);
+            }
+            if !names.insert(name_key(&item.path)) {
+                return Err(VaultError::Conflict);
+            }
+        }
+        for item in items {
             let target = rebase(&item.path, path, &new);
             let data = if item.folder {
                 Vec::new()

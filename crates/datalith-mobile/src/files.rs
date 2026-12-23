@@ -126,12 +126,42 @@ pub fn link_path(files: &[String], current: &str, target: &str) -> Option<String
     matches.next().is_none().then(|| first.clone())
 }
 
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && !name.ends_with(['.', ' '])
+        && !name.contains(['/', '\\', '"', '*', ':', '<', '>', '?', '|'])
+        && !name.contains(char::is_control)
+}
+
+pub fn name_key(path: &str) -> String {
+    let nfc = icu_normalizer::ComposingNormalizerBorrowed::new_nfc();
+    nfc.normalize(
+        &nfc.normalize(path)
+            .to_lowercase()
+            .to_uppercase()
+            .to_lowercase(),
+    )
+    .into_owned()
+}
+
+pub fn check_destination(entries: &[Entry], path: &str) -> Result<(), crate::VaultError> {
+    if !valid_name(path.rsplit('/').next().unwrap_or_default()) {
+        return Err(crate::VaultError::Unavailable);
+    }
+    let key = name_key(path);
+    if entries.iter().any(|entry| name_key(&entry.path) == key) {
+        return Err(crate::VaultError::Conflict);
+    }
+    Ok(())
+}
+
 /// A single safe child name, with the appropriate extension for the creation menu.
 #[uniffi::export]
 #[must_use]
 pub fn child_name(kind: TextKey, input: &str) -> Option<String> {
     let name = input.trim();
-    if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\', '\0']) {
+    if !valid_name(name) || input.contains(char::is_control) {
         return None;
     }
     let ext = match kind {
