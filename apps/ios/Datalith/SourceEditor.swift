@@ -1,5 +1,22 @@
 import SwiftUI
 
+private final class EditingView: UITextView {
+  private var divided = false
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard #available(iOS 27.1, *) else { return }
+    // Tracking the division invalidates layout when the keyboard moves to the other panel.
+    let nowDivided = !reservedRegions(kind: .division).isEmpty
+    guard divided != nowDivided else { return }
+    divided = nowDivided
+    DispatchQueue.main.async { [weak self] in
+      guard let self, isFirstResponder, let selection = selectedTextRange else { return }
+      scrollRectToVisible(caretRect(for: selection.end), animated: false)
+    }
+  }
+}
+
 struct SourceEditor: UIViewRepresentable {
   @Environment(Typography.self) var fonts
   @Environment(\.colors) var colors
@@ -16,7 +33,7 @@ struct SourceEditor: UIViewRepresentable {
   }
 
   func makeTextView(coordinator: Coordinator) -> UITextView {
-    let view = UITextView(usingTextLayoutManager: true)
+    let view = EditingView(usingTextLayoutManager: true)
     view.smartQuotesType = .no
     view.smartDashesType = .no
     view.smartInsertDeleteType = .no
