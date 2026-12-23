@@ -129,6 +129,10 @@ struct Document: View {
           ToolbarItem(placement: .topBarTrailing) { saveCell(cell) }
             .axisBehavior(.verticalPreferred).visibilityPriority(.high)
         } else {
+          if !cell.focused {
+            ToolbarItem(placement: .cancellationAction) { cancelCell(cell) }
+            ToolbarItem(placement: .confirmationAction) { saveCell(cell) }
+          }
           ToolbarItemGroup(placement: .keyboard) {
             cancelCell(cell)
             Spacer()

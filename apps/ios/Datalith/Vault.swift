@@ -24,7 +24,7 @@ struct Recent: Codable, Identifiable {
 
   private static func journals(in directory: URL) throws -> [URL] {
     try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-      .filter { $0.pathExtension == "draft" }
+      .filter { $0.pathExtension == "draft" || $0.pathExtension == "cell" }
   }
 
   private static func legacyPath(_ url: URL, identity: String) -> String? {
@@ -225,13 +225,17 @@ extension Entry {
 
   func restoreCell() {
     guard cell == nil, let journal = cellJournal, FileManager.default.fileExists(atPath: journal.path) else { return }
-    do { pendingCell = try JSONDecoder().decode(CellBackup.self, from: Data(contentsOf: journal)) }
+    do {
+      let backup = try JSONDecoder().decode(CellBackup.self, from: Data(contentsOf: journal))
+      guard backup.identity == activeID else { throw VaultError.Conflict }
+      pendingCell = backup
+    }
     catch { self.error = text(key: .unavailable) }
   }
 
   func beginCell(_ request: BaseRequest, record: BaseRecord, column: Int) {
     guard !busy, cell == nil, pendingCell == nil else { return }
-    guard record.cells.indices.contains(column), record.cells[column].editable, !readOnly, let core, let journal = cellJournal else {
+    guard record.cells.indices.contains(column), record.cells[column].editable, !readOnly, let core, let activeID, let journal = cellJournal else {
       error = text(key: .readOnlyCell)
       return
     }
@@ -244,7 +248,9 @@ extension Entry {
       do {
         let expected = try await Task.detached { try core.readText(path: record.path) }.value
         guard self.core === core, journal == cellJournal, request.state() == .ready else { return }
-        cell = try CellDraft(request: request, record: record, column: column, expected: expected, journal: journal)
+        cell = try CellDraft(
+          request: request, record: record, column: column, expected: expected, journal: journal,
+          identity: activeID, session: core)
       } catch { self.error = text(key: .currentUnavailable) }
     }
   }
@@ -254,6 +260,7 @@ extension Entry {
     do {
       try cell.clear()
       self.cell = nil
+      generation += 1
     } catch { self.error = text(key: .unavailable) }
   }
 
@@ -267,9 +274,7 @@ extension Entry {
       do {
         let submitted = cell.value
         let edit = try await Task.detached {
-          let edit = try cell.prepared(value: submitted)
-          try edit.save()
-          return edit
+          try cell.save(submitted, in: core)
         }.value
         guard self.core === core, self.cell === cell else { return }
         baseUndo = edit
@@ -872,6 +877,7 @@ extension Entry {
     UserDefaults.standard.removeObject(forKey: "lastVault")
     skipped = []
     activeID = nil
+    cell = nil
     taskDraft = nil
     lostAccess = false
     loading = false
@@ -956,6 +962,10 @@ extension Entry {
         if composing || taskEditing {
           guard recent.id == activeID else { throw VaultError.Unavailable }
           guard !locked else { throw VaultError.Unavailable }
+          baseUndo = nil
+          if let cell {
+            if cell.changed { cell.conflict = true } else { self.cell = nil }
+          }
           core = session
           folder = provider
           name = recent.name

@@ -513,6 +513,8 @@ private struct CellField: View {
     .overlay(Rectangle().strokeBorder(Color(rgba: colors.accent), lineWidth: Tokens.focusWidth))
     .onSubmit { vault.saveCell() }
     .onAppear { focused = true }
+    .onChange(of: focused) { draft.focused = focused }
+    .onDisappear { draft.focused = false }
     .onChange(of: vault.busy) { if !vault.busy { focused = true } }
   }
 }

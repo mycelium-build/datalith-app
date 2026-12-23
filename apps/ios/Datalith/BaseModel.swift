@@ -42,10 +42,16 @@ extension BaseIssue {
 }
 
 struct CellBackup: Codable {
+  let identity: String
   let path: String
   let label: String
   let text: String
   let note: String?
+
+  enum CodingKeys: String, CodingKey {
+    case identity, path, label, note
+    case text = "value"
+  }
 
   func saveCopy(in vault: MobileVault) throws -> String {
     try vault.saveCopy(path: path, data: note ?? (label + "\n\n" + text))
@@ -59,14 +65,19 @@ struct CellBackup: Codable {
   let path: String
   let label: String
   let original: String
+  let identity: String
+  let session: MobileVault
   let initial: String
   let journal: URL
   private(set) var value: String
   var conflict = false
   var discarding = false
+  var focused = false
 
-  init(request: BaseRequest, record: BaseRecord, column: Int, expected: String, journal: URL) throws
-  {
+  init(
+    request: BaseRequest, record: BaseRecord, column: Int, expected: String, journal: URL,
+    identity: String, session: MobileVault
+  ) throws {
     guard record.cells.indices.contains(column), record.cells[column].editable,
       let columns = request.info()?.columns, columns.indices.contains(column)
     else { throw VaultError.ReadOnly }
@@ -79,6 +90,8 @@ struct CellBackup: Codable {
     initial = record.cells[column].raw
     value = initial
     self.journal = journal
+    self.identity = identity
+    self.session = session
   }
 
   var validation: String? { request.cellError(row: row, column: column, text: value) }
@@ -90,17 +103,26 @@ struct CellBackup: Codable {
       try clear()
       return
     }
-    try JSONEncoder().encode(backup).write(to: journal, options: .atomic)
+    let snapshot = CellBackup(identity: identity, path: path, label: label, text: text, note: nil)
+    try JSONEncoder().encode(snapshot).write(to: journal, options: .atomic)
   }
 
   var backup: CellBackup {
-    CellBackup(path: path, label: label, text: value, note: try? prepared().source())
+    CellBackup(
+      identity: identity, path: path, label: label, text: value, note: try? prepared().source())
   }
 
   func clear() throws {
     if FileManager.default.fileExists(atPath: journal.path) {
       try FileManager.default.removeItem(at: journal)
     }
+  }
+
+  func save(_ submitted: String, in current: MobileVault) throws -> BaseEdit {
+    guard session === current else { throw VaultError.Conflict }
+    let edit = try prepared(value: submitted)
+    try edit.save()
+    return edit
   }
 
   func prepared(value submitted: String? = nil) throws -> BaseEdit {

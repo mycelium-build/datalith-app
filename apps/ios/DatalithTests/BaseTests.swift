@@ -48,13 +48,23 @@ extension BaseTests {
     let record = try XCTUnwrap(request.rows(offset: 0, count: 1).first)
     let journal = root.appending(component: ".cell")
     let draft = try CellDraft(
-      request: request, record: record, column: 1, expected: source, journal: journal)
+      request: request, record: record, column: 1, expected: source, journal: journal,
+      identity: root.path, session: session)
     try draft.edit("4x")
     XCTAssertNotNil(draft.validation)
     let copy = try JSONDecoder().decode(CellBackup.self, from: Data(contentsOf: journal))
     XCTAssertEqual(copy.text, "4x")
+    XCTAssertEqual(copy.identity, root.path)
+    let checkpoint = try JSONDecoder().decode(Recent.Draft.self, from: Data(contentsOf: journal))
+    XCTAssertEqual(checkpoint.path, record.path)
+    XCTAssertEqual(checkpoint.value, "4x")
     try draft.edit("5")
     XCTAssertNil(draft.validation)
+    let reconnected = MobileVault(provider: Folder(root: root), readOnly: false)
+    XCTAssertThrowsError(try draft.save("5", in: reconnected)) {
+      XCTAssertEqual($0 as? VaultError, .Conflict)
+    }
+    XCTAssertEqual(try session.readText(path: record.path), source)
     let edit = try draft.prepared()
     try edit.save()
     XCTAssertEqual(try session.readText(path: record.path), edit.source())
@@ -156,5 +166,22 @@ extension BaseTests {
     try await waitForResult(cards)
     XCTAssertEqual(cards.cardLayout()?.width, 211)
     XCTAssertEqual(cards.cardLayout()?.contain, true)
+  }
+}
+
+extension BaseTests {
+  func testCellJournalIsExportableOnlyFromItsVault() throws {
+    let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let owner = try Recent.identify(root, among: [])
+    let other = try Recent.identify(root.deletingLastPathComponent(), among: [])
+    let checkpoint = CellBackup(
+      identity: owner.id, path: "A.md", label: "Price", text: "🌙", note: nil)
+    try JSONEncoder().encode(checkpoint).write(to: root.appending(component: "pending.cell"))
+    XCTAssertTrue(try Recent.hasDraft(identity: owner.id, known: [owner, other], directory: root))
+    XCTAssertEqual(try owner.drafts(directory: root).first?.value, "🌙")
+    XCTAssertTrue(try other.drafts(directory: root).isEmpty)
+    XCTAssertFalse(try Recent.hasDraft(identity: other.id, known: [owner, other], directory: root))
   }
 }
