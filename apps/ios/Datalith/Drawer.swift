@@ -498,13 +498,13 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
 
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
     var open = false
-    weak var origin: UIView?
+    private var allowedAtContact = false
     var began: TimeInterval = 0
     var start: CGFloat = 0
     var samples: [(time: TimeInterval, x: CGFloat)] = []
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-      origin = touch.view
+      allowedAtContact = mayStart(at: touch.view)
       began = touch.timestamp
       start = touch.location(in: nil).x
       return true
@@ -516,6 +516,10 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
       else { return false }
       let v = pan.velocity(in: pan.view)
       guard (open ? -v.x : v.x) > abs(v.y) * 1.2 else { return false }
+      return allowedAtContact
+    }
+
+    private func mayStart(at origin: UIView?) -> Bool {
       var ancestor = origin
       while let view = ancestor {
         if view is UITextField { return false }
@@ -528,7 +532,7 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
           let left = -scroll.adjustedContentInset.left
           let right =
             scroll.contentSize.width - scroll.bounds.width + scroll.adjustedContentInset.right
-          if v.x > 0 ? scroll.contentOffset.x > left : scroll.contentOffset.x < right {
+          if open ? scroll.contentOffset.x < right : scroll.contentOffset.x > left {
             return false
           }
         }

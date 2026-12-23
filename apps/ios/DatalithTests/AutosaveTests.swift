@@ -920,3 +920,64 @@ extension AutosaveTests {
     XCTAssertEqual(try TaskDraft.read(at: task, source: "")?.value, "Private")
   }
 }
+
+extension AutosaveTests {
+  @MainActor func testCheckboxOnlyChangesTheRenderedDocument() async throws {
+    let source = "🪸\r\n- [ ] Plan\r\n"
+    try Data(source.utf8).write(to: file)
+    let vault = Vault(core: session, folder: Folder(root: root))
+    vault.current = try XCTUnwrap(try session.entries().first { $0.path == "Note.md" })
+    vault.source = source
+    let offset = UInt32((source as NSString).range(of: "[").location)
+    let box = Checkbox(sourceStart: offset, sourceEnd: offset + 3, offset: offset, checked: false)
+    let rendered = NoteRequest(path: "Note.md", source: source, index: nil, generation: 0)
+    let other = NoteRequest(path: "Other.md", source: source, index: nil, generation: 0)
+    vault.tickCheckbox(box, rendered: other) { XCTFail() }
+    XCTAssertFalse(vault.busy)
+    var saved = false
+    vault.tickCheckbox(box, rendered: rendered) { saved = true }
+    while vault.busy { await Task.yield() }
+    XCTAssertTrue(saved)
+    XCTAssertEqual(try Data(contentsOf: file), Data("🪸\r\n- [x] Plan\r\n".utf8))
+    vault.tickCheckbox(box, rendered: rendered) { XCTFail() }
+    XCTAssertFalse(vault.busy)
+    let newer = "- [ ] Changed on Mac\n"
+    try Data(newer.utf8).write(to: file)
+    let checked = NoteRequest(path: "Note.md", source: vault.source, index: nil, generation: 0)
+    vault.tickCheckbox(box, rendered: checked) { XCTFail() }
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(try Data(contentsOf: file), Data(newer.utf8))
+    XCTAssertEqual(vault.source, newer)
+  }
+}
+
+extension AutosaveTests {
+  func testCalloutAndNestedListPresentationKeepSourcePositions() throws {
+    let source = "> [!NOTE] A quote\n> with **emphasis**\n\n- [ ] one\n    - nested\n"
+    let catalog = try session.openCatalog(identity: root.path)
+    let rows = NoteRow.rows(catalog.reader(current: "Note.md", source: source).blocks)
+    XCTAssertEqual(rows.filter { $0.label.contains("[!NOTE]") }.count, 0)
+    XCTAssertEqual(rows.filter { $0.label.contains("A quote") }.count, 1)
+    XCTAssertEqual(rows.last?.indent, 1)
+    XCTAssertEqual(rows.compactMap(\.checkbox).first?.offset, UInt32((source as NSString).range(of: "[ ]").location))
+    XCTAssertEqual(Set(rows.map(\.id)).count, rows.count)
+  }
+}
+
+extension AutosaveTests {
+  func testRemoteImageRequestsAreAnonymousAndRejectDowngrades() throws {
+    let https = try XCTUnwrap(URL(string: "https://example.invalid/logo.png"))
+    let request = try XCTUnwrap(RemoteImage.request(https))
+    XCTAssertFalse(request.httpShouldHandleCookies)
+    for header in ["Cookie", "Referer", "Authorization"] {
+      XCTAssertNil(request.value(forHTTPHeaderField: header))
+    }
+    for value in ["http://example.invalid/image", "https://user@example.invalid", "file:///image"] {
+      XCTAssertNil(RemoteImage.request(try XCTUnwrap(URL(string: value))))
+    }
+    XCTAssertTrue(RemoteImage.canDecode(width: 4096, height: 4096))
+    XCTAssertFalse(RemoteImage.canDecode(width: 8192, height: 8192))
+    XCTAssertFalse(RemoteImage.canDecode(width: Int.max, height: 1))
+    XCTAssertFalse(RemoteImage.canDecode(width: 0, height: 2))
+  }
+}

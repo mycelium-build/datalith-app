@@ -47,7 +47,7 @@ struct NoteRequest: Equatable {
   }
 }
 
-private struct NoteRow: Identifiable {
+struct NoteRow: Identifiable {
   let block: NoteBlock
   let marker: String
   let checkbox: Checkbox?
@@ -57,6 +57,11 @@ private struct NoteRow: Identifiable {
   let quotes: Int
   var id: UInt64 { UInt64(block.sourceStart) }
 
+  var label: String {
+    if case .paragraph(let parts) = block.content { return parts.map(\.value).joined() }
+    return marker
+  }
+
   static func rows(_ blocks: [NoteBlock]) -> [Self] {
     var numbers: [UInt32: UInt64] = [:]
     var lists: [UInt32] = []
@@ -64,7 +69,23 @@ private struct NoteRow: Identifiable {
     var marker = ""
     var box: Checkbox?
     var result = [Self]()
-    for block in blocks {
+    var callout: String?
+    for var block in blocks {
+      if let label = callout, case .paragraph(var spans) = block.content {
+        let prefix = "[!\(label)]"
+        if spans.map(\.value).joined().hasPrefix(prefix) {
+          var count = prefix.count
+          while count > 0, !spans.isEmpty {
+            let removed = min(count, spans[0].value.count)
+            spans[0].value.removeFirst(removed)
+            count -= removed
+            if spans[0].value.isEmpty { spans.removeFirst() }
+          }
+          if !spans.isEmpty { spans[0].value = String(spans[0].value.drop(while: \.isWhitespace)) }
+          block.content = .paragraph(spans: spans)
+        }
+      }
+      callout = nil
       lists.removeAll { $0 >= block.depth }
       quotes.removeAll { $0 >= block.depth }
       switch block.content {
@@ -83,6 +104,7 @@ private struct NoteRow: Identifiable {
       case .quote(let label):
         quotes.append(block.depth)
         if label == nil { continue }
+        callout = label
       default: break
       }
       result.append(
@@ -104,6 +126,10 @@ struct Reader: View {
   let source: String
   let place: NotePosition
   @Binding var position: ScrollPosition
+  @State private var rendered: NoteRequest?
+  @State private var haptic = 0
+  @State private var media = NSCache<NSString, UIImage>()
+  @State private var approvedImages = Set<Destination>()
   @State private var marked: UInt64?
   @State private var reading: ReaderModel?
   @State private var rows: [NoteRow] = []
@@ -113,8 +139,10 @@ struct Reader: View {
       path: vault.current?.path ?? "", source: source,
       index: vault.catalog, generation: vault.generation)
     VStack(alignment: .leading, spacing: 0) {
-      if let reading {
-        content(reading)
+      if let reading, let rendered, rendered.path.utf8.elementsEqual(request.path.utf8),
+        rendered.index === request.index
+      {
+        content(reading, rendered: rendered)
       } else if vault.indexState == .error {
         Text(source).textSelection(.enabled)
       } else {
@@ -127,14 +155,27 @@ struct Reader: View {
         return (model, NoteRow.rows(model.blocks))
       }.value
       guard !Task.isCancelled else { return }
+      if rendered?.index !== request.index || rendered?.path != request.path {
+        approvedImages = []
+      }
+      if rendered?.index !== request.index || rendered?.generation != request.generation {
+        media = NSCache()
+        media.totalCostLimit = 32 * 1024 * 1024
+      }
+      rendered = request
       reading = model
       rows = lines
     }
   }
 
-  private func content(_ reading: ReaderModel) -> some View {
+  private func content(_ reading: ReaderModel, rendered: NoteRequest) -> some View {
     VStack(alignment: .leading, spacing: Tokens.space4) {
-      if reading.propertyError != nil { Text(text(key: .propertiesError)) }
+      if let error = reading.propertyError {
+        VStack(alignment: .leading) {
+          Text(text(key: .propertiesError)).bold()
+          Text(error)
+        }.textSelection(.enabled)
+      }
       if !reading.properties.isEmpty {
         VStack(spacing: 0) {
           ForEach(reading.properties, id: \.name) { property in
@@ -145,13 +186,7 @@ struct Reader: View {
             layout {
               Text(property.name).foregroundStyle(.secondary)
               if !typeSize.isAccessibilitySize { Spacer() }
-              Text(
-                property.values.map { value in
-                  switch value {
-                  case .text(let s), .numeric(let s), .link(let s, _): return s
-                  case .flag(let b): return String(b)
-                  }
-                }.joined(separator: ", "))
+              Text(propertyText(property)).textSelection(.enabled)
             }.frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
           }
         }.padding(.horizontal, Tokens.space4).font(fonts.interface.font(15)).background(
@@ -161,11 +196,16 @@ struct Reader: View {
       ForEach(rows) { row in
         HStack(alignment: .top, spacing: Tokens.space2) {
           if let box = row.checkbox {
-            Text(box.checked ? "☑" : "☐")
+            Toggle(row.label, isOn: Binding(get: { box.checked }, set: { _ in
+              vault.tickCheckbox(box, rendered: rendered) { haptic += 1 }
+            })).toggleStyle(SquareToggle()).accessibilityLabel(row.label)
+              .disabled(vault.busy || vault.readOnly)
+
           } else if !row.marker.isEmpty {
             Text(row.marker)
           }
-          block(row.block.content)
+          block(row.block.content, rendered: rendered)
+            .frame(minHeight: row.checkbox == nil ? 0 : Tokens.rowIos, alignment: .leading)
         }
         .textSelection(.enabled)
         .padding(.leading, CGFloat(min(row.indent, NoteRow.lastIndentedListLevel)) * Tokens.space4)
@@ -184,6 +224,7 @@ struct Reader: View {
         .id(row.id)
       }
     }
+    .sensoryFeedback(.selection, trigger: haptic)
     .scrollTargetLayout()
     .modifier(
       PassageScroll(position: $position, marked: $marked) {
@@ -200,7 +241,9 @@ struct Reader: View {
     .environment(
       \.openURL,
       OpenURLAction { url in
-        if url.scheme == "https" || url.scheme == "http" { return .systemAction }
+        guard rendered.path.utf8.elementsEqual((vault.current?.path ?? "").utf8),
+          rendered.index === vault.catalog, vault.source.utf8.elementsEqual(rendered.source.utf8) else { return .discarded }
+        if ["https", "http"].contains(url.scheme?.lowercased()) { return .systemAction }
         guard url.scheme == "vault", let target = url.host,
           let data = Data(base64Encoded: String(url.path().dropFirst())),
           let path = String(data: data, encoding: .utf8)
@@ -210,18 +253,68 @@ struct Reader: View {
         {
           vault.select(entry)
         } else {
-          vault.error = text(key: target == "loading" ? .indexing : .linkMissing) + path
+          switch target {
+          case "loading": vault.error = text(key: .indexing)
+          case "failed": vault.error = text(key: .unavailable)
+          default: vault.error = text(key: .linkMissing) + path
+          }
         }
         return .handled
       })
   }
 
-  @ViewBuilder private func block(_ content: BlockContent) -> some View {
+  private func propertyText(_ property: NoteProperty) -> AttributedString {
+    var result = AttributedString(property.list ? "[" : "")
+    for (index, value) in property.values.enumerated() {
+      if index > 0 { result.append(AttributedString(", ")) }
+      switch value {
+      case .text(let s), .numeric(let s): result.append(AttributedString(s))
+      case .flag(let b): result.append(AttributedString(String(b)))
+      case .link(let s, let target):
+        var run = AttributedString(s)
+        run.link = link(target)
+        run.underlineStyle = .single
+        result.append(run)
+      }
+    }
+    if property.list { result.append(AttributedString("]")) }
+    return result
+  }
+
+  @ViewBuilder private func inlineContent<Label: View>(
+    _ parts: [NoteSpan], rendered: NoteRequest, table: Bool = false,
+    @ViewBuilder label: @escaping (AttributedString) -> Label
+  ) -> some View {
+    if parts.contains(where: { $0.media != nil }) {
+      VStack(alignment: .leading, spacing: Tokens.space2) {
+        ForEach(parts.indices, id: \.self) { i in
+          if let destination = parts[i].media {
+            NoteImage(
+              destination: destination, label: parts[i].value, request: rendered, cache: media,
+              approved: $approvedImages)
+              .frame(width: table ? Tokens.space12 : nil)
+              .id(ImageKey(destination: destination, cache: ObjectIdentifier(media)))
+          } else if i == 0 || parts[i - 1].media != nil {
+            let run = parts[i...].prefix { $0.media == nil }
+            label(formatted(Array(run)))
+          }
+        }
+      }
+    } else {
+      label(formatted(parts))
+    }
+  }
+
+  @ViewBuilder private func block(_ content: BlockContent, rendered: NoteRequest) -> some View {
     switch content {
-    case .heading(let level, let parts): Heading(formatted(parts), level: level)
+    case .heading(let level, let parts):
+      inlineContent(parts, rendered: rendered) { Heading($0, level: level) }
     case .paragraph(let parts):
-      Text(formatted(parts)).font(fonts.reading.font()).lineSpacing(Tokens.space1)
-    case .quote(let callout): Text(callout ?? "").bold()
+      inlineContent(parts, rendered: rendered) {
+        Text($0).font(fonts.reading.font()).lineSpacing(Tokens.space1)
+      }
+    case .quote(let callout):
+      Text(callout ?? "").bold().foregroundStyle(Color(rgba: colors.textLink))
     case .table(let headers, let rows):
       ScrollView(.horizontal) {
         Grid(alignment: .leading, horizontalSpacing: Tokens.space4, verticalSpacing: Tokens.space3)
@@ -229,8 +322,10 @@ struct Reader: View {
           ForEach(Array(([headers] + rows).enumerated()), id: \.offset) { i, line in
             GridRow {
               ForEach(line.indices, id: \.self) { j in
-                Text(formatted(line[j])).font(fonts.reading.font(17, bold: i == 0))
-                  .fixedSize(horizontal: true, vertical: false)
+                inlineContent(line[j], rendered: rendered, table: true) {
+                  Text($0).font(fonts.reading.font(17, bold: i == 0))
+                    .fixedSize(horizontal: true, vertical: false)
+                }
               }
             }
           }
@@ -249,7 +344,10 @@ struct Reader: View {
     let target: String
     let kind: String
     switch destination {
-    case .external(let url): return URL(string: url)
+    case .external(let url):
+      guard let target = URL(string: url), let scheme = target.scheme?.lowercased(),
+        scheme == "http" || scheme == "https" else { return nil }
+      return target
     case .local(let path):
       target = path
       kind = "local"
@@ -285,5 +383,194 @@ struct Reader: View {
       result.append(part)
     }
     return result
+  }
+}
+
+extension Vault {
+  func tickCheckbox(_ box: Checkbox, rendered: NoteRequest, success: @escaping () -> Void) {
+    guard !editing, !readOnly, let current, current.path.utf8.elementsEqual(rendered.path.utf8),
+      rendered.index === catalog, source.utf8.elementsEqual(rendered.source.utf8),
+      let next = toggleCheckbox(source: rendered.source, offset: box.offset)
+    else { return }
+    save({ _ in next }, success: success)
+  }
+}
+
+private struct ImageKey: Hashable {
+  let destination: Destination
+  let cache: ObjectIdentifier
+}
+
+private struct NoteImage: View {
+  let destination: Destination
+  let label: String
+  let request: NoteRequest
+  let cache: NSCache<NSString, UIImage>
+  @Binding var approved: Set<Destination>
+  @Environment(\.openURL) private var openURL
+  @State private var ratio: CGFloat?
+  @State private var bitmap: UIImage?
+  @State private var failed = false
+  @State private var preview = false
+  @State private var visible = false
+  @Environment(\.colors) private var colors
+
+  private var external: URL? {
+    guard case .external(let raw) = destination else { return nil }
+    return URL(string: raw)
+  }
+
+  private var permitted: Bool {
+    switch destination {
+    case .external: return approved.contains(destination)
+    default: return true
+    }
+  }
+
+  private var placeholder: some View {
+    Button {
+      if let url = external, url.scheme?.lowercased() == "http" {
+        openURL(url)
+      } else {
+        failed = false
+        approved.insert(destination)
+      }
+    } label: {
+      VStack {
+        if failed { Text(text(key: .imageUnavailable)) }
+        if !label.isEmpty { Text(label) }
+        if let host = external?.host { Text(host).foregroundStyle(.secondary) }
+        if !failed && label.isEmpty && external?.host == nil { Text(text(key: .imageUnavailable)) }
+      }
+      .padding(.vertical, Tokens.space4)
+      .frame(maxWidth: .infinity, minHeight: Tokens.rowIos)
+      .background(Color(rgba: colors.surfaceSunken))
+    }.buttonStyle(.plain)
+  }
+
+  var body: some View {
+    Group {
+      if let bitmap {
+        Button { preview = true } label: {
+          Image(uiImage: bitmap).resizable().scaledToFit().accessibilityLabel(label)
+        }.buttonStyle(.plain)
+        .fullScreenCover(isPresented: $preview) {
+          NavigationStack {
+            Image(uiImage: bitmap).resizable().scaledToFit().accessibilityLabel(label)
+              .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                  Button { preview = false } label: { commandLabel(.close, "close") }
+                }
+              }
+          }
+        }
+      } else if !permitted || failed {
+        placeholder
+      } else if let ratio {
+        Color.clear.aspectRatio(ratio, contentMode: .fit)
+      } else {
+        ProgressView().frame(maxWidth: .infinity, minHeight: Tokens.rowIos)
+      }
+    }
+    .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
+    .task(id: visible && permitted && !failed) {
+      guard visible, permitted, !failed else { if !preview { bitmap = nil }; return }
+      guard let index = request.index else { return }
+      let key = "\(destination)" as NSString
+      if let cached = cache.object(forKey: key) {
+        ratio = cached.size.width / cached.size.height
+        bitmap = cached
+        return
+      }
+      let image = await Self.load(destination, catalog: index)
+      guard !Task.isCancelled else { return }
+      if let image, let cg = image.cgImage {
+        ratio = image.size.width / image.size.height
+        cache.setObject(image, forKey: key, cost: cg.bytesPerRow * cg.height)
+        bitmap = image
+      } else { failed = true }
+    }
+  }
+
+  private static func load(_ destination: Destination, catalog: MobileCatalog) async -> UIImage? {
+    let bytes: Data
+    switch destination {
+    case .local(let path):
+      guard let data = await Task.detached(operation: { try? catalog.imageBytes(path: path) }).value
+      else { return nil }
+      bytes = data
+    case .external(let string):
+      guard let url = URL(string: string),
+        let data = try? await RemoteImage.fetch(url)
+      else { return nil }
+      bytes = data
+    default: return nil
+    }
+    guard !Task.isCancelled, bytes.count <= RemoteImage.byteLimit else { return nil }
+    return await Task.detached {
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceShouldCacheImmediately: true,
+        kCGImageSourceThumbnailMaxPixelSize: 2048,
+      ]
+      guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+        let width = properties[kCGImagePropertyPixelWidth] as? Int,
+        let height = properties[kCGImagePropertyPixelHeight] as? Int,
+        RemoteImage.canDecode(width: width, height: height),
+        let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+      else { return nil }
+      return UIImage(cgImage: image)
+    }.value
+  }
+}
+
+final class RemoteImage: NSObject, URLSessionTaskDelegate {
+  static let byteLimit = 12 * 1024 * 1024
+
+  static func canDecode(width: Int, height: Int) -> Bool {
+    (1...16384).contains(width) && (1...16384).contains(height) && width * height <= 40_000_000
+  }
+
+  static func request(_ url: URL) -> URLRequest? {
+    guard url.scheme?.lowercased() == "https", url.host?.isEmpty == false,
+      url.user == nil, url.password == nil else { return nil }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+    request.httpShouldHandleCookies = false
+    request.setValue("image/*", forHTTPHeaderField: "Accept")
+    request.setValue("*", forHTTPHeaderField: "Accept-Language")
+    request.setValue("Image", forHTTPHeaderField: "User-Agent")
+    return request
+  }
+
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest
+  ) async -> URLRequest? {
+    request.url.flatMap(Self.request)
+  }
+
+  static func fetch(_ url: URL) async throws -> Data {
+    guard let request = request(url) else { throw VaultError.Unavailable }
+    let config = URLSessionConfiguration.ephemeral
+    config.urlCache = nil
+    config.urlCredentialStorage = nil
+    config.httpShouldSetCookies = false
+    config.httpCookieStorage = nil
+    config.httpCookieAcceptPolicy = .never
+    config.timeoutIntervalForResource = 20
+    let session = URLSession(configuration: config)
+    defer { session.invalidateAndCancel() }
+    let (stream, response) = try await session.bytes(for: request, delegate: RemoteImage())
+    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+      http.expectedContentLength <= byteLimit
+    else { throw VaultError.Unavailable }
+    var data = Data()
+    for try await byte in stream {
+      guard data.count < byteLimit else { throw VaultError.Unavailable }
+      data.append(byte)
+    }
+    return data
   }
 }

@@ -145,7 +145,7 @@ extension MobileCatalog {
 
 @MainActor @Observable final class Vault {
   var name = ""
-  var entries: [Entry] = []
+  var entries: [Entry] = [] { didSet { generation += 1 } }
   var loading = false
   var downloading: String?
   func cancelDownload() {
@@ -951,6 +951,7 @@ extension MobileCatalog {
     success: @escaping () -> Void
   ) {
     guard let core, let current, !busy else { return }
+    let original = source
     cancelDownload()
     busy = true
     Task {
@@ -958,6 +959,7 @@ extension MobileCatalog {
       guard await prepare([current.path]), self.core === core, self.current == current else { return }
       var retry = retryAddition
       do {
+        guard retry || source.utf8.elementsEqual(original.utf8) else { throw VaultError.Conflict }
         while true {
           let expected = source
           do {
