@@ -1,19 +1,40 @@
 import SwiftUI
 
+struct TaskDraft: Codable, Equatable {
+  var line: UInt64?
+  var original = ""
+  var value = ""
+
+  static func store(_ draft: TaskDraft?, at url: URL) throws {
+    if let draft, !draft.value.utf8.elementsEqual(draft.original.utf8) {
+      try JSONEncoder().encode(draft).write(to: url, options: .atomic)
+    } else if FileManager.default.fileExists(atPath: url.path) {
+      try FileManager.default.removeItem(at: url)
+    }
+  }
+
+  static func read(at url: URL, source: String) throws -> TaskDraft? {
+    guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+    let draft = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
+    if let line = draft.line {
+      let lines = source.components(separatedBy: "\n")
+      guard line < lines.count,
+        lines[Int(line)].trimmingCharacters(in: .whitespacesAndNewlines).utf8.elementsEqual(
+          draft.original.utf8)
+      else { return TaskDraft(value: draft.value) }
+    }
+    return draft
+  }
+}
+
 struct TaskEditor: View {
   @Environment(Vault.self) var vault
   @Environment(\.dismiss) var dismiss
   @Environment(\.colors) var colors
   let line: UInt64
   let original: String
-  @State private var value: String
+  private var value: String { vault.taskText }
   @State private var confirming = false
-
-  init(line: UInt64, value: String) {
-    self.line = line
-    original = value
-    _value = State(initialValue: value)
-  }
 
   @ViewBuilder private var discardActions: some View {
     Button(text(key: .keepEditing), role: .cancel) {}
@@ -21,8 +42,9 @@ struct TaskEditor: View {
   }
 
   var body: some View {
+    @Bindable var vault = vault
     NavigationStack {
-      TextField(text(key: .description), text: $value, axis: .vertical).tint(
+      TextField(text(key: .description), text: $vault.taskText, axis: .vertical).tint(
         Color(rgba: colors.accent)
       )
       .padding(Tokens.space4).frame(maxHeight: .infinity, alignment: .top)

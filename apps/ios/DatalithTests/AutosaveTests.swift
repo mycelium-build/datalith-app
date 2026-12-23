@@ -54,7 +54,8 @@ final class AutosaveTests: XCTestCase {
     try FileManager.default.createDirectory(at: old, withIntermediateDirectories: false)
     let original = try Recent.identify(old, among: [])
     let journal = Autosave.journalURL(identity: original.id, path: "Note.md", directory: root)
-    try JSONEncoder().encode(Autosave.Draft(expected: "Original", value: "Pending")).write(to: journal)
+    try JSONEncoder().encode(Autosave.Draft(expected: "Original", value: "Pending")).write(
+      to: journal)
     try FileManager.default.moveItem(at: old, to: moved)
     let reopened = try Recent.identify(moved, among: [original])
     let save = try Autosave(
@@ -62,6 +63,19 @@ final class AutosaveTests: XCTestCase {
     XCTAssertEqual(save.value, "Pending")
     try FileManager.default.createDirectory(at: old, withIntermediateDirectories: false)
     XCTAssertNotEqual(try Recent.identify(old, among: [reopened]).id, original.id)
+  }
+
+  func testTaskDraftRecovery() throws {
+    let url = root.appending(component: "task.draft")
+    let edit = TaskDraft(line: 1, original: "Train", value: "Train de nuit")
+    let addition = TaskDraft(value: edit.value)
+    try TaskDraft.store(addition, at: url)
+    XCTAssertEqual(try TaskDraft.read(at: url, source: ""), addition)
+    try TaskDraft.store(edit, at: url)
+    XCTAssertEqual(try TaskDraft.read(at: url, source: "Billets\n  Train"), edit)
+    XCTAssertEqual(try TaskDraft.read(at: url, source: "Billets\nAvion"), addition)
+    try TaskDraft.store(nil, at: url)
+    XCTAssertNil(try TaskDraft.read(at: url, source: "Billets\nTrain"))
   }
 
   func testCatalogTimings() async throws {

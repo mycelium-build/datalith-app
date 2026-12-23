@@ -10,14 +10,19 @@ struct Recent: Codable, Identifiable {
 
   func resolve() throws -> URL {
     var stale = false
-    return try URL(resolvingBookmarkData: bookmark, options: .withoutUI, bookmarkDataIsStale: &stale)
+    return try URL(
+      resolvingBookmarkData: bookmark, options: .withoutUI, bookmarkDataIsStale: &stale)
   }
 
-  static func identify(_ url: URL, among recents: [Recent], reopening: String? = nil) throws -> Recent {
-    let identity = reopening ?? recents.first { recent in
-      guard let previous = try? recent.resolve() else { return false }
-      return previous.standardizedFileURL == url.standardizedFileURL
-    }?.id
+  static func identify(_ url: URL, among recents: [Recent], reopening: String? = nil) throws
+    -> Recent
+  {
+    let identity =
+      reopening
+      ?? recents.first { recent in
+        guard let previous = try? recent.resolve() else { return false }
+        return previous.standardizedFileURL == url.standardizedFileURL
+      }?.id
     return Recent(
       id: identity ?? UUID().uuidString, name: url.lastPathComponent,
       location: FileManager.default.displayName(atPath: url.deletingLastPathComponent().path),
@@ -37,7 +42,7 @@ struct Recent: Codable, Identifiable {
   var entries: [Entry] = []
   var loading = false
   var lostAccess = false
-  var taskEditing = false
+  var taskEditing: Bool { taskDraft?.line != nil }
   private var sessionKey: String { activeID ?? "documentation" }
   private var fileKey: String { "lastFile:" + sessionKey }
   var current: Entry? {
@@ -168,7 +173,22 @@ struct Recent: Codable, Identifiable {
       if id != .invalid { UIApplication.shared.endBackgroundTask(id) }
     }
   }
-  var adding = false
+  var taskDraft: TaskDraft? {
+    didSet {
+      guard let url = taskJournal else { return }
+      do { try TaskDraft.store(taskDraft, at: url) } catch { self.error = text(key: .unavailable) }
+    }
+  }
+  private var taskJournal: URL? {
+    guard let activeID, let current, current.icon == "todo" else { return nil }
+    return Autosave.journalURL(
+      identity: activeID, path: current.path + "\0task", directory: .applicationSupportDirectory)
+  }
+  var taskText: String {
+    get { taskDraft?.value ?? "" }
+    set { taskDraft?.value = newValue }
+  }
+  var adding: Bool { taskDraft != nil && !taskEditing }
   var composing: Bool { editing || adding }
   var recents =
     (try? JSONDecoder().decode(
@@ -279,6 +299,7 @@ struct Recent: Codable, Identifiable {
     UserDefaults.standard.removeObject(forKey: "lastVault")
     skipped = []
     activeID = nil
+    taskDraft = nil
     lostAccess = false
     loading = false
     indexing?.cancel()
@@ -420,6 +441,10 @@ struct Recent: Codable, Identifiable {
         if !readOnly && (creating || pendingTitle != nil) {
           newTitle = pendingTitle ?? entry.title
           editing = true
+        } else if !readOnly, let taskJournal {
+          do { taskDraft = try TaskDraft.read(at: taskJournal, source: source) } catch {
+            self.error = text(key: .unavailable)
+          }
         } else if let activeID, Autosave.hasDraft(identity: activeID, path: entry.path) {
           beginEditing()
         }

@@ -6,7 +6,7 @@ struct Document: View {
   @Environment(\.colors) var colors
   @Environment(\.usesVerticalBar) var vertical
   @Environment(\.horizontalSizeClass) private var sizeClass
-  @State private var draft = ""
+  private var draft: String { vault.taskText }
   @FocusState private var focused: Bool
   @State private var position = ScrollPosition(idType: UInt64.self)
   @State private var visible = ""
@@ -106,8 +106,7 @@ struct Document: View {
           ToolbarItem(placement: .bottomBar) {
             Button {
               if isList {
-                draft = ""
-                vault.adding = true
+                vault.taskDraft = TaskDraft()
                 focused = true
               } else {
                 vault.beginEditing(near: visible)
@@ -126,7 +125,9 @@ struct Document: View {
     .sheet(isPresented: $searching) { Search() }
     .safeAreaInset(edge: .bottom) {
       if vault.adding {
-        TextField(text(key: .addTask), text: $draft).focused($focused)
+        @Bindable var vault = vault
+        TextField(text(key: .addTask), text: $vault.taskText).focused($focused)
+          .onAppear { focused = true }
           .tint(Color(rgba: colors.accent)).onSubmit(appendTask)
           .padding(Tokens.space3)
           .overlay(
@@ -211,7 +212,7 @@ struct Document: View {
   }
 
   private func discard() {
-    vault.adding = false
+    vault.taskDraft = nil
     focused = false
   }
 
@@ -221,7 +222,7 @@ struct Document: View {
     vault.save({ addTask(source: $0, input: input) }) {
       let line = UInt64(vault.source.components(separatedBy: "\n").count - 2)
       options = TaskOptions()
-      draft = ""
+      vault.taskText = ""
       focused = true
       Task { @MainActor in
         await Task.yield()

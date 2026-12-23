@@ -69,7 +69,6 @@ struct Checklist: View {
   @Environment(\.colors) var colors
   @Binding var options: TaskOptions
   @Environment(\.dynamicTypeSize) var typeSize
-  @State private var changing: TaskRow?
   @State private var collapsed: Set<UInt64> = []
   @State private var haptic = 0
   private func parents(in rows: [TaskRow]) -> [UInt64: UInt64] {
@@ -100,16 +99,16 @@ struct Checklist: View {
     let request = Request(source: vault.source, options: options)
     VStack(alignment: .leading, spacing: 0) {
       if let result { content(result) } else { ProgressView() }
-    }.onChange(of: changing?.line) { vault.taskEditing = changing != nil }
-      .task(id: request) {
-        let list = await Task.detached {
-          let options = request.options
-          return tasks(
-            source: request.source, filter: options.filter, priority: options.priority,
-            sort: options.sort, reverse: options.reverse, query: options.query)
-        }.value
-        if !Task.isCancelled { result = list }
-      }
+    }
+    .task(id: request) {
+      let list = await Task.detached {
+        let options = request.options
+        return tasks(
+          source: request.source, filter: options.filter, priority: options.priority,
+          sort: options.sort, reverse: options.reverse, query: options.query)
+      }.value
+      if !Task.isCancelled { result = list }
+    }
   }
 
   @ViewBuilder private func content(_ list: TaskList) -> some View {
@@ -168,7 +167,13 @@ struct Checklist: View {
             }
           }.padding(.vertical, Tokens.space2).frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .onTapGesture { if !vault.readOnly { changing = row } }
+            .onTapGesture {
+              guard !vault.readOnly, vault.taskDraft == nil else { return }
+              let lines = vault.source.components(separatedBy: "\n")
+              guard row.line < lines.count else { return }
+              let original = lines[Int(row.line)].trimmingCharacters(in: .whitespacesAndNewlines)
+              vault.taskDraft = TaskDraft(line: row.line, original: original, value: original)
+            }
           if groups.contains(row.line) {
             let folded = collapsed.contains(row.line)
             Button {
@@ -197,12 +202,12 @@ struct Checklist: View {
           return list.rows.map { ($0.line, $0.description + " " + $0.tags + " " + $0.date) }
         }
       ).sensoryFeedback(.selection, trigger: haptic)
-      .sheet(item: $changing) { row in
-        let lines = vault.source.components(separatedBy: "\n")
-        if lines.indices.contains(Int(row.line)) {
-          TaskEditor(
-            line: row.line,
-            value: lines[Int(row.line)].trimmingCharacters(in: .whitespacesAndNewlines))
+      .sheet(
+        isPresented: Binding(
+          get: { vault.taskEditing }, set: { if !$0 { vault.taskDraft = nil } })
+      ) {
+        if let draft = vault.taskDraft, let line = draft.line {
+          TaskEditor(line: line, original: draft.original)
         }
       }
   }
