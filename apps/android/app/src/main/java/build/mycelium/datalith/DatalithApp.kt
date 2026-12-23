@@ -64,13 +64,13 @@ private fun Workspace(vault: Vault, open: () -> Unit) {
         Settings { settings = false }
         return
     }
-    PredictiveBackHandler(enabled = !drawer.isOpen) { progress ->
+    PredictiveBackHandler(enabled = !drawer.isOpen && !vault.editing && !vault.adding && !vault.searching) { progress ->
         progress.collect {}
-        if (vault.editing) vault.editing = false else vault.close()
+        vault.close()
     }
     ModalNavigationDrawer(
         drawerState = drawer,
-        gesturesEnabled = !vault.editing && !vault.searching,
+        gesturesEnabled = !vault.editing && !vault.adding && !vault.searching,
         drawerContent = {
             ModalDrawerSheet(drawer, Modifier.fillMaxWidth(0.87f), drawerContainerColor = rgba(colors().surface)) {
                 Files(vault, open) { settings = true }
@@ -163,4 +163,20 @@ fun ColumnScope.VaultChoices(vault: Vault, open: () -> Unit, switching: Boolean 
         Spacer(Modifier.width(Tokens.space2))
         Text(text(TextKey.OPEN_FOLDER), style = fonts.body(18, bold = true))
     }
+}
+
+@Composable
+fun confirmDiscard(changed: () -> Boolean, close: () -> Unit): () -> Unit {
+    var confirming by remember { mutableStateOf(false) }
+    if (confirming) {
+        val keep = { confirming = false }
+        AlertDialog(onDismissRequest = keep, title = { Text(text(TextKey.DISCARD_CHANGES)) },
+            confirmButton = {
+                TextButton({ confirming = false; close() }, colors = neutralButtonColors()) { Text(text(TextKey.DISCARD)) }
+            },
+            dismissButton = {
+                TextButton(keep, colors = neutralButtonColors()) { Text(text(TextKey.KEEP_EDITING)) }
+            })
+    }
+    return { if (changed()) confirming = true else close() }
 }

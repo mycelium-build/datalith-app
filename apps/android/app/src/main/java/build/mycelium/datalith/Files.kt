@@ -98,10 +98,11 @@ fun Files(vault: Vault, open: () -> Unit, settings: () -> Unit) {
 @Composable
 fun InputDialog(key: TextKey, action: TextKey, close: () -> Unit, valid: (String) -> Boolean, submit: (String) -> Unit) {
     var value by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = close, title = { Text(text(key)) },
+    val cancel = confirmDiscard({ value.isNotEmpty() }, close)
+    AlertDialog(onDismissRequest = cancel, title = { Text(text(key)) },
         text = { OutlinedTextField(value, { value = it }, singleLine = true, shape = RectangleShape) },
         confirmButton = { TextButton({ submit(value); close() }, colors = neutralButtonColors(), enabled = valid(value)) { Text(text(action)) } },
-        dismissButton = { TextButton(close, colors = neutralButtonColors()) { Text(text(TextKey.CANCEL)) } })
+        dismissButton = { TextButton(cancel, colors = neutralButtonColors()) { Text(text(TextKey.CANCEL)) } })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -36,15 +36,14 @@ fun Document(vault: Vault) {
     val reading = remember(vault.source) { if (file?.icon == "note") readNote(vault.source) else null }
     val context = LocalContext.current
     var reveal by remember { mutableStateOf(false) }
-    var adding by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf(TextFieldState()) }
     val scope = rememberCoroutineScope()
     val list = if (isList) options.list(vault.source) else null
-    BackHandler(enabled = !vault.showFiles && (adding || options.search)) {
-        if (adding) adding = false else {
-            options.search = false
-            options.query = ""
-        }
+    val cancelEdit = confirmDiscard({ draft.text.toString() != vault.source }) { vault.editing = false }
+    BackHandler(enabled = vault.editing) { if (!vault.busy) cancelEdit() }
+    BackHandler(enabled = !vault.showFiles && !vault.adding && !vault.searching && options.search) {
+        options.search = false
+        options.query = ""
     }
     LaunchedEffect(reveal, list?.rows?.size) {
         if (reveal && list != null) {
@@ -65,7 +64,7 @@ fun Document(vault: Vault) {
             val focus = remember { FocusRequester() }
             BasicTextField(draft, Modifier.fillMaxSize().padding(horizontal = margin)
                 .padding(bottom = inset).focusRequester(focus),
-                textStyle = fonts.body(role = TextKey.CODE).copy(color = rgba(colors().text)))
+                readOnly = vault.busy, textStyle = fonts.body(role = TextKey.CODE).copy(color = rgba(colors().text)))
             LaunchedEffect(Unit) { focus.requestFocus() }
         } else {
             LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(top = Tokens.space6, bottom = inset)) {
@@ -87,8 +86,8 @@ fun Document(vault: Vault) {
             }
         }
         val bottom = Modifier.align(Alignment.BottomCenter)
-        if (adding) {
-            TaskInput(bottom, close = { adding = false }) { value, clear ->
+        if (vault.adding) {
+            TaskInput(bottom, close = { vault.adding = false }) { value, clear ->
                 vault.save(addTask(vault.source, value)) {
                     clear()
                     options.reset()
@@ -98,7 +97,7 @@ fun Document(vault: Vault) {
         } else {
             val actions: @Composable RowScope.() -> Unit = {
                 if (vault.editing) {
-                    Tool(TextKey.CANCEL, "close") { vault.editing = false }
+                    Tool(TextKey.CANCEL, "close", !vault.busy, cancelEdit)
                     Spacer(Modifier.width(Tokens.rowAndroid * 3))
                 } else {
                     Tool(TextKey.BACK, "arrow-left", vault.hasHistory, vault::previous)
@@ -127,10 +126,11 @@ fun Document(vault: Vault) {
                 HorizontalFloatingToolbar(true, modifier = bottom, contentPadding = padding,
                     scrollBehavior = scroll, content = actions, floatingActionButton = {
                         FloatingActionButton(modifier = Modifier.named(primary),
-                            containerColor = rgba(colors().accent), contentColor = rgba(colors().textOnAccent),
+                            containerColor = rgba(if (vault.editing) colors().surfaceSunken else colors().accent),
+                            contentColor = rgba(if (vault.editing) colors().text else colors().textOnAccent),
                             onClick = {
                                 when {
-                                    isList -> adding = true
+                                    isList -> vault.adding = true
                                     vault.editing -> vault.save(draft.text.toString())
                                     else -> {
                                         val headers = if (reading?.properties.isNullOrEmpty()) 1 else 2

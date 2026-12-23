@@ -27,6 +27,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
     val hasHistory get() = back.isNotEmpty()
     var busy by mutableStateOf(false)
     var searching by mutableStateOf(false)
+    var adding by mutableStateOf(false)
     var editing by mutableStateOf(false)
     var showFiles by mutableStateOf(false)
     val expanded = mutableStateListOf<String>()
@@ -83,6 +84,7 @@ class Vault(context: Context, private val scope: CoroutineScope) {
         forward.clear()
         showFiles = false
         editing = false
+        adding = false
         searching = false
     }
 

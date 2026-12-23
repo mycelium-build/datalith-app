@@ -1,5 +1,6 @@
 package build.mycelium.datalith
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -86,11 +87,19 @@ private fun TaskItem(row: TaskRow, vault: Vault) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TaskSheet(vault: Vault, row: TaskRow, close: () -> Unit) {
-    var value by remember { mutableStateOf(vault.source.lines()[row.line.toInt()].trim()) }
-    ModalBottomSheet(onDismissRequest = close) {
+    val original = remember { vault.source.lines()[row.line.toInt()].trim() }
+    var value by remember { mutableStateOf(original) }
+    val cancel by rememberUpdatedState(confirmDiscard({ value != original }, close))
+    val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden, confirmValueChange = { target ->
+        if (target == SheetValue.Hidden && value != original) {
+            cancel()
+            false
+        } else true
+    })
+    ModalBottomSheet(onDismissRequest = cancel, sheetState = sheet) {
         Column(Modifier.padding(Tokens.space4).imePadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Tool(TextKey.CLOSE, "close", action = close)
+                Tool(TextKey.CLOSE, "close", action = cancel)
                 Text(text(TextKey.EDIT_TASK), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 TextButton({ vault.save(editTask(vault.source, row.line, value), close) }, colors = neutralButtonColors(), enabled = value.isNotBlank()) {
                     Text(text(TextKey.SAVE))
@@ -104,13 +113,15 @@ private fun TaskSheet(vault: Vault, row: TaskRow, close: () -> Unit) {
 @Composable
 fun TaskInput(modifier: Modifier, close: () -> Unit, submit: (String, () -> Unit) -> Unit) {
     var value by remember { mutableStateOf("") }
+    val cancel = confirmDiscard({ value.isNotEmpty() }, close)
+    BackHandler(onBack = cancel)
     val focus = remember { FocusRequester() }
     fun add() {
         if (value.isNotBlank()) submit(value) { value = ""; focus.requestFocus() }
     }
     Row(modifier.fillMaxWidth().background(rgba(colors().surface)).padding(vertical = Tokens.space2),
         verticalAlignment = Alignment.CenterVertically) {
-        Tool(TextKey.CLOSE, "close", action = close)
+        Tool(TextKey.CLOSE, "close", action = cancel)
         OutlinedTextField(value, { value = it }, Modifier.weight(1f).focusRequester(focus), singleLine = true,
             placeholder = { Text(text(TextKey.ADD_TASK)) }, shape = RectangleShape,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }))
