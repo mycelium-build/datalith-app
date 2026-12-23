@@ -667,6 +667,7 @@ extension Entry {
     guard let writer = autosave, !flushing else { return }
     flushing = true
     Task {
+      if taskEditing, writer.failure == .Unavailable { error = nil }
       _ = await writer.flush()
       flushing = false
       if !busy { endBackgroundTask() }

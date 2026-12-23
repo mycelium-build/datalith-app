@@ -71,6 +71,7 @@ extension Vault {
 
   func closeTask(then action: (() -> Void)? = nil) {
     guard taskEditing, !busy else { return }
+    if autosave?.failure != nil { error = nil }
     taskDraft = nil
     finishEditing(then: action)
   }
@@ -136,6 +137,7 @@ struct TaskEditor: View {
   }
 
   private func resolve(keep: Bool) {
+    vault.error = nil
     vault.taskDraft = nil
     vault.conflict = false
     vault.resolveConflict(keep: keep)
@@ -157,6 +159,13 @@ struct TaskEditor: View {
         Section {
           TextField(text(key: .description), text: $vault.taskText, axis: .vertical)
             .tint(Color(rgba: colors.accent))
+          if let failure = vault.autosave?.failure, let error = vault.error {
+            Label { Text(error) } icon: { Pixel("triangle-alert") }
+            if failure == .Conflict {
+              Button(text(key: .keepCopy)) { resolve(keep: true) }
+              Button(text(key: .reload), role: .destructive) { resolve(keep: false) }
+            }
+          }
         }
         Section {
           let row = row
@@ -195,15 +204,10 @@ struct TaskEditor: View {
         }
       }
       .alert(text(key: .error), isPresented: Binding(
-        get: { vault.error != nil }, set: { if !$0 { vault.error = nil } }
+        get: { vault.error != nil && vault.autosave?.failure == nil },
+        set: { if !$0 { vault.error = nil } }
       )) {
-        if vault.autosave?.failure == .Conflict {
-          Button(text(key: .keepCopy)) { resolve(keep: true) }
-          Button(text(key: .reload), role: .destructive) { resolve(keep: false) }
-          Button(text(key: .keepEditing), role: .cancel) {}
-        } else {
-          Button(text(key: .close), role: .cancel) {}
-        }
+        Button(text(key: .close), role: .cancel) {}
       } message: { Text(vault.error ?? "") }
     }
     .disabled(vault.busy)
