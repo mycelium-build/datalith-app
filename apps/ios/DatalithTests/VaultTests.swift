@@ -296,10 +296,40 @@ extension VaultTests {
     try Data("Private text".utf8).write(to: old, options: .completeFileProtectionUntilFirstUserAuthentication)
     let journal = directory.appending(component: "file.draft")
     try PrivateFiles.write(["value": "Private text"], to: journal)
+    #if targetEnvironment(simulator)
+      // The simulator accepts this request but does not expose protection on disk.
+      // Observe just this synchronous migration and forward every call to Foundation.
+      let selector = #selector(FileManager.setAttributes(_:ofItemAtPath:))
+      let method = try XCTUnwrap(class_getInstanceMethod(FileManager.self, selector))
+      typealias ErrorPointer = AutoreleasingUnsafeMutablePointer<NSError?>?
+      typealias SetAttributes = @convention(c) (FileManager, Selector, NSDictionary, NSString, ErrorPointer) -> Bool
+      let original = method_getImplementation(method)
+      let apply = unsafeBitCast(original, to: SetAttributes.self)
+      let thread = Thread.current
+      var requests: [String: FileProtectionType] = [:]
+      let observe: @convention(block) (FileManager, NSDictionary, NSString, ErrorPointer) -> Bool = {
+        manager, attributes, path, error in
+        let success = apply(manager, selector, attributes, path, error)
+        if success, Thread.current === thread, let type = attributes[FileAttributeKey.protectionKey] as? FileProtectionType {
+          requests[path as String] = type
+        }
+        return success
+      }
+      let observer = imp_implementationWithBlock(observe)
+      method_setImplementation(method, observer)
+      defer {
+        method_setImplementation(method, original)
+        imp_removeBlock(observer)
+      }
+    #endif
     try PrivateFiles.protect(in: directory)
     for url in [old, journal] {
-      let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-      XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .completeUnlessOpen)
+      #if targetEnvironment(simulator)
+        XCTAssertEqual(requests[url.path], .completeUnlessOpen, url.lastPathComponent)
+      #else
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .completeUnlessOpen)
+      #endif
     }
   }
 }

@@ -1045,6 +1045,10 @@ extension AutosaveTests {
     let source = "---\r\nname: É🌙\r\n# comment\r\n---\r\nbody: unchanged"
     let font = UIFont.preferredFont(forTextStyle: .body)
     let storage = NSTextStorage(string: source, attributes: [.font: font])
+    func fonts() -> [UIFont?] {
+      (0..<storage.length).map { storage.attribute(.font, at: $0, effectiveRange: nil) as? UIFont }
+    }
+    let before = fonts()
     SourceEditor.Coordinator.colorYAML(storage, frontMatter: true, key: .link, muted: .secondaryLabel)
     XCTAssertEqual(Data(storage.string.utf8), Data(source.utf8))
     let string = source as NSString
@@ -1052,9 +1056,7 @@ extension AutosaveTests {
       effectiveRange: nil) as? UIColor, .link)
     XCTAssertNil(storage.attribute(.foregroundColor, at: string.range(of: "body").location,
       effectiveRange: nil))
-    storage.enumerateAttribute(.font, in: NSRange(location: 0, length: storage.length)) { face, _, _ in
-      XCTAssertEqual(face as? UIFont, font)
-    }
+    XCTAssertEqual(fonts(), before)
   }
 
   @MainActor func testImageOpensWithoutReadingText() async throws {
