@@ -129,6 +129,7 @@ struct Outcome {
 
 #[derive(uniffi::Object)]
 pub struct BaseRequest {
+    catalog: Arc<MobileCatalog>,
     cancelled: Arc<AtomicBool>,
     outcome: Arc<OnceLock<Outcome>>,
 }
@@ -150,6 +151,7 @@ impl MobileCatalog {
         let cancelled = Arc::new(AtomicBool::new(false));
         let outcome = Arc::new(OnceLock::new());
         let request = Arc::new(BaseRequest {
+            catalog: self.clone(),
             cancelled: cancelled.clone(),
             outcome: outcome.clone(),
         });
@@ -493,13 +495,7 @@ impl ResultSet {
         } else {
             vec![]
         };
-        let editable = self.writable
-            && matches!(&p.path,PropertyPath::Note(parts) if parts.len()==1)
-            && base::editable_source(
-                &p.source,
-                FileKind::for_path(&row.path).is_some_and(|k| k.capabilities().yaml_frontmatter),
-            )
-            && !matches!(value, Value::Object(_) | Value::Array(_));
+        let editable = self.editable(row, p);
         BaseCell {
             value_type,
             text,
@@ -507,6 +503,16 @@ impl ResultSet {
             editable,
             links,
         }
+    }
+    fn editable(&self, row: &BaseRow, p: &DisplayProperty) -> bool {
+        let value = self.value(row, p).unwrap_or(&Value::Null);
+        self.writable
+            && matches!(&p.path,PropertyPath::Note(parts) if parts.len()==1)
+            && base::editable_source(
+                &p.source,
+                FileKind::for_path(&row.path).is_some_and(|k| k.capabilities().yaml_frontmatter),
+            )
+            && !matches!(value, Value::Object(_) | Value::Array(_))
     }
     fn destination(&self, path: &str, target: String) -> Destination {
         if datalith_core::markdown::is_external_url(&target) {
@@ -519,3 +525,6 @@ impl ResultSet {
             })
     }
 }
+
+mod edit;
+pub use edit::BaseEdit;

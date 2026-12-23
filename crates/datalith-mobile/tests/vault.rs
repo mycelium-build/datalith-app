@@ -2557,6 +2557,49 @@ views:
             .line
             > 0
     );
+    check_cell_edits(&request, &dir);
     drop(catalog);
     fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_cell_edits(request: &BaseRequest, dir: &Path) {
+    let file = dir.join("A.md");
+    let original = fs::read_to_string(&file).unwrap();
+    assert_eq!(
+        request.cell_error(0, 1, "not a rating").as_deref(),
+        Some("Rating must be a number")
+    );
+    assert!(request.cell_error(0, 2, "1").is_some());
+    for col in [0, 4, 5] {
+        assert!(matches!(
+            request.edit_cell(0, col, original.clone(), ""),
+            Err(VaultError::ReadOnly)
+        ));
+    }
+    assert!(matches!(
+        request.edit_cell(0, 1, original.replace("4.123456", "4"), "7"),
+        Err(VaultError::Conflict)
+    ));
+    let change = request.edit_cell(0, 1, original.clone(), "5").unwrap();
+    assert_eq!(change.path(), "A.md");
+    assert_eq!(change.original(), original);
+    assert_eq!(change.source(), original.replace("4.123456", "5"));
+    let theirs = format!("{original}external edit");
+    fs::write(&file, &theirs).unwrap();
+    assert!(matches!(change.save(), Err(VaultError::Conflict)));
+    assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
+    fs::write(&file, &original).unwrap();
+    change.save().unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), change.source());
+    change.undo().unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    let flag = request.edit_cell(0, 2, original.clone(), "false").unwrap();
+    flag.save().unwrap();
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        original.replace("true", "false")
+    );
+    fs::write(&file, &theirs).unwrap();
+    assert!(matches!(flag.undo(), Err(VaultError::Conflict)));
+    assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
 }

@@ -1,8 +1,10 @@
+use std::fmt::Write as _;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
+use serde_json::Value as Json;
 
 use crate::source;
 
@@ -132,4 +134,199 @@ fn locate_frontmatter(prefix: &[u8]) -> (Option<(usize, usize)>, usize) {
         }
     }
     (None, 0)
+}
+
+/// Splice one scalar into an original note, leaving unrelated bytes intact.
+/// Reparse both mappings so unsupported YAML, aliases and stale cells fail closed.
+/// # Errors
+/// Returns an error when the indexed value changed or a safe splice cannot be proved.
+pub fn patch_property(
+    source: &str,
+    key: &str,
+    expected: Option<&Json>,
+    value: Option<&Json>,
+) -> Result<String> {
+    let (bom, source) = source
+        .strip_prefix('\u{feff}')
+        .map_or(("", source), |s| ("\u{feff}", s));
+    let newline = if source
+        .split_once('\n')
+        .is_some_and(|(first, _)| first.ends_with('\r'))
+    {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let (opening, yaml, closing, body) = split_header(source)?;
+    let mut desired = mapping(yaml)?;
+    anyhow::ensure!(desired.get(key) == expected, "The property has changed");
+    if expected == value {
+        return Ok(format!("{bom}{source}"));
+    }
+    anyhow::ensure!(
+        !matches!(expected, Some(Json::Array(_) | Json::Object(_))),
+        "Structured property"
+    );
+    let replacement = value.map(serde_json::to_string).transpose()?;
+    let patched = if expected.is_some() {
+        splice_scalar(yaml, key, replacement.as_deref())?
+    } else {
+        let name = serde_json::to_string(key)?;
+        format!(
+            "{yaml}{name}: {}{newline}",
+            replacement.as_deref().unwrap_or_default()
+        )
+    };
+    if let Some(new) = value {
+        desired.insert(key.to_owned(), new.clone());
+    } else {
+        desired.remove(key);
+    }
+    anyhow::ensure!(mapping(&patched)? == desired, "Unsafe YAML edit");
+    if desired.is_empty() && patched.is_empty() {
+        return Ok(format!("{bom}{body}"));
+    }
+    if opening.is_empty() {
+        return Ok(format!("{bom}---{newline}{patched}---{newline}{body}"));
+    }
+    Ok(format!("{bom}{opening}{patched}{closing}{body}"))
+}
+
+fn split_header(source: &str) -> Result<(&str, &str, &str, &str)> {
+    let mut lines = source.split_inclusive('\n');
+    let first = lines.next().unwrap_or_default();
+    if first.trim() != "---" {
+        anyhow::ensure!(
+            !first.trim_start().starts_with("---"),
+            "Ambiguous frontmatter"
+        );
+        return Ok(("", "", "", source));
+    }
+    anyhow::ensure!(matches!(first, "---\n" | "---\r\n"), "Invalid frontmatter");
+    let mut end = first.len();
+    for line in lines {
+        if line.trim_end_matches(['\r', '\n']) == "---" {
+            return Ok((
+                first,
+                source.get(first.len()..end).context("header")?,
+                line,
+                source
+                    .get(end.saturating_add(line.len())..)
+                    .context("body")?,
+            ));
+        }
+        anyhow::ensure!(!line.starts_with("---"), "Ambiguous delimiter");
+        end = end.saturating_add(line.len());
+    }
+    bail!("Unclosed frontmatter")
+}
+
+fn mapping(yaml: &str) -> Result<serde_json::Map<String, Json>> {
+    if yaml
+        .lines()
+        .all(|l| l.trim().is_empty() || l.trim_start().starts_with('#'))
+    {
+        return Ok(serde_json::Map::new());
+    }
+    let parsed = yaml_serde::from_str::<yaml_serde::Mapping>(yaml)?;
+    Ok(serde_json::from_value(serde_json::to_value(parsed)?)?)
+}
+
+fn splice_scalar(yaml: &str, key: &str, new: Option<&str>) -> Result<String> {
+    let mut output = String::new();
+    let mut found = false;
+    for line in yaml.split_inclusive('\n') {
+        let Some((name, rest)) = line.split_once(':').filter(|(name, _)| {
+            !name.starts_with([' ', '\t', '#'])
+                && yaml_serde::from_str::<String>(name).is_ok_and(|k| k == key)
+        }) else {
+            output.push_str(line);
+            continue;
+        };
+        anyhow::ensure!(!found, "Duplicate property");
+        found = true;
+        let scalar = rest.trim_start_matches([' ', '\t']);
+        anyhow::ensure!(
+            !scalar.starts_with(['|', '>', '&', '*', '!']),
+            "Unsupported property"
+        );
+        let spaces = rest
+            .get(..rest.len().saturating_sub(scalar.len()))
+            .context("spacing")?;
+        let comment = scalar.match_indices('#').find_map(|(i, _)| {
+            let head = scalar.get(..i)?;
+            (head.is_empty()
+                || (head.ends_with(char::is_whitespace)
+                    && yaml_serde::from_str::<Json>(head).is_ok()))
+            .then_some(i)
+        });
+        let token = scalar
+            .get(..comment.unwrap_or(scalar.len()))
+            .context("value")?
+            .trim_end();
+        let suffix = scalar.get(token.len()..).context("comment")?;
+        if let Some(new) = new {
+            let pad = if spaces.is_empty() { " " } else { spaces };
+            let gap = if suffix.starts_with('#') { " " } else { "" };
+            write!(output, "{name}:{pad}{new}{gap}{suffix}")?;
+        } else if comment.is_some() {
+            output.push_str(suffix);
+        }
+    }
+    anyhow::ensure!(found, "Unsupported property layout");
+    Ok(output)
+}
+
+#[cfg(test)]
+mod patch_tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn only_the_requested_scalar_changes() {
+        let before = "\u{feff}---\r\n# head\r\ntags: [x,y]\r\n'rating':  3.50  # keep\r\n---\r\n\r\nBody 📝\n";
+        assert_eq!(
+            patch_property(before, "rating", Some(&json!(3.5)), Some(&json!(8))).unwrap(),
+            before.replace("3.50", "8")
+        );
+        let quotes = "---\nx: 'a # b' # note\n---\n";
+        assert_eq!(
+            patch_property(quotes, "x", Some(&json!("a # b")), Some(&json!("1"))).unwrap(),
+            "---\nx: \"1\" # note\n---\n"
+        );
+        assert_eq!(
+            patch_property(quotes, "x", Some(&json!("a # b")), None).unwrap(),
+            "---\n # note\n---\n"
+        );
+        assert_eq!(
+            patch_property("---\nx: 1\n---\ntext", "x", Some(&json!(1)), None).unwrap(),
+            "text"
+        );
+        assert_eq!(
+            patch_property("body\r\n", "x", None, Some(&json!("yes\n---"))).unwrap(),
+            "---\r\n\"x\": \"yes\\n---\"\r\n---\r\nbody\r\n"
+        );
+    }
+    #[test]
+    fn never_guess_a_replacement_range() {
+        for yaml in [
+            "x: 2",
+            "x: 1\nx: 1",
+            "{x: 1}",
+            "x: [",
+            "x: &id 1\ny: *id",
+            "x: |\n  a",
+        ] {
+            assert!(
+                patch_property(
+                    &format!("---\n{yaml}\n---\n"),
+                    "x",
+                    Some(&json!(1)),
+                    Some(&json!(3))
+                )
+                .is_err(),
+                "{yaml}"
+            );
+        }
+        assert!(patch_property("---\nx: 1", "x", None, Some(&json!(3))).is_err());
+    }
 }

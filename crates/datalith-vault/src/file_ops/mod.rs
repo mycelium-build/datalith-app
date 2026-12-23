@@ -14,7 +14,7 @@ use crate::path::{parent_dir, unique_path};
 use crate::{VaultCatalog, source};
 use datalith_core::links;
 
-pub use frontmatter::update_frontmatter;
+pub use frontmatter::{patch_property, update_frontmatter};
 pub use trash::{Deleted, delete, deletion_destination, restore};
 
 /// The content of a new base: one table of every file.
