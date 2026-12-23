@@ -63,7 +63,7 @@ impl MobileVault {
         let mut seen = Inventory::default();
         let mut names = Vec::new();
         let mut folders = Vec::new();
-        let listing = self.provider()?.list()?;
+        let listing = self.provider.list()?;
         for entry in listing {
             let path = entry.path;
             if validate(&path).is_err() {
@@ -75,6 +75,9 @@ impl MobileVault {
             if entry.folder {
                 folders.push(path);
                 continue;
+            }
+            if !entry.available {
+                seen.skipped.insert(path.clone());
             }
             if FileKind::for_path(Path::new(&path)).is_some() {
                 let revision = match (entry.size_bytes, entry.modified_ns, entry.revision) {
@@ -96,11 +99,15 @@ impl MobileVault {
         inventory.lock().map_err(|_| VaultError::Unavailable)?.tree =
             Some(file_tree(names, folders));
         for (path, revision) in &mut seen.tracked {
+            let name = path.to_string_lossy();
+            if seen.skipped.contains(name.as_ref()) {
+                files.insert(path.clone(), None);
+                *revision = None;
+                continue;
+            }
             if revision.is_some() && previous.get(path) == Some(revision) {
                 continue;
             }
-            drop(self.mutation.lock().map_err(|_| VaultError::Unavailable)?);
-            let name = path.to_string_lossy();
             self.snapshot_file(&name, &mut files);
             if let Some(body) = files.get(path)
                 && FileKind::for_path(path).is_some_and(|k| k.capabilities().text_search)

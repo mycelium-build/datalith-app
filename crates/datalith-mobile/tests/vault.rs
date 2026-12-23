@@ -10,6 +10,9 @@ struct Directory {
     root: PathBuf,
     revisions: bool,
     offline: Option<String>,
+    deferred: Arc<std::sync::atomic::AtomicBool>,
+    hang: Option<Arc<std::sync::Barrier>>,
+
     adjust_rename: bool,
     interrupt: std::sync::atomic::AtomicBool,
     lost_reply: std::sync::atomic::AtomicBool,
@@ -23,7 +26,7 @@ fn unavailable(_: std::io::Error) -> VaultError {
 
 impl DocumentProvider for Directory {
     fn list(&self) -> Result<Vec<DocumentInfo>, VaultError> {
-        let _delay = self.enter();
+        self.pause();
         let mut pending = vec![self.root.clone()];
         let mut items = Vec::new();
         while let Some(dir) = pending.pop() {
@@ -37,6 +40,7 @@ impl DocumentProvider for Directory {
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .and_then(|d| i64::try_from(d.as_nanos()).ok());
                 items.push(DocumentInfo {
+                    available: !self.deferred.load(std::sync::atomic::Ordering::Relaxed),
                     size_bytes: metadata.as_ref().map(fs::Metadata::len),
                     modified_ns: modified,
                     #[cfg(unix)]
@@ -62,9 +66,15 @@ impl DocumentProvider for Directory {
     }
 
     fn read(&self, path: String) -> Result<Vec<u8>, VaultError> {
-        let _delay = self.enter();
+        self.pause();
         self.reads
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if path == "hang.md"
+            && let Some(hang) = &self.hang
+        {
+            hang.wait();
+            hang.wait();
+        }
         if self.offline.as_ref() == Some(&path) {
             return Err(VaultError::Unavailable);
         }
@@ -72,6 +82,7 @@ impl DocumentProvider for Directory {
     }
 
     fn write(&self, path: String, expected: Vec<u8>, data: Vec<u8>) -> Result<(), VaultError> {
+        let _mutation = self.delay.as_ref().map(|delay| delay.try_lock().unwrap());
         if self.read(path.clone())? != expected {
             return Err(VaultError::Conflict);
         }
@@ -79,6 +90,7 @@ impl DocumentProvider for Directory {
     }
 
     fn create(&self, path: String, folder: bool, data: Vec<u8>) -> Result<(), VaultError> {
+        let _mutation = self.delay.as_ref().map(|delay| delay.try_lock().unwrap());
         let path = self.root.join(path);
         if data == b"0123456789"
             && self
@@ -99,6 +111,7 @@ impl DocumentProvider for Directory {
     }
 
     fn rename(&self, from: String, to: String) -> Result<(), VaultError> {
+        let _mutation = self.delay.as_ref().map(|delay| delay.try_lock().unwrap());
         let to = if self.adjust_rename {
             format!("{to}.adjusted")
         } else {
@@ -119,6 +132,7 @@ impl DocumentProvider for Directory {
     }
 
     fn delete(&self, path: String, expected: Option<Vec<u8>>) -> Result<(), VaultError> {
+        let _mutation = self.delay.as_ref().map(|delay| delay.try_lock().unwrap());
         if let Some(expected) = expected {
             if self.read(path.clone())? != expected {
                 return Err(VaultError::Conflict);
@@ -288,6 +302,8 @@ fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     check_dotted_titles();
     check_interrupted_restore();
     check_during_scan();
+    check_hanging_read();
+    check_deferred();
     check_scan_cost();
     check_incremental_catalog();
     fs::remove_dir_all(dir).unwrap();
@@ -546,12 +562,10 @@ fn check_incremental_catalog() {
 }
 
 impl Directory {
-    fn enter(&self) -> Option<std::sync::MutexGuard<'_, ()>> {
-        self.delay.as_ref().map(|delay| {
-            let guard = delay.try_lock().unwrap();
+    fn pause(&self) {
+        if self.delay.is_some() {
             std::thread::sleep(std::time::Duration::from_millis(12));
-            guard
-        })
+        }
     }
 }
 
@@ -867,5 +881,85 @@ fn copies_fall_back_to_the_nearest_folder_and_skip_case_collisions() {
     assert_eq!(vault.read_text("Here/note 1.md".into()).unwrap(), "another");
     assert_eq!(vault.save_copy("Gone/Note.md", "root").unwrap(), "Note.md");
     assert_eq!(vault.read_text("Note.md".into()).unwrap(), "root");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_hanging_read() {
+    let dir = scratch("hang");
+    fs::write(dir.join("hang-free.md"), "before").unwrap();
+    fs::write(dir.join("hang.md"), "slow").unwrap();
+    fs::write(dir.join("ready.md"), "before").unwrap();
+    let hang = Arc::new(std::sync::Barrier::new(2));
+    let vault = Arc::new(MobileVault::new(
+        Box::new(Directory {
+            root: dir.clone(),
+            hang: Some(hang.clone()),
+            delay: Some(Arc::default()),
+            ..Directory::default()
+        }),
+        false,
+    ));
+    let catalog = vault.clone().open_catalog(&dir.to_string_lossy()).unwrap();
+    hang.wait();
+    let (send, recv) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            assert_eq!(vault.read_text("ready.md".into()).unwrap(), "before");
+            send.send(()).unwrap();
+        });
+        scope.spawn(|| {
+            vault.save_copy("ready.md", "mine").unwrap();
+            send.send(()).unwrap();
+        });
+        scope.spawn(|| {
+            vault.create_item("", TextKey::NewNote, "created").unwrap();
+            send.send(()).unwrap();
+        });
+        scope.spawn(|| {
+            vault
+                .save("hang-free.md".into(), "before".into(), "after")
+                .unwrap();
+            send.send(()).unwrap();
+        });
+        let completed =
+            (0..4).all(|_| recv.recv_timeout(std::time::Duration::from_secs(2)).is_ok());
+        hang.wait();
+        assert!(completed, "scan read blocked another callback");
+    });
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    assert_eq!(catalog.search("after").unwrap().len(), 1);
+    drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_deferred() {
+    use std::sync::atomic::Ordering;
+    let dir = scratch("deferred");
+    fs::write(dir.join("Cloud.md"), "plum").unwrap();
+    let provider = Directory {
+        root: dir.clone(),
+        revisions: true,
+        ..Directory::default()
+    };
+    let deferred = provider.deferred.clone();
+    let reads = provider.reads.clone();
+    let catalog = Arc::new(MobileVault::new(Box::new(provider), false))
+        .open_catalog(&dir.to_string_lossy())
+        .unwrap();
+    assert_eq!(wait(&catalog), IndexState::Ready);
+    assert_eq!(catalog.search("plum").unwrap().len(), 1);
+    deferred.store(true, Ordering::Relaxed);
+    reads.store(0, Ordering::Relaxed);
+    catalog.refresh().unwrap();
+    assert_eq!(reads.load(Ordering::Relaxed), 0);
+    assert_eq!(catalog.skipped_files(), ["Cloud.md"]);
+    assert_eq!(catalog.scan_tree().unwrap().len(), 1);
+    assert!(catalog.search("plum").unwrap().is_empty());
+    deferred.store(false, Ordering::Relaxed);
+    catalog.refresh().unwrap();
+    assert_eq!(reads.load(Ordering::Relaxed), 1);
+    assert_eq!(catalog.skipped_files(), Vec::<String>::new());
+    assert_eq!(catalog.search("plum").unwrap().len(), 1);
+    drop(catalog);
     fs::remove_dir_all(dir).unwrap();
 }

@@ -44,8 +44,7 @@ impl Deleted {
                     && entries
                         .iter()
                         .any(|e| e.path == item.path && e.folder == item.folder)
-            }) && (item.folder
-                || vault.provider()?.read(item.path.clone())? == data);
+            }) && (item.folder || vault.provider.read(item.path.clone())? == data);
             if !published {
                 check_destination(&entries, &item.path)?;
                 self.attempt = self.attempt.checked_add(1).ok_or(VaultError::Unavailable)?;
@@ -75,30 +74,30 @@ impl MobileVault {
         publishing: &mut Option<String>,
     ) -> Result<(), VaultError> {
         let created = self
-            .provider()?
+            .provider
             .create(stage.clone(), item.folder, data.clone());
         if let Err(error) = created {
             if !item.folder && !matches!(error, VaultError::Conflict) {
-                let partial = self.provider()?.read(stage.clone());
+                let partial = self.provider.read(stage.clone());
                 if let Ok(bytes) = partial
                     && data.starts_with(&bytes)
                 {
-                    let _ = self.provider()?.delete(stage, Some(bytes));
+                    let _ = self.provider.delete(stage, Some(bytes));
                 }
             }
             return Err(error);
         }
         if !item.folder {
-            let read = self.provider()?.read(stage.clone());
+            let read = self.provider.read(stage.clone());
             if !matches!(&read, Ok(bytes) if *bytes == data) {
-                let _ = self.provider()?.delete(stage, Some(data));
+                let _ = self.provider.delete(stage, Some(data));
                 return Err(VaultError::Unavailable);
             }
         }
-        let published = self.provider()?.rename(stage.clone(), item.path.clone());
+        let published = self.provider.rename(stage.clone(), item.path.clone());
         if let Err(error) = published {
             if self
-                .provider()?
+                .provider
                 .delete(stage.clone(), (!item.folder).then_some(data))
                 .is_err()
                 && !matches!(error, VaultError::Conflict)
@@ -247,8 +246,8 @@ impl MobileCatalog {
         let root = self.index.root();
         let edits = file_ops::rename_edits(&self.index, &root.join(old), &root.join(&new))
             .map_err(unavailable)?;
-        vault.provider()?.rename(path.to_owned(), new.clone())?;
-        let after = vault.provider()?.list()?;
+        vault.provider.rename(path.to_owned(), new.clone())?;
+        let after = vault.provider.list()?;
         if after.iter().any(|e| e.path == path)
             || !after
                 .iter()
@@ -333,11 +332,9 @@ impl MobileCatalog {
             let data = if item.folder {
                 Vec::new()
             } else {
-                vault.provider()?.read(item.path)?
+                vault.provider.read(item.path)?
             };
-            vault
-                .provider()?
-                .create(target.clone(), item.folder, data)?;
+            vault.provider.create(target.clone(), item.folder, data)?;
             if !item.folder {
                 vault.snapshot_file(&target, &mut created);
             }
@@ -369,7 +366,7 @@ impl MobileCatalog {
             if item.folder {
                 fs::create_dir_all(copy).map_err(unavailable)?;
             } else {
-                let data = vault.provider()?.read(item.path.clone())?;
+                let data = vault.provider.read(item.path.clone())?;
                 file_ops::write_atomic(&copy, &data).map_err(unavailable)?;
             }
         }
@@ -387,7 +384,7 @@ impl MobileCatalog {
             } else {
                 Some(fs::read(deleted.backup.join(&item.path)).map_err(unavailable)?)
             };
-            vault.provider()?.delete(item.path.clone(), expected)?;
+            vault.provider.delete(item.path.clone(), expected)?;
             deleted.removed.push(item);
             Ok(())
         });

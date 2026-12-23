@@ -43,10 +43,15 @@ pub struct DocumentInfo {
     /// Omit when the provider cannot make that guarantee.
     #[uniffi(default = None)]
     pub revision: Option<String>,
+    /// False for a placeholder that must not trigger a download during indexing.
+    #[uniffi(default = true)]
+    pub available: bool,
 }
 
 /// Paths are relative to one grant. Implementations must reject occupied destinations,
 /// recheck expected bytes at replacement and propagate failures to the caller.
+/// Implementations must accept overlapping calls from different threads. Reads
+/// and listings can overlap any callback. Mutations are serialized per session.
 #[uniffi::export(callback_interface)]
 pub trait DocumentProvider: Send + Sync {
     /// # Errors
@@ -80,23 +85,18 @@ pub fn validate(path: &str) -> Result<(), VaultError> {
 
 #[derive(uniffi::Object)]
 pub struct MobileVault {
-    provider: Mutex<Box<dyn DocumentProvider>>,
+    pub(crate) provider: Box<dyn DocumentProvider>,
     pub(crate) active: Mutex<Vec<Weak<crate::MobileCatalog>>>,
     read_only: bool,
     pub(crate) mutation: Mutex<()>,
 }
 
 impl MobileVault {
-    // Lock just one foreign call, never a scan or an index transaction.
-    pub(crate) fn provider(&self) -> Result<MutexGuard<'_, Box<dyn DocumentProvider>>, VaultError> {
-        self.provider.lock().map_err(|_| VaultError::Unavailable)
-    }
-
     pub(crate) fn listing(&self) -> Result<(Vec<Entry>, Vec<String>), VaultError> {
         let mut files = Vec::new();
         let mut folders = Vec::new();
         let mut excluded = Vec::new();
-        let listing = self.provider()?.list()?;
+        let listing = self.provider.list()?;
         for item in listing {
             if validate(&item.path).is_err() {
                 excluded.push(item.path);
@@ -117,15 +117,15 @@ impl MobileVault {
         expected: String,
         data: &str,
     ) -> Result<(), VaultError> {
-        if self.provider()?.read(path.clone())? != expected.as_bytes() {
+        if self.provider.read(path.clone())? != expected.as_bytes() {
             return Err(VaultError::Conflict);
         }
-        self.provider()?.write(
+        self.provider.write(
             path.clone(),
             expected.into_bytes(),
             data.as_bytes().to_vec(),
         )?;
-        if self.provider()?.read(path)? != data.as_bytes() {
+        if self.provider.read(path)? != data.as_bytes() {
             return Err(VaultError::Conflict);
         }
         Ok(())
@@ -145,7 +145,7 @@ impl MobileVault {
     #[must_use]
     pub fn new(provider: Box<dyn DocumentProvider>, read_only: bool) -> Self {
         Self {
-            provider: Mutex::new(provider),
+            provider,
             active: Mutex::default(),
             read_only,
             mutation: Mutex::new(()),
@@ -162,7 +162,7 @@ impl MobileVault {
     /// Rejects invalid paths and non-UTF-8 documents without lossy conversion.
     pub fn read_text(&self, path: String) -> Result<String, VaultError> {
         validate(&path)?;
-        String::from_utf8(self.provider()?.read(path)?).map_err(|_| VaultError::Unavailable)
+        String::from_utf8(self.provider.read(path)?).map_err(|_| VaultError::Unavailable)
     }
 
     /// # Errors
@@ -202,9 +202,9 @@ impl MobileVault {
         .to_string_lossy()
         .into_owned();
         crate::files::check_destination(&entries, &copy)?;
-        self.provider()?
+        self.provider
             .create(copy.clone(), false, data.as_bytes().to_vec())?;
-        if self.provider()?.read(copy.clone())? != data.as_bytes() {
+        if self.provider.read(copy.clone())? != data.as_bytes() {
             return Err(VaultError::Unavailable);
         }
         self.saved((&copy).into(), data);
@@ -233,7 +233,7 @@ impl MobileVault {
         } else {
             ""
         };
-        self.provider()?.create(
+        self.provider.create(
             path.clone(),
             kind == TextKey::NewFolder,
             content.as_bytes().to_vec(),

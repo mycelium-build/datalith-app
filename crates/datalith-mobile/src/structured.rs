@@ -148,7 +148,7 @@ impl MobileCatalog {
             return Err(VaultError::Unavailable);
         }
         if let Some(session) = &self.session {
-            session.provider()?.read(path)
+            session.provider.read(path)
         } else {
             datalith_vault::source::embedded_bytes(&self.index.root().join(path))
                 .map(<[u8]>::to_vec)
