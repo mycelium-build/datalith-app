@@ -156,3 +156,60 @@ extension ShareNoteTests {
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appending(path: "Inbox").path), ["Day.md"])
   }
 }
+
+extension ShareNoteTests {
+  func testFileWithCaptionAndRepeatedMetadata() async throws {
+    let session = try XCTUnwrap(ShareVault.read(from: directory).first).session()
+    let file = directory.appending(component: "River.jpg")
+    let bytes = Data([1, 0, 3])
+    try bytes.write(to: file)
+    let attachment = NSItemProvider(object: file as NSURL)
+    let quote = NSItemProvider(object: "A walk  " as NSString)
+    for (index, pair) in [([attachment, quote], ["A walk  "]), ([attachment], ["A walk  "]),
+                          ([quote, attachment], ["River.jpg"]), ([attachment], ["River.jpg"])].enumerated() {
+      let folder = "Inbox/Trip" + String(index)
+      try FileManager.default.createDirectory(at: root.appending(path: folder), withIntermediateDirectories: false)
+      let content = try await ShareContent.load(pair.0, itemText: pair.1)
+      let path = try content.save(in: session, folder: folder, title: "Day")
+      let note = try session.readText(path: path)
+      let link = sharedAttachmentMarkdown(filename: "River.jpg")
+      XCTAssertTrue(note.hasSuffix(index == 3 ? link : "A walk  \n\n" + link))
+      XCTAssertEqual(note.components(separatedBy: "A walk").count, index == 3 ? 1 : 2)
+      XCTAssertEqual(note.components(separatedBy: "River.jpg").count, link.components(separatedBy: "River.jpg").count)
+      XCTAssertEqual(try Data(contentsOf: root.appending(path: folder + "/River.jpg")), bytes)
+    }
+  }
+
+  func testPreviewDoesNotReplaceLinkOrText() async throws {
+    let image = NSItemProvider(object: try XCTUnwrap(UIImage(systemName: "map")))
+    let url = try XCTUnwrap(URL(string: "https://example.org/river"))
+    for (provider, text) in [(NSItemProvider(object: url as NSURL), url.absoluteString),
+                             (NSItemProvider(object: "A walk" as NSString), "A walk")] {
+      for pair in [[image, provider], [provider, image], [provider], [image]] {
+        let content = try await ShareContent.load(pair, itemText: [text])
+        guard case .body(let body) = content else { return XCTFail("Unexpected file") }
+        XCTAssertEqual(body, text)
+      }
+    }
+  }
+
+  func testDocumentWithExtraTextIsRejectedBeforeSaving() async throws {
+    let session = try XCTUnwrap(ShareVault.read(from: directory).first).session()
+    for ext in ["md", "markdown", "todotxt"] {
+      let file = directory.appending(component: "Trip." + ext)
+      let original = Data("Title\r\nBody  ".utf8)
+      try original.write(to: file)
+      let document = NSItemProvider(object: file as NSURL)
+      let caption = NSItemProvider(object: "Extra" as NSString)
+      for (providers, text) in [([document, caption], []), ([document], ["Extra"])] {
+        do {
+          _ = try await ShareContent.load(providers, itemText: text)
+          XCTFail("Expected visible rejection")
+        } catch VaultError.Unavailable {}
+      }
+      let item = try await ShareContent.load([document], itemText: [file.lastPathComponent])
+      let path = try item.save(in: session, folder: "Inbox", title: ext)
+      XCTAssertEqual(try Data(contentsOf: root.appending(path: path)), original)
+    }
+  }
+}

@@ -7,8 +7,11 @@ final class ShareViewController: UIViewController {
       extensionContext?.cancelRequest(withError: VaultError.Unavailable)
       return
     }
-    let providers = context.inputItems.compactMap { $0 as? NSExtensionItem }.flatMap { $0.attachments ?? [] }
-    let host = UIHostingController(rootView: ShareNote(directory: directory, providers: providers) { saved in
+    let items = context.inputItems.compactMap { $0 as? NSExtensionItem }
+    let host = UIHostingController(rootView: ShareNote(
+      directory: directory, providers: items.flatMap { $0.attachments ?? [] },
+      itemText: items.compactMap { $0.attributedContentText?.string }
+    ) { saved in
       if saved { context.completeRequest(returningItems: nil) }
       else { context.cancelRequest(withError: CocoaError(.userCancelled)) }
     })
