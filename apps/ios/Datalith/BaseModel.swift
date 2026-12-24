@@ -35,6 +35,7 @@ extension MobileCatalog {
 }
 
 final class BasePages {
+  let id = UUID()
   let request: BaseRequest
   let info: BaseInfo
   let groups: [BaseGroup]
@@ -218,6 +219,15 @@ extension BasePages {
       return text(key: .cannotMoveCard)
     }
     return target.createReason
+  }
+
+  func moveRestriction(_ row: BaseRecord, from current: Int) -> String? {
+    var reason: String?
+    for i in groups.indices where i != current {
+      guard let error = request.moveCardError(row: row.index, column: UInt32(i)) else { return nil }
+      if reason == nil { reason = error }
+    }
+    return reason ?? text(key: .cannotMoveCard)
   }
 
   func move(_ row: BaseRecord, to column: UInt32, in vault: MobileVault) throws -> BaseEdit {

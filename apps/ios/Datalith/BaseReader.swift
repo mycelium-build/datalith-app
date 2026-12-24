@@ -1,5 +1,16 @@
 import SwiftUI
 
+private struct BoardCard: Codable, Transferable {
+  let board: UUID
+  let row: UInt32
+  let column: Int
+
+  static var transferRepresentation: some TransferRepresentation {
+    CodableRepresentation(contentType: .data)
+      .visibility(.ownProcess)
+  }
+}
+
 struct BaseReader: View {
   @Environment(Vault.self) var vault
   @Environment(\.colors) var colors
@@ -413,6 +424,12 @@ struct BaseReader: View {
     .background(Color(rgba: colors.surfaceSunken))
   }
 
+  @State private var boardPosition = ScrollPosition(idType: Int.self)
+  @State private var landing: String?
+  @State private var origin: Int?
+  @State private var highlighted: Int?
+  @State private var moving: BaseRecord?
+
   private func board(_ pages: BasePages, layout: BaseCardLayout, input: NoteRequest) -> some View {
     GeometryReader { proxy in
       let single = sizeClass != .regular || proxy.size.width < unit * 7
@@ -423,6 +440,8 @@ struct BaseReader: View {
           ForEach(pages.groups.indices, id: \.self) { i in
             let group = pages.groups[i]
             let target = UInt32(i)
+            let active = highlighted == i && origin != nil && origin != i
+            let accent = Color(rgba: colors.accent)
             VStack(alignment: .leading, spacing: Tokens.space2) {
               groupTitle(group)
               let reason = pages.createReason(target)
@@ -435,6 +454,9 @@ struct BaseReader: View {
               .layoutPriority(1)
               .disabled(reason != nil)
               if let reason { Text(reason).foregroundStyle(.secondary).font(.caption) }
+              if active {
+                Rectangle().fill(accent.opacity(0.12)).frame(height: Tokens.space6)
+              }
               ScrollView {
                 LazyVStack(alignment: .leading, spacing: Tokens.space3) {
                   cards(
@@ -445,9 +467,48 @@ struct BaseReader: View {
               }
             }
             .padding(.horizontal, Tokens.space2).frame(width: width)
+            .overlay {
+              if active { Rectangle().strokeBorder(accent, lineWidth: Tokens.focusWidth) }
+            }
+            .contentShape(Rectangle())
+            .dropDestination(for: BoardCard.self) { cards, _ in
+              guard cards.count == 1, let card = cards.first, card.board == pages.id,
+                card.column != i, let row = pages.row(card.row) else { return }
+              landing = group.label
+              vault.changeBoard(pages, column: target, moving: row)
+            }
+            .dropConfiguration { _ in
+              .init(operation: origin == i || origin == nil ? .cancel : .move)
+            }
+            .onDropSessionUpdated { session in
+              switch session.phase {
+              case .entering, .active: highlighted = i
+              default:
+                if highlighted == i { highlighted = nil }
+              }
+            }
           }
         }.scrollTargetLayout()
-      }.scrollTargetBehavior(.viewAligned(limitBehavior: single ? .alwaysByOne : .automatic))
+      }
+      .scrollTargetBehavior(.viewAligned(limitBehavior: single ? .alwaysByOne : .never))
+      .accessibilityIdentifier("kanban")
+      .scrollPosition($boardPosition)
+      .onAppear {
+        if let landing, let index = pages.groups.firstIndex(where: { $0.label == landing }) {
+          boardPosition.scrollTo(id: index, anchor: .leading)
+        }
+        landing = nil
+      }
+      .onDisappear {
+        moving = nil
+        highlighted = nil
+        origin = nil
+      }
+      .confirmationDialog(text(key: .moveTo), isPresented: Binding(
+        get: { moving != nil }, set: { if !$0 { moving = nil } }
+      ), presenting: moving) { row in
+        destinations(pages, row: row)
+      }
     }
   }
 
@@ -457,10 +518,27 @@ struct BaseReader: View {
   ) -> some View {
     ForEach(Int(start)..<Int(start + count), id: \.self) { i in
       if let row = pages.row(UInt32(i)) {
-        let card = cardView(pages, row: row, layout: layout, input: input)
+        let card = cardView(pages, row: row, layout: layout, input: input, column: column)
         if let column {
-          card.contextMenu {
-            moveMenu(pages, row: row, current: column)
+          if let reason = pages.moveRestriction(row, from: column) {
+            card.highPriorityGesture(LongPressGesture().onEnded { _ in vault.error = reason })
+              .accessibilityHint(reason)
+          } else {
+            card
+              .draggable(BoardCard(board: pages.id, row: row.index, column: column))
+              .dragConfiguration(.init(
+                operationsWithinApp: .init(allowMove: true),
+                operationsOutsideApp: .init(allowCopy: false)))
+              .onDragSessionUpdated { session in
+                switch session.phase {
+                case .initial, .active: origin = column
+                default: origin = nil
+                }
+              }
+              .contextMenu {
+                Menu(text(key: .moveTo)) { destinations(pages, row: row) }
+                Button((row.path as NSString).lastPathComponent) { open(.local(path: row.path)) }
+              }
           }
         } else {
           card
@@ -469,45 +547,25 @@ struct BaseReader: View {
     }
   }
 
-  @ViewBuilder private func moveMenu(_ pages: BasePages, row: BaseRecord, current: Int) -> some View
-  {
-    let request = pages.request
-    let blocked = pages.groups.indices.allSatisfy {
-      request.moveCardError(row: row.index, column: UInt32($0)) != nil
-    }
-    if blocked {
-      let target = pages.groups.indices.first { $0 != current } ?? current
-      let reason = request.moveCardError(row: row.index, column: UInt32(target))
+  private func destinations(_ pages: BasePages, row: BaseRecord) -> some View {
+    ForEach(pages.groups.indices, id: \.self) { i in
+      let group = pages.groups[i]
+      let reason = pages.request.moveCardError(row: row.index, column: UInt32(i))
       Button {
+        vault.changeBoard(pages, column: UInt32(i), moving: row)
       } label: {
-        Text(text(key: .moveTo))
-        Text(reason ?? text(key: .cannotMoveCard))
-      }.disabled(true)
-    } else {
-      Menu(text(key: .moveTo)) {
-        ForEach(pages.groups.indices, id: \.self) { i in
-          let reason = request.moveCardError(row: row.index, column: UInt32(i))
-          Button {
-            vault.changeBoard(pages, column: UInt32(i), moving: row)
-          } label: {
-            if current == i {
-              Label {
-                Text(pages.groups[i].label)
-              } icon: {
-                Pixel("check").image
-              }
-            } else {
-              Text(pages.groups[i].label)
-              if let reason { Text(reason) }
-            }
-          }.disabled(reason != nil)
+        if row.index >= group.offset && row.index < group.offset + group.count {
+          Label { Text(group.label) } icon: { Pixel("check").image }
+        } else {
+          Text(group.label)
+          if let reason { Text(reason) }
         }
-      }
+      }.disabled(reason != nil)
     }
   }
 
   private func cardView(
-    _ pages: BasePages, row: BaseRecord, layout: BaseCardLayout, input: NoteRequest
+    _ pages: BasePages, row: BaseRecord, layout: BaseCardLayout, input: NoteRequest, column: Int?
   ) -> some View {
     let columns = pages.info.columns
     let title = columns.firstIndex { $0.source == "file.name" }
@@ -528,6 +586,17 @@ struct BaseReader: View {
             .frame(maxWidth: .infinity, minHeight: Tokens.rowIos, alignment: .leading)
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
+        .accessibilityActions {
+          if let column {
+            Button(text(key: .moveTo)) {
+              if let reason = pages.moveRestriction(row, from: column) {
+                vault.error = reason
+              } else {
+                moving = row
+              }
+            }
+          }
+        }
         ForEach(row.cells.indices, id: \.self) { i in
           if i != title, columns[i].source != layout.imageProperty {
             VStack(alignment: .leading, spacing: Tokens.spaceHalf) {

@@ -395,3 +395,36 @@ extension BaseTests {
     }
   }
 }
+
+extension BaseTests {
+  func testBoardLiftRequiresAWritableDestination() async throws {
+    let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    for name in ["Alpha", "Beta"] {
+      try Data("---\nstatus: \(name)\n---\n".utf8).write(to: root.appending(component: name + ".md"))
+    }
+    for readOnly in [true, false] {
+      let core = MobileVault(provider: Folder(root: root), readOnly: readOnly)
+      let catalog = try core.openCatalog(identity: root.path)
+      for property in ["status", "formula.group", "file.name"] {
+        let source = """
+          formulas: {group: 'file.name'}
+          views: [{type: kanban, name: Board, groupBy: {property: \(property)}}]
+          """
+        let request = catalog.baseView(source: source, selectedName: nil)
+        try await waitForResult(request)
+        let pages = BasePages(request, info: try XCTUnwrap(request.info()))
+        XCTAssertEqual(pages.groups.count, 2)
+        let row = try XCTUnwrap(pages.row(0))
+        if readOnly || property != "status" {
+          let reason = try XCTUnwrap(pages.moveRestriction(row, from: 0))
+          XCTAssertEqual(reason, request.moveCardError(row: 0, column: 1))
+          XCTAssertThrowsError(try pages.move(row, to: 1, in: core))
+        } else {
+          XCTAssertNil(pages.moveRestriction(row, from: 0))
+        }
+      }
+    }
+  }
+}
