@@ -48,30 +48,25 @@ private data class Selection(val source: String, val range: TextRange) {
     val start = range.min.toUInt()
     val end = range.max.toUInt()
 
-    fun prefix(marker: String): EditorChange {
-        val offset = source.lastIndexOf('\n', range.min - 1) + 1
-        val count = marker.length.toUInt()
-        return EditorChange(source.substring(0, offset) + marker + source.substring(offset), start + count, end + count)
-    }
-
     fun edit(key: TextKey, markdown: Boolean): EditorChange? = when (key) {
         TextKey.COLON, TextKey.DASH -> {
             val value = source.replaceRange(range.min, range.max, if (key == TextKey.COLON) ":" else "-")
             EditorChange(value, start + 1u, start + 1u)
         }
-        TextKey.BOLD -> formatSelection(source, start, end, NoteFormat.BOLD)
-        TextKey.ITALIC -> formatSelection(source, start, end, NoteFormat.ITALIC)
-        TextKey.LINK -> formatSelection(source, start, end, NoteFormat.WIKI_LINK)
+        TextKey.BOLD -> applyNoteAction(source, start, end, NoteAction.BOLD)
+        TextKey.ITALIC -> applyNoteAction(source, start, end, NoteAction.ITALIC)
+        TextKey.LINK -> applyNoteAction(source, start, end, NoteAction.WIKI_LINK)
         TextKey.INDENT, TextKey.OUTDENT -> if (markdown) indentList(source, start, end, key == TextKey.OUTDENT)
             else indentYaml(source, range, key == TextKey.OUTDENT)
-        TextKey.HEADING -> prefix("# ")
-        TextKey.ADD_TASK -> prefix("- [ ] ")
+        TextKey.HEADING -> applyNoteAction(source, start, end, NoteAction.CYCLE_HEADING)
+        TextKey.ADD_TASK -> applyNoteAction(source, start, end, NoteAction.TASK)
         else -> null
     }
 }
 
 private data class Commands(
     val styles: ActiveStyles,
+    val actions: List<NoteAction>,
     val indentation: ListIndentation?,
     val links: List<LinkSuggestion>,
 )
@@ -83,33 +78,39 @@ internal fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester) {
     val scope = rememberCoroutineScope()
     val path = vault.current?.path ?: return
     var finding by remember { mutableStateOf(false) }
+    var panel by remember(editor) { mutableStateOf(false) }
     val catalog = vault.catalog
     val commands = produceState<Commands?>(null, current, vault.indexState, vault.generation) {
         if (editor.markdown) value = withContext(Dispatchers.Default) {
             val styles = activeStyles(current.source, current.start, current.end)
-            val indentation = if (styles.list) listIndentation(current.source, current.start, current.end) else null
+            val actions = activeNoteActions(current.source, current.start, current.end)
+            val indentation = if (styles.list || actions.any { it == NoteAction.TASK || it == NoteAction.BULLET || it == NoteAction.NUMBER }) listIndentation(current.source, current.start, current.end) else null
             val links = if (current.range.collapsed && "[[" in current.source) {
                 runCatching { catalog?.linkSuggestions(path, current.source, current.start) }.getOrNull().orEmpty()
             } else emptyList()
-            Commands(styles, indentation, links)
+            Commands(styles, actions, indentation, links)
         }
     }.value
     val active = commands?.styles
     val list = commands?.indentation
     val enabled = !vault.busy && !vault.showFiles && vault.canEdit
-    fun perform(key: TextKey, link: LinkSuggestion? = null) {
+    fun perform(key: TextKey, link: LinkSuggestion? = null, action: NoteAction? = null) {
+        if (field.composition != null && key !in listOf(TextKey.FORMAT, TextKey.SHOW_KEYBOARD, TextKey.SAVE)) return
         when (key) {
             TextKey.UNDO -> editor.undo()
             TextKey.REDO -> editor.redo()
-            TextKey.FIND_IN_NOTE -> finding = true
+            TextKey.FORMAT, TextKey.SHOW_KEYBOARD -> { finding = false; focus.requestFocus(); panel = !panel }
+            TextKey.FIND_IN_NOTE -> { panel = false; finding = true }
+            TextKey.LINE_START, TextKey.LINE_END, TextKey.PREVIOUS_WORD, TextKey.NEXT_WORD -> field.moveCaret(key)
             TextKey.SAVE -> vault.finishEditing()
             else -> scope.launch {
                 val change = withContext(Dispatchers.Default) {
                     if (link != null) runCatching { catalog?.acceptLink(path, current.source, current.start, link.path) }.getOrNull()
+                    else if (action != null) applyNoteAction(current.source, current.start, current.end, action)
                     else current.edit(key, editor.markdown)
                 }
                 if (change != null && vault.editor === editor && !vault.busy && vault.canEdit &&
-                    field.selection == current.range && field.text.toString() == current.source) editor.apply(change)
+                    field.composition == null && field.selection == current.range && field.text.toString() == current.source) editor.apply(change)
             }
         }
     }
@@ -136,11 +137,13 @@ internal fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester) {
                 .background(if (selected) rgba(colors().selection) else Color.Transparent)
                 .then(if (selected) Modifier.border(Tokens.focusWidth, tint) else Modifier),
                 enabled = usable) {
-                if (icon != null) Box(if (key == TextKey.REDO) Modifier.scale(-1f, 1f) else Modifier) {
+                if (key == TextKey.INDENT || key == TextKey.OUTDENT) IndentIcon(key == TextKey.OUTDENT, tint)
+                else if (icon != null) Box(if (key == TextKey.REDO) Modifier.scale(-1f, 1f) else Modifier) {
                     Pixel(icon, tint = tint)
                 } else {
                     val italic = key == TextKey.ITALIC
                     val label = when (key) {
+                        TextKey.FORMAT -> "Aa"
                         TextKey.BOLD -> "B"
                         TextKey.ITALIC -> "I"
                         TextKey.COLON -> ":"
@@ -170,24 +173,31 @@ internal fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester) {
                 command(TextKey.ITALIC, selected = active?.italic == true)
                 command(TextKey.LINK, "link", active?.link == true)
                 if (list != null) {
-                    command(TextKey.INDENT, "arrow-right", possible = list.canIndent)
-                    command(TextKey.OUTDENT, "arrow-left", possible = list.canOutdent)
+                    command(TextKey.INDENT, null, possible = list.canIndent)
+                    command(TextKey.OUTDENT, null, possible = list.canOutdent)
                 } else {
                     command(TextKey.HEADING, selected = active?.heading == true)
-                    command(TextKey.ADD_TASK, "todo", active?.task == true)
                 }
+                command(TextKey.ADD_TASK, "todo", active?.task == true || commands?.actions?.contains(NoteAction.TASK) == true)
             } else {
                 command(TextKey.COLON)
                 command(TextKey.DASH)
-                command(TextKey.OUTDENT, "arrow-left")
-                command(TextKey.INDENT, "arrow-right")
+                command(TextKey.OUTDENT, null)
+                command(TextKey.INDENT, null)
             }
             command(TextKey.FIND_IN_NOTE, "search")
+        }
+        if (editor.markdown) {
+            if (panel) command(TextKey.SHOW_KEYBOARD, "shortcuts", selected = true)
+            else command(TextKey.FORMAT)
         }
         IconButton(vault::finishEditing, Modifier.size(Tokens.rowAndroid).named(TextKey.SAVE)
             .focusProperties { canFocus = false }, enabled = !vault.busy) {
             Pixel("check", tint = rgba(colors().accent))
         }
+    }
+    if (editor.markdown) KeyboardReplacement(panel, { panel = false }) {
+        FormatPanel(commands?.actions.orEmpty(), list, enabled) { key, action -> perform(key, action = action) }
     }
 }
 
@@ -408,15 +418,29 @@ private fun ColumnScope.Definition(vault: Vault, source: String) {
     var preview by remember { mutableStateOf(false) }
     var checked by remember { mutableStateOf(source) }
     var issue by remember { mutableStateOf<BaseIssue?>(null) }
-    LaunchedEffect(source) {
-        kotlinx.coroutines.delay(150)
+    var status by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(source, vault.catalog, vault.generation) {
+        kotlinx.coroutines.delay(180)
         issue = withContext(Dispatchers.Default) { validateBase(source) }
         checked = source
+        status = null
+        if (issue != null) return@LaunchedEffect
+        val request = vault.catalog?.graphView(source, null) ?: return@LaunchedEffect
+        try {
+            while (request.state() == BaseState.LOADING) kotlinx.coroutines.delay(25)
+            val info = request.info()
+            if (info != null) status = request.views().getOrNull(info.selected.toInt())?.let {
+                it.name + " · " + showingText(info.count.toULong(), info.total)
+            } else issue = request.issue()
+        } finally { request.cancel() }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.space3), verticalAlignment = Alignment.CenterVertically) {
         Text(file.title, Modifier.weight(1f), style = LocalFonts.current.body(16, bold = true),
             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Tool(if (preview) TextKey.CLOSE else TextKey.VIEWS, if (preview) "close" else "eye") { preview = !preview }
+    }
+    if (!preview) status?.let {
+        Text(it, Modifier.fillMaxWidth().padding(horizontal = Tokens.space3), style = LocalFonts.current.body(14), maxLines = 3)
     }
     if (preview) {
         Box(Modifier.fillMaxWidth().weight(.85f)) { BasePage(vault, file, checked) }
