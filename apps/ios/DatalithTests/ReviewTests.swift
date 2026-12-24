@@ -301,6 +301,23 @@ extension ReviewTests {
     return catalog
   }
 
+  func testRecoverySnapshotAfterTemporaryJournalContention() async throws {
+    let core = MobileVault(provider: Folder(root: root), readOnly: false)
+    let catalog = try await index(core)
+    let hash = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+    let cache = URL.applicationSupportDirectory.appending(path: "mobile-vaults/" + hash)
+    let file = try FileHandle(forWritingTo: cache.appending(component: "operations.lock"))
+    defer { try? file.close() }
+    XCTAssertEqual(flock(file.fileDescriptor, LOCK_EX | LOCK_NB), 0)
+    XCTAssertThrowsError(try catalog.pendingRelocation())
+    let reader = Vault.RecoveryReader()
+    let snapshot = Task { try await reader.read(catalog, writable: true) }
+    try await Task.sleep(for: .milliseconds(80))
+    XCTAssertEqual(flock(file.fileDescriptor, LOCK_UN), 0)
+    let result = try await snapshot.value
+    XCTAssertTrue(result.2.isEmpty)
+  }
+
   func testHiddenFilesOnlyPreventDeletion() async throws {
     let provider = Folder(root: root)
     let core = MobileVault(provider: provider, readOnly: false)

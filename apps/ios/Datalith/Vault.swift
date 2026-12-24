@@ -936,7 +936,7 @@ extension Entry {
     guard let catalog, !readOnly else { return }
     Task {
       do {
-        let next = try await Task.detached { try catalog.nextRelocation(after: shown) }.value
+        let next = try await recoveryReader.acknowledge(catalog, shown: shown)
         if catalog === self.catalog { relocationPaths = next }
       } catch {
         if catalog === self.catalog { self.error = text(key: .unavailable) }
@@ -955,12 +955,27 @@ extension Entry {
 
   // Refresh and file operations can finish together. Each catalog call takes the
   // same nonblocking journal lock, so read one snapshot at a time off the main actor.
-  private actor RecoveryReader {
-    func read(_ index: MobileCatalog, writable: Bool) throws -> ([RecoveryCopy], [UndoOption], [String]) {
-      (
-        try index.recoveryCopies(), writable ? try index.undoOptions() : [],
-        try index.pendingRelocation()
-      )
+  actor RecoveryReader {
+    func acknowledge(_ index: MobileCatalog, shown: [String]) throws -> [String] {
+      try index.nextRelocation(after: shown)
+    }
+
+    func read(_ index: MobileCatalog, writable: Bool) async throws -> ([RecoveryCopy], [UndoOption], [String]) {
+      // The background scan also takes the nonblocking operation lock. Only
+      // retry snapshot reads, never a move or a destructive acknowledgement.
+      var delay = 50
+      while true {
+        try Task.checkCancellation()
+        do {
+          return (
+            try index.recoveryCopies(), writable ? try index.undoOptions() : [],
+            try index.pendingRelocation()
+          )
+        } catch VaultError.Unavailable where delay <= 200 {
+          try await Task.sleep(for: .milliseconds(delay))
+          delay *= 2
+        }
+      }
     }
   }
 
@@ -975,7 +990,7 @@ extension Entry {
       if relocationPaths.isEmpty { relocationPaths = pending }
       await protectCache()
     } catch {
-      if index === catalog { self.error = text(key: .unavailable) }
+      if !Task.isCancelled, index === catalog { self.error = text(key: .unavailable) }
     }
   }
   private var core: MobileVault?
