@@ -65,7 +65,7 @@ internal fun marked(value: AnnotatedString, part: Int = LocalPart.current): Anno
             append(value)
             for (word in mark.words) for (range in value.text.occurrences(word)) {
                 val style = when {
-                    !mark.finding -> SpanStyle(background = rgba(palette.warning).copy(alpha = .3f))
+                    !mark.finding -> SpanStyle(background = rgba(palette.highlight), color = rgba(palette.text))
                     mark.current == Occurrence(row, part, range.start) ->
                         SpanStyle(background = rgba(palette.accent), color = rgba(palette.textOnAccent))
                     else -> SpanStyle(background = rgba(palette.selection), color = rgba(palette.text))

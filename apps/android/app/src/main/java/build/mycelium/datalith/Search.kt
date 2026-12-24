@@ -152,9 +152,10 @@ internal fun Search(vault: Vault, wide: Boolean) {
 @Composable
 private fun SearchResult(item: Entry, hit: RankedHit, open: () -> Unit) {
     val muted = rgba(colors().textMuted)
-    val selection = rgba(colors().warning).copy(alpha = .3f)
-    val snippet = remember(hit, selection) {
-        val highlight = SpanStyle(background = selection, fontWeight = FontWeight.SemiBold)
+    val selection = rgba(colors().highlight)
+    val ink = rgba(colors().text)
+    val snippet = remember(hit, selection, ink) {
+        val highlight = SpanStyle(background = selection, color = ink, fontWeight = FontWeight.SemiBold)
         buildAnnotatedString {
             append(hit.snippet)
             hit.highlights.forEach {
