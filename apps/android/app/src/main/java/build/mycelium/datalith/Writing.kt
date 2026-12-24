@@ -11,6 +11,9 @@ import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.animation.core.animate
@@ -80,13 +83,15 @@ private data class Commands(
 )
 
 @Composable
-private fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester, keyboard: WritingKeyboard) {
+private fun WritingBar(
+    vault: Vault, editor: Editor, focus: FocusRequester, keyboard: WritingKeyboard,
+    panel: Boolean, showPanel: (Boolean) -> Unit,
+) {
     val field = editor.field
     val current = Selection(field.text.toString(), field.selection)
     val scope = rememberCoroutineScope()
     val path = vault.current?.path ?: return
     var finding by remember { mutableStateOf(false) }
-    var panel by remember(editor) { mutableStateOf(false) }
     val catalog = vault.catalog
     val commands = produceState<Commands?>(null, current, vault.indexState, vault.generation) {
         if (editor.markdown) value = withContext(Dispatchers.Default) {
@@ -108,8 +113,8 @@ private fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester, keyb
         when (key) {
             TextKey.UNDO -> editor.undo()
             TextKey.REDO -> editor.redo()
-            TextKey.FORMAT, TextKey.SHOW_KEYBOARD -> { finding = false; focus.requestFocus(); panel = !panel }
-            TextKey.FIND_IN_NOTE -> { panel = false; finding = true }
+            TextKey.FORMAT, TextKey.SHOW_KEYBOARD -> { finding = false; focus.requestFocus(); showPanel(key == TextKey.FORMAT) }
+            TextKey.FIND_IN_NOTE -> { showPanel(false); finding = true }
             TextKey.LINE_START, TextKey.LINE_END, TextKey.PREVIOUS_WORD, TextKey.NEXT_WORD -> field.moveCaret(key)
             TextKey.SAVE -> vault.finishEditing()
             else -> scope.launch {
@@ -233,7 +238,7 @@ private fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester, keyb
             Pixel("check", tint = rgba(colors().accent))
         }
     }
-    if (editor.markdown) KeyboardReplacement(panel, { panel = false }) {
+    if (editor.markdown) KeyboardReplacement(panel, { showPanel(false) }) {
         FormatPanel(commands?.actions.orEmpty(), list, enabled) { key, action -> perform(key, action = action) }
     }
 }
@@ -332,6 +337,7 @@ internal fun WritingPage(
     val field = editor.field
     val naming = vault.naming
     val view = LocalView.current
+    var panel by remember(editor) { mutableStateOf(false) }
     val session = remember(view, editor) { WritingKeyboard(view) }
     val input = remember(editor) {
         InputTransformation {
@@ -402,7 +408,13 @@ internal fun WritingPage(
     }
     Column(Modifier.fillMaxSize()) {
         if (!editor.markdown) Definition(vault, source)
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+        val returnToText = if (!panel) Modifier else Modifier.pointerInput(editor) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                panel = false
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).then(returnToText)) {
             val viewport = maxHeight
             val height = with(density) { ((layout?.size?.height ?: 0) + top).toDp() }
             val space = if (height > viewport) maxOf(viewport * .45f, Tokens.rowAndroid + with(density) {
@@ -442,7 +454,7 @@ internal fun WritingPage(
                     Text(reason)
                 }
             }
-            WritingBar(vault, editor, focus, session)
+            WritingBar(vault, editor, focus, session, panel) { panel = it }
         }
     }
 }

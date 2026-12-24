@@ -138,13 +138,10 @@ internal fun KeyboardReplacement(open: Boolean, close: () -> Unit, content: @Com
     val bar = navigation.getBottom(density)
     var height by remember { mutableIntStateOf(0) }
     var returning by remember { mutableStateOf(false) }
-    var hidden by remember { mutableStateOf(false) }
     val fallback = with(density) { (Tokens.rowAndroid * 4).roundToPx() }
     LaunchedEffect(open, bottom, bar) {
-        if (open) {
-            if (bottom <= bar) hidden = true
-            else if (hidden) close()
-        } else if (returning) {
+        if (open) return@LaunchedEffect
+        if (returning) {
             if (bottom >= height) returning = false
             else { kotlinx.coroutines.delay(350); returning = false }
         } else if (bottom > bar) height = bottom
@@ -152,7 +149,6 @@ internal fun KeyboardReplacement(open: Boolean, close: () -> Unit, content: @Com
     LaunchedEffect(open) {
         if (open) {
             height = if (bottom > bar) bottom else maxOf(height, bar + fallback)
-            hidden = bottom <= bar
             returning = true
             keyboard?.hide()
         } else if (returning) keyboard?.show()
