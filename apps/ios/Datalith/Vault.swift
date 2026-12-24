@@ -148,6 +148,11 @@ extension Entry {
 }
 
 @MainActor @Observable final class Vault {
+  // A session supplied by launch arguments must not replace the simulator’s saved folders.
+  private let sessionDefaults: UserDefaults? =
+    UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["recents"] == nil
+    ? .standard : nil
+
   var name = ""
   var entries: [Entry] = [] { didSet { generation += 1 } }
   var loading = false
@@ -169,7 +174,7 @@ extension Entry {
         baseUndo = nil
         pendingCell = nil
       }
-      if !name.isEmpty { UserDefaults.standard.set(current?.path, forKey: fileKey) }
+      if !name.isEmpty { sessionDefaults?.set(current?.path, forKey: fileKey) }
     }
   }
 
@@ -184,7 +189,7 @@ extension Entry {
 
   private func restoreFile(fallback: String? = nil) {
     expanded = Set(UserDefaults.standard.stringArray(forKey: "folders:" + sessionKey) ?? [])
-    UserDefaults.standard.set(sessionKey, forKey: "lastVault")
+    sessionDefaults?.set(sessionKey, forKey: "lastVault")
     guard let path = UserDefaults.standard.string(forKey: fileKey) ?? fallback else { return }
     if let entry = entries.first(where: { $0.path == path && $0.canOpen }) {
       select(entry)
@@ -208,7 +213,7 @@ extension Entry {
   var expanded: Set<String> = [] {
     didSet {
       if !name.isEmpty {
-        UserDefaults.standard.set(Array(expanded), forKey: "folders:" + sessionKey)
+        sessionDefaults?.set(Array(expanded), forKey: "folders:" + sessionKey)
       }
     }
   }
@@ -702,7 +707,7 @@ extension Entry {
     (try? JSONDecoder().decode(
       [Recent].self, from: UserDefaults.standard.data(forKey: "recents") ?? Data())) ?? []
   {
-    didSet { UserDefaults.standard.set(try? JSONEncoder().encode(knownVaults), forKey: "recents") }
+    didSet { sessionDefaults?.set(try? JSONEncoder().encode(knownVaults), forKey: "recents") }
   }
   var recents: [Recent] {
     get { knownVaults.filter { $0.hidden != true } }
@@ -1007,7 +1012,7 @@ extension Entry {
   func close() {
     awaitingCurrent?.cancel()
     verification?.cancel()
-    UserDefaults.standard.removeObject(forKey: "lastVault")
+    sessionDefaults?.removeObject(forKey: "lastVault")
     skipped = []
     activeID = nil
     cell = nil
@@ -1329,7 +1334,7 @@ extension Entry {
   }
   var newTitle: String? {
     didSet {
-      if let titleKey { UserDefaults.standard.set(newTitle, forKey: titleKey) }
+      if let titleKey { sessionDefaults?.set(newTitle, forKey: titleKey) }
     }
   }
 

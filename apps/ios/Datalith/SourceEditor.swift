@@ -61,6 +61,7 @@ struct SourceEditor: UIViewRepresentable {
     view.smartQuotesType = .no
     view.smartDashesType = .no
     view.smartInsertDeleteType = .no
+    view.inlinePredictionType = .no
     view.text = document.value
     view.isFindInteractionEnabled = true
     view.backgroundColor = .clear

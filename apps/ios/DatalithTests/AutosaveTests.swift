@@ -371,7 +371,7 @@ final class AutosaveTests: XCTestCase {
       XCTAssertEqual(view.smartDashesType, .no)
       XCTAssertEqual(view.smartInsertDeleteType, .no)
       XCTAssertEqual(view.autocorrectionType, .default)
-      XCTAssertEqual(view.inlinePredictionType, .default)
+      XCTAssertEqual(view.inlinePredictionType, .no)
     }
   }
 
