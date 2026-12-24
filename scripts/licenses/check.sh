@@ -28,6 +28,12 @@ if [[ "${LICENSE_CHECK_SKIP_ADVISORIES:-0}" == 1 ]]; then
 fi
 cargo deny --manifest-path "$REPO_ROOT/Cargo.toml" check "${deny_checks[@]}"
 
+# CI sets LICENSE_CHECK_SKIP_NOTICES=1 when no input of the notices changed since main.
+if [[ "${LICENSE_CHECK_SKIP_NOTICES:-0}" == 1 ]]; then
+    echo "license-compliance: OK (notices unchanged since main, not regenerated)"
+    exit 0
+fi
+
 # 2. Snapshot and regenerate notices, then fail if generation changed them.
 check_tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$check_tmp_dir"' EXIT

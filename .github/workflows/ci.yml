@@ -37,6 +37,7 @@ jobs:
       ci-mode: ${{ steps.plan.outputs.ci-mode }}
       licenses: ${{ steps.plan.outputs.licenses }}
       advisories: ${{ steps.plan.outputs.advisories }}
+      notices: ${{ steps.plan.outputs.notices }}
       manifest: ${{ steps.plan.outputs.manifest }}
     steps:
       # Blobless, not shallow: the diff needs history but only trees.
@@ -85,6 +86,13 @@ jobs:
           # Advisories depend on the advisory database; the daily Advisories workflow covers
           # main. Here they only run when the dependency set changes.
           advisories="$(flag '^(Cargo\.lock|deny\.toml)$')"
+          # Regenerating THIRD-PARTY-NOTICES.md scans every source file of every dependency. main's
+          # notices are already verified, so it only runs when one of its inputs changes.
+          notices="$(flag '^(Cargo\.(toml|lock)|(crates|apps)/[^/]+/Cargo\.toml|deny\.toml|LICENSE|THIRD-PARTY-NOTICES\.md|assets/|scripts/licenses/|scripts/lib/tools\.sh$)')"
+          if ! $notices && has "$changed" '^scripts/tool-versions\.env$' \
+              && ! git diff --quiet -G '^CARGO_ABOUT_VERSION=' "$base" HEAD -- scripts/tool-versions.env; then
+            notices=true
+          fi
           # The update and release-preparation tests also read the packager configurations.
           manifest_inputs='^(scripts/(updates/|prepare-release\.py$|test_prepare_release\.py$)|packager\.(stable|preview)\.toml$|packaging/|assets/logo/|\.github/workflows/ci\.yml$)'
           manifest="$(flag "$manifest_inputs")"
@@ -158,7 +166,20 @@ jobs:
                 | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' | grep -qvE '^[-+]version = '; then
               version_only=false
             fi
-            if $version_only; then mode=light; fi
+            if $version_only; then
+              mode=light
+              # The notices only name the workspace version: they are still right when they are
+              # main's notices with exactly that version replaced.
+              version() { git show "$1:Cargo.toml" | sed -nE 's/^version = "([0-9.]+)"$/\1/p' | head -n 1; }
+              old="$(version "$base")"
+              new="$(version HEAD)"
+              if [[ -n "$old" && -n "$new" ]] && cmp -s \
+                  <(git show "$base:THIRD-PARTY-NOTICES.md" \
+                    | sed "/<!-- x-release-please-version -->\$/s/ ${old//./\\.} / $new /") \
+                  <(git show HEAD:THIRD-PARTY-NOTICES.md); then
+                notices=false
+              fi
+            fi
           fi
 
           if ! $code; then
@@ -193,9 +214,10 @@ jobs:
             echo "ci-mode=$mode"
             echo "licenses=$licenses"
             echo "advisories=$advisories"
+            echo "notices=$notices"
             echo "manifest=$manifest"
           } >> "$GITHUB_OUTPUT"
-          echo "ci-mode=$mode licenses=$licenses advisories=$advisories manifest=$manifest"
+          echo "ci-mode=$mode licenses=$licenses advisories=$advisories notices=$notices manifest=$manifest"
 
   # Every job below runs in full unless plan explicitly says it may be skipped: if plan fails
   # or gives no answer, a skipped required check would count as passed.
@@ -327,6 +349,7 @@ jobs:
     timeout-minutes: 20
     env:
       LICENSE_CHECK_SKIP_ADVISORIES: ${{ needs.plan.outputs.advisories == 'false' && '1' || '0' }}
+      LICENSE_CHECK_SKIP_NOTICES: ${{ needs.plan.outputs.notices == 'false' && '1' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
