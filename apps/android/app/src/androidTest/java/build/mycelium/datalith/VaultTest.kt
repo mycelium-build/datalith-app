@@ -178,6 +178,50 @@ class VaultTest(private val tree: Uri) {
         }
     }
 
+    @Test fun failedCreationKeepsTheBodyFocusedAndRetriesOnExit() {
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val name = UUID.randomUUID().toString()
+        val folder = Folder(context, tree)
+        val journal = DraftFile(context, tree, creation = true)
+        val refuse = java.util.concurrent.atomic.AtomicBoolean(true)
+        val vault = onMain {
+            Vault(context, scope) { step ->
+                if (step == "before-create" && refuse.getAndSet(false)) throw java.io.IOException()
+            }
+        }
+        try {
+            onMain { vault.open(tree) }
+            await("open") { !vault.busy }
+            onMain { vault.create(TextKey.NEW_NOTE, name, "") }
+            await("title") { vault.naming && !vault.busy }
+            val editor = onMain {
+                vault.enterTitle()
+                vault.changeInput("red")
+                vault.editor
+            }
+            await("refusal") { vault.error != null || vault.editor?.titleWarning?.value != null }
+            onMain {
+                assertTrue(vault.editing)
+                assertSame(editor, vault.editor)
+                assertNull(vault.error)
+                assertTrue(editor?.titleWarning?.value.orEmpty().contains(text(TextKey.SAVE_FAILED)))
+                vault.changeInput("red apple")
+            }
+            assertEquals("red apple", journal.read()?.value)
+            onMain { vault.finishEditing() }
+            await("saved") { !vault.busy && !vault.creating }
+            folder.list()
+            assertEquals("red apple", String(folder.read("$name.md")))
+            assertNull(journal.read())
+        } finally {
+            onMain { vault.close(); scope.cancel() }
+            if (journal.read()?.let { it.path == "$name.md" || it.value == name } == true) journal.clear()
+            folder.list().filter { it.path == "$name.md" }.forEach { folder.delete(it.path, folder.read(it.path)) }
+        }
+    }
+
     @Test fun killedWhileCreating() {
         val args = InstrumentationRegistry.getArguments()
         val path = args.getString("draftPath") ?: return

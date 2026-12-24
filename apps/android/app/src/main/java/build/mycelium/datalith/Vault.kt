@@ -382,7 +382,10 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         scope.launch {
             try {
                 if (leave && editing) {
-                    if (editingCreation) source = requireNotNull(draft).value
+                    if (editingCreation) {
+                        source = requireNotNull(draft).value
+                        if (creationJob?.isCompleted == true) publishNote(reopening = true)
+                    }
                     else if (!flush()) return@launch
                     endInput()
                 }
@@ -1079,7 +1082,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         val active = pendingNote ?: return@perform
         creationError = null
         openCreation(active)
-        if (editing || readOnly || creationFile?.restored == true) conflict = true
+        if (readOnly || creationFile?.restored == true) conflict = true
+        else if (editing) publishNote(reopening = true)
     }
 
     private fun publishNote(reopening: Boolean = false, fallback: String? = null) {
@@ -1124,9 +1128,13 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
                 if (core !== session) return@launch
                 val latest = pendingNote ?: return@launch
                 val message = if (e is VaultException.Conflict) text(TextKey.OCCUPIED_PATH) + path
-                    else text(TextKey.UNAVAILABLE) + "\n" + path
+                    else text(TextKey.SAVE_FAILED) + "\n" + path
                 val attached = editingCreation
-                if (attached && !created && e is VaultException.Conflict && fallback != null) {
+                if (e !is VaultException.Conflict) {
+                    if (attached) editor?.titleWarning?.value = message else creationError = message
+                    return@launch
+                }
+                if (attached && !created && fallback != null) {
                     editor?.titleWarning?.value = message
                     confirmCreation(latest.copy(path = fallback))
                     return@launch

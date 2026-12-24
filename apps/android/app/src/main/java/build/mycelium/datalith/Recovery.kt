@@ -35,7 +35,7 @@ fun Recovery(vault: Vault) {
                     cell -> TextKey.UNSAVED_CELL
                     vault.restoredDraft -> TextKey.RESTORED_DRAFT
                     vault.conflict -> TextKey.CONFLICT
-                    else -> TextKey.UNAVAILABLE
+                    else -> TextKey.SAVE_FAILED
                 }
                 val detail = when {
                     cell -> listOfNotNull(active.path, active.property, active.value).joinToString("\n\n")
