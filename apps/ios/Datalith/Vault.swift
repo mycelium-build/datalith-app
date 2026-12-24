@@ -722,8 +722,14 @@ extension Entry {
     } catch { self.error = text(key: .unavailable) }
   }
 
+  private func settleEditor() -> Bool {
+    guard let view = autosave?.editor, let coordinator = view.delegate as? SourceEditor.Coordinator
+    else { return true }
+    return coordinator.settleInput(view)
+  }
+
   func finishEditing(then action: (() -> Void)? = nil) {
-    guard let writer = autosave, !busy else { return }
+    guard let writer = autosave, !busy, settleEditor() else { return }
     busy = true
     Task {
       let saved = await writer.flush()
@@ -1646,7 +1652,7 @@ extension Entry {
   }
 
   func submitTitle() {
-    guard !busy, let current, let value = newTitle else { return }
+    guard !busy, let current, settleEditor(), let value = newTitle else { return }
     if value == current.title || value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       newTitle = nil
     } else if let leaf = childName(kind: .newNote, input: value) {

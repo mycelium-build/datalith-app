@@ -11,15 +11,21 @@ extension UITextInput {
   // UIKit inserts a prediction as marked text ahead of the caret, then replaces
   // it with a normal edit on acceptance. Keep composition edits from other IMEs.
   func showsPrediction(in text: String, over saved: String) -> Bool {
+    predictionRange(in: text, over: saved) != nil
+  }
+
+  fileprivate func predictionRange(in text: String, over saved: String) -> NSRange? {
     guard let marked = markedTextRange, !marked.isEmpty,
       let selection = selectedTextRange, selection.isEmpty,
       compare(selection.start, to: marked.start) == .orderedSame
-    else { return false }
+    else { return nil }
     let range = NSRange(
       location: offset(from: beginningOfDocument, to: marked.start),
       length: offset(from: marked.start, to: marked.end))
-    guard let range = Range(range, in: text) else { return false }
-    return text.replacingCharacters(in: range, with: "").utf8.elementsEqual(saved.utf8)
+    guard let part = Range(range, in: text),
+      text.replacingCharacters(in: part, with: "").utf8.elementsEqual(saved.utf8)
+    else { return nil }
+    return range
   }
 }
 
@@ -486,7 +492,7 @@ struct SourceEditor: UIViewRepresentable {
     }
 
     func textViewDidChange(_ view: UITextView) {
-      guard !view.showsPrediction(in: view.text, over: vault?.newTitle ?? document.value) else { return }
+      guard !settling, !view.showsPrediction(in: view.text, over: vault?.newTitle ?? document.value) else { return }
       if view.returnKeyType == .next {
         vault?.newTitle = view.text
         return
@@ -517,15 +523,15 @@ struct SourceEditor: UIViewRepresentable {
       _ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String
     ) -> Bool {
       if view.returnKeyType == .next, let vault {
-        if text == "\n", view.markedTextRange == nil {
+        if text == "\n" {
           vault.submitTitle()
           if vault.newTitle == nil { showBody(view) }
           return false
         }
         return !text.contains(where: \.isNewline)
       }
-      guard note, !applying, view.markedTextRange == nil, text == "\n", range.length == 0,
-        range == view.selectedRange,
+      guard note, !applying, text == "\n", range.length == 0,
+        range == view.selectedRange, settleInput(view), range == view.selectedRange,
         let change = continueList(source: view.text, cursor: UInt32(range.location))
       else { return true }
       apply(change, in: view)
@@ -640,7 +646,7 @@ struct SourceEditor: UIViewRepresentable {
     }
 
     func accept(_ item: LinkSuggestion, in view: UITextView) {
-      guard let catalog, view.selectedRange.length == 0 else { return }
+      guard let catalog, settleInput(view), view.selectedRange.length == 0 else { return }
       let source = view.text ?? ""
       let range = view.selectedRange
       Task { [path] in
@@ -727,8 +733,35 @@ struct SourceEditor: UIViewRepresentable {
       }
     }
 
+    private var settling = false
+
+    func settleInput(_ view: UITextView) -> Bool {
+      guard view.markedTextRange != nil else { return true }
+      let saved = vault?.newTitle ?? document.value
+      let visible = view.text ?? ""
+      let prediction = view.predictionRange(in: visible, over: saved)
+      settling = true
+      // Let the keyboard end its replacement session before changing the caret.
+      // UIKit can commit a prediction here. Remove only that exact suffix.
+      view.inputDelegate?.selectionWillChange(view)
+      view.unmarkText()
+      if let range = prediction, visible.utf8.elementsEqual(view.text.utf8) {
+        view.textStorage.deleteCharacters(in: range)
+        view.selectedRange = NSRange(location: range.location, length: 0)
+      }
+      view.inputDelegate?.selectionDidChange(view)
+      settling = false
+      if !saved.utf8.elementsEqual(view.text.utf8) { textViewDidChange(view) }
+      // The next command must undo separately from the just-committed composition.
+      if prediction == nil, let undo = view.undoManager, undo.groupsByEvent, undo.groupingLevel == 1 {
+        undo.endUndoGrouping()
+        undo.beginUndoGrouping()
+      }
+      return view.markedTextRange == nil
+    }
+
     func performPanel(_ key: PanelKey, in view: UITextView) {
-      guard view.isEditable, view.markedTextRange == nil else { return }
+      guard view.isEditable, settleInput(view) else { return }
       switch key {
       case .command(let command): perform(command, in: view)
       case .style(let action):
@@ -772,13 +805,7 @@ struct SourceEditor: UIViewRepresentable {
     }
 
     func perform(_ key: TextKey, in view: UITextView) {
-      guard view.isEditable else { return }
-      if view.markedTextRange != nil {
-        // A live composition belongs to the IME. Dismiss only an unaccepted prediction.
-        guard view.showsPrediction(in: view.text, over: document.value) else { return }
-        view.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
-        view.unmarkText()
-      }
+      guard view.isEditable, settleInput(view) else { return }
       let range = view.selectedRange
       guard range.location != NSNotFound else { return }
       let start = UInt32(range.location)

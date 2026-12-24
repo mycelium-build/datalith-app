@@ -183,6 +183,76 @@ final class KeyboardTests: XCTestCase {
 
 #if targetEnvironment(simulator)
 extension KeyboardTests {
+  func testFormatWhileCorrectingAndPredicting() throws {
+    let file = try open("note.md", action: "Edit")
+    let view = app.textViews.firstMatch
+    view.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).tap()
+    let heading = app.buttons["Heading"].firstMatch
+    let bold = app.buttons["Bold"].firstMatch
+    let format = app.buttons["Format"].firstMatch
+    for prediction in [false, true] {
+      let typed: String
+      if prediction {
+        typed = try showPrediction(view).typed
+      } else {
+        typed = try XCTUnwrap(view.value as? String) + "Bonjoru"
+        try rapidTap("bonjoru")
+      }
+      heading.tap()
+      bold.tap()
+      format.tap()
+      app.buttons["Heading 2"].firstMatch.tap()
+      let screen = try XCTUnwrap(view.value as? String)
+      let line = try XCTUnwrap(typed.split(separator: "\n").last)
+      let prefix = String(typed.dropLast(line.count)) + "## "
+      if prediction {
+        XCTAssertEqual(screen, prefix + line + "****")
+      } else {
+        // French autocorrection can commit on the toolbar tap.
+        XCTAssertTrue([prefix + "Bonjour****", prefix + line + "****"].contains(screen), screen)
+      }
+      try check(file, screen)
+      XCTAssertEqual(try Data(contentsOf: file), Data(screen.utf8))
+      print("FORMAT", prediction ? "prediction" : "correction", screen.debugDescription)
+      if !prediction {
+        app.buttons["Show keyboard"].firstMatch.tap()
+        view.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).tap()
+        tap("\n")
+      }
+    }
+  }
+
+  private func formatPrediction(_ name: String, prefix: String = "", suffix: String = "") throws {
+    let file = try open("note.md", action: "Edit")
+    let view = app.textViews.firstMatch
+    view.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).tap()
+    let typed = try showPrediction(view).typed
+    let line = try XCTUnwrap(typed.split(separator: "\n").last)
+    let expected = String(typed.dropLast(line.count)) + prefix + line + suffix
+    app.buttons[name].firstMatch.tap()
+    if name == "Format" { app.buttons["Heading 2"].firstMatch.tap() }
+    XCTAssertEqual(view.value as? String, expected)
+    try check(file, expected)
+    XCTAssertEqual(try Data(contentsOf: file), Data(expected.utf8))
+    app.buttons["Undo"].firstMatch.tap()
+    XCTAssertEqual(view.value as? String, typed)
+    try check(file, typed)
+    if name == "Format" { app.buttons["Show keyboard"].firstMatch.tap() }
+    tap("x")
+    let continued = try XCTUnwrap(view.value as? String)
+    XCTAssertEqual(continued.count, typed.count + 1)
+    XCTAssertTrue(continued.indices.contains { i in
+      continued[i].lowercased() == "x" && continued[..<i] + continued[continued.index(after: i)...] == typed
+    })
+    try check(file, continued)
+    XCTAssertEqual(try Data(contentsOf: file), Data(continued.utf8))
+  }
+
+  func testHeadingWithPrediction() throws { try formatPrediction("Heading", prefix: "# ") }
+  func testBoldWithPrediction() throws { try formatPrediction("Bold", suffix: "****") }
+  func testTaskWithPrediction() throws { try formatPrediction("Add a task", prefix: "- [ ] ") }
+  func testPanelWithPrediction() throws { try formatPrediction("Format", prefix: "## ") }
+
   func testTaskDraftAcrossTerminationAndExternalVaultSwitch() throws {
     let list = try open("list.todotxt", action: "Add")
     let first = list.deletingLastPathComponent()

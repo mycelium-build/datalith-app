@@ -1490,3 +1490,62 @@ extension AutosaveTests {
     XCTAssertEqual(try session.readText(path: "List.todotxt"), "Plan next then finish\n  Child\n")
   }
 }
+
+extension AutosaveTests {
+  @MainActor func testFormatDuringComposition() async throws {
+    let save = try writer()
+    let editor = SourceEditor(document: save, note: true)
+    let coordinator = editor.makeCoordinator()
+    let view = editor.makeTextView(coordinator: coordinator)
+    let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first)
+    window.addSubview(view)
+    defer { view.removeFromSuperview() }
+    view.frame = window.bounds
+    view.selectedRange = NSRange(location: 8, length: 0)
+    view.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0))
+    XCTAssertNotNil(view.markedTextRange)
+    coordinator.performPanel(.style(.h2), in: view)
+    XCTAssertNil(view.markedTextRange)
+    XCTAssertEqual(view.text, "## Originalに")
+    let saved = await save.flush()
+    XCTAssertTrue(saved)
+    XCTAssertEqual(try Data(contentsOf: file), Data("## Originalに".utf8))
+    coordinator.perform(.undo, in: view)
+    XCTAssertEqual(view.text, "Originalに")
+    view.selectedRange = NSRange(location: 9, length: 0)
+    view.insertText("ほ")
+    XCTAssertEqual(view.text, "Originalにほ")
+    let continued = await save.flush()
+    XCTAssertTrue(continued)
+    XCTAssertEqual(try Data(contentsOf: file), Data("Originalにほ".utf8))
+  }
+}
+
+extension AutosaveTests {
+  @MainActor func testTitleAndDoneDiscardOnlyPredictions() async throws {
+    let save = try writer()
+    let vault = Vault(core: session, folder: Folder(root: root))
+    vault.current = try XCTUnwrap(try session.entries().first { $0.path == "Note.md" })
+    vault.autosave = save
+    vault.newTitle = "Note"
+    let editor = SourceEditor(document: save, note: true, vault: vault)
+    let coordinator = editor.makeCoordinator()
+    let view = editor.makeTextView(coordinator: coordinator)
+    view.selectedRange = NSRange(location: 4, length: 0)
+    view.setMarkedText("book", selectedRange: NSRange(location: 0, length: 0))
+    XCTAssertEqual(view.text, "Notebook")
+    vault.submitTitle()
+    XCTAssertNil(vault.newTitle)
+    XCTAssertEqual(view.text, "Note")
+    coordinator.showBody(view)
+    view.selectedRange = NSRange(location: 8, length: 0)
+    view.insertText(" journ")
+    view.setMarkedText("ée", selectedRange: NSRange(location: 0, length: 0))
+    XCTAssertEqual(view.text, "Original journée")
+    vault.finishEditing()
+    while vault.busy { await Task.yield() }
+    XCTAssertNil(vault.autosave)
+    XCTAssertEqual(view.text, "Original journ")
+    XCTAssertEqual(try Data(contentsOf: file), Data("Original journ".utf8))
+  }
+}
