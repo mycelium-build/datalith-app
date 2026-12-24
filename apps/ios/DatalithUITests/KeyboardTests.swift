@@ -18,11 +18,16 @@ final class KeyboardTests: XCTestCase {
     let recent = ["id": id, "name": id, "location": root.path,
                   "bookmark": try root.bookmarkData().base64EncodedString()]
     let data = try JSONEncoder().encode([recent]).map { String(format: "%02x", $0) }.joined()
-    app.launchArguments = ["-recents", "<\(data)>", "-lastVault", id, "-lastFile:" + id, name]
+    app.launchArguments = ["-recents", "<\(data)>", "-lastVault", id, "-lastFile:" + id, action == "Create" ? "absent" : name]
     app.launch()
     let button = app.buttons[action].firstMatch
     XCTAssertTrue(button.waitForExistence(timeout: 20))
     button.tap()
+    if action == "Create" {
+      let create = app.buttons["New note"].firstMatch
+      XCTAssertTrue(create.waitForExistence(timeout: 5))
+      create.tap()
+    }
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
     return file
   }
@@ -40,6 +45,44 @@ final class KeyboardTests: XCTestCase {
     let saved = XCTNSPredicateExpectation(predicate: written, object: nil)
     _ = XCTWaiter.wait(for: [saved], timeout: 10)
     XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), expected)
+  }
+
+  private func rapidTap(_ text: String) throws {
+    var keys: [String: CGPoint] = [:]
+    func collect(_ item: XCUIElementSnapshot) {
+      if item.elementType == .key || item.elementType == .button {
+        let point = CGPoint(x: item.frame.midX, y: item.frame.midY)
+        keys[item.label.lowercased()] = point
+        keys[item.identifier.lowercased()] = point
+      }
+      item.children.forEach(collect)
+    }
+    collect(try app.keyboards.firstMatch.snapshot())
+    let event = try XCTUnwrap(XCSynthesizedEventRecord(name: "Typing", interfaceOrientation: 1))
+    for (index, letter) in text.enumerated() {
+      let key = letter == " " ? "space" : letter == "\n" ? "next:" : String(letter)
+      let point = try XCTUnwrap(keys[key], "Missing key \(key)")
+      let offset = Double(index) * 0.08
+      let touch = try XCTUnwrap(XCPointerEventPath(forTouchAt: point, offset: offset))
+      touch.liftUp(atOffset: offset + 0.048)
+      event.add(touch)
+    }
+    let sent = expectation(description: "All keys sent")
+    let driver = try XCTUnwrap(XCUIDevice.shared.eventSynthesizer() as? NSObject)
+    driver.synthesizeEvent(event) { success, error in
+      XCTAssertTrue(success, error?.localizedDescription ?? "Typing failed")
+      sent.fulfill()
+    }
+    wait(for: [sent], timeout: 20)
+  }
+
+  func testBodyImmediatelyAfterTitle() throws {
+    let root = try open("seed.md", action: "Create").deletingLastPathComponent()
+    let sentence = "le chat noir dort sur la table du petit jardin"
+    try rapidTap(sentence + "\n" + sentence)
+    let expected = "Le chat noir dort sur la table du petit jardin"
+    try check(root.appending(path: expected + ".md"), expected)
+    XCTAssertTrue(app.keyboards.firstMatch.exists)
   }
 
   func testNoteStopsAtLastKey() throws {

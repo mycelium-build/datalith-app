@@ -109,6 +109,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.uitests
+        SWIFT_OBJC_BRIDGING_HEADER: DatalithUITests/KeyboardEvents.h
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: Datalith
         TARGETED_DEVICE_FAMILY: "1,2"

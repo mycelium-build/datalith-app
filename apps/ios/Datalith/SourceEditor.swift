@@ -57,7 +57,13 @@ struct SourceEditor: UIViewRepresentable {
   var catalog: MobileCatalog?
   var path = ""
 
-  func makeCoordinator() -> Coordinator { Coordinator(document, note: note) }
+  var vault: Vault?
+
+  func makeCoordinator() -> Coordinator {
+    let coordinator = Coordinator(document, note: note)
+    coordinator.vault = vault
+    return coordinator
+  }
 
   func makeUIView(context: Context) -> UITextView {
     makeTextView(coordinator: context.coordinator)
@@ -70,13 +76,15 @@ struct SourceEditor: UIViewRepresentable {
     view.smartDashesType = .no
     view.smartInsertDeleteType = .no
     view.inlinePredictionType = .no
-    view.text = document.value
+    let title = vault?.newTitle
+    view.text = title ?? document.value
+    if title != nil { view.returnKeyType = .next }
     view.isFindInteractionEnabled = true
     view.backgroundColor = .clear
     view.alwaysBounceVertical = true
-    view.selectedRange = document.selection
+    view.selectedRange = title.map { NSRange(location: 0, length: $0.utf16.count) } ?? document.selection
     view.delegate = coordinator
-    view.inputAccessoryView = coordinator.toolbar
+    if title == nil { view.inputAccessoryView = coordinator.toolbar }
     coordinator.toolbar.sizeToFit()
     return view
   }
@@ -114,8 +122,16 @@ struct SourceEditor: UIViewRepresentable {
     coordinator.path = path
     coordinator.catalog = catalog
     coordinator.toolbar.tintColor = ink
-    coordinator.restyle(view)
-    coordinator.update(view)
+    if let title = vault?.newTitle {
+      view.font = Heading.fittedFont(
+        fonts, serif: fonts.serifTitle, scale: view.traitCollection.displayScale, bodyPoints: bodyPoints,
+        chunks: Heading.words(AttributedString(title)), width: view.bounds.width)
+      view.accessibilityLabel = text(key: .title)
+    } else {
+      coordinator.showBody(view)
+      coordinator.restyle(view)
+      coordinator.update(view)
+    }
     if enabled && coordinator.sizeClass != sizeClass {
       coordinator.sizeClass = sizeClass
       // Collapsing the split view can resign the editor during the transition.
@@ -132,7 +148,22 @@ struct SourceEditor: UIViewRepresentable {
   }
 
   @MainActor final class Coordinator: NSObject, UITextViewDelegate {
+    weak var vault: Vault?
     let toolbar = UIToolbar()
+
+    func showBody(_ view: UITextView) {
+      guard view.returnKeyType == .next else { return }
+      applying = true
+      view.returnKeyType = .default
+      view.accessibilityLabel = nil
+      view.text = document.value
+      view.font = baseFont
+      view.selectedRange = NSRange(location: 0, length: 0)
+      view.undoManager?.removeAllActions()
+      view.inputAccessoryView = toolbar
+      view.reloadInputViews()
+      applying = false
+    }
     let note: Bool
     let document: Autosave
     var sizeClass: UserInterfaceSizeClass?
@@ -314,6 +345,10 @@ struct SourceEditor: UIViewRepresentable {
     }
 
     func textViewDidChange(_ view: UITextView) {
+      if view.returnKeyType == .next {
+        vault?.newTitle = view.text
+        return
+      }
       document.edit(view.text)
       restyle(view)
       (view as? EditingView)?.revealCaret()
@@ -321,7 +356,7 @@ struct SourceEditor: UIViewRepresentable {
     }
 
     func textViewDidChangeSelection(_ view: UITextView) {
-      guard !applying else { return }
+      guard !applying, view.returnKeyType != .next else { return }
       document.selection = view.selectedRange
       restyle(view)
       update(view)
@@ -339,6 +374,14 @@ struct SourceEditor: UIViewRepresentable {
     func textView(
       _ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String
     ) -> Bool {
+      if view.returnKeyType == .next, let vault {
+        if text == "\n", view.markedTextRange == nil {
+          vault.submitTitle()
+          if vault.newTitle == nil { showBody(view) }
+          return false
+        }
+        return !text.contains(where: \.isNewline)
+      }
       guard note, !applying, view.markedTextRange == nil, text == "\n", range.length == 0,
         range == view.selectedRange,
         let change = continueList(source: view.text, cursor: UInt32(range.location))
@@ -384,7 +427,7 @@ struct SourceEditor: UIViewRepresentable {
     }
 
     func update(_ view: UITextView) {
-      guard !applying else { return }
+      guard !applying, view.returnKeyType != .next else { return }
       contextTask?.cancel()
       let range = view.selectedRange
       guard range.location != NSNotFound else { return }

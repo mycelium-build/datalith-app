@@ -90,6 +90,8 @@ enum PrivateFiles {
     var saving: String?
     var identity: String?
     var path: String?
+    var renamingTo: String?
+    var renamedFrom: String?
   }
 
   @ObservationIgnored weak var editor: UITextView?
@@ -111,9 +113,13 @@ enum PrivateFiles {
 
   weak var folder: Folder?
   var session: MobileVault
-  private let path: String
+  let initialPath: String
+  private var path: String
+  private(set) var renamingTo: String?
+  private var renamedFrom: String?
+  var isNewNote: Bool { renamingTo != nil || renamedFrom != nil }
   private let identity: String
-  private let journal: URL
+  private var journal: URL
   private var saving: String?
   private var writer: Task<Void, Never>?
   private(set) var expected: String
@@ -126,6 +132,7 @@ enum PrivateFiles {
     directory: URL = .applicationSupportDirectory
   ) throws {
     self.session = session
+    initialPath = path
     self.path = path
     self.identity = identity
     journal = Self.journalURL(identity: identity, path: path, directory: directory)
@@ -133,6 +140,7 @@ enum PrivateFiles {
     value = source
     if FileManager.default.fileExists(atPath: journal.path) {
       let draft = try JSONDecoder().decode(Draft.self, from: Data(contentsOf: journal))
+      renamedFrom = draft.renamedFrom ?? (draft.renamingTo != nil ? draft.path : nil)
       if !missing && draft.value.utf8.elementsEqual(source.utf8) {
         try discard()
       } else {
@@ -154,8 +162,43 @@ enum PrivateFiles {
   }
 
   private func checkpoint() throws {
-    let draft = Draft(expected: expected, value: value, saving: saving, identity: identity, path: path)
+    if renamedFrom != nil {
+      journal = try Self.moveJournal(identity: identity, from: journal, to: path)
+    }
+    let draft = Draft(
+      expected: expected, value: value, saving: saving, identity: identity, path: path,
+      renamingTo: renamingTo, renamedFrom: renamedFrom)
     try PrivateFiles.write(draft, to: journal)
+  }
+
+  func beginRename(to destination: String) throws {
+    guard writer == nil, failure == nil, !Self.hasDraft(identity: identity, path: destination)
+    else { throw VaultError.Conflict }
+    renamingTo = destination
+    do { try checkpoint() } catch {
+      renamingTo = nil
+      throw error
+    }
+  }
+
+  // The pending record is valid on either side of this atomic move, including
+  // a stop before the writer checkpoints the confirmed path.
+  static func moveJournal(identity: String, from: URL, to path: String) throws -> URL {
+    let target = journalURL(identity: identity, path: path, directory: from.deletingLastPathComponent())
+    if from.lastPathComponent != target.lastPathComponent,
+      renamex_np(from.path, target.path, UInt32(RENAME_EXCL)) != 0
+    {
+      throw VaultError.Unavailable
+    }
+    return target
+  }
+
+  func finishRename(at confirmed: String) {
+    renamedFrom = path
+    path = confirmed
+    renamingTo = nil
+    do { try checkpoint() } catch { notify?(.Unavailable) }
+    start()
   }
 
   func edit(_ text: String) {
@@ -165,7 +208,7 @@ enum PrivateFiles {
   }
 
   private func start() {
-    guard writer == nil, failure == nil else { return }
+    guard renamingTo == nil, writer == nil, failure == nil else { return }
     writer = Task {
       defer { writer = nil }
       do {
@@ -225,6 +268,7 @@ enum PrivateFiles {
   }
 
   func flush() async -> Bool {
+    guard renamingTo == nil else { return false }
     if failure == .Unavailable { failure = nil }
     start()
     await writer?.value

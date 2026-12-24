@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 import SwiftUI
 
 struct Recent: Codable, Identifiable {
@@ -44,6 +45,17 @@ struct Recent: Codable, Identifiable {
       draft.path = path
       return draft
     }
+  }
+
+  func titleDraft() throws -> (URL, Autosave.Draft)? {
+    for url in try Self.journals(in: .applicationSupportDirectory) where url.pathExtension == "draft" {
+      guard let data = try? Data(contentsOf: url),
+        let draft = try? JSONDecoder().decode(Autosave.Draft.self, from: data),
+        draft.identity == id, draft.path != nil, draft.renamingTo != nil || draft.renamedFrom != nil
+      else { continue }
+      return (url, draft)
+    }
+    return nil
   }
 
   static func hasDraft(
@@ -187,10 +199,10 @@ extension Entry {
     }
   }
 
-  private func restoreFile(fallback: String? = nil) {
+  private func restoreFile(fallback: String? = nil, recovered: String? = nil) {
     expanded = Set(UserDefaults.standard.stringArray(forKey: "folders:" + sessionKey) ?? [])
     sessionDefaults?.set(sessionKey, forKey: "lastVault")
-    guard let path = UserDefaults.standard.string(forKey: fileKey) ?? fallback else { return }
+    guard let path = recovered ?? UserDefaults.standard.string(forKey: fileKey) ?? fallback else { return }
     if let entry = entries.first(where: { $0.path == path && $0.canOpen }) {
       select(entry)
     } else if let activeID, Autosave.hasDraft(identity: activeID, path: path) {
@@ -588,6 +600,7 @@ extension Entry {
       }
       busy = false
       source = writer.expected
+      if writer.isNewNote { error = nil }
       conflict = false
       editing = false
       autosave = nil
@@ -1125,8 +1138,21 @@ extension Entry {
         entries = tree
         recents = [recent] + recents.filter { $0.id != recent.id && !hidden.contains($0.id) }
         drawer = true
-        restoreFile()
         refreshIndex()
+        var recovered: String?
+        if !locked, let (url, draft) = try await Task.detached(operation: { try recent.titleDraft() }).value,
+          let original = draft.path
+        {
+          // The catalog repairs interrupted moves (including case-only staging) before restoring text.
+          await indexing?.value
+          let tree = try await Task.detached { try session.entries() }.value
+          entries = tree
+          let path = Self.titleEntry(in: tree, original: original, target: draft.renamingTo)?.path ?? original
+          _ = try Autosave.moveJournal(identity: recent.id, from: url, to: path)
+          sessionDefaults?.removeObject(forKey: "newTitle:" + recent.id + "/" + (draft.renamedFrom ?? original))
+          recovered = path
+        }
+        restoreFile(recovered: recovered)
       } catch VaultError.Conflict {
         error = text(key: .alreadyInRecents)
       } catch {
@@ -1204,9 +1230,11 @@ extension Entry {
           observeDownload(entry, provider: provider, session: session)
         }
         let pendingTitle = titleKey.flatMap { UserDefaults.standard.string(forKey: $0) }
-        if !readOnly && (creating || pendingTitle != nil) {
-          newTitle = pendingTitle ?? entry.title
-          editing = true
+        let hasBody = activeID.map { Autosave.hasDraft(identity: $0, path: entry.path) } == true
+        if hasBody && pendingTitle != nil { newTitle = nil }
+        if !readOnly && !hasBody && (creating || pendingTitle != nil) {
+          startEditing(near: nil, missing: false)
+          if autosave != nil { newTitle = pendingTitle ?? entry.title }
         } else if !readOnly, let taskJournal {
           do {
             if let activeID, Autosave.hasDraft(identity: activeID, path: entry.path) {
@@ -1366,18 +1394,64 @@ extension Entry {
     }
   }
 
+  private static func titleEntry(in tree: [Entry], original: String, target: String?) -> Entry? {
+    tree.first { $0.path == original } ?? tree.first { $0.path == target }
+  }
+
+  func submitTitle() {
+    guard !busy, let current, let value = newTitle else { return }
+    if value == current.title || value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      newTitle = nil
+    } else if let leaf = childName(kind: .newNote, input: value) {
+      perform(.rename(current, leaf))
+    } else {
+      newTitle = nil
+      error = invalidNameText(name: value)
+    }
+  }
+
   func perform(_ action: FileOperation) {
-    guard !busy, !readOnly, let core, let catalog else {
+    guard !busy, !readOnly, let core else {
       error = text(key: .unavailable)
       return
+    }
+    var titleWriter: Autosave?
+    if case .rename(let file, let name) = action, newTitle != nil {
+      if autosave == nil { startEditing(near: nil, missing: false) }
+      guard let writer = autosave else { return }
+      newTitle = nil
+      let target = file.parent.isEmpty ? name : file.parent + "/" + name
+      guard target != file.path else { return }
+      do { try writer.beginRename(to: target) } catch {
+        self.error = text(key: .unavailable)
+        return
+      }
+      titleWriter = writer
     }
     busy = true
     cancelDownload()
     Task { @MainActor in
-      var startBody = false
+      var confirmed: String?
       defer {
+        if let writer = titleWriter, let target = writer.renamingTo {
+          folder?.titleRename.withLock { $0 = nil }
+          let original = writer.initialPath
+          let item = confirmed.flatMap { path in
+            entries.first { $0.path == path }
+              ?? fileTree(files: [path], folders: []).first { $0.path == path }
+          } ?? Self.titleEntry(in: entries, original: original, target: target)
+          if let item { current = item }
+          writer.finishRename(at: item?.path ?? original)
+        }
         busy = false
-        if startBody { beginEditing() }
+      }
+      if let writer = titleWriter, let target = writer.renamingTo {
+        await indexing?.value
+        folder?.titleRename.withLock { $0 = (writer.initialPath, target) }
+      }
+      guard let catalog else {
+        error = text(key: .unavailable)
+        return
       }
       do {
         if let folder {
@@ -1385,6 +1459,7 @@ extension Entry {
           guard await prepare(paths), self.core === core else { return }
         }
         let (path, failures) = try await apply(action, in: core, catalog: catalog)
+        confirmed = path
         guard self.core === core else { return }
         updateState()
         if case .delete(let item) = action { deleted = item.title }
@@ -1422,20 +1497,14 @@ extension Entry {
           history = history.compactMap { items[rebase($0.path)] }
           forward = forward.compactMap { items[rebase($0.path)] }
           expanded = Set(expanded.map(rebase).filter { items[$0] != nil })
-          guard let current else { return }
+          guard titleWriter == nil, let current else { return }
           guard let item = items[rebase(current.path)], item.canOpen else {
             self.current = nil
             source = ""
             return
           }
-          let enteringBody = newTitle != nil
-          if enteringBody { newTitle = nil }
           self.current = item
-          if enteringBody {
-            startBody = true
-          } else {
-            select(item)
-          }
+          select(item)
         }
       } catch {
         guard self.core === core, self.catalog === catalog else { return }
@@ -1473,8 +1542,12 @@ extension Entry {
           }
           entries = remaining
         }
-        self.error = text(
-          key: (error as? VaultError) == .UnlistedChildren ? .unlistedChildren : .unavailable)
+        if let target = titleWriter?.renamingTo, (error as? VaultError) == .Conflict {
+          self.error = text(key: .occupiedPath) + target
+        } else {
+          self.error = text(
+            key: (error as? VaultError) == .UnlistedChildren ? .unlistedChildren : .unavailable)
+        }
       }
     }
   }
@@ -1908,7 +1981,16 @@ final class Folder: DocumentProvider {
     }
   }
 
+  let titleRename = OSAllocatedUnfairLock<(String, String)?>(initialState: nil)
+
   func rename(from: String, to: String) throws {
+    // Refuse the numbered sibling the catalog normally chooses on collision.
+    // Case-only changes go through a temporary name managed by the catalog.
+    if let (original, target) = titleRename.withLock({ $0 }), from == original, to != target,
+      original.caseInsensitiveCompare(target) != .orderedSame
+    {
+      throw VaultError.Conflict
+    }
     let coordinator = NSFileCoordinator()
     var coordination: NSError?
     var result: Result<Void, Error> = .failure(VaultError.Unavailable)

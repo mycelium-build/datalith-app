@@ -1,5 +1,6 @@
 import SwiftUI
 import CryptoKit
+import os
 import XCTest
 
 @testable import Datalith
@@ -634,5 +635,155 @@ extension ReviewTests {
     XCTAssertNotNil(ImageRenderer(content: content).cgImage)
     XCTAssertTrue(capture.offsets.isSuperset(of: [0, 3, 8, 14, 19]))
     XCTAssertTrue(capture.offsets.isDisjoint(with: [1, 12, 13]))
+  }
+}
+
+extension ReviewTests {
+  private func journal(_ path: String) -> URL {
+    Autosave.journalURL(identity: identity, path: path, directory: .applicationSupportDirectory)
+  }
+
+  @MainActor private func typeDuringRename(occupied: Bool, storageError: Bool = false) async throws {
+    let fail = OSAllocatedUnfairLock(initialState: false)
+    let provider = Folder(root: root, cloud: { _ in
+      if fail.withLock({ armed in
+        defer { armed = false }
+        return armed
+      }) { throw VaultError.Unavailable }
+      return CloudItem()
+    })
+    let session = MobileVault(provider: provider, readOnly: false)
+    let vault = Vault(core: session, identity: identity, folder: provider)
+    let target = root.appending(component: "Title.md")
+    if occupied { try Data("Existing".utf8).write(to: target) }
+    vault.name = "Review"
+    defer {
+      for key in ["lastFile:" + identity, "folders:" + identity, "newTitle:" + identity + "/Note.md"] {
+        UserDefaults.standard.removeObject(forKey: key)
+      }
+      try? FileManager.default.removeItem(at: journal("Title.md"))
+    }
+    vault.foreground()
+    let deadline = ContinuousClock.now + .seconds(10)
+    while vault.indexState == .loading && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let entry = try XCTUnwrap(vault.entries.first { $0.path == "Note.md" })
+    vault.current = entry
+    vault.source = "Original"
+    vault.editing = true
+    vault.newTitle = "Title"
+    fail.withLock { $0 = storageError }
+    vault.perform(.rename(entry, "Title.md"))
+    XCTAssertNil(vault.newTitle)
+    let editor = try XCTUnwrap(vault.autosave)
+    editor.edit("First")
+    vault.finishEditing()
+    vault.flushBackground()
+    editor.edit("First and last")
+    let draft = try JSONSerialization.jsonObject(with: Data(contentsOf: journal("Note.md"))) as? [String: String]
+    XCTAssertEqual(draft?["value"], "First and last")
+    XCTAssertEqual(draft?["renamingTo"], "Title.md")
+    XCTAssertFalse(vault.canOpenDrawer)
+    let premature = await editor.flush()
+    XCTAssertFalse(premature)
+    XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "Original")
+    while vault.busy && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+    XCTAssertFalse(vault.busy)
+    XCTAssertTrue(vault.autosave === editor)
+    XCTAssertTrue(vault.editing)
+    let failed = occupied || storageError
+    XCTAssertEqual(vault.error != nil, failed)
+    XCTAssertEqual(vault.current?.path, failed ? "Note.md" : "Title.md")
+    let saved = await editor.flush()
+    XCTAssertTrue(saved)
+    XCTAssertFalse(vault.conflict)
+    XCTAssertEqual(try session.readText(path: failed ? "Note.md" : "Title.md"), "First and last")
+    if occupied { XCTAssertEqual(try session.readText(path: "Title.md"), "Existing") }
+    XCTAssertEqual(try session.entries().count, occupied ? 2 : 1)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: journal("Note.md").path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: journal("Title.md").path))
+  }
+
+  @MainActor func testTypingDuringTitleRename() async throws {
+    try await typeDuringRename(occupied: false)
+  }
+
+  @MainActor func testTypingDuringOccupiedTitleRename() async throws {
+    try await typeDuringRename(occupied: true)
+  }
+
+  @MainActor func testTypingDuringTitleStorageError() async throws {
+    try await typeDuringRename(occupied: false, storageError: true)
+  }
+
+  @MainActor private func reopenTitle(moved: Bool, applied: Bool, staged: Bool = false) async throws {
+    let defaults = UserDefaults.standard
+    let keys = ["lastVault", "recents", "lastFile:" + identity, "folders:" + identity,
+                "newTitle:" + identity + "/Note.md"]
+    let previous = keys.map { defaults.object(forKey: $0) }
+    defer {
+      for (key, value) in zip(keys, previous) { defaults.set(value, forKey: key) }
+      try? FileManager.default.removeItem(at: journal("Title.md"))
+    }
+    let recent = try Recent.identify(root, among: [], reopening: identity)
+    let target = root.appending(component: "Title.md")
+    if moved { try FileManager.default.moveItem(at: file, to: target) }
+    if staged {
+      try FileManager.default.moveItem(at: file, to: root.appending(component: "Datalith-rename-1.md"))
+    }
+    let path = applied ? "Title.md" : "Note.md"
+    var draft = ["identity": identity, "path": path, "expected": "Original", "value": "All keys"]
+    let hash = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+    let cache = URL.applicationSupportDirectory.appending(path: "mobile-vaults/" + hash)
+    let relocation = cache.appending(component: "relocation.json")
+    if applied {
+      draft["renamedFrom"] = "Note.md"
+    } else {
+      draft["renamingTo"] = staged ? "note.md" : "Title.md"
+      try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+      let plan = staged
+        ? #"["Note.md","note.md",false,[],"Datalith-rename-1.md"]"#
+        : #"["Note.md","Title.md",false,[],null]"#
+      try Data(plan.utf8).write(to: relocation)
+    }
+    try PrivateFiles.write(draft, to: journal(path))
+    // Defaults can still contain the last title edit when the process stops.
+    defaults.set("Note.md", forKey: "lastFile:" + identity)
+    defaults.set("Title", forKey: "newTitle:" + identity + "/Note.md")
+    let vault = Vault()
+    vault.reopen(recent)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while vault.autosave == nil && !vault.conflict && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let writer = try XCTUnwrap(vault.autosave)
+    XCTAssertNil(vault.newTitle)
+    XCTAssertFalse(vault.conflict)
+    XCTAssertEqual(vault.current?.path, moved ? "Title.md" : "Note.md")
+    XCTAssertEqual(writer.value, "All keys")
+    let saved = await writer.flush()
+    XCTAssertTrue(saved)
+    XCTAssertEqual(try String(contentsOf: moved ? target : file, encoding: .utf8), "All keys")
+    XCTAssertEqual(try Folder(root: root).list().count, 1)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: relocation.path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: journal("Note.md").path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: journal("Title.md").path))
+  }
+
+  @MainActor func testStopBeforeTitleRename() async throws {
+    try await reopenTitle(moved: false, applied: false)
+  }
+
+  @MainActor func testStopDuringTitleRename() async throws {
+    try await reopenTitle(moved: true, applied: false)
+  }
+
+  @MainActor func testStopDuringStagedTitleRename() async throws {
+    try await reopenTitle(moved: false, applied: false, staged: true)
+  }
+
+  @MainActor func testStopAfterTitleRename() async throws {
+    try await reopenTitle(moved: true, applied: true)
   }
 }

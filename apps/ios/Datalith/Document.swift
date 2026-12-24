@@ -27,12 +27,10 @@ struct Document: View {
 
   var body: some View {
     Group {
-      if let title = vault.newTitle {
-        NewTitle(initial: title) { if let file = vault.current { submitTitle(file) } }
-      } else if !isList, let writer = vault.autosave {
+      if !isList, let writer = vault.autosave {
         SourceEditor(
           document: writer, note: vault.current?.icon == "note",
-          catalog: vault.catalog, path: vault.current?.path ?? ""
+          catalog: vault.catalog, path: vault.current?.path ?? "", vault: vault
         ).id(ObjectIdentifier(writer))
           .safeAreaInset(edge: .bottom, spacing: 0) {
             if vault.current?.icon == "base" {
@@ -218,6 +216,12 @@ struct Document: View {
     .safeAreaInset(edge: vault.cell == nil ? .bottom : .top) {
       if let cell = vault.cell {
         CellFeedback(cell: cell)
+      } else if vault.autosave?.isNewNote == true, let error = vault.error {
+        HStack {
+          Text(error)
+          Spacer()
+          Button { vault.error = nil } label: { commandLabel(.close, "close") }
+        }.padding(Tokens.space4).background(.regularMaterial)
       } else if vault.current?.icon == "base", let edit = vault.baseUndo, !vault.composing {
         HStack {
           Text(text(key: .changeSaved))
@@ -309,8 +313,8 @@ struct Document: View {
 
   private var done: some View {
     Button {
-      if vault.newTitle != nil, let file = vault.current {
-        submitTitle(file)
+      if vault.newTitle != nil {
+        vault.submitTitle()
       } else {
         if vault.current?.icon == "note", let view = vault.autosave?.editor,
           let coordinator = view.delegate as? SourceEditor.Coordinator
@@ -325,6 +329,7 @@ struct Document: View {
       commandLabel(.done, "check")
     }
     .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent))
+    .disabled(vault.busy)
   }
 
   @ViewBuilder private var share: some View {
@@ -359,19 +364,9 @@ struct Document: View {
     } primaryAction: {
       if let item = recent.first { vault.select(item, travel: sign) }
     }
-    .disabled(recent.isEmpty)
+    .disabled(vault.busy || recent.isEmpty)
     .menuOrder(.fixed)
     .accessibilityActions { actions }
-  }
-
-  private func submitTitle(_ file: Entry) {
-    guard let value = vault.newTitle, !vault.busy else { return }
-    if value == file.title || value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      vault.newTitle = nil
-      vault.beginEditing()
-    } else {
-      vault.perform(.rename(file, value.lowercased().hasSuffix(".md") ? value : value + ".md"))
-    }
   }
 
   private func cancel() {
@@ -444,47 +439,6 @@ private struct AddTaskField: UIViewRepresentable {
       parent.submit()
       field.text = parent.value
       return false
-    }
-  }
-}
-
-private struct NewTitle: View {
-  @Environment(Vault.self) var vault
-  @Environment(\.colors) var colors
-  @FocusState private var focused: Bool
-  @Environment(Typography.self) private var fonts
-  @Environment(\.displayScale) private var scale
-  @ScaledMetric(relativeTo: .body) private var bodyPoints: CGFloat = 17
-  @State private var width: CGFloat = 0
-  @State private var selection: TextSelection?
-  let initial: String
-  let submit: () -> Void
-
-  var body: some View {
-    TextField(
-      text(key: .title), text: Binding(get: { vault.newTitle ?? "" }, set: { vault.newTitle = $0 }),
-      selection: $selection
-    )
-    .font(
-      Font(
-        Heading.fittedFont(
-          fonts, serif: fonts.serifTitle, scale: scale, bodyPoints: bodyPoints,
-          chunks: Heading.words(AttributedString(initial)), width: width))
-    )
-    .onGeometryChange(for: CGFloat.self) {
-      $0.size.width
-    } action: {
-      width = $0
-    }
-    .tint(Color(rgba: colors.accent)).focused($focused)
-    .submitLabel(.next).onSubmit(submit)
-    .padding(Tokens.space6).frame(
-      maxWidth: Tokens.measure, maxHeight: .infinity, alignment: .topLeading
-    )
-    .task {
-      focused = true
-      await Task.yield()
-      selection = TextSelection(range: initial.startIndex..<initial.endIndex)
     }
   }
 }

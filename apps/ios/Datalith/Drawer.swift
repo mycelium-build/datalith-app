@@ -332,7 +332,7 @@ struct SlidingDrawer: View {
             ) {
               if !compact {
                 Drawer(switching: $switching, settings: $settings)
-                  .disabled(vault.cell != nil || vault.adding || vault.newTitle != nil || settings)
+                  .disabled(vault.busy || vault.cell != nil || vault.adding || vault.newTitle != nil || settings)
                   .navigationSplitViewColumnWidth(
                     min: fold?.midX ?? Tokens.measure / 3, ideal: sidebar,
                     max: fold?.midX ?? Tokens.measure / 2
@@ -340,7 +340,7 @@ struct SlidingDrawer: View {
               }
             } detail: {
               NavigationStack {
-                Document().id(vault.current?.path)
+                Document().id(vault.autosave?.initialPath ?? vault.current?.path)
                   .navigationBarBackButtonHidden(compact)
                   .navigationDestination(isPresented: $settings) { Settings() }
               }
@@ -417,7 +417,7 @@ struct SlidingDrawer: View {
         vault.drawer = false
       }
     }
-    .disabled(vault.busy && !vault.adding)
+    .disabled(vault.busy && !vault.adding && vault.autosave?.renamingTo == nil)
     .safeAreaInset(edge: .bottom) {
       if let title = vault.deleted, !vault.composing {
         HStack {

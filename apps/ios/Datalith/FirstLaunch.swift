@@ -119,7 +119,9 @@ struct FirstLaunch: View {
       }
       .alert(
         text(key: .error),
-        isPresented: Binding(get: { vault.error != nil && !vault.taskEditing }, set: { if !$0 { vault.error = nil } })
+        isPresented: Binding(
+          get: { vault.error != nil && !vault.taskEditing && vault.autosave?.isNewNote != true },
+          set: { if !$0 { vault.error = nil } })
       ) {
         Button(text(key: .close), role: .cancel) {}
       } message: {
