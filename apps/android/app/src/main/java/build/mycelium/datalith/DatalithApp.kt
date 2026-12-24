@@ -98,13 +98,7 @@ fun DatalithApp(lifecycle: Lifecycle) {
                     if (vault.failedSave > 0) feedback.performHapticFeedback(HapticFeedbackType.Reject)
                 }
                 vault.error?.let { message ->
-                    if (vault.editor?.newNote == true && vault.editing) {
-                        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
-                            Snackbar(Modifier.padding(bottom = Tokens.rowAndroid + Tokens.space4), dismissAction = {
-                                Tool(TextKey.CLOSE, "close") { vault.error = null }
-                            }) { Text(message) }
-                        }
-                    } else AlertDialog(onDismissRequest = { vault.error = null }, text = { Text(message) },
+                    AlertDialog(onDismissRequest = { vault.error = null }, text = { Text(message) },
                         confirmButton = { TextButton({ vault.error = null }, colors = neutralButtonColors()) { Text(text(TextKey.CLOSE)) } })
                 }
             }

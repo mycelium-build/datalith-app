@@ -101,9 +101,7 @@ draft_stop() {
     local extension=$1 step=$2 replay=${3:-} second=""
     draft="$(uuidgen).$extension"
     test="am instrument -w -e scratchTree '$tree' -e class 'build.mycelium.datalith.VaultTest#killedDuringInput' -e draftPath '$draft'"
-    if [[ $extension == title.md ]]; then
-        test="${test/killedDuringInput/killedWhileNaming}"
-    elif [[ $extension == creation.md ]]; then
+    if [[ $extension == creation.md ]]; then
         test="${test/killedDuringInput/killedWhileCreating}"
     fi
     runner=build.mycelium.datalith.test/androidx.test.runner.AndroidJUnitRunner
@@ -129,15 +127,6 @@ for extension in md todotxt; do
     done
 done
 draft_stop blank.todotxt input
-# The backlink exercises every provider write between the move and the draft checkpoint.
-draft_stop title.md before-title
-for step in title-ready renaming renamed prepared created staged backed-up installed replay-restored cleaned title-renamed title-applied; do
-    draft_stop title.md "$step"
-    draft_stop title.md before-title "$step"
-done
-
-# The file already moved. Interrupt the catalog while it repairs the link.
-draft_stop title.md renamed staged
 
 draft_stop creation.md before-title
 for step in before-create created note-created prepared staged backed-up installed replay-restored cleaned; do

@@ -17,7 +17,6 @@ internal data class Draft(
     val path: String, val expected: String, val value: String, val input: Input,
     val line: ULong? = null, val date: String? = null, val property: String? = null, val saving: String? = null,
     val queued: List<String> = emptyList(),
-    val renamingTo: String? = null, // Pre-direct-creation journals only.
     val body: String? = null, // Retained while correcting a refused title.
 ) {
     // A task sheet uses the notes writer with a source line. TASK is the old raw-line journal.
@@ -104,7 +103,7 @@ internal class DraftFile(context: Context, tree: Uri, creation: Boolean = false)
             data.optString("date").ifEmpty { null }, data.optString("property").ifEmpty { null },
             if (data.has("saving")) data.getString("saving") else null,
             data.optJSONArray("queued")?.let { lines -> List(lines.length()) { lines.getString(it) } }.orEmpty(),
-            data.optString("renamingTo").ifEmpty { null }, data.optString("body").ifEmpty { null })
+            data.optString("body").ifEmpty { null })
     }
 
     fun write(draft: Draft) = synchronized(Companion) {
@@ -113,7 +112,7 @@ internal class DraftFile(context: Context, tree: Uri, creation: Boolean = false)
         val bytes = JSONObject().put("path", draft.path).put("expected", draft.expected)
             .put("input", draft.input.name).put("line", draft.line?.toString()).put("date", draft.date)
             .put("property", draft.property).put("saving", draft.saving?.takeUnless { it == draft.value })
-            .put("renamingTo", draft.renamingTo).put("body", draft.body)
+            .put("body", draft.body)
             .put("queued", draft.queued.takeIf { it.isNotEmpty() }?.let { JSONArray(it) })
             .put("value", draft.value).toString().toByteArray()
         temp.outputStream().use {
@@ -131,7 +130,6 @@ internal class DraftFile(context: Context, tree: Uri, creation: Boolean = false)
 
 internal class Editor(initial: String, selection: TextRange, val markdown: Boolean, private val changed: (String) -> Unit) {
     val field = TextFieldState(initial, selection)
-    var newNote = false
     val canUndo get() = field.undoState.canUndo
     val canRedo get() = field.undoState.canRedo
     val input = InputTransformation {

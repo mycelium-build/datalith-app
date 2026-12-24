@@ -346,7 +346,7 @@ internal fun WritingPage(
                 }) {
                     BasicTextField(field, Modifier.fillMaxWidth().focusRequester(focus)
                         .then(if (naming) Modifier.named(TextKey.TITLE) else Modifier),
-                        inputTransformation = input, readOnly = !vault.canEdit || (vault.busy && !vault.rereading && vault.draft?.renamingTo == null),
+                        inputTransformation = input, readOnly = !vault.canEdit || (vault.busy && !vault.rereading),
                         outputTransformation = transform,
                         onTextLayout = { layout = it() }, textStyle = style)
                 }

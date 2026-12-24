@@ -533,7 +533,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         try {
             restore(null)
         } finally {
-            if (currentCoroutineContext().isActive && catalog == null) refreshIndex()
+            if (currentCoroutineContext().isActive) refreshIndex()
         }
     }
 
@@ -550,7 +550,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
 
     private suspend fun restore(default: String?, reopen: Boolean = true) {
         expanded.addAll(prefs.getStringSet("folders:$identity", emptySet()).orEmpty())
-        val journal = try {
+        val saved = try {
             val local = file
             withContext(Dispatchers.IO) { local?.read() }
         } catch (e: CancellationException) {
@@ -566,24 +566,6 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             error = text(TextKey.DAMAGED_DRAFT)
             null
         }
-        val saved = if (journal?.renamingTo != null) {
-            // Let the catalog repair an interrupted move (including a case-only
-            // staging name) before choosing the note that owns these keystrokes.
-            refreshIndex()
-            indexing?.join()
-            try {
-                entries = withContext(Dispatchers.IO) { requireNotNull(core).entries() }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Don't let another editor replace the draft until its owner is known.
-                close()
-                error = text(TextKey.UNAVAILABLE) + "\n" + journal.renamingTo
-                return
-            }
-            val moved = entries.none { it.path == journal.path } && entries.any { it.path == journal.renamingTo }
-            if (moved) journal.copy(path = journal.renamingTo, renamingTo = null) else journal
-        } else journal
         val next = creationFile
         val vaultId = identity
         val pending = try {
@@ -628,7 +610,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             return
         }
         val value = withContext(Dispatchers.Default) { runCatching { saved.document() }.getOrNull() }
-        if (saved.renamingTo == null && value != null && saved.input != Input.NAME && latest == value && value != saved.expected) {
+        if (value != null && saved.input != Input.NAME && latest == value && value != saved.expected) {
             file?.clear()
             return
         }
@@ -650,9 +632,6 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         if (restoredDraft || value == null || latest != restored.expected || readOnly ||
             restored.input == Input.TASK || restored.input == Input.CHANGE) {
             conflict = true
-            restored.renamingTo?.let { error = text(TextKey.CONFLICT) + "\n" + it }
-        } else if (restored.renamingTo != null) {
-            recoverLegacyTitle(restored.path, restored.renamingTo)
         } else if (restored.queued.isNotEmpty()) drainTasks {}
         else if (editing) background()
     }
@@ -820,8 +799,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         if (value == active.value) return
         interaction()
         val next = active.copy(value = value)
-        if (editingCreation) pendingNote = next
-        draft = next
+        updateNote(next, editingCreation)
         checkpoint(next)
         if (editingCreation) return
         if (next.input == Input.NOTE && !conflict) {
@@ -835,6 +813,11 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         }
     }
 
+    private fun updateNote(next: Draft, creation: Boolean) {
+        if (!creation || editingCreation) draft = next
+        if (creation) pendingNote = next
+    }
+
     private fun checkpoint(next: Draft) {
         try {
             requireNotNull(if (next === pendingNote) creationFile else file).write(next)
@@ -845,16 +828,24 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     }
 
     fun background() {
-        if (editing && !editingCreation && !conflict && draft?.renamingTo == null) scope.launch { flush(drain = false) }
+        if (editing && !editingCreation && !conflict) scope.launch { flush(drain = false) }
     }
 
-    private suspend fun flush(drain: Boolean = true): Boolean = writing.withLock {
-        timer?.cancel()
-        deadline = null
+    private suspend fun flush(drain: Boolean = true, creation: Boolean = false): Boolean = writing.withLock {
+        if (!creation) {
+            timer?.cancel()
+            deadline = null
+        }
         while (true) {
-            val active = draft ?: break
-            if (editingCreation || active.input != Input.NOTE || active.renamingTo != null || conflict) return false
+            val active = (if (creation) pendingNote else draft) ?: break
+            if (!creation && (editingCreation || active.input != Input.NOTE || conflict)) return false
             if (active.value == active.expected) {
+                if (creation) {
+                    creationFile?.clear()
+                    if (editingCreation) source = active.value
+                    pendingNote = null
+                    break
+                }
                 saveError = false
                 try {
                     file?.clear()
@@ -865,19 +856,19 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
                 break
             }
             // The journal already holds this value. A keystroke during the write must retain it too.
-            draft = active.copy(saving = active.value)
-            if (!write(active, active.value)) return false
+            updateNote(active.copy(saving = active.value), creation)
+            if (!write(active, active.value, creation)) return false
             // A newer change already has its own timer. Only navigation has to drain it.
             if (!drain && draft?.value != active.value) break
         }
         true
     }
 
-    private suspend fun write(active: Draft, value: String): Boolean {
+    private suspend fun write(active: Draft, value: String, creation: Boolean = false): Boolean {
         val target = core ?: return false
-        check(active.path == current?.path && active.expected == source)
+        if (!creation) check(active.path == current?.path && active.expected == source)
         try {
-            val original = definitionOriginal
+            val original = if (creation) null else definitionOriginal
             val change = withContext(Dispatchers.IO) {
                 val undo = if (original != null && value != original && validateBase(value) == null) {
                     target.editBase(active.path, original, value)
@@ -889,6 +880,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (creation) throw e
             if (core !== target) return false
             failedSave++
             val missing = withContext(Dispatchers.IO) {
@@ -902,13 +894,16 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             return false
         }
         if (core !== target) return false
-        source = value
-        saveError = false
+        if (!creation) {
+            source = value
+            saveError = false
+        }
         generation++
-        val latest = requireNotNull(draft)
         if (active.input == Input.NOTE) {
-            draft = latest.copy(expected = value, saving = null)
-            if (value != latest.value) checkpoint(requireNotNull(draft))
+            val latest = requireNotNull(if (creation) pendingNote else draft)
+            val next = latest.copy(expected = value, saving = null)
+            updateNote(next, creation)
+            if (value != latest.value) checkpoint(next)
         }
         settle()
         return true
@@ -1046,72 +1041,22 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         }
         val leaf = childName(TextKey.NEW_NOTE, name)
         val target = if (leaf == null || name.trim() == item.title) item.path else moveTarget(leaf, item.parent)
-        val field = requireNotNull(editor).also { it.newNote = true }.field
-        val direct = editingCreation
-        val body = draft?.body.orEmpty()
-        if (direct) {
-            val next = Draft(target, "", body, Input.NOTE)
-            pendingNote = next
-            draft = next
-            current = note(target)
-            checkpoint(next)
-            rememberFile()
-        } else draft = Draft(item.path, source, source, Input.NOTE)
-        if (!fromKeyboard) field.edit { replace(0, length, source) }
-        // The Return edit must commit before we discard the title's undo history.
+        if (!editingCreation) {
+            // A title from the old editor already has a file.
+            if (target != item.path) relocate(item, name.trim())
+            else { endInput(); edit(0) }
+            return
+        }
+        val field = requireNotNull(editor).field
+        val next = Draft(target, "", draft?.body.orEmpty(), Input.NOTE)
+        pendingNote = next
+        draft = next
+        current = note(target)
+        checkpoint(next)
+        rememberFile()
+        if (!fromKeyboard) field.edit { replace(0, length, next.value) }
         scope.launch { yield(); field.undoState.clearHistory() }
-        if (direct) {
-            publishNote()
-            return
-        }
-        if (target == item.path || leaf == null) {
-            checkpoint(requireNotNull(draft))
-            return
-        }
-        val pending = requireNotNull(draft).copy(renamingTo = target)
-        draft = pending
-        checkpoint(pending)
-        perform(leave = false) { recoverLegacyTitle(item.path, target) }
-    }
-
-    private suspend fun recoverLegacyTitle(original: String, target: String) {
-        val provider = requireNotNull(folder)
-        var renamed: Relocation? = null
-        try {
-            indexing?.join()
-            providerStep("title-ready")
-            provider.legacyTitle = original to target
-            mutateIndexed(target) { index ->
-                index.renameItem(original, target.substringAfterLast('/')).also { renamed = it }.path
-            }
-            providerStep("title-renamed")
-            val failures = renamed?.failed.orEmpty()
-            if (failures.isNotEmpty()) error = text(TextKey.PARTIAL_FAILURE) + "\n" + failures.joinToString("\n")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            error = if (e.cause is VaultException.Conflict) text(TextKey.OCCUPIED_PATH) + target
-            else text(TextKey.UNAVAILABLE) + "\n" + target
-        } finally {
-            provider.legacyTitle = null
-            if (currentCoroutineContext().isActive) {
-                // A successful rename can be followed by a failed directory read.
-                val destination = renamed?.path
-                val updated = if (destination != null) {
-                    entries.find { it.path == destination }
-                        ?: fileTree(listOf(destination), emptyList()).first { it.path == destination }
-                } else entries.find { it.path == original } ?: entries.find { it.path == target }
-                if (updated != null) {
-                    val latest = requireNotNull(draft).copy(path = updated.path, renamingTo = null)
-                    current = updated
-                    draft = latest
-                    checkpoint(latest)
-                    rememberFile()
-                    providerStep("title-applied")
-                    background()
-                } else conflict = true
-            }
-        }
+        publishNote()
     }
 
     private fun note(path: String) = fileTree(listOf(path), emptyList()).first { it.path == path }
@@ -1124,7 +1069,6 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         reveal(requireNotNull(current))
         rememberFile()
         startEditor(active.value, active.value.length)
-        editor?.newNote = editing
     }
 
     fun recoverCreation() = perform {
@@ -1145,7 +1089,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             try {
                 val entry = note(path)
                 val existing = reopening && entries.any { it.path == path }
-                var saved = withContext(Dispatchers.IO) {
+                val saved = withContext(Dispatchers.IO) {
                     if (existing) {
                         if (!journal.created(path)) throw VaultException.Conflict()
                         created = true
@@ -1168,28 +1112,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
                 if (core !== session) return@launch
                 if (entries.none { it.path == path }) entries = entries + entry
                 generation++
-                while (true) {
-                    val latest = requireNotNull(pendingNote)
-                    val value = latest.value
-                    if (value == saved) {
-                        journal.clear()
-                        if (editingCreation) {
-                            draft = latest.copy(expected = saved, saving = null)
-                            source = saved
-                        }
-                        pendingNote = null
-                        break
-                    }
-                    val saving = latest.copy(expected = saved, saving = value)
-                    if (editingCreation) draft = saving
-                    pendingNote = saving
-                    journal.write(saving)
-                    withContext(Dispatchers.IO) { session.save(path, saved, value) }
-                    if (core !== session) return@launch
-                    saved = value
-                    generation++
-                }
-                settle()
+                updateNote(requireNotNull(pendingNote).copy(expected = saved, saving = null), creation = true)
+                flush(creation = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

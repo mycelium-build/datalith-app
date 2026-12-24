@@ -432,20 +432,10 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
     private fun move(uri: Uri, from: Uri, to: Uri) =
         DocumentsContract.moveDocument(resolver, uri, from, to) ?: throw VaultException.Unavailable()
 
-    // The catalog normally picks a numbered sibling on collision. A new title
-    // must use exactly the destination already recorded with the body draft.
-    @Volatile internal var legacyTitle: Pair<String, String>? = null
-
     override fun rename(from: String, to: String) = mutating {
-        legacyTitle?.let { (original, target) ->
-            if (from == original && to != target && !original.equals(target, ignoreCase = true)) {
-                throw VaultException.Conflict()
-            }
-        }
         if (lookup(to) != null) throw VaultException.Conflict()
         val src = checked(from)
         val name = to.substringAfterLast('/')
-        checkpoint("renaming")
         val moved = if (parent(from) == parent(to)) renamed(src, name) else {
             if (from.substringAfterLast('/') != name) throw VaultException.Unavailable()
             val there = move(src, parent(from), parent(to))

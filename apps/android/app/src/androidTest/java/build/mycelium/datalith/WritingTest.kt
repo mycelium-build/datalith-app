@@ -91,34 +91,30 @@ class WritingTest {
     }
 
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-    @Test fun returnKeepsTheTitleConnectionThroughBodyAndRename() {
+    @Test fun resumeKeepsTheConnectionWhileTheWriterIsBusy() {
         val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
         val context = compose.activity
         start(context.filesDir.path)
         val scope = MainScope()
         val folder = Folder(context, tree)
         val name = UUID.randomUUID().toString()
-        val path = "$name-new.md"
-        val release = java.util.concurrent.CountDownLatch(1)
-        val started = java.util.concurrent.CountDownLatch(1)
+        val path = "$name.md"
+        folder.create(path, false, byteArrayOf())
         val saving = java.util.concurrent.CountDownLatch(1)
         val finish = java.util.concurrent.CountDownLatch(1)
         val disconnected = java.util.concurrent.atomic.AtomicBoolean()
         val vault = Vault(context, scope) { step ->
             if (step == "prepared") {
                 saving.countDown()
-                finish.await(15, java.util.concurrent.TimeUnit.SECONDS)
-            }
-            if (step == "renamed") {
-                started.countDown()
-                release.await()
+                check(finish.await(15, java.util.concurrent.TimeUnit.SECONDS))
             }
         }
         try {
-            legacyTitle(context, tree, name)
             compose.runOnIdle { vault.open(tree) }
-            compose.waitUntil(20_000) { !vault.busy && vault.indexState == IndexState.READY }
-            compose.waitUntil(15_000) { !vault.busy && vault.naming }
+            compose.waitUntil(20_000) { !vault.busy }
+            compose.runOnIdle { vault.select(vault.entries.single { it.path == path }) }
+            compose.waitUntil(15_000) { !vault.busy && vault.current?.path == path }
+            compose.runOnIdle { vault.beginEditing(0) }
             val fonts = Fonts(context)
             val connections = mutableListOf<InputConnection>()
             compose.setContent {
@@ -131,30 +127,15 @@ class WritingTest {
                     }
                 }
             }
-            compose.onNodeWithContentDescription(text(TextKey.TITLE)).assertIsFocused()
-            val input = compose.runOnIdle { connections.single() }
-            compose.runOnIdle {
-                assertTrue(input.commitText("$name-new", 1))
-                input.beginBatchEdit()
-                assertTrue(input.commitText("\n", 1))
-                assertTrue(input.setComposingText("f", 1))
-                input.endBatchEdit()
-                assertEquals("f", vault.draft?.value)
-                assertTrue(input.setComposingText("fi", 1))
-                assertEquals("fi", vault.draft?.value)
-                assertTrue(input.commitText("first", 1))
-            }
-            assertTrue(started.await(15, java.util.concurrent.TimeUnit.SECONDS))
             compose.onNode(hasSetTextAction()).assertIsFocused()
-            assertEquals("first", DraftFile(context, tree).read()?.value)
-            compose.runOnIdle { vault.pause(); vault.resume() }
-            release.countDown()
+            val input = compose.runOnIdle { connections.single() }
+            compose.runOnIdle { assertTrue(input.commitText("first", 1)); vault.background() }
             assertTrue(saving.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            compose.runOnIdle { vault.pause(); vault.resume() }
             compose.waitForIdle()
             compose.runOnIdle {
                 assertTrue("expected a pending resume", vault.busy)
                 assertTrue(vault.rereading)
-                assertNull(vault.draft?.renamingTo)
                 assertFalse("Resume disconnected the keyboard while the body save held the writer", disconnected.get())
                 assertTrue(input.commitText(" while saving", 1))
                 assertEquals("first while saving", DraftFile(context, tree).read()?.value)
@@ -171,7 +152,6 @@ class WritingTest {
             assertEquals("first while saving second", String(folder.read(path)))
         } finally {
             finish.countDown()
-            release.countDown()
             compose.waitUntil(15_000) { !vault.busy }
             compose.runOnUiThread {
                 if (vault.draft?.path?.startsWith(name) == true) vault.endInput()
@@ -182,6 +162,7 @@ class WritingTest {
         }
     }
 
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     @Test fun composingAndResumingKeepEachKeyInTheJournalWithinOneSecond() {
         val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
         val context = compose.activity
@@ -200,13 +181,19 @@ class WritingTest {
             compose.runOnIdle { vault.create(TextKey.NEW_NOTE, name, "") }
             compose.waitUntil(15_000) { vault.naming }
             val fonts = Fonts(context)
+            val connections = mutableListOf<InputConnection>()
             compose.setContent {
-                CompositionLocalProvider(LocalFonts provides fonts) {
-                    MaterialExpressiveTheme { Workspace(vault) {} }
+                InterceptPlatformTextInput({ request, _ ->
+                    connections.add(request.createInputConnection(EditorInfo()))
+                    awaitCancellation()
+                }) {
+                    CompositionLocalProvider(LocalFonts provides fonts) {
+                        MaterialExpressiveTheme { Workspace(vault) {} }
+                    }
                 }
             }
             compose.onNodeWithContentDescription(text(TextKey.TITLE)).assertIsFocused()
-            val input = compose.runOnIdle { requireNotNull(context.currentFocus?.onCreateInputConnection(EditorInfo())) }
+            val input = compose.runOnIdle { connections.single() }
             compose.runOnIdle {
                 input.commitText("$name-new", 1)
                 assertEquals("$name-new", journal.read()?.value)
@@ -218,6 +205,7 @@ class WritingTest {
                 input.setComposingText("re", 1)
                 assertEquals("re", journal.read()?.value)
                 input.commitText("red", 1)
+                assertEquals("red", journal.read()?.value)
                 vault.pause()
                 vault.resume()
             }
@@ -232,6 +220,7 @@ class WritingTest {
                 assertEquals(body.take(i + 1), disk.value)
                 assertTrue("journal late at $i", android.os.SystemClock.elapsedRealtime() - start < 1000)
             }
+            assertEquals(1, connections.size)
             release.countDown()
             compose.waitUntil(15_000) { !vault.creating }
             folder.list()

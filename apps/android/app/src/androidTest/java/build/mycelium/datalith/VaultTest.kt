@@ -12,13 +12,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 
-// Before direct creation, the title editor always had an empty file on disk.
-internal fun legacyTitle(context: android.content.Context, tree: Uri, name: String) {
-    DraftFile.migrate(context)
-    Folder(context, tree).create("$name.md", false, byteArrayOf())
-    DraftFile(context, tree).write(Draft("$name.md", "", name, Input.NAME))
-}
-
 /** Supply -e scratchTree <persisted SAF tree URI>, as for [ProviderTest]. */
 @RunWith(Parameterized::class)
 class VaultTest(private val tree: Uri) {
@@ -226,62 +219,26 @@ class VaultTest(private val tree: Uri) {
         folder.delete(path, typed.toByteArray())
     }
 
-    @Test fun newBodyIsJournaledWhileRenameBlocksTheWriter() {
+    @Test fun oldTitleDraftReopensOnItsExistingFile() {
         val context = instrumentation.targetContext
         start(context.filesDir.path)
         val scope = MainScope()
         val folder = Folder(context, tree)
         val name = UUID.randomUUID().toString()
-        val release = java.util.concurrent.CountDownLatch(1)
-        val started = java.util.concurrent.CountDownLatch(1)
-        val vault = onMain {
-            Vault(context, scope) { step ->
-                if (step == "renamed") {
-                    started.countDown()
-                    release.await()
-                }
-            }
-        }
+        val vault = onMain { Vault(context, scope) }
+        folder.create("$name.md", false, byteArrayOf())
+        DraftFile.migrate(context)
+        DraftFile(context, tree).write(Draft("$name.md", "", "$name-final", Input.NAME))
         try {
-            legacyTitle(context, tree, name)
             onMain { vault.open(tree) }
-            await("ready") { !vault.busy && vault.indexState == IndexState.READY }
-            await("created") { !vault.busy && vault.naming }
-            onMain { vault.changeInput("$name-new"); vault.enterTitle() }
-            assertTrue(started.await(15, java.util.concurrent.TimeUnit.SECONDS))
-            val editor = onMain {
-                assertTrue(vault.editing)
-                vault.changeInput("first")
-                vault.background()
-                vault.changeInput("first letter")
-                vault.editor
-            }
-            val journal = DraftFile(context, tree).read()!!
-            assertEquals("first letter", journal.value)
-            assertEquals(Input.NOTE, journal.input)
-            release.countDown()
-            await("renamed and saved") { !vault.busy && vault.source == "first letter" }
-            assertSame(editor, vault.editor)
-            assertEquals("$name-new.md", vault.current?.path)
-            onMain { vault.home() }
-            await("first closed") { !vault.busy && vault.name.isEmpty() }
-            legacyTitle(context, tree, name)
-            onMain { vault.open(tree) }
-            await("created again") { !vault.busy && vault.naming }
-            onMain { vault.changeInput("$name-new"); vault.enterTitle(); vault.changeInput("second") }
-            await("name refused") { !vault.busy && vault.error != null }
-            assertTrue(vault.editing)
-            assertEquals("$name.md", vault.current?.path)
-            assertEquals("second", vault.draft?.value)
-            onMain { vault.home() }
-            await("home") { !vault.busy && vault.name.isEmpty() }
-            folder.list()
-            assertEquals("first letter", String(folder.read("$name-new.md")))
-            assertEquals("second", String(folder.read("$name.md")))
+            await("old title") { !vault.busy && vault.naming && vault.indexState == IndexState.READY }
+            assertEquals("$name-final", vault.editor?.field?.text.toString())
+            onMain { vault.enterTitle() }
+            await("renamed") { !vault.busy && vault.editing }
+            assertEquals("$name-final.md", vault.current?.path)
+            assertEquals(listOf("$name-final.md"), folder.list().map { it.path }.filter { it.startsWith(name) })
         } finally {
-            release.countDown()
-            await("finished") { !vault.busy }
-            onMain { if (vault.draft?.path?.startsWith(name) == true) vault.endInput(); vault.close(); scope.cancel() }
+            onMain { vault.close(); scope.cancel() }
             folder.list().filter { it.path.startsWith(name) }.forEach { folder.delete(it.path, folder.read(it.path)) }
         }
     }
@@ -504,130 +461,6 @@ class VaultTest(private val tree: Uri) {
         } finally {
             onMain { vault.close(); scope.cancel() }
             folder.delete(path, folder.read(path))
-        }
-    }
-
-    @Test fun reopeningFromHomeFinishesPendingTitleAndBacklinks() {
-        val context = instrumentation.targetContext
-        start(context.filesDir.path)
-        val scope = MainScope()
-        val folder = Folder(context, tree)
-        val name = UUID.randomUUID().toString()
-        val original = "$name.md"
-        val target = "$name-new.md"
-        val link = "$name-link.md"
-        val journal = DraftFile(context, tree)
-        val vault = onMain { Vault(context, scope) }
-        try {
-            onMain { vault.open(tree) }
-            await("ready") { !vault.busy && vault.indexState == IndexState.READY }
-            onMain { vault.home() }
-            await("home") { !vault.busy && vault.name.isEmpty() }
-            folder.create(original, false, byteArrayOf())
-            folder.create(link, false, "[[$name]]".toByteArray())
-            journal.write(Draft(original, "", "first letters", Input.NOTE, renamingTo = target))
-            onMain { vault.open(tree) }
-            await("reopened") { !vault.busy }
-            await("saved") { vault.source == "first letters" }
-            assertEquals(target, vault.current?.path)
-            assertNull(vault.error)
-            assertFalse(vault.conflict)
-            onMain { vault.home() }
-            await("closed") { !vault.busy && vault.name.isEmpty() }
-            folder.list()
-            assertEquals("first letters", String(folder.read(target)))
-            assertEquals("[[$name-new]]", String(folder.read(link)))
-            assertNull(journal.read())
-        } finally {
-            onMain { if (vault.draft?.path?.startsWith(name) == true) vault.endInput(); vault.close(); scope.cancel() }
-            folder.list().filter { it.path.startsWith(name) }.forEach { folder.delete(it.path, folder.read(it.path)) }
-        }
-    }
-
-    @Test fun failedPendingTitleKeepsOriginalAndShowsRequestedName() {
-        val context = instrumentation.targetContext
-        start(context.filesDir.path)
-        val folder = Folder(context, tree)
-        for (occupied in listOf(true, false)) {
-            val name = UUID.randomUUID().toString()
-            val original = "$name.md"
-            val target = "$name-new.md"
-            val scope = MainScope()
-            val vault = onMain {
-                Vault(context, scope) { step ->
-                    if (!occupied && step == "renaming") throw VaultException.Unavailable()
-                }
-            }
-            try {
-                folder.create(original, false, byteArrayOf())
-                if (occupied) folder.create(target, false, "outside".toByteArray())
-                DraftFile(context, tree).write(Draft(original, "", "body", Input.NOTE, renamingTo = target))
-                onMain { vault.open(tree) }
-                await("reopened") { !vault.busy }
-                assertEquals(original, vault.current?.path)
-                assertTrue(vault.error.orEmpty().contains(target))
-                assertFalse(vault.conflict)
-                await("saved") { vault.source == "body" }
-                val paths = folder.list().map { it.path }.filter { it.startsWith(name) }
-                assertEquals(if (occupied) setOf(original, target) else setOf(original), paths.toSet())
-                assertEquals("body", String(folder.read(original)))
-                if (occupied) assertEquals("outside", String(folder.read(target)))
-            } finally {
-                onMain { if (vault.draft?.path == original) vault.endInput(); vault.close(); scope.cancel() }
-                folder.list().filter { it.path.startsWith(name) }.forEach { folder.delete(it.path, folder.read(it.path)) }
-            }
-        }
-    }
-
-    @Test fun killedWhileNaming() {
-        val args = InstrumentationRegistry.getArguments()
-        val path = args.getString("draftPath") ?: return
-        val context = instrumentation.targetContext
-        start(context.filesDir.path)
-        val folder = Folder(context, tree)
-        val scope = MainScope()
-        val name = path.removeSuffix(".title.md")
-        val typed = "body $name"
-        val killAt = args.getString("killAt")
-        fun kill() = android.os.Process.killProcess(android.os.Process.myPid())
-        val recovery = args.containsKey("recovery")
-        val link = "$name-link.md"
-        var armed = recovery
-        val vault = onMain {
-            Vault(context, scope) { if (armed && killAt == it) kill() }
-        }
-        if (killAt != null && !recovery) {
-            folder.create(link, false, "[[$name]]".toByteArray())
-            legacyTitle(context, tree, name)
-            onMain { vault.open(tree) }
-            await("ready") { !vault.busy && vault.indexState == IndexState.READY }
-            await("created") { vault.naming && !vault.busy }
-            onMain {
-                vault.changeInput("$name.title")
-                armed = true
-                vault.enterTitle()
-                vault.changeInput(typed)
-                if (killAt == "before-title") kill()
-            }
-            await("rename") { !vault.busy }
-            fail("Did not reach $killAt")
-        } else {
-            onMain { vault.resume() }
-            await("restored") { !vault.busy }
-            if (recovery) fail("Did not reach $killAt on replay")
-            assertEquals(path, vault.current?.path)
-            assertNull(vault.error)
-            assertFalse(vault.conflict)
-            await("saved") { vault.source == typed }
-            onMain { vault.home() }
-            await("home") { !vault.busy && vault.name.isEmpty() }
-            onMain { scope.cancel() }
-            assertEquals(setOf(path, link), folder.list().map { it.path }.filter { it.startsWith(name) }.toSet())
-            assertEquals(typed, String(folder.read(path)))
-            assertEquals("[[$name.title]]", String(folder.read(link)))
-            assertNull(DraftFile(context, tree).read())
-            folder.delete(path, typed.toByteArray())
-            folder.delete(link, "[[$name.title]]".toByteArray())
         }
     }
 
