@@ -296,6 +296,70 @@ class WritingTest {
         }
     }
 
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun taskSheetJournalsEveryKeyWithinOneSecondDuringSave() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val context = compose.activity
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val folder = Folder(context, tree)
+        val path = "${UUID.randomUUID()}.todotxt"
+        val release = java.util.concurrent.CountDownLatch(1)
+        val started = java.util.concurrent.CountDownLatch(1)
+        val vault = Vault(context, scope) { step ->
+            if (step == "prepared") {
+                started.countDown()
+                check(release.await(30, java.util.concurrent.TimeUnit.SECONDS))
+            }
+        }
+        val journal = DraftFile(context, tree)
+        folder.create(path, false, "Task.".toByteArray())
+        try {
+            compose.runOnIdle { vault.open(tree) }
+            compose.waitUntil(20_000) { !vault.busy }
+            compose.runOnIdle { vault.select(vault.entries.single { it.path == path }) }
+            compose.waitUntil(15_000) { !vault.busy && vault.current?.path == path }
+            compose.runOnIdle { vault.beginTask(0u) }
+            val fonts = Fonts(context)
+            val connections = mutableListOf<InputConnection>()
+            compose.setContent {
+                InterceptPlatformTextInput({ request, _ ->
+                    connections.add(request.createInputConnection(EditorInfo()))
+                    awaitCancellation()
+                }) {
+                    CompositionLocalProvider(LocalFonts provides fonts) { MaterialExpressiveTheme { Document(vault) } }
+                }
+            }
+            compose.onNodeWithContentDescription(text(TextKey.DESCRIPTION)).performClick()
+            val input = compose.runOnIdle { connections.last() }
+            compose.runOnIdle { input.setSelection(4, 4) }
+            val body = "Task red apple and green tree in the garden"
+            for (i in 4 until body.length) {
+                val start = android.os.SystemClock.elapsedRealtime()
+                if (i % 5 == 0) context.runOnUiThread { Thread.sleep(180) }
+                compose.runOnUiThread { assertTrue(input.commitText(body[i].toString(), 1)) }
+                assertEquals(body.take(i + 1) + ".", journal.read()?.value)
+                assertTrue("task journal late at $i", android.os.SystemClock.elapsedRealtime() - start < 1000)
+                if (i == 6) {
+                    compose.runOnIdle { vault.background() }
+                    assertTrue(started.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                }
+            }
+            release.countDown()
+            compose.runOnIdle { vault.finishEditing() }
+            compose.waitUntil(15_000) { !vault.editing && !vault.busy }
+            folder.list()
+            assertEquals("$body.", String(folder.read(path)))
+            assertNull(journal.read())
+        } finally {
+            release.countDown()
+            compose.runOnUiThread { vault.close(); scope.cancel() }
+            if (journal.read()?.path == path) journal.clear()
+            folder.list()
+            folder.delete(path, folder.read(path))
+        }
+    }
+
     @Test fun oneSwipeReachesTheLastKeyAt360dp() {
         val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
         val context = compose.activity
