@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.rememberTextMeasurer
 import android.graphics.Typeface
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
@@ -38,12 +39,9 @@ private const val PAGE = 32
 
 internal class BaseRows(val request: BaseRequest, val info: BaseInfo) {
     val widths = FloatArray(info.columns.size)
-    suspend fun measure(regular: Typeface, bold: Typeface, heading: Float) {
+    suspend fun measure(regular: Typeface, bold: Typeface) {
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         fun width(value: String) = value.lineSequence().maxOf { paint.measureText(it) }
-        paint.typeface = bold
-        paint.textSize = heading
-        info.columns.forEachIndexed { i, column -> widths[i] = width(column.label) }
         paint.textSize = 16f
         for (index in 0 until info.count.toInt()) {
             currentCoroutineContext().ensureActive()
@@ -93,9 +91,7 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) 
     val resolver = LocalFontFamilyResolver.current
     val regular = resolver.resolve(family).value as Typeface
     val bold = resolver.resolve(family, FontWeight.Bold).value as Typeface
-    val fonts = LocalFonts.current
-    val heading = with(LocalDensity.current) { 16f * fonts.body(14).fontSize.toPx() / fonts.body(16).fontSize.toPx() }
-    LaunchedEffect(request, regular, bold, heading) {
+    LaunchedEffect(request, regular, bold) {
         if (request == null) return@LaunchedEffect
         while (request.state() == BaseState.LOADING) delay(25)
         views = request.views()
@@ -104,7 +100,7 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) 
             request.info()?.let { info ->
                 BaseRows(request, info).also { page ->
                     when (views.getOrNull(info.selected.toInt())?.kind) {
-                        BaseKind.TABLE -> page.measure(regular, bold, heading)
+                        BaseKind.TABLE -> page.measure(regular, bold)
                         BaseKind.GRAPH -> Unit
                         else -> page.row(0)
                     }
@@ -188,10 +184,20 @@ private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: Lazy
         else -> Tokens.rowAndroid
     }
     val fonts = LocalFonts.current
-    val em = with(LocalDensity.current) { fonts.body(16).fontSize.toDp() }
-    val natural = remember(page, em) { page.widths.map {
-        (em * (it / 16f) + Tokens.space4 + Tokens.space1).coerceIn(Tokens.rowAndroid * 2, Tokens.measure * 2 / 3)
-    } }
+    val heading = LocalTextStyle.current.merge(fonts.body(14, bold = true))
+    val measurer = rememberTextMeasurer()
+    val scale = LocalDensity.current
+    val em = with(scale) { fonts.body(16).fontSize.toDp() }
+    val natural = remember(page, measurer, scale, heading) {
+        if (!table) return@remember emptyList()
+        with(scale) {
+            page.widths.mapIndexed { i, units ->
+                val label = measurer.measure(columns[i].label, heading, softWrap = false).size.width.toDp()
+                val width = maxOf(label, em * (units / 16f)) + Tokens.space4 + Tokens.space1
+                width.coerceIn(Tokens.rowAndroid * 2, Tokens.measure * 2 / 3)
+            }
+        }
+    }
     val line = rgba(colors().hairline)
     val color = rgba(colors().surfaceSunken)
     val muted = rgba(colors().textMuted)
@@ -218,7 +224,7 @@ private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: Lazy
                 if (table) stickyHeader {
                     TableLine(vault, horizontal, nameIndex, widths, line, Modifier.background(color)) { i ->
                         if (i >= 0) Text(columns[i].label, Modifier.padding(Tokens.space2),
-                            style = fonts.body(14, bold = true), color = muted)
+                            style = heading, color = muted)
                     }
                 }
                 fun section(start: Int, size: Int) {

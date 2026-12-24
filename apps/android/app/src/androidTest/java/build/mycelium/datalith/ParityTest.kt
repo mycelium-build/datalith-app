@@ -10,7 +10,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
@@ -32,6 +34,7 @@ class ParityTest {
     private fun button(key: TextKey) = compose.onNodeWithContentDescription(text(key))
     private fun visible(value: String) = await { compose.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty() }
     private var wide by mutableStateOf(false)
+    private var large = false
     private val root = "Routes" + UUID.randomUUID().toString().take(7)
     private lateinit var vault: Vault
     private lateinit var folder: Folder
@@ -56,7 +59,11 @@ class ParityTest {
             await { !vault.busy && vault.indexState == IndexState.READY }
             select(files.keys.first())
             compose.setContent {
-                val density = if (wide) Density(1f) else LocalDensity.current
+                val density = when {
+                    wide -> Density(1f)
+                    large -> Density(LocalDensity.current.density, 2f)
+                    else -> LocalDensity.current
+                }
                 CompositionLocalProvider(LocalFonts provides fonts, LocalDensity provides density) {
                     MaterialExpressiveTheme {
                         if (intercept) InterceptPlatformTextInput({ request, _ ->
@@ -141,6 +148,23 @@ class ParityTest {
             assertEquals("Stops", vault.page.baseView)
             assertEquals(old, vault.page.base("Stops").list.firstVisibleItemIndex)
             assertEquals(left, vault.page.base("Stops").horizontal.value)
+        }
+    }
+
+    @Test fun shortTableHeadingFitsAtMaximumText() {
+        large = true
+        val definition = """
+            filters: 'file.inFolder("$root")'
+            views:
+              - type: table
+                name: Stops
+                order: [file.name, stage, distance]
+        """.trimIndent()
+        run(mapOf("Trip.base" to definition, "Lake.md" to "---\nstage: Active\ndistance: 1 km\n---\n")) {
+            visible("distance")
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText("distance").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertEquals(1, layouts.single().lineCount)
         }
     }
 
