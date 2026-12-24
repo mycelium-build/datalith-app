@@ -17,6 +17,7 @@ struct BaseGraph: View {
   var body: some View {
     GeometryReader { geo in
       let size = geo.size
+      let legendWidth = min(Tokens.measure / 3, size.width / 2)
       let edge = horizontal == .compact ? Tokens.space6 : 0
       let active = phase == .active && !vault.drawer && !voiceOver
       Group {
@@ -46,7 +47,7 @@ struct BaseGraph: View {
                     legendSize = $0
                     scene.legend = $0
                   }
-                  .frame(maxWidth: size.width * 0.48, alignment: .trailing)
+                  .frame(maxWidth: legendWidth, alignment: .trailing)
               }
             }
             .clipped()
@@ -89,7 +90,8 @@ struct BaseGraph: View {
   }
 
   private func key(_ model: GraphModel, size: CGSize) -> some View {
-    VStack(alignment: .leading, spacing: Tokens.space1) {
+    let legendHeight = min(Tokens.rowIos * 6, size.height / 2)
+    return VStack(alignment: .leading, spacing: Tokens.space1) {
       Button {
         expanded.toggle()
       } label: {
@@ -114,7 +116,7 @@ struct BaseGraph: View {
             }
           }
         }
-        .frame(maxHeight: size.height * 0.4, alignment: .top)
+        .frame(maxHeight: legendHeight, alignment: .top)
         .fixedSize(horizontal: false, vertical: true)
       }
     }
