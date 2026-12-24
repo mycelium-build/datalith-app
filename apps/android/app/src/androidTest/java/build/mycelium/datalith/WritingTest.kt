@@ -90,6 +90,72 @@ class WritingTest {
         }
     }
 
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun returnKeepsTheTitleConnectionThroughBodyAndRename() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val context = compose.activity
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val folder = Folder(context, tree)
+        val name = UUID.randomUUID().toString()
+        val path = "$name-new.md"
+        val release = java.util.concurrent.CountDownLatch(1)
+        val started = java.util.concurrent.CountDownLatch(1)
+        val vault = Vault(context, scope) { step ->
+            if (step == "renamed") {
+                started.countDown()
+                release.await()
+            }
+        }
+        try {
+            compose.runOnIdle { vault.open(tree) }
+            compose.waitUntil(20_000) { !vault.busy && vault.indexState == IndexState.READY }
+            compose.runOnIdle { vault.create(TextKey.NEW_NOTE, name, "") }
+            compose.waitUntil(15_000) { !vault.busy && vault.naming }
+            val fonts = Fonts(context)
+            val connections = mutableListOf<InputConnection>()
+            compose.setContent {
+                InterceptPlatformTextInput({ request, _ ->
+                    connections.add(request.createInputConnection(EditorInfo()))
+                    awaitCancellation()
+                }) {
+                    CompositionLocalProvider(LocalFonts provides fonts) {
+                        MaterialExpressiveTheme { Workspace(vault) {} }
+                    }
+                }
+            }
+            compose.onNodeWithContentDescription(text(TextKey.TITLE)).assertIsFocused()
+            val input = compose.runOnIdle { connections.single() }
+            compose.runOnIdle {
+                assertTrue(input.commitText("$name-new", 1))
+                assertTrue(input.commitText("\n", 1))
+                assertTrue(input.commitText("first", 1))
+            }
+            assertTrue(started.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            compose.onNode(hasSetTextAction()).assertIsFocused()
+            assertEquals("first", DraftFile(context, tree).read()?.value)
+            release.countDown()
+            compose.waitUntil(15_000) { !vault.busy && vault.current?.path == path }
+            compose.runOnIdle {
+                assertEquals(1, connections.size)
+                assertTrue(input.commitText(" second", 1))
+            }
+            compose.runOnIdle { vault.finishEditing() }
+            compose.waitUntil(15_000) { !vault.busy && !vault.editing }
+            folder.list()
+            assertEquals("first second", String(folder.read(path)))
+        } finally {
+            release.countDown()
+            compose.waitUntil(15_000) { !vault.busy }
+            compose.runOnUiThread {
+                if (vault.draft?.path?.startsWith(name) == true) vault.endInput()
+                vault.close()
+                scope.cancel()
+            }
+            folder.list().filter { it.path.startsWith(name) }.forEach { folder.delete(it.path, folder.read(it.path)) }
+        }
+    }
+
     @Test fun oneSwipeReachesTheLastKeyAt360dp() {
         val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
         val context = compose.activity

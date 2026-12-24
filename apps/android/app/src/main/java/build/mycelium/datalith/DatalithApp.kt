@@ -98,7 +98,13 @@ fun DatalithApp(lifecycle: Lifecycle) {
                     if (vault.failedSave > 0) feedback.performHapticFeedback(HapticFeedbackType.Reject)
                 }
                 vault.error?.let { message ->
-                    AlertDialog(onDismissRequest = { vault.error = null }, text = { Text(message) },
+                    if (vault.editor?.newNote == true && vault.editing) {
+                        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
+                            Snackbar(Modifier.padding(bottom = Tokens.rowAndroid + Tokens.space4), dismissAction = {
+                                Tool(TextKey.CLOSE, "close") { vault.error = null }
+                            }) { Text(message) }
+                        }
+                    } else AlertDialog(onDismissRequest = { vault.error = null }, text = { Text(message) },
                         confirmButton = { TextButton({ vault.error = null }, colors = neutralButtonColors()) { Text(text(TextKey.CLOSE)) } })
                 }
             }
@@ -121,7 +127,10 @@ internal fun Workspace(vault: Vault, open: () -> Unit) {
             progress.collect {}
             vault.home()
         }
-        val document = @Composable { key(vault.current?.path) { Document(vault) } }
+        // The same editor owns focus across a new note's change of path.
+        val editor = vault.editor
+        val path = if (editor == null) vault.current?.path else remember(editor) { vault.current?.path }
+        val document = @Composable { key(path) { Document(vault) } }
         if (wide) {
             val filesWidth = minOf(Tokens.measure / 2, maxWidth * .35f)
             Row(Modifier.fillMaxSize()) {

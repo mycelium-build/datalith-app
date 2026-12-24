@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.*
@@ -229,7 +230,24 @@ internal fun WritingPage(
 ) {
     val scroll = rememberScrollState()
     val field = editor.field
-    val style = LocalFonts.current.body(role = if (editor.markdown) TextKey.READING else TextKey.CODE).copy(color = rgba(colors().text))
+    val naming = vault.naming
+    val input = remember(editor) {
+        InputTransformation {
+            if (!vault.naming) with(editor.input) { transformInput() }
+            else {
+                val value = asCharSequence().toString()
+                val newline = value.indexOf('\n')
+                if (newline < 0) vault.changeInput(value)
+                else {
+                    if (value != "\n") vault.changeInput(value.removeRange(newline, newline + 1))
+                    vault.enterTitle(fromKeyboard = true)
+                    if (vault.naming) revertAllChanges() else replace(0, length, vault.source)
+                }
+            }
+        }
+    }
+    val style = if (naming) LocalFonts.current.title(serif = LocalFonts.current.serifTitle).copy(color = rgba(colors().text))
+        else LocalFonts.current.body(role = if (editor.markdown) TextKey.READING else TextKey.CODE).copy(color = rgba(colors().text))
     var layout by remember(editor) { mutableStateOf<TextLayoutResult?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
     val margin = Tokens.space4 + Tokens.space1
@@ -237,7 +255,7 @@ internal fun WritingPage(
     val selection = field.selection
     val source = field.text.toString()
     // Replacing the transformation restarts the IME, even when only the styles changed.
-    val styled by rememberUpdatedState(styledSource(source, model, !editor.markdown))
+    val styled by rememberUpdatedState(if (naming) null else styledSource(source, model, !editor.markdown))
     val transform = remember(editor) {
         OutputTransformation { styled?.let { with(it) { transformOutput() } } }
     }
@@ -281,8 +299,9 @@ internal fun WritingPage(
             }) else viewport - height
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = margin)) {
                 if (top > 0) Spacer(Modifier.height(with(density) { top.toDp() }))
-                BasicTextField(field, Modifier.fillMaxWidth().focusRequester(focus),
-                    inputTransformation = editor.input, readOnly = vault.busy || !vault.canEdit,
+                BasicTextField(field, Modifier.fillMaxWidth().focusRequester(focus)
+                    .then(if (naming) Modifier.named(TextKey.TITLE) else Modifier),
+                    inputTransformation = input, readOnly = !vault.canEdit || (vault.busy && vault.draft?.renamingTo == null),
                     outputTransformation = transform,
                     onTextLayout = { layout = it() }, textStyle = style)
                 Spacer(Modifier.fillMaxWidth().height(space).pointerInput(editor) {
@@ -296,7 +315,11 @@ internal fun WritingPage(
                 })
             }
         }
-        WritingBar(vault, editor, focus)
+        if (naming) {
+            IconButton({ vault.enterTitle() }, Modifier.align(Alignment.End).named(TextKey.DONE), enabled = !vault.busy) {
+                Pixel("check", tint = rgba(colors().accent))
+            }
+        } else WritingBar(vault, editor, focus)
     }
 }
 

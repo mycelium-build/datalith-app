@@ -101,6 +101,9 @@ draft_stop() {
     local extension=$1 step=$2
     draft="$(uuidgen).$extension"
     test="am instrument -w -e scratchTree '$tree' -e class 'build.mycelium.datalith.VaultTest#killedDuringInput' -e draftPath '$draft'"
+    if [[ $extension == title.md ]]; then
+        test="${test/killedDuringInput/killedWhileNaming} -e titleStep $step"
+    fi
     runner=build.mycelium.datalith.test/androidx.test.runner.AndroidJUnitRunner
     killed=$(device "$test -e killAt $step $runner")
     output=$(device "$test $runner")
@@ -119,6 +122,7 @@ for extension in md todotxt; do
     done
 done
 draft_stop blank.todotxt input
+for step in before-title renamed title-applied; do draft_stop title.md "$step"; done
 
 echo "$cases cases, $failures failures"
 [[ $failures -eq 0 ]]

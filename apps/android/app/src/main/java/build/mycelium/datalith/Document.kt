@@ -1,30 +1,24 @@
 package build.mycelium.datalith
 
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextRange
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.foundation.text.input.*
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -75,10 +69,7 @@ fun Document(vault: Vault) {
         options.reverse, options.query, options.collapsed.toList()) {
         if (isList) value = withContext(Dispatchers.Default) { options.list(source) }
     }.value }
-    if (vault.naming && file != null) {
-        NewNoteTitle(vault, file)
-        return
-    }
+    BackHandler(enabled = vault.naming) { if (!vault.busy) vault.enterTitle(onBack = true) }
     BackHandler(enabled = vault.editing && !vault.showFiles) { vault.finishEditing() }
     if (!vault.conflict && !vault.saveError) {
         vault.draft?.takeIf { it.taskSheet || it.input == Input.SUBTASK }?.let {
@@ -113,7 +104,7 @@ fun Document(vault: Vault) {
             vault.passage = null
         }
     }
-    val readingPage = !isList && !vault.editing && vault.cell == null
+    val readingPage = !isList && editor == null && vault.cell == null
     val atEnd = !state.canScrollForward
     LaunchedEffect(atEnd) { if (atEnd) behavior.state.offset = 0f }
     val scroll = if (readingPage && !atEnd) behavior else null
@@ -248,26 +239,6 @@ fun Tool(key: TextKey, icon: String, enabled: Boolean = true, action: () -> Unit
 
 @Composable
 fun Modifier.passage(active: Boolean) = if (active) background(rgba(colors().selection)) else this
-
-@Composable
-private fun NewNoteTitle(vault: Vault, file: Entry) {
-    val value = requireNotNull(vault.draft).value
-    val name = remember { TextFieldState(value, TextRange(0, value.length)) }
-    val focus = remember { FocusRequester() }
-    BackHandler { if (!vault.busy) vault.enterTitle(onBack = true) }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(Tokens.space4)) {
-        BasicTextField(name, Modifier.fillMaxWidth().named(TextKey.TITLE).focusRequester(focus),
-            lineLimits = TextFieldLineLimits.SingleLine, readOnly = vault.busy,
-            inputTransformation = InputTransformation { vault.changeInput(asCharSequence().toString()) },
-            textStyle = LocalFonts.current.title(serif = LocalFonts.current.serifTitle).copy(color = rgba(colors().text)),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), onKeyboardAction = { vault.enterTitle() })
-        Spacer(Modifier.weight(1f))
-        IconButton(vault::enterTitle, Modifier.align(Alignment.End).named(TextKey.DONE), enabled = !vault.busy) {
-            Pixel("check", tint = rgba(colors().accent))
-        }
-    }
-    LaunchedEffect(file.path) { focus.requestFocus() }
-}
 
 @Composable
 private fun History(vault: Vault, direction: Int) {
