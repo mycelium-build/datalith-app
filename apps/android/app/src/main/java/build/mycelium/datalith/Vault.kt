@@ -542,9 +542,18 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             // staging name) before choosing the note that owns these keystrokes.
             refreshIndex()
             indexing?.join()
-            entries = withContext(Dispatchers.IO) { requireNotNull(core).entries() }
+            try {
+                entries = withContext(Dispatchers.IO) { requireNotNull(core).entries() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Don't let another editor replace the draft until its owner is known.
+                close()
+                error = text(TextKey.UNAVAILABLE) + "\n" + journal.renamingTo
+                return
+            }
             val moved = entries.none { it.path == journal.path } && entries.any { it.path == journal.renamingTo }
-            journal.copy(path = if (moved) journal.renamingTo else journal.path, renamingTo = null)
+            if (moved) journal.copy(path = journal.renamingTo, renamingTo = null) else journal
         } else journal
         val path = saved?.path ?: if (reopen) prefs.getString("file:$identity", default) else default
         prefs.edit { putString("last", identity) }
@@ -565,7 +574,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             return
         }
         val value = withContext(Dispatchers.Default) { runCatching { saved.document() }.getOrNull() }
-        if (value != null && saved.input != Input.NAME && latest == value && value != saved.expected) {
+        if (saved.renamingTo == null && value != null && saved.input != Input.NAME && latest == value && value != saved.expected) {
             file?.clear()
             return
         }
@@ -585,8 +594,12 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         else if (restored.input == Input.NOTE || restored.input == Input.NAME) startEditor(restored.value, restored.value.length)
         restoredDraft = file?.restored == true
         if (restoredDraft || value == null || latest != restored.expected || readOnly ||
-            restored.input == Input.TASK || restored.input == Input.CHANGE) conflict = true
-        else if (restored.queued.isNotEmpty()) drainTasks {}
+            restored.input == Input.TASK || restored.input == Input.CHANGE) {
+            conflict = true
+            restored.renamingTo?.let { error = text(TextKey.CONFLICT) + "\n" + it }
+        } else if (restored.renamingTo != null) {
+            applyTitle(restored.path, restored.renamingTo)
+        } else if (restored.queued.isNotEmpty()) drainTasks {}
         else if (editing) background()
     }
 
@@ -978,36 +991,45 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         val pending = requireNotNull(draft).copy(renamingTo = target)
         draft = pending
         checkpoint(pending)
-        perform(leave = false) {
-            val provider = requireNotNull(folder)
-            var renamed: Relocation? = null
-            try {
-                indexing?.join()
-                provider.newTitle = item.path to target
-                mutateIndexed(target) { index ->
-                    index.renameItem(item.path, leaf).also { renamed = it }.path
-                }
-                val failures = renamed?.failed.orEmpty()
-                if (failures.isNotEmpty()) error = text(TextKey.PARTIAL_FAILURE) + "\n" + failures.joinToString("\n")
-            } finally {
-                provider.newTitle = null
-                if (currentCoroutineContext().isActive) {
-                    // A successful rename can be followed by a failed directory read.
-                    val destination = renamed?.path
-                    val updated = if (destination != null) {
-                        entries.find { it.path == destination }
-                            ?: fileTree(listOf(destination), emptyList()).first { it.path == destination }
-                    } else entries.find { it.path == item.path } ?: entries.find { it.path == target }
-                    if (updated != null) {
-                        val latest = requireNotNull(draft).copy(path = updated.path, renamingTo = null)
-                        current = updated
-                        draft = latest
-                        checkpoint(latest)
-                        rememberFile()
-                        providerStep("title-applied")
-                        background()
-                    } else conflict = true
-                }
+        perform(leave = false) { applyTitle(item.path, target) }
+    }
+
+    private suspend fun applyTitle(original: String, target: String) {
+        val provider = requireNotNull(folder)
+        var renamed: Relocation? = null
+        try {
+            indexing?.join()
+            providerStep("title-ready")
+            provider.newTitle = original to target
+            mutateIndexed(target) { index ->
+                index.renameItem(original, target.substringAfterLast('/')).also { renamed = it }.path
+            }
+            providerStep("title-renamed")
+            val failures = renamed?.failed.orEmpty()
+            if (failures.isNotEmpty()) error = text(TextKey.PARTIAL_FAILURE) + "\n" + failures.joinToString("\n")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = if (e.cause is VaultException.Conflict) text(TextKey.OCCUPIED_PATH) + target
+            else text(TextKey.UNAVAILABLE) + "\n" + target
+        } finally {
+            provider.newTitle = null
+            if (currentCoroutineContext().isActive) {
+                // A successful rename can be followed by a failed directory read.
+                val destination = renamed?.path
+                val updated = if (destination != null) {
+                    entries.find { it.path == destination }
+                        ?: fileTree(listOf(destination), emptyList()).first { it.path == destination }
+                } else entries.find { it.path == original } ?: entries.find { it.path == target }
+                if (updated != null) {
+                    val latest = requireNotNull(draft).copy(path = updated.path, renamingTo = null)
+                    current = updated
+                    draft = latest
+                    checkpoint(latest)
+                    rememberFile()
+                    providerStep("title-applied")
+                    background()
+                } else conflict = true
             }
         }
     }

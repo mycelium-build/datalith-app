@@ -442,6 +442,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         if (lookup(to) != null) throw VaultException.Conflict()
         val src = checked(from)
         val name = to.substringAfterLast('/')
+        checkpoint("renaming")
         val moved = if (parent(from) == parent(to)) renamed(src, name) else {
             if (from.substringAfterLast('/') != name) throw VaultException.Unavailable()
             val there = move(src, parent(from), parent(to))

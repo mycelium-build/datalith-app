@@ -366,10 +366,81 @@ class VaultTest(private val tree: Uri) {
         }
     }
 
+    @Test fun reopeningFromHomeFinishesPendingTitleAndBacklinks() {
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val folder = Folder(context, tree)
+        val name = UUID.randomUUID().toString()
+        val original = "$name.md"
+        val target = "$name-new.md"
+        val link = "$name-link.md"
+        val journal = DraftFile(context, tree)
+        val vault = onMain { Vault(context, scope) }
+        try {
+            onMain { vault.open(tree) }
+            await("ready") { !vault.busy && vault.indexState == IndexState.READY }
+            onMain { vault.home() }
+            await("home") { !vault.busy && vault.name.isEmpty() }
+            folder.create(original, false, byteArrayOf())
+            folder.create(link, false, "[[$name]]".toByteArray())
+            journal.write(Draft(original, "", "first letters", Input.NOTE, renamingTo = target))
+            onMain { vault.open(tree) }
+            await("reopened") { !vault.busy }
+            await("saved") { vault.source == "first letters" }
+            assertEquals(target, vault.current?.path)
+            assertNull(vault.error)
+            assertFalse(vault.conflict)
+            onMain { vault.home() }
+            await("closed") { !vault.busy && vault.name.isEmpty() }
+            folder.list()
+            assertEquals("first letters", String(folder.read(target)))
+            assertEquals("[[$name-new]]", String(folder.read(link)))
+            assertNull(journal.read())
+        } finally {
+            onMain { if (vault.draft?.path?.startsWith(name) == true) vault.endInput(); vault.close(); scope.cancel() }
+            folder.list().filter { it.path.startsWith(name) }.forEach { folder.delete(it.path, folder.read(it.path)) }
+        }
+    }
+
+    @Test fun failedPendingTitleKeepsOriginalAndShowsRequestedName() {
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        val folder = Folder(context, tree)
+        for (occupied in listOf(true, false)) {
+            val name = UUID.randomUUID().toString()
+            val original = "$name.md"
+            val target = "$name-new.md"
+            val scope = MainScope()
+            val vault = onMain {
+                Vault(context, scope) { step ->
+                    if (!occupied && step == "renaming") throw VaultException.Unavailable()
+                }
+            }
+            try {
+                folder.create(original, false, byteArrayOf())
+                if (occupied) folder.create(target, false, "outside".toByteArray())
+                DraftFile(context, tree).write(Draft(original, "", "body", Input.NOTE, renamingTo = target))
+                onMain { vault.open(tree) }
+                await("reopened") { !vault.busy }
+                assertEquals(original, vault.current?.path)
+                assertTrue(vault.error.orEmpty().contains(target))
+                assertFalse(vault.conflict)
+                await("saved") { vault.source == "body" }
+                val paths = folder.list().map { it.path }.filter { it.startsWith(name) }
+                assertEquals(if (occupied) setOf(original, target) else setOf(original), paths.toSet())
+                assertEquals("body", String(folder.read(original)))
+                if (occupied) assertEquals("outside", String(folder.read(target)))
+            } finally {
+                onMain { if (vault.draft?.path == original) vault.endInput(); vault.close(); scope.cancel() }
+                folder.list().filter { it.path.startsWith(name) }.forEach { folder.delete(it.path, folder.read(it.path)) }
+            }
+        }
+    }
+
     @Test fun killedWhileNaming() {
         val args = InstrumentationRegistry.getArguments()
         val path = args.getString("draftPath") ?: return
-        val step = args.getString("titleStep") ?: return
         val context = instrumentation.targetContext
         start(context.filesDir.path)
         val folder = Folder(context, tree)
@@ -378,16 +449,21 @@ class VaultTest(private val tree: Uri) {
         val typed = "body $name"
         val killAt = args.getString("killAt")
         fun kill() = android.os.Process.killProcess(android.os.Process.myPid())
+        val recovery = args.containsKey("recovery")
+        val link = "$name-link.md"
+        var armed = recovery
         val vault = onMain {
-            Vault(context, scope) { if (killAt == it) kill() }
+            Vault(context, scope) { if (armed && killAt == it) kill() }
         }
-        if (killAt != null) {
+        if (killAt != null && !recovery) {
+            folder.create(link, false, "[[$name]]".toByteArray())
             onMain { vault.open(tree) }
             await("ready") { !vault.busy && vault.indexState == IndexState.READY }
             onMain { vault.create(TextKey.NEW_NOTE, name, "") }
             await("created") { vault.naming && !vault.busy }
             onMain {
                 vault.changeInput("$name.title")
+                armed = true
                 vault.enterTitle()
                 vault.changeInput(typed)
                 if (killAt == "before-title") kill()
@@ -395,17 +471,22 @@ class VaultTest(private val tree: Uri) {
             await("rename") { !vault.busy }
             fail("Did not reach $killAt")
         } else {
-            val expected = if (step == "before-title") "$name.md" else path
             onMain { vault.resume() }
-            await("restored") { !vault.busy && vault.current?.path == expected }
+            await("restored") { !vault.busy }
+            if (recovery) fail("Did not reach $killAt on replay")
+            assertEquals(path, vault.current?.path)
+            assertNull(vault.error)
             assertFalse(vault.conflict)
             await("saved") { vault.source == typed }
             onMain { vault.home() }
             await("home") { !vault.busy && vault.name.isEmpty() }
             onMain { scope.cancel() }
-            assertEquals(listOf(expected), folder.list().map { it.path }.filter { it.startsWith(name) })
-            assertEquals(typed, String(folder.read(expected)))
-            folder.delete(expected, typed.toByteArray())
+            assertEquals(setOf(path, link), folder.list().map { it.path }.filter { it.startsWith(name) }.toSet())
+            assertEquals(typed, String(folder.read(path)))
+            assertEquals("[[$name.title]]", String(folder.read(link)))
+            assertNull(DraftFile(context, tree).read())
+            folder.delete(path, typed.toByteArray())
+            folder.delete(link, "[[$name.title]]".toByteArray())
         }
     }
 

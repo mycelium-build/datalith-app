@@ -98,22 +98,27 @@ for operation in copy duplicate; do
 done
 
 draft_stop() {
-    local extension=$1 step=$2
+    local extension=$1 step=$2 replay=${3:-} second=""
     draft="$(uuidgen).$extension"
     test="am instrument -w -e scratchTree '$tree' -e class 'build.mycelium.datalith.VaultTest#killedDuringInput' -e draftPath '$draft'"
     if [[ $extension == title.md ]]; then
-        test="${test/killedDuringInput/killedWhileNaming} -e titleStep $step"
+        test="${test/killedDuringInput/killedWhileNaming}"
     fi
     runner=build.mycelium.datalith.test/androidx.test.runner.AndroidJUnitRunner
     killed=$(device "$test -e killAt $step $runner")
+    if [[ -n $replay ]]; then
+        second=$(device "$test -e recovery true -e killAt $replay $runner")
+        step+=" then $replay"
+    fi
     output=$(device "$test $runner")
     cases=$((cases + 1))
-    if [[ $killed == *"Process crashed"* && $output == *"OK (1 test)"* ]]; then
+    if [[ $killed == *"Process crashed"* && $output == *"OK (1 test)"* &&
+          ( -z $replay || $second == *"Process crashed"* ) ]]; then
         echo "ok   $extension draft killed at $step"
     else
         failures=$((failures + 1))
         echo "FAIL $extension draft killed at $step"
-        echo "$killed" "$output"
+        echo "$killed" "$second" "$output"
     fi
 }
 for extension in md todotxt; do
@@ -122,7 +127,15 @@ for extension in md todotxt; do
     done
 done
 draft_stop blank.todotxt input
-for step in before-title renamed title-applied; do draft_stop title.md "$step"; done
+# The backlink exercises every provider write between the move and the draft checkpoint.
+draft_stop title.md before-title
+for step in title-ready renaming renamed prepared created staged backed-up installed replay-restored cleaned title-renamed title-applied; do
+    draft_stop title.md "$step"
+    draft_stop title.md before-title "$step"
+done
+
+# The file already moved. Interrupt the catalog while it repairs the link.
+draft_stop title.md renamed staged
 
 echo "$cases cases, $failures failures"
 [[ $failures -eq 0 ]]
