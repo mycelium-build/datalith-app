@@ -73,6 +73,78 @@ final class ReviewTests: XCTestCase {
     XCTAssertThrowsError(try folder.read(path: "Note.md"))
   }
 
+  private final class CreatingDuringRefresh: MobileVault, @unchecked Sendable {
+    private let first = OSAllocatedUnfairLock(initialState: true)
+    let treeReady = DispatchSemaphore(value: 0)
+    let created = DispatchSemaphore(value: 0)
+    let readingUndo = DispatchSemaphore(value: 0)
+
+    func waitFor(_ gate: DispatchSemaphore) -> Bool {
+      gate.wait(timeout: .now() + 5) == .success
+    }
+
+    override func entries() throws -> [Entry] {
+      let tree = try super.entries()
+      if first.withLock({ value in defer { value = false }; return value }) {
+        treeReady.signal()
+        guard created.wait(timeout: .now() + 5) == .success else { throw VaultError.Unavailable }
+      }
+      return tree
+    }
+
+    override func createItem(parent: String, kind: TextKey, name: String) throws -> String {
+      let path = try super.createItem(parent: parent, kind: kind, name: name)
+      created.signal()
+      guard readingUndo.wait(timeout: .now() + 5) == .success else { throw VaultError.Unavailable }
+      return path
+    }
+  }
+
+  @MainActor func testCreatingWhileRefreshReadsUndoHistory() async throws {
+    // With undo history, the catalog lists the folder while holding operations.lock.
+    do {
+      let core = MobileVault(provider: Folder(root: root), readOnly: false)
+      let catalog = try await index(core)
+      try catalog.deleteItem(path: "Note.md")
+    }
+    let reading = DispatchSemaphore(value: 0)
+    let resume = DispatchSemaphore(value: 0)
+    let first = OSAllocatedUnfairLock(initialState: true)
+    let folder = Folder(root: root, cloud: { url in
+      if url.lastPathComponent == "New note.md",
+        first.withLock({ value in defer { value = false }; return value })
+      {
+        reading.signal()
+        guard resume.wait(timeout: .now() + 5) == .success else { throw VaultError.Unavailable }
+      }
+      return try CloudItem.metadata(url)
+    })
+    let core = CreatingDuringRefresh(provider: folder, readOnly: false)
+    let vault = Vault(core: core, identity: identity, folder: folder)
+    vault.name = "Review"
+    vault.foreground()
+    defer { core.created.signal(); core.readingUndo.signal(); resume.signal() }
+    let ready = await Task.detached { core.waitFor(core.treeReady) }.value
+    XCTAssertTrue(ready)
+    vault.perform(.create(.newNote, "", "New note"))
+    let locked = await Task.detached { core.waitFor(reading) }.value
+    XCTAssertTrue(locked)
+    let catalog = try XCTUnwrap(vault.catalog)
+    XCTAssertThrowsError(try catalog.recoveryCopies()) {
+      XCTAssertEqual($0 as? VaultError, .Unavailable)
+    }
+    core.readingUndo.signal()
+    try await Task.sleep(for: .milliseconds(200))
+    resume.signal()
+    let deadline = ContinuousClock.now + .seconds(5)
+    while vault.newTitle == nil && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertEqual(vault.newTitle, "New note")
+    XCTAssertEqual(vault.undoOptions.count, 1)
+    XCTAssertNil(vault.error)
+  }
+
   @MainActor private func openNote(_ provider: Folder) async throws -> Vault {
     let core = MobileVault(provider: provider, readOnly: false)
     let vault = Vault(core: core, identity: identity, folder: provider)

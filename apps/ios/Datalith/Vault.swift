@@ -822,15 +822,22 @@ extension Entry {
     }
   }
 
+  // Refresh and file operations can finish together. Each catalog call takes the
+  // same nonblocking journal lock, so read one snapshot at a time off the main actor.
+  private actor RecoveryReader {
+    func read(_ index: MobileCatalog, writable: Bool) throws -> ([RecoveryCopy], [UndoOption], [String]) {
+      (
+        try index.recoveryCopies(), writable ? try index.undoOptions() : [],
+        try index.pendingRelocation()
+      )
+    }
+  }
+
+  private let recoveryReader = RecoveryReader()
+
   private func updateRecovery(_ index: MobileCatalog) async {
     do {
-      let writable = !readOnly
-      let (copies, undo, pending) = try await Task.detached {
-        (
-          try index.recoveryCopies(), writable ? try index.undoOptions() : [],
-          try index.pendingRelocation()
-        )
-      }.value
+      let (copies, undo, pending) = try await recoveryReader.read(index, writable: !readOnly)
       guard !Task.isCancelled, index === catalog else { return }
       recoveryCopies = copies
       undoOptions = undo
