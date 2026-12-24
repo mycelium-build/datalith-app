@@ -111,17 +111,23 @@ struct Document: View {
         } action: {
           viewport = $0
         }
-        .onScrollGeometryChange(for: CGFloat.self) {
-          $0.contentOffset.y + $0.contentInsets.top
-        } action: { _, y in
-          place.scrollY = y
-          place.remember(page, viewport: viewport)
+        .onScrollGeometryChange(for: CGPoint.self) {
+          CGPoint(x: $0.containerSize.width, y: $0.contentOffset.y + $0.contentInsets.top)
+        } action: { before, after in
+          place.scrollY = after.y
+          // The first offset in a new container still belongs to the old layout.
+          if before.x == after.x { place.remember(page, viewport: viewport) }
         }
         .onScrollPhaseChange { _, phase in
           if phase == .interacting { place.requestedY = nil }
         }
         .onPreferenceChange(BlockFrames.self) { frames in
-          place.layout(frames, page: page, tasks: isList, viewport: viewport, scroll: &position)
+          var transaction = Transaction()
+          transaction.disablesAnimations = true
+          transaction.scrollContentOffsetAdjustmentBehavior = .disabled
+          withTransaction(transaction) {
+            place.layout(frames, page: page, tasks: isList, viewport: viewport, scroll: &position)
+          }
         }
         .scrollEdgeEffectStyle(.hard, for: .vertical).scrollPosition($position, anchor: .top)
         .frame(

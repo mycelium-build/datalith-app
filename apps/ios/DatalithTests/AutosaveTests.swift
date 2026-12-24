@@ -834,6 +834,26 @@ extension AutosaveTests {
 }
 
 extension AutosaveTests {
+  @MainActor func testReadingAnchorSurvivesIntermediateWidths() {
+    let place = NotePosition()
+    let page = PagePlace()
+    var scroll = ScrollPosition(idType: UInt64.self)
+    let viewport = CGRect(x: 0, y: 30, width: 360, height: 640)
+    func resize(_ width: CGFloat, rowY: CGFloat) {
+      let block = ReadingBlock(frame: CGRect(x: 0, y: rowY, width: width, height: 60), lines: [:])
+      place.layout([14: block], page: page, tasks: false, viewport: viewport, scroll: &scroll)
+    }
+    place.scrollY = 250
+    resize(320, rowY: 240)
+    resize(620, rowY: 120)
+    XCTAssertEqual(place.requestedY, 130)
+    place.scrollY = 180
+    place.remember(page, viewport: viewport)
+    resize(320, rowY: 240)
+    XCTAssertEqual(place.requestedY, 250)
+    XCTAssertEqual(page.spot?.inset, -10)
+  }
+
   @MainActor func testAnchorBySourcePositionInRepeatedParagraphs() throws {
     let source = (0..<40).map { "## Section \($0)\n\n🍋 The same paragraph over and over again.\n\n" }.joined()
     let catalog = try documentationCatalog()
