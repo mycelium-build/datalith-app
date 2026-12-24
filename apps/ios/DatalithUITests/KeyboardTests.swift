@@ -55,5 +55,11 @@ final class KeyboardTests: XCTestCase {
     wait(for: [prediction], timeout: 2)
     XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), expected)
   }
+
+  func testTwoTasksWithoutRefocusing() throws {
+    let file = try open("list.todotxt", action: "Add")
+    tap("chat\ntable\n")
+    try check(file, "Chat\nTable\n")
+  }
 }
 #endif

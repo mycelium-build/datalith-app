@@ -417,7 +417,7 @@ struct SlidingDrawer: View {
         vault.drawer = false
       }
     }
-    .disabled(vault.busy)
+    .disabled(vault.busy && !vault.adding)
     .safeAreaInset(edge: .bottom) {
       if let title = vault.deleted, !vault.composing {
         HStack {

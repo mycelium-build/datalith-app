@@ -1279,7 +1279,7 @@ extension Entry {
   }
 
   func save(
-    retryAddition: Bool = false, _ transform: @escaping (String) -> String,
+    retryAddition: Bool = false, failure: (() -> Void)? = nil, _ transform: @escaping (String) -> String,
     success: @escaping () -> Void
   ) {
     guard let core, let current, !busy else { return }
@@ -1287,7 +1287,11 @@ extension Entry {
     cancelDownload()
     busy = true
     Task {
-      defer { busy = false }
+      var saved = false
+      defer {
+        busy = false
+        if !saved { failure?() }
+      }
       guard await prepare([current.path]), self.core === core, self.current == current else { return }
       var retry = retryAddition
       do {
@@ -1302,6 +1306,7 @@ extension Entry {
             }.value
             guard self.current == current, self.core === core else { return }
             source = value
+            saved = true
             success()
             updateState()
             return

@@ -6,7 +6,9 @@ struct Document: View {
   @Environment(\.colors) var colors
   @Environment(\.usesVerticalBar) var vertical
   @Environment(\.horizontalSizeClass) private var sizeClass
-  private var draft: String { vault.taskText }
+  // Keep submitted lines in the recovery draft until the file contains them.
+  @State private var submitted = ""
+  private var draft: String { String(vault.taskText.dropFirst(submitted.count)) }
   @FocusState private var focused: Bool
   @State private var position = ScrollPosition(idType: UInt64.self)
   @State private var place = NotePosition()
@@ -211,6 +213,7 @@ struct Document: View {
     .toolbarVisibility(vault.composing && !vertical ? .automatic : .visible, for: .bottomBar)
     .preferDocumentActions()
     .tint(Color(rgba: colors.text))
+    .disabled(vault.busy && vault.adding)
     .sheet(isPresented: $searching) { Search() }
     .safeAreaInset(edge: vault.cell == nil ? .bottom : .top) {
       if let cell = vault.cell {
@@ -230,10 +233,12 @@ struct Document: View {
           Button { vault.taskDeletion = nil } label: { commandLabel(.close, "close") }
         }.padding(Tokens.space4).background(.regularMaterial)
       } else if vault.adding {
-        @Bindable var vault = vault
-        TextField(text(key: .addTask), text: $vault.taskText).focused($focused)
+        AddTaskField(value: Binding(get: { draft }, set: { vault.taskText = submitted + $0 }),
+                     submit: appendTask)
+          .fixedSize(horizontal: false, vertical: true)
+          .focused($focused)
           .onAppear { focused = true }
-          .tint(Color(rgba: colors.accent)).onSubmit(appendTask)
+          .tint(Color(rgba: colors.accent))
           .padding(Tokens.space3)
           .overlay(
             Rectangle().strokeBorder(
@@ -379,17 +384,66 @@ struct Document: View {
   }
 
   private func appendTask() {
-    guard !draft.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-    let input = draft
-    vault.save(retryAddition: true, { addTask(source: $0, input: input) }) {
+    let line = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !line.isEmpty else { vault.taskText = submitted; return }
+    submitted += line + "\n"
+    vault.taskText = submitted
+    if !vault.busy { saveSubmitted() }
+  }
+
+  private func saveSubmitted() {
+    let input = submitted
+    vault.save(retryAddition: true, failure: { submitted = "" }, {
+      addTask(source: $0, input: input)
+    }) {
       let line = UInt64(vault.source.components(separatedBy: "\n").count - 2)
       options = TaskOptions()
-      if vault.taskText == input { vault.taskText = "" }
-      focused = true
+      vault.taskText = String(vault.taskText.dropFirst(input.count))
+      submitted = String(submitted.dropFirst(input.count))
       Task { @MainActor in
+        if !submitted.isEmpty && !vault.busy { saveSubmitted() }
         await Task.yield()
         position.scrollTo(id: line, anchor: .bottom)
       }
+    }
+  }
+}
+
+// A SwiftUI single-line TextField resigns on Return, even if focus is requested again.
+private struct AddTaskField: UIViewRepresentable {
+  @Binding var value: String
+  let submit: () -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+  func makeUIView(context: Context) -> UITextField {
+    let field = UITextField()
+    field.placeholder = text(key: .addTask)
+    field.inlinePredictionType = .no
+    field.adjustsFontForContentSizeCategory = true
+    field.font = .preferredFont(forTextStyle: .body)
+    field.delegate = context.coordinator
+    field.addTarget(context.coordinator, action: #selector(Coordinator.changed), for: .editingChanged)
+    field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    return field
+  }
+
+  func updateUIView(_ field: UITextField, context: Context) {
+    context.coordinator.parent = self
+    if field.text != value { field.text = value }
+  }
+
+  final class Coordinator: NSObject, UITextFieldDelegate {
+    var parent: AddTaskField
+    init(_ parent: AddTaskField) { self.parent = parent }
+
+    @objc func changed(_ field: UITextField) { parent.value = field.text ?? "" }
+
+    func textFieldShouldReturn(_ field: UITextField) -> Bool {
+      changed(field)
+      parent.submit()
+      field.text = parent.value
+      return false
     }
   }
 }
