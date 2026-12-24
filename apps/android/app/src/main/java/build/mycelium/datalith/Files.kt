@@ -66,7 +66,7 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
         Title(text(TextKey.FILES), Modifier.padding(vertical = Tokens.space6, horizontal = Tokens.space2))
         var recovery by remember { mutableStateOf(false) }
         if (recovery) RecoveryMenu(vault) { recovery = false }
-        val enabled = !vault.busy && (!vault.composing || vault.editing)
+        val enabled = !vault.busy && (!vault.composing || vault.editing || vault.editingCreation)
         LazyColumn(Modifier.weight(1f), state = state) {
             if (vault.entries.isEmpty() || vault.indexState == IndexState.ERROR) item {
                 Text(text(when (vault.indexState) {
@@ -108,7 +108,7 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
                         if (item.folder) Pixel(if (expanded) "chevron-down" else "chevron-right", Tokens.iconSm)
                     }
                 }
-                if (menu) FileMenu(item, { menu = false }) { choose(it, item) }
+                if (menu) FileMenu(item, !vault.creating, { menu = false }) { choose(it, item) }
                 }
             }
         }
@@ -137,7 +137,7 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
                 }
             }
             if (!vault.readOnly) Box {
-                IconButton({ create = true }, Modifier.named(TextKey.CREATE), enabled = enabled) { Pixel("plus") }
+                IconButton({ create = true }, Modifier.named(TextKey.CREATE), enabled = enabled && !vault.creating) { Pixel("plus") }
                 DropdownMenuPopup(create, { create = false },
                     popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Above)) {
                     DropdownMenuGroup(MenuDefaults.groupShapes()) {
@@ -182,14 +182,14 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
 private val Entry.destination get() = if (folder) path else parent
 
 @Composable
-private fun FileMenu(item: Entry, close: () -> Unit, choose: (TextKey) -> Unit) {
+private fun FileMenu(item: Entry, canCreate: Boolean, close: () -> Unit, choose: (TextKey) -> Unit) {
     DropdownMenu(true, close) {
         val actions = listOf(TextKey.NEW_NOTE to "note", TextKey.NEW_FOLDER to "folder-plus",
             TextKey.RENAME to "pen", TextKey.MOVE_TO to "folder", TextKey.DUPLICATE to "copy",
             TextKey.COPY_PATH to "link", TextKey.SHARE to "download", TextKey.DELETE to "trash")
         for ((key, icon) in actions) {
             if (item.folder && key == TextKey.SHARE) continue
-            DropdownMenuItem({ Text(text(key)) }, { close(); choose(key) }, leadingIcon = { Pixel(icon) })
+            DropdownMenuItem({ Text(text(key)) }, { close(); choose(key) }, enabled = canCreate || key != TextKey.NEW_NOTE, leadingIcon = { Pixel(icon) })
         }
     }
 }

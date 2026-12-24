@@ -54,7 +54,9 @@ private class Panel(private val scope: CoroutineScope, open: Boolean) {
 }
 
 private fun Vault.canDrag(): Boolean {
-    if (busy || searching || conflict || (composing && !editing)) return false
+    if (busy || searching || conflict) return false
+    if (editingCreation) return true
+    if (composing && !editing) return false
     val field = editor?.field ?: return true
     return field.selection.collapsed && field.composition == null
 }

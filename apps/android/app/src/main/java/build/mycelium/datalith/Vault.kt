@@ -58,6 +58,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     }
 
     fun pause() {
+        if (naming && editingCreation && !conflict) enterTitle(onBack = true)
         foreground = false
         pauseChecks.value = true
         background()
@@ -245,6 +246,13 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     var restoredDraft by mutableStateOf(false)
         private set
     private var file: DraftFile? = null
+    private var creationFile: DraftFile? = null
+    private var creationJob: Job? = null
+    private var pendingNote by mutableStateOf<Draft?>(null)
+    val creating get() = pendingNote != null
+    val editingCreation get() = creating && draft === pendingNote
+    var creationError by mutableStateOf<String?>(null)
+        private set
     private var timer: Job? = null
     private var deadline: Long? = null
     private val writing = Mutex()
@@ -268,6 +276,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         if (!touching && idle?.isActive != true) pauseChecks.value = false
         resumePending = busy
         if (busy || lostAccess != null || removing != null) return
+        if (editingCreation) return refreshIndex()
         if (name.isNotEmpty()) perform(leave = false) {
             val item = current
             if (item != null && core != null) {
@@ -288,7 +297,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     }
     // A previous scan may still be loading. Only the displayed document gates input.
     private suspend fun reread(item: Entry) {
-        if (item.icon == "image") return
+        if (item.icon == "image" || item.path == pendingNote?.path) return
         val latest = try {
             withContext(Dispatchers.IO) { read(item.path) }
         } catch (e: CancellationException) {
@@ -340,7 +349,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     internal suspend fun offline(tree: Uri) = withContext(Dispatchers.IO) {
         val migration = runCatching { DraftFile.migrate(context) }
         val local = DraftFile(context, tree)
-        val draft = runCatching { local.read() }
+        val draft = runCatching { local.read() ?: DraftFile(context, tree, creation = true).read() }
         val backups = runCatching { privateRecoveryCopies(tree.toString()) }
         val damaged = runCatching { local.damaged(includeCurrent = draft.isFailure) }
         Offline(tree, draft.getOrNull(), backups.getOrDefault(emptyList()) + damaged.getOrDefault(emptyList()),
@@ -365,12 +374,16 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     }
 
     private fun perform(leave: Boolean = true, action: suspend () -> Unit) {
-        if (busy || (leave && composing && !editing)) return
+        if (busy) return
+        if (leave && conflict) return
+        if (leave && naming && editingCreation) enterTitle(onBack = true)
+        if (leave && composing && !editing) return
         busy = true
         scope.launch {
             try {
                 if (leave && editing) {
-                    if (!flush()) return@launch
+                    if (editingCreation) source = requireNotNull(draft).value
+                    else if (!flush()) return@launch
                     endInput()
                 }
                 action()
@@ -400,13 +413,14 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     fun homeKeepingDraft() = perform(leave = false) {
         writing.withLock {
             val active = draft ?: return@withLock
-            requireNotNull(file).write(active)
+            requireNotNull(if (editingCreation) creationFile else file).write(active)
             prefs.edit { remove("last") }
             close()
         }
     }
 
     fun home() = perform {
+        creationJob?.join()
         prefs.edit { remove("last") }
         close()
     }
@@ -414,6 +428,11 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     fun close() {
         timer?.cancel()
         deadline = null
+        creationJob?.cancel()
+        creationJob = null
+        creationFile = null
+        pendingNote = null
+        creationError = null
         file = null
         draft = null
         taskTemplate = ""
@@ -509,6 +528,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         entries = loaded
         update(listOf(Recent(tree, name)) + recents.filterNot { it.tree == tree })
         file = DraftFile(context, tree)
+        creationFile = DraftFile(context, tree, creation = true)
         showFiles = true
         try {
             restore(null)
@@ -564,8 +584,29 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             val moved = entries.none { it.path == journal.path } && entries.any { it.path == journal.renamingTo }
             if (moved) journal.copy(path = journal.renamingTo, renamingTo = null) else journal
         } else journal
-        val path = saved?.path ?: if (reopen) prefs.getString("file:$identity", default) else default
         prefs.edit { putString("last", identity) }
+        val next = creationFile
+        val pending = try {
+            withContext(Dispatchers.IO) { next?.read() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            close()
+            error = text(TextKey.DAMAGED_DRAFT)
+            return
+        }
+        val path = saved?.path ?: if (reopen) prefs.getString("file:$identity", default) else default
+        if (pending != null) {
+            pendingNote = pending
+            val show = saved == null && (pending.input == Input.NAME || path == null || path == pending.path)
+            if (show) openCreation(pending)
+            if (next?.restored == true || readOnly) {
+                if (show) { restoredDraft = true; conflict = true }
+                else creationError = text(TextKey.RESTORED_DRAFT) + "\n" + pending.path
+            } else if (pending.input == Input.NOTE) publishNote(reopening = true)
+            else if (!show) creationError = text(TextKey.UNAVAILABLE) + "\n" + pending.path
+            if (show) return
+        }
         if (path == null) return
         val entry = entries.find { it.openable && it.path == path }
         if (saved == null) {
@@ -607,7 +648,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             conflict = true
             restored.renamingTo?.let { error = text(TextKey.CONFLICT) + "\n" + it }
         } else if (restored.renamingTo != null) {
-            applyTitle(restored.path, restored.renamingTo)
+            recoverLegacyTitle(restored.path, restored.renamingTo)
         } else if (restored.queued.isNotEmpty()) drainTasks {}
         else if (editing) background()
     }
@@ -664,7 +705,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             error = text(if (entry.openable) TextKey.DOWNLOADING else TextKey.UNSUPPORTED)
             return
         }
-        val content = if (entry.icon == "image") "" else withContext(Dispatchers.IO) { read(entry.path) }
+        val pending = pendingNote?.takeIf { it.path == entry.path && it.input == Input.NOTE && !conflict }
+        val content = pending?.value ?: if (entry.icon == "image") "" else withContext(Dispatchers.IO) { read(entry.path) }
         unavailable = null
         current?.takeIf { it != entry }?.let {
             if (travel == 0) {
@@ -702,7 +744,11 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     fun beginEditing(anchor: Int) {
         if (!canEdit || composing || busy) return
         val item = current ?: return
-        if (folder?.local == true) edit(anchor)
+        val pending = pendingNote
+        if (pending?.path == item.path && pending.input == Input.NOTE) {
+            draft = pending
+            startEditor(pending.value, anchor)
+        } else if (folder?.local == true) edit(anchor)
         else perform(leave = false) {
             reread(item)
             if (canEdit) edit(anchor)
@@ -756,7 +802,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     }
 
     fun beginSubtask(source: String, line: ULong) = perform {
-        if (!canEdit || this.source != source) return@perform
+        if (!canEdit || this.source != source || current?.path == pendingNote?.path) return@perform
         val path = current?.path ?: return@perform
         draft = Draft(path, source, "", Input.SUBTASK, line, java.time.LocalDate.now().toString())
     }
@@ -770,8 +816,10 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         if (value == active.value) return
         interaction()
         val next = active.copy(value = value)
+        if (editingCreation) pendingNote = next
         draft = next
         checkpoint(next)
+        if (editingCreation) return
         if (next.input == Input.NOTE && !conflict) {
             val now = SystemClock.elapsedRealtime()
             val due = deadline ?: (now + 2000).also { deadline = it }
@@ -785,7 +833,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
 
     private fun checkpoint(next: Draft) {
         try {
-            requireNotNull(file).write(next)
+            requireNotNull(if (next === pendingNote) creationFile else file).write(next)
         } catch (_: IOException) {
             failedSave++
             error = text(TextKey.UNAVAILABLE)
@@ -793,7 +841,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     }
 
     fun background() {
-        if (editing && !conflict && draft?.renamingTo == null) scope.launch { flush(drain = false) }
+        if (editing && !editingCreation && !conflict && draft?.renamingTo == null) scope.launch { flush(drain = false) }
     }
 
     private suspend fun flush(drain: Boolean = true): Boolean = writing.withLock {
@@ -801,7 +849,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         deadline = null
         while (true) {
             val active = draft ?: break
-            if (active.input != Input.NOTE || active.renamingTo != null || conflict) return false
+            if (editingCreation || active.input != Input.NOTE || active.renamingTo != null || conflict) return false
             if (active.value == active.expected) {
                 saveError = false
                 try {
@@ -954,15 +1002,21 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
 
     fun finishEditing() = perform { }
 
-    fun flushDrawer(open: () -> Unit) = perform(leave = false) {
-        if (!composing || editing && flush()) open()
+    fun flushDrawer(open: () -> Unit) {
+        if (naming && editingCreation) enterTitle(onBack = true)
+        if (editingCreation) open()
+        else perform(leave = false) { if (!composing || editing && flush()) open() }
     }
 
     fun endInput() {
         timer?.cancel()
         deadline = null
         try {
-            file?.clear()
+            if (!editingCreation) file?.clear()
+            else if (conflict) {
+                creationFile?.clear()
+                pendingNote = null
+            }
         } catch (_: IOException) {
             error = text(TextKey.UNAVAILABLE)
         }
@@ -980,19 +1034,32 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     fun enterTitle(onBack: Boolean = false, fromKeyboard: Boolean = false) {
         val name = draft?.takeIf { it.input == Input.NAME }?.value ?: return
         val item = current ?: return
-        if (busy) return
+        if (conflict || busy) return
         val invalid = invalidNameText(name)
-        if (invalid != null && !onBack) {
+        if (invalid != null && name.isNotBlank() && !onBack) {
             error = invalid
             return
         }
         val leaf = childName(TextKey.NEW_NOTE, name)
         val target = if (leaf == null || name.trim() == item.title) item.path else moveTarget(leaf, item.parent)
         val field = requireNotNull(editor).also { it.newNote = true }.field
-        draft = Draft(item.path, source, source, Input.NOTE)
+        val direct = editingCreation
+        val body = draft?.body.orEmpty()
+        if (direct) {
+            val next = Draft(target, "", body, Input.NOTE)
+            pendingNote = next
+            draft = next
+            current = note(target)
+            checkpoint(next)
+            rememberFile()
+        } else draft = Draft(item.path, source, source, Input.NOTE)
         if (!fromKeyboard) field.edit { replace(0, length, source) }
         // The Return edit must commit before we discard the title's undo history.
         scope.launch { yield(); field.undoState.clearHistory() }
+        if (direct) {
+            publishNote()
+            return
+        }
         if (target == item.path || leaf == null) {
             checkpoint(requireNotNull(draft))
             return
@@ -1000,16 +1067,16 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         val pending = requireNotNull(draft).copy(renamingTo = target)
         draft = pending
         checkpoint(pending)
-        perform(leave = false) { applyTitle(item.path, target) }
+        perform(leave = false) { recoverLegacyTitle(item.path, target) }
     }
 
-    private suspend fun applyTitle(original: String, target: String) {
+    private suspend fun recoverLegacyTitle(original: String, target: String) {
         val provider = requireNotNull(folder)
         var renamed: Relocation? = null
         try {
             indexing?.join()
             providerStep("title-ready")
-            provider.newTitle = original to target
+            provider.legacyTitle = original to target
             mutateIndexed(target) { index ->
                 index.renameItem(original, target.substringAfterLast('/')).also { renamed = it }.path
             }
@@ -1022,7 +1089,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             error = if (e.cause is VaultException.Conflict) text(TextKey.OCCUPIED_PATH) + target
             else text(TextKey.UNAVAILABLE) + "\n" + target
         } finally {
-            provider.newTitle = null
+            provider.legacyTitle = null
             if (currentCoroutineContext().isActive) {
                 // A successful rename can be followed by a failed directory read.
                 val destination = renamed?.path
@@ -1039,6 +1106,105 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
                     providerStep("title-applied")
                     background()
                 } else conflict = true
+            }
+        }
+    }
+
+    private fun note(path: String) = fileTree(listOf(path), emptyList()).first { it.path == path }
+
+    private fun openCreation(active: Draft) {
+        current = note(active.path)
+        source = active.body.orEmpty()
+        draft = active
+        showFiles = false
+        reveal(requireNotNull(current))
+        rememberFile()
+        startEditor(active.value, active.value.length)
+        editor?.newNote = editing
+    }
+
+    fun recoverCreation() = perform {
+        val active = pendingNote ?: return@perform
+        creationError = null
+        openCreation(active)
+        if (editing || readOnly || creationFile?.restored == true) conflict = true
+    }
+
+    private fun publishNote(reopening: Boolean = false) {
+        val session = requireNotNull(core)
+        val provider = requireNotNull(folder)
+        val journal = requireNotNull(creationFile)
+        val initial = requireNotNull(pendingNote)
+        val path = initial.path
+        creationJob = scope.launch {
+            var created = false
+            try {
+                val entry = note(path)
+                val existing = reopening && entries.any { it.path == path }
+                var saved = withContext(Dispatchers.IO) {
+                    if (existing) {
+                        if (!journal.created(path)) throw VaultException.Conflict()
+                        created = true
+                        session.readText(path).also {
+                            if (it != initial.expected && it != initial.saving && it != initial.value) throw VaultException.Conflict()
+                        }
+                    } else {
+                        providerStep("before-create")
+                        provider.onNoteCreated = { if (it == path) journal.recordCreation(path) }
+                        try {
+                            check(session.createItem(entry.parent, TextKey.NEW_NOTE, path.substringAfterLast('/')) == path)
+                        } finally {
+                            provider.onNoteCreated = null
+                        }
+                        created = true
+                        providerStep("note-created")
+                        ""
+                    }
+                }
+                if (core !== session) return@launch
+                if (entries.none { it.path == path }) entries = entries + entry
+                generation++
+                while (true) {
+                    val latest = requireNotNull(pendingNote)
+                    val value = latest.value
+                    if (value == saved) {
+                        journal.clear()
+                        if (editingCreation) {
+                            draft = latest.copy(expected = saved, saving = null)
+                            source = saved
+                        }
+                        pendingNote = null
+                        break
+                    }
+                    val saving = latest.copy(expected = saved, saving = value)
+                    if (editingCreation) draft = saving
+                    pendingNote = saving
+                    journal.write(saving)
+                    withContext(Dispatchers.IO) { session.save(path, saved, value) }
+                    if (core !== session) return@launch
+                    saved = value
+                    generation++
+                }
+                settle()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (core !== session) return@launch
+                val latest = pendingNote ?: return@launch
+                val message = if (e is VaultException.Conflict) text(TextKey.OCCUPIED_PATH) + path
+                    else text(TextKey.UNAVAILABLE) + "\n" + path
+                val attached = editingCreation
+                if (!created) {
+                    val parent = note(path).parent
+                    val fallback = freeName(parent, TextKey.NEW_NOTE, text(TextKey.NEW_NOTE))
+                    val retry = Draft(moveTarget("$fallback.md", parent), "", note(path).title, Input.NAME, body = latest.value)
+                    pendingNote = retry
+                    checkpoint(retry)
+                }
+                if (attached) {
+                    if (!created) openCreation(requireNotNull(pendingNote)) else conflict = true
+                    error = message
+                } else creationError = message
             }
         }
     }
@@ -1087,7 +1253,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     fun save(value: String, onSaved: () -> Unit = {}) = transform(source, { value }, onSaved)
 
     fun transform(expected: String, edit: (String) -> String?, onSaved: () -> Unit = {}) = perform(leave = draft?.taskSheet == true) {
-        if (source != expected || !canEdit) return@perform
+        if (source != expected || !canEdit || current?.path == pendingNote?.path) return@perform
         val item = current ?: return@perform
         if (draft != null && !naming) return@perform
         if (naming) endInput()
@@ -1209,21 +1375,28 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         operation(catalog ?: throw if (indexState == IndexState.LOADING) VaultException.Indexing() else VaultException.Unavailable())
     }
 
+    private fun freeName(parent: String, kind: TextKey, input: String): String {
+        val names = entries.filter { it.parent == parent }.map { it.path.substringAfterLast('/') }.toSet()
+        var name = input
+        var number = 2
+        while (childName(kind, name) in names) name = "$input ${number++}"
+        return name
+    }
+
     fun create(kind: TextKey, input: String, parent: String) = perform {
-        val path = mutate { session ->
-            val names = entries.filter { it.parent == parent }.map { it.path.substringAfterLast('/') }.toSet()
-            var name = input
-            var number = 2
-            while (childName(kind, name) in names) name = "$input ${number++}"
-            session.createItem(parent, kind, name)
-        }
-        if (parent.isNotEmpty() && parent !in expanded) expanded.add(parent)
-        entries.find { it.path == path && it.readable }?.let {
-            display(it, 0)
-            if (kind == TextKey.NEW_NOTE) {
-                draft = Draft(it.path, source, it.title, Input.NAME)
-                startEditor(it.title, 0)
-            }
+        val name = freeName(parent, kind, input)
+        if (kind == TextKey.NEW_NOTE) {
+            if (creating) return@perform
+            val path = moveTarget(requireNotNull(childName(kind, name)), parent)
+            current?.let { back.add(it); forward.clear() }
+            val active = Draft(path, "", name, Input.NAME)
+            pendingNote = active
+            checkpoint(active)
+            openCreation(active)
+        } else {
+            val path = mutate { it.createItem(parent, kind, name) }
+            if (parent.isNotEmpty() && parent !in expanded) expanded.add(parent)
+            entries.find { it.path == path && it.readable }?.let { display(it, 0) }
         }
     }
 

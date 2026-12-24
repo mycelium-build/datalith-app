@@ -64,6 +64,11 @@ fun Recovery(vault: Vault) {
                     TextButton(discard, colors = destructiveButtonColors(), enabled = !vault.busy) { Text(text(TextKey.DISCARD)) }
                 }
             })
+        vault.creationError != null && (!vault.composing || vault.editing) -> AlertDialog(onDismissRequest = vault::recoverCreation,
+            text = { Text(vault.creationError.orEmpty()) },
+            confirmButton = {
+                TextButton(vault::recoverCreation, enabled = !vault.busy) { Text(text(TextKey.KEEP_EDITING)) }
+            })
         paths.isNotEmpty() && paths != shown && !vault.busy -> {
             val acknowledge = { shown = paths; vault.acknowledge(paths) }
             AlertDialog(onDismissRequest = acknowledge,

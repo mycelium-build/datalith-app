@@ -277,6 +277,8 @@ internal fun WritingPage(
                     if (vault.naming) revertAllChanges() else {
                         if (end < length) replace(end, length, "")
                         replace(0, newline + 1, "")
+                        val retained = vault.draft?.value.orEmpty()
+                        if (retained.isNotEmpty()) replace(0, 0, retained)
                         if (length > 0) vault.changeInput(asCharSequence().toString())
                     }
                 }

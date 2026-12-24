@@ -17,7 +17,8 @@ internal data class Draft(
     val path: String, val expected: String, val value: String, val input: Input,
     val line: ULong? = null, val date: String? = null, val property: String? = null, val saving: String? = null,
     val queued: List<String> = emptyList(),
-    val renamingTo: String? = null,
+    val renamingTo: String? = null, // Pre-direct-creation journals only.
+    val body: String? = null, // Retained while correcting a refused title.
 ) {
     // A task sheet uses the notes writer with a source line. TASK is the old raw-line journal.
     val taskSheet get() = input == Input.NOTE && line != null
@@ -36,14 +37,24 @@ internal data class Draft(
     }
 }
 
-// One editor per tree. A new editor can take its place only after a flush or explicit discard.
+// A pending creation may outlive its editor while the next file is being edited.
 // Commit locally before returning from the input callback, even when the provider is still saving.
-internal class DraftFile(context: Context, tree: Uri) {
+internal class DraftFile(context: Context, tree: Uri, creation: Boolean = false) {
     private val root = File(context.filesDir, "mobile-recovery")
     private val conflicts = File(root, "conflicts")
-    private val file = File(root, "drafts/" + digest(tree.toString().toByteArray()) + ".draft")
+    private val file = File(root, "drafts/" + digest(tree.toString().toByteArray()) + if (creation) ".creating" else ".draft")
     private val local = File(context.noBackupFilesDir, file.name + ".local")
     val restored get() = !local.exists()
+
+    // Only the provider that created this exact name can authorize a resumed write.
+    fun created(path: String) = local.exists() && local.readText() == path
+
+    fun recordCreation(path: String) {
+        local.outputStream().use {
+            it.write(path.toByteArray())
+            it.fd.sync()
+        }
+    }
 
     companion object {
         private val legacy = Regex("[0-9a-f]{64}[.]draft([.]new|[.].+[.]json)?")
@@ -93,16 +104,16 @@ internal class DraftFile(context: Context, tree: Uri) {
             data.optString("date").ifEmpty { null }, data.optString("property").ifEmpty { null },
             if (data.has("saving")) data.getString("saving") else null,
             data.optJSONArray("queued")?.let { lines -> List(lines.length()) { lines.getString(it) } }.orEmpty(),
-            data.optString("renamingTo").ifEmpty { null })
+            data.optString("renamingTo").ifEmpty { null }, data.optString("body").ifEmpty { null })
     }
 
     fun write(draft: Draft) = synchronized(Companion) {
         val temp = File(local.parentFile, file.name + ".new")
-        if (!local.exists() && !file.exists()) local.createNewFile()
+        if (!file.exists()) local.writeBytes(byteArrayOf())
         val bytes = JSONObject().put("path", draft.path).put("expected", draft.expected)
             .put("input", draft.input.name).put("line", draft.line?.toString()).put("date", draft.date)
             .put("property", draft.property).put("saving", draft.saving?.takeUnless { it == draft.value })
-            .put("renamingTo", draft.renamingTo)
+            .put("renamingTo", draft.renamingTo).put("body", draft.body)
             .put("queued", draft.queued.takeIf { it.isNotEmpty() }?.let { JSONArray(it) })
             .put("value", draft.value).toString().toByteArray()
         temp.outputStream().use {

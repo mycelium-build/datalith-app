@@ -227,13 +227,16 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         if (!DocumentsContract.deleteDocument(resolver, uri)) throw VaultException.Unavailable()
     }
 
-    private fun stage(directory: Uri, name: String, folder: Boolean, data: ByteArray): Uri {
+    internal var onNoteCreated: ((String) -> Unit)? = null
+
+    private fun stage(directory: Uri, name: String, folder: Boolean, data: ByteArray, newPath: String? = null): Uri {
         val mime = if (folder) Document.MIME_TYPE_DIR else "application/octet-stream"
         val uri = DocumentsContract.createDocument(resolver, directory, mime, name)
             ?: throw VaultException.Unavailable()
         try {
             if (nameOf(uri) != name) throw VaultException.Conflict()
             if (!folder) {
+                if (newPath != null) onNoteCreated?.invoke(newPath)
                 checkpoint("created")
                 resolver.openOutputStream(uri, "wt")?.use { it.write(data) } ?: throw VaultException.Unavailable()
                 if (!bytes(uri).contentEquals(data)) throw VaultException.Unavailable()
@@ -411,7 +414,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         val directory = parent(path)
         val name = path.substringAfterLast('/')
         if (folder || data.isEmpty()) {
-            children[path] = stage(directory, name, folder, data)
+            children[path] = stage(directory, name, folder, data, path)
             return@mutating
         }
         val op = journal.begin(path, null, data)
@@ -431,10 +434,10 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
 
     // The catalog normally picks a numbered sibling on collision. A new title
     // must use exactly the destination already recorded with the body draft.
-    @Volatile internal var newTitle: Pair<String, String>? = null
+    @Volatile internal var legacyTitle: Pair<String, String>? = null
 
     override fun rename(from: String, to: String) = mutating {
-        newTitle?.let { (original, target) ->
+        legacyTitle?.let { (original, target) ->
             if (from == original && to != target && !original.equals(target, ignoreCase = true)) {
                 throw VaultException.Conflict()
             }

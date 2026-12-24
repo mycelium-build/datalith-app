@@ -115,9 +115,9 @@ class WritingTest {
             }
         }
         try {
+            legacyTitle(context, tree, name)
             compose.runOnIdle { vault.open(tree) }
             compose.waitUntil(20_000) { !vault.busy && vault.indexState == IndexState.READY }
-            compose.runOnIdle { vault.create(TextKey.NEW_NOTE, name, "") }
             compose.waitUntil(15_000) { !vault.busy && vault.naming }
             val fonts = Fonts(context)
             val connections = mutableListOf<InputConnection>()
@@ -373,7 +373,7 @@ class WritingTest {
                 compose.waitUntil(5_000) { vault.draft?.value == "$title " }
                 if (back) compose.runOnIdle { context.onBackPressedDispatcher.onBackPressed() }
                 else compose.onNodeWithContentDescription(text(TextKey.DONE)).performClick()
-                compose.waitUntil(15_000) { !vault.busy }
+                compose.waitUntil(15_000) { !vault.busy && !vault.creating }
                 val path = "$root/${title.ifEmpty { temporary }}.md"
                 assertEquals(path, vault.current?.path)
                 assertTrue(vault.editing)

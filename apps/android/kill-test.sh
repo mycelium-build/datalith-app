@@ -103,6 +103,8 @@ draft_stop() {
     test="am instrument -w -e scratchTree '$tree' -e class 'build.mycelium.datalith.VaultTest#killedDuringInput' -e draftPath '$draft'"
     if [[ $extension == title.md ]]; then
         test="${test/killedDuringInput/killedWhileNaming}"
+    elif [[ $extension == creation.md ]]; then
+        test="${test/killedDuringInput/killedWhileCreating}"
     fi
     runner=build.mycelium.datalith.test/androidx.test.runner.AndroidJUnitRunner
     killed=$(device "$test -e killAt $step $runner")
@@ -136,6 +138,13 @@ done
 
 # The file already moved. Interrupt the catalog while it repairs the link.
 draft_stop title.md renamed staged
+
+draft_stop creation.md before-title
+for step in before-create created note-created prepared staged backed-up installed replay-restored cleaned; do
+    draft_stop creation.md "$step"
+    draft_stop creation.md before-title "$step"
+done
+draft_stop creation.md created staged
 
 echo "$cases cases, $failures failures"
 [[ $failures -eq 0 ]]

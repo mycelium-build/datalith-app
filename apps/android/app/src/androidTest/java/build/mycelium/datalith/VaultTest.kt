@@ -12,6 +12,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 
+// Before direct creation, the title editor always had an empty file on disk.
+internal fun legacyTitle(context: android.content.Context, tree: Uri, name: String) {
+    DraftFile.migrate(context)
+    Folder(context, tree).create("$name.md", false, byteArrayOf())
+    DraftFile(context, tree).write(Draft("$name.md", "", name, Input.NAME))
+}
+
 /** Supply -e scratchTree <persisted SAF tree URI>, as for [ProviderTest]. */
 @RunWith(Parameterized::class)
 class VaultTest(private val tree: Uri) {
@@ -91,6 +98,134 @@ class VaultTest(private val tree: Uri) {
         }
     }
 
+    @Test fun leavingPendingCreationKeepsTheDraftAndTheNextEditorIndependent() {
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val folder = Folder(context, tree)
+        val name = UUID.randomUUID().toString()
+        val other = "$name-other.md"
+        folder.create(other, false, "outside".toByteArray())
+        val release = java.util.concurrent.CountDownLatch(1)
+        val started = java.util.concurrent.CountDownLatch(1)
+        val vault = onMain {
+            Vault(context, scope) { step ->
+                if (step == "before-create") {
+                    started.countDown()
+                    check(release.await(30, java.util.concurrent.TimeUnit.SECONDS))
+                }
+            }
+        }
+        try {
+            onMain { vault.open(tree) }
+            await("opened") { !vault.busy }
+            onMain { vault.create(TextKey.NEW_NOTE, name, "") }
+            await("title") { vault.naming && !vault.busy }
+            assertFalse(folder.list().any { it.path == "$name.md" })
+            onMain { vault.changeInput("$name-final"); vault.enterTitle(); vault.changeInput("red apple") }
+            assertTrue(started.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            onMain { vault.finishEditing() }
+            await("reading") { !vault.editing && vault.source == "red apple" }
+            onMain { vault.flushDrawer { vault.showFiles = true } }
+            await("files") { vault.showFiles && !vault.busy }
+            onMain { vault.select(vault.entries.single { it.path == other }) }
+            await("other") { vault.current?.path == other && !vault.busy }
+            onMain { vault.beginEditing(0); vault.changeInput("second") }
+            assertEquals("second", DraftFile(context, tree).read()?.value)
+            release.countDown()
+            await("both saved") { vault.entries.any { it.path == "$name-final.md" } && vault.source == "second" }
+            assertEquals(other, vault.current?.path)
+            assertTrue(vault.editing)
+            onMain { vault.home() }
+            await("home") { vault.name.isEmpty() }
+            assertEquals(setOf(other, "$name-final.md"), folder.list().map { it.path }.filter { it.startsWith(name) }.toSet())
+            assertEquals("red apple", String(folder.read("$name-final.md")))
+            assertEquals("second", String(folder.read(other)))
+        } finally {
+            release.countDown()
+            onMain { if (vault.draft?.path?.startsWith(name) == true) vault.endInput(); vault.close(); scope.cancel() }
+            folder.list().filter { it.path.startsWith(name) }.forEach { folder.delete(it.path, folder.read(it.path)) }
+        }
+    }
+
+    @Test fun interruptedTitleAndRefusedNameKeepBothDrafts() {
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val folder = Folder(context, tree)
+        val name = UUID.randomUUID().toString()
+        val taken = "$name-taken.md"
+        val journal = DraftFile(context, tree, creation = true)
+        val vault = onMain { Vault(context, scope) }
+        folder.create(taken, false, byteArrayOf())
+        try {
+            onMain { vault.open(tree) }
+            await("open") { !vault.busy }
+            onMain { vault.create(TextKey.NEW_NOTE, name, "") }
+            await("naming") { vault.naming }
+            onMain { vault.changeInput("$name-taken"); vault.close(); vault.open(tree) }
+            await("title restored") { vault.naming && !vault.busy }
+            assertEquals("$name-taken", vault.editor?.field?.text.toString())
+            onMain { vault.enterTitle(); vault.changeInput("red apple"); vault.finishEditing() }
+            await("refused") { vault.creationError?.contains(taken) == true && !vault.busy }
+            assertEquals("red apple", journal.read()?.body)
+            onMain { vault.recoverCreation() }
+            await("correct title") { !vault.busy && vault.naming }
+            onMain { vault.changeInput("$name-fixed"); vault.enterTitle() }
+            await("published") { !vault.creating && vault.source == "red apple" }
+            assertEquals("red apple", vault.editor?.field?.text.toString())
+            assertNull(journal.read())
+            assertEquals(setOf(taken, "$name-fixed.md"), folder.list().map { it.path }.filter { it.startsWith(name) }.toSet())
+            assertEquals("", String(folder.read(taken)))
+            assertEquals("red apple", String(folder.read("$name-fixed.md")))
+        } finally {
+            onMain { vault.close(); scope.cancel() }
+            if (journal.read()?.path?.startsWith(name) == true) journal.clear()
+            folder.list().filter { it.path.startsWith(name) }.forEach { folder.delete(it.path, folder.read(it.path)) }
+        }
+    }
+
+    @Test fun killedWhileCreating() {
+        val args = InstrumentationRegistry.getArguments()
+        val path = args.getString("draftPath") ?: return
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val name = path.removeSuffix(".creation.md")
+        val typed = "body $name"
+        val step = args.getString("killAt")
+        val recovery = args.containsKey("recovery")
+        val vault = onMain {
+            Vault(context, scope) { if (step == it) android.os.Process.killProcess(android.os.Process.myPid()) }
+        }
+        if (step != null && !recovery) {
+            onMain { vault.open(tree) }
+            await("opened") { !vault.busy }
+            onMain { vault.create(TextKey.NEW_NOTE, name, "") }
+            await("naming") { !vault.busy && vault.naming }
+            onMain {
+                vault.changeInput("$name.creation")
+                vault.enterTitle()
+                vault.changeInput(typed)
+                if (step == "before-title") android.os.Process.killProcess(android.os.Process.myPid())
+            }
+        } else onMain { vault.resume() }
+        await("published") { !vault.busy && !vault.creating }
+        if (step != null) fail("Did not reach $step")
+        assertEquals(path, vault.current?.path)
+        assertNull(vault.error)
+        assertFalse(vault.conflict)
+        assertEquals(typed, vault.source)
+        onMain { vault.home() }
+        await("closed") { vault.name.isEmpty() && !vault.busy }
+        onMain { scope.cancel() }
+        val folder = Folder(context, tree)
+        assertEquals(listOf(path), folder.list().map { it.path }.filter { it.startsWith(name) })
+        assertEquals(typed, String(folder.read(path)))
+        assertNull(DraftFile(context, tree, creation = true).read())
+        folder.delete(path, typed.toByteArray())
+    }
+
     @Test fun newBodyIsJournaledWhileRenameBlocksTheWriter() {
         val context = instrumentation.targetContext
         start(context.filesDir.path)
@@ -108,9 +243,9 @@ class VaultTest(private val tree: Uri) {
             }
         }
         try {
+            legacyTitle(context, tree, name)
             onMain { vault.open(tree) }
             await("ready") { !vault.busy && vault.indexState == IndexState.READY }
-            onMain { vault.create(TextKey.NEW_NOTE, name, "") }
             await("created") { !vault.busy && vault.naming }
             onMain { vault.changeInput("$name-new"); vault.enterTitle() }
             assertTrue(started.await(15, java.util.concurrent.TimeUnit.SECONDS))
@@ -128,7 +263,10 @@ class VaultTest(private val tree: Uri) {
             await("renamed and saved") { !vault.busy && vault.source == "first letter" }
             assertSame(editor, vault.editor)
             assertEquals("$name-new.md", vault.current?.path)
-            onMain { vault.create(TextKey.NEW_NOTE, name, "") }
+            onMain { vault.home() }
+            await("first closed") { !vault.busy && vault.name.isEmpty() }
+            legacyTitle(context, tree, name)
+            onMain { vault.open(tree) }
             await("created again") { !vault.busy && vault.naming }
             onMain { vault.changeInput("$name-new"); vault.enterTitle(); vault.changeInput("second") }
             await("name refused") { !vault.busy && vault.error != null }
@@ -159,7 +297,10 @@ class VaultTest(private val tree: Uri) {
             await("opened") { vault.name.isNotEmpty() && !vault.busy }
             onMain { vault.create(TextKey.NEW_NOTE, word, "") }
             await("created") { vault.current?.title == word && !vault.busy }
-            await("indexed") { vault.indexState == IndexState.READY }
+            onMain { vault.enterTitle() }
+            await("published") { !vault.creating }
+            onMain { vault.finishEditing() }
+            await("indexed") { !vault.busy && vault.indexState == IndexState.READY }
             onMain { vault.save("$word in the text") }
             await("saved") { vault.source.startsWith(word) && !vault.busy }
             assertEquals(IndexState.READY, onMain { vault.indexState })
@@ -457,9 +598,9 @@ class VaultTest(private val tree: Uri) {
         }
         if (killAt != null && !recovery) {
             folder.create(link, false, "[[$name]]".toByteArray())
+            legacyTitle(context, tree, name)
             onMain { vault.open(tree) }
             await("ready") { !vault.busy && vault.indexState == IndexState.READY }
-            onMain { vault.create(TextKey.NEW_NOTE, name, "") }
             await("created") { vault.naming && !vault.busy }
             onMain {
                 vault.changeInput("$name.title")
@@ -568,8 +709,8 @@ class VaultTest(private val tree: Uri) {
             await("ready") { !vault.busy && vault.indexState == IndexState.READY }
             onMain { vault.create(TextKey.NEW_NOTE, "Test", "$root/Books") }
             await("created") { !vault.busy && vault.naming }
-            onMain { vault.relocate(requireNotNull(vault.current), "Reading") }
-            await("named") { !vault.busy }
+            onMain { vault.changeInput("Reading"); vault.enterTitle() }
+            await("named") { !vault.busy && !vault.creating }
             assertNull(vault.error)
             assertTrue(vault.editing)
             assertNotNull(vault.editor)
