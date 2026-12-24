@@ -306,6 +306,8 @@ extension ReviewTests {
     let catalog = try await index(core)
     let hash = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
     let cache = URL.applicationSupportDirectory.appending(path: "mobile-vaults/" + hash)
+    // The catalog creates its lock lazily on the first journal read.
+    XCTAssertTrue(try catalog.pendingRelocation().isEmpty)
     let file = try FileHandle(forWritingTo: cache.appending(component: "operations.lock"))
     defer { try? file.close() }
     XCTAssertEqual(flock(file.fileDescriptor, LOCK_EX | LOCK_NB), 0)
