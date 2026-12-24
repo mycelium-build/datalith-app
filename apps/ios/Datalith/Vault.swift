@@ -1442,13 +1442,9 @@ extension Entry {
           expanded.insert(parent)
           parent = (parent as NSString).deletingLastPathComponent
         }
-        if external {
-          sessionDefaults?.set(sessionKey, forKey: "lastVault")
-          drawer = false
-          return
-        }
         let pendingTitle = titleKey.flatMap { UserDefaults.standard.string(forKey: $0) }
         let hasBody = activeID.map { Autosave.hasDraft(identity: $0, path: entry.path) } == true
+        if external { sessionDefaults?.set(sessionKey, forKey: "lastVault") }
         if hasBody && pendingTitle != nil { newTitle = nil }
         if !readOnly && !hasBody && (creating || pendingTitle != nil) {
           startEditing(near: nil, missing: false)
@@ -1467,8 +1463,9 @@ extension Entry {
           } catch {
             self.error = text(key: .unavailable)
           }
-        } else if hasBody || documentMode(preference: preferences.opening.mode, path: entry.path,
-                                          readOnly: readOnly, created: creating) == .editing {
+        } else if hasBody || (!external && documentMode(
+          preference: preferences.opening.mode, path: entry.path, readOnly: readOnly, created: creating
+        ) == .editing) {
           beginEditing()
         }
         drawer = false

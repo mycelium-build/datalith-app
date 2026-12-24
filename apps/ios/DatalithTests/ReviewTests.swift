@@ -1072,3 +1072,44 @@ extension ReviewTests {
     try await reopenTitle(moved: true, applied: true)
   }
 }
+
+extension ReviewTests {
+  @MainActor private func followLink(to path: String) async throws -> Vault {
+    let provider = Folder(root: root)
+    let session = MobileVault(provider: provider, readOnly: false)
+    let vault = Vault(core: session, identity: identity, folder: provider)
+    vault.name = "Walks"
+    vault.entries = try session.entries()
+    vault.openLink(.init(identity: identity, name: vault.name, path: path))
+    let deadline = ContinuousClock.now + .seconds(5)
+    while (vault.current == nil || vault.busy) && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertEqual(vault.current?.path, path)
+    return vault
+  }
+
+  @MainActor func testLinkRestoresNoteDraftBeforeShowingDiskVersion() async throws {
+    let journal = Autosave.journalURL(identity: identity, path: "Note.md", directory: .applicationSupportDirectory)
+    let draft = Autosave.Draft(expected: "Earlier", value: "My change", identity: identity, path: "Note.md")
+    try PrivateFiles.write(draft, to: journal)
+    let vault = try await followLink(to: "Note.md")
+    XCTAssertEqual(vault.autosave?.value, "My change")
+    XCTAssertTrue(vault.conflict)
+    XCTAssertEqual(try Data(contentsOf: file), Data("Original".utf8))
+  }
+
+  @MainActor func testLinkRestoresUnsubmittedTaskBeforeOfferingAdd() async throws {
+    let path = "Packing.todotxt"
+    let list = root.appending(component: path)
+    try Data("Map".utf8).write(to: list)
+    let journal = Autosave.journalURL(identity: identity, path: path + "\0task", directory: .applicationSupportDirectory)
+    defer { try? FileManager.default.removeItem(at: journal) }
+    try TaskDraft.store(TaskDraft(value: "Ticket"), at: journal, identity: identity, path: path)
+    let vault = try await followLink(to: path)
+    XCTAssertTrue(vault.adding)
+    XCTAssertEqual(vault.taskText, "Ticket")
+    XCTAssertEqual(try TaskDraft.read(at: journal, source: vault.source)?.value, "Ticket")
+    XCTAssertEqual(try Data(contentsOf: list), Data("Map".utf8))
+  }
+}
