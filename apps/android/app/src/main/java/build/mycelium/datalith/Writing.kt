@@ -1,6 +1,10 @@
 package build.mycelium.datalith
 
+import android.view.View
+import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.ui.platform.LocalView
 import android.view.KeyEvent.*
 import android.view.inputmethod.InputConnectionWrapper
 import androidx.compose.ui.platform.InterceptPlatformTextInput
@@ -76,7 +80,7 @@ private data class Commands(
 )
 
 @Composable
-internal fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester) {
+private fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester, keyboard: WritingKeyboard) {
     val field = editor.field
     val current = Selection(field.text.toString(), field.selection)
     val scope = rememberCoroutineScope()
@@ -99,7 +103,8 @@ internal fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester) {
     val list = commands?.indentation
     val enabled = !vault.busy && !vault.showFiles && vault.canEdit
     fun perform(key: TextKey, link: LinkSuggestion? = null, action: NoteAction? = null) {
-        if (field.composition != null && key !in listOf(TextKey.FORMAT, TextKey.SHOW_KEYBOARD, TextKey.SAVE)) return
+        keyboard.finishWord(field)
+        val target = Selection(field.text.toString(), field.selection)
         when (key) {
             TextKey.UNDO -> editor.undo()
             TextKey.REDO -> editor.redo()
@@ -109,16 +114,22 @@ internal fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester) {
             TextKey.SAVE -> vault.finishEditing()
             else -> scope.launch {
                 val change = withContext(Dispatchers.Default) {
-                    if (link != null) runCatching { catalog?.acceptLink(path, current.source, current.start, link.path) }.getOrNull()
-                    else if (action != null) applyNoteAction(current.source, current.start, current.end, action)
-                    else current.edit(key, editor.markdown)
+                    if (link != null) runCatching { catalog?.acceptLink(path, target.source, target.start, link.path) }.getOrNull()
+                    else if (action != null) applyNoteAction(target.source, target.start, target.end, action)
+                    else target.edit(key, editor.markdown)
                 }
                 if (change != null && vault.editor === editor && !vault.busy && vault.canEdit &&
-                    field.composition == null && field.selection == current.range && field.text.toString() == current.source) editor.apply(change)
+                    field.composition == null && field.selection == target.range && field.text.toString() == target.source) editor.apply(change)
             }
         }
     }
-    if (enabled && editor.markdown) Commands(vault) {
+    if (enabled) Commands(vault) {
+        bind(KEYCODE_E, TextKey.DONE) { perform(TextKey.SAVE) }
+        if (!finding) {
+            if (editor.canUndo) bind(KEYCODE_Z, TextKey.UNDO) { perform(TextKey.UNDO) }
+            if (editor.canRedo) bind(KEYCODE_Z, TextKey.REDO, META_CTRL_ON or META_SHIFT_ON) { perform(TextKey.REDO) }
+        }
+        if (!editor.markdown) return@Commands
         bind(KEYCODE_F, TextKey.FIND_IN_NOTE) { perform(TextKey.FIND_IN_NOTE) }
         if (!finding) {
             bind(KEYCODE_B, TextKey.BOLD) { perform(TextKey.BOLD) }
@@ -217,7 +228,7 @@ internal fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester) {
             if (panel) command(TextKey.SHOW_KEYBOARD, "shortcuts", selected = true)
             else command(TextKey.FORMAT)
         }
-        IconButton(vault::finishEditing, Modifier.size(Tokens.rowAndroid).named(TextKey.SAVE)
+        IconButton({ perform(TextKey.SAVE) }, Modifier.size(Tokens.rowAndroid).named(TextKey.SAVE)
             .focusProperties { canFocus = false }, enabled = !vault.busy) {
             Pixel("check", tint = rgba(colors().accent))
         }
@@ -263,10 +274,32 @@ private fun FindText(field: TextFieldState, close: () -> Unit) {
     }
 }
 
-// Filtering the title out of a batch also clears its composing range. Finish Return
-// before the IME starts composing the first word of the body on the same connection.
-private class TitleConnection(input: InputConnection, private val vault: Vault) : InputConnectionWrapper(input, false) {
+private class WritingKeyboard(private val view: View) {
+    private var active: WritingConnection? = null
+
+    fun connect(input: InputConnection, vault: Vault) = WritingConnection(input, vault).also { active = it }
+
+    fun finishWord(field: TextFieldState) {
+        val connection = active ?: return
+        if (field.composition == null && !connection.batching) return
+        connection.finishWord(view)
+        active = null
+        view.context.getSystemService(InputMethodManager::class.java).restartInput(view)
+    }
+}
+
+private class WritingConnection(input: InputConnection, private val vault: Vault) : InputConnectionWrapper(input, true) {
     private var depth = 0
+    val batching get() = depth > 0
+
+    fun finishWord(view: View) {
+        finishComposingText()
+        while (depth > 0) endBatchEdit()
+        // Compose still accepts commits after closeConnection. Detach this batch so
+        // a late IME commit cannot replace the selection created by the command.
+        super.closeConnection()
+        setTarget(BaseInputConnection(view, true))
+    }
 
     override fun beginBatchEdit(): Boolean {
         depth++
@@ -279,6 +312,7 @@ private class TitleConnection(input: InputConnection, private val vault: Vault) 
     }
 
     override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+        // Finish Return before the first composing letters of the body in the same batch.
         val split = vault.naming && text?.toString() == "\n"
         val result = super.commitText(text, newCursorPosition)
         if (split) {
@@ -297,6 +331,8 @@ internal fun WritingPage(
     val scroll = rememberScrollState()
     val field = editor.field
     val naming = vault.naming
+    val view = LocalView.current
+    val session = remember(view, editor) { WritingKeyboard(view) }
     val input = remember(editor) {
         InputTransformation {
             if (!vault.naming) with(editor.input) { transformInput() }
@@ -376,8 +412,7 @@ internal fun WritingPage(
                 if (top > 0) Spacer(Modifier.height(with(density) { top.toDp() }))
                 InterceptPlatformTextInput({ request, next ->
                     next.startInputMethod { info ->
-                        val connection = request.createInputConnection(info)
-                        if (vault.naming) TitleConnection(connection, vault) else connection
+                        session.connect(request.createInputConnection(info), vault)
                     }
                 }) {
                     BasicTextField(field, Modifier.fillMaxWidth().focusRequester(focus)
@@ -407,7 +442,7 @@ internal fun WritingPage(
                     Text(reason)
                 }
             }
-            WritingBar(vault, editor, focus)
+            WritingBar(vault, editor, focus, session)
         }
     }
 }

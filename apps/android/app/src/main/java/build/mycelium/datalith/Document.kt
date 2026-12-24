@@ -93,11 +93,10 @@ fun Document(vault: Vault, wide: Boolean = false, open: () -> Unit = {}) {
         vault.shownId = vault.passageId
     }
     Commands(vault) {
-        if (vault.canEdit && file?.icon in listOf("note", "base")) {
-            bind(KEYCODE_E, if (editor == null) TextKey.EDIT else TextKey.DONE) {
+        if (editor == null && vault.canEdit && file?.icon in listOf("note", "base")) {
+            bind(KEYCODE_E, TextKey.EDIT) {
                 vault.showFiles = false
-                if (editor != null) vault.finishEditing()
-                else vault.beginEditing(if (file?.icon == "base") 0 else position.enter(state, blocks, headers, blockPadding))
+                vault.beginEditing(if (file?.icon == "base") 0 else position.enter(state, blocks, headers, blockPadding))
             }
         }
         if (isList) bind(KEYCODE_F, TextKey.SEARCH_LIST) { vault.showFiles = false; options.search = true }

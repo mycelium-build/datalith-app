@@ -2,10 +2,14 @@ package build.mycelium.datalith
 
 import android.content.Intent
 import android.net.Uri
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.core.net.toUri
 import androidx.test.platform.app.InstrumentationRegistry
@@ -13,6 +17,7 @@ import build.mycelium.datalith.core.*
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.*
@@ -67,6 +72,82 @@ class FinishingTest(private val tree: Uri) {
             }
             folder.list().filter { it.path.startsWith("$root/") }.forEach { folder.delete(it.path, folder.read(it.path)) }
             folder.delete(root, null)
+        }
+    }
+
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun writingCommandsSettleCompositionAndRejectLateCommits() = run(
+        listOf("Heading", "Bold", "Task", "Panel", "History", "Kanji").associate { "$it.md" to "" }
+    ) {
+        val fonts = Fonts(context)
+        lateinit var connect: () -> InputConnection
+        lateinit var input: InputConnection
+        compose.setContent {
+            InterceptPlatformTextInput({ request, _ ->
+                connect = { request.createInputConnection(EditorInfo()) }
+                input = connect()
+                awaitCancellation()
+            }) {
+                CompositionLocalProvider(LocalFonts provides fonts) { MaterialExpressiveTheme { Document(vault) } }
+            }
+        }
+        fun tap(key: TextKey) = compose.onNodeWithContentDescription(text(key)).performClick()
+        fun expect(value: String) {
+            await { vault.editor?.field?.text.toString() == value && vault.draft?.value == value }
+            compose.onNode(hasSetTextAction()).assertIsFocused().assertTextEquals(value)
+        }
+        fun command(key: TextKey, word: String, result: String) {
+            val retired = input
+            main { assertNotNull(vault.editor?.field?.composition) }
+            tap(key)
+            expect(result)
+            main {
+                assertNull(vault.editor?.field?.composition)
+                input = connect()
+                retired.commitText(word, 1)
+            }
+            expect(result)
+        }
+        for ((name, key, result) in listOf(
+            Triple("Heading", TextKey.HEADING, "# lake"),
+            Triple("Bold", TextKey.BOLD, "lake****"),
+            Triple("Task", TextKey.ADD_TASK, "- [ ] lake"),
+            Triple("Panel", TextKey.FORMAT, "lake"),
+            Triple("History", TextKey.HEADING, "# lake"),
+            Triple("Kanji", TextKey.HEADING, "# 湖")
+        )) {
+            select("$name.md")
+            main { vault.beginEditing(0) }
+            await { vault.editor != null && !vault.busy }
+            compose.onNode(hasSetTextAction()).assertIsFocused()
+            val word = if (name == "Kanji") "湖" else "lake"
+            main { assertTrue(input.setComposingText(word, 1)) }
+            expect(word)
+            command(key, word, result)
+            var formatted = result
+            if (name == "Panel") {
+                tap(TextKey.QUOTE)
+                formatted = "> lake"
+                expect(formatted)
+                tap(TextKey.SHOW_KEYBOARD)
+            }
+            if (name == "History") {
+                main { assertTrue(input.setComposingRegion(2, 6)) }
+                command(TextKey.UNDO, word, word)
+                main { assertTrue(input.setComposingRegion(0, 4)) }
+                command(TextKey.REDO, word, result)
+            }
+            val caret = if (name == "Bold") 6 else formatted.length
+            main {
+                assertEquals(TextRange(caret), vault.editor?.field?.selection)
+                assertTrue(input.commitText("s", 1))
+            }
+            val saved = formatted.substring(0, caret) + "s" + formatted.substring(caret)
+            expect(saved)
+            tap(TextKey.SAVE)
+            await { !vault.busy && !vault.editing }
+            folder.list()
+            assertArrayEquals(saved.toByteArray(), folder.read("$root/$name.md"))
         }
     }
 
