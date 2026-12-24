@@ -1437,6 +1437,11 @@ extension Entry {
         if stale, let provider, let session {
           observeDownload(entry, provider: provider, session: session)
         }
+        var parent = entry.parent
+        while !parent.isEmpty {
+          expanded.insert(parent)
+          parent = (parent as NSString).deletingLastPathComponent
+        }
         if external {
           sessionDefaults?.set(sessionKey, forKey: "lastVault")
           drawer = false
@@ -1465,13 +1470,6 @@ extension Entry {
         } else if hasBody || documentMode(preference: preferences.opening.mode, path: entry.path,
                                           readOnly: readOnly, created: creating) == .editing {
           beginEditing()
-        }
-        if !search.presented {
-          var parent = entry.parent
-          while !parent.isEmpty {
-            expanded.insert(parent)
-            parent = (parent as NSString).deletingLastPathComponent
-          }
         }
         drawer = false
       } catch {
