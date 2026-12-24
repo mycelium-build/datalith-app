@@ -30,16 +30,16 @@ struct ShareVault: Codable, Identifiable, Equatable {
       .filter { $0.id != "documentation" }
   }
 
-  func session() throws -> MobileVault {
+  func session() throws -> ShareSession {
     guard id != "documentation" else { throw VaultError.ReadOnly }
     var stale = false
     let root = try URL(resolvingBookmarkData: bookmark, options: .withoutUI, bookmarkDataIsStale: &stale)
     guard root.startAccessingSecurityScopedResource() else { throw VaultError.Unavailable }
-    let provider = Folder(root: root)
+    let provider = Folder(root: root, shareDirectory: SharedFile.directory)
     guard try root.resourceValues(forKeys: [.isWritableKey]).isWritable != false else {
       throw VaultError.ReadOnly
     }
-    return MobileVault(provider: provider, readOnly: false)
+    return ShareSession(folder: provider)
   }
 }
 
@@ -57,23 +57,86 @@ struct ShareDestination: Codable, Equatable {
   }
 }
 
+final class ShareSession: MobileVault, @unchecked Sendable {
+  private(set) var folder: Folder?
+
+  convenience init(folder: Folder) {
+    self.init(provider: folder, readOnly: false)
+    self.folder = folder
+  }
+}
+
+final class SharedFile {
+  enum Failure: Error { case tooLarge }
+
+  // This directory belongs only to the extension. A new process clears interrupted shares.
+  static let directory: URL = {
+    let url = URL.temporaryDirectory.appending(component: "DatalithShares", directoryHint: .isDirectory)
+    try? FileManager.default.removeItem(at: url)
+    return url
+  }()
+
+  let name: String
+  let url: URL
+
+  init(source: URL) throws {
+    let attributes = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+    guard attributes.isRegularFile == true, attributes.isSymbolicLink == false,
+      let size = attributes.fileSize, size >= 0 else { throw VaultError.Unavailable }
+    guard size <= sharedFileLimitBytes() else { throw Failure.tooLarge }
+    name = safeSharedFilename(filename: source.lastPathComponent)
+    url = Self.directory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+    do {
+      try FileManager.default.copyItem(at: source, to: url)
+      let copy = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+      guard copy.isRegularFile == true, copy.isSymbolicLink == false, copy.fileSize == size else {
+        throw VaultError.Unavailable
+      }
+    } catch {
+      try? FileManager.default.removeItem(at: url)
+      throw error
+    }
+  }
+
+  deinit { try? FileManager.default.removeItem(at: url) }
+
+  func save(in vault: ShareSession, folder: String, title: String) throws -> String {
+    let ext = (name as NSString).pathExtension.lowercased()
+    let plain = UTType(filenameExtension: ext)?.conforms(to: .plainText) == true
+      || ["md", "txt", "todotxt"].contains(ext)
+    guard let provider = vault.folder, invalidNameText(name: title) == nil else { throw VaultError.Unavailable }
+    if plain {
+      let kind: TextKey = ext == "todotxt" ? .newTasks : .newNote
+      guard let leaf = childName(kind: kind, input: title) else { throw VaultError.Unavailable }
+      let path = try vault.availableSharedPath(folder: folder, filename: leaf)
+      try provider.publishShare(path: path, from: url)
+      return path
+    }
+    let path = try vault.availableSharedPath(folder: folder, filename: name)
+    try provider.publishShare(path: path, from: url)
+    let link = sharedAttachmentMarkdown(filename: (path as NSString).lastPathComponent)
+    return try vault.saveSharedNote(folder: folder, title: title, content: link)
+  }
+}
+
 enum ShareContent {
   case body(String)
-  case file(String, Data, isText: Bool)
+  case file(SharedFile)
 
   var preview: String {
     switch self {
     case .body(let body): return body
-    case .file(let name, _, _): return name
+    case .file(let file): return file.name
     }
   }
 
-  func save(in vault: MobileVault, folder: String, title: String) throws -> String {
+  func save(in vault: ShareSession, folder: String, title: String) throws -> String {
     switch self {
     case .body(let body):
       return try vault.saveSharedNote(folder: folder, title: title, content: body)
-    case .file(let name, let data, let isText):
-      return try vault.saveSharedFile(folder: folder, title: title, filename: name, data: data, isText: isText)
+    case .file(let file):
+      return try file.save(in: vault, folder: folder, title: title)
     }
   }
 
@@ -83,7 +146,7 @@ enum ShareContent {
       guard url.isFileURL else { throw VaultError.Unavailable }
       let scoped = url.startAccessingSecurityScopedResource()
       defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-      return try file(at: url)
+      return try .file(SharedFile(source: url))
     }
     if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
       let url = try await url(provider)
@@ -105,7 +168,7 @@ enum ShareContent {
       provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
         guard let url else { continuation.resume(throwing: error ?? VaultError.Unavailable); return }
         // The temporary URL belongs to the provider only for this callback.
-        continuation.resume(with: Result { try file(at: url) })
+        continuation.resume(with: Result { try .file(SharedFile(source: url)) })
       }
     }
   }
@@ -117,13 +180,6 @@ enum ShareContent {
         else { continuation.resume(throwing: error ?? VaultError.Unavailable) }
       }
     }
-  }
-
-  private static func file(at url: URL) throws -> ShareContent {
-    let type = UTType(filenameExtension: url.pathExtension)
-    let plain = type?.conforms(to: .plainText) == true
-      || ["md", "txt", "todotxt"].contains(url.pathExtension.lowercased())
-    return .file(url.lastPathComponent, try Data(contentsOf: url), isText: plain)
   }
 }
 
@@ -198,6 +254,9 @@ struct ShareNote: View {
         guard let first = vaults.first else { throw VaultError.Unavailable }
         let last = ShareDestination.last(in: directory)
         selected = vaults.first { $0.id == last?.id }?.id ?? first.id
+      } catch SharedFile.Failure.tooLarge {
+        busy = false
+        self.error = text(key: .sharedFileTooLarge)
       } catch {
         busy = false
         self.error = text(key: content == nil ? .unsupported : .shareNeedsVault)

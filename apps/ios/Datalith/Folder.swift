@@ -76,6 +76,7 @@ final class Folder: DocumentProvider {
   let root: URL
   private let exclusiveRenaming: Bool?
   private let stageRecord: URL?
+  private let shareDirectory: URL?
 
   private let localRoot = OSAllocatedUnfairLock<URL?>(initialState: nil)
   var isLocal: Bool { localRoot.withLock { $0 != nil } }
@@ -90,7 +91,8 @@ final class Folder: DocumentProvider {
   private func available(_ item: URL) throws -> Bool { try cloud(item).status != .notDownloaded }
 
   init(
-    root: URL, stageRecord: URL? = nil, exclusiveRenaming: (URL) -> Bool? = Folder.volumeCapability,
+    root: URL, stageRecord: URL? = nil, shareDirectory: URL? = nil,
+    exclusiveRenaming: (URL) -> Bool? = Folder.volumeCapability,
     available: (@Sendable (URL) throws -> Bool)? = nil,
     rootUbiquity: (@Sendable (URL) throws -> Bool?)? = nil,
     cloud: (@Sendable (URL) throws -> CloudItem)? = nil,
@@ -113,6 +115,7 @@ final class Folder: DocumentProvider {
     self.root = root
     self.exclusiveRenaming = exclusiveRenaming(root)
     self.stageRecord = stageRecord
+    self.shareDirectory = shareDirectory
     refreshStorage()
     if let stageRecord { recoverStage(stageRecord) }
   }
@@ -395,6 +398,25 @@ final class Folder: DocumentProvider {
     try result.get()
   }
 
+  func publishShare(path: String, from source: URL) throws {
+    guard let shareDirectory else { throw VaultError.Unavailable }
+    let copy = shareDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: copy) }
+    try FileManager.default.copyItem(at: source, to: copy)
+    var coordination: NSError?
+    var result: Result<Void, Error> = .failure(VaultError.Unavailable)
+    NSFileCoordinator().coordinate(writingItemAt: try url(path), options: [], error: &coordination) { item in
+      result = Result {
+        let target = try destination(item, path: path)
+        guard renamex_np(copy.path, target, UInt32(RENAME_EXCL)) == 0 else {
+          throw errno == EEXIST ? VaultError.Conflict : VaultError.Unavailable
+        }
+      }
+    }
+    if let coordination { throw coordination }
+    try result.get()
+  }
+
   // URL.path can decompose accents. Keep the requested bytes for new directory entries.
   private func destination(_ item: URL, path: String) throws -> String {
     guard let leaf = path.split(separator: "/").last, item.lastPathComponent == leaf else {
@@ -412,7 +434,7 @@ final class Folder: DocumentProvider {
     } else {
       // Publish only complete bytes. A killed writer can leave a hidden staging file,
       // but never a partial document occupying the name required by Undo.
-      let parent = item.deletingLastPathComponent()
+      let parent = shareDirectory ?? item.deletingLastPathComponent()
       let reservation = try Stage(reserving: path, parent: parent)
       let staged = parent.appending(component: reservation.name).path
       if let stageRecord {

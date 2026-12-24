@@ -69,3 +69,34 @@ final class ShareNoteTests: XCTestCase {
     }
   }
 }
+
+extension ShareNoteTests {
+  func testFileSizeBeforeStagingAndExclusivePublication() async throws {
+    let source = directory.appending(component: "Sample.pdf")
+    let limit = sharedFileLimitBytes()
+    try Data("Header".utf8).write(to: source)
+    let handle = try FileHandle(forWritingTo: source)
+    try handle.truncate(atOffset: limit + 1)
+    let provider = NSItemProvider(object: source as NSURL)
+    do {
+      _ = try await ShareContent.load(provider)
+      XCTFail("Oversized share accepted")
+    } catch SharedFile.Failure.tooLarge {
+      XCTAssertTrue(text(key: .sharedFileTooLarge).contains("20 MB"))
+    }
+    XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.appending(path: "Inbox").path).isEmpty)
+    try handle.truncate(atOffset: limit)
+    try handle.close()
+    let content = try await ShareContent.load(provider)
+    guard case .file(let file) = content else { return XCTFail("Expected a file") }
+    XCTAssertEqual(file.url.deletingLastPathComponent().standardizedFileURL, SharedFile.directory.standardizedFileURL)
+    let session = try XCTUnwrap(ShareVault.read(from: directory).first).session()
+    let original = root.appending(path: "Inbox/Sample.pdf")
+    try Data("Keep".utf8).write(to: original)
+    _ = try content.save(in: session, folder: "Inbox", title: "Test")
+    XCTAssertEqual(try Data(contentsOf: original), Data("Keep".utf8))
+    XCTAssertTrue(FileManager.default.contentsEqual(atPath: source.path, andPath: root.appending(path: "Inbox/Sample 1.pdf").path))
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appending(path: "Inbox").path).sorted(),
+                   ["Sample 1.pdf", "Sample.pdf", "Test.md"])
+  }
+}
