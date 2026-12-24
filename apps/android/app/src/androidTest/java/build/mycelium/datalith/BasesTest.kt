@@ -55,19 +55,20 @@ class BasesTest {
         }
     }
 
-    @Test fun graphFirstUsesNotesAndExplainsTheDisabledView() = session { vault ->
+    @Test fun graphFirstUsesWikiAndAllowsSwitchingToNotes() = session { vault ->
         compose.runOnIdle { vault.documentation() }
         show(vault, "Overview.base")
-        val selected = hasText("Notes") and hasContentDescription(text(TextKey.VIEWS)) and isEnabled()
+        val selected = hasText("Wiki") and hasContentDescription(text(TextKey.VIEWS)) and isEnabled()
         await { compose.onAllNodes(selected).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(selected).performClick()
-        visible("Wiki")
-        compose.onNodeWithText("Wiki").assertIsNotEnabled()
-        compose.onNodeWithText(text(TextKey.GRAPH_NOT_AVAILABLE)).assertIsDisplayed()
-        compose.onNode(hasText("Notes") and hasClickAction() and !hasContentDescription(text(TextKey.VIEWS))).assertIsEnabled()
+        visible("Notes")
+        compose.onNode(hasText("Wiki") and hasAnyAncestor(isPopup())).assertIsEnabled()
+        compose.onNodeWithText(text(TextKey.GRAPH_NOT_AVAILABLE)).assertDoesNotExist()
+        compose.onNode(hasText("Notes") and hasClickAction() and !hasContentDescription(text(TextKey.VIEWS))).assertIsEnabled().performClick()
+        visible("category")
     }
 
-    @Test fun graphAloneHasAnExplanationInsteadOfAnError() = session { vault ->
+    @Test fun graphAloneRendersWithoutAnError() = session { vault ->
         compose.runOnIdle { vault.documentation() }
         await { !vault.busy && vault.indexState == IndexState.READY }
         val file = vault.entries.single { it.path == "Overview.base" }
@@ -77,10 +78,12 @@ class BasesTest {
                 MaterialExpressiveTheme { BasePage(vault, file, "views:\n  - type: graph\n    name: Wiki") }
             }
         }
-        visible(text(TextKey.GRAPH_NOT_AVAILABLE))
+        await { compose.onAllNodesWithTag("base-graph").fetchSemanticsNodes().isNotEmpty() }
+        button(TextKey.FIT_GRAPH).assertIsDisplayed()
+        compose.onNodeWithText(text(TextKey.GRAPH_NOT_AVAILABLE)).assertDoesNotExist()
         compose.onNodeWithText("Graph view").assertDoesNotExist()
         button(TextKey.VIEWS).performClick()
-        compose.onNode(hasText("Wiki") and !isEnabled()).assertIsDisplayed()
+        compose.onNode(hasText("Wiki") and hasAnyAncestor(isPopup())).assertIsEnabled().assertIsDisplayed()
     }
 
     @Test fun documentationViewsAndHorizontalScroll() = session { vault ->
@@ -127,7 +130,7 @@ class BasesTest {
     @Test fun wideDocumentationAtMaximumText() = session { vault ->
         compose.runOnIdle { vault.documentation() }
         show(vault, "Overview.base", expanded = true)
-        visible("Notes")
+        visible("Wiki")
         compose.onNodeWithText(text(TextKey.FILES)).assertIsDisplayed()
         button(TextKey.VIEWS).performClick()
         compose.onNode(hasText("Notes") and hasClickAction() and !hasContentDescription(text(TextKey.VIEWS))).performClick()
@@ -388,7 +391,7 @@ class BasesTest {
                 visible("Book")
                 compose.onNodeWithText("Book").performSemanticsAction(SemanticsActions.OnLongClick)
                 visible(text(TextKey.MOVE_TO))
-                compose.onNodeWithText("$root/B").performClick()
+                compose.onNode(hasText("$root/B") and hasAnyAncestor(isPopup())).performClick()
                 await { !vault.busy && vault.error != null }
                 assertEquals(text(TextKey.OCCUPIED_PATH) + occupied, vault.error)
                 assertNull(vault.lastEdit)
@@ -503,7 +506,7 @@ class BasesTest {
                 compose.runOnIdle { vault.open(tree) }
                 show(vault, base, expanded = true)
                 visible(text(TextKey.NEW_CARD))
-                val title = compose.onNode(hasText(base) and !hasClickAction()).assertIsDisplayed()
+                val title = compose.onNode(hasText(base) and hasClickAction() and !hasAnyAncestor(hasScrollToIndexAction())).assertIsDisplayed()
                 val selector = button(TextKey.VIEWS).assertIsDisplayed()
                 assertTrue(selector.fetchSemanticsNode().boundsInRoot.top >= title.fetchSemanticsNode().boundsInRoot.bottom)
                 button(TextKey.NEW_CARD).assertDoesNotExist()
@@ -555,7 +558,7 @@ class BasesTest {
                     visible(text(TextKey.MOVE_TO))
                 }
                 menu()
-                compose.onNodeWithText("Beta").performClick()
+                compose.onNode(hasText("Beta") and hasAnyAncestor(isPopup())).performClick()
                 await { !vault.busy && vault.lastEdit != null }
                 folder.list()
                 assertEquals(note.replace("Alpha", "\"Beta\""), String(folder.read(first)))
@@ -565,7 +568,7 @@ class BasesTest {
                 assertEquals(note, String(folder.read(first)))
                 visible("Alpha")
                 val before = vault.entries.map { it.path }.toSet()
-                compose.onNodeWithText(text(TextKey.NEW_CARD)).performClick()
+                compose.onNodeWithContentDescription(text(TextKey.NEW_CARD) + ", Alpha").performClick()
                 await { !vault.busy && vault.entries.any { it.path !in before } }
                 val path = vault.entries.single { it.path !in before }.path
                 created = path
@@ -584,7 +587,7 @@ class BasesTest {
         }
     }
 
-    @Test fun dragOnNameScrollsTheRestAndNeverOpensTheDrawer() {
+    @Test fun dragOnNameScrollsTheRestThenOpensTheDrawerAtTheLeftEdge() {
         val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
         val folder = Folder(compose.activity, tree)
         val id = UUID.randomUUID().toString()
@@ -610,9 +613,15 @@ class BasesTest {
                 name.assertIsDisplayed()
                 assertEquals(before, name.fetchSemanticsNode().positionInRoot)
                 compose.onNodeWithText("98765").assertIsNotDisplayed()
-                repeat(2) { name.performTouchInput { swipeRight() }; compose.waitForIdle() }
-                compose.onNodeWithText("98765").assertIsDisplayed()
+                name.performTouchInput { swipeRight() }
+                compose.waitForIdle()
                 assertFalse(vault.showFiles)
+                compose.onNodeWithText("98765").assertIsDisplayed()
+                assertEquals(0, vault.page.base("Pinned").horizontal.value)
+                val center = name.fetchSemanticsNode().boundsInRoot.center
+                compose.onRoot().performTouchInput { swipe(center, Offset(width * .82f, center.y), 250) }
+                await { vault.showFiles }
+                compose.onNodeWithText(text(TextKey.FILES)).assertIsDisplayed()
             }
         } finally {
             folder.list()
@@ -650,7 +659,7 @@ class BasesTest {
                 visible(title)
                 compose.onNodeWithText(title).performSemanticsAction(SemanticsActions.OnLongClick)
                 visible(text(TextKey.MOVE_TO))
-                compose.onNodeWithText("$root/Beta").performClick()
+                compose.onNode(hasText("$root/Beta") and hasAnyAncestor(isPopup())).performClick()
                 await { !vault.busy && vault.lastEdit != null }
                 fun verify(current: String, absent: String) {
                     assertFalse(vault.entries.any { it.path == "$absent.md" })

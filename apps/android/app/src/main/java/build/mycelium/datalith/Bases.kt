@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
@@ -26,13 +27,35 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
+import android.graphics.Typeface
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.text.font.FontWeight
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.*
 
 private const val PAGE = 32
 
 internal class BaseRows(val request: BaseRequest, val info: BaseInfo) {
+    val widths = FloatArray(info.columns.size)
+    suspend fun measure(regular: Typeface, bold: Typeface, heading: Float) {
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        fun width(value: String) = value.lineSequence().maxOf { paint.measureText(it) }
+        paint.typeface = bold
+        paint.textSize = heading
+        info.columns.forEachIndexed { i, column -> widths[i] = width(column.label) }
+        paint.textSize = 16f
+        for (index in 0 until info.count.toInt()) {
+            currentCoroutineContext().ensureActive()
+            row(index)?.cells?.forEachIndexed { i, cell ->
+                if (widths[i] < Tokens.measure.value * 2 / 3) {
+                    paint.typeface = if (info.columns[i].source == "file.name") bold else regular
+                    widths[i] = maxOf(widths[i], width(if (cell.links.isEmpty()) cell.text else cell.links.joinToString(", ") { it.label }))
+                }
+            }
+        }
+    }
+
     val groups = buildList {
         for (start in 0 until info.groupCount.toInt() step 128) addAll(request.groups(start.toUInt(), 128u))
     }
@@ -55,32 +78,38 @@ internal fun BaseIssue.description(): String {
 @Composable
 internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) {
     val catalog = vault.catalog
-    var name by remember { mutableStateOf<String?>(null) }
+    var name by vault.page::baseView
     var menu by remember { mutableStateOf(false) }
-    var boardPosition by remember(name) { mutableIntStateOf(0) }
-    val list = key(name) { rememberLazyListState() }
-    val horizontal = key(name) { rememberScrollState() }
     val generation = if (vault.editing) 0 else vault.generation
     val current = vault.cell
     val request = remember(catalog, name, source, generation) {
-        current?.page?.request ?: catalog?.baseView(source, name)
+        current?.page?.request ?: catalog?.graphView(source, name)
     }
     DisposableEffect(request) { onDispose { request?.cancel() } }
     var views by remember(request) { mutableStateOf(emptyList<BaseViewName>()) }
     var rows by remember(request) { mutableStateOf<BaseRows?>(null) }
     var problem by remember(request) { mutableStateOf<String?>(null) }
-    LaunchedEffect(request) {
+    val family = LocalFonts.current.family(TextKey.INTERFACE)
+    val resolver = LocalFontFamilyResolver.current
+    val regular = resolver.resolve(family).value as Typeface
+    val bold = resolver.resolve(family, FontWeight.Bold).value as Typeface
+    val fonts = LocalFonts.current
+    val heading = with(LocalDensity.current) { 16f * fonts.body(14).fontSize.toPx() / fonts.body(16).fontSize.toPx() }
+    LaunchedEffect(request, regular, bold, heading) {
         if (request == null) return@LaunchedEffect
         while (request.state() == BaseState.LOADING) delay(25)
         views = request.views()
-        val requested = views.firstOrNull { name == null || it.name == name }
-        if (requested?.kind == BaseKind.GRAPH) {
-            name = views.firstOrNull { it.kind != BaseKind.GRAPH }?.name
-            return@LaunchedEffect
-        }
         problem = request.issue()?.description()
         rows = withContext(Dispatchers.Default) {
-            request.info()?.let { BaseRows(request, it).also { page -> page.row(0) } }
+            request.info()?.let { info ->
+                BaseRows(request, info).also { page ->
+                    when (views.getOrNull(info.selected.toInt())?.kind) {
+                        BaseKind.TABLE -> page.measure(regular, bold, heading)
+                        BaseKind.GRAPH -> Unit
+                        else -> page.row(0)
+                    }
+                }
+            }
         }
     }
     val selected = views.getOrNull(rows?.info?.selected?.toInt() ?: 0)?.name
@@ -88,7 +117,7 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) 
     Column(Modifier.fillMaxSize()) {
         FlowRow(Modifier.fillMaxWidth().padding(start = Tokens.space4, top = Tokens.space4, end = Tokens.space2),
             itemVerticalAlignment = Alignment.CenterVertically) {
-            Title(file.title, Modifier.padding(vertical = Tokens.space2))
+            FileTitle(vault, file, Modifier.padding(vertical = Tokens.space1))
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                 TextButton({ menu = true }, Modifier.named(TextKey.VIEWS), enabled = views.isNotEmpty() && current == null && !vault.busy,
                     colors = neutralButtonColors()) {
@@ -97,20 +126,14 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) 
                 }
                 DropdownMenu(menu, { menu = false }) {
                     views.forEach { view ->
-                        val supported = view.kind != BaseKind.GRAPH
-                        DropdownMenuItem({
-                            Column {
-                                Text(view.name)
-                                if (!supported) Text(text(TextKey.GRAPH_NOT_AVAILABLE), style = LocalFonts.current.body(15))
-                            }
-                        }, { name = view.name; menu = false }, enabled = supported,
+                        DropdownMenuItem({ Text(view.name) }, { name = view.name; menu = false },
                             leadingIcon = { Pixel(when (view.kind) {
                                 BaseKind.TABLE -> "base"
                                 BaseKind.LIST -> "todo"
                                 BaseKind.CARDS -> "layout-dashboard"
                                 BaseKind.KANBAN -> "inbox"
                                 BaseKind.GRAPH -> "graph"
-                            }) }, trailingIcon = { if (supported && label == view.name) Pixel("check", tint = rgba(colors().accent)) })
+                            }) }, trailingIcon = { if (label == view.name) Pixel("check", tint = rgba(colors().accent)) })
                     }
                 }
             }
@@ -119,9 +142,6 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) 
         val page = rows
         when {
             vault.cacheWaiting || catalog?.cacheBusy() == true -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            views.isNotEmpty() && views.all { it.kind == BaseKind.GRAPH } -> {
-                Text(text(TextKey.GRAPH_NOT_AVAILABLE), Modifier.padding(Tokens.space4))
-            }
             problem != null || vault.indexState == IndexState.ERROR -> Column(Modifier.verticalScroll(rememberScrollState())
                 .padding(Tokens.space4).padding(bottom = Tokens.rowAndroid * 2)) {
                 Text(problem ?: text(TextKey.NO_CATALOG), Modifier.fillMaxWidth()
@@ -142,10 +162,13 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) 
             else -> key(name) {
                 if (page.info.omitted > 0uL) Text(showingText(page.info.count.toULong(), page.info.total),
                     Modifier.padding(Tokens.space3))
-                when (val kind = views[page.info.selected.toInt()].kind) {
-                    BaseKind.CARDS -> CardGrid(vault, page)
-                    BaseKind.KANBAN -> Board(vault, page, boardPosition) { boardPosition = it }
-                    else -> BaseRecords(vault, page, kind == BaseKind.TABLE, list, horizontal)
+                val view = views[page.info.selected.toInt()]
+                val place = vault.page.base(view.name)
+                when (val kind = view.kind) {
+                    BaseKind.CARDS -> CardGrid(vault, page, place)
+                    BaseKind.KANBAN -> Board(vault, page, place)
+                    BaseKind.GRAPH -> BaseGraph(vault, page)
+                    else -> BaseRecords(vault, page, kind == BaseKind.TABLE, place.list, place.horizontal)
                 }
             }
         }
@@ -166,9 +189,8 @@ private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: Lazy
     }
     val fonts = LocalFonts.current
     val em = with(LocalDensity.current) { fonts.body(16).fontSize.toDp() }
-    val natural = remember(columns, em) { columns.map {
-        if (it.source == "file.name" || it.source == "title") maxOf(Tokens.measure / 4, em * 11)
-        else maxOf(Tokens.rowAndroid * 2, em * 6)
+    val natural = remember(page, em) { page.widths.map {
+        (em * (it / 16f) + Tokens.space4 + Tokens.space1).coerceIn(Tokens.rowAndroid * 2, Tokens.measure * 2 / 3)
     } }
     val line = rgba(colors().hairline)
     val color = rgba(colors().surfaceSunken)
@@ -176,7 +198,16 @@ private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: Lazy
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screen = maxWidth
         val widths = remember(natural, screen, nameIndex) {
-            natural.mapIndexed { i, width -> if (i == nameIndex) minOf(screen * .42f, width) else width }
+            val left = natural.getOrNull(nameIndex)?.let { minOf(screen * .4f, it, Tokens.rowAndroid * 4) } ?: Tokens.rowAndroid
+            natural.mapIndexed { i, width -> if (i == nameIndex) left else minOf(width, maxOf(Tokens.space0, screen - left)) }
+        }
+        val density = LocalDensity.current
+        LaunchedEffect(vault.cell, widths) {
+            val input = vault.cell ?: return@LaunchedEffect
+            if (input.page == page && table) {
+                val x = widths.indices.filter { it < input.column && it != nameIndex }.fold(Tokens.space0) { a, i -> a + widths[i] }
+                horizontal.scrollTo(with(density) { x.roundToPx() })
+            }
         }
         val content = if (table) Modifier.reserveDrag(vault, horizontal).horizontalScroll(horizontal)
             .width(maxOf(screen, widths.fold(if (needsLink) Tokens.rowAndroid else Tokens.space0) { a, b -> a + b })) else Modifier.fillMaxWidth()
@@ -184,7 +215,7 @@ private fun BaseRecords(vault: Vault, page: BaseRows, table: Boolean, list: Lazy
             else Modifier.fillMaxWidth()
         Box(content.fillMaxHeight()) {
             LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = Tokens.rowAndroid * 2)) {
-                if (table) item {
+                if (table) stickyHeader {
                     TableLine(vault, horizontal, nameIndex, widths, line, Modifier.background(color)) { i ->
                         if (i >= 0) Text(columns[i].label, Modifier.padding(Tokens.space2),
                             style = fonts.body(14, bold = true), color = muted)
@@ -270,7 +301,7 @@ private fun TableLine(
         val x = left.roundToPx().toFloat()
         drawLine(line, Offset(x, 0f), Offset(x, size.height), Tokens.borderWidth.toPx())
     }, verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(left).reserveDrag(vault)) { cell(name) }
+        Box(Modifier.width(left).reserveDrag(vault, scroll)) { cell(name) }
         Box(Modifier.weight(1f).clipToBounds()) {
             Row(Modifier.fillMaxWidth().shift(scroll, -1).drawBehind {
                 var x = 0f
@@ -324,7 +355,7 @@ private fun BaseValue(vault: Vault, page: BaseRows, row: BaseRecord, index: Int,
     }
     val name = column.source == "file.name"
     val style = LocalFonts.current.body(16, bold = name)
-    val modifier = Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid).clickable(enabled = input == null && !vault.composing && !vault.busy) {
+    val modifier = Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid).clickable(enabled = (name || cell.editable && vault.canEdit) && input == null && !vault.composing && !vault.busy) {
         if (name) vault.openRow(row)
         else vault.beginCell(page, row, index)
     }.padding(Tokens.space2).wrapContentHeight()
