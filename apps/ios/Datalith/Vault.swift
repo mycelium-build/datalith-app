@@ -683,8 +683,10 @@ extension Entry {
 
   private(set) var backgroundTask = UIBackgroundTaskIdentifier.invalid
   private var flushing = false
+  private var pendingForeground = false
 
   private func endBackgroundTask() {
+    if pendingForeground && !busy && !flushing { foreground() }
     guard backgroundTask != .invalid else { return }
     UIApplication.shared.endBackgroundTask(backgroundTask)
     backgroundTask = .invalid
@@ -890,7 +892,9 @@ extension Entry {
   }
 
   func foreground() {
-    guard let session = core else { return }
+    pendingForeground = busy || flushing
+    guard !pendingForeground, let session = core else { return }
+    folder?.refreshStorage()
     let pending = indexing
     Task {
       if let file = current { await reread(file, session: session) }
@@ -996,7 +1000,7 @@ extension Entry {
         if state == .ready { verify(index) }
         if session != nil { await updateRecovery(index) }
         guard !Task.isCancelled else { return }
-        if let folder, let session, !readOnly {
+        if let folder, let session, !readOnly, !folder.isLocal {
           let paths = versionPaths
           let result = await Task.detached {
             folder.preserveVersions(in: session, paths: paths)
@@ -1708,27 +1712,57 @@ final class Folder: DocumentProvider {
   private let exclusiveRenaming: Bool?
   private let stageRecord: URL?
 
-  private let cloud: @Sendable (URL) throws -> CloudItem
+  private let localRoot = OSAllocatedUnfairLock<URL?>(initialState: nil)
+  var isLocal: Bool { localRoot.withLock { $0 != nil } }
+  private let rootUbiquity: @Sendable (URL) throws -> Bool?
+  private let itemMetadata: @Sendable (URL) throws -> CloudItem
   private let requestDownload: @Sendable (URL) throws -> Void
+
+  private func cloud(_ item: URL) throws -> CloudItem {
+    try isLocal ? CloudItem() : itemMetadata(item)
+  }
+
   private func available(_ item: URL) throws -> Bool { try cloud(item).status != .notDownloaded }
 
   init(
     root: URL, stageRecord: URL? = nil, exclusiveRenaming: (URL) -> Bool? = Folder.volumeCapability,
     available: (@Sendable (URL) throws -> Bool)? = nil,
-    cloud: @escaping @Sendable (URL) throws -> CloudItem = { try CloudItem.metadata($0) },
+    rootUbiquity: (@Sendable (URL) throws -> Bool?)? = nil,
+    cloud: (@Sendable (URL) throws -> CloudItem)? = nil,
     requestDownload: @escaping @Sendable (URL) throws -> Void = {
       try FileManager.default.startDownloadingUbiquitousItem(at: $0)
     }
   ) {
-    self.cloud = { item in
+    self.rootUbiquity = rootUbiquity ?? { url in
+      // An injected provider owns its availability and conflict checks.
+      guard available == nil && cloud == nil else { return nil }
+      return FileManager.default.isUbiquitousItem(at: url)
+    }
+    self.itemMetadata = { item in
       if let available, try !available(item) { return CloudItem(status: .notDownloaded) }
-      return try cloud(item)
+      return try cloud?(item) ?? CloudItem.metadata(item)
     }
     self.requestDownload = requestDownload
     self.root = root
     self.exclusiveRenaming = exclusiveRenaming(root)
     self.stageRecord = stageRecord
+    refreshStorage()
     if let stageRecord { recoverStage(stageRecord) }
+  }
+
+  func refreshStorage() {
+    // FileManager also returns false for a missing URL. Require an existing directory
+    // on a local volume, and never trust a link that can be redirected after the probe.
+    var url = root.resolvingSymlinksInPath()
+    url.removeAllCachedResourceValues()
+    let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .volumeIsLocalKey])
+    var original = root
+    original.removeAllCachedResourceValues()
+    let link = try? original.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink
+    let confirmed = values?.isDirectory == true && link == false
+      && values?.volumeIsLocal == true && (try? rootUbiquity(url)) == false
+    let resolved = confirmed ? url : nil
+    localRoot.withLock { $0 = resolved }
   }
 
   private func recoverStage(_ record: URL) {
@@ -1838,8 +1872,8 @@ final class Folder: DocumentProvider {
     return (copies, failed)
   }
 
-  private func document(_ item: URL, path: String) -> DocumentInfo {
-    let metadata = try? cloud(item)
+  private func document(_ item: URL, path: String, localFolder: Bool) -> DocumentInfo {
+    let metadata = localFolder ? CloudItem() : try? itemMetadata(item)
     let local = metadata != nil && metadata?.status != .notDownloaded
     var entry = DocumentInfo(
       path: path, folder: false, available: local, canRecreate: exclusiveRenaming)
@@ -1857,7 +1891,7 @@ final class Folder: DocumentProvider {
     }
     // The generation covers in-place changes. It is only meaningful on the same volume and inode.
     var info = stat()
-    guard local, !FileManager.default.isUbiquitousItem(at: item),
+    guard local, localFolder || !FileManager.default.isUbiquitousItem(at: item),
       let values = try? item.resourceValues(forKeys: [.generationIdentifierKey, .volumeIsLocalKey]),
       values.volumeIsLocal == true,
       let generation = values.generationIdentifier as? Data, !generation.isEmpty,
@@ -1876,11 +1910,10 @@ final class Folder: DocumentProvider {
   func list() throws -> [DocumentInfo] {
     try coordinatedRead(root) { root in
       var entries: [DocumentInfo] = []
+      let localFolder = localRoot.withLock { $0 } == root.resolvingSymlinksInPath()
+      var keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .isHiddenKey]
+      if !localFolder { keys.insert(.ubiquitousItemDownloadingStatusKey) }
       func visit(_ dir: URL, prefix: String) throws {
-        let keys: Set<URLResourceKey> = [
-          .isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey, .isHiddenKey,
-          .ubiquitousItemDownloadingStatusKey,
-        ]
         for child in try FileManager.default.contentsOfDirectory(
           at: dir, includingPropertiesForKeys: Array(keys), options: [])
         {
@@ -1900,7 +1933,7 @@ final class Folder: DocumentProvider {
             entries.append(DocumentInfo(path: path, folder: true, canRecreate: exclusiveRenaming))
             try visit(child, prefix: path + "/")
           } else if info.isRegularFile == true {
-            entries.append(document(child, path: path))
+            entries.append(document(child, path: path, localFolder: localFolder))
           }
         }
       }
@@ -1960,7 +1993,7 @@ final class Folder: DocumentProvider {
   }
 
   private func checkWritable(_ item: URL) throws {
-    let metadata = try cloud(item)
+    let metadata = try itemMetadata(item)
     if let status = metadata.status, status != .current {
       throw VaultError.Unavailable
     }

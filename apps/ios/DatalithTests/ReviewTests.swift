@@ -21,6 +21,58 @@ final class ReviewTests: XCTestCase {
     try FileManager.default.removeItem(at: root)
   }
 
+  @MainActor func testLocalListingChecksOnlyTheRootUntilForeground() throws {
+    let subfolder = root.appending(component: "Nested")
+    try FileManager.default.createDirectory(at: subfolder, withIntermediateDirectories: false)
+    try Data().write(to: subfolder.appending(component: "Other.md"))
+    let remote = OSAllocatedUnfairLock(initialState: false)
+    let probes = OSAllocatedUnfairLock(initialState: [String]())
+    let folder = Folder(
+      root: root, rootUbiquity: { url in
+        probes.withLock { $0.append(url.lastPathComponent) }
+        return remote.withLock { $0 }
+      }, cloud: { url in
+        probes.withLock { $0.append(url.lastPathComponent) }
+        return CloudItem(status: .notDownloaded)
+      })
+    let core = MobileVault(provider: folder, readOnly: false)
+    let vault = Vault(core: core, identity: identity, folder: folder)
+    XCTAssertEqual(try folder.list().filter { !$0.folder && $0.available }.count, 2)
+    XCTAssertEqual(try folder.read(path: "Note.md"), Data("Original".utf8))
+    remote.withLock { $0 = true }
+    vault.busy = true
+    vault.foreground()
+    XCTAssertEqual(try folder.list().filter { !$0.folder && $0.available }.count, 2)
+    XCTAssertEqual(probes.withLock { $0 }, [root.lastPathComponent])
+    vault.busy = false
+    XCTAssertEqual(try folder.list().filter { !$0.folder && !$0.available }.count, 2)
+    XCTAssertEqual(probes.withLock { $0.sorted() },
+      [root.lastPathComponent, root.lastPathComponent, "Note.md", "Other.md"].sorted())
+    XCTAssertThrowsError(try folder.read(path: "Note.md"))
+  }
+
+  func testCloudAndUnknownRootsKeepFileChecks() throws {
+    let probes: [@Sendable (URL) throws -> Bool?] = [
+      { _ in true }, { _ in nil }, { _ in throw VaultError.Unavailable },
+    ]
+    for probe in probes {
+      let folder = Folder(
+        root: root, rootUbiquity: probe, cloud: { _ in CloudItem(status: .notDownloaded) })
+      XCTAssertEqual(try folder.list().first?.available, false)
+      XCTAssertThrowsError(try folder.read(path: "Note.md"))
+    }
+  }
+
+  func testLinkToLocalFolderKeepsFileChecks() throws {
+    let link = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root)
+    defer { try? FileManager.default.removeItem(at: link) }
+    let folder = Folder(
+      root: link, rootUbiquity: { _ in false }, cloud: { _ in CloudItem(status: .notDownloaded) })
+    XCTAssertFalse(folder.isLocal)
+    XCTAssertThrowsError(try folder.read(path: "Note.md"))
+  }
+
   @MainActor private func openNote(_ provider: Folder) async throws -> Vault {
     let core = MobileVault(provider: provider, readOnly: false)
     let vault = Vault(core: core, identity: identity, folder: provider)
