@@ -24,11 +24,6 @@ final class KeyboardTests: XCTestCase {
     let button = app.buttons[action].firstMatch
     XCTAssertTrue(button.waitForExistence(timeout: 20))
     button.tap()
-    if action == "Create" {
-      let create = app.buttons["New note"].firstMatch
-      XCTAssertTrue(create.waitForExistence(timeout: 5))
-      create.tap()
-    }
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
     return file
   }

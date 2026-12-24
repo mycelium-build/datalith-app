@@ -185,7 +185,7 @@ struct Drawer: View {
           if stack { Spacer() }
           if !vault.readOnly && !vault.editing {
             Menu {
-              ForEach([TextKey.newNote, .newFolder, .newTasks, .newBase], id: \.self) { key in
+              ForEach([TextKey.newFolder, .newTasks, .newBase], id: \.self) { key in
                 Button {
                   create(key, at: "")
                 } label: {
@@ -194,7 +194,7 @@ struct Drawer: View {
                   } icon: {
                     Pixel(
                       key == .newFolder
-                        ? "folder" : key == .newBase ? "base" : key == .newTasks ? "todo" : "note"
+                        ? "folder" : key == .newBase ? "base" : "todo"
                     ).image
                   }
                 }
@@ -225,6 +225,8 @@ struct Drawer: View {
               }
             } label: {
               Pixel("plus").frame(width: Tokens.rowIos, height: Tokens.rowIos)
+            } primaryAction: {
+              create(.newNote, at: "")
             }
             .menuOrder(.fixed).accessibilityLabel(text(key: .create))
           }

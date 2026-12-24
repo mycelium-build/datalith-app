@@ -35,6 +35,15 @@ final class GestureTests: XCTestCase {
     add(image)
   }
 
+  func testHoldCreateForOtherTypes() throws {
+    try open()
+    button("Create").press(forDuration: 0.8)
+    for name in ["New folder", "New todo list", "New base"] {
+      XCTAssertTrue(button(name).isEnabled)
+    }
+    keep("create")
+  }
+
   func testFileRowAndCopyPath() throws {
     try open()
     button("Plans").tap()
