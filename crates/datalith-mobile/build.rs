@@ -1,9 +1,6 @@
 //! Validate the bundled themes and keep just the inputs to the mobile colour roles.
 const _: Option<&str> = option_env!("DATALITH_MOBILE_INPUTS");
 
-#[path = "../../scripts/bundle_docs.rs"]
-mod bundle_docs;
-
 use serde_json::Value;
 use std::{fmt::Write as _, fs, path::Path};
 
@@ -11,7 +8,6 @@ use std::{fmt::Write as _, fs, path::Path};
 mod notices;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=DATALITH_MOBILE_INPUTS");
-    bundle_docs::bundle_docs()?;
     notices::bundle()?;
     notices::revision();
     let root = Path::new("../../assets/themes");

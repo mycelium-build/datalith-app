@@ -17,3 +17,29 @@ fn the_documentation_opens_on_its_welcome_note() {
         note.text
     );
 }
+
+#[test]
+fn mobile_guides_link_only_to_bundled_pages() {
+    use datalith_mobile::{documentation_file, documentation_paths, link_path};
+    let files = documentation_paths();
+    for path in &files {
+        assert!(!path.starts_with("cli/") && !path.starts_with("ai/"));
+        if !path.ends_with(".md") || path.starts_with("examples/") {
+            continue;
+        }
+        let source = documentation_file(path).expect("bundled guide");
+        for link in source.split("[[").skip(1) {
+            let target = link
+                .split("]]")
+                .next()
+                .unwrap_or("")
+                .split('|')
+                .next()
+                .unwrap_or("");
+            assert!(
+                link_path(&files, path, target).is_some(),
+                "{path} -> {target}"
+            );
+        }
+    }
+}

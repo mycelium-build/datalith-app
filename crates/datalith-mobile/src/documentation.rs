@@ -6,7 +6,40 @@ use std::sync::OnceLock;
 use datalith_vault::environment::{self, VaultEnvironment};
 use datalith_vault::source::{self, EmbeddedVault};
 
-include!(concat!(env!("OUT_DIR"), "/docs_vault.rs"));
+// Only the sample library and graph are common to both documentation vaults.
+macro_rules! mobile_docs {
+    ($($page:literal),*; $($example:literal),* $(,)?) => {
+        &[
+            $(($page, include_bytes!(concat!("docs/", $page)))),*,
+            $(($example, include_bytes!(concat!("../../../docs/vault/", $example)))),*,
+        ]
+    };
+}
+
+const DOCS_FILES: &[(&str, &[u8])] = mobile_docs!(
+    "Welcome.md",
+    "Basics.md",
+    "Search.md",
+    "Settings.md",
+    "formats/Markdown.md",
+    "formats/Properties.md",
+    "formats/TodoTxt.md",
+    "formats/Bases.md",
+    "Tour.todotxt";
+    "Overview.base",
+    "examples/bases/Library.base",
+    "examples/bases/notes/covers/atomic-habits.png",
+    "examples/bases/notes/covers/deep-work.png",
+    "examples/bases/notes/covers/pragmatic-programmer.png",
+    "examples/bases/notes/covers/slow-productivity.png",
+    "examples/bases/notes/covers/thinking-in-systems.png",
+    "examples/bases/notes/projects/Atomic Habits.md",
+    "examples/bases/notes/projects/Deep Work.md",
+    "examples/bases/notes/projects/Reading Queue.md",
+    "examples/bases/notes/reading/Slow Productivity.md",
+    "examples/bases/notes/reading/The Pragmatic Programmer.md",
+    "examples/bases/notes/reading/Thinking in Systems.md",
+);
 pub const DOCUMENTATION: EmbeddedVault =
     EmbeddedVault::new("documentation", "Datalith Documentation", DOCS_FILES);
 /// The note the documentation opens on, as on the desktop's first launch.
