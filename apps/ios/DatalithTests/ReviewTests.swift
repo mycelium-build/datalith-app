@@ -206,6 +206,42 @@ final class ReviewTests: XCTestCase {
     XCTAssertTrue(alert.actions.contains { $0.title == text(key: .keepCopy) })
   }
 
+  @MainActor func testRefusedWriteOffersRecoveryWithoutClaimingConflict() async throws {
+    let folder = Folder(root: root, rootUbiquity: { _ in false }, cloud: { _ in
+      throw VaultError.Unavailable
+    })
+    let vault = try await openNote(folder)
+    vault.autosave?.edit("Mine")
+    vault.finishEditing()
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(vault.autosave?.failure, .Unavailable)
+    XCTAssertTrue(Autosave.hasDraft(identity: identity, path: "Note.md"))
+    let window = try showDocument(vault)
+    defer { window.isHidden = true }
+    let alert = try await waitForAlert(window)
+    XCTAssertEqual(alert.title, text(key: .saveFailed))
+    XCTAssertTrue(alert.actions.contains { $0.title == text(key: .keepCopy) })
+  }
+
+  @MainActor func testRefusedTaskWriteReportsSaveFailure() async throws {
+    let path = "List.todotxt"
+    try Data().write(to: root.appending(component: path))
+    let folder = Folder(root: root, rootUbiquity: { _ in false }, cloud: { _ in
+      throw VaultError.Unavailable
+    })
+    let core = MobileVault(provider: folder, readOnly: false)
+    let vault = Vault(core: core, identity: identity, folder: folder)
+    vault.current = try XCTUnwrap(try core.entries().first { $0.path == path })
+    vault.taskDraft = TaskDraft()
+    defer { vault.taskDraft = nil }
+    vault.taskText = "Pain"
+    vault.taskDraft?.submit()
+    vault.saveSubmitted()
+    while vault.busy { await Task.yield() }
+    XCTAssertEqual(vault.error, text(key: .taskEditFailed))
+    XCTAssertEqual(vault.taskDraft?.queued, ["Pain"])
+  }
+
   @MainActor private func saveCopy(_ vault: Vault, originalExists: Bool) async throws {
     let editor = try XCTUnwrap(vault.autosave)
     editor.edit("My changes")

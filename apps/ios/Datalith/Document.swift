@@ -253,7 +253,7 @@ struct Document: View {
       if vault.composing { focused = true }
     }
     .alert(
-      text(key: .conflict),
+      text(key: vault.autosave?.failure == .Conflict ? .conflict : .saveFailed),
       isPresented: Binding(
         get: {
           vault.conflict && !searching && !vault.taskEditing && !vault.lostAccess

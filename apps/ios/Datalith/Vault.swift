@@ -1432,7 +1432,7 @@ extension Entry {
         }
       } catch {
         failedSave += 1
-        self.error = text(key: (error as? VaultError) == .Conflict ? .conflict : .unavailable)
+        self.error = text(key: (error as? VaultError) == .Conflict ? .conflict : .taskEditFailed)
       }
     }
   }
