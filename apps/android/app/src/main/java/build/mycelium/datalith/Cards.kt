@@ -165,7 +165,7 @@ internal fun Board(vault: Vault, page: BaseRows, place: BasePosition) {
                         TextButton({ vault.createCard(page, index) }, Modifier.fillMaxWidth().semantics { contentDescription = label },
                             colors = neutralButtonColors(), enabled = !vault.busy && reason == null) {
                             Pixel("plus", Tokens.iconSm)
-                            Text(text(TextKey.NEW_CARD), Modifier.padding(start = Tokens.space2))
+                            Text(text(TextKey.NEW), Modifier.padding(start = Tokens.space2))
                         }
                         if (reason != null) Text(reason, style = LocalFonts.current.body(14), color = rgba(colors().textMuted))
                     }

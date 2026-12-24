@@ -505,7 +505,7 @@ class BasesTest {
             session { vault ->
                 compose.runOnIdle { vault.open(tree) }
                 show(vault, base, expanded = true)
-                visible(text(TextKey.NEW_CARD))
+                visible(text(TextKey.NEW))
                 val title = compose.onNode(hasText(base) and hasClickAction() and !hasAnyAncestor(hasScrollToIndexAction())).assertIsDisplayed()
                 val selector = button(TextKey.VIEWS).assertIsDisplayed()
                 assertTrue(selector.fetchSemanticsNode().boundsInRoot.top >= title.fetchSemanticsNode().boundsInRoot.bottom)
