@@ -56,9 +56,17 @@ struct Recent: Codable, Identifiable {
     }
     for url in urls where url.pathExtension == "draft" {
       guard let data = try? Data(contentsOf: url),
-        let draft = try? JSONDecoder().decode(Autosave.Draft.self, from: data),
+        var draft = try? JSONDecoder().decode(Autosave.Draft.self, from: data),
         draft.identity == id, draft.path != nil, draft.renamingTo != nil || draft.renamedFrom != nil
       else { continue }
+      // The journal can move before its contents are checkpointed at the new path.
+      if let target = draft.renamingTo,
+        url.lastPathComponent == Autosave.journalURL(identity: id, path: target, directory: directory).lastPathComponent
+      {
+        draft.renamedFrom = draft.path
+        draft.path = target
+        draft.renamingTo = nil
+      }
       return (url, draft)
     }
     return nil
@@ -1153,7 +1161,27 @@ extension Entry {
           await indexing?.value
           let tree = try await Task.detached { try session.entries() }.value
           entries = tree
-          let path = Self.titleEntry(in: tree, original: original, target: draft.renamingTo)?.path ?? original
+          if let target = draft.renamingTo, let entry = tree.first(where: { $0.path == original }) {
+            // Keep the pending journal intact until the catalog has published the move.
+            provider.titleRename.withLock { $0 = (original, target) }
+            defer { provider.titleRename.withLock { $0 = nil } }
+            do {
+              guard let catalog, !entry.folder, await prepare([original]) else { throw VaultError.Unavailable }
+              let source = try await Task.detached { try session.readText(path: original) }.value
+              guard source.utf8.elementsEqual(draft.expected.utf8) else { throw VaultError.Conflict }
+              let action = FileOperation.rename(entry, (target as NSString).lastPathComponent)
+              let (_, failures) = try await apply(action, in: session, catalog: catalog)
+              updateState()
+              await updateRecovery(catalog)
+              if !failures.isEmpty && relocationPaths.isEmpty {
+                error = ([text(key: .partialFailure)] + failures).joined(separator: "\n")
+              }
+            } catch {
+              self.error = Self.titleError(error, target: target)
+            }
+            entries = try await Task.detached { try session.entries() }.value
+          }
+          let path = Self.titleEntry(in: entries, original: original, target: draft.renamingTo)?.path ?? original
           _ = try Autosave.moveJournal(identity: recent.id, from: url, to: path)
           sessionDefaults?.removeObject(forKey: "newTitle:" + recent.id + "/" + (draft.renamedFrom ?? original))
           recovered = path
@@ -1404,6 +1432,11 @@ extension Entry {
     tree.first { $0.path == original } ?? tree.first { $0.path == target }
   }
 
+  private static func titleError(_ error: Error, target: String) -> String {
+    if (error as? VaultError) == .Conflict { return text(key: .occupiedPath) + target }
+    return text(key: .unavailable) + "\n" + target
+  }
+
   func submitTitle() {
     guard !busy, let current, let value = newTitle else { return }
     if value == current.title || value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1425,19 +1458,23 @@ extension Entry {
     if case .rename(let file, let name) = action, newTitle != nil {
       if autosave == nil { startEditing(near: nil, missing: false) }
       guard let writer = autosave else { return }
-      newTitle = nil
       let target = file.parent.isEmpty ? name : file.parent + "/" + name
-      guard target != file.path else { return }
-      do { try writer.beginRename(to: target) } catch {
-        self.error = text(key: .unavailable)
+      guard target != file.path else {
+        newTitle = nil
         return
       }
+      do { try writer.beginRename(to: target) } catch {
+        self.error = Self.titleError(error, target: target)
+        return
+      }
+      newTitle = nil
       titleWriter = writer
     }
     busy = true
     cancelDownload()
     Task { @MainActor in
       var confirmed: String?
+      var renameFailure: Error = VaultError.Unavailable
       defer {
         if let writer = titleWriter, let target = writer.renamingTo {
           folder?.titleRename.withLock { $0 = nil }
@@ -1447,6 +1484,7 @@ extension Entry {
               ?? fileTree(files: [path], folders: []).first { $0.path == path }
           } ?? Self.titleEntry(in: entries, original: original, target: target)
           if let item { current = item }
+          if item?.path == original { error = Self.titleError(renameFailure, target: target) }
           writer.finishRename(at: item?.path ?? original)
         }
         busy = false
@@ -1548,8 +1586,8 @@ extension Entry {
           }
           entries = remaining
         }
-        if let target = titleWriter?.renamingTo, (error as? VaultError) == .Conflict {
-          self.error = text(key: .occupiedPath) + target
+        if titleWriter != nil {
+          renameFailure = error
         } else {
           self.error = text(
             key: (error as? VaultError) == .UnlistedChildren ? .unlistedChildren : .unavailable)
