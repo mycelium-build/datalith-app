@@ -261,6 +261,7 @@ private final class DrawerFrame {
 
 private struct DrawerOffset: AnimatableModifier {
   var x: CGFloat
+  let width: CGFloat
   let frame: DrawerFrame
   var animatableData: CGFloat {
     get { x }
@@ -270,7 +271,8 @@ private struct DrawerOffset: AnimatableModifier {
     }
   }
   func body(content: Content) -> some View {
-    content.offset(x: x)
+    // Test the animated position so the last frame also clears the leading safe area.
+    content.offset(x: x).opacity(x <= -width ? 0 : 1)
   }
 }
 
@@ -360,7 +362,7 @@ struct SlidingDrawer: View {
             }
           }
           .frame(width: width)
-          .modifier(DrawerOffset(x: fade ? 0 : position - width, frame: displayed))
+          .modifier(DrawerOffset(x: fade ? 0 : position - width, width: width, frame: displayed))
           .opacity(fade && !vault.drawer ? 0 : 1)
           .allowsHitTesting(vault.drawer)
           .accessibilityElement(children: .contain)
@@ -400,6 +402,7 @@ struct SlidingDrawer: View {
         }
       )
       .onChange(of: geo.size) {
+        displayed = DrawerFrame()
         origin = nil
         drag = nil
       }
