@@ -14,6 +14,7 @@ pub struct Palette {
     pub hairline: u32,
     pub selection: u32,
     pub warning: u32,
+    pub highlight: u32,
     pub danger: u32,
     pub prio_a_ink: u32,
     pub prio_b_ink: u32,
@@ -177,6 +178,7 @@ impl Inputs<'_> {
             hairline: self.hairline,
             selection: self.selection,
             warning: self.warning,
+            highlight: (self.yellow & 0xffff_ff00) | 0x59,
             danger: self.danger,
             prio_a_ink: ink(self.red),
             prio_b_ink: ink(self.yellow),
@@ -270,6 +272,16 @@ pub fn choose_theme(dark: bool, expected: Option<String>, name: String) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn search_matches_keep_body_text_readable() {
+        for dark in [false, true] {
+            let colors = palette(dark);
+            assert_eq!(colors.highlight & 255, 0x59);
+            let marked = mix(colors.surface, colors.highlight, 89. / 255.);
+            assert!(contrast(colors.text, marked) >= 4.5);
+        }
+    }
+
     #[test]
     fn small_text_has_a_readable_option() {
         for variant in built_in_themes() {

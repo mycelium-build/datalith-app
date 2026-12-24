@@ -482,6 +482,15 @@ mod tests {
     }
 
     #[test]
+    fn search_highlight_uses_yellow_even_with_a_warning_override() {
+        let item =
+            serde_json::json!({"colors": {"base.yellow": "#fa0", "warning.background": "#fedcba"}});
+        let colors = resolve("Example", "Light", &item, &mut Vec::new()).colors;
+        assert_eq!(colors.highlight, 0xffaa_0059);
+        assert_eq!(colors.warning, 0xfedc_baff);
+    }
+
+    #[test]
     fn warning_uses_the_desktop_background_override() {
         let warning = |colors: Value| {
             let item = serde_json::json!({"colors": colors});
