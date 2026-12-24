@@ -183,6 +183,7 @@ pub enum TextKey {
     MoveNodeDown,
     RestoredDraft,
     GraphNotAvailable,
+    SaveFailed,
 }
 
 #[uniffi::export]
@@ -380,6 +381,7 @@ pub fn text(key: TextKey) -> String {
             "This draft was restored from a backup. What do you want to keep?"
         }
         TextKey::GraphNotAvailable => "Graph view is not available on mobile yet.",
+        TextKey::SaveFailed => "Your changes could not be saved. What do you want to keep?",
     })
 }
 
