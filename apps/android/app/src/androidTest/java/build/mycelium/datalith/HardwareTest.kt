@@ -64,6 +64,15 @@ class HardwareTest(private val tree: Uri) {
         compose.waitForIdle()
     }
 
+    @Test fun windowForwardsSystemShortcutRequest() {
+        compose.waitUntil(20_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle {
+            val groups = mutableListOf<KeyboardShortcutGroup>()
+            compose.activity.window.callback.onProvideKeyboardShortcuts(groups, null, -1)
+            assertTrue(groups.flatMap { it.items }.any { it.label.toString() == text(TextKey.SEARCH) })
+        }
+    }
+
     @Test fun hardwarePhraseAndNewIntent() {
         compose.waitUntil(20_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(text(TextKey.SEARCH) in help())

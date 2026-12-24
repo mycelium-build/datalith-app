@@ -38,6 +38,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val callback = window.callback
         window.callback = object : android.view.Window.Callback by callback {
+            override fun onProvideKeyboardShortcuts(
+                data: MutableList<android.view.KeyboardShortcutGroup>, menu: android.view.Menu?, deviceId: Int,
+            ) = this@MainActivity.onProvideKeyboardShortcuts(data, menu, deviceId)
+
             override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
                 shortcuts.dispatch(event) || callback.dispatchKeyEvent(event)
         }
