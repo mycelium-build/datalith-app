@@ -1721,7 +1721,7 @@ final class Folder: DocumentProvider {
 
   private let localRoot = OSAllocatedUnfairLock<URL?>(initialState: nil)
   var isLocal: Bool { localRoot.withLock { $0 != nil } }
-  private let rootUbiquity: @Sendable (URL) throws -> Bool?
+  let rootUbiquity: @Sendable (URL) throws -> Bool?
   private let itemMetadata: @Sendable (URL) throws -> CloudItem
   private let requestDownload: @Sendable (URL) throws -> Void
 
@@ -1743,7 +1743,9 @@ final class Folder: DocumentProvider {
     self.rootUbiquity = rootUbiquity ?? { url in
       // An injected provider owns its availability and conflict checks.
       guard available == nil && cloud == nil else { return nil }
-      return FileManager.default.isUbiquitousItem(at: url)
+      // Local directories can omit the key. A failed resource query must still propagate.
+      let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isUbiquitousItemKey])
+      return values.isUbiquitousItem ?? FileManager.default.isUbiquitousItem(at: url)
     }
     self.itemMetadata = { item in
       if let available, try !available(item) { return CloudItem(status: .notDownloaded) }
@@ -1758,8 +1760,7 @@ final class Folder: DocumentProvider {
   }
 
   func refreshStorage() {
-    // FileManager also returns false for a missing URL. Require an existing directory
-    // on a local volume, and never trust a link that can be redirected after the probe.
+    // Require an existing directory on a local volume and reject redirectable links.
     var url = root.resolvingSymlinksInPath()
     url.removeAllCachedResourceValues()
     let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .volumeIsLocalKey])

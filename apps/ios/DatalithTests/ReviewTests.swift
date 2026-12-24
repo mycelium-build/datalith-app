@@ -156,6 +156,13 @@ final class ReviewTests: XCTestCase {
     return vault
   }
 
+  func testDefaultRootProbeDoesNotReportMissingFolderAsLocal() throws {
+    let folder = Folder(root: root)
+    XCTAssertTrue(folder.isLocal)
+    let missing = root.appending(component: "Missing")
+    XCTAssertNotEqual(try? folder.rootUbiquity(missing), false)
+  }
+
   @MainActor private func saveCopy(_ vault: Vault, originalExists: Bool) async throws {
     let editor = try XCTUnwrap(vault.autosave)
     editor.edit("My changes")
