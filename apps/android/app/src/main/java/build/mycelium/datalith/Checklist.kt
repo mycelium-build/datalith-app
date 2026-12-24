@@ -22,7 +22,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import build.mycelium.datalith.core.*
 import java.time.LocalDate
 
-fun LazyListScope.checklist(vault: Vault, source: String, options: TaskOptions, list: TaskList, highlighted: Int?) {
+fun LazyListScope.checklist(vault: Vault, source: String, options: TaskOptions, list: TaskList) {
     item {
         Column(Modifier.padding(horizontal = Tokens.space4, vertical = Tokens.space2)
             .semantics { liveRegion = LiveRegionMode.Polite }) {
@@ -46,8 +46,8 @@ fun LazyListScope.checklist(vault: Vault, source: String, options: TaskOptions, 
             if (list.rows.isEmpty()) Text(text(TextKey.NO_TASKS))
         }
     }
-    itemsIndexed(list.rows, key = { _, row -> row.line.toLong() }) { index, row ->
-        Column(Modifier.animateItem().passage(highlighted == index + 2)) {
+    itemsIndexed(list.rows, key = { _, row -> row.line.toLong() }) { _, row ->
+        Column(Modifier.animateItem()) {
             TaskItem(row, vault, source, options)
             HorizontalDivider(color = rgba(colors().hairline))
         }
@@ -98,11 +98,11 @@ private fun TaskItem(row: TaskRow, vault: Vault, source: String, options: TaskOp
                 onLongClick = { menu = TextKey.EDIT_TASK },
                 onClick = { if (vault.source == source) vault.beginTask(row.line) })
                 .heightIn(min = Tokens.rowAndroid).padding(vertical = Tokens.space3)) {
-                Text(row.description, style = fonts.body(),
+                Text(marked(row.description), style = fonts.body(),
                     color = rgba(palette.text).copy(alpha = if (row.done) Tokens.opacityDone else 1f),
                     textDecoration = if (row.done) TextDecoration.LineThrough else null)
-                if (row.tags.isNotEmpty()) Text(row.tags, color = rgba(palette.textMuted), style = fonts.body(14))
-                if (row.date.isNotEmpty()) Text(row.date, color = rgba(palette.textMuted), style = fonts.body(14))
+                if (row.tags.isNotEmpty()) Text(marked(row.tags), color = rgba(palette.textMuted), style = fonts.body(14))
+                if (row.date.isNotEmpty()) Text(marked(row.date), color = rgba(palette.textMuted), style = fonts.body(14))
             }
             if (menu != null) TaskActions(vault, source, row, options, menu) { menu = it }
         }

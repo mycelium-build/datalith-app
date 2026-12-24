@@ -116,7 +116,7 @@ class Fonts(context: Context) {
 }
 
 @Composable
-fun Title(value: String, modifier: Modifier = Modifier, level: Int = 0, serif: Boolean = false) {
+fun Title(value: String, modifier: Modifier = Modifier, level: Int = 0, serif: Boolean = false, underlined: Boolean = false) {
     val style = LocalFonts.current.title(level, serif)
     val measure = rememberTextMeasurer()
     val screen = LocalDensity.current
@@ -144,7 +144,8 @@ fun Title(value: String, modifier: Modifier = Modifier, level: Int = 0, serif: B
         }
         // An unbroken name wider than the screen at the minimum size stays readable by scrolling.
         Text(lines, Modifier.horizontalScroll(rememberScrollState()).semantics { text = AnnotatedString(value) },
-            style = fitted, softWrap = false)
+            style = fitted, softWrap = false,
+            textDecoration = if (underlined) androidx.compose.ui.text.style.TextDecoration.Underline else null)
     }
 }
 

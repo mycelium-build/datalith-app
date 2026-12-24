@@ -20,68 +20,117 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import build.mycelium.datalith.core.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.platform.LocalFocusManager
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SearchSheet(vault: Vault) {
+    val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
+    ModalBottomSheet(onDismissRequest = vault::closeSearch, sheetState = sheet, containerColor = rgba(colors().surface)) {
+        Search(vault, false)
+    }
+}
 
 @Composable
-fun Search(vault: Vault, close: () -> Unit) {
+internal fun Search(vault: Vault, wide: Boolean) {
     val term = vault.query.trim()
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    fun open(hit: RankedHit) {
+    val manager = LocalFocusManager.current
+    val entries = vault.entries
+    val state = vault.indexState
+    var names by remember(term, entries) { mutableStateOf<List<Entry>?>(null) }
+    var failure by remember(term, state) { mutableStateOf<TextKey?>(null) }
+    val content = term.codePointCount(0, term.length) >= 3
+    fun open(item: Entry, hit: RankedHit? = null) {
+        vault.pendingReturn = null
+        manager.clearFocus()
         keyboard?.hide()
-        vault.openHit(hit)
+        vault.openResult(item, hit, wide)
     }
-    BackHandler(onBack = close)
-    LaunchedEffect(Unit) {
-        focus.requestFocus()
-        keyboard?.show()
+    fun submit() {
+        if (term.isEmpty() || !vault.searching || term != vault.query.trim()) return
+        val first = names?.firstOrNull()
+        val hit = vault.results?.firstOrNull()
+        if (first != null) open(first)
+        else if (names != null && hit != null) open(hit.item, hit)
+        else vault.pendingReturn = term
     }
-    LaunchedEffect(term, vault.indexState, vault.generation) {
-        if (term.length < 3 || vault.indexState != IndexState.READY || vault.results != null) return@LaunchedEffect
-        try {
-            val hits = vault.search(term)
-            if (vault.query.trim() == term && vault.indexState == IndexState.READY) vault.results = hits
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            vault.error = text(TextKey.UNAVAILABLE)
-            close()
+    BackHandler(onBack = vault::closeSearch)
+    LaunchedEffect(Unit) { focus.requestFocus(); keyboard?.show() }
+    LaunchedEffect(term, entries, state, vault.generation, vault.catalog) {
+        if (term.isEmpty()) return@LaunchedEffect
+        val found = withContext(Dispatchers.Default) { searchNames(entries, term) }
+        if (vault.query.trim() != term) return@LaunchedEffect
+        names = found
+        if (vault.pendingReturn == term && found.isNotEmpty()) return@LaunchedEffect submit()
+        if (content && state == IndexState.READY && vault.results == null) {
+            try {
+                val hits = vault.search(term).filter { it.highlights.isNotEmpty() }.take(25)
+                if (term != vault.query.trim() || vault.indexState != state) return@LaunchedEffect
+                vault.results = hits
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: VaultException.Indexing) {
+                failure = TextKey.INDEXING
+            } catch (_: Exception) {
+                failure = TextKey.UNAVAILABLE
+            }
         }
+        if (vault.pendingReturn == term && !vault.results.isNullOrEmpty()) submit()
+        else if (!content || state != IndexState.LOADING) vault.pendingReturn = null
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-        val hits = vault.results
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = key(term) { rememberLazyListState() }) {
-            when {
-                term.isEmpty() -> Unit
-                term.length < 3 -> item { Text(text(TextKey.KEEP_TYPING), Modifier.padding(Tokens.space4)) }
-                vault.indexState == IndexState.LOADING -> item { Text(text(TextKey.INDEXING), Modifier.padding(Tokens.space4)) }
-                vault.indexState == IndexState.ERROR -> item { Text(text(TextKey.UNAVAILABLE), Modifier.padding(Tokens.space4)) }
-                vault.indexState == IndexState.EMPTY || hits?.isEmpty() == true ->
-                    item { Text(text(TextKey.NO_RESULTS), Modifier.padding(Tokens.space4)) }
-                hits == null -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                else -> items(hits, key = { it.item.path }) { result ->
-                    SearchResult(result) { open(result) }
+    Column(Modifier.fillMaxSize().imePadding()) {
+        val hits = if (content) vault.results else emptyList()
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = vault.searchPosition, reverseLayout = true) {
+            if (term.isNotEmpty()) {
+                items(names.orEmpty(), key = { "name:" + it.path }) { item ->
+                    SearchResult(item, null) { open(item) }
+                }
+                items(hits.orEmpty(), key = { "text:" + it.item.path }) { hit ->
+                    SearchResult(hit.item, hit) { open(hit.item, hit) }
+                }
+                if (names?.isEmpty() == true && hits.isNullOrEmpty()) item {
+                    val status = when {
+                        failure != null -> failure
+                        content && state == IndexState.LOADING -> TextKey.INDEXING
+                        content && state == IndexState.ERROR -> TextKey.UNAVAILABLE
+                        hits != null || state == IndexState.EMPTY -> TextKey.NO_RESULTS
+                        else -> null
+                    }
+                    if (status != null) Text(text(status), Modifier.padding(Tokens.space4))
+                    else LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
         }
-        if (vault.verifying) LinearProgressIndicator(Modifier.fillMaxWidth().named(TextKey.INDEXING))
-        if (vault.skipped.isNotEmpty()) Text(text(TextKey.UNAVAILABLE) + " " + vault.skipped.size,
+        if (term.isNotEmpty() && vault.verifying) LinearProgressIndicator(Modifier.fillMaxWidth().named(TextKey.INDEXING))
+        if (term.isNotEmpty() && vault.skipped.isNotEmpty()) Text(text(TextKey.UNAVAILABLE) + " " + vault.skipped.size,
             Modifier.padding(horizontal = Tokens.space4), style = LocalFonts.current.body(14))
         Row(Modifier.padding(Tokens.space3), verticalAlignment = Alignment.CenterVertically) {
-            Tool(TextKey.BACK, "arrow-left", action = close)
-            OutlinedTextField(vault.query, { vault.interaction(); vault.query = it; vault.results = null },
-                Modifier.weight(1f).focusRequester(focus), singleLine = true, shape = RectangleShape,
+            OutlinedTextField(vault.query, {
+                vault.interaction()
+                vault.searchPosition = LazyListState()
+                vault.pendingReturn = null
+                vault.results = null
+                vault.query = it
+            }, Modifier.weight(1f).focusRequester(focus), singleLine = true, shape = RectangleShape,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { hits?.firstOrNull()?.let(::open) }),
+                keyboardActions = KeyboardActions(onSearch = { submit() }),
                 placeholder = { Text(text(TextKey.SEARCH)) })
+            TextButton(vault::closeSearch) { Text(text(TextKey.CANCEL)) }
         }
     }
 }
 
 @Composable
-private fun SearchResult(hit: RankedHit, open: () -> Unit) {
+private fun SearchResult(item: Entry, hit: RankedHit?, open: () -> Unit) {
     val muted = rgba(colors().textMuted)
-    val selection = rgba(colors().selection)
+    val selection = rgba(colors().warning).copy(alpha = .3f)
     val snippet = remember(hit, selection) {
+        if (hit == null) return@remember null
         val highlight = SpanStyle(background = selection, fontWeight = FontWeight.SemiBold)
         buildAnnotatedString {
             append(hit.snippet)
@@ -90,9 +139,9 @@ private fun SearchResult(hit: RankedHit, open: () -> Unit) {
             }
         }
     }
-    ListItem(onClick = open, leadingContent = { Pixel(hit.item.icon) },
+    ListItem(onClick = open, leadingContent = { Pixel(item.icon) },
         trailingContent = {
-            Surface(shape = if (LocalSquare.current) RectangleShape else CircleShape, color = rgba(colors().surfaceSunken)) {
+            if (hit != null) Surface(shape = if (LocalSquare.current) RectangleShape else CircleShape, color = rgba(colors().surfaceSunken)) {
                 val score = hit.displayScore.toString()
                 Text(score, Modifier.padding(horizontal = Tokens.space2, vertical = Tokens.spaceHalf),
                     color = muted, style = MaterialTheme.typography.labelSmall)
@@ -100,12 +149,12 @@ private fun SearchResult(hit: RankedHit, open: () -> Unit) {
         },
         supportingContent = {
             Column {
-                if (hit.item.parent.isNotEmpty()) Text(hit.item.parent, color = muted)
-                Text(snippet)
+                if (item.parent.isNotEmpty()) Text(item.parent, color = muted)
+                if (snippet != null) Text(snippet)
             }
         }
     ) {
-        Text(hit.item.title, style = LocalFonts.current.body(bold = true))
+        Text(item.title, style = LocalFonts.current.body(bold = true))
     }
 }
 

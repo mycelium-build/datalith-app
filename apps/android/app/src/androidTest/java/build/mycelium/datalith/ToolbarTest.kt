@@ -54,6 +54,9 @@ class ToolbarTest {
             hide()
             list.performScrollToIndex(0)
             compose.onNodeWithText(name).performTouchInput { click() }
+            compose.onNodeWithText(text(TextKey.FIND_IN_NOTE)).assertIsDisplayed()
+            compose.onNodeWithText(text(TextKey.FIND_IN_NOTE)).performClick()
+            compose.onNodeWithContentDescription(text(TextKey.CLOSE)).performClick()
             hide()
             list.performScrollToIndex(80)
             compose.waitForIdle()

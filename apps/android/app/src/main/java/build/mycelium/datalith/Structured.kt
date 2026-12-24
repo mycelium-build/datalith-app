@@ -9,6 +9,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -74,45 +75,45 @@ internal fun ReaderModel.readerIndex(paragraph: Int): Int {
 }
 
 internal fun LazyListScope.structured(
-    vault: Vault, source: String, model: ReaderModel, rows: List<BodyRow>, images: Images, highlighted: Int?, tap: ReadingTap?,
+    vault: Vault, source: String, model: ReaderModel, rows: List<BodyRow>, images: Images, tap: ReadingTap?,
 ) {
     val margin = Tokens.space4 + Tokens.space1
     if (model.hasProperties) item {
-        Column(Modifier.passage(highlighted == 1).fillMaxWidth().padding(horizontal = margin, vertical = Tokens.space2)
+        Column(Modifier.fillMaxWidth().padding(horizontal = margin, vertical = Tokens.space2)
             .background(rgba(colors().surfaceSunken)).padding(Tokens.space4)) {
             model.propertyError?.let { Text(text(TextKey.PROPERTIES_ERROR) + "\n" + it) }
+            var part = 0
+            CompositionLocalProvider(LocalRow provides 1) {
             model.properties.forEach { property ->
-                Text(property.name, style = LocalFonts.current.body(14), color = rgba(colors().textMuted))
+                Text(marked(property.name, part++), style = LocalFonts.current.body(14), color = rgba(colors().textMuted))
                 property.values.forEach { value ->
                     val target = (value as? NoteValue.Link)?.destination
-                    val label = when (value) {
-                        is NoteValue.Text -> value.value
-                        is NoteValue.Numeric -> value.value
-                        is NoteValue.Flag -> value.value.toString()
-                        is NoteValue.Link -> value.label
-                    }
+                    val label = value.labelText()
+                    val current = part++
                     val link = target?.let { annotation(vault, it) }
                     SelectionContainer {
-                        Text(buildAnnotatedString {
+                        Text(marked(buildAnnotatedString {
                             if (property.list) append("• ")
                             if (link != null) withLink(link) { append(label) } else append(label)
-                        }, Modifier.padding(bottom = Tokens.space2), style = LocalFonts.current.body(15))
+                        }, current), Modifier.padding(bottom = Tokens.space2), style = LocalFonts.current.body(15))
                     }
                 }
             }
         }
+    }
     }
     if (rows.isEmpty()) item {
         Text(text(TextKey.EMPTY_MARKDOWN), Modifier.padding(margin), color = rgba(colors().textMuted))
     }
     val headers = if (model.hasProperties) 2 else 1
     itemsIndexed(rows) { index, row ->
+        CompositionLocalProvider(LocalRow provides index + headers) {
         val palette = colors()
         val bar = rgba(if (row.callout) palette.accent else palette.textMuted)
         val quote = if (row.quote) Modifier.background(rgba(palette.surfaceSunken)).drawBehind {
             drawLine(bar, Offset.Zero, Offset(0f, size.height), Tokens.focusWidth.toPx())
         }.padding(horizontal = Tokens.space3) else Modifier
-        Row(Modifier.passage(highlighted == index + headers).fillMaxWidth()
+        Row(Modifier.fillMaxWidth()
             .padding(horizontal = margin).padding(start = (Tokens.space4 + Tokens.space1) * row.indent).then(quote)) {
             val check = row.check
             if (check != null) {
@@ -146,6 +147,7 @@ internal fun LazyListScope.structured(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -153,13 +155,18 @@ private fun Table(vault: Vault, table: BlockContent.Table, images: Images, tap: 
     val scroll = rememberScrollState()
     val color = rgba(colors().hairline)
     Column(Modifier.fillMaxWidth().reserveDrag(vault, scroll).horizontalScroll(scroll)) {
+        var part = 0
         (listOf(table.headers) + table.rows).forEachIndexed { index, cells ->
             Row(Modifier.height(IntrinsicSize.Min)) {
                 cells.forEach { spans ->
                     Column(Modifier.width(Tokens.measure / 4).fillMaxHeight().border(Tokens.borderWidth, color)
                         .padding(Tokens.space2)) {
+                        val start = part
+                        part += 1 + spans.count { it.media != null }
+                        CompositionLocalProvider(LocalPart provides start) {
                         RichText(vault, spans, images, LocalFonts.current.body(15, TextKey.READING, index == 0),
                             tap.takeUnless { spans.any { it.link != null } })
+                        }
                     }
                 }
             }
@@ -188,12 +195,14 @@ internal fun annotation(vault: Vault, target: Destination): LinkAnnotation {
 private fun RichText(vault: Vault, spans: List<NoteSpan>, images: Images, style: TextStyle, tap: ReadingTap?) {
     val fonts = LocalFonts.current
     val palette = colors()
+    var part = LocalPart.current
     var builder = AnnotatedString.Builder()
     for (span in spans) {
         val media = span.media
         if (media != null) {
             val previous = builder.toAnnotatedString()
-            if (previous.isNotEmpty()) ReadingText(previous, style, tap)
+            if (previous.isNotEmpty()) ReadingText(previous, style, tap, part)
+            part++
             builder = AnnotatedString.Builder()
             Media(vault, images, media, span.value)
             continue
@@ -216,5 +225,5 @@ private fun RichText(vault: Vault, spans: List<NoteSpan>, images: Images, style:
             }
         }
     }
-    if (builder.length > 0) ReadingText(builder.toAnnotatedString(), style, tap)
+    if (builder.length > 0) ReadingText(builder.toAnnotatedString(), style, tap, part)
 }

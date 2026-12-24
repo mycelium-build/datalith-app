@@ -15,26 +15,25 @@ import build.mycelium.datalith.core.Paragraph
 import build.mycelium.datalith.core.Reading
 import build.mycelium.datalith.core.TextKey
 
-fun LazyListScope.note(vault: Vault, reading: Reading, highlighted: Int?) {
+fun LazyListScope.note(vault: Vault, reading: Reading) {
     val margin = Tokens.space4 + Tokens.space1
     if (reading.properties.isNotEmpty()) item {
-        Column(Modifier.passage(highlighted == 1).fillMaxWidth().padding(horizontal = margin, vertical = Tokens.space2)
+        Column(Modifier.fillMaxWidth().padding(horizontal = margin, vertical = Tokens.space2)
             .background(rgba(colors().surfaceSunken)).padding(horizontal = Tokens.space4)) {
             reading.properties.forEach { property ->
                 Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid).padding(vertical = Tokens.space3)) {
-                    Text(property.name, Modifier.weight(1f), style = LocalFonts.current.body(15), color = rgba(colors().textMuted))
-                    Text(property.value, Modifier.weight(1.5f), style = LocalFonts.current.body(15),
+                    Text(marked(property.name), Modifier.weight(1f), style = LocalFonts.current.body(15), color = rgba(colors().textMuted))
+                    Text(marked(property.value), Modifier.weight(1.5f), style = LocalFonts.current.body(15),
                         textAlign = androidx.compose.ui.text.style.TextAlign.End)
                 }
             }
         }
     }
-    val headers = if (reading.properties.isEmpty()) 1 else 2
-    itemsIndexed(reading.paragraphs) { index, paragraph ->
+    itemsIndexed(reading.paragraphs) { _, paragraph ->
         val fonts = LocalFonts.current
         val style = if (paragraph.heading > 0u) fonts.title(paragraph.heading.toInt(), fonts.serifHeadings)
             else fonts.body(role = TextKey.READING)
-        Text(formatted(vault, paragraph), style = style, modifier = Modifier.passage(highlighted == index + headers).fillMaxWidth()
+        Text(marked(formatted(vault, paragraph)), style = style, modifier = Modifier.fillMaxWidth()
             .padding(horizontal = margin, vertical = Tokens.space2)
             .then(if (paragraph.code) Modifier.background(rgba(colors().surfaceSunken)).padding(Tokens.space3) else Modifier))
     }

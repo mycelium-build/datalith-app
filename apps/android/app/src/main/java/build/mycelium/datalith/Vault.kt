@@ -205,7 +205,13 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     var name by mutableStateOf("")
     var current by mutableStateOf<Entry?>(null)
     var entries by mutableStateOf(emptyList<Entry>())
-    var source by mutableStateOf("")
+    private var content by mutableStateOf("")
+    var source: String
+        get() = content
+        set(value) {
+            if (value != content) passage = null
+            content = value
+        }
     var error by mutableStateOf<String?>(null)
     var failedSave by mutableIntStateOf(0)
     val hasHistory get() = back.isNotEmpty()
@@ -227,6 +233,18 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     var passage by mutableStateOf<RankedHit?>(null)
     var results by mutableStateOf<List<RankedHit>?>(null)
     var searching by mutableStateOf(false)
+    internal var searchPosition = androidx.compose.foundation.lazy.LazyListState()
+    internal var pendingReturn: String? = null
+    internal var passageQuery = ""
+    internal var passageId by mutableIntStateOf(0)
+    internal var shownId = 0
+
+    fun closeSearch() {
+        searching = false
+        pendingReturn = null
+        passageId++
+        passage = null
+    }
     internal var editor by mutableStateOf<Editor?>(null)
         private set
     internal var draft by mutableStateOf<Draft?>(null)
@@ -258,7 +276,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     private var deadline: Long? = null
     private val writing = Mutex()
     private val identity get() = activeTree?.toString() ?: "documentation"
-    internal val positions = mutableMapOf<String, Pair<Int, Int>>()
+    internal var page by mutableStateOf(Page())
     private fun rememberFile() {
         prefs.edit {
             putString("last", identity)
@@ -329,8 +347,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     var lastRevealed: String? = null
     var showFiles by mutableStateOf(false)
     val expanded = mutableStateListOf<String>()
-    val back = mutableStateListOf<Entry>()
-    val forward = mutableStateListOf<Entry>()
+    internal val back = mutableStateListOf<Visit>()
+    internal val forward = mutableStateListOf<Visit>()
     val readOnly get() = folder?.writable != true
     var recents by mutableStateOf(
         JSONArray(prefs.getString("trees", "[]")).let { list ->
@@ -447,7 +465,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         editor = null
         definitionOriginal = null
         lastEdit = null
-        positions.clear()
+        page = Page()
         lastRevealed = null
         generation++
         undoOptions = emptyList()
@@ -479,7 +497,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         forward.clear()
         showFiles = false
         deleted = null
-        searching = false
+        closeSearch()
+        searchPosition = androidx.compose.foundation.lazy.LazyListState()
         query = ""
         passage = null
     }
@@ -665,10 +684,17 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         guarded(index) { index.search(query) }
     }
 
-    fun openHit(hit: RankedHit) = perform {
-        display(hit.item, 0)
-        passage = hit
-        searching = false
+    fun openResult(entry: Entry, hit: RankedHit?, wide: Boolean) = perform {
+        val token = passageId
+        val term = query
+        if (!wide) searching = false
+        display(entry, 0)
+        if (token == passageId && current == entry) {
+            passageId++
+            passageQuery = term
+            passage = hit
+            if (hit != null) page.tasks.reset()
+        }
     }
 
     fun follow(target: String) = perform {
@@ -678,8 +704,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         entries.find { it.path == path }?.let { display(it, 0) } ?: run { error = text(TextKey.UNAVAILABLE) }
     }
 
-    fun previous() { back.lastOrNull()?.let { select(it, -1) } }
-    fun next() { forward.lastOrNull()?.let { select(it, 1) } }
+    fun previous() { back.lastOrNull()?.let { select(it.entry, -1) } }
+    fun next() { forward.lastOrNull()?.let { select(it.entry, 1) } }
 
     fun select(entry: Entry, travel: Int = 0) = perform { display(entry, travel) }
 
@@ -695,16 +721,16 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         val pending = pendingNote?.takeIf { it.path == entry.path && it.input == Input.NOTE && !conflict }
         val content = pending?.value ?: if (entry.icon == "image") "" else withContext(Dispatchers.IO) { read(entry.path) }
         unavailable = null
-        current?.takeIf { it != entry }?.let {
+        current?.takeIf { it != entry || travel != 0 }?.let {
             if (travel == 0) {
-                back.add(it)
+                back.add(Visit(it, page)); page = Page()
                 forward.clear()
             } else {
                 val from = if (travel < 0) back else forward
                 val to = if (travel < 0) forward else back
-                to.add(it)
+                to.add(Visit(it, page))
                 repeat(kotlin.math.abs(travel) - 1) { to.add(from.removeAt(from.lastIndex)) }
-                from.removeAt(from.lastIndex)
+                page = from.removeAt(from.lastIndex).page
             }
         }
         passage = null
@@ -714,8 +740,10 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             error = text(TextKey.READ_ONLY) + "\n" + text(TextKey.RENAME) + " · " + entry.path
         }
         lastEdit = null
-        reveal(entry)
-        rememberFolders()
+        if (!searching) {
+            reveal(entry)
+            rememberFolders()
+        }
         rememberFile()
         showFiles = false
         if (allowEditing && canEdit && !composing &&
@@ -1327,7 +1355,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         if (kind == TextKey.NEW_NOTE) {
             if (creating) return@perform
             val path = moveTarget(requireNotNull(childName(kind, name)), parent)
-            current?.let { back.add(it); forward.clear() }
+            current?.let { back.add(Visit(it, page)); page = Page(); forward.clear() }
             val active = Draft(path, "", name, Input.NAME)
             pendingNote = active
             checkpoint(active)
@@ -1335,7 +1363,11 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         } else {
             val path = mutate { it.createItem(parent, kind, name) }
             if (parent.isNotEmpty() && parent !in expanded) expanded.add(parent)
-            entries.find { it.path == path && it.readable }?.let { display(it, 0) }
+            val child = entries.find { it.path == path }
+            if (child?.folder == true) {
+                if (path !in expanded) expanded.add(path)
+                rememberFolders()
+            } else if (child?.openable == true) display(child, 0)
         }
     }
 
@@ -1358,7 +1390,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         }
         val byPath = entries.associateBy { it.path }
         for (stack in listOf(back, forward)) {
-            val mapped = stack.mapNotNull { byPath[newPath(it.path)] }
+            val mapped = stack.mapNotNull { visit -> byPath[newPath(visit.entry.path)]?.let { visit.copy(entry = it) } }
             stack.clear()
             stack.addAll(mapped)
         }
@@ -1392,11 +1424,12 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             val remaining = entries.mapTo(mutableSetOf()) { it.path }
             if (before.any { (it.path == item.path || it.path.startsWith(item.path + "/")) && it.path !in remaining }) {
                 deleted = item
-                back.removeAll { it.path !in remaining }
-                forward.removeAll { it.path !in remaining }
+                back.removeAll { it.entry.path !in remaining }
+                forward.removeAll { it.entry.path !in remaining }
                 expanded.removeAll { it !in remaining }
                 if (current?.path !in remaining) {
                     current = null
+                    page = Page()
                     source = ""
                     rememberFile()
                 }
@@ -1406,8 +1439,9 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
 
     fun undoDelete(option: UndoOption) = perform {
         try {
-            mutateIndexed { index -> index.undoDeleteById(option.id) }
+            val path = mutateIndexed { index -> index.undoDeleteById(option.id) }
             deleted = null
+            entries.firstOrNull { it.path == path && it.openable }?.let { display(it, 0) }
         } catch (e: VaultException) {
             val latest = undoOptions.find { it.id == option.id } ?: throw e
             error = latest.occupiedPath?.let { text(TextKey.OCCUPIED_PATH) + it }

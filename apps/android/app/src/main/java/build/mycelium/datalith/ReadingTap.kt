@@ -67,9 +67,14 @@ internal class ReadingTap(
 }
 
 @Composable
-internal fun ReadingText(value: AnnotatedString, style: TextStyle, tap: ReadingTap?) {
+internal fun ReadingText(original: AnnotatedString, style: TextStyle, tap: ReadingTap?, part: Int = 0) {
+    val value = marked(original, part)
+    val page = LocalPage.current
+    val row = LocalRow.current
+    val track = part == 0 && row >= 0
+    DisposableEffect(page, row, track) { onDispose { if (track) page?.lines?.remove(row) } }
     if (tap == null) {
-        SelectionContainer { Text(value, style = style) }
+        SelectionContainer { Text(value, style = style, onTextLayout = { if (track) page?.lines?.set(row, it) }) }
         return
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -133,5 +138,5 @@ internal fun ReadingText(value: AnnotatedString, style: TextStyle, tap: ReadingT
             }
         }
     }
-    SelectionContainer { Text(value, interaction, style = style, onTextLayout = { layout = it }) }
+    SelectionContainer { Text(value, interaction, style = style, onTextLayout = { layout = it; if (track) page?.lines?.set(row, it) }) }
 }

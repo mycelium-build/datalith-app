@@ -125,12 +125,13 @@ internal fun Workspace(vault: Vault, open: () -> Unit) {
         // The same editor owns focus across a new note's change of path.
         val editor = vault.editor
         val path = if (editor == null) vault.current?.path else remember(editor) { vault.current?.path }
-        val document = @Composable { key(path) { Document(vault) } }
+        val document = @Composable { key(path, vault.page) { Document(vault, wide) } }
         if (wide) {
             val filesWidth = minOf(Tokens.measure / 2, maxWidth * .35f)
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.width(filesWidth).safeDrawingPadding()) {
-                    Files(vault, open, fileState, true) { settings = true }
+                    if (vault.searching) Search(vault, true)
+                    else Files(vault, open, fileState, true) { settings = true }
                 }
                 VerticalDivider()
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {

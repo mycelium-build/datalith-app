@@ -45,21 +45,7 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
     }
     var switcher by remember { mutableStateOf(false) }
     var create by remember { mutableStateOf(false) }
-    var kind by remember { mutableStateOf<TextKey?>(null) }
-    var target by remember { mutableStateOf<Entry?>(null) }
-    val context = LocalContext.current
-    fun choose(action: TextKey, item: Entry? = null) {
-        target = item
-        when (action) {
-            TextKey.NEW_NOTE -> vault.create(action, text(action), item?.destination.orEmpty())
-            TextKey.DUPLICATE -> vault.duplicate(requireNotNull(item))
-            TextKey.DELETE -> vault.delete(requireNotNull(item))
-            TextKey.SHARE -> vault.share(context, requireNotNull(item))
-            TextKey.COPY_PATH -> context.getSystemService(ClipboardManager::class.java)
-                .setPrimaryClip(ClipData.newPlainText(text(action), requireNotNull(item).path))
-            else -> kind = action
-        }
-    }
+    val choose = fileActions(vault)
     val fonts = LocalFonts.current
     val accent = rgba(colors().textLink)
     Column(Modifier.fillMaxSize().padding(horizontal = Tokens.space4)) {
@@ -100,7 +86,7 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
                     contentColor = if (selected) accent else if (ambiguous || !item.folder && !item.openable) rgba(colors().textMuted)
                         else rgba(colors().text),
                 ) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid + Tokens.space1)
+                    Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid)
                         .padding(horizontal = Tokens.space3).padding(start = minOf(indentLimit, Tokens.iconMd * item.path.count { it == '/' })),
                         verticalAlignment = Alignment.CenterVertically) {
                         Pixel(if (expanded) "folder-open" else item.icon)
@@ -137,13 +123,17 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
                 }
             }
             if (!vault.readOnly) Box {
-                IconButton({ create = true }, Modifier.named(TextKey.CREATE), enabled = enabled && !vault.creating) { Pixel("plus") }
+                Box(Modifier.size(Tokens.rowAndroid).named(TextKey.CREATE).combinedClickable(
+                    enabled = enabled && !vault.creating, role = Role.Button,
+                    onClickLabel = text(TextKey.NEW_NOTE), onLongClickLabel = text(TextKey.CREATE),
+                    onLongClick = { create = true }, onClick = { choose(TextKey.NEW_NOTE, null) }),
+                    contentAlignment = Alignment.Center) { Pixel("plus") }
                 DropdownMenuPopup(create, { create = false },
                     popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Above)) {
                     DropdownMenuGroup(MenuDefaults.groupShapes()) {
-                        mapOf(TextKey.NEW_NOTE to "note", TextKey.NEW_FOLDER to "folder", TextKey.NEW_TASKS to "todo",
+                        mapOf(TextKey.NEW_FOLDER to "folder", TextKey.NEW_TASKS to "todo",
                             TextKey.NEW_BASE to "base").forEach { (type, icon) ->
-                            DropdownMenuItem({ Text(text(type)) }, { create = false; choose(type) }, leadingIcon = { Pixel(icon) })
+                            DropdownMenuItem({ Text(text(type)) }, { create = false; choose(type, null) }, leadingIcon = { Pixel(icon) })
                         }
                         val newest = vault.undoOptions.firstOrNull()
                         if (newest != null || vault.recoveryCopies.isNotEmpty()) {
@@ -164,6 +154,25 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
         }
     }
     if (switcher) VaultSwitcher(vault, open) { switcher = false }
+}
+
+@Composable
+private fun fileActions(vault: Vault): (TextKey, Entry?) -> Unit {
+    var kind by remember { mutableStateOf<TextKey?>(null) }
+    var target by remember { mutableStateOf<Entry?>(null) }
+    val context = LocalContext.current
+    fun choose(action: TextKey, item: Entry?) {
+        target = item
+        when (action) {
+            TextKey.NEW_NOTE -> vault.create(action, text(action), item?.destination.orEmpty())
+            TextKey.DUPLICATE -> vault.duplicate(requireNotNull(item))
+            TextKey.DELETE -> vault.delete(requireNotNull(item))
+            TextKey.SHARE -> vault.share(context, requireNotNull(item))
+            TextKey.COPY_PATH -> context.getSystemService(ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newPlainText(text(action), requireNotNull(item).path))
+            else -> kind = action
+        }
+    }
     val close = { kind = null }
     when (val type = kind) {
         null -> Unit
@@ -177,17 +186,41 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
         }
         else -> InputDialog(type, TextKey.CREATE, close, "") { vault.create(type, it, target?.destination.orEmpty()) }
     }
+    return ::choose
+}
+
+@Composable
+internal fun FileTitle(vault: Vault, file: Entry, modifier: Modifier = Modifier,
+    find: (() -> Unit)? = null, reveal: () -> Unit = {}) {
+    var menu by remember(file) { mutableStateOf(false) }
+    val choose = fileActions(vault)
+    Box(modifier) {
+        Title(file.title, Modifier.clickable(role = Role.Button) { reveal(); menu = true },
+            serif = file.icon != "base" && LocalFonts.current.serifTitle, underlined = true)
+        if (menu) FileMenu(file, false, { menu = false }, find,
+            vault.busy || vault.readOnly || vault.composing, true) { choose(it, file) }
+    }
 }
 
 private val Entry.destination get() = if (folder) path else parent
 
 @Composable
-private fun FileMenu(item: Entry, canCreate: Boolean, close: () -> Unit, choose: (TextKey) -> Unit) {
+private fun FileMenu(item: Entry, canCreate: Boolean, close: () -> Unit,
+    find: (() -> Unit)? = null, locked: Boolean = false, titleMenu: Boolean = false, choose: (TextKey) -> Unit) {
     DropdownMenu(true, close) {
+        if (find != null) {
+            DropdownMenuItem({ Text(text(TextKey.FIND_IN_NOTE)) }, { close(); find() }, leadingIcon = { Pixel("search") })
+            HorizontalDivider()
+        }
         val actions = listOf(TextKey.NEW_NOTE to "note", TextKey.NEW_FOLDER to "folder-plus",
             TextKey.RENAME to "pen", TextKey.MOVE_TO to "folder", TextKey.DUPLICATE to "copy",
             TextKey.COPY_PATH to "link", TextKey.SHARE to "download", TextKey.DELETE to "trash")
         for ((key, icon) in actions) {
+            if (titleMenu && (key == TextKey.NEW_NOTE || key == TextKey.NEW_FOLDER)) continue
+            if (locked && key != TextKey.COPY_PATH && key != TextKey.SHARE) {
+                DropdownMenuItem({ Text(text(key)) }, {}, enabled = false, leadingIcon = { Pixel(icon) })
+                continue
+            }
             if (item.folder && key == TextKey.SHARE) continue
             if (key == TextKey.DELETE) DeleteItem { close(); choose(key) }
             else DropdownMenuItem({ Text(text(key)) }, { close(); choose(key) },

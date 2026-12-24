@@ -1,6 +1,5 @@
 package build.mycelium.datalith
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -12,8 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.draw.rotate
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.combinedClickable
@@ -25,19 +22,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun Document(vault: Vault) {
+fun Document(vault: Vault, wide: Boolean = false) {
     val file = vault.current
     val isList = file?.icon == "todo"
-    val offset = vault.positions[file?.path]
-    val state = rememberLazyListState(offset?.first ?: 0, offset?.second ?: 0)
-    DisposableEffect(file?.path) {
-        onDispose {
-            if (file != null) vault.positions[file.path] = state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset
-        }
-    }
+    val page = vault.page
+    val state = page.list
     val behavior = FloatingToolbarDefaults.exitAlwaysScrollBehavior(FloatingToolbarExitDirection.Bottom)
-    val options = remember { TaskOptions() }
-    val fonts = LocalFonts.current
+    val options = page.tasks
+    val find = remember(page) { ReadingFind() }
     val source = vault.source
     LaunchedEffect(source) {
         if (options.deletion?.source != source) options.deletion = null
@@ -86,24 +78,22 @@ fun Document(vault: Vault) {
             reveal = false
         }
     }
-    if (vault.searching) {
-        Search(vault) { vault.searching = false }
-        return
-    }
+    if (vault.searching && !wide) SearchSheet(vault)
     val hit = vault.passage
+    val mark = find.mark(model, hit, page, blockPadding)
     val highlighted = remember(hit, reading, list, model) {
         if (list == null && reading == null) null else hit?.let {
-            val index = passageIndex(it, vault.query, reading, list)
+            val index = passageIndex(it, vault.passageQuery, reading, list)
             if (model == null || index < headers) index else model.readerIndex(index - headers) + headers
         }
     }
-    LaunchedEffect(hit, highlighted) {
-        if (highlighted != null) {
+    LaunchedEffect(vault.passageId, highlighted, model) {
+        if (highlighted != null && vault.passageId != vault.shownId && (list != null || model != null || vault.catalog == null)) {
             state.scrollToItem(highlighted)
-            kotlinx.coroutines.delay(1800)
-            vault.passage = null
+            vault.shownId = vault.passageId
         }
     }
+    val ready = if (isList) list != null else file?.icon != "note" || model != null || reading != null
     val readingPage = !isList && editor == null && vault.cell == null
     val atEnd = !state.canScrollForward
     LaunchedEffect(atEnd) { if (atEnd) behavior.state.offset = 0f }
@@ -127,9 +117,9 @@ fun Document(vault: Vault) {
         if (file?.icon == "base" && editor == null) {
             BasePage(vault, file)
         } else if (file?.icon == "image") {
-            val scrollImage = androidx.compose.foundation.rememberScrollState()
-            Box(Modifier.fillMaxSize().padding(bottom = Tokens.rowAndroid * 2)
-                .verticalScroll(scrollImage), contentAlignment = Alignment.Center) {
+            val scrollImage = page.image
+            Column(Modifier.fillMaxSize().padding(bottom = Tokens.rowAndroid * 2).verticalScroll(scrollImage)) {
+                FileTitle(vault, file, Modifier.padding(margin))
                 Media(vault, remember(file.path, vault.generation) { Images() }, Destination.Local(file.path), file.title)
             }
         } else if (editor != null) {
@@ -140,32 +130,38 @@ fun Document(vault: Vault) {
                 snapshotFlow { editor.field.text.toString() }.collect { editor.sync() }
             }
             return@Box
-        } else if (file?.icon != "note" || model != null || reading != null) {
+        } else if (ready) {
             val tap = if (model != null && vault.canEdit) remember(file?.path, source) {
                 ReadingTap(vault, state, position, source)
             } else null
-            LazyColumn(Modifier.fillMaxSize().then(tap?.belowText ?: Modifier).onSizeChanged { height = it.height }, state = state, contentPadding = PaddingValues(top = Tokens.space6, bottom = inset)) {
-                item {
-                    Title(file?.title ?: text(when (vault.indexState) {
-                        IndexState.LOADING -> TextKey.LOADING
-                        IndexState.ERROR -> TextKey.UNAVAILABLE
-                        IndexState.EMPTY -> TextKey.EMPTY_VAULT
-                        else -> TextKey.CHOOSE
-                    }),
-                        Modifier.passage(highlighted == 0).fillMaxWidth().pointerInput(behavior) {
-                            detectTapGestures { behavior.state.offset = 0f }
-                        }.padding(horizontal = margin, vertical = Tokens.space2),
-                        serif = file != null && fonts.serifTitle)
-                }
-                when {
-                    list != null -> checklist(vault, source, options, list, highlighted)
-                    model != null -> structured(vault, source, model, rows, images, highlighted, tap)
-                    reading != null -> note(vault, reading, highlighted)
+            if (model != null) RememberLine(page, blockPadding)
+            CompositionLocalProvider(LocalPage provides page, LocalMark provides mark) {
+                LazyColumn(Modifier.fillMaxSize().then(tap?.belowText ?: Modifier).onSizeChanged { height = it.height }, state = state, contentPadding = PaddingValues(top = Tokens.space6, bottom = inset)) {
+                    item {
+                        val title = Modifier.fillMaxWidth().padding(horizontal = margin, vertical = Tokens.space2)
+                        if (file != null) FileTitle(vault, file, title, if (file.icon == "note") ({ find.open = true }) else null) { behavior.state.offset = 0f }
+                        else Title(text(when (vault.indexState) {
+                            IndexState.LOADING -> TextKey.LOADING
+                            IndexState.ERROR -> TextKey.UNAVAILABLE
+                            IndexState.EMPTY -> TextKey.EMPTY_VAULT
+                            else -> TextKey.CHOOSE
+                        }),
+                            title)
+                    }
+                    when {
+                        list != null -> checklist(vault, source, options, list)
+                        model != null -> structured(vault, source, model, rows, images, if (find.open) null else tap)
+                        reading != null -> note(vault, reading)
+                    }
                 }
             }
         }
         val bottom = Modifier.align(Alignment.BottomCenter)
             .then(if (readingPage) Modifier.windowInsetsPadding(safe.only(WindowInsetsSides.Bottom)) else Modifier)
+        if (find.open) {
+            find.Bar(bottom)
+            return@Box
+        }
         if (isList) {
             val deletion = options.deletion
             if (deletion != null && source == deletion.source && !vault.composing) {
@@ -239,9 +235,6 @@ fun Tool(key: TextKey, icon: String, enabled: Boolean = true, action: () -> Unit
 }
 
 @Composable
-fun Modifier.passage(active: Boolean) = if (active) background(rgba(colors().selection)) else this
-
-@Composable
 private fun History(vault: Vault, direction: Int) {
     val past = direction < 0
     val stack = if (past) vault.back else vault.forward
@@ -257,7 +250,8 @@ private fun History(vault: Vault, direction: Int) {
                 tint = rgba(colors().text).copy(alpha = if (enabled) 1f else Tokens.opacityDisabled))
         }
         DropdownMenu(menu, { menu = false }) {
-            stack.asReversed().take(10).forEachIndexed { index, item ->
+            stack.asReversed().take(10).forEachIndexed { index, visit ->
+                val item = visit.entry
                 DropdownMenuItem({ Text(item.title) }, { menu = false; vault.select(item, direction * (index + 1)) },
                     leadingIcon = { Pixel(item.icon) })
             }
