@@ -10,6 +10,14 @@ extension NSRange {
 private final class EditingView: UITextView {
   private var divided = false
   private var lastHeight: CGFloat = 0
+  var pendingFocus = false
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    guard pendingFocus, window != nil else { return }
+    pendingFocus = false
+    if isEditable && findInteraction?.isFindNavigatorVisible != true { becomeFirstResponder() }
+  }
 
   func revealCaret() {
     guard isFirstResponder, let selection = selectedTextRange else { return }
@@ -112,9 +120,11 @@ struct SourceEditor: UIViewRepresentable {
       coordinator.sizeClass = sizeClass
       // Collapsing the split view can resign the editor during the transition.
       DispatchQueue.main.async {
-        guard view.window != nil, view.isEditable,
-          view.findInteraction?.isFindNavigatorVisible != true
-        else { return }
+        guard view.isEditable, view.findInteraction?.isFindNavigatorVisible != true else { return }
+        guard view.window != nil else {
+          (view as? EditingView)?.pendingFocus = true
+          return
+        }
         view.becomeFirstResponder()
         if document.entryAnchor == nil { view.scrollRangeToVisible(view.selectedRange) }
       }
