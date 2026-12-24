@@ -260,7 +260,9 @@ jobs:
         uses: awalsh128/cache-apt-pkgs-action@e2386ded6683564b40299d8b8e2ecd74275cd899 # v2.1.0
         with:
           packages: clang cmake libasound2-dev libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev libxcursor-dev libxi-dev libxrandr-dev lld pkg-config
-          version: "1.0"
+          # The action's cache key ignores the Ubuntu version: without it, this job restores the
+          # Ubuntu 26.04 packages that CI saved.
+          version: "1.0-${{ matrix.os }}"
           execute_install_scripts: true
 
       - name: Install Rust toolchain
@@ -371,6 +373,13 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: echo "CI=false" >> "$GITHUB_ENV"
+
+      # prepare-release.py runs the app to check its identity; the image lacks this library.
+      - name: Install runtime libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends --no-upgrade libxkbcommon-x11-0
 
       - name: Install nFPM
         if: runner.os == 'Linux'
