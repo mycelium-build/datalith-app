@@ -254,7 +254,13 @@ struct Document: View {
     }
     .alert(
       text(key: .conflict),
-      isPresented: Binding(get: { vault.conflict && !searching && !vault.taskEditing }, set: { vault.conflict = $0 })
+      isPresented: Binding(
+        get: {
+          vault.conflict && !searching && !vault.taskEditing && !vault.lostAccess
+            && vault.relocationPaths.isEmpty && vault.conflictCopies.isEmpty
+            && (vault.error == nil || vault.autosave?.isNewNote == true)
+        },
+        set: { vault.conflict = $0 })
     ) {
       Button(text(key: .keepCopy)) { vault.resolveConflict(keep: true) }
       Button(text(key: .reload), role: .destructive) { vault.resolveConflict(keep: false) }

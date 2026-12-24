@@ -163,6 +163,49 @@ final class ReviewTests: XCTestCase {
     XCTAssertNotEqual(try? folder.rootUbiquity(missing), false)
   }
 
+  @MainActor private func showDocument(_ vault: Vault) throws -> UIWindow {
+    let host = UIHostingController(rootView: Document().environment(vault).environment(Typography()))
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = host
+    window.isHidden = false
+    window.layoutIfNeeded()
+    return window
+  }
+
+  @MainActor private func waitForAlert(_ window: UIWindow) async throws -> UIAlertController {
+    let deadline = ContinuousClock.now + .seconds(3)
+    while window.rootViewController?.presentedViewController == nil && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    return try XCTUnwrap(window.rootViewController?.presentedViewController as? UIAlertController)
+  }
+
+  @MainActor func testConflictWaitsForOtherAlertsAfterReopeningDraft() async throws {
+    let folder = Folder(root: root)
+    let first = try await openNote(folder)
+    try Data("Outside".utf8).write(to: file)
+    first.autosave?.edit("Mine")
+    _ = await first.autosave?.flush()
+    XCTAssertTrue(first.conflict)
+    let reopened = try await openNote(folder)
+    XCTAssertTrue(reopened.conflict)
+    XCTAssertEqual(reopened.autosave?.value, "Mine")
+    reopened.error = text(key: .unavailable)
+    reopened.conflictCopies = ["Copy.md"]
+    let window = try showDocument(reopened)
+    defer { window.isHidden = true }
+    try await Task.sleep(for: .milliseconds(400))
+    XCTAssertNil(window.rootViewController?.presentedViewController)
+    reopened.conflictCopies = []
+    try await Task.sleep(for: .milliseconds(400))
+    XCTAssertNil(window.rootViewController?.presentedViewController)
+    reopened.error = nil
+    let alert = try await waitForAlert(window)
+    XCTAssertEqual(alert.title, text(key: .conflict))
+    XCTAssertTrue(alert.actions.contains { $0.title == text(key: .keepCopy) })
+  }
+
   @MainActor private func saveCopy(_ vault: Vault, originalExists: Bool) async throws {
     let editor = try XCTUnwrap(vault.autosave)
     editor.edit("My changes")
