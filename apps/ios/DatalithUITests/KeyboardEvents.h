@@ -8,8 +8,13 @@
 - (void)liftUpAtOffset:(NSTimeInterval)offset;
 @end
 
+@interface XCUIElement (KeyboardEvents)
+@property(nonatomic, readonly) NSInteger displayID;
+@property(nonatomic, readonly) NSInteger interfaceOrientation;
+@end
+
 @interface XCSynthesizedEventRecord : NSObject
-- (instancetype)initWithName:(NSString *)name interfaceOrientation:(NSInteger)orientation;
+- (instancetype)initWithName:(NSString *)name displayID:(NSUInteger)displayID interfaceOrientation:(NSInteger)orientation;
 - (void)addPointerEventPath:(XCPointerEventPath *)path;
 @end
 

@@ -20,6 +20,7 @@ final class KeyboardTests: XCTestCase {
                   "bookmark": try root.bookmarkData().base64EncodedString()]
     let data = try JSONEncoder().encode([recent]).map { String(format: "%02x", $0) }.joined()
     app.launchArguments = ["-recents", "<\(data)>", "-lastVault", id, "-lastFile:" + id, action == "Create" ? "absent" : name]
+    if action == "Create" { app.launchArguments += ["-showFiles", "YES"] }
     app.launch()
     let button = app.buttons[action].firstMatch
     XCTAssertTrue(button.waitForExistence(timeout: 20))
@@ -53,11 +54,22 @@ final class KeyboardTests: XCTestCase {
       }
       item.children.forEach(collect)
     }
-    collect(try app.keyboards.firstMatch.snapshot())
-    let event = try XCTUnwrap(XCSynthesizedEventRecord(name: "Typing", interfaceOrientation: 1))
+    let keyboard = app.keyboards.firstMatch
+    collect(try keyboard.snapshot())
+    let orientation = keyboard.interfaceOrientation
+    let size = app.windows.firstMatch.frame.size
+    let event = try XCTUnwrap(XCSynthesizedEventRecord(
+      name: "Typing", displayID: UInt(keyboard.displayID), interfaceOrientation: orientation))
     for (index, letter) in text.enumerated() {
       let key = letter == " " ? "space" : letter == "\n" ? returnKey : String(letter)
-      let point = try XCTUnwrap(keys[key], "Missing key \(key)")
+      let center = try XCTUnwrap(keys[key], "Missing key \(key)")
+      // Event paths use portrait coordinates on the display hosting the keyboard.
+      let point = switch UIInterfaceOrientation(rawValue: orientation) {
+      case .landscapeLeft: CGPoint(x: center.y, y: size.width - center.x)
+      case .landscapeRight: CGPoint(x: size.height - center.y, y: center.x)
+      case .portraitUpsideDown: CGPoint(x: size.width - center.x, y: size.height - center.y)
+      default: center
+      }
       let offset = Double(index) * 0.08
       let touch = try XCTUnwrap(XCPointerEventPath(forTouchAt: point, offset: offset))
       touch.liftUp(atOffset: offset + 0.048)

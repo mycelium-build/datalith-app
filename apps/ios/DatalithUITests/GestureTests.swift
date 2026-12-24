@@ -69,9 +69,13 @@ final class GestureTests: XCTestCase {
   private func visibleLine(_ prefix: String) throws -> XCUIElement {
     let labels = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix))
     XCTAssertTrue(labels.firstMatch.waitForExistence(timeout: 10))
-    app.swipeUp(velocity: .slow)
+    let window = app.windows.firstMatch
+    let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.8))
+    let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.2))
+    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    let middle = window.frame.midY
     let visible = labels.allElementsBoundByIndex.first {
-      $0.frame.midY > 120 && $0.frame.midY < app.frame.midY && $0.isHittable
+      $0.frame.midY > 120 && $0.frame.midY < middle && $0.isHittable
     }
     let label = try XCTUnwrap(visible).label
     return app.staticTexts[label].firstMatch
