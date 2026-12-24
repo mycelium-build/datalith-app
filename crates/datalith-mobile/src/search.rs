@@ -34,6 +34,55 @@ impl MobileCatalog {
     }
 }
 
+fn folded(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    let classes = icu_normalizer::properties::CanonicalCombiningClassMap::new();
+    icu_normalizer::DecomposingNormalizerBorrowed::new_nfd()
+        .normalize_iter(text.chars())
+        .filter(|&ch| classes.get_u8(ch) == 0)
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Search the current file tree without waiting for the text index.
+#[uniffi::export]
+#[must_use]
+pub fn search_names(entries: &[Entry], query: &str) -> Vec<Entry> {
+    let needle = folded(query.trim());
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let mut matches = Vec::new();
+    for file in entries {
+        if !file.readable && file.icon != "image" {
+            continue;
+        }
+        let name = folded(&file.title);
+        let rank = if name.starts_with(&needle) {
+            0
+        } else if !name.contains(&needle) {
+            continue;
+        } else if name.char_indices().any(|(i, c)| {
+            !c.is_alphanumeric()
+                && name
+                    .get(i.saturating_add(c.len_utf8())..)
+                    .is_some_and(|tail| tail.starts_with(&needle))
+        }) {
+            1
+        } else {
+            2
+        };
+        matches.push((rank, name, file));
+    }
+    matches.sort_unstable_by(|a, b| (a.0, &a.1, &a.2.path).cmp(&(b.0, &b.1, &b.2.path)));
+    matches
+        .into_iter()
+        .map(|(_, _, file)| file.clone())
+        .collect()
+}
+
 fn ranked_hits(
     root: &std::path::Path,
     hits: Vec<datalith_vault::search::SearchHit>,
@@ -93,7 +142,35 @@ fn display_score(score: f32, best: f32) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{display_score, ranked_hits};
+    use super::{display_score, ranked_hits, search_names};
+
+    #[test]
+    fn first_letter_ranks_openable_names_and_keeps_both_paths() {
+        let files = crate::file_tree(
+            [
+                "Bee.md",
+                "Zoo/E\u{301}cole.md",
+                "A/École.md",
+                "Bee-echo.md",
+                "E/Log.md",
+                "Empty.bin",
+            ]
+            .map(str::to_owned)
+            .into(),
+            vec!["Early".into()],
+        );
+        assert!(search_names(&files, " ").is_empty());
+        for query in ["e", " É "] {
+            let paths: Vec<_> = search_names(&files, query)
+                .into_iter()
+                .map(|f| f.path)
+                .collect();
+            assert_eq!(
+                paths,
+                ["A/École.md", "Zoo/E\u{301}cole.md", "Bee-echo.md", "Bee.md"]
+            );
+        }
+    }
 
     #[test]
     fn only_visible_hits_set_the_scale() {
