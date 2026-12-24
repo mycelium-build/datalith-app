@@ -208,6 +208,9 @@ pub enum TextKey {
     NextView,
     PreviousView,
     ToggleAppearance,
+    NoteTitle,
+    VaultRoot,
+    ShareNeedsVault,
 }
 
 #[uniffi::export]
@@ -430,6 +433,9 @@ pub fn text(key: TextKey) -> String {
         TextKey::NextView => "Next view",
         TextKey::PreviousView => "Previous view",
         TextKey::ToggleAppearance => "Toggle appearance",
+        TextKey::NoteTitle => "Note title",
+        TextKey::VaultRoot => "Top level",
+        TextKey::ShareNeedsVault => "Open a writable folder in Datalith first",
     })
 }
 

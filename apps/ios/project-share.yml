@@ -1,0 +1,53 @@
+# xcodegen generate --spec project-share.yml enables the App Group and share extension.
+# project.yml remains usable with an app-only provisioning profile.
+include: [project.yml]
+targets:
+  Datalith:
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) DATALITH_SHARE
+        CODE_SIGN_ENTITLEMENTS: Share/Shared.entitlements
+    dependencies:
+      - target: DatalithShare
+        embed: true
+  DatalithShare:
+    type: app-extension
+    platform: iOS
+    dependencies:
+      - target: MobileCore
+    sources:
+      - Share/ShareViewController.swift
+      - Datalith/ShareNote.swift
+      - Datalith/Folder.swift
+      - Datalith/DesignTokens.swift
+      - Datalith/Palette.swift
+      - path: ../../assets/icons
+        type: folder
+        buildPhase: resources
+      - path: build/core/DatalithMobile.swift
+        optional: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: build.mycelium.datalith.share
+        CODE_SIGN_ENTITLEMENTS: Share/Shared.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(CARGO_TARGET_DIR)/$(RUST_TRIPLE)/$(RUST_PROFILE)"]
+        SWIFT_INCLUDE_PATHS: ["$(inherited)", "$(SRCROOT)/build/core/include"]
+        OTHER_LDFLAGS: ["$(inherited)", "-ldatalith_mobile"]
+    info:
+      path: build/Share-Info.plist
+      properties:
+        CFBundleDisplayName: Datalith
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsFileWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 1
+              NSExtensionActivationSupportsAttachmentsWithMaxCount: 1

@@ -1,0 +1,71 @@
+import SwiftUI
+import XCTest
+
+@testable import Datalith
+
+final class ShareNoteTests: XCTestCase {
+  private let directory = URL.temporaryDirectory.appending(component: UUID().uuidString)
+  private var root: URL { directory.appending(component: "Field notes") }
+  private let identity = UUID().uuidString
+
+  override func setUpWithError() throws {
+    try FileManager.default.createDirectory(at: root.appending(component: "Inbox"), withIntermediateDirectories: true)
+    let grant = ShareVault(id: identity, name: "Field notes", location: "Local", bookmark: try root.bookmarkData())
+    try JSONEncoder().encode([grant]).write(to: directory.appending(component: "vaults.json"))
+  }
+
+  override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
+
+  func testReceiveURLTextAndAttachment() async throws {
+    let grant = try XCTUnwrap(ShareVault.read(from: directory).first)
+    let session = try grant.session()
+    let destination = ShareDestination(id: identity, folder: "Inbox")
+    try destination.remember(in: directory)
+    XCTAssertEqual(ShareDestination.last(in: directory), destination)
+    let original = "A line\r\n🌲  "
+    let body = try await ShareContent.load(NSItemProvider(object: original as NSString))
+    let url = try XCTUnwrap(URL(string: "https://example.org/field"))
+    let link = try await ShareContent.load(NSItemProvider(object: url as NSURL))
+    let path = try body.save(in: session, folder: "Inbox", title: "Day")
+    let next = try link.save(in: session, folder: "Inbox", title: "Day")
+    XCTAssertNotEqual(path, next)
+    XCTAssertTrue(try session.readText(path: path).hasSuffix(original))
+    XCTAssertTrue(try session.readText(path: next).contains("source: \"https://example.org/field\""))
+    let file = directory.appending(component: "image.png")
+    let bytes = Data([0, 1, 0xff])
+    try bytes.write(to: file)
+    let attachment = try await ShareContent.load(NSItemProvider(object: file as NSURL))
+    _ = try attachment.save(in: session, folder: "Inbox", title: "Image")
+    XCTAssertEqual(try Data(contentsOf: root.appending(path: "Inbox/image.png")), bytes)
+    let docs = ShareVault(id: "documentation", name: "Documentation", location: "", bookmark: grant.bookmark)
+    XCTAssertThrowsError(try docs.session())
+    try JSONEncoder().encode([docs]).write(to: directory.appending(component: "vaults.json"))
+    XCTAssertTrue(try ShareVault.read(from: directory).isEmpty)
+  }
+
+  @MainActor func testSharePresentation() async throws {
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+    let window = UIWindow(windowScene: scene)
+    defer { window.isHidden = true }
+    let link = try XCTUnwrap(URL(string: "https://example.org/walk"))
+    let provider = NSItemProvider(object: link as NSURL)
+    provider.suggestedName = "Morning walk"
+    for (name, style, size) in [("light", ColorScheme.light, DynamicTypeSize.large),
+                                ("dark", .dark, .large), ("large", .light, .accessibility3)] {
+      let form = ShareNote(directory: directory, providers: [provider]) { _ in XCTFail("No save requested") }
+      let host = UIHostingController(rootView: form.environment(\.colorScheme, style).dynamicTypeSize(size))
+      window.rootViewController = host
+      window.isHidden = false
+      window.layoutIfNeeded()
+      try await Task.sleep(for: .milliseconds(650))
+      let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+        window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+      }
+      let attachment = XCTAttachment(image: image)
+      attachment.lifetime = .keepAlways
+      attachment.name = "share-" + name
+      add(attachment)
+      XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.appending(path: "Inbox").path).isEmpty)
+    }
+  }
+}
