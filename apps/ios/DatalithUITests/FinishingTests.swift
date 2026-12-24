@@ -4,14 +4,14 @@ import XCTest
 final class FinishingTests: XCTestCase {
   let app = XCUIApplication()
   let vaultID = UUID().uuidString
-  var root: URL { URL.temporaryDirectory.appending(path: vaultID, directoryHint: .isDirectory) }
+  var root: URL { URL.temporaryDirectory.appending(path: vaultID + "/Field notes", directoryHint: .isDirectory) }
 
   func launch(file: String = "Atlas.md", source: String = "A short walk") throws {
     continueAfterFailure = false
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     addTeardownBlock { [root, app] in
       app.terminate()
-      try FileManager.default.removeItem(at: root)
+      try FileManager.default.removeItem(at: root.deletingLastPathComponent())
     }
     try Data(source.utf8).write(to: root.appending(path: "Atlas.md"))
     try Data("A second note".utf8).write(to: root.appending(path: "Lake.md"))
@@ -34,7 +34,10 @@ final class FinishingTests: XCTestCase {
     try launch()
     XCTAssertTrue(app.buttons["fileTitle"].firstMatch.waitForExistence(timeout: 10))
     app.buttons["fileTitle"].firstMatch.tap()
-    app.buttons["Copy Datalith link"].firstMatch.tap()
+    let copy = app.buttons["Copy Datalith link"].firstMatch
+    XCTAssertTrue(copy.waitForExistence(timeout: 3))
+    keep("link-menu")
+    copy.tap()
     XCTAssertTrue(app.staticTexts["Datalith link copied"].waitForExistence(timeout: 3))
     keep("copied-link")
     app.open(try XCTUnwrap(URL(string: "datalith://open?vault=Field%20notes&path=Lake.md")))
@@ -57,17 +60,58 @@ final class FinishingTests: XCTestCase {
     keep("keyboard-search")
   }
 
+  func testMobileGuideAndEmptyDocumentAppearance() throws {
+    try launch(file: "absent")
+    for (name, flags) in [
+      ("light", ["-AppleInterfaceStyle", "Light"]),
+      ("dark", ["-AppleInterfaceStyle", "Dark"]),
+      ("large", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]),
+    ] {
+      let args = app.launchArguments
+      app.launchArguments = args + flags
+      app.launch()
+      try showEmptyDocument()
+      keep("empty-" + name)
+      app.launchArguments = ["-recents", "<5b5d>", "-lastVault", "documentation",
+                             "-lastFile:documentation", "Welcome.md", "-showFiles", "NO"] + flags
+      app.launch()
+      let welcome = app.buttons["fileTitle"].firstMatch
+      XCTAssertTrue(welcome.waitForExistence(timeout: 15))
+      XCTAssertEqual(welcome.label, "Welcome")
+      XCTAssertFalse(app.buttons["Edit"].firstMatch.exists)
+      let guide = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "read-only vault")).firstMatch
+      XCTAssertTrue(guide.waitForExistence(timeout: 8))
+      keep("guide-" + name)
+      app.launchArguments = args
+    }
+  }
+
+  func testDarkEditorSurface() throws {
+    try launch()
+    app.launchArguments += ["-AppleInterfaceStyle", "Dark"]
+    app.launch()
+    let edit = app.buttons["Edit"].firstMatch
+    XCTAssertTrue(edit.waitForExistence(timeout: 15))
+    edit.tap()
+    XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 8))
+    keep("editor-dark")
+  }
+
   func testEmptyDocument() throws {
     try launch(file: "absent")
+    try showEmptyDocument()
+    keep("empty-document")
+  }
+
+  private func showEmptyDocument() throws {
     let window = app.windows.firstMatch
     let start = window.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.4))
     XCTAssertTrue(app.staticTexts["Files"].firstMatch.waitForExistence(timeout: 10)
       || app.staticTexts["Start writing"].firstMatch.exists)
-    if !app.staticTexts["Start writing"].firstMatch.isHittable { start.tap() }
+    if !app.staticTexts["Start writing"].firstMatch.exists { start.tap() }
     XCTAssertTrue(app.staticTexts["Start writing"].firstMatch.waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["Search"].firstMatch.exists)
     XCTAssertFalse(app.buttons["Edit"].firstMatch.exists)
-    keep("empty-document")
   }
 }
 #endif
