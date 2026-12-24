@@ -233,11 +233,9 @@ fn description_parts(task: &txtodo::Task) -> (String, Vec<(usize, &str)>) {
         let end = start.find(char::is_whitespace).unwrap_or(start.len());
         let (word, tail) = start.split_at(end);
         if word.split_once(':').is_some_and(|(key, value)| {
-            // txtodo also indexes times, ratios and URI schemes as extensions.
-            key.starts_with(|c: char| c.is_ascii_alphabetic())
-                && !["mailto", "http", "https"]
-                    .iter()
-                    .any(|scheme| key.eq_ignore_ascii_case(scheme))
+            // The parser indexes arbitrary key:value words, including phone numbers.
+            // Only keep recognized task metadata outside the editable description.
+            matches!(key, "due" | "t" | "rec" | "pri" | "id")
                 && !value.is_empty()
                 && !value.starts_with("//")
                 && task.extensions.contains_key(key)

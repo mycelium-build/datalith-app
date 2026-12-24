@@ -435,3 +435,17 @@ fn task_description_edits_times_references_and_addresses() {
     assert_eq!(changed, source.replace(text, revised));
     assert_eq!(task_description(&changed, 0).unwrap(), revised);
 }
+
+#[test]
+fn task_description_keeps_phone_numbers_and_unrecognized_keys_editable() {
+    use datalith_mobile::{set_task_description, task_description};
+    let body = "Call tel:0612 12:30 rdv:14h note:oui other:42 https://example.org/a:b";
+    let source = format!("(A) 2026-03-01 id:1 {body} due:today rec:1w id:2\r\n\tChild");
+    assert_eq!(task_description(&source, 0).as_deref(), Some(body));
+    assert_eq!(set_task_description(&source, 0, body).unwrap(), source);
+    let revised = body.replace("0612", "0712").replace("other:42", "other:43");
+    assert_eq!(
+        set_task_description(&source, 0, &revised).unwrap(),
+        source.replace(body, &revised)
+    );
+}
