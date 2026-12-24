@@ -161,7 +161,7 @@ internal fun TaskSheet(vault: Vault, draft: Draft, options: TaskOptions) {
                                     else -> menu = key
                                 }
                             }, Modifier.fillMaxWidth(), enabled = enabled,
-                                colors = if (key == TextKey.DELETE) ButtonDefaults.textButtonColors(contentColor = rgba(colors().danger)) else neutralButtonColors()) {
+                                colors = neutralButtonColors()) {
                                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                                     itemVerticalAlignment = Alignment.CenterVertically) {
                                     Text(text(key), Modifier.padding(end = Tokens.space2), style = LocalFonts.current.body())
@@ -174,7 +174,7 @@ internal fun TaskSheet(vault: Vault, draft: Draft, options: TaskOptions) {
                                             }
                                             TextKey.CREATED -> { Text(row?.date.orEmpty(), style = LocalFonts.current.body(16)); Pixel("calendar", Tokens.iconSm) }
                                             TextKey.ADD_SUBTASK -> Pixel("plus", Tokens.iconSm)
-                                            else -> Pixel("trash", Tokens.iconSm)
+                                            else -> Pixel("trash", Tokens.iconSm, rgba(colors().danger))
                                         }
                                     }
                                 }
@@ -244,10 +244,10 @@ private fun TaskActions(vault: Vault, source: String, row: TaskRow, options: Tas
         DropdownMenuItem({ Text(text(TextKey.PRIORITY)) }, { show(TextKey.PRIORITY) })
         DropdownMenuItem({ Text(text(TextKey.CREATED)) }, { show(TextKey.CREATED) })
         DropdownMenuItem({ Text(text(TextKey.ADD_SUBTASK)) }, { show(null); vault.beginSubtask(source, line) })
-        DropdownMenuItem({ Text(text(TextKey.DELETE), color = rgba(colors().danger)) }, {
+        DeleteItem {
             show(null)
             removeTask(vault, source, line, options)
-        })
+        }
     }
     TaskFields(menu, row.priority, row.date, line, { show(null) }) { edit -> vault.transform(source, edit) }
 }

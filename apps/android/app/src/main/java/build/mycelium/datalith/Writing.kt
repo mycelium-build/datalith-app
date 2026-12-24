@@ -347,7 +347,7 @@ internal fun WritingPage(
                     BasicTextField(field, Modifier.fillMaxWidth().focusRequester(focus)
                         .then(if (naming) Modifier.named(TextKey.TITLE) else Modifier),
                         inputTransformation = input, readOnly = !vault.canEdit || (vault.busy && !vault.rereading),
-                        outputTransformation = transform,
+                        outputTransformation = transform, cursorBrush = androidx.compose.ui.graphics.SolidColor(rgba(colors().textLink)),
                         onTextLayout = { layout = it() }, textStyle = style)
                 }
                 Spacer(Modifier.fillMaxWidth().height(space).pointerInput(editor) {

@@ -59,7 +59,7 @@ fun DatalithApp(lifecycle: Lifecycle) {
     }
     val open = { picker.launch(null) }
     CompositionLocalProvider(LocalFonts provides fonts) {
-        MaterialExpressiveTheme(colorScheme = colorScheme(), motionScheme = MotionScheme.standard()) {
+        AppTheme(vault.preferences) {
             Surface(Modifier.fillMaxSize().pointerInput(vault) {
                 try {
                     awaitPointerEventScope {
@@ -92,6 +92,7 @@ fun DatalithApp(lifecycle: Lifecycle) {
                         }
                     }
                     Recovery(vault)
+                    PreferenceNotice(vault.preferences)
                 }
                 val feedback = LocalHapticFeedback.current
                 LaunchedEffect(vault.failedSave) {
@@ -111,7 +112,7 @@ internal fun Workspace(vault: Vault, open: () -> Unit) {
     val fileState = rememberLazyListState()
     var settings by remember { mutableStateOf(false) }
     if (settings) {
-        Settings { settings = false }
+        Settings(vault.preferences) { settings = false }
         return
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {

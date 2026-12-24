@@ -61,7 +61,7 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
         }
     }
     val fonts = LocalFonts.current
-    val accent = rgba(colors().accent)
+    val accent = rgba(colors().textLink)
     Column(Modifier.fillMaxSize().padding(horizontal = Tokens.space4)) {
         Title(text(TextKey.FILES), Modifier.padding(vertical = Tokens.space6, horizontal = Tokens.space2))
         var recovery by remember { mutableStateOf(false) }
@@ -189,7 +189,9 @@ private fun FileMenu(item: Entry, canCreate: Boolean, close: () -> Unit, choose:
             TextKey.COPY_PATH to "link", TextKey.SHARE to "download", TextKey.DELETE to "trash")
         for ((key, icon) in actions) {
             if (item.folder && key == TextKey.SHARE) continue
-            DropdownMenuItem({ Text(text(key)) }, { close(); choose(key) }, enabled = canCreate || key != TextKey.NEW_NOTE, leadingIcon = { Pixel(icon) })
+            if (key == TextKey.DELETE) DeleteItem { close(); choose(key) }
+            else DropdownMenuItem({ Text(text(key)) }, { close(); choose(key) },
+                enabled = canCreate || key != TextKey.NEW_NOTE, leadingIcon = { Pixel(icon) })
         }
     }
 }

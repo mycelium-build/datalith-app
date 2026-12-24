@@ -191,13 +191,13 @@ internal fun Media(vault: Vault, images: Images, target: Destination, label: Str
                 offset = Offset.Zero
             }
         }
-        val dark = palette(true)
-        Box(Modifier.fillMaxSize().background(rgba(dark.surface))) {
+        val palette = colors()
+        Box(Modifier.fillMaxSize().background(rgba(palette.surface))) {
             Image(bitmap.asImageBitmap(), description, Modifier.fillMaxSize().transformable(state)
                 .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y })
             Box(Modifier.align(Alignment.TopEnd).safeDrawingPadding()) {
-                IconButton({ full = false }, Modifier.named(TextKey.CLOSE).background(rgba(dark.surfaceSunken))) {
-                    Pixel("close", tint = rgba(dark.text))
+                IconButton({ full = false }, Modifier.named(TextKey.CLOSE).background(rgba(palette.surfaceSunken))) {
+                    Pixel("close", tint = rgba(palette.text))
                 }
             }
         }

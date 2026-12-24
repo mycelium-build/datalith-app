@@ -25,6 +25,7 @@ data class Recent(val tree: Uri, val name: String)
 
 class Vault(private val context: Context, private val scope: CoroutineScope,
     private val providerStep: (String) -> Unit = {}) {
+    internal val preferences by lazy { Preferences() }
     private val resolver = context.contentResolver
     private val prefs = context.getSharedPreferences("vaults", Context.MODE_PRIVATE)
     private var folder by mutableStateOf<Folder?>(null)
@@ -682,7 +683,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
 
     fun select(entry: Entry, travel: Int = 0) = perform { display(entry, travel) }
 
-    private suspend fun display(entry: Entry, travel: Int) {
+    private suspend fun display(entry: Entry, travel: Int, allowEditing: Boolean = true) {
         if (ambiguous(entry.path)) {
             error = text(TextKey.OCCUPIED_PATH) + entry.path
             return
@@ -717,6 +718,10 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         rememberFolders()
         rememberFile()
         showFiles = false
+        if (allowEditing && canEdit && !composing &&
+            documentMode(preferences.opening.mode, entry.path, readOnly, false) == OpeningMode.EDITING) {
+            edit(0)
+        }
     }
 
     private fun reveal(entry: Entry) {
@@ -730,11 +735,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     fun beginEditing(anchor: Int) {
         if (!canEdit || composing || busy) return
         val item = current ?: return
-        val pending = pendingNote
-        if (pending?.path == item.path && pending.input == Input.NOTE) {
-            draft = pending
-            startEditor(pending.value, anchor)
-        } else if (folder?.local == true) edit(anchor)
+        if (pendingNote?.path == item.path || folder?.local == true) edit(anchor)
         else perform(leave = false) {
             reread(item)
             if (canEdit) edit(anchor)
@@ -743,8 +744,9 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
 
     private fun edit(anchor: Int) {
         val path = current?.path ?: return
-        draft = Draft(path, source, source, Input.NOTE)
-        startEditor(source, anchor)
+        val active = pendingNote?.takeIf { it.path == path && it.input == Input.NOTE } ?: Draft(path, source, source, Input.NOTE)
+        draft = active
+        startEditor(active.value, anchor)
     }
 
     private fun startEditor(value: String, anchor: Int) {
@@ -1224,7 +1226,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         val path = if (value == original) active.path else mutate { it.saveCopyBytes(active.path, value.toByteArray()) }
         val destination = if (keep) path else active.path
         val entry = entries.firstOrNull { it.path == destination && it.readable } ?: throw VaultException.Unavailable()
-        display(entry, 0)
+        display(entry, 0, allowEditing = false)
         if (current == entry && (if (keep) source == value else source == original)) endInput()
     }
 

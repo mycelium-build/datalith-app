@@ -209,12 +209,13 @@ fun Document(vault: Vault) {
                     }
             }
             val padding = PaddingValues(horizontal = Tokens.space2)
+            val shape = if (LocalSquare.current) RectangleShape else androidx.compose.foundation.shape.CircleShape
             if (!vault.canEdit || file == null) {
-                HorizontalFloatingToolbar(true, modifier = bottom.padding(bottom = Tokens.space4).height(Tokens.rowAndroid + Tokens.space4),
+                HorizontalFloatingToolbar(true, shape = shape, modifier = bottom.padding(bottom = Tokens.space4).height(Tokens.rowAndroid + Tokens.space4),
                     contentPadding = padding, scrollBehavior = scroll, content = actions)
             } else {
                 val primary = if (isList) TextKey.ADD else TextKey.EDIT
-                HorizontalFloatingToolbar(true, modifier = bottom, contentPadding = padding,
+                HorizontalFloatingToolbar(true, shape = shape, modifier = bottom, contentPadding = padding,
                     scrollBehavior = scroll, content = actions, floatingActionButton = {
                         FloatingActionButton(modifier = Modifier.named(primary),
                             containerColor = rgba(colors().accent), contentColor = rgba(colors().textOnAccent),

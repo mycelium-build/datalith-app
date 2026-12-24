@@ -83,7 +83,7 @@ internal fun ReadingText(value: AnnotatedString, style: TextStyle, tap: ReadingT
             Modifier.focusRequester(focus).onFocusChanged {
                 if (active && !it.isFocused) { selected = null; tap.selecting = false }
                 active = it.isFocused
-            }, readOnly = true, textStyle = style, outputTransformation = OutputTransformation {
+            }, readOnly = true, textStyle = style.copy(color = rgba(colors().text)), outputTransformation = OutputTransformation {
                 for (span in value.spanStyles) addStyle(span.item, span.start, span.end)
             })
         LaunchedEffect(selection.selection) {

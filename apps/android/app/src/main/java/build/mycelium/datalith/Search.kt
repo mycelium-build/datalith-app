@@ -80,9 +80,9 @@ fun Search(vault: Vault, close: () -> Unit) {
 @Composable
 private fun SearchResult(hit: RankedHit, open: () -> Unit) {
     val muted = rgba(colors().textMuted)
-    val warning = rgba(colors().warning)
-    val snippet = remember(hit, warning) {
-        val highlight = SpanStyle(background = warning.copy(alpha = warning.alpha * 0.3f), fontWeight = FontWeight.SemiBold)
+    val selection = rgba(colors().selection)
+    val snippet = remember(hit, selection) {
+        val highlight = SpanStyle(background = selection, fontWeight = FontWeight.SemiBold)
         buildAnnotatedString {
             append(hit.snippet)
             hit.highlights.forEach {
@@ -92,7 +92,7 @@ private fun SearchResult(hit: RankedHit, open: () -> Unit) {
     }
     ListItem(onClick = open, leadingContent = { Pixel(hit.item.icon) },
         trailingContent = {
-            Surface(shape = CircleShape, color = rgba(colors().surfaceSunken)) {
+            Surface(shape = if (LocalSquare.current) RectangleShape else CircleShape, color = rgba(colors().surfaceSunken)) {
                 val score = hit.displayScore.toString()
                 Text(score, Modifier.padding(horizontal = Tokens.space2, vertical = Tokens.spaceHalf),
                     color = muted, style = MaterialTheme.typography.labelSmall)
