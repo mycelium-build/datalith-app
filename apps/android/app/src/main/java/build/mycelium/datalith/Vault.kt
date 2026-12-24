@@ -118,9 +118,9 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         if (core == null || catalog !== index) return
         val version = ++recoveryVersion
         val writable = !readOnly
-        val local = file
+        val journals = listOfNotNull(file, creationFile)
         val (undo, copies, links) = withContext(Dispatchers.IO) {
-            Triple(if (writable) index.undoOptions() else emptyList(), index.recoveryCopies() + local?.damaged().orEmpty(),
+            Triple(if (writable) index.undoOptions() else emptyList(), index.recoveryCopies() + journals.flatMap { it.damaged() },
                 if (writable) index.pendingRelocation() else emptyList())
         }
         if (catalog !== index || version != recoveryVersion) return
@@ -389,11 +389,21 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
 
     internal suspend fun offline(tree: Uri) = withContext(Dispatchers.IO) {
         val migration = runCatching { DraftFile.migrate(context) }
-        val local = DraftFile(context, tree)
-        val draft = runCatching { local.read() ?: DraftFile(context, tree, creation = true).read() }
-        val backups = runCatching { privateRecoveryCopies(tree.toString()) }
-        val damaged = runCatching { local.damaged(includeCurrent = draft.isFailure) }
-        Offline(tree, draft.getOrNull(), backups.getOrDefault(emptyList()) + damaged.getOrDefault(emptyList()),
+        val journals = listOf(DraftFile(context, tree), DraftFile(context, tree, creation = true))
+        val drafts = journals.map { runCatching { it.read() } }
+        val backups = runCatching {
+            try {
+                privateRecoveryCopies(tree.toString())
+            } catch (_: VaultException.Unavailable) {
+                // A concurrent catalog operation can briefly hold the recovery lock.
+                delay(100)
+                privateRecoveryCopies(tree.toString())
+            }
+        }
+        val damaged = runCatching {
+            journals.zip(drafts).flatMap { (journal, draft) -> journal.damaged(includeCurrent = draft.isFailure) }
+        }
+        Offline(tree, drafts.mapNotNull { it.getOrNull() }, backups.getOrDefault(emptyList()) + damaged.getOrDefault(emptyList()),
             migration.isFailure || damaged.isFailure || backups.isFailure)
     }
 
@@ -635,36 +645,28 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
 
     private suspend fun restore(default: String?, reopen: Boolean = true, link: String? = null) {
         expanded.addAll(prefs.getStringSet("folders:$identity", emptySet()).orEmpty())
-        val saved = try {
-            val local = file
-            withContext(Dispatchers.IO) { local?.read() }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            val local = requireNotNull(file)
-            try {
-                withContext(Dispatchers.IO) { local.quarantine() }
-            } catch (failure: IOException) {
-                close()
-                throw failure
+        suspend fun recover(journal: DraftFile?): Draft? {
+            if (journal == null) return null
+            return try {
+                withContext(Dispatchers.IO) { journal.read() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                try {
+                    withContext(Dispatchers.IO) { journal.quarantine() }
+                } catch (failure: IOException) {
+                    close()
+                    throw failure
+                }
+                error = text(TextKey.DAMAGED_DRAFT)
+                null
             }
-            error = text(TextKey.DAMAGED_DRAFT)
-            null
         }
+        val saved = recover(file)
         val next = creationFile
         val vaultId = identity
-        val pending = try {
-            withContext(Dispatchers.IO) {
-                prefs.edit(commit = true) { putString("last", vaultId) }
-                next?.read()
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            close()
-            error = text(TextKey.DAMAGED_DRAFT)
-            return
-        }
+        withContext(Dispatchers.IO) { prefs.edit(commit = true) { putString("last", vaultId) } }
+        val pending = recover(next)
         if (link != null && saved == null && pending == null) {
             val entry = entries.firstOrNull { it.path == link && it.openable }
             if (entry == null) error = text(TextKey.INVALID_DATALITH_LINK)

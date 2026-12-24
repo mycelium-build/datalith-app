@@ -109,7 +109,9 @@ fun RecoveryMenu(vault: Vault, close: () -> Unit) {
         }, confirmButton = { TextButton(close, colors = neutralButtonColors()) { Text(text(TextKey.CLOSE)) } })
 }
 
-internal data class Offline(val tree: Uri, val draft: Draft?, val copies: List<RecoveryCopy>, val failed: Boolean)
+internal data class Offline(val tree: Uri, val drafts: List<Draft>, val copies: List<RecoveryCopy>, val failed: Boolean) {
+    val draft get() = drafts.firstOrNull()
+}
 
 internal fun sameTree(original: Uri, chosen: Uri) = chosen.scheme == original.scheme &&
     chosen.authority == original.authority && DocumentsContract.isTreeUri(chosen) &&
@@ -122,6 +124,7 @@ private fun OfflineDialog(vault: Vault, tree: Uri, removing: Recent?) = key(tree
     var data by remember { mutableStateOf<Offline?>(null) }
 
     var chosen by remember { mutableStateOf<Uri?>(null) }
+    var selectedDraft by remember { mutableStateOf<Draft?>(null) }
     var selected by remember { mutableStateOf<RecoveryCopy?>(null) }
     LaunchedEffect(tree) {
         data = vault.offline(tree)
@@ -131,8 +134,9 @@ private fun OfflineDialog(vault: Vault, tree: Uri, removing: Recent?) = key(tree
         if (it == null) vault.lostAccess = null
     }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
-        if (it != null && data?.tree == tree) vault.export(it, selected, data?.draft)
+        if (it != null && data?.tree == tree) vault.export(it, selected, selectedDraft)
         selected = null
+        selectedDraft = null
     }
     val dismiss = { vault.lostAccess = null; vault.removing = null }
     AlertDialog(onDismissRequest = dismiss,
@@ -147,9 +151,12 @@ private fun OfflineDialog(vault: Vault, tree: Uri, removing: Recent?) = key(tree
                     if (!sameTree(tree, it)) Text(text(TextKey.UNAVAILABLE))
                 }
                 if (data?.failed == true) Text(text(TextKey.UNAVAILABLE))
-                data?.draft?.let { draft ->
+                data?.drafts?.forEach { draft ->
                     Text(draft.path)
-                    TextButton({ selected = null; export.launch(draft.path.substringAfterLast('/')) }, colors = neutralButtonColors()) {
+                    TextButton({
+                        selectedDraft = draft
+                        export.launch(draft.path.substringAfterLast('/'))
+                    }, colors = neutralButtonColors()) {
                         Text(text(TextKey.EXPORT_DRAFT))
                     }
                 }
