@@ -300,7 +300,6 @@ struct Reader: View {
   @State private var haptic = 0
   @State private var media = NSCache<NSString, UIImage>()
   let visible: Bool
-  @State private var marked: UInt64?
   @State private var reading: ReaderModel?
   @State private var rows: [NoteRow] = []
 
@@ -381,7 +380,6 @@ struct Reader: View {
         .overlay(alignment: .leading) {
           if row.quotes > 0 { Rectangle().fill(.secondary).frame(width: Tokens.focusWidth) }
         }
-        .background(marked == row.id ? Color(rgba: colors.selection) : .clear)
         .modifier(ReadingRow(id: Int(row.id)))
         .id(row.id)
       }
@@ -389,7 +387,7 @@ struct Reader: View {
     .sensoryFeedback(.selection, trigger: haptic)
     .scrollTargetLayout()
     .modifier(
-      PassageScroll(position: $position, marked: $marked) {
+      PassageScroll(position: $position) {
         let text = source as NSString
         return rows.compactMap { row -> (UInt64, String)? in
           let range = NSRange(
@@ -840,7 +838,7 @@ struct NoteFind: ViewModifier {
           HStack(spacing: Tokens.space1) {
             TextField(text(key: .findInNote), text: $query)
               .focused($focused).onAppear { focused = true }
-              .textInputAutocapitalization(.never).autocorrectionDisabled()
+              .textInputAutocapitalization(.never)
               .submitLabel(.search).onSubmit { move(1) }
             if !query.isEmpty {
               Text(matches.isEmpty ? "0" : "\(index + 1)/\(matches.count)")
@@ -873,6 +871,7 @@ extension EnvironmentValues {
 private struct FindText<Content: View>: View {
   let value: AttributedString
   let content: (AttributedString) -> Content
+  @Environment(Vault.self) private var vault
   @Environment(\.noteQuery) private var query
   @Environment(\.noteMatch) private var selected
   @Environment(\.colors) private var colors
@@ -905,7 +904,10 @@ private struct FindText<Content: View>: View {
   }
 
   private func highlights() -> (AttributedString, [Int]) {
-    guard let query, !query.isEmpty else { return (value, []) }
+    guard let query else {
+      return (vault.passage?.highlighted(value, color: colors.searchHighlight) ?? value, [])
+    }
+    guard !query.isEmpty else { return (value, []) }
     var result = value
     var offsets: [Int] = []
     let display = String(value.characters)

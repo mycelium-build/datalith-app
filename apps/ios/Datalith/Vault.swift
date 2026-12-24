@@ -231,13 +231,16 @@ extension Entry {
     }
   }
 
-  var source = ""
+  var source = "" {
+    didSet { if passage != nil && source != oldValue { passage = nil } }
+  }
   var search = SearchResults()
   var query = ""
 
   func closeSearch() {
     search.presented = false
     search.pendingReturn = nil
+    search.selection = nil
     passage = nil
   }
 
@@ -1263,6 +1266,8 @@ extension Entry {
       return
     }
     cancelDownload()
+    let selection = hit.map { Passage(hit: $0, query: query) }
+    search.selection = selection?.id
     let session = core
     let provider = folder
     opening = Task { @MainActor in
@@ -1309,8 +1314,8 @@ extension Entry {
         } else {
           page = PagePlace()
         }
-        passage = hit.map { Passage(hit: $0, query: query) }
         source = value
+        passage = search.selection == selection?.id ? selection : nil
         current = entry
         awaitingCurrent?.cancel()
         olderCopy = stale

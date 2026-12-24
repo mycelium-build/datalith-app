@@ -91,7 +91,6 @@ struct Checklist: View {
     ]
   }
   @Binding var position: ScrollPosition
-  @State private var marked: UInt64?
   @State private var result: (request: Request, list: TaskList)?
   private struct Request: Equatable {
     let path: String?
@@ -128,6 +127,11 @@ struct Checklist: View {
       }.value
       if !Task.isCancelled { result = (request, list) }
     }
+  }
+
+  private func highlighted(_ text: String) -> Text {
+    guard let passage = vault.passage else { return Text(text) }
+    return Text(passage.highlighted(AttributedString(text), color: colors.searchHighlight))
   }
 
   @ViewBuilder private func content(_ list: TaskList, rendered: Request) -> some View {
@@ -187,13 +191,13 @@ struct Checklist: View {
             .padding(.top, Tokens.space3)
           }
           VStack(alignment: .leading, spacing: Tokens.space1) {
-            Text(row.description).strikethrough(row.done).opacity(row.done ? Tokens.opacityDone : 1)
+            highlighted(row.description).strikethrough(row.done).opacity(row.done ? Tokens.opacityDone : 1)
             if !row.tags.isEmpty {
-              Text(row.tags).font(fonts.interface.font(14)).foregroundStyle(
+              highlighted(row.tags).font(fonts.interface.font(14)).foregroundStyle(
                 Color(rgba: colors.text))
             }
             if typeSize.isAccessibilitySize && !row.date.isEmpty {
-              Text(row.date).font(fonts.interface.font(14)).foregroundStyle(.secondary)
+              highlighted(row.date).font(fonts.interface.font(14)).foregroundStyle(.secondary)
             }
           }.padding(.vertical, Tokens.space2).frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -219,21 +223,20 @@ struct Checklist: View {
             }.buttonStyle(.plain).accessibilityLabel(text(key: folded ? .expand : .collapse))
           }
           if !typeSize.isAccessibilitySize && !row.date.isEmpty {
-            Text(row.date).font(fonts.interface.font(14)).foregroundStyle(.secondary)
+            highlighted(row.date).font(fonts.interface.font(14)).foregroundStyle(.secondary)
               .fixedSize().padding(.top, Tokens.space3)
           }
         }
         .padding(.leading, Tokens.space1 + CGFloat(min(row.depth, Self.lastIndentedLevel)) * Tokens.space4)
         .padding(.trailing, Tokens.space4)
         .frame(minHeight: Tokens.rowIos)
-        .background(marked == row.line ? Color(rgba: colors.selection) : .clear)
         .modifier(ReadingRow(id: Int(row.line)))
         .id(row.line)
         .overlay(alignment: .bottom) { Divider() }
       }
     }.scrollTargetLayout()
       .modifier(
-        PassageScroll(position: $position, marked: $marked) {
+        PassageScroll(position: $position) {
           collapsed = []
           return list.rows.map { ($0.line, $0.description + " " + $0.tags + " " + $0.date) }
         }

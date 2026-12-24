@@ -1,15 +1,44 @@
 import SwiftUI
 
+extension Palette {
+  var searchHighlight: Color { Color(rgba: warning).opacity(0.3) }
+}
+
 struct Passage {
   let id = UUID()
   let hit: RankedHit
   let query: String
 
-  func target(_ lines: [(UInt64, String)]) -> UInt64? {
+  let terms: [String]
+
+  init(hit: RankedHit, query: String) {
+    self.hit = hit
+    self.query = query
     let snippet = hit.snippet as NSString
-    let terms = hit.highlights.map {
-      snippet.substring(with: NSRange(location: Int($0.start), length: Int($0.end - $0.start)))
+    var words: [String] = []
+    for span in hit.highlights where span.end > span.start && span.end <= snippet.length {
+      let range = NSRange(location: Int(span.start), length: Int(span.end - span.start))
+      let word = snippet.substring(with: range)
+      if !words.contains(word) { words.append(word) }
     }
+    terms = words
+  }
+
+  func highlighted(_ value: AttributedString, color: Color) -> AttributedString {
+    var result = value
+    let display = String(value.characters)
+    for word in terms {
+      var start = display.startIndex
+      while let range = display.range(of: word, options: [.caseInsensitive, .diacriticInsensitive],
+                                      range: start..<display.endIndex), !range.isEmpty {
+        start = range.upperBound
+        if let part = Range(range, in: result) { result[part].backgroundColor = color }
+      }
+    }
+    return result
+  }
+
+  func target(_ lines: [(UInt64, String)]) -> UInt64? {
     let context = hit.snippet.trimmingCharacters(in: CharacterSet(charactersIn: "… "))
     for word in [context, query] + terms where !word.isEmpty {
       if let line = lines.first(where: { $0.1.localizedStandardContains(word) }) { return line.0 }
@@ -37,6 +66,7 @@ struct SearchRequest: Equatable {
 
 @Observable final class SearchResults {
   var presented = false
+  var selection: UUID?
   var completed: SearchRequest?
   var position = ScrollPosition(idType: String.self)
 
@@ -193,7 +223,7 @@ private struct SearchResult: View {
       let range = NSRange(location: Int(match.start), length: Int(match.end - match.start))
       if let indices = Range(range, in: hit.snippet), let span = Range(indices, in: value) {
         value[span].font = .subheadline.weight(.semibold)
-        value[span].backgroundColor = Color(rgba: colors.warning).opacity(0.3)
+        value[span].backgroundColor = colors.searchHighlight
       }
     }
     return value
@@ -225,7 +255,6 @@ private struct SearchResult: View {
 struct PassageScroll: ViewModifier {
   @Environment(Vault.self) var vault
   @Binding var position: ScrollPosition
-  @Binding var marked: UInt64?
   let lines: () -> [(UInt64, String)]
 
   func body(content: Content) -> some View {
@@ -234,16 +263,11 @@ struct PassageScroll: ViewModifier {
       let target = passage.target(lines())
       await Task.yield()
       guard !Task.isCancelled else { return }
-      marked = target
       if let target {
         position.scrollTo(id: target, anchor: .center)
       } else {
         position.scrollTo(edge: .top)
       }
-      try? await Task.sleep(for: .seconds(2))
-      guard !Task.isCancelled else { return }
-      marked = nil
-      vault.passage = nil
     }
   }
 }
