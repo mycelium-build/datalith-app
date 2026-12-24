@@ -19,7 +19,10 @@ struct Document: View {
   @State private var draftBytes = Data()
   @Bindable var page: PagePlace
 
-  init(page: PagePlace = PagePlace()) {
+  let pickFolder: (() -> Void)?
+
+  init(page: PagePlace = PagePlace(), pickFolder: (() -> Void)? = nil) {
+    self.pickFolder = pickFolder
     self.page = page
   }
 
@@ -127,9 +130,26 @@ struct Document: View {
         .onChange(of: vault.passage?.id) { if vault.passage != nil { page.options = TaskOptions() } }
         .onChange(of: page.options) { position.scrollTo(edge: .top) }
       } else {
-        Text(text(key: vault.entries.isEmpty ? .emptyVault : .choose)).frame(
-          maxWidth: .infinity, maxHeight: .infinity
-        )
+        VStack(spacing: Tokens.space4) {
+          if let path = Bundle.main.path(forResource: "datalith", ofType: "png"),
+            let logo = UIImage(contentsOfFile: path)
+          {
+            Image(uiImage: logo).resizable().interpolation(.none)
+              .frame(width: Tokens.space12, height: Tokens.space12)
+              .accessibilityHidden(true)
+          }
+          if vault.readOnly {
+            Text(text(key: .personalVault)).multilineTextAlignment(.center)
+            if let pickFolder {
+              Button(text(key: .openFolder), action: pickFolder)
+                .tint(Color(rgba: colors.accent)).buttonStyle(.bordered)
+            }
+          } else {
+            Text(text(key: .startWriting)).font(fonts.interface.font(27, bold: true))
+          }
+        }
+        .padding(Tokens.space6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
       }
     }

@@ -200,6 +200,8 @@ pub enum TextKey {
     LineEnd,
     ShowKeyboard,
     System,
+    StartWriting,
+    PersonalVault,
 }
 
 #[uniffi::export]
@@ -414,6 +416,8 @@ pub fn text(key: TextKey) -> String {
         TextKey::LineStart => "Start of line",
         TextKey::LineEnd => "End of line",
         TextKey::ShowKeyboard => "Show keyboard",
+        TextKey::StartWriting => "Start writing",
+        TextKey::PersonalVault => "Open a personal vault to create notes",
     })
 }
 

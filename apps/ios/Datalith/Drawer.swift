@@ -378,7 +378,7 @@ struct SlidingDrawer: View {
               }
             } detail: {
               NavigationStack {
-                Document(page: vault.page).id(ObjectIdentifier(vault.page))
+                Document(page: vault.page) { picking = true }.id(ObjectIdentifier(vault.page))
                   .navigationBarBackButtonHidden(compact)
                   .navigationDestination(isPresented: $settings) { Settings() }
               }
