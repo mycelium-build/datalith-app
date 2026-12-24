@@ -22,7 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun Document(vault: Vault, wide: Boolean = false) {
+fun Document(vault: Vault, wide: Boolean = false, open: () -> Unit = {}) {
     val file = vault.current
     val isList = file?.icon == "todo"
     val page = vault.page
@@ -112,9 +112,21 @@ fun Document(vault: Vault, wide: Boolean = false) {
     val pageInsets = if (readingPage) safe.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) else safe
     Box(Modifier.fillMaxSize().windowInsetsPadding(pageInsets).imePadding()
         .then(if (scroll != null) Modifier.nestedScroll(scroll) else Modifier)) {
-        if (file?.icon == "base" && editor == null) {
+        if (file == null) {
+            Column(Modifier.align(Alignment.Center).padding(bottom = inset)
+                .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(Tokens.space6),
+                verticalArrangement = Arrangement.spacedBy(Tokens.space4),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                DatalithMark(Modifier.size(Tokens.space12))
+                if (vault.readOnly) {
+                    Text(text(TextKey.PERSONAL_VAULT), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Button(open) { Text(text(TextKey.OPEN_FOLDER)) }
+                } else Text(text(TextKey.START_WRITING), style = LocalFonts.current.body(27, bold = true),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        } else if (file.icon == "base" && editor == null) {
             BasePage(vault, file)
-        } else if (file?.icon == "image") {
+        } else if (file.icon == "image") {
             val scrollImage = page.image
             Column(Modifier.fillMaxSize().padding(bottom = Tokens.rowAndroid * 2).verticalScroll(scrollImage)) {
                 FileTitle(vault, file, Modifier.padding(margin))
@@ -137,14 +149,7 @@ fun Document(vault: Vault, wide: Boolean = false) {
                 LazyColumn(Modifier.fillMaxSize().then(tap?.belowText ?: Modifier).onSizeChanged { height = it.height }, state = state, contentPadding = PaddingValues(top = Tokens.space6, bottom = inset)) {
                     item {
                         val title = Modifier.fillMaxWidth().padding(horizontal = margin, vertical = Tokens.space2)
-                        if (file != null) FileTitle(vault, file, title, if (file.icon == "note") ({ find.open = true }) else null) { behavior.state.offset = 0f }
-                        else Title(text(when (vault.indexState) {
-                            IndexState.LOADING -> TextKey.LOADING
-                            IndexState.ERROR -> TextKey.UNAVAILABLE
-                            IndexState.EMPTY -> TextKey.EMPTY_VAULT
-                            else -> TextKey.CHOOSE
-                        }),
-                            title)
+                        FileTitle(vault, file, title, if (file.icon == "note") ({ find.open = true }) else null) { behavior.state.offset = 0f }
                     }
                     when {
                         list != null -> checklist(vault, source, options, list)
@@ -228,8 +233,13 @@ fun Document(vault: Vault, wide: Boolean = false) {
 @Composable
 fun Tool(key: TextKey, icon: String, enabled: Boolean = true, action: () -> Unit) {
     IconButton(action, Modifier.named(key).size(Tokens.rowAndroid), enabled = enabled) {
-        Box(if (key == TextKey.SHARE) Modifier.rotate(180f) else Modifier) { Pixel(icon) }
+        ActionIcon(key, icon)
     }
+}
+
+@Composable
+internal fun ActionIcon(key: TextKey, icon: String) {
+    Box(if (key == TextKey.SHARE) Modifier.rotate(180f) else Modifier) { Pixel(icon) }
 }
 
 @Composable

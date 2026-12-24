@@ -125,7 +125,7 @@ internal fun Workspace(vault: Vault, open: () -> Unit) {
         // The same editor owns focus across a new note's change of path.
         val editor = vault.editor
         val path = if (editor == null) vault.current?.path else remember(editor) { vault.current?.path }
-        val document = @Composable { key(path, vault.page) { Document(vault, wide) } }
+        val document = @Composable { key(path, vault.page) { Document(vault, wide, open) } }
         if (wide) {
             val filesWidth = minOf(Tokens.measure / 2, maxWidth * .35f)
             Row(Modifier.fillMaxSize()) {
@@ -145,17 +145,23 @@ internal fun Workspace(vault: Vault, open: () -> Unit) {
 }
 
 @Composable
+internal fun DatalithMark(modifier: Modifier) {
+    val assets = LocalContext.current.assets
+    val logo = remember(assets) {
+        assets.open("logo/stable/datalith.png").use { BitmapFactory.decodeStream(it).asImageBitmap() }
+    }
+    Image(logo, null, modifier, filterQuality = androidx.compose.ui.graphics.FilterQuality.None)
+}
+
+@Composable
 private fun Home(vault: Vault, open: () -> Unit) {
     val fonts = LocalFonts.current
-    val context = LocalContext.current
-    val assets = context.assets
-    val logo = remember { assets.open("logo/stable/datalith.png").use { BitmapFactory.decodeStream(it).asImageBitmap() } }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = Tokens.measure).fillMaxWidth().verticalScroll(rememberScrollState())
             .heightIn(min = maxHeight).padding(Tokens.space4 + Tokens.space1),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.weight(1f).heightIn(min = Tokens.space6))
-            Image(logo, null, Modifier.size(Tokens.space12 * 2))
+            DatalithMark(Modifier.size(Tokens.space12 * 2))
             Spacer(Modifier.height(Tokens.space4))
             Title(text(TextKey.APP_NAME))
             Spacer(Modifier.weight(1f).heightIn(min = Tokens.space8))
@@ -192,7 +198,7 @@ fun ColumnScope.VaultChoices(vault: Vault, open: () -> Unit, switching: Boolean 
     }
     if (vault.recents.isNotEmpty()) {
         Text(text(TextKey.RECENTS), Modifier.fillMaxWidth(), style = fonts.body(20, bold = true))
-        vault.recents.forEach { recent ->
+        vault.recents.take(10).forEach { recent ->
             val active = recent.tree == vault.activeTree
             Row(Modifier.heightIn(min = Tokens.space12 + Tokens.space6), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).semantics { selected = active }
@@ -213,7 +219,26 @@ fun ColumnScope.VaultChoices(vault: Vault, open: () -> Unit, switching: Boolean 
                     Box(Modifier.size(Tokens.rowAndroid), contentAlignment = Alignment.Center) {
                         Pixel("check", Tokens.iconSm, rgba(colors().accent))
                     }
-                } else IconButton({ vault.remove(recent) }, Modifier.named(TextKey.REMOVE)) { Pixel("close", Tokens.iconSm) }
+                }
+                var confirming by remember(recent) { mutableStateOf(false) }
+                val action = if (active) TextKey.CLOSE_AND_REMOVE else TextKey.REMOVE
+                IconButton({ if (active) confirming = true else vault.remove(recent) }, Modifier.named(action)) {
+                    Pixel("close", Tokens.iconSm)
+                }
+                if (active && confirming) {
+                    val cancel = { confirming = false }
+                    AlertDialog(onDismissRequest = cancel, title = { Text(text(action)) }, text = { Text(recent.name) },
+                        confirmButton = {
+                            TextButton({
+                                cancel()
+                                close()
+                                vault.remove(recent)
+                            }, enabled = !vault.busy && !vault.composing, colors = destructiveButtonColors()) {
+                                Text(text(action))
+                            }
+                        },
+                        dismissButton = { TextButton(cancel) { Text(text(TextKey.CANCEL)) } })
+                }
             }
             HorizontalDivider(color = rgba(colors().hairline))
         }

@@ -224,7 +224,7 @@ private fun FileMenu(item: Entry, canCreate: Boolean, close: () -> Unit,
             if (item.folder && key == TextKey.SHARE) continue
             if (key == TextKey.DELETE) DeleteItem { close(); choose(key) }
             else DropdownMenuItem({ Text(text(key)) }, { close(); choose(key) },
-                enabled = canCreate || key != TextKey.NEW_NOTE, leadingIcon = { Pixel(icon) })
+                enabled = canCreate || key != TextKey.NEW_NOTE, leadingIcon = { ActionIcon(key, icon) })
         }
     }
 }

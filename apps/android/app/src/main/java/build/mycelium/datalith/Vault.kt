@@ -376,6 +376,12 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     }
 
     fun remove(item: Recent) = perform(leave = false) {
+        if (item.tree == activeTree) {
+            if (composing || conflict) return@perform
+            creationJob?.join()
+            prefs.edit { remove("last") }
+            close()
+        }
         val data = offline(item.tree)
         if (data.failed || data.draft != null || data.copies.isNotEmpty()) removing = item
         else forget(item)
@@ -740,10 +746,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             error = text(TextKey.READ_ONLY) + "\n" + text(TextKey.RENAME) + " · " + entry.path
         }
         lastEdit = null
-        if (!searching) {
-            reveal(entry)
-            rememberFolders()
-        }
+        reveal(entry)
+        rememberFolders()
         rememberFile()
         showFiles = false
         if (allowEditing && canEdit && !composing &&
