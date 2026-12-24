@@ -44,6 +44,12 @@ struct KeyboardCommands: Commands {
   private let f2: KeyEquivalent = "\u{F705}"
 
   var body: some Commands {
+    CommandGroup(replacing: .appSettings) {
+      if let workspace {
+        Button(text(key: .settings)) { workspace.perform(.settings) }
+          .keyboardShortcut(",").disabled(workspace.vault.name.isEmpty || workspace.vault.composing)
+      }
+    }
     CommandMenu(text(key: .appName)) {
       if let workspace {
         let vault = workspace.vault
@@ -58,8 +64,6 @@ struct KeyboardCommands: Commands {
             .keyboardShortcut("v", modifiers: [.control, .option])
           Button(text(key: .openDocumentation)) { vault.documentation() }
             .keyboardShortcut(f1, modifiers: [])
-          Button(text(key: .settings)) { workspace.perform(.settings) }
-            .keyboardShortcut(",").disabled(vault.name.isEmpty)
           Button(text(key: .themes)) { workspace.perform(.themes) }
             .keyboardShortcut(",", modifiers: [.command, .option]).disabled(vault.name.isEmpty)
         }.disabled(vault.composing)
