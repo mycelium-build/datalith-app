@@ -11,7 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.combinedClickable
@@ -215,7 +214,7 @@ fun Document(vault: Vault, wide: Boolean = false, open: () -> Unit = {}) {
                     if (isList) {
                         TaskMenus(options) { scope.launch { state.scrollToItem(0) } }
                     } else if (file != null && file.icon != "base") {
-                        Tool(TextKey.SHARE, "download") {
+                        Tool(TextKey.SHARE, "share") {
                             vault.share(context, file)
                         }
                     }
@@ -246,13 +245,8 @@ fun Document(vault: Vault, wide: Boolean = false, open: () -> Unit = {}) {
 @Composable
 fun Tool(key: TextKey, icon: String, enabled: Boolean = true, action: () -> Unit) {
     IconButton(action, Modifier.named(key).size(Tokens.rowAndroid), enabled = enabled) {
-        ActionIcon(key, icon)
+        Pixel(icon)
     }
-}
-
-@Composable
-internal fun ActionIcon(key: TextKey, icon: String) {
-    Box(if (key == TextKey.SHARE) Modifier.rotate(180f) else Modifier) { Pixel(icon) }
 }
 
 @Composable

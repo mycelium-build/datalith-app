@@ -227,7 +227,7 @@ private fun FileMenu(item: Entry, canCreate: Boolean, close: () -> Unit,
         }
         val actions = listOf(TextKey.NEW_NOTE to "note", TextKey.NEW_FOLDER to "folder-plus",
             TextKey.RENAME to "pen", TextKey.MOVE_TO to "folder", TextKey.DUPLICATE to "copy",
-            TextKey.COPY_PATH to "link", TextKey.COPY_DATALITH_LINK to "link", TextKey.SHARE to "download", TextKey.DELETE to "trash")
+            TextKey.COPY_PATH to "link", TextKey.COPY_DATALITH_LINK to "link", TextKey.SHARE to "share", TextKey.DELETE to "trash")
         for ((key, icon) in actions) {
             if (titleMenu && (key == TextKey.NEW_NOTE || key == TextKey.NEW_FOLDER)) continue
             if (key == TextKey.COPY_DATALITH_LINK && !item.openable) continue
@@ -238,7 +238,7 @@ private fun FileMenu(item: Entry, canCreate: Boolean, close: () -> Unit,
             if (item.folder && key == TextKey.SHARE) continue
             if (key == TextKey.DELETE) DeleteItem { close(); choose(key) }
             else DropdownMenuItem({ Text(text(key)) }, { close(); choose(key) },
-                enabled = canCreate || key != TextKey.NEW_NOTE, leadingIcon = { ActionIcon(key, icon) })
+                enabled = canCreate || key != TextKey.NEW_NOTE, leadingIcon = { Pixel(icon) })
         }
     }
 }
