@@ -317,6 +317,7 @@ fn wait(catalog: &MobileCatalog) -> IndexState {
 fn catalog_writes_only_in_private_data_and_recovers_after_revocation() {
     let data = scratch("data");
     start(data.to_string_lossy().into_owned());
+    check_missing_move();
     let dir = scratch("vault");
     let vault = Arc::new(open(&dir, true));
     let identity = dir.to_string_lossy();
@@ -3521,5 +3522,67 @@ fn check_table_link_move() {
     assert_eq!(moved.updated, ["Links.md"]);
     check(&renamed_table.replace("France/", ""), "Lutèce.md");
     drop(catalog);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_missing_move() {
+    let dir = scratch("missing-move");
+    fs::write(dir.join("Old.md"), "original").unwrap();
+    let links = dir.join("Links.md");
+    fs::write(&links, "[[Old]]").unwrap();
+    let reopen = |placeholder: Option<&str>| {
+        let catalog = Arc::new(MobileVault::new(
+            Box::new(Directory {
+                root: dir.clone(),
+                lost_reply: true.into(),
+                placeholder: placeholder.map(str::to_owned),
+                ..Directory::default()
+            }),
+            false,
+        ))
+        .open_catalog("missing-move")
+        .unwrap();
+        assert_eq!(wait(&catalog), IndexState::Ready);
+        catalog
+    };
+    let catalog = reopen(None);
+    assert!(catalog.rename_item("Old.md", "lost").is_err());
+    drop(catalog);
+    let catalog = reopen(Some("lost.md"));
+    let pending = catalog.pending_relocation().unwrap();
+    assert_eq!(pending, ["Old.md", "lost.md", "Links.md"]);
+    assert!(!catalog.acknowledge_relocation(&pending).unwrap());
+    assert_eq!(fs::read_to_string(&links).unwrap(), "[[Old]]");
+    drop(catalog);
+    fs::remove_file(dir.join("lost.md")).unwrap();
+
+    let marker = dir.join(".unlisted");
+    fs::write(&marker, "").unwrap();
+    let catalog = reopen(None);
+    assert!(!catalog.acknowledge_relocation(&pending).unwrap());
+    drop(catalog);
+    fs::remove_file(marker).unwrap();
+
+    let placeholder = dir.join(".lost.md.icloud");
+    fs::write(&placeholder, "").unwrap();
+    let catalog = reopen(None);
+    assert!(!catalog.acknowledge_relocation(&pending).unwrap());
+    drop(catalog);
+    fs::remove_file(placeholder).unwrap();
+
+    let catalog = reopen(Some("Links.md"));
+    assert!(!catalog.acknowledge_relocation(&pending).unwrap());
+    drop(catalog);
+
+    let catalog = reopen(None);
+    assert_eq!(catalog.pending_relocation().unwrap(), pending);
+    assert!(!catalog.acknowledge_relocation(&["stale".into()]).unwrap());
+    assert!(catalog.acknowledge_relocation(&pending).unwrap());
+    drop(catalog);
+    assert_eq!(
+        reopen(None).pending_relocation().unwrap(),
+        Vec::<String>::new()
+    );
+    assert_eq!(fs::read_to_string(links).unwrap(), "[[Old]]");
     fs::remove_dir_all(dir).unwrap();
 }

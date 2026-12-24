@@ -231,6 +231,50 @@ pub(super) fn apply_links(
     }
 }
 
+// Keep the availability information until we know that this listing can
+// distinguish a deleted document from an omitted or undownloaded one.
+fn move_entries(vault: &MobileVault, plan: &MovePlan) -> Result<Option<Vec<Entry>>, VaultError> {
+    let (from, to, _, changes, stage) = plan;
+    let listing = vault.provider.list()?;
+    let mut uncertain = std::collections::HashSet::new();
+    for item in &listing {
+        let path = Path::new(&item.path);
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        let missing = if name == ".unlisted" {
+            path.parent().unwrap_or(path).to_path_buf()
+        } else if let Some(file) = name
+            .strip_prefix('.')
+            .and_then(|s| s.strip_suffix(".icloud"))
+        {
+            path.with_file_name(file)
+        } else if !item.available {
+            path.to_path_buf()
+        } else {
+            continue;
+        };
+        uncertain.insert(std::path::PathBuf::from(super::name_key(
+            &missing.to_string_lossy(),
+        )));
+    }
+    let mut affected = [from, to]
+        .into_iter()
+        .chain(stage)
+        .chain(changes.iter().map(|c| &c.0));
+    if !uncertain.is_empty()
+        && affected.any(|p| {
+            Path::new(&super::name_key(p))
+                .ancestors()
+                .any(|a| uncertain.contains(a))
+        })
+    {
+        return Ok(None);
+    }
+    Ok(Some(MobileVault::listed_entries(listing, None)?.0))
+}
+
 fn reported_paths(path: &Path) -> Result<Vec<String>, VaultError> {
     let (from, to, _, changes, stage) = read_plan(path)?;
     let mut paths = vec![from, to];
@@ -334,10 +378,11 @@ impl MobileCatalog {
         let vault = self.vault()?;
         let _guard = vault.writable()?;
         let _lock = self.operation_lock()?;
-        let (from, to, folder, changes, stage) = read_plan(&path)?;
+        let plan = read_plan(&path)?;
+        let entries = move_entries(vault, &plan)?.ok_or(VaultError::Unavailable)?;
+        let (from, to, folder, changes, stage) = plan;
         validate(&from)?;
         validate(&to)?;
-        let entries = vault.entries()?;
         let before = super::listed_path(&entries, &from, folder)?.is_some();
         let after = super::listed_path(&entries, &to, folder)?;
         if let Some(stage) = stage
@@ -425,24 +470,30 @@ impl MobileCatalog {
             return Ok(false);
         }
         // Never retire a temporary rename or a backlink that can still be replayed.
-        let (from, to, folder, changes, stage) = read_plan(&journal)?;
-        let entries = vault.entries()?;
-        let Some(after) = super::listed_path(&entries, &to, folder)? else {
+        let plan = read_plan(&journal)?;
+        let Some(entries) = move_entries(vault, &plan)? else {
             return Ok(false);
         };
+        let (from, to, folder, changes, stage) = plan;
+        let after = super::listed_path(&entries, &to, folder)?;
         if super::listed_path(&entries, &from, folder)?.is_some()
             || entries.iter().any(|e| stage.as_ref() == Some(&e.path))
         {
             return Ok(false);
         }
         for (target, expected, replacements) in changes {
-            let path = super::rebase(&target, &to, &after);
+            let path = super::rebase(&target, &to, after.as_deref().unwrap_or(&to));
             let Some(listed) = super::listed_path(&entries, &path, false)? else {
                 continue;
             };
             let Ok(content) = vault.read_text(listed) else {
                 return Ok(false);
             };
+            // With both names gone there is no destination to repair links to.
+            // Retire the plan only here, after the exact report was acknowledged.
+            if after.is_none() {
+                continue;
+            }
             let occurrences = links::occurrences(&content);
             if matches_links(&occurrences, &expected) && !matches_links(&occurrences, &replacements)
             {

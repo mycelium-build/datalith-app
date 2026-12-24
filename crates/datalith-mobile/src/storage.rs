@@ -117,10 +117,16 @@ impl MobileVault {
         &self,
         deleting: Option<&str>,
     ) -> Result<(Vec<Entry>, Vec<String>), VaultError> {
+        Self::listed_entries(self.provider.list()?, deleting)
+    }
+
+    pub(crate) fn listed_entries(
+        listing: Vec<DocumentInfo>,
+        deleting: Option<&str>,
+    ) -> Result<(Vec<Entry>, Vec<String>), VaultError> {
         let mut files = Vec::new();
         let mut folders = Vec::new();
         let mut excluded = Vec::new();
-        let listing = self.provider.list()?;
         for item in listing {
             if validate(&item.path).is_err() {
                 excluded.push(item.path);
