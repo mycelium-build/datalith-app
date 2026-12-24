@@ -113,6 +113,9 @@ struct Document: View {
           place.scrollY = y
           place.remember(page, viewport: viewport)
         }
+        .onScrollPhaseChange { _, phase in
+          if phase == .interacting { place.requestedY = nil }
+        }
         .onPreferenceChange(BlockFrames.self) { frames in
           place.layout(frames, page: page, tasks: isList, viewport: viewport, scroll: &position)
         }

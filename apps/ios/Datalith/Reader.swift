@@ -156,6 +156,7 @@ final class NotePosition {
   var scrollY: CGFloat = 0
   private var blocks: [Int: ReadingBlock] = [:]
   private var restoring: ReadingSpot?
+  var requestedY: CGFloat?
   private var width: CGFloat?
 
   func layout(_ frames: [Int: ReadingBlock], page: PagePlace, tasks: Bool,
@@ -186,6 +187,7 @@ final class NotePosition {
       let y = block.frame.minY + (block.lines[line] ?? 0) - target.inset
       if target.line == 0 || !block.lines.isEmpty { restoring = nil }
       scroll.scrollTo(y: max(0, y))
+      requestedY = max(0, y)
       return
     }
     remember(page, viewport: viewport)
@@ -193,6 +195,10 @@ final class NotePosition {
 
   func remember(_ page: PagePlace, viewport: CGRect) {
     guard restoring == nil, !blocks.isEmpty else { return }
+    // Rotation produces several widths. An earlier scroll can land after the
+    // next layout, when its offset would identify a different paragraph.
+    if let requestedY, abs(scrollY - requestedY) >= 1 { return }
+    requestedY = nil
     let first = blocks.filter { $0.value.frame.maxY > scrollY }
       .min { $0.value.frame.minY < $1.value.frame.minY }
     guard let (id, block) = first else { return }
