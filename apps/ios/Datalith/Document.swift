@@ -68,6 +68,7 @@ struct Document: View {
           }
           .frame(maxWidth: Tokens.measure)
           .padding(.horizontal, Tokens.space4)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
           .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
       } else if let file = vault.current, file.icon == "base" {
         BaseReader(file: file).id(Data(file.path.utf8))
