@@ -100,3 +100,46 @@ extension ShareNoteTests {
                    ["Sample 1.pdf", "Sample.pdf", "Test.md"])
   }
 }
+
+extension ShareNoteTests {
+  func testSharedDocumentsAndCombinedTextAndURL() async throws {
+    let session = try XCTUnwrap(ShareVault.read(from: directory).first).session()
+    for (name, title, expected, body) in [
+      ("Old.md", "New", "New.md", "---\r\ntitle: Mine\r\n---\r\nBody  "),
+      ("List.todotxt", "Trip", "Trip.todotxt", "(A) Map +trip\nx 2026-01-01 Boots\n"),
+    ] {
+      let file = directory.appending(component: name)
+      try Data(body.utf8).write(to: file)
+      let item = try await ShareContent.load([NSItemProvider(object: file as NSURL)])
+      try FileManager.default.removeItem(at: file)
+      let path = try item.save(in: session, folder: "", title: title)
+      XCTAssertEqual(path, expected)
+      XCTAssertEqual(try Data(contentsOf: root.appending(path: path)), Data(body.utf8))
+    }
+    let url = try XCTUnwrap(URL(string: "https://www.example.org/walk"))
+    let link = NSItemProvider(object: url as NSURL)
+    let quote = NSItemProvider(object: "A walk  " as NSString)
+    for pair in [[link, quote], [quote, link]] {
+      let item = try await ShareContent.load(pair)
+      let path = try item.save(in: session, folder: "", title: "Quote")
+      XCTAssertTrue(try session.readText(path: path).hasSuffix("A walk  \n\n" + url.absoluteString))
+    }
+    XCTAssertEqual(sharedNoteTitle(title: "", content: url.absoluteString), "example.org")
+  }
+
+  func testAttachmentRetryWithFreshSessionAndOccupiedNote() async throws {
+    let grant = try XCTUnwrap(ShareVault.read(from: directory).first)
+    let file = directory.appending(component: "Photo 12:30.jpg")
+    try Data([1, 2, 3]).write(to: file)
+    let item = try await ShareContent.load(NSItemProvider(object: file as NSURL))
+    let refusal = root.appending(path: "Inbox/Trip.md")
+    try FileManager.default.createSymbolicLink(at: refusal, withDestinationURL: file)
+    XCTAssertThrowsError(try item.save(in: grant.session(), folder: "Inbox", title: "Trip"))
+    XCTAssertEqual(try Data(contentsOf: root.appending(path: "Inbox/Photo 12-30.jpg")), Data([1, 2, 3]))
+    let path = try item.save(in: grant.session(), folder: "Inbox", title: "Retry")
+    XCTAssertTrue(try grant.session().readText(path: path).contains("Photo 12-30.jpg"))
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appending(path: "Inbox").path).sorted(),
+                   ["Photo 12-30.jpg", "Retry.md", "Trip.md"])
+    XCTAssertEqual(try Data(contentsOf: file), Data([1, 2, 3]))
+  }
+}

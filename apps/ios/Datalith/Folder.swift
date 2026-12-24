@@ -398,6 +398,12 @@ final class Folder: DocumentProvider {
     try result.get()
   }
 
+  func matchesShare(path: String, source: URL) throws -> Bool {
+    let item = try url(path)
+    guard FileManager.default.fileExists(atPath: item.path) else { return false }
+    return try coordinatedRead(item) { FileManager.default.contentsEqual(atPath: $0.path, andPath: source.path) }
+  }
+
   func publishShare(path: String, from source: URL) throws {
     guard let shareDirectory else { throw VaultError.Unavailable }
     let copy = shareDirectory.appending(component: UUID().uuidString)

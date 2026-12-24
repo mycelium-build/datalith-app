@@ -78,6 +78,7 @@ final class SharedFile {
 
   let name: String
   let url: URL
+  private var attachments: [URL: String] = [:]
 
   init(source: URL) throws {
     let attributes = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
@@ -104,7 +105,7 @@ final class SharedFile {
   func save(in vault: ShareSession, folder: String, title: String) throws -> String {
     let ext = (name as NSString).pathExtension.lowercased()
     let plain = UTType(filenameExtension: ext)?.conforms(to: .plainText) == true
-      || ["md", "txt", "todotxt"].contains(ext)
+      || ["md", "markdown", "txt", "todotxt"].contains(ext)
     guard let provider = vault.folder, invalidNameText(name: title) == nil else { throw VaultError.Unavailable }
     if plain {
       let kind: TextKey = ext == "todotxt" ? .newTasks : .newNote
@@ -113,8 +114,15 @@ final class SharedFile {
       try provider.publishShare(path: path, from: url)
       return path
     }
-    let path = try vault.availableSharedPath(folder: folder, filename: name)
-    try provider.publishShare(path: path, from: url)
+    let destination = provider.root.appending(path: folder, directoryHint: .isDirectory)
+    let path: String
+    if let previous = attachments[destination], try provider.matchesShare(path: previous, source: url) {
+      path = previous
+    } else {
+      path = try vault.availableSharedPath(folder: folder, filename: name)
+      try provider.publishShare(path: path, from: url)
+      attachments[destination] = path
+    }
     let link = sharedAttachmentMarkdown(filename: (path as NSString).lastPathComponent)
     return try vault.saveSharedNote(folder: folder, title: title, content: link)
   }
@@ -138,6 +146,17 @@ enum ShareContent {
     case .file(let file):
       return try file.save(in: vault, folder: folder, title: title)
     }
+  }
+
+  static func load(_ providers: [NSItemProvider]) async throws -> ShareContent {
+    guard let first = providers.first else { throw VaultError.Unavailable }
+    if providers.count == 1 { return try await load(first) }
+    guard providers.count == 2,
+      let link = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }),
+      let text = providers.first(where: { $0 !== link && $0.canLoadObject(ofClass: NSString.self) }),
+      case .body(let address) = try await load(link), case .body(let body) = try await load(text)
+    else { throw VaultError.Unavailable }
+    return .body(body == address ? body : body + "\n\n" + address)
   }
 
   static func load(_ provider: NSItemProvider) async throws -> ShareContent {
@@ -245,9 +264,8 @@ struct ShareNote: View {
     .interactiveDismissDisabled(saving)
     .task {
       do {
-        guard providers.count == 1, let provider = providers.first else { throw VaultError.Unavailable }
-        let incoming = try await ShareContent.load(provider)
-        let suggested = provider.suggestedName ?? ""
+        let incoming = try await ShareContent.load(providers)
+        let suggested = providers.compactMap(\.suggestedName).first ?? ""
         title = sharedNoteTitle(title: suggested, content: incoming.preview)
         content = incoming
         vaults = try ShareVault.read(from: directory)

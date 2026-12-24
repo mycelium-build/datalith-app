@@ -50,4 +50,4 @@ targets:
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
               NSExtensionActivationSupportsFileWithMaxCount: 1
               NSExtensionActivationSupportsImageWithMaxCount: 1
-              NSExtensionActivationSupportsAttachmentsWithMaxCount: 1
+              NSExtensionActivationSupportsAttachmentsWithMaxCount: 2
