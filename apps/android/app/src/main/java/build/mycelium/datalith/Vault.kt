@@ -331,7 +331,12 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         if (source == latest) return
         val active = draft
         if (active == null) source = latest
-        else if (editing && editor != null && active.value == active.expected) {
+        else if (active.taskSheet && active.value == active.expected &&
+            taskText == taskDescription(active.expected, requireNotNull(active.line))) {
+            // The original line may now refer to a different task.
+            endInput()
+            source = latest
+        } else if (editing && editor != null && active.value == active.expected) {
             val caret = editor?.field?.selection?.start ?: 0
             file?.clear()
             source = latest
@@ -1186,6 +1191,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             } catch (e: Exception) {
                 if (core !== session) return@launch
                 val latest = pendingNote ?: return@launch
+                if (created && entries.none { it.path == path }) entries = entries + note(path)
                 val message = if (e is VaultException.Conflict) text(TextKey.OCCUPIED_PATH) + path
                     else text(TextKey.SAVE_FAILED) + "\n" + path
                 val attached = editingCreation
