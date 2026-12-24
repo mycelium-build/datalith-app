@@ -402,7 +402,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
                 checkpoint("cleaned")
                 journal.finish()
             }
-        }
+        }.onFailure { tryRecover() }
         Unit
     }
 
