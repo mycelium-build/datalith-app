@@ -23,6 +23,7 @@ internal data class Draft(
     val taskSheet get() = input == Input.NOTE && line != null
 
     fun document() = when (input) {
+        Input.NAME -> body?.let { "$value\n\n$it" } ?: value
         Input.CELL -> requireNotNull(property) + "\n\n" + value
         Input.ADD -> addTask(queued.fold(expected, ::addTask), value)
         Input.SUBTASK -> requireNotNull(addSubtask(expected, requireNotNull(line), requireNotNull(date), value)) {

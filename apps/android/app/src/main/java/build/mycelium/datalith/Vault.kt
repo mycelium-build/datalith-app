@@ -441,7 +441,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
                 if (leave && editing) {
                     if (editingCreation) {
                         source = requireNotNull(draft).value
-                        if (creationJob?.isCompleted == true) publishNote(reopening = true)
+                        if (creationJob?.isActive != true) publishNote(reopening = true)
                     }
                     else if (!flush()) return@launch
                     endInput()
@@ -1165,12 +1165,12 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         confirmCreation(next, item.path.takeUnless { it == target })
     }
 
-    private fun confirmCreation(next: Draft, fallback: String? = null) {
+    private fun confirmCreation(next: Draft, fallback: String? = null, occupied: Set<String> = emptySet()) {
         updateNote(next, creation = true)
         current = note(next.path)
         checkpoint(next)
         rememberFile()
-        publishNote(fallback = fallback)
+        publishNote(fallback = fallback, occupied = occupied)
     }
 
     private fun note(path: String) = fileTree(listOf(path), emptyList()).first { it.path == path }
@@ -1193,7 +1193,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         else if (editing) publishNote(reopening = true)
     }
 
-    private fun publishNote(reopening: Boolean = false, fallback: String? = null) {
+    private fun publishNote(reopening: Boolean = false, fallback: String? = null, occupied: Set<String> = emptySet()) {
         val session = requireNotNull(core)
         val initial = requireNotNull(pendingNote)
         val path = initial.path
@@ -1234,9 +1234,13 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
                     if (attached) editor?.titleWarning?.value = message else creationError = message
                     return@launch
                 }
-                if (attached && !created && fallback != null) {
+                if (attached && !created) {
                     editor?.titleWarning?.value = message
-                    confirmCreation(latest.copy(path = fallback))
+                    val parent = note(path).parent
+                    if (occupied.size >= 3) return@launch
+                    val taken = occupied + path.substringAfterLast('/')
+                    val next = fallback ?: moveTarget(freeName(parent, TextKey.NEW_NOTE, text(TextKey.NEW_NOTE), taken) + ".md", parent)
+                    confirmCreation(latest.copy(path = next), occupied = taken)
                     return@launch
                 }
                 if (!created) {
@@ -1247,7 +1251,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
                     checkpoint(retry)
                 }
                 if (attached) {
-                    if (!created) openCreation(requireNotNull(pendingNote)) else conflict = true
+                    conflict = true
                     error = message
                 } else creationError = message
             }
@@ -1420,8 +1424,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         operation(catalog ?: throw if (indexState == IndexState.LOADING) VaultException.Indexing() else VaultException.Unavailable())
     }
 
-    private fun freeName(parent: String, kind: TextKey, input: String): String {
-        val names = entries.filter { it.parent == parent }.map { it.path.substringAfterLast('/') }.toSet()
+    private fun freeName(parent: String, kind: TextKey, input: String, occupied: Set<String> = emptySet()): String {
+        val names = entries.filter { it.parent == parent }.map { it.path.substringAfterLast('/') }.toSet() + occupied
         var name = input
         var number = 2
         while (childName(kind, name) in names) name = "$input ${number++}"
@@ -1451,6 +1455,14 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
     }
 
     fun relocate(item: Entry, value: String, move: Boolean = false) = perform(leave = !naming) {
+        val pending = pendingNote?.path
+        if (pending == item.path || pending?.startsWith(item.path + "/") == true) {
+            creationJob?.join()
+            if (creating) {
+                error = text(TextKey.SAVE_FAILED) + "\n" + pending
+                return@perform
+            }
+        }
         var failures = emptyList<String>()
         val path = mutateIndexed(if (move) moveTarget(item.path, value) else null) { index ->
             val result = if (move) index.moveItem(item.path, value) else index.renameItem(item.path, value)
