@@ -39,6 +39,10 @@ struct KeyboardCommands: Commands {
   @FocusedValue(\.changeBaseView) private var changeView
   @FocusedValue(\.zoomGraph) private var zoom
 
+  // SwiftUI needs one function-key scalar. UIKit's input names are strings.
+  private let f1: KeyEquivalent = "\u{F704}"
+  private let f2: KeyEquivalent = "\u{F705}"
+
   var body: some Commands {
     CommandMenu(text(key: .appName)) {
       if let workspace {
@@ -53,7 +57,7 @@ struct KeyboardCommands: Commands {
           Button(text(key: .vaults)) { workspace.perform(.vaults) }
             .keyboardShortcut("v", modifiers: [.control, .option])
           Button(text(key: .openDocumentation)) { vault.documentation() }
-            .keyboardShortcut(KeyEquivalent(Character(UIKeyCommand.f1)), modifiers: [])
+            .keyboardShortcut(f1, modifiers: [])
           Button(text(key: .settings)) { workspace.perform(.settings) }
             .keyboardShortcut(",").disabled(vault.name.isEmpty)
           Button(text(key: .themes)) { workspace.perform(.themes) }
@@ -86,7 +90,7 @@ struct KeyboardCommands: Commands {
           Button(text(key: .newBase)) { workspace.perform(.newBase) }
             .keyboardShortcut("b", modifiers: [.command, .option])
           Button(text(key: .rename)) { workspace.perform(.rename) }
-            .keyboardShortcut(KeyEquivalent(Character(UIKeyCommand.f2)), modifiers: []).disabled(file == nil)
+            .keyboardShortcut(f2, modifiers: []).disabled(file == nil)
           Button(text(key: .duplicate)) {
             if let file { vault.perform(.duplicate(file)) }
           }.keyboardShortcut("d").disabled(file == nil)
