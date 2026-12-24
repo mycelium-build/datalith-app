@@ -365,7 +365,14 @@ internal fun WritingPage(
             IconButton({ vault.enterTitle() }, Modifier.align(Alignment.End).named(TextKey.DONE), enabled = !vault.busy) {
                 Pixel("check", tint = rgba(colors().accent))
             }
-        } else WritingBar(vault, editor, focus)
+        } else {
+            editor.titleWarning.value?.let { reason ->
+                Snackbar(dismissAction = { Tool(TextKey.CLOSE, "close") { editor.titleWarning.value = null } }) {
+                    Text(reason)
+                }
+            }
+            WritingBar(vault, editor, focus)
+        }
     }
 }
 

@@ -234,6 +234,68 @@ class WritingTest {
         }
     }
 
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun refusedReturnKeepsTheKeyboardAndBodyUnderTheFreeName() {
+        val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
+        val context = compose.activity
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val folder = Folder(context, tree)
+        val root = UUID.randomUUID().toString()
+        val vault = Vault(context, scope)
+        val journal = DraftFile(context, tree, creation = true)
+        val base = text(TextKey.NEW_NOTE)
+        folder.create(root, true, byteArrayOf())
+        folder.create("$root/$base.md", false, "untouched".toByteArray())
+        try {
+            compose.runOnIdle { vault.open(tree) }
+            compose.waitUntil(20_000) { !vault.busy }
+            val fonts = Fonts(context)
+            val connections = mutableListOf<InputConnection>()
+            compose.setContent {
+                InterceptPlatformTextInput({ request, _ ->
+                    connections.add(request.createInputConnection(EditorInfo()))
+                    awaitCancellation()
+                }) {
+                    CompositionLocalProvider(LocalFonts provides fonts) { MaterialExpressiveTheme { Workspace(vault) {} } }
+                }
+            }
+            for ((i, title) in listOf("green.", "Courses :", "Pourquoi ?", base).withIndex()) {
+                compose.runOnIdle { vault.create(TextKey.NEW_NOTE, base, root) }
+                compose.onNodeWithContentDescription(text(TextKey.TITLE)).assertIsFocused()
+                val path = "$root/$base ${i + 2}.md"
+                val input = compose.runOnIdle { connections.last() }
+                compose.runOnIdle {
+                    input.commitText(title, 1)
+                    input.beginBatchEdit()
+                    input.commitText("\n", 1)
+                    input.setComposingText("r", 1)
+                    input.endBatchEdit()
+                    assertTrue(vault.editing)
+                    input.commitText("red apple", 1)
+                    assertEquals("red apple", journal.read()?.value)
+                }
+                compose.waitUntil(15_000) { !vault.creating }
+                assertEquals(path, vault.current?.path)
+                val message = invalidNameText(title) ?: text(TextKey.OCCUPIED_PATH) + "$root/$base.md"
+                compose.onNodeWithText(message, substring = true).assertIsDisplayed()
+                compose.onNode(hasSetTextAction()).assertIsFocused()
+                assertSame(input, connections.last())
+                assertNull(vault.error)
+                compose.runOnIdle { input.commitText(" pie", 1); vault.finishEditing() }
+                compose.waitUntil(15_000) { !vault.busy && !vault.editing }
+                folder.list()
+                assertEquals("red apple pie", String(folder.read(path)))
+                assertEquals("untouched", String(folder.read("$root/$base.md")))
+            }
+        } finally {
+            compose.runOnUiThread { vault.close(); scope.cancel() }
+            if (journal.read()?.path?.startsWith("$root/") == true) journal.clear()
+            folder.list().filter { it.path.startsWith("$root/") }.forEach { folder.delete(it.path, folder.read(it.path)) }
+            folder.delete(root, null)
+        }
+    }
+
     @Test fun oneSwipeReachesTheLastKeyAt360dp() {
         val tree = InstrumentationRegistry.getArguments().getString("scratchTree")?.toUri() ?: return
         val context = compose.activity

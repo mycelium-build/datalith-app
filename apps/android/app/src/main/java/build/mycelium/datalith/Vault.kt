@@ -1034,8 +1034,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         val name = draft?.takeIf { it.input == Input.NAME }?.value ?: return
         val item = current ?: return
         if (conflict || busy) return
-        val invalid = invalidNameText(name)
-        if (invalid != null && name.isNotBlank() && !onBack) {
+        val invalid = invalidNameText(name).takeIf { name.isNotBlank() }
+        if (invalid != null && !onBack && !(fromKeyboard && editingCreation)) {
             error = invalid
             return
         }
@@ -1047,16 +1047,20 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             else { endInput(); edit(0) }
             return
         }
-        val field = requireNotNull(editor).field
+        val editor = requireNotNull(editor)
+        editor.titleWarning.value = invalid
         val next = Draft(target, "", draft?.body.orEmpty(), Input.NOTE)
-        pendingNote = next
-        draft = next
-        current = note(target)
+        if (!fromKeyboard) editor.field.edit { replace(0, length, next.value) }
+        scope.launch { yield(); editor.field.undoState.clearHistory() }
+        confirmCreation(next, item.path.takeUnless { it == target })
+    }
+
+    private fun confirmCreation(next: Draft, fallback: String? = null) {
+        updateNote(next, creation = true)
+        current = note(next.path)
         checkpoint(next)
         rememberFile()
-        if (!fromKeyboard) field.edit { replace(0, length, next.value) }
-        scope.launch { yield(); field.undoState.clearHistory() }
-        publishNote()
+        publishNote(fallback = fallback)
     }
 
     private fun note(path: String) = fileTree(listOf(path), emptyList()).first { it.path == path }
@@ -1078,7 +1082,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         if (editing || readOnly || creationFile?.restored == true) conflict = true
     }
 
-    private fun publishNote(reopening: Boolean = false) {
+    private fun publishNote(reopening: Boolean = false, fallback: String? = null) {
         val session = requireNotNull(core)
         val provider = requireNotNull(folder)
         val journal = requireNotNull(creationFile)
@@ -1122,6 +1126,11 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
                 val message = if (e is VaultException.Conflict) text(TextKey.OCCUPIED_PATH) + path
                     else text(TextKey.UNAVAILABLE) + "\n" + path
                 val attached = editingCreation
+                if (attached && !created && e is VaultException.Conflict && fallback != null) {
+                    editor?.titleWarning?.value = message
+                    confirmCreation(latest.copy(path = fallback))
+                    return@launch
+                }
                 if (!created) {
                     val parent = note(path).parent
                     val fallback = freeName(parent, TextKey.NEW_NOTE, text(TextKey.NEW_NOTE))

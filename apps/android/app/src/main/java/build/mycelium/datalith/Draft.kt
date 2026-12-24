@@ -130,6 +130,7 @@ internal class DraftFile(context: Context, tree: Uri, creation: Boolean = false)
 
 internal class Editor(initial: String, selection: TextRange, val markdown: Boolean, private val changed: (String) -> Unit) {
     val field = TextFieldState(initial, selection)
+    val titleWarning = androidx.compose.runtime.mutableStateOf<String?>(null)
     val canUndo get() = field.undoState.canUndo
     val canRedo get() = field.undoState.canRedo
     val input = InputTransformation {
