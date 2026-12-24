@@ -36,7 +36,6 @@ enum PanelKey: Hashable {
     case .command(.bold): return "B"
     case .command(.italic): return "I"
     case .command(.heading): return "H"
-    case .command(.format): return "Aa"
     case .style(.plain): return "T"
     case .style(.h1): return "H1"
     case .style(.h2): return "H2"
@@ -78,6 +77,8 @@ enum PanelKey: Hashable {
     if self == .command(.italic), let descriptor = font?.fontDescriptor.withSymbolicTraits(.traitItalic) {
       font = UIFont(descriptor: descriptor, size: size)
     }
+    button.titleLabel?.isAccessibilityElement = false
+    button.titleLabel?.accessibilityElementsHidden = true
     button.titleLabel?.font = font
     button.setTitle(title, for: .normal)
     if self == .style(.strike) {
@@ -112,6 +113,7 @@ final class FormatPanel: UIInputView {
       }
       rows.append(group.map { key in
         let button = UIButton(type: .custom, primaryAction: UIAction { _ in perform(key) })
+        button.isAccessibilityElement = true
         button.accessibilityLabel = key.name
         keys[key] = button
         scroll.addSubview(button)

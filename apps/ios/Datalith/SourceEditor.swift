@@ -25,6 +25,8 @@ extension UITextInput {
 
 private final class EditingView: UITextView, UIGestureRecognizerDelegate {
   private var keyboardHeight: CGFloat = 0
+  private var panelWidth: CGFloat = 0
+  private var measuringKeyboard = false
   private weak var panelTap: UITapGestureRecognizer?
 
   func trackKeyboard() {
@@ -48,11 +50,42 @@ private final class EditingView: UITextView, UIGestureRecognizerDelegate {
     guard isFirstResponder, inputView == nil,
       let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
       let accessory = inputAccessoryView, frame.height > 0 else { return }
-    keyboardHeight = frame.height - accessory.bounds.height
+    let height = frame.height - accessory.bounds.height
+    // During a fold UIKit first announces the accessory alone on the new display.
+    guard !measuringKeyboard || (frame.width == window?.bounds.width && height > Tokens.rowIos) else { return }
+    keyboardHeight = height
+    if measuringKeyboard {
+      DispatchQueue.main.async { [weak self] in
+        guard let self, measuringKeyboard, isFirstResponder,
+          let coordinator = delegate as? SourceEditor.Coordinator else { return }
+        UIView.performWithoutAnimation { self.showPanel(coordinator) }
+        coordinator.update(self)
+      }
+    }
+  }
+
+  private func resizePanelIfNeeded() {
+    guard isFirstResponder, inputView is FormatPanel, let width = window?.bounds.width,
+      width > 0, width != panelWidth, keyboardHeight > Tokens.rowIos else { return }
+    panelWidth = width
+    let measure = { [weak self] in
+      guard let self, isFirstResponder, inputView is FormatPanel,
+        window?.bounds.width == width else { return }
+      // A fold or rotation changes the system keyboard independently of the editor width.
+      measuringKeyboard = true
+      UIView.performWithoutAnimation {
+        self.inputView = nil
+        self.reloadInputViews()
+      }
+    }
+    if let transition = window?.rootViewController?.transitionCoordinator,
+      transition.animate(alongsideTransition: nil, completion: { _ in measure() }) { return }
+    DispatchQueue.main.async(execute: measure)
   }
 
   @objc func showKeyboard() {
-    guard inputView != nil else { return }
+    guard inputView != nil || measuringKeyboard else { return }
+    measuringKeyboard = false
     panelTap?.isEnabled = false
     inputView = nil
     reloadInputViews()
@@ -61,6 +94,8 @@ private final class EditingView: UITextView, UIGestureRecognizerDelegate {
 
   func showPanel(_ coordinator: SourceEditor.Coordinator) {
     let height = keyboardHeight > Tokens.rowIos ? keyboardHeight : Tokens.rowIos * CGFloat(PanelKey.rows.count)
+    measuringKeyboard = false
+    panelWidth = window?.bounds.width ?? 0
     panelTap?.isEnabled = true
     inputView = FormatPanel(height: height) { [weak self, weak coordinator] key in
       if let self { coordinator?.performPanel(key, in: self) }
@@ -88,6 +123,7 @@ private final class EditingView: UITextView, UIGestureRecognizerDelegate {
 
   override func layoutSubviews() {
     super.layoutSubviews()
+    resizePanelIfNeeded()
     let height = bounds.height - adjustedContentInset.top - adjustedContentInset.bottom
     let bottom =
       contentSize.height - textContainerInset.bottom > height
@@ -213,6 +249,7 @@ struct SourceEditor: UIViewRepresentable {
   @MainActor final class Coordinator: NSObject, UITextViewDelegate {
     weak var vault: Vault?
     let toolbar = UIToolbar()
+    private var formatIcon: UIImage?
     var colors = palette(dark: false)
 
     func stylePanel(_ view: UITextView) {
@@ -547,8 +584,7 @@ struct SourceEditor: UIViewRepresentable {
           case .format:
             button.isSelected = panel != nil
             button.accessibilityLabel = text(key: panel == nil ? .format : .showKeyboard)
-            button.setTitle(panel == nil ? "Aa" : nil, for: .normal)
-            button.setImage(panel == nil ? nil : Pixel("shortcuts").artworkImage, for: .normal)
+            button.setImage(panel == nil ? formatIcon : Pixel("shortcuts").artworkImage, for: .normal)
           case .link: button.isSelected = styles.link
           default: break
           }
@@ -606,11 +642,20 @@ struct SourceEditor: UIViewRepresentable {
               self?.perform(command, in: view)
             }
           })
+        button.isAccessibilityElement = true
         button.accessibilityLabel = text(key: command)
         switch command {
         case .colon, .dash:
           button.setTitle(command == .colon ? ":" : "-", for: .normal)
-        case .bold, .italic, .heading, .format:
+        case .format:
+          let face = fonts?.interface ?? .plex
+          let font = UIFont(name: face.postScriptName(bold: true), size: UIFont.labelFontSize) ?? .preferredFont(forTextStyle: .body)
+          let label = NSAttributedString(string: "Aa", attributes: [.font: font])
+          formatIcon = UIGraphicsImageRenderer(size: label.size()).image { _ in
+            label.draw(at: .zero)
+          }.withRenderingMode(.alwaysTemplate)
+          button.setImage(formatIcon, for: .normal)
+        case .bold, .italic, .heading:
           PanelKey.command(command).label(button, face: fonts?.interface ?? .plex, size: UIFont.labelFontSize)
         case .indent, .outdent:
           button.setImage(FormatKey.indent(out: command == .outdent), for: .normal)
