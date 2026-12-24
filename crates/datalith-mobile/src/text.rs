@@ -184,6 +184,21 @@ pub enum TextKey {
     RestoredDraft,
     GraphNotAvailable,
     SaveFailed,
+    PlainText,
+    Strikethrough,
+    InlineCode,
+    CodeBlock,
+    Quote,
+    BulletList,
+    NumberList,
+    TaskList,
+    MoveLineUp,
+    MoveLineDown,
+    PreviousWord,
+    NextWord,
+    LineStart,
+    LineEnd,
+    ShowKeyboard,
 }
 
 #[uniffi::export]
@@ -382,6 +397,21 @@ pub fn text(key: TextKey) -> String {
         }
         TextKey::GraphNotAvailable => "Graph view is not available on mobile yet.",
         TextKey::SaveFailed => "Your changes could not be saved. What do you want to keep?",
+        TextKey::PlainText => "Plain text",
+        TextKey::Strikethrough => "Strikethrough",
+        TextKey::InlineCode => "Inline code",
+        TextKey::CodeBlock => "Code block",
+        TextKey::Quote => "Quote",
+        TextKey::BulletList => "Bulleted list",
+        TextKey::NumberList => "Numbered list",
+        TextKey::TaskList => "Task list",
+        TextKey::MoveLineUp => "Move line up",
+        TextKey::MoveLineDown => "Move line down",
+        TextKey::PreviousWord => "Previous word",
+        TextKey::NextWord => "Next word",
+        TextKey::LineStart => "Start of line",
+        TextKey::LineEnd => "End of line",
+        TextKey::ShowKeyboard => "Show keyboard",
     })
 }
 

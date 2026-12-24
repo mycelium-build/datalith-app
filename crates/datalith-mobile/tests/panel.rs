@@ -1,0 +1,93 @@
+#![allow(clippy::tests_outside_test_module, clippy::unwrap_used)]
+use datalith_mobile::{NoteAction as A, active_note_actions, apply_note_action};
+
+#[test]
+fn heading_cycle_and_task_follow_selected_lines() {
+    let source = "x\r\n  e\u{301}\r\n👩‍💻\r\n# rest";
+    let mut result = apply_note_action(source.into(), 5, 14, A::CycleHeading).unwrap();
+    assert_eq!(result.source, "x\r\n  # e\u{301}\r\n# 👩‍💻\r\n# rest");
+    assert_eq!((result.start, result.end), (7, 18));
+    for (action, marker) in [
+        (A::CycleHeading, "## "),
+        (A::CycleHeading, "### "),
+        (A::CycleHeading, ""),
+        (A::Task, "- [ ] "),
+        (A::Task, ""),
+    ] {
+        result = apply_note_action(result.source, result.start, result.end, action).unwrap();
+        assert_eq!(
+            result.source,
+            format!("x\r\n  {marker}e\u{301}\r\n{marker}👩‍💻\r\n# rest")
+        );
+    }
+    assert_eq!((result.start, result.end), (5, 14));
+    assert!(apply_note_action(source.into(), 10, 11, A::Task).is_none());
+    assert_eq!(
+        apply_note_action("* [X] déjà".into(), 9, 9, A::Task)
+            .unwrap()
+            .source,
+        "déjà"
+    );
+}
+
+#[test]
+fn block_keys_replace_the_marker_and_keep_a_terminal_newline() {
+    for (action, first, second) in [
+        (A::Plain, "", ""),
+        (A::H1, "# ", "# "),
+        (A::H2, "## ", "## "),
+        (A::H3, "### ", "### "),
+        (A::H4, "#### ", "#### "),
+        (A::H5, "##### ", "##### "),
+        (A::Bullet, "- ", "- "),
+        (A::Number, "1. ", "2. "),
+        (A::Quote, "> ", "> "),
+        (A::Task, "- [ ] ", "- [ ] "),
+    ] {
+        let edit = apply_note_action("# a\n# b\nc".into(), 0, 8, action).unwrap();
+        assert_eq!(edit.source, format!("{first}a\n{second}b\nc"));
+        assert!(active_note_actions(&edit.source, edit.start, edit.start).contains(&action));
+    }
+}
+
+#[test]
+fn wrap_each_selected_line_and_unwrap_the_returned_selection() {
+    for (action, l, r) in [
+        (A::Strike, "~~", "~~"),
+        (A::InlineCode, "`", "`"),
+        (A::Bold, "**", "**"),
+        (A::Italic, "*", "*"),
+        (A::WikiLink, "[[", "]]"),
+    ] {
+        let source = "aé\r\n🍋b";
+        let edit = apply_note_action(source.into(), 1, 6, action).unwrap();
+        assert_eq!(edit.source, format!("a{l}é{r}\r\n{l}🍋{r}b"));
+        if matches!(action, A::Strike | A::InlineCode) {
+            assert!(active_note_actions(&edit.source, edit.start, edit.start).contains(&action));
+        }
+        let plain = apply_note_action(edit.source, edit.start, edit.end, action).unwrap();
+        assert_eq!(plain.source, source);
+        assert_eq!((plain.start, plain.end), (1, 6));
+    }
+}
+
+#[test]
+fn fences_and_moves_preserve_selection_and_line_endings() {
+    let source = "a\r\né\r\n🍋\r\nd";
+    let code = apply_note_action(source.into(), 3, 8, A::CodeBlock).unwrap();
+    assert_eq!(code.source, "a\r\n```\r\né\r\n🍋\r\n```\r\nd");
+    assert!(active_note_actions(&code.source, code.start, code.end).contains(&A::CodeBlock));
+    let plain = apply_note_action(code.source, code.start, code.end, A::CodeBlock).unwrap();
+    assert_eq!(plain.source, source);
+    assert_eq!((plain.start, plain.end), (3, 8));
+    for (action, expected, offsets) in [
+        (A::MoveUp, "é\r\n🍋\r\na\r\nd", (0, 5)),
+        (A::MoveDown, "a\r\nd\r\né\r\n🍋", (6, 11)),
+    ] {
+        let edit = apply_note_action(source.into(), 3, 8, action).unwrap();
+        assert_eq!(edit.source, expected);
+        assert_eq!((edit.start, edit.end), offsets);
+    }
+    assert!(apply_note_action(source.into(), 0, 0, A::MoveUp).is_none());
+    assert!(apply_note_action(source.into(), 11, 11, A::MoveDown).is_none());
+}

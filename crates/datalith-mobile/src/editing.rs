@@ -237,3 +237,6 @@ pub fn active_styles(source: &str, start: u32, end: u32) -> ActiveStyles {
         task: styles.contains(&Style::Task),
     }
 }
+
+mod panel;
+pub use panel::{NoteAction, active_note_actions, apply_note_action};
