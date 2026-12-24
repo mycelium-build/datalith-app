@@ -91,3 +91,36 @@ fn fences_and_moves_preserve_selection_and_line_endings() {
     assert!(apply_note_action(source.into(), 0, 0, A::MoveUp).is_none());
     assert!(apply_note_action(source.into(), 11, 11, A::MoveDown).is_none());
 }
+
+#[test]
+fn isolated_numbers_are_text_even_when_changing_block_style() {
+    let source = "1984. Un livre";
+    assert!(active_note_actions(source, 0, 0).contains(&A::Plain));
+    for (action, prefix) in [
+        (A::CycleHeading, "# "),
+        (A::Plain, ""),
+        (A::Task, "- [ ] "),
+        (A::Number, "1. "),
+    ] {
+        let edit = apply_note_action(source.into(), 6, 6, action).unwrap();
+        assert_eq!(edit.source, format!("{prefix}{source}"));
+        assert_eq!(edit.start, 6 + u32::try_from(prefix.len()).unwrap());
+    }
+    for (input, at, expected) in [
+        ("1. seul", 1, "seul"),
+        ("2) a\r\n3) b", 1, "a\r\n3) b"),
+        ("2) a\r\n3) b", 7, "2) a\r\nb"),
+        ("1. a\n\n  42. b", 9, "1. a\n\n  42. b"),
+        ("1984. [x] roman", 2, "1984. [x] roman"),
+    ] {
+        let edit = apply_note_action(input.into(), at, at, A::Plain).unwrap();
+        assert_eq!(edit.source, expected);
+    }
+    assert!(datalith_mobile::continue_list("1984. ".into(), 6).is_none());
+    assert_eq!(
+        datalith_mobile::continue_list("1. a\n2. ".into(), 8)
+            .unwrap()
+            .source,
+        "1. a\n"
+    );
+}

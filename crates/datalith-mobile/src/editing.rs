@@ -74,6 +74,12 @@ pub fn format_selection(
 #[must_use]
 pub fn continue_list(source: String, cursor: u32) -> Option<EditorChange> {
     let (range, value) = editing::continue_list(&source, byte_at(&source, cursor)?)?;
+    if !range.is_empty() {
+        let token = source.get(range.clone())?.split_ascii_whitespace().next()?;
+        if token.ends_with(['.', ')']) && !panel::numbered_item(&source, range.start, token) {
+            return None;
+        }
+    }
     replace(source, range, &value, value.len()..value.len())
 }
 

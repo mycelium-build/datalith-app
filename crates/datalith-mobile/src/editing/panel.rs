@@ -51,7 +51,33 @@ fn lines(source: &str, range: &Range<usize>) -> Option<Range<usize>> {
     Some(start..source.get(..end)?.strip_suffix('\r').map_or(end, str::len))
 }
 
-fn marker(line: &str) -> (Action, usize) {
+fn number(token: &str) -> Option<&str> {
+    let digits = token.strip_suffix(['.', ')'])?;
+    (!digits.is_empty() && digits.len() <= 9 && digits.bytes().all(|c| c.is_ascii_digit()))
+        .then_some(digits)
+}
+
+pub(super) fn numbered_item(source: &str, at: usize, token: &str) -> bool {
+    let Some(digits) = number(token) else {
+        return false;
+    };
+    let adjacent = |line: &str| {
+        let line = line.trim_start_matches([' ', '\t', '>']);
+        let other = line.split_ascii_whitespace().next().unwrap_or_default();
+        number(other).is_some() && other.as_bytes().last() == token.as_bytes().last()
+    };
+    digits == "1"
+        || source
+            .get(..at)
+            .and_then(|s| s.rsplit('\n').nth(1))
+            .is_some_and(adjacent)
+        || source
+            .get(at..)
+            .and_then(|s| s.split('\n').nth(1))
+            .is_some_and(adjacent)
+}
+
+fn marker(source: &str, at: usize, line: &str) -> (Action, usize) {
     let (token, rest) = line.split_at(line.find([' ', '\t']).unwrap_or(line.len()));
     let gap = usize::from(!rest.is_empty());
     let length = token.len().saturating_add(gap);
@@ -72,12 +98,7 @@ fn marker(line: &str) -> (Action, usize) {
                 },
             );
         }
-        _ if token.strip_suffix(['.', ')']).is_some_and(|s| {
-            !s.is_empty() && s.len() <= 9 && s.bytes().all(|c| c.is_ascii_digit())
-        }) =>
-        {
-            Action::Number
-        }
+        _ if numbered_item(source, at, token) => Action::Number,
         _ => return (Action::Plain, 0),
     };
     if matches!(kind, Action::Bullet | Action::Number)
@@ -141,7 +162,7 @@ fn blocks(
             row.len()
                 .checked_sub(row.trim_start_matches([' ', '\t']).len())?,
         )?;
-        let (old, len) = marker(line);
+        let (old, len) = marker(&source, at, line);
         edits.push((
             offset..offset.checked_add(len)?,
             prefix(action, old, index)?,
@@ -369,14 +390,20 @@ pub fn active_note_actions(source: &str, start: u32, end: u32) -> Vec<NoteAction
     if fence(source, &range).is_some() {
         return vec![Action::CodeBlock];
     }
-    let Some(line) = lines(source, &range).and_then(|r| source.get(r)) else {
+    let Some(block) = lines(source, &range) else {
         return Vec::new();
     };
     let mut result = vec![
         marker(
-            line.split('\n')
+            source,
+            block.start,
+            source
+                .get(block)
+                .unwrap_or_default()
+                .split('\n')
                 .next()
                 .unwrap_or_default()
+                .trim_end_matches('\r')
                 .trim_start_matches([' ', '\t']),
         )
         .0,
