@@ -211,6 +211,7 @@ pub enum TextKey {
     NoteTitle,
     VaultRoot,
     ShareNeedsVault,
+    CloseAndRemove,
 }
 
 #[uniffi::export]
@@ -436,6 +437,7 @@ pub fn text(key: TextKey) -> String {
         TextKey::NoteTitle => "Note title",
         TextKey::VaultRoot => "Top level",
         TextKey::ShareNeedsVault => "Open a writable folder in Datalith first",
+        TextKey::CloseAndRemove => "Close and remove",
     })
 }
 

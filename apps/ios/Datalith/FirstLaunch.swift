@@ -176,6 +176,7 @@ struct VaultChooser: View {
   @Environment(Typography.self) var fonts
   @Environment(\.colors) var colors
   @State private var removal: Recent?
+  @State private var closing: Recent?
   var home = false
   let pick: () -> Void
   var body: some View {
@@ -206,7 +207,7 @@ struct VaultChooser: View {
                 Text(text(key: .documentation)).font(fonts.interface.font()).lineLimit(1)
                   .minimumScaleFactor(0.65)
                 Spacer()
-                if !vault.name.isEmpty && vault.readOnly {
+                if !vault.name.isEmpty && vault.activeID == nil {
                   Pixel("check", Tokens.iconSm).foregroundStyle(Color(rgba: colors.accent))
                 }
               }.frame(minHeight: Tokens.rowIos).contentShape(Rectangle())
@@ -215,7 +216,7 @@ struct VaultChooser: View {
           if !vault.recents.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
               Text(text(key: .recents)).font(fonts.interface.font(21, bold: true))
-              ForEach(vault.recents) { recent in
+              ForEach(vault.recents.prefix(10)) { recent in
                 HStack {
                   Button {
                     if !vault.name.isEmpty { dismiss() }
@@ -234,14 +235,14 @@ struct VaultChooser: View {
                   if recent.id == vault.activeID {
                     Pixel("check", Tokens.iconSm).foregroundStyle(Color(rgba: colors.accent)).frame(
                       width: Tokens.rowIos)
-                  } else {
-                    Button {
-                      Task { removal = await vault.requestRemoval(recent) }
-                    } label: {
-                      Pixel("close", Tokens.iconSm).frame(
-                        width: Tokens.rowIos, height: Tokens.rowIos)
-                    }.accessibilityLabel(text(key: .remove))
                   }
+                  Button {
+                    if recent.id == vault.activeID { closing = recent }
+                    else { Task { removal = await vault.requestRemoval(recent) } }
+                  } label: {
+                    Pixel("close", Tokens.iconSm).frame(
+                      width: Tokens.rowIos, height: Tokens.rowIos)
+                  }.accessibilityLabel(text(key: recent.id == vault.activeID ? .closeAndRemove : .remove))
                 }.frame(minHeight: Tokens.space12 + Tokens.space6)
                 Divider()
               }
@@ -274,6 +275,21 @@ struct VaultChooser: View {
         }.font(fonts.interface.font(18, bold: true)).buttonStyle(.plain)
           .padding(Tokens.space6).frame(maxWidth: Tokens.measure, minHeight: geo.size.height)
       }.frame(maxWidth: .infinity).background(Color(rgba: colors.surfaceBar))
+    }
+    .confirmationDialog(
+      text(key: .closeAndRemove), isPresented: Binding(
+        get: { closing != nil }, set: { if !$0 { closing = nil } }),
+      presenting: closing
+    ) { recent in
+      Button(text(key: .closeAndRemove) + " " + recent.name, role: .destructive) {
+        Task {
+          guard !vault.busy, !vault.composing, recent.id == vault.activeID else { return }
+          vault.close()
+          removal = await vault.requestRemoval(recent)
+          if removal == nil { dismiss() }
+        }
+      }
+      Button(text(key: .cancel), role: .cancel) {}
     }
     .sheet(item: $removal) { recent in
       LostVaultCopies(recent: recent) {
