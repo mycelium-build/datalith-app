@@ -28,7 +28,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 
 @Composable
-fun DatalithApp(lifecycle: Lifecycle) {
+fun DatalithApp(lifecycle: Lifecycle, links: kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.emptyFlow()) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val vault = remember { Vault(context, scope) }
@@ -92,6 +92,7 @@ fun DatalithApp(lifecycle: Lifecycle) {
                         }
                     }
                     Recovery(vault)
+                    Box(Modifier.fillMaxSize()) { LinkRequests(vault, links) }
                     PreferenceNotice(vault.preferences)
                 }
                 val feedback = LocalHapticFeedback.current
@@ -110,9 +111,8 @@ fun DatalithApp(lifecycle: Lifecycle) {
 @Composable
 internal fun Workspace(vault: Vault, open: () -> Unit) {
     val fileState = rememberLazyListState()
-    var settings by remember { mutableStateOf(false) }
-    if (settings) {
-        Settings(vault.preferences) { settings = false }
+    if (vault.settings) {
+        Settings(vault.preferences) { vault.settings = false }
         return
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -131,7 +131,7 @@ internal fun Workspace(vault: Vault, open: () -> Unit) {
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.width(filesWidth).safeDrawingPadding()) {
                     if (vault.searching) Search(vault, true)
-                    else Files(vault, open, fileState, true) { settings = true }
+                    else Files(vault, open, fileState, true) { vault.settings = true }
                 }
                 VerticalDivider()
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
@@ -139,7 +139,7 @@ internal fun Workspace(vault: Vault, open: () -> Unit) {
                 }
             }
         } else FileDrawer(vault, files = {
-            Files(vault, open, fileState, vault.showFiles) { settings = true }
+            Files(vault, open, fileState, vault.showFiles) { vault.settings = true }
         }, page = document)
     }
 }

@@ -74,7 +74,7 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
                 Box {
                 Surface(modifier = Modifier.animateItem().combinedClickable(
                     enabled = enabled && !ambiguous,
-                    onLongClick = if (vault.readOnly || ambiguous) null else ({ menu = true }),
+                    onLongClick = if (ambiguous || vault.readOnly && !item.openable) null else ({ menu = true }),
                     onClick = { if (item.folder) toggle() else vault.select(item) },
                 ).semantics {
                     this.selected = selected
@@ -94,7 +94,7 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
                         if (item.folder) Pixel(if (expanded) "chevron-down" else "chevron-right", Tokens.iconSm)
                     }
                 }
-                if (menu) FileMenu(item, !vault.creating, { menu = false }) { choose(it, item) }
+                if (menu) FileMenu(item, !vault.creating, { menu = false }, locked = vault.readOnly || vault.composing) { choose(it, item) }
                 }
             }
         }
@@ -168,6 +168,14 @@ private fun fileActions(vault: Vault): (TextKey, Entry?) -> Unit {
             TextKey.DUPLICATE -> vault.duplicate(requireNotNull(item))
             TextKey.DELETE -> vault.delete(requireNotNull(item))
             TextKey.SHARE -> vault.share(context, requireNotNull(item))
+            TextKey.COPY_DATALITH_LINK -> {
+                val url = vault.link(requireNotNull(item))
+                if (url == null) vault.error = text(TextKey.INVALID_DATALITH_LINK)
+                else {
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(text(action), url))
+                    vault.copiedLink++
+                }
+            }
             TextKey.COPY_PATH -> context.getSystemService(ClipboardManager::class.java)
                 .setPrimaryClip(ClipData.newPlainText(text(action), requireNotNull(item).path))
             else -> kind = action
@@ -214,10 +222,11 @@ private fun FileMenu(item: Entry, canCreate: Boolean, close: () -> Unit,
         }
         val actions = listOf(TextKey.NEW_NOTE to "note", TextKey.NEW_FOLDER to "folder-plus",
             TextKey.RENAME to "pen", TextKey.MOVE_TO to "folder", TextKey.DUPLICATE to "copy",
-            TextKey.COPY_PATH to "link", TextKey.SHARE to "download", TextKey.DELETE to "trash")
+            TextKey.COPY_PATH to "link", TextKey.COPY_DATALITH_LINK to "link", TextKey.SHARE to "download", TextKey.DELETE to "trash")
         for ((key, icon) in actions) {
             if (titleMenu && (key == TextKey.NEW_NOTE || key == TextKey.NEW_FOLDER)) continue
-            if (locked && key != TextKey.COPY_PATH && key != TextKey.SHARE) {
+            if (key == TextKey.COPY_DATALITH_LINK && !item.openable) continue
+            if (locked && key != TextKey.COPY_PATH && key != TextKey.COPY_DATALITH_LINK && key != TextKey.SHARE) {
                 DropdownMenuItem({ Text(text(key)) }, {}, enabled = false, leadingIcon = { Pixel(icon) })
                 continue
             }

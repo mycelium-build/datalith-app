@@ -11,11 +11,17 @@
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:enableOnBackInvokedCallback="true" tools:targetApi="tiramisu">
         <!-- The app follows size, posture and appearance changes without being recreated. -->
-        <activity android:name=".MainActivity" android:windowSoftInputMode="adjustResize" android:exported="true"
+        <activity android:name=".MainActivity" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:exported="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|density|fontScale|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="datalith"/>
             </intent-filter>
         </activity>
     </application>

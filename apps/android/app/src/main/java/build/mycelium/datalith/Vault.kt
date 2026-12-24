@@ -345,6 +345,8 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
 
     var deleted by mutableStateOf<Entry?>(null)
     var lastRevealed: String? = null
+    internal var settings by mutableStateOf(false)
+    internal var copiedLink by mutableIntStateOf(0)
     var showFiles by mutableStateOf(false)
     val expanded = mutableStateListOf<String>()
     internal val back = mutableStateListOf<Visit>()
@@ -495,6 +497,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         core = null
         folder = null
         name = ""
+        settings = false
         entries = emptyList()
         source = ""
         current = null
@@ -515,7 +518,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         open(original)
     }
 
-    fun open(tree: Uri) = perform(leave = !composing || tree != activeTree) {
+    fun open(tree: Uri, link: String? = null) = perform(leave = !composing || tree != activeTree) {
         if (composing && tree == activeTree) {
             withContext(Dispatchers.IO) {
                 resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
@@ -550,6 +553,11 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             else error = text(TextKey.UNAVAILABLE)
             return@perform
         }
+        if (link != null && loaded.none { it.openable && it.path == link }) {
+            session.close()
+            error = text(TextKey.INVALID_DATALITH_LINK)
+            return@perform
+        }
         close()
         core = session
         folder = newFolder
@@ -560,13 +568,13 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         creationFile = DraftFile(context, tree, creation = true)
         showFiles = true
         try {
-            restore(null)
+            restore(null, link = link)
         } finally {
             if (currentCoroutineContext().isActive) refreshIndex()
         }
     }
 
-    fun documentation(reopen: Boolean = false) = perform {
+    fun documentation(reopen: Boolean = false, link: String? = null) = perform {
         val (note, tree) = withContext(Dispatchers.IO) {
             openDocumentation() to fileTree(documentationPaths(), emptyList())
         }
@@ -574,10 +582,33 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         entries = tree
         name = note.vault
         refreshIndex()
-        restore("Welcome.md", reopen)
+        restore("Welcome.md", reopen, link)
     }
 
-    private suspend fun restore(default: String?, reopen: Boolean = true) {
+    internal fun openLink(request: LinkRequest) {
+        if (busy || creating || composing && (editor == null || !editing) || conflict || saveError ||
+            lostAccess != null || removing != null) {
+            error = text(TextKey.FINISH_EDITING_FIRST)
+            return
+        }
+        val tree = request.recent?.tree
+        if (tree != null && (request.recent !in recents || !hasGrant(tree))) {
+            error = text(TextKey.UNKNOWN_VAULT)
+            return
+        }
+        if (name.isNotEmpty() && tree == activeTree) {
+            val entry = entries.firstOrNull { it.path == request.path && it.openable }
+            if (entry == null) error = text(TextKey.INVALID_DATALITH_LINK)
+            else perform {
+                display(entry, 0, allowEditing = false)
+                settings = false
+                closeSearch()
+            }
+        } else if (tree == null) documentation(link = request.path)
+        else open(tree, request.path)
+    }
+
+    private suspend fun restore(default: String?, reopen: Boolean = true, link: String? = null) {
         expanded.addAll(prefs.getStringSet("folders:$identity", emptySet()).orEmpty())
         val saved = try {
             val local = file
@@ -609,6 +640,13 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
             error = text(TextKey.DAMAGED_DRAFT)
             return
         }
+        if (link != null && saved == null && pending == null) {
+            val entry = entries.firstOrNull { it.path == link && it.openable }
+            if (entry == null) error = text(TextKey.INVALID_DATALITH_LINK)
+            else display(entry, 0, allowEditing = false)
+            return
+        }
+        if (link != null) error = text(TextKey.FINISH_EDITING_FIRST)
         val path = saved?.path ?: if (reopen) prefs.getString("file:$identity", default) else default
         if (pending != null) {
             pendingNote = pending
