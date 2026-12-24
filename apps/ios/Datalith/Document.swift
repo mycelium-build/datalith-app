@@ -17,7 +17,12 @@ struct Document: View {
   @State private var discardDraft = false
   @State private var exporting = false
   @State private var draftBytes = Data()
-  @State private var options = TaskOptions()
+  @Bindable var page: PagePlace
+
+  init(page: PagePlace = PagePlace()) {
+    self.page = page
+  }
+
   var isList: Bool { vault.current?.icon == "todo" }
   private var showsEditorToolbar: Bool {
     vault.editing && (!isList || (!vault.taskEditing && !vault.busy))
@@ -74,13 +79,13 @@ struct Document: View {
               .padding(.horizontal, Tokens.space6)
               .accessibilityAction(named: text(key: .openDrawer)) { vault.openDrawer() }
             if isList {
-              Checklist(options: $options, position: $position)
+              Checklist(options: $page.options, collapsed: $page.collapsed, position: $position)
                 .disabled(vault.editing && !vault.taskEditing)
             } else if file.icon == "image" {
               VaultImage(file: file).id(vault.generation)
             } else {
               Reader(
-                source: vault.source, place: place, position: $position,
+                source: vault.source, position: $position,
                 visible: !searching && !vault.drawer
               ).padding(.horizontal, Tokens.space6)
             }
@@ -106,17 +111,18 @@ struct Document: View {
           $0.contentOffset.y + $0.contentInsets.top
         } action: { _, y in
           place.scrollY = y
+          place.remember(page, viewport: viewport)
         }
         .onPreferenceChange(BlockFrames.self) { frames in
-          place.update(frames, viewport: viewport, scroll: &position)
+          place.layout(frames, page: page, tasks: isList, viewport: viewport, scroll: &position)
         }
         .scrollEdgeEffectStyle(.hard, for: .vertical).scrollPosition($position, anchor: .top)
         .frame(
           maxWidth: .infinity
         )
         .modifier(NoteFind(presented: $finding, position: $position))
-        .onChange(of: vault.passage?.id) { if vault.passage != nil { options = TaskOptions() } }
-        .onChange(of: options) { position.scrollTo(edge: .top) }
+        .onChange(of: vault.passage?.id) { if vault.passage != nil { page.options = TaskOptions() } }
+        .onChange(of: page.options) { position.scrollTo(edge: .top) }
       } else {
         Text(text(key: vault.entries.isEmpty ? .emptyVault : .choose)).frame(
           maxWidth: .infinity, maxHeight: .infinity
@@ -183,7 +189,7 @@ struct Document: View {
           }
         }.visibilityPriority(.high)
         if isList {
-          TaskMenus(options: $options)
+          TaskMenus(options: $page.options)
         } else if vault.current != nil {
           ToolbarItem(placement: .bottomBar) { share }
         }
@@ -389,7 +395,7 @@ struct Document: View {
     vault.taskDraft?.submit()
     vault.saveSubmitted {
       let line = UInt64(vault.source.components(separatedBy: "\n").count - 2)
-      options = TaskOptions()
+      page.options = TaskOptions()
       Task { @MainActor in
         await Task.yield()
         position.scrollTo(id: line, anchor: .bottom)
@@ -525,5 +531,39 @@ private struct DefinitionStatus: View {
         message = request.issue()?.explanation
       }
     }
+  }
+}
+
+private struct BasePosition: ViewModifier {
+  let page: PagePlace
+  let view: String?
+  let column: Int?
+  let position: Binding<ScrollPosition>?
+  @State private var local = ScrollPosition()
+  @State private var restored = false
+
+  func body(content: Content) -> some View {
+    let scroll = position ?? $local
+    content.scrollPosition(scroll)
+      .onScrollGeometryChange(for: CGPoint.self) { geometry in
+        CGPoint(x: geometry.contentOffset.x + geometry.contentInsets.leading,
+                y: geometry.contentOffset.y + geometry.contentInsets.top)
+      } action: { _, point in
+        if !restored {
+          restored = true
+          if let saved = page.baseOffsets[view]?[column], saved != point {
+            scroll.wrappedValue.scrollTo(point: saved)
+            return
+          }
+        }
+        page.baseOffsets[view, default: [:]][column] = point
+      }
+  }
+}
+
+extension View {
+  func rememberPosition(_ page: PagePlace, view: String?, column: Int? = nil,
+                        position: Binding<ScrollPosition>? = nil) -> some View {
+    modifier(BasePosition(page: page, view: view, column: column, position: position))
   }
 }

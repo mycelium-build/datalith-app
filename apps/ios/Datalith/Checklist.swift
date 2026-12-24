@@ -79,7 +79,7 @@ struct Checklist: View {
   @Environment(\.colors) var colors
   @Binding var options: TaskOptions
   @Environment(\.dynamicTypeSize) var typeSize
-  @State private var collapsed: Set<UInt64> = []
+  @Binding var collapsed: Set<UInt64>
   @State private var haptic = 0
   @FocusState private var searching: Bool
   private static let lastIndentedLevel: UInt64 = 6
@@ -227,6 +227,7 @@ struct Checklist: View {
         .padding(.trailing, Tokens.space4)
         .frame(minHeight: Tokens.rowIos)
         .background(marked == row.line ? Color(rgba: colors.selection) : .clear)
+        .modifier(ReadingRow(id: Int(row.line)))
         .id(row.line)
         .overlay(alignment: .bottom) { Divider() }
       }

@@ -236,8 +236,30 @@ extension Entry {
   var passage: Passage?
   private var awaitingCurrent: Task<Void, Never>?
   private var opening: Task<Void, Never>?
-  var history: [Entry] = []
-  var forward: [Entry] = []
+  private struct Visit {
+    var entry: Entry
+    let page: PagePlace
+  }
+
+  private var past: [Visit] = []
+  private var future: [Visit] = []
+  private(set) var page = PagePlace()
+  var history: [Entry] {
+    get { past.map(\.entry) }
+    set { past = newValue.map { Visit(entry: $0, page: PagePlace()) } }
+  }
+  var forward: [Entry] {
+    get { future.map(\.entry) }
+    set { future = newValue.map { Visit(entry: $0, page: PagePlace()) } }
+  }
+
+  private func updateVisits(_ transform: (Entry) -> Entry?) {
+    func updated(_ visit: Visit) -> Visit? {
+      transform(visit.entry).map { Visit(entry: $0, page: visit.page) }
+    }
+    past = past.compactMap(updated)
+    future = future.compactMap(updated)
+  }
   var expanded: Set<String> = [] {
     didSet {
       if !name.isEmpty {
@@ -364,8 +386,7 @@ extension Entry {
     guard self.core === core, self.catalog === catalog else { return }
     entries = tree
     if let moved = tree.first(where: { $0.path == move.path }) {
-      history = history.map { $0.path == oldPath ? moved : $0 }
-      forward = forward.map { $0.path == oldPath ? moved : $0 }
+      updateVisits { $0.path == oldPath ? moved : $0 }
       if lastDrawerFile == oldPath { lastDrawerFile = moved.path }
     }
     await updateRecovery(catalog)
@@ -639,8 +660,9 @@ extension Entry {
           entries = tree
           source = writer.value
           self.current = copy
-          history.append(current)
-          forward = []
+          past.append(Visit(entry: current, page: page))
+          page = PagePlace()
+          future = []
           updateState()
         } else {
           source = try await writer.reload()
@@ -914,8 +936,7 @@ extension Entry {
   private func reconcile(_ tree: [Entry], session: MobileVault) async {
     let paths = Set(tree.map(\.path))
     entries = tree
-    history.removeAll { !paths.contains($0.path) }
-    forward.removeAll { !paths.contains($0.path) }
+    updateVisits { paths.contains($0.path) ? $0 : nil }
     expanded.formIntersection(paths)
     guard let file = current else { return }
     if let folder, (try? await Task.detached { try folder.stale(file.path) }.value) == true,
@@ -1080,8 +1101,9 @@ extension Entry {
     current = nil
     source = ""
     entries = []
-    history = []
-    forward = []
+    past = []
+    future = []
+    page = PagePlace()
     expanded = []
     filesPosition = ScrollPosition(idType: String.self)
     lastDrawerFile = nil
@@ -1256,23 +1278,29 @@ extension Entry {
         let stale = try await Task.detached { try provider?.stale(entry.path) == true }.value
         let value = try await Task.detached { try Self.read(entry, core: session) }.value
         guard !Task.isCancelled, !composing else { return }
-        passage = hit.map { Passage(hit: $0, query: query) }
         if let current {
+          let leaving = Visit(entry: current, page: page)
           if travel < 0 {
-            guard history.count >= -travel, history[history.count + travel] == entry else { return }
-            forward.append(current)
-            forward.append(contentsOf: history.suffix(-travel - 1).reversed())
-            history.removeLast(-travel)
+            guard past.count >= -travel, past[past.count + travel].entry == entry else { return }
+            future.append(leaving)
+            future.append(contentsOf: past.suffix(-travel - 1).reversed())
+            past.removeLast(-travel - 1)
+            page = past.removeLast().page
           } else if travel > 0 {
-            guard forward.count >= travel, forward[forward.count - travel] == entry else { return }
-            history.append(current)
-            history.append(contentsOf: forward.suffix(travel - 1).reversed())
-            forward.removeLast(travel)
+            guard future.count >= travel, future[future.count - travel].entry == entry else { return }
+            past.append(leaving)
+            past.append(contentsOf: future.suffix(travel - 1).reversed())
+            future.removeLast(travel - 1)
+            page = future.removeLast().page
           } else if current != entry {
-            history.append(current)
-            forward = []
+            past.append(leaving)
+            future = []
+            page = PagePlace()
           }
+        } else {
+          page = PagePlace()
         }
+        passage = hit.map { Passage(hit: $0, query: query) }
         source = value
         current = entry
         awaitingCurrent?.cancel()
@@ -1584,8 +1612,7 @@ extension Entry {
           }
           let items = Dictionary(
             tree.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
-          history = history.compactMap { items[rebase($0.path)] }
-          forward = forward.compactMap { items[rebase($0.path)] }
+          updateVisits { items[rebase($0.path)] }
           expanded = Set(expanded.map(rebase).filter { items[$0] != nil })
           guard titleWriter == nil, let current else { return }
           guard let item = items[rebase(current.path)], item.canOpen else {

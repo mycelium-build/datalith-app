@@ -103,32 +103,104 @@ extension View {
   }
 }
 
+struct ReadingBlock: Equatable {
+  let frame: CGRect
+  let lines: [Int: CGFloat]
+}
+
 struct BlockFrames: PreferenceKey {
-  static let defaultValue: [Int: CGRect] = [:]
-  static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+  static let defaultValue: [Int: ReadingBlock] = [:]
+  static func reduce(value: inout [Int: ReadingBlock], nextValue: () -> [Int: ReadingBlock]) {
     value.merge(nextValue(), uniquingKeysWith: { first, _ in first })
   }
+}
+
+private struct ReadingLines: PreferenceKey {
+  static let defaultValue: [Int: CGFloat] = [:]
+  static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
+    if value.isEmpty { value = nextValue() }
+  }
+}
+
+struct ReadingRow: ViewModifier {
+  let id: Int
+
+  func body(content: Content) -> some View {
+    content.backgroundPreferenceValue(ReadingLines.self) { lines in
+      GeometryReader { proxy in
+        let block = ReadingBlock(frame: proxy.frame(in: .named("reading")), lines: lines)
+        Color.clear.preference(key: BlockFrames.self, value: [id: block])
+      }
+    }
+  }
+}
+
+struct ReadingSpot {
+  let row: Int
+  let line: Int
+  let inset: CGFloat
+  let y: CGFloat
+}
+
+@Observable final class PagePlace {
+  var options = TaskOptions()
+  var collapsed: Set<UInt64> = []
+  @ObservationIgnored var spot: ReadingSpot?
+  @ObservationIgnored var baseView: String?
+  @ObservationIgnored var baseOffsets: [String?: [Int?: CGPoint]] = [:]
 }
 
 final class NotePosition {
   var visible: NoteAnchor?
   var returning: NoteAnchor?
   var scrollY: CGFloat = 0
+  private var blocks: [Int: ReadingBlock] = [:]
+  private var restoring: ReadingSpot?
+  private var width: CGFloat?
 
-  func update(_ frames: [Int: CGRect], viewport: CGRect, scroll: inout ScrollPosition) {
-    if let target = returning, !frames.isEmpty {
+  func layout(_ frames: [Int: ReadingBlock], page: PagePlace, tasks: Bool,
+              viewport: CGRect, scroll: inout ScrollPosition) {
+    guard !frames.isEmpty else { return }
+    let nextWidth = frames.values.first?.frame.width
+    if width != nextWidth {
+      restoring = page.spot
+      width = nextWidth
+    }
+    blocks = frames
+    if let target = returning {
       let offset = frames.keys.filter { $0 <= target.offset }.max() ?? frames.keys.min()
-      if let offset, let frame = frames[offset] {
+      if let offset, let block = frames[offset] {
         returning = nil
-        scroll.scrollTo(y: max(0, scrollY + frame.minY - target.y))
+        restoring = nil
+        scroll.scrollTo(y: max(0, block.frame.minY + viewport.minY - target.y))
         return
       }
     }
-    let candidates = frames.filter { $0.value.intersects(viewport) }
-    let first =
-      candidates.filter { $0.value.minY >= viewport.minY && $0.value.maxY <= viewport.maxY }
-      .min { $0.key < $1.key } ?? candidates.min { $0.key < $1.key }
-    visible = first.map { NoteAnchor(offset: $0.key, y: $0.value.minY) }
+    if let target = restoring {
+      guard let block = frames[target.row] else {
+        // Lazy task rows are measured only after scrolling into their neighbourhood.
+        if tasks { scroll.scrollTo(y: target.y) }
+        return
+      }
+      let line = block.lines.keys.filter { $0 <= target.line }.max() ?? 0
+      let y = block.frame.minY + (block.lines[line] ?? 0) - target.inset
+      if target.line == 0 || !block.lines.isEmpty { restoring = nil }
+      scroll.scrollTo(y: max(0, y))
+      return
+    }
+    remember(page, viewport: viewport)
+  }
+
+  func remember(_ page: PagePlace, viewport: CGRect) {
+    guard restoring == nil, !blocks.isEmpty else { return }
+    let first = blocks.filter { $0.value.frame.maxY > scrollY }
+      .min { $0.value.frame.minY < $1.value.frame.minY }
+    guard let (id, block) = first else { return }
+    let top = block.frame.minY - scrollY
+    visible = NoteAnchor(offset: id, y: viewport.minY + top)
+    let line = block.lines.filter { $0.value + top <= 0 }.max { $0.key < $1.key }
+    page.spot = scrollY <= 0 ? nil : ReadingSpot(
+      row: id, line: line?.key ?? 0, inset: top + (line?.value ?? 0), y: scrollY)
   }
 }
 
@@ -223,7 +295,6 @@ struct Reader: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.noteQuery) private var query
   let source: String
-  let place: NotePosition
   @Binding var position: ScrollPosition
   @State private var rendered: NoteRequest?
   @State private var haptic = 0
@@ -311,12 +382,7 @@ struct Reader: View {
           if row.quotes > 0 { Rectangle().fill(.secondary).frame(width: Tokens.focusWidth) }
         }
         .background(marked == row.id ? Color(rgba: colors.selection) : .clear)
-        .background {
-          GeometryReader { proxy in
-            Color.clear.preference(
-              key: BlockFrames.self, value: [Int(row.id): proxy.frame(in: .global)])
-          }
-        }
+        .modifier(ReadingRow(id: Int(row.id)))
         .id(row.id)
       }
     }
@@ -823,6 +889,7 @@ private struct FindText<Content: View>: View {
       .backgroundPreferenceValue(Text.LayoutKey.self) { layouts in
         let lines = layouts.first?.layout.lineOffsets(in: String(value.characters)) ?? [:]
         Color.clear
+          .preference(key: ReadingLines.self, value: lines)
           .background {
             if !offsets.isEmpty {
               GeometryReader { proxy in

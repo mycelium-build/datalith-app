@@ -369,7 +369,7 @@ struct SlidingDrawer: View {
               }
             } detail: {
               NavigationStack {
-                Document().id(vault.autosave?.initialPath ?? vault.current?.path)
+                Document(page: vault.page).id(ObjectIdentifier(vault.page))
                   .navigationBarBackButtonHidden(compact)
                   .navigationDestination(isPresented: $settings) { Settings() }
               }

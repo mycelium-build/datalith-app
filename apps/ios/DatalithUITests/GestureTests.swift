@@ -13,7 +13,10 @@ final class GestureTests: XCTestCase {
       app.terminate()
       try FileManager.default.removeItem(at: root)
     }
-    let body = "Map of Paris\n\n" + String(repeating: "A walk by the river.\n\n", count: 40) + "Another **map**."
+    let walks = (1...80).map { "Walk \($0) along the river." }
+    let body = "Map of Paris\n\n" + walks.joined(separator: "\n\n") + "\n\nAnother **map**."
+    let tasks = (1...80).map { "Pack item \($0)" }.joined(separator: "\n")
+    try Data(tasks.utf8).write(to: root.appending(path: "Packing.todotxt"))
     try Data(body.utf8).write(to: root.appending(path: "Plans/Atlas.md"))
     let recent = ["id": id, "name": "Trips", "location": root.path,
                   "bookmark": try root.bookmarkData().base64EncodedString()]
@@ -61,6 +64,50 @@ final class GestureTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Another map."].firstMatch.isHittable)
     XCTAssertFalse(app.textViews.firstMatch.exists)
     keep("find")
+  }
+
+  private func visibleLine(_ prefix: String) throws -> XCUIElement {
+    let labels = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix))
+    XCTAssertTrue(labels.firstMatch.waitForExistence(timeout: 10))
+    app.swipeUp(velocity: .slow)
+    let visible = labels.allElementsBoundByIndex.first {
+      $0.frame.midY > 120 && $0.frame.midY < app.frame.midY && $0.isHittable
+    }
+    let label = try XCTUnwrap(visible).label
+    return app.staticTexts[label].firstMatch
+  }
+
+  func testReturnToNoteAndFilteredTasks() throws {
+    try open("Plans/Atlas.md")
+    let walk = try visibleLine("Walk ")
+    let y = walk.frame.minY
+    XCTAssertFalse(button("fileTitle").isHittable)
+    defer { XCUIDevice.shared.orientation = .portrait }
+    XCUIDevice.shared.orientation = .landscapeLeft
+    XCTAssertTrue(walk.isHittable)
+    XCUIDevice.shared.orientation = .portrait
+    XCTAssertEqual(walk.frame.minY, y, accuracy: 3)
+    button("Search").tap()
+    let search = app.textFields["Search"].firstMatch
+    XCTAssertTrue(search.waitForExistence(timeout: 5))
+    search.typeText("Packing")
+    let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Packing'")).firstMatch
+    XCTAssertTrue(result.waitForExistence(timeout: 10))
+    result.tap()
+    button("Filter").tap()
+    button("Incomplete").tap()
+    let filter = app.staticTexts["Filtered: Incomplete"].firstMatch
+    XCTAssertTrue(filter.waitForExistence(timeout: 5))
+    let task = try visibleLine("Pack item")
+    let taskY = task.frame.minY
+    button("Back").tap()
+    XCTAssertTrue(walk.waitForExistence(timeout: 10))
+    XCTAssertEqual(walk.frame.minY, y, accuracy: 3)
+    keep("return")
+    button("Forward").tap()
+    XCTAssertTrue(task.waitForExistence(timeout: 10))
+    XCTAssertTrue(filter.waitForExistence(timeout: 5))
+    XCTAssertEqual(task.frame.minY, taskY, accuracy: 3)
   }
 
   func testFileRowAndCopyPath() throws {
