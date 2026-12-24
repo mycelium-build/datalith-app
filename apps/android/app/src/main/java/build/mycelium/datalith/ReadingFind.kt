@@ -33,9 +33,14 @@ internal fun String.occurrences(term: String): List<TextRange> {
     if (word.isEmpty()) return emptyList()
     val plain = folded()
     if (!plain.contains(word, true)) return emptyList()
-    val offsets = if (plain.length == length) null else buildList<Int> {
-        for (i in this@occurrences.indices) repeat(this@occurrences[i].toString().folded().length) { add(i) }
-        add(this@occurrences.length)
+    val offsets = if (plain.length == length && none { it.isHighSurrogate() }) null else buildList<Int> {
+        var index = 0
+        while (index < this@occurrences.length) {
+            val next = index + Character.charCount(this@occurrences.codePointAt(index))
+            repeat(this@occurrences.substring(index, next).folded().length) { add(index) }
+            index = next
+        }
+        add(index)
     }
     return buildList {
         var i = plain.indexOf(word, ignoreCase = true)
