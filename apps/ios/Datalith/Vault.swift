@@ -1050,7 +1050,6 @@ extension Entry {
 
   private(set) var readOnly = true
   private(set) var activeID: String?
-  var rootPath: String? { root?.path }
   var files: [String] { entries.filter(\.canOpen).map(\.path) }
   var versionPaths: [String] { entries.filter { !$0.folder }.map(\.path) }
 

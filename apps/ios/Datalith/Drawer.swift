@@ -66,8 +66,7 @@ struct Drawer: View {
         commandLabel(.duplicate, "copy")
       }
       Button {
-        UIPasteboard.general.string = (vault.rootPath as NSString?)?.appendingPathComponent(
-          entry.path)
+        UIPasteboard.general.string = entry.path
       } label: {
         commandLabel(.copyPath, "link")
       }
@@ -151,7 +150,7 @@ struct Drawer: View {
                   }
                 }.padding(.leading, CGFloat(item.path.filter { $0 == "/" }.count) * Tokens.iconMd)
                   .padding(.horizontal, large ? Tokens.space1 : Tokens.space3).frame(
-                    minHeight: Tokens.space12 + Tokens.space1
+                    minHeight: Tokens.rowIos
                   )
                   .background(selected ? Color(rgba: colors.selection) : .clear).contentShape(
                     Rectangle())
