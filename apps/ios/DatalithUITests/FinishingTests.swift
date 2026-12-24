@@ -62,11 +62,14 @@ final class FinishingTests: XCTestCase {
 
   func testMobileGuideAndEmptyDocumentAppearance() throws {
     try launch(file: "absent")
+    let appearance = XCUIDevice.shared.appearance
+    defer { XCUIDevice.shared.appearance = appearance }
     for (name, flags) in [
-      ("light", ["-AppleInterfaceStyle", "Light"]),
-      ("dark", ["-AppleInterfaceStyle", "Dark"]),
+      ("light", [String]()),
+      ("dark", [String]()),
       ("large", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]),
     ] {
+      XCUIDevice.shared.appearance = name == "dark" ? .dark : .light
       let args = app.launchArguments
       app.launchArguments = args + flags
       app.launch()
@@ -88,8 +91,9 @@ final class FinishingTests: XCTestCase {
 
   func testDarkEditorSurface() throws {
     try launch()
-    app.launchArguments += ["-AppleInterfaceStyle", "Dark"]
-    app.launch()
+    let appearance = XCUIDevice.shared.appearance
+    defer { XCUIDevice.shared.appearance = appearance }
+    XCUIDevice.shared.appearance = .dark
     let edit = app.buttons["Edit"].firstMatch
     XCTAssertTrue(edit.waitForExistence(timeout: 15))
     edit.tap()
@@ -99,12 +103,12 @@ final class FinishingTests: XCTestCase {
 
   @MainActor func testPanelAcrossAvailableDisplays() throws {
     try launch()
-    let hinge = XCUIDevice.shared.hinge
-    let original = hinge?.angle
-    defer { if let original { hinge?.angle = original } }
     let edit = app.buttons["Edit"].firstMatch
     XCTAssertTrue(edit.waitForExistence(timeout: 15))
-    hinge?.angle = .pi
+    let device = XCUIDevice.shared
+    let original = device.orientation
+    defer { device.orientation = original }
+    device.orientation = .landscapeLeft
     edit.tap()
     let format = app.buttons["Format"].firstMatch
     XCTAssertTrue(format.waitForExistence(timeout: 10))
@@ -113,7 +117,7 @@ final class FinishingTests: XCTestCase {
     let keyboard = app.buttons["Show keyboard"].firstMatch
     XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
     keep("panel-wide")
-    hinge?.angle = 0
+    device.orientation = .portrait
     XCTAssertTrue(app.buttons["Heading 2"].firstMatch.waitForExistence(timeout: 10))
     keep("panel-before-return")
     let top = keyboard.frame.minY
@@ -135,7 +139,13 @@ final class FinishingTests: XCTestCase {
     let start = window.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.4))
     XCTAssertTrue(app.staticTexts["Files"].firstMatch.waitForExistence(timeout: 10)
       || app.staticTexts["Start writing"].firstMatch.exists)
-    if !app.staticTexts["Start writing"].firstMatch.exists { start.tap() }
+    if app.staticTexts["Files"].firstMatch.exists && window.frame.width < 600 {
+      start.tap()
+      // SlidingDrawer keeps its contents mounted offscreen for the next edge pan.
+      let files = app.staticTexts["Files"].firstMatch
+      XCTAssertTrue(!files.exists || files.frame.maxX <= window.frame.minX)
+      XCTAssertTrue(app.staticTexts["Start writing"].firstMatch.isHittable)
+    }
     XCTAssertTrue(app.staticTexts["Start writing"].firstMatch.waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["Search"].firstMatch.exists)
     XCTAssertFalse(app.buttons["Edit"].firstMatch.exists)
