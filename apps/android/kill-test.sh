@@ -136,7 +136,7 @@ done
 draft_stop creation.md created staged
 
 # Replay confirmed shares with the original stream gone. Exercise both publications.
-for step in share-confirmed created copy-staged copy-installed created#2 copy-staged#2 copy-installed#2; do
+for step in share-confirmed share-attached created copy-staged copy-installed created#2 copy-staged#2 copy-installed#2; do
     folder=$(uuidgen)
     test="am instrument -w -e shareTree '$tree' -e folder '$folder' -e class build.mycelium.datalith.ShareInterruptionTest"
     runner=build.mycelium.datalith.test/androidx.test.runner.AndroidJUnitRunner

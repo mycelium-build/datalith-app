@@ -46,6 +46,10 @@ internal fun ShareSheet(intent: Intent?, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val vaults = remember { context.recentVaults() }
     var content by remember { mutableStateOf<SharedContent?>(null) }
+    DisposableEffect(content) {
+        val received = content
+        onDispose { received?.release() }
+    }
     var title by remember { mutableStateOf("") }
     var tree by remember { mutableStateOf<Uri?>(null) }
     var folder by remember { mutableStateOf("") }
@@ -70,6 +74,8 @@ internal fun ShareSheet(intent: Intent?, close: () -> Unit) {
             tree = recovered?.tree ?: vaults.firstOrNull { it.tree == journal.lastTree }?.tree ?: vaults.firstOrNull()?.tree
             folder = recovered?.folder ?: if (tree == journal.lastTree) journal.lastFolder else ""
             if (tree == null) error = TextKey.SHARE_NEEDS_VAULT
+        } catch (_: SharedFileTooLarge) {
+            error = TextKey.SHARED_FILE_TOO_LARGE
         } catch (_: Exception) {
             error = TextKey.UNSUPPORTED
         } finally { loading = false }
@@ -98,14 +104,16 @@ internal fun ShareSheet(intent: Intent?, close: () -> Unit) {
         val request = Share(content ?: return, tree ?: return, folder, title)
         if (saving) return
         saving = true
+        val resume = pending
         scope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { journal.save(request) } }
+            val result = withContext(Dispatchers.IO) { runCatching { journal.save(if (resume) journal.read() else request) } }
             if (result.isSuccess) close() else {
                 saving = false
                 pending = journal.pending
                 error = when (result.exceptionOrNull()) {
                     is VaultException.ReadOnly -> TextKey.SHARE_NEEDS_VAULT
                     is UnfinishedDraft -> TextKey.FINISH_EDITING_FIRST
+                    is SharedFileTooLarge -> TextKey.SHARED_FILE_TOO_LARGE
                     else -> TextKey.SAVE_FAILED
                 }
             }

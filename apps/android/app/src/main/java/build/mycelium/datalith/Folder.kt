@@ -227,7 +227,13 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
         if (!DocumentsContract.deleteDocument(resolver, uri)) throw VaultException.Unavailable()
     }
 
-    private fun stage(directory: Uri, name: String, folder: Boolean, data: ByteArray): Uri {
+    private fun stage(directory: Uri, name: String, folder: Boolean, data: ByteArray): Uri =
+        stage(directory, name, folder) { uri ->
+            resolver.openOutputStream(uri, "wt")?.use { it.write(data) } ?: throw VaultException.Unavailable()
+            if (!bytes(uri).contentEquals(data)) throw VaultException.Unavailable()
+        }
+
+    private fun stage(directory: Uri, name: String, folder: Boolean, write: (Uri) -> Unit): Uri {
         val mime = if (folder) Document.MIME_TYPE_DIR else "application/octet-stream"
         val uri = DocumentsContract.createDocument(resolver, directory, mime, name)
             ?: throw VaultException.Unavailable()
@@ -235,8 +241,7 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
             if (nameOf(uri) != name) throw VaultException.Conflict()
             if (!folder) {
                 checkpoint("created")
-                resolver.openOutputStream(uri, "wt")?.use { it.write(data) } ?: throw VaultException.Unavailable()
-                if (!bytes(uri).contentEquals(data)) throw VaultException.Unavailable()
+                write(uri)
             }
             return uri
         } catch (failure: Throwable) {
@@ -421,6 +426,36 @@ class Folder(context: Context, val tree: Uri, private val checkpoint: (String) -
             if (lookup(path) != null) throw VaultException.Conflict()
             children[path] = renamed(temporary, name)
             checkpoint("copy-installed")
+        } finally {
+            tryRecover()
+        }
+    }
+
+    internal fun checksum(path: String) = digest(uri(path))
+
+    internal fun createStream(path: String, source: File, hash: String, published: (String) -> Unit): String = mutating {
+        if (lookup(path) != null) throw VaultException.Conflict()
+        val directory = parent(path)
+        val op = journal.beginStream(path, hash)
+        try {
+            val temporary = stage(directory, op.getString("draft"), false) { uri ->
+                resolver.openOutputStream(uri, "wt")?.use { output ->
+                    source.inputStream().use { it.copyTo(output) }
+                } ?: throw VaultException.Unavailable()
+                if (digest(uri) != hash) throw VaultException.Unavailable()
+            }
+            checkpoint("copy-staged")
+            if (lookup(path) != null) throw VaultException.Conflict()
+            val name = path.substringAfterLast('/')
+            val moved = DocumentsContract.renameDocument(resolver, temporary, name) ?: throw VaultException.Unavailable()
+            val actual = nameOf(moved)
+            if (actual == op.getString("draft") || '/' in actual || child(directory, actual) != moved ||
+                digest(moved) != hash) throw VaultException.Unavailable()
+            val result = path.dropLast(name.length) + actual
+            children[result] = moved
+            published(result)
+            checkpoint("copy-installed")
+            result
         } finally {
             tryRecover()
         }

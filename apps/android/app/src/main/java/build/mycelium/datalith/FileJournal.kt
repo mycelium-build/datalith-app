@@ -31,14 +31,18 @@ internal class FileJournal(private val directory: File, tree: Uri) {
     private val partial = File(directory, "$key.new")
 
     /** Without [data], a delete. It keeps the bytes until [finish], for a kill after the removal. */
-    fun begin(path: String, expected: ByteArray?, data: ByteArray?): JSONObject {
+    fun begin(path: String, expected: ByteArray?, data: ByteArray?) = record(path, expected, data?.let(::digest))
+
+    fun beginStream(path: String, hash: String) = record(path, null, hash)
+
+    private fun record(path: String, expected: ByteArray?, hash: String?): JSONObject {
         check(!record.exists())
         val id = UUID.randomUUID()
         val op = JSONObject().put("path", path).put("draft", "Datalith-draft-$id")
-            .put("backup", if (data == null) "Datalith-delete-$id" else "Datalith-backup-$id")
-            .put("old", expected?.let(::digest)).put("new", data?.let(::digest))
+            .put("backup", if (hash == null) "Datalith-delete-$id" else "Datalith-backup-$id")
+            .put("old", expected?.let(::digest)).put("new", hash)
         directory.mkdirs()
-        if (data == null && expected != null) replace(removed, expected)
+        if (hash == null && expected != null) replace(removed, expected)
         replace(record, op.toString().toByteArray())
         return op
     }

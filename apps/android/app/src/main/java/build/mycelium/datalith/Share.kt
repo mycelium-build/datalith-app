@@ -10,6 +10,7 @@ import androidx.core.net.toUri
 import build.mycelium.datalith.core.*
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -33,7 +34,13 @@ internal fun Context.shareFolder(tree: Uri, step: (String) -> Unit = {}): Folder
     return Folder(this, tree, step)
 }
 
-internal data class SharedContent(val preview: String, val suggestion: String, val data: ByteArray?, val plain: Boolean) {
+internal class SharedFileTooLarge : IOException()
+
+internal data class SharedContent(val preview: String, val suggestion: String, val file: File?, val plain: Boolean) {
+    fun release() {
+        if (file?.name?.startsWith("received-") == true) file.delete()
+    }
+
     companion object {
         fun read(context: Context, intent: Intent): SharedContent {
             require(intent.action == Intent.ACTION_SEND)
@@ -51,26 +58,47 @@ internal data class SharedContent(val preview: String, val suggestion: String, v
             require(stream.scheme == "content")
             val resolver = context.contentResolver
             val mime = resolver.getType(stream) ?: intent.type.orEmpty()
-            val name = resolver.query(stream, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                if (it.moveToFirst()) it.getString(0) else null
-            } ?: text(TextKey.SHARED_NOTE) + (android.webkit.MimeTypeMap.getSingleton()
-                .getExtensionFromMimeType(mime)?.let { ".$it" } ?: "")
-            require(invalidNameText(name) == null)
-            val plain = mime.startsWith("text/") || name.substringAfterLast('.').lowercase() in setOf("txt", "md", "todotxt")
-            // UniFFI needs a contiguous byte array in both runtimes. Reject oversize streams before allocating it.
-            val limit = (Runtime.getRuntime().maxMemory() / 8).toInt()
-            val data = requireNotNull(resolver.openInputStream(stream)).use { input ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                val output = java.io.ByteArrayOutputStream()
-                while (true) {
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    require(n <= limit - output.size())
-                    output.write(buffer, 0, n)
-                }
-                output.toByteArray()
+            val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+            val metadata = resolver.query(stream, columns, null, null, null)?.use {
+                if (!it.moveToFirst()) return@use null
+                val size = it.getColumnIndex(OpenableColumns.SIZE)
+                val display = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val name = if (display >= 0) it.getString(display) else null
+                name to if (size >= 0 && !it.isNull(size)) it.getLong(size) else null
             }
-            return SharedContent(name, sharedNoteTitle(suggested, name.substringBeforeLast('.')), data, plain)
+            val name = safeSharedFilename(metadata?.first ?: (text(TextKey.SHARED_NOTE) +
+                (android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.let { ".$it" } ?: "")))
+            val plain = mime.startsWith("text/") || name.substringAfterLast('.').lowercase() in setOf("txt", "md", "todotxt")
+            val title = sharedNoteTitle(suggested, name.substringBeforeLast('.'))
+            val copy = receive(context, metadata?.second) { resolver.openInputStream(stream) ?: throw IOException() }
+            return SharedContent(name, title, copy, plain)
+        }
+
+        internal fun receive(context: Context, size: Long?, open: () -> InputStream): File {
+            val limit = sharedFileLimitBytes().toLong()
+            if (size != null && size > limit) throw SharedFileTooLarge()
+            val file = File.createTempFile("received-", ".part", context.cacheDir)
+            try {
+                open().use { input ->
+                    file.outputStream().use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var remaining = limit
+                        while (true) {
+                            val n = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining + 1).toInt())
+                            if (n < 0) break
+                            if (n == 0) throw IOException()
+                            if (n > remaining) throw SharedFileTooLarge()
+                            output.write(buffer, 0, n)
+                            remaining -= n
+                        }
+                        if (size != null && size > limit - remaining) throw IOException()
+                    }
+                }
+                return file
+            } catch (failure: Throwable) {
+                file.delete()
+                throw failure
+            }
         }
     }
 }
@@ -99,7 +127,7 @@ internal class ShareJournal(private val context: Context) {
     fun read(): Share {
         val json = JSONObject(record.readText())
         val content = SharedContent(json.getString("preview"), json.getString("title"),
-            if (json.getBoolean("file")) stream.readBytes() else null, json.getBoolean("plain"))
+            if (json.getBoolean("file")) stream else null, json.getBoolean("plain"))
         return Share(content, json.getString("tree").toUri(), json.getString("folder"), json.getString("title"))
     }
 
@@ -114,43 +142,83 @@ internal class ShareJournal(private val context: Context) {
         val target = context.shareFolder(tree, step)
         if (!pending) {
             clear()
-            content.data?.let { replace(stream, it) }
+            content.file?.let { source ->
+                if (source.length() > sharedFileLimitBytes().toLong()) throw SharedFileTooLarge()
+                dir.mkdirs()
+                val tmp = File(dir, "writing")
+                tmp.outputStream().use { output ->
+                    source.inputStream().use { it.copyTo(output) }
+                    output.fd.sync()
+                }
+                if (!tmp.renameTo(stream)) throw IOException()
+            }
             val json = JSONObject().put("preview", content.preview).put("plain", content.plain)
-                .put("file", content.data != null).put("tree", tree.toString()).put("folder", folder).put("title", title)
+                .put("file", content.file != null).put("tree", tree.toString()).put("folder", folder).put("title", title)
             replace(record, json.toString().toByteArray())
+            content.release()
         } else {
             val previous = read()
             require(previous.tree == tree && previous.folder == folder && previous.title == title &&
-                previous.content.preview == content.preview && previous.content.data.contentEquals(content.data))
+                previous.content.preview == content.preview && previous.content.plain == content.plain &&
+                previous.content.file?.inputStream()?.use(::digest) == content.file?.inputStream()?.use(::digest))
         }
         step("share-confirmed")
         val paths = if (attempts.isFile) JSONObject(attempts.readText()) else JSONObject()
+        fun remember(index: Int, path: String, hash: String) {
+            paths.put(index.toString(), path).put("hash$index", hash)
+            replace(attempts, paths.toString().toByteArray())
+        }
+        fun previous(index: Int, files: List<DocumentInfo>): String? {
+            val path = paths.optString(index.toString())
+            return path.takeIf { files.any { it.path == path && !it.folder } &&
+                target.checksum(path) == paths.optString("hash$index") }
+        }
+        val attachment = if (content.file != null && !content.plain) {
+            val hash = stream.inputStream().use(::digest)
+            val previous = previous(0, target.list())
+            if (previous != null && hash == paths.getString("hash0")) previous
+            else MobileVault(target, false).use { session ->
+                var retries = 0
+                var published: String? = null
+                while (published == null) {
+                    val path = session.availableSharedPath(folder, content.preview)
+                    remember(0, path, hash)
+                    step("share-proposed")
+                    try {
+                        published = target.createStream(path, stream, hash) { actual -> remember(0, actual, hash) }
+                    } catch (collision: VaultException.Conflict) {
+                        if (++retries >= 3) throw collision
+                    }
+                }
+                published
+            }
+        } else null
+        if (attachment != null) step("share-attached")
         val provider = object : DocumentProvider by target {
+            private var index = if (attachment == null) 0 else 1
             private var reused: String? = null
             override fun list(): List<DocumentInfo> {
                 val files = target.list()
-                // Only omit the previous attempt for this exact step from the core's free-name search.
-                val previous = paths.optString(index.toString())
-                reused = previous.takeIf { name -> files.any { it.path == name && !it.folder } &&
-                    digest(target.read(name)) == paths.optString("hash$index") }
+                reused = previous(index, files)
                 return files.filterNot { it.path == reused }
             }
-            private var index = 0
             override fun create(path: String, folder: Boolean, data: ByteArray) {
                 check(!folder)
                 if (path == reused) {
-                    check(target.read(path).contentEquals(data))
+                    check(target.checksum(path) == digest(data))
                 } else {
-                    paths.put(index.toString(), path).put("hash$index", digest(data))
-                    replace(attempts, paths.toString().toByteArray())
+                    remember(index, path, digest(data))
                     target.create(path, false, data)
                 }
                 index++
             }
         }
         MobileVault(provider, false).use { session ->
-            if (content.data == null) session.saveSharedNote(folder, title, content.preview)
-            else session.saveSharedFile(folder, title, content.preview, content.data, content.plain)
+            when {
+                attachment != null -> session.saveSharedNote(folder, title, sharedAttachmentMarkdown(attachment.substringAfterLast('/')))
+                content.file != null -> session.saveSharedFile(folder, title, content.preview, stream.readBytes(), true)
+                else -> session.saveSharedNote(folder, title, content.preview)
+            }
         }
         prefs.edit(commit = true) { putString("tree", tree.toString()); putString("folder", folder) }
         clear()

@@ -299,6 +299,116 @@ class FinishingTest(private val tree: Uri) {
         assertFalse(journal.pending)
     }
 
+    @Test fun exclusiveStreamUsesActualNameAndReusesVerifiedAttachmentAfterFailure() = run {
+        val journal = ShareJournal(context)
+        val bytes = "first photo".toByteArray()
+        val file = SharedContent.receive(context, null) { bytes.inputStream() }
+        val content = SharedContent("Photo 12:30.png", "Camera", file, false)
+        val request = Share(content, tree, root, "Camera")
+        val original = "someone else".toByteArray()
+        val name = safeSharedFilename(content.preview)
+        var first = true
+        try {
+            assertThrows(IOException::class.java) {
+                journal.save(request) { step ->
+                    if (step == "share-proposed" && first) {
+                        first = false
+                        folder.create("$root/$name", false, original)
+                    }
+                    if (step == "share-attached") throw IOException("offline")
+                }
+            }
+            assertFalse(first)
+            assertTrue(journal.pending)
+            content.release()
+            journal.save(journal.read())
+            val files = folder.list().map { it.path }.filter { it.startsWith("$root/") }
+            assertEquals(3, files.size)
+            val attached = files.single { it.endsWith(".png") && it != "$root/$name" }
+            assertArrayEquals(original, folder.read("$root/$name"))
+            assertArrayEquals(bytes, folder.read(attached))
+            assertTrue(String(folder.read("$root/Camera.md")).contains(sharedAttachmentMarkdown(attached.substringAfterLast('/'))))
+        } finally {
+            content.release()
+            if (journal.pending && journal.read().folder == root) journal.clear()
+        }
+    }
+
+    private class RepeatedText(private var remaining: Long) : java.io.InputStream() {
+        var consumed = 0L
+        override fun read(): Int {
+            if (remaining == 0L) return -1
+            remaining--
+            consumed++
+            return 'a'.code
+        }
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (remaining == 0L) return -1
+            val n = minOf(length.toLong(), remaining).toInt()
+            buffer.fill('a'.code.toByte(), offset, offset + n)
+            remaining -= n
+            consumed += n
+            return n
+        }
+    }
+
+    @Test fun sizesAreCheckedBeforeAndDuringCopy() = run {
+        val limit = sharedFileLimitBytes().toLong()
+        val cache = context.cacheDir
+        fun copies() = cache.list().orEmpty().filter { it.startsWith("received-") }.toSet()
+        val before = copies()
+        assertThrows(SharedFileTooLarge::class.java) {
+            SharedContent.receive(context, limit + 1) { error("must not open") }
+        }
+        for (size in listOf(null, 12L)) {
+            val stream = RepeatedText(limit + 90_000)
+            assertThrows(SharedFileTooLarge::class.java) { SharedContent.receive(context, size) { stream } }
+            assertEquals(limit + 1, stream.consumed)
+        }
+        assertThrows(IOException::class.java) { SharedContent.receive(context, 50L) { RepeatedText(10) } }
+        assertEquals(before, copies())
+        assertFalse(ShareJournal(context).pending)
+        assertFalse(folder.list().any { it.path.startsWith("$root/") })
+    }
+
+    @Test fun largeBinaryPublishesExactlyOneAttachmentAndOneNote() = run {
+        val n = sharedFileLimitBytes().toLong()
+        val source = SharedContent.receive(context, n) { RepeatedText(n) }
+        val expected = source.inputStream().use(::digest)
+        val journal = ShareJournal(context)
+        try {
+            journal.save(Share(SharedContent("Large.pdf", "Archive", source, false), tree, root, "Archive"))
+            assertFalse(source.exists())
+            val names = folder.list().map { it.path }.filter { it.startsWith("$root/") }
+            assertEquals(setOf("$root/Large.pdf", "$root/Archive.md"), names.toSet())
+            assertEquals(expected, folder.checksum("$root/Large.pdf"))
+            assertTrue(String(folder.read("$root/Archive.md")).contains(sharedAttachmentMarkdown("Large.pdf")))
+        } finally {
+            source.delete()
+            if (journal.pending && journal.read().folder == root) journal.clear()
+        }
+    }
+
+    @Test fun nearlyTwentyMegabytesOfTextGoThroughTheCore() = run {
+        val n = sharedFileLimitBytes().toLong() - 1
+        val source = SharedContent.receive(context, n) { RepeatedText(n) }
+        val expected = source.inputStream().use(::digest)
+        val journal = ShareJournal(context)
+        try {
+            journal.save(Share(SharedContent("Source.txt", "Long", source, true), tree, root, "Long"))
+            val info = folder.list().single { it.path == "$root/Long.md" }
+            val prefix = requireNotNull(info.sizeBytes).toLong() - n
+            assertTrue(prefix > 0)
+            context.contentResolver.openInputStream(folder.uri(info.path))!!.use { input ->
+                assertEquals(prefix, input.skip(prefix))
+                assertEquals(expected, digest(input))
+            }
+        } finally {
+            source.delete()
+            if (journal.pending && journal.read().folder == root) journal.clear()
+        }
+    }
+
     @Test fun shareReceivesTextFilesAndLostStreamsWithoutOverwriting() = run(mapOf("Morning.md" to "Preserve", "Pic.png" to "Original")) {
         val journal = ShareJournal(context)
         assertFalse(journal.pending)
@@ -310,8 +420,11 @@ class FinishingTest(private val tree: Uri) {
         val raw = "one\r\ntwo\n"
         folder.create("$root/Input.txt", false, raw.toByteArray())
         val content = SharedContent.read(context, Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, folder.uri("$root/Input.txt")))
-        journal.save(Share(content, tree, root, "Text"))
-        journal.save(Share(SharedContent("Pic.png", "Pic", byteArrayOf(1,2,3), false), tree, root, "Image"))
+        try { journal.save(Share(content, tree, root, "Text")) } finally { content.release() }
+        val picture = SharedContent.receive(context, null) { byteArrayOf(1, 2, 3).inputStream() }
+        try {
+            journal.save(Share(SharedContent("Pic.png", "Pic", picture, false), tree, root, "Image"))
+        } finally { picture.delete() }
         val files = folder.list().map { it.path }.filter { it.startsWith("$root/") }
         assertEquals("Preserve", String(folder.read("$root/Morning.md")))
         assertEquals("Original", String(folder.read("$root/Pic.png")))
@@ -347,7 +460,9 @@ class ShareInterruptionTest(private val tree: Uri) {
             assertFalse(journal.pending)
             folder.create(name, true, byteArrayOf())
             folder.create("$name/Morning.md", false, bytes)
-            val share = Share(SharedContent("Trail.png", "Morning", bytes, false), tree, name, "Morning")
+            val origin = java.io.File(context.cacheDir, "received-$name.part")
+            origin.writeBytes(bytes)
+            val share = Share(SharedContent("Trail.png", "Morning", origin, false), tree, name, "Morning")
             var n = stop.substringAfter('#', "1").toInt()
             journal.save(share) {
                 if (it == stop.substringBefore('#') && --n == 0) android.os.Process.killProcess(android.os.Process.myPid())
@@ -355,6 +470,11 @@ class ShareInterruptionTest(private val tree: Uri) {
             fail("missed $stop")
         } else {
             assertTrue(journal.pending)
+            val origin = java.io.File(context.cacheDir, "received-$name.part")
+            if (origin.exists()) {
+                assertArrayEquals(bytes, origin.readBytes())
+                assertTrue(origin.delete())
+            }
             val share = journal.read()
             assertEquals(name, share.folder)
             journal.save(share)
