@@ -122,7 +122,12 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
                     }
                 }
             }
-            if (!vault.readOnly) Box {
+            if (vault.readOnly && vault.activeTree == null) {
+                IconButton({ vault.error = text(TextKey.READ_ONLY) }, Modifier.size(Tokens.rowAndroid)
+                    .named(TextKey.CREATE).semantics { stateDescription = text(TextKey.READ_ONLY) }) {
+                    Pixel("plus", tint = rgba(colors().text).copy(alpha = Tokens.opacityDisabled))
+                }
+            } else if (!vault.readOnly) Box {
                 Box(Modifier.size(Tokens.rowAndroid).named(TextKey.CREATE).combinedClickable(
                     enabled = enabled && !vault.creating, role = Role.Button,
                     onClickLabel = text(TextKey.NEW_NOTE), onLongClickLabel = text(TextKey.CREATE),
