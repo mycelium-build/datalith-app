@@ -17,7 +17,7 @@ final class BoardTests: XCTestCase {
     return root
   }
 
-  private func launch(_ root: URL) throws {
+  private func launch(_ root: URL, file: String = "Projects.base") throws {
     let id = root.lastPathComponent
     let recent = [
       "id": id, "name": id, "location": root.path,
@@ -25,7 +25,7 @@ final class BoardTests: XCTestCase {
     ]
     let data = try JSONEncoder().encode([recent]).map { String(format: "%02x", $0) }.joined()
     app.launchArguments = [
-      "-recents", "<\(data)>", "-lastVault", id, "-lastFile:" + id, "Projects.base", "-showFiles",
+      "-recents", "<\(data)>", "-lastVault", id, "-lastFile:" + id, file, "-showFiles",
       "NO",
     ]
     app.launch()
@@ -121,6 +121,45 @@ final class BoardTests: XCTestCase {
       start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: table.frame.width * 0.7, dy: 0)))
       XCTAssertTrue(app.buttons["Settings"].firstMatch.waitForExistence(timeout: 5))
     }
+  }
+
+  func testReturnToChosenBoardAndScrolledColumn() throws {
+    let root = try temporaryVault()
+    let source = """
+      filters: 'file.ext == "md"'
+      views:
+        - {type: table, name: List, order: [file.name]}
+        - {type: kanban, name: Trips, groupBy: {property: status}, order: [file.name]}
+      """
+    try Data(source.utf8).write(to: root.appending(path: "Map.base"))
+    for i in 0..<50 {
+      let status = i == 0 ? "Done" : "Backlog"
+      try Data("---\nstatus: \(status)\n---\nRoute".utf8)
+        .write(to: root.appending(path: String(format: "Walk %02d.md", i)))
+    }
+    try launch(root, file: "Map.base")
+    let list = app.buttons["List"].firstMatch
+    XCTAssertTrue(list.waitForExistence(timeout: 20))
+    list.tap()
+    app.buttons["Trips"].firstMatch.tap()
+    let board = app.scrollViews["kanban"].firstMatch
+    XCTAssertTrue(board.waitForExistence(timeout: 10))
+    XCTAssertEqual(app.buttons["fileTitle"].firstMatch.frame.midY,
+                   app.buttons["Trips"].firstMatch.frame.midY, accuracy: 3)
+    let column = board.scrollViews.firstMatch
+    column.swipeUp(velocity: .slow)
+    let cards = column.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Walk '"))
+    let card = try XCTUnwrap(cards.allElementsBoundByIndex.first {
+      $0.frame.midY > column.frame.midY && $0.isHittable
+    })
+    let label = card.label
+    let y = card.frame.minY
+    card.tap()
+    XCTAssertTrue(app.staticTexts["Route"].firstMatch.waitForExistence(timeout: 5))
+    app.buttons["Back"].firstMatch.tap()
+    let returned = board.buttons[label].firstMatch
+    XCTAssertTrue(returned.waitForExistence(timeout: 10))
+    XCTAssertEqual(returned.frame.minY, y, accuracy: 3)
   }
 
   private var atlas: XCUIElement { app.buttons["Atlas"].firstMatch }

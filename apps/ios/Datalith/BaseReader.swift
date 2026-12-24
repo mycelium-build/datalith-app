@@ -100,7 +100,11 @@ struct BaseReader: View {
     .task(id: Query(input: input, name: selected, failed: vault.indexState == .error)) {
       await load(input)
     }
-    .onAppear { vault.restoreCell() }
+    .onAppear {
+      selected = vault.page.baseView
+      vault.restoreCell()
+    }
+    .onChange(of: selected) { vault.page.baseView = selected }
     .onDisappear { if vault.cell == nil { request?.cancel() } }
   }
 
@@ -253,7 +257,7 @@ struct BaseReader: View {
         }
       }
     }.scrollEdgeEffectStyle(.hard, for: .vertical)
-      .scrollPosition($tablePosition)
+      .rememberPosition(vault.page, view: selected, position: $tablePosition)
       .onChange(of: editRange, initial: true) { revealField() }
       .onChange(of: viewport) { revealField() }
       .onScrollGeometryChange(for: CGFloat.self) { geometry in
@@ -411,7 +415,9 @@ struct BaseReader: View {
         }
       }
       summary(pages.info.summaries)
-    }.padding(.horizontal, Tokens.space4)
+    }
+    .rememberPosition(vault.page, view: selected)
+    .padding(.horizontal, Tokens.space4)
   }
 
   private func groupTitle(_ group: BaseGroup) -> some View {
@@ -456,6 +462,7 @@ struct BaseReader: View {
                   summary(group.summaries)
                 }
               }
+              .rememberPosition(vault.page, view: selected, column: i)
               let reason = pages.createReason(target)
               Button {
                 vault.changeBoard(pages, column: target)
@@ -493,7 +500,7 @@ struct BaseReader: View {
       }
       .scrollTargetBehavior(.viewAligned(limitBehavior: .never, anchor: .leading))
       .accessibilityIdentifier("kanban")
-      .scrollPosition($boardPosition)
+      .rememberPosition(vault.page, view: selected, position: $boardPosition)
       .onAppear {
         if let landing, let index = pages.groups.firstIndex(where: { $0.label == landing }) {
           boardPosition.scrollTo(id: index, anchor: .leading)
