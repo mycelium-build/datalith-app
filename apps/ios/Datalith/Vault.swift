@@ -1340,10 +1340,12 @@ extension Entry {
         } else if let activeID, Autosave.hasDraft(identity: activeID, path: entry.path) {
           beginEditing()
         }
-        var parent = entry.parent
-        while !parent.isEmpty {
-          expanded.insert(parent)
-          parent = (parent as NSString).deletingLastPathComponent
+        if !search.presented {
+          var parent = entry.parent
+          while !parent.isEmpty {
+            expanded.insert(parent)
+            parent = (parent as NSString).deletingLastPathComponent
+          }
         }
         drawer = false
       } catch {

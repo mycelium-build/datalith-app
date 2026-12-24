@@ -330,6 +330,7 @@ struct SlidingDrawer: View {
   @Environment(\.horizontalSizeClass) private var sizeClass
   @AppStorage("showFiles") private var showFiles = true
   @State private var compactColumn = NavigationSplitViewColumn.detail
+  @State private var searchSheet = false
   @State private var settings = false
   @State private var switching = false
   @State private var importAfterDismiss = false
@@ -339,12 +340,8 @@ struct SlidingDrawer: View {
     Binding(
       get: { !compact && (showFiles || vault.search.presented) ? .all : .detailOnly },
       set: { value in
-        guard !compact else { return }
-        if vault.search.presented {
-          if value == .detailOnly { vault.closeSearch() }
-        } else {
-          showFiles = value != .detailOnly
-        }
+        // The split view also reports detailOnly while changing displays.
+        if !compact && !vault.search.presented { showFiles = value != .detailOnly }
       })
   }
 
@@ -367,7 +364,7 @@ struct SlidingDrawer: View {
               if !compact {
                 Group {
                   if vault.search.presented {
-                    Search(inSheet: false)
+                    Search(inSheet: false).toolbar(removing: .sidebarToggle)
                   } else {
                     Drawer(switching: $switching, settings: $settings)
                   }
@@ -458,10 +455,13 @@ struct SlidingDrawer: View {
         vault.drawer = false
       }
     }
-    .sheet(isPresented: Binding(
-      get: { compact && vault.search.presented },
-      set: { if compact && !$0 { vault.closeSearch() } }
-    )) { Search(inSheet: true) }
+    .onChange(of: compact && vault.search.presented, initial: true) { _, show in
+      searchSheet = show
+    }
+    .onChange(of: searchSheet) {
+      if compact && !searchSheet && vault.search.presented { vault.closeSearch() }
+    }
+    .sheet(isPresented: $searchSheet) { Search(inSheet: true) }
     .disabled(vault.busy && !vault.adding && vault.autosave?.renamingTo == nil)
     .safeAreaInset(edge: .bottom) {
       if let title = vault.deleted, !vault.composing {
