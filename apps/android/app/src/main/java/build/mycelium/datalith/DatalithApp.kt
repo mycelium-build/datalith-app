@@ -164,6 +164,7 @@ internal fun DatalithMark(modifier: Modifier) {
 
 @Composable
 private fun Home(vault: Vault, open: () -> Unit) {
+    WorkspaceCommands(vault, open)
     val fonts = LocalFonts.current
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = Tokens.measure).fillMaxWidth().verticalScroll(rememberScrollState())
@@ -195,13 +196,14 @@ fun ColumnScope.VaultChoices(vault: Vault, open: () -> Unit, switching: Boolean 
     val context = LocalContext.current
     val fonts = LocalFonts.current
     if (switching) {
+        val documentation = vault.activeTree == null && vault.name.isNotEmpty()
         Row(Modifier.fillMaxWidth().heightIn(min = Tokens.rowAndroid)
-            .semantics { selected = vault.activeTree == null }
-            .clickable { close(); if (vault.activeTree != null) vault.documentation() },
+            .semantics { selected = documentation }
+            .clickable { close(); if (!documentation) vault.documentation() },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.space3)) {
             Pixel("book")
             Text(text(TextKey.DOCUMENTATION), Modifier.weight(1f), style = fonts.body())
-            if (vault.activeTree == null) Pixel("check", Tokens.iconSm, rgba(colors().accent))
+            if (documentation) Pixel("check", Tokens.iconSm, rgba(colors().accent))
         }
         Spacer(Modifier.height(Tokens.space4))
     }

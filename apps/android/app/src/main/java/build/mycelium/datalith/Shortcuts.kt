@@ -65,11 +65,14 @@ internal fun WorkspaceCommands(vault: Vault, open: () -> Unit) {
             bind(KEYCODE_O, TextKey.OPEN_FOLDER) { open() }
             bind(KEYCODE_V, TextKey.VAULTS, ALT) { switching = true }
             bind(KEYCODE_F1, TextKey.OPEN_DOCUMENTATION, 0) { vault.documentation() }
-            bind(KEYCODE_COMMA, TextKey.SETTINGS) { vault.settings = true }
-            bind(KEYCODE_COMMA, TextKey.THEMES, ALT) { vault.settings = true; vault.themes = true }
         }
         bind(KEYCODE_D, TextKey.TOGGLE_APPEARANCE, SHIFT) {
             vault.preferences.appearance(if (dark) ThemePreference.LIGHT else ThemePreference.DARK)
+        }
+        if (vault.name.isEmpty()) return@Commands
+        if (!vault.composing) {
+            bind(KEYCODE_COMMA, TextKey.SETTINGS) { vault.settings = true }
+            bind(KEYCODE_COMMA, TextKey.THEMES, ALT) { vault.settings = true; vault.themes = true }
         }
         bind(KEYCODE_F, TextKey.SEARCH, SHIFT) { vault.showFiles = false; vault.searching = true }
         if (!vault.editing) {
