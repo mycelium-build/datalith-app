@@ -81,17 +81,15 @@ fun Document(vault: Vault, wide: Boolean = false) {
     if (vault.searching && !wide) SearchSheet(vault)
     val hit = vault.passage
     val mark = find.mark(model, hit, page, blockPadding)
-    val highlighted = remember(hit, reading, list, model) {
-        if (list == null && reading == null) null else hit?.let {
-            val index = passageIndex(it, vault.passageQuery, reading, list)
-            if (model == null || index < headers) index else model.readerIndex(index - headers) + headers
+    LaunchedEffect(vault.passageId, hit, model, reading, list) {
+        if (hit == null || vault.passageId == vault.shownId || list == null && (reading == null || model == null && vault.catalog != null)) {
+            return@LaunchedEffect
         }
-    }
-    LaunchedEffect(vault.passageId, highlighted, model) {
-        if (highlighted != null && vault.passageId != vault.shownId && (list != null || model != null || vault.catalog == null)) {
-            state.scrollToItem(highlighted)
-            vault.shownId = vault.passageId
-        }
+        val query = vault.passageQuery
+        val index = withContext(Dispatchers.Default) { passageIndex(hit, query, reading, list) }
+        val row = if (model == null || index < headers) index else model.readerIndex(index - headers) + headers
+        state.scrollToItem(row)
+        vault.shownId = vault.passageId
     }
     val ready = if (isList) list != null else file?.icon != "note" || model != null || reading != null
     val readingPage = !isList && editor == null && vault.cell == null

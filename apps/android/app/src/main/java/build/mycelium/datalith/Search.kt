@@ -160,14 +160,22 @@ private fun SearchResult(item: Entry, hit: RankedHit?, open: () -> Unit) {
 
 // Snippet offsets are UTF-16 offsets into the excerpt, not into rendered Markdown.
 fun passageIndex(hit: RankedHit, query: String, reading: Reading?, list: TaskList?): Int {
-    val terms = hit.highlights.map { hit.snippet.substring(it.start.toInt(), it.end.toInt()) } +
-        query.trim().split(' ').filter(String::isNotBlank)
-    fun matches(value: String) = terms.any { value.contains(it, ignoreCase = true) }
-    if (reading != null) {
-        if (reading.properties.any { matches(it.name) || matches(it.value) }) return 1
-        val index = reading.paragraphs.indexOfFirst { p -> matches(p.runs.joinToString("") { it.value }) }
-        if (index >= 0) return index + if (reading.properties.isEmpty()) 1 else 2
+    if (hit.highlights.isEmpty()) return 0
+    val lines = buildList {
+        if (reading != null) {
+            val headers = if (reading.properties.isEmpty()) 1 else 2
+            for (p in reading.properties) add(1 to p.name + " " + p.value)
+            reading.paragraphs.forEachIndexed { index, p -> add(index + headers to p.runs.joinToString("") { it.value }) }
+        }
+        list?.rows?.forEachIndexed { index, row -> add(index + 2 to row.description + " " + row.tags + " " + row.date) }
     }
-    val row = list?.rows?.indexOfFirst { matches(it.description + " " + it.tags + " " + it.date) } ?: -1
-    return if (row >= 0) row + 2 else 0
+    val context = hit.snippet.trim('…', ' ')
+    val terms = listOf(context, query.trim()) + hit.highlights.map { hit.snippet.substring(it.start.toInt(), it.end.toInt()) }
+    for (term in terms.distinct().filter(String::isNotBlank)) {
+        lines.firstOrNull { it.second.occurrences(term).isNotEmpty() }?.let { return it.first }
+    }
+    fun words(value: String) = value.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter(String::isNotEmpty).toSet()
+    val nearby = words(context)
+    return lines.map { (row, value) -> row to words(value).intersect(nearby).size }
+        .maxByOrNull { it.second }?.takeIf { it.second > 0 }?.first ?: 0
 }
