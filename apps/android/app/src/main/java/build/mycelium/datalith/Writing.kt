@@ -6,6 +6,9 @@ import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.animation.core.animate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -125,6 +128,18 @@ internal fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester) {
         }
     }
     val scroll = rememberScrollState()
+    val threshold = with(LocalDensity.current) { Tokens.rowAndroid.toPx() * 3 }
+    // A flick traverses the short strip even with Aa and Save pinned on a narrow phone.
+    val fling = remember(scroll, threshold) {
+        object : FlingBehavior {
+            override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+                if (kotlin.math.abs(initialVelocity) < threshold) return initialVelocity
+                val end = if (initialVelocity > 0) scroll.maxValue else 0
+                animate(scroll.value.toFloat(), end.toFloat()) { value, _ -> scrollBy(value - scroll.value) }
+                return 0f
+            }
+        }
+    }
     val surface = rgba(colors().surface)
     Row(Modifier.fillMaxWidth().reserveDrag(vault).background(surface).padding(vertical = Tokens.space2),
         verticalAlignment = Alignment.CenterVertically) {
@@ -167,7 +182,7 @@ internal fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester) {
             }
             if (scroll.canScrollForward) shade(size.width - fade, false)
             if (scroll.canScrollBackward) shade(0f, true)
-        }.horizontalScroll(scroll), horizontalArrangement = Arrangement.Center) {
+        }.horizontalScroll(scroll, flingBehavior = fling), horizontalArrangement = Arrangement.Center) {
             if (editor.markdown) {
                 command(TextKey.BOLD, selected = active?.bold == true)
                 command(TextKey.ITALIC, selected = active?.italic == true)
