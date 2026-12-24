@@ -16,6 +16,7 @@ struct BaseReader: View {
   @Environment(\.colors) var colors
   @Environment(\.openURL) private var openURL
   @ScaledMetric private var unit = Tokens.rowIos
+  @ScaledMetric private var dragPreviewWidth = Tokens.rowIos * 5
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.horizontalSizeClass) private var sizeClass
   @State private var media = NSCache<NSString, UIImage>()
@@ -537,7 +538,7 @@ struct BaseReader: View {
                 Text(cardName(pages, row: row))
                   .font(.title.bold()).lineLimit(2)
                   .padding(Tokens.space3)
-                  .frame(width: unit * 5, alignment: .leading)
+                  .frame(width: dragPreviewWidth, alignment: .leading)
                   .background(Color(rgba: colors.surface))
               }
               .dragConfiguration(.init(
