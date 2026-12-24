@@ -103,3 +103,47 @@ pub fn document_mode(
         _ => OpeningMode::Reading,
     }
 }
+
+const THEME_PREFERENCE: &str = "theme_preference";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ThemePreference {
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct AppearancePreference {
+    pub mode: ThemePreference,
+    pub saved: Option<String>,
+}
+
+/// Use the desktop setting independently of the two theme names.
+/// # Errors
+/// Returns the storage error if settings cannot be read.
+#[uniffi::export]
+pub fn appearance_preference() -> Result<AppearancePreference, VaultError> {
+    let saved = read_settings()?.remove(THEME_PREFERENCE);
+    let mode = match saved.as_deref() {
+        Some("light") => ThemePreference::Light,
+        Some("dark") => ThemePreference::Dark,
+        _ => ThemePreference::System,
+    };
+    Ok(AppearancePreference { mode, saved })
+}
+
+/// # Errors
+/// Rejects stale changes and reports storage errors.
+#[uniffi::export]
+pub fn choose_appearance(
+    expected: Option<String>,
+    mode: ThemePreference,
+) -> Result<(), VaultError> {
+    let value = match mode {
+        ThemePreference::System => "system",
+        ThemePreference::Light => "light",
+        ThemePreference::Dark => "dark",
+    };
+    set_setting(THEME_PREFERENCE.into(), expected, value.into())
+}

@@ -199,6 +199,7 @@ pub enum TextKey {
     LineStart,
     LineEnd,
     ShowKeyboard,
+    System,
 }
 
 #[uniffi::export]
@@ -222,6 +223,7 @@ pub fn text(key: TextKey) -> String {
         TextKey::General => "General",
         TextKey::Appearance => "Appearance",
         TextKey::Themes => "Themes",
+        TextKey::System => "System",
         TextKey::Light => "Light",
         TextKey::Dark => "Dark",
         TextKey::BuiltIn => "Built in",
