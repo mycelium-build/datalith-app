@@ -207,6 +207,90 @@ extension Entry {
     }
   }
 
+  struct LinkRequest {
+    let identity: String
+    let name: String
+    let path: String
+  }
+
+  var linkRequest: LinkRequest?
+  var copiedLink: UUID?
+  private var routing: Task<Void, Never>?
+
+  // Prefer a name that will work across devices. Use the private identifier
+  // only when the name alone cannot identify a single grant.
+  private var linkVaults: [(key: String, id: String, name: String)] {
+    let docs = openDocumentation().vault
+    let known = recents
+    return [(docs, "documentation", docs)] + known.map { item in
+      let unique = item.name != docs && !known.contains {
+        $0.id != item.id && ($0.name == item.name || $0.id == item.name)
+      }
+      return (unique ? item.name : item.id, item.id, item.name)
+    }
+  }
+
+  func link(for entry: Entry) -> String? {
+    guard !name.isEmpty, entry.canOpen, let vault = linkVaults.first(where: { $0.id == sessionKey })
+    else { return nil }
+    return datalithLink(vault: vault.key, path: entry.path)
+  }
+
+  func receive(_ url: URL) {
+    routing?.cancel()
+    let known = linkVaults
+    switch incomingLink(url: url.absoluteString, knownVaults: known.map(\.key)) {
+    case .launch: return
+    case .invalid: error = text(key: .invalidDatalithLink)
+    case .unknownVault: error = text(key: .unknownVault)
+    case .openNote(let key, let path):
+      guard let target = known.first(where: { $0.key == key }) else { return }
+      let request = LinkRequest(identity: target.id, name: target.name, path: path)
+      routing = Task {
+        // Cold launch may still be restoring a draft or the last document.
+        while busy {
+          do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+        }
+        await opening?.value
+        guard !Task.isCancelled else { return }
+        if taskDraft != nil || cell != nil || newTitle != nil || conflict || busy {
+          error = text(key: .finishEditingFirst)
+        } else if editing || (target.id != sessionKey && target.id != "documentation") {
+          linkRequest = request
+        } else {
+          openLink(request)
+        }
+      }
+    }
+  }
+
+  func openLink(_ request: LinkRequest) {
+    guard !busy, taskDraft == nil, cell == nil, newTitle == nil, !conflict else {
+      error = text(key: .finishEditingFirst)
+      return
+    }
+    if editing {
+      finishEditing { self.openLink(request) }
+    } else if sessionKey == request.identity && !name.isEmpty {
+      readLink(request.path)
+    } else if request.identity == "documentation" {
+      documentation(link: request.path)
+    } else if let recent = recents.first(where: { $0.id == request.identity }) {
+      load(reopening: recent.id, link: request.path) { try recent.resolve() }
+    } else {
+      error = text(key: .unknownVault)
+    }
+  }
+
+  private func readLink(_ path: String) {
+    guard let entry = entries.first(where: { $0.canOpen && $0.path.utf8.elementsEqual(path.utf8) }) else {
+      error = text(key: .invalidDatalithLink)
+      return
+    }
+    closeSearch()
+    select(entry, external: true)
+  }
+
   func resume() {
     guard name.isEmpty, let id = UserDefaults.standard.string(forKey: "lastVault") else { return }
     if let recent = recents.first(where: { $0.id == id }) {
@@ -1125,7 +1209,7 @@ extension Entry {
     drawer = false
   }
 
-  func documentation() {
+  func documentation(link: String? = nil) {
     guard !busy else { return }
     busy = true
     Task { @MainActor in
@@ -1136,7 +1220,7 @@ extension Entry {
       close()
       name = welcome.vault
       entries = tree
-      restoreFile(fallback: "Welcome.md")
+      if let link { readLink(link) } else { restoreFile(fallback: "Welcome.md") }
       busy = false
       refreshIndex()
     }
@@ -1148,7 +1232,7 @@ extension Entry {
 
   func open(_ url: URL, continuing recent: Recent? = nil) { load(reopening: recent?.id) { url } }
 
-  private func load(reopening: String? = nil, _ resolve: @escaping () throws -> URL) {
+  private func load(reopening: String? = nil, link: String? = nil, _ resolve: @escaping () throws -> URL) {
     guard !busy else { return }
     busy = true
     Task { @MainActor in
@@ -1240,7 +1324,7 @@ extension Entry {
           sessionDefaults?.removeObject(forKey: "newTitle:" + recent.id + "/" + (draft.renamedFrom ?? original))
           recovered = path
         }
-        restoreFile(recovered: recovered)
+        if let link { readLink(link) } else { restoreFile(recovered: recovered) }
       } catch VaultError.Conflict {
         error = text(key: .alreadyInRecents)
       } catch {
@@ -1258,14 +1342,14 @@ extension Entry {
     return value
   }
 
-  func select(_ entry: Entry, travel: Int = 0, hit: RankedHit? = nil, creating: Bool = false) {
+  func select(_ entry: Entry, travel: Int = 0, hit: RankedHit? = nil, creating: Bool = false, external: Bool = false) {
     guard cell == nil else { return }
     guard entry.canOpen else {
       error = text(key: .unsupported)
       return
     }
     if editing {
-      finishEditing { self.select(entry, travel: travel, hit: hit, creating: creating) }
+      finishEditing { self.select(entry, travel: travel, hit: hit, creating: creating, external: external) }
       return
     }
     cancelDownload()
@@ -1325,6 +1409,11 @@ extension Entry {
         if stale, let provider, let session {
           observeDownload(entry, provider: provider, session: session)
         }
+        if external {
+          sessionDefaults?.set(sessionKey, forKey: "lastVault")
+          drawer = false
+          return
+        }
         let pendingTitle = titleKey.flatMap { UserDefaults.standard.string(forKey: $0) }
         let hasBody = activeID.map { Autosave.hasDraft(identity: $0, path: entry.path) } == true
         if hasBody && pendingTitle != nil { newTitle = nil }
@@ -1359,7 +1448,9 @@ extension Entry {
         drawer = false
       } catch {
         guard !Task.isCancelled, !composing else { return }
-        if let activeID, Autosave.hasDraft(identity: activeID, path: entry.path), !readOnly {
+        if external {
+          self.error = text(key: .invalidDatalithLink)
+        } else if let activeID, Autosave.hasDraft(identity: activeID, path: entry.path), !readOnly {
           source = ""
           current = entry
           drawer = false

@@ -24,6 +24,28 @@ struct FirstLaunch: View {
       picking = showing
     }))
       .onAppear { vault.resume() }
+      .onOpenURL { vault.receive($0) }
+      .alert(
+        text(key: .openLink),
+        isPresented: Binding(get: { vault.linkRequest != nil }, set: { if !$0 { vault.linkRequest = nil } }),
+        presenting: vault.linkRequest
+      ) { request in
+        Button(text(key: .openLink)) { vault.openLink(request) }
+        Button(text(key: .cancel), role: .cancel) {}
+      } message: { request in
+        Text(request.name + " / " + request.path)
+      }
+      .overlay(alignment: .bottom) {
+        if let id = vault.copiedLink {
+          Text(text(key: .linkCopied)).padding(Tokens.space4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(rgba: colors.surfaceBar))
+            .task(id: id) {
+              do { try await Task.sleep(for: .seconds(2)) } catch { return }
+              if vault.copiedLink == id { vault.copiedLink = nil }
+            }
+        }
+      }
       .task {
         do { try await Task.detached(priority: .utility) { try PrivateFiles.protect() }.value }
         catch { vault.error = text(key: .unavailable) }

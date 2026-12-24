@@ -63,6 +63,9 @@ targets:
         CFBundleDisplayName: Datalith
         CFBundleShortVersionString: $(MARKETING_VERSION)
         UILaunchScreen: {}
+        CFBundleURLTypes:
+          - CFBundleURLName: build.mycelium.datalith
+            CFBundleURLSchemes: [datalith]
         UIAppFonts:
           - fonts/IBMPlexSans/IBMPlexSans-Bold.ttf
           - fonts/IBMPlexSans/IBMPlexSans-Regular.ttf

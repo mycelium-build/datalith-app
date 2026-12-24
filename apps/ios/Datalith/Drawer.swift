@@ -51,6 +51,12 @@ private struct FileCommands: View {
       Button { vault.perform(.duplicate(entry)) } label: { commandLabel(.duplicate, "copy") }
     }.disabled(locked)
     Button { UIPasteboard.general.string = entry.path } label: { commandLabel(.copyPath, "link") }
+    if let link = vault.link(for: entry) {
+      Button {
+        UIPasteboard.general.string = link
+        vault.copiedLink = UUID()
+      } label: { commandLabel(.copyDatalithLink, "link") }
+    }
     if let url = vault.shareURL(entry) {
       ShareLink(item: url) { commandLabel(.share, "share") }
     } else if entry == vault.current {

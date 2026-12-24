@@ -202,6 +202,9 @@ pub enum TextKey {
     System,
     StartWriting,
     PersonalVault,
+    LinkCopied,
+    OpenLink,
+    FinishEditingFirst,
 }
 
 #[uniffi::export]
@@ -418,6 +421,9 @@ pub fn text(key: TextKey) -> String {
         TextKey::ShowKeyboard => "Show keyboard",
         TextKey::StartWriting => "Start writing",
         TextKey::PersonalVault => "Open a personal vault to create notes",
+        TextKey::LinkCopied => "Datalith link copied",
+        TextKey::OpenLink => "Open Datalith link",
+        TextKey::FinishEditingFirst => "Finish editing before opening this link",
     })
 }
 
