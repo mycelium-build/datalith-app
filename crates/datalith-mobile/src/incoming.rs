@@ -118,7 +118,75 @@ fn note_path(folder: &str, title: &str) -> Result<String, VaultError> {
 }
 
 #[uniffi::export]
+#[must_use]
+pub const fn shared_file_limit_bytes() -> u64 {
+    20_000_000
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn safe_shared_filename(filename: &str) -> String {
+    let clean = filename.replace(crate::files::refused_name_character, "-");
+    let name = clean.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    if name.is_empty() {
+        return crate::text(TextKey::SharedNote);
+    }
+    if name.len() <= 240 {
+        return name.to_owned();
+    }
+    let extension = name
+        .rfind('.')
+        .and_then(|i| name.get(i..))
+        .filter(|ext| ext.len() < 236)
+        .unwrap_or_default();
+    let end = name.floor_char_boundary(240_usize.saturating_sub(extension.len()));
+    let stem = name
+        .split_at(end)
+        .0
+        .trim_end_matches(|c: char| c == '.' || c.is_whitespace());
+    format!("{stem}{extension}")
+}
+
+#[uniffi::export]
+#[must_use]
+pub fn shared_attachment_markdown(filename: &str) -> String {
+    use datalith_core::file_types::FileKind;
+    let prefix = if matches!(
+        FileKind::for_path(std::path::Path::new(filename)),
+        Some(FileKind::Image)
+    ) {
+        "!"
+    } else {
+        ""
+    };
+    let label = filename.replace('[', r"\[").replace(']', r"\]");
+    let target = utf8_percent_encode(filename, NON_ALPHANUMERIC);
+    format!("{prefix}[{label}](./{target})")
+}
+
+#[uniffi::export]
 impl MobileVault {
+    /// Proposes a destination for an exclusive, streamed provider creation.
+    /// # Errors
+    /// Refuses read-only grants, unsafe paths and missing folders.
+    pub fn available_shared_path(
+        &self,
+        folder: &str,
+        filename: &str,
+    ) -> Result<String, VaultError> {
+        if filename.contains(['/', '\\']) || (!folder.is_empty() && !safe_relative(folder)) {
+            return Err(VaultError::Unavailable);
+        }
+        let name = safe_shared_filename(filename);
+        let path = if folder.is_empty() {
+            name
+        } else {
+            format!("{folder}/{name}")
+        };
+        let _guard = self.writable()?;
+        self.available_path(&path, false)
+    }
+
     /// Import text verbatim or keep an attachment beside a new Markdown note.
     /// Both creations are exclusive. A failed second write never removes a file.
     /// # Errors
@@ -135,7 +203,6 @@ impl MobileVault {
         data: Vec<u8>,
         is_text: bool,
     ) -> Result<String, VaultError> {
-        use datalith_core::file_types::FileKind;
         let _ = note_path(folder, title)?;
         if crate::invalid_name_text(filename).is_some() || filename.len() > 240 {
             return Err(VaultError::Unavailable);
@@ -154,17 +221,7 @@ impl MobileVault {
         };
         let saved = self.create_available_bytes(&path, &data, false)?;
         let leaf = saved.rsplit('/').next().ok_or(VaultError::Unavailable)?;
-        let prefix = if matches!(
-            FileKind::for_path(std::path::Path::new(leaf)),
-            Some(FileKind::Image)
-        ) {
-            "!"
-        } else {
-            ""
-        };
-        let label = leaf.replace('[', r"\[").replace(']', r"\]");
-        let target = utf8_percent_encode(leaf, NON_ALPHANUMERIC);
-        self.save_shared_note(folder, title, &format!("{prefix}[{label}](./{target})"))
+        self.save_shared_note(folder, title, &shared_attachment_markdown(leaf))
     }
 
     /// Invoke only after the user confirms the destination and title.

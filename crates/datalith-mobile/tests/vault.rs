@@ -3639,3 +3639,43 @@ fn shared_files_preserve_bytes_and_never_replace_an_existing_item() {
     assert_eq!(fs::read_dir(dir.join("Inbox")).unwrap().count(), 4);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn streamed_share_proposes_a_safe_free_path_without_creating_it() {
+    use datalith_mobile::{
+        safe_shared_filename, shared_attachment_markdown, shared_file_limit_bytes,
+    };
+    let dir = scratch("streamed-share");
+    let vault = open(&dir, false);
+    fs::create_dir(dir.join("Inbox")).unwrap();
+    fs::write(dir.join("Inbox/PHOTO 12-30.jpg"), b"keep").unwrap();
+    assert_eq!(shared_file_limit_bytes(), 20_000_000);
+    assert_eq!(safe_shared_filename("Photo 12:30.jpg"), "Photo 12-30.jpg");
+    let long = safe_shared_filename(&format!("{}.jpg", "🌲".repeat(100)));
+    assert_eq!(long, format!("{}.jpg", "🌲".repeat(59)));
+    assert_eq!(
+        vault
+            .available_shared_path("Inbox", "Photo 12:30.jpg")
+            .unwrap(),
+        "Inbox/Photo 12-30 1.jpg"
+    );
+    assert_eq!(
+        shared_attachment_markdown("a [b].jpg"),
+        r"![a \[b\].jpg](./a%20%5Bb%5D%2Ejpg)"
+    );
+    assert_eq!(shared_attachment_markdown("a.pdf"), "[a.pdf](./a%2Epdf)");
+    for (folder, file) in [
+        ("../", "a"),
+        ("Gone", "a"),
+        ("", "../photo"),
+        (".datalith", "a"),
+    ] {
+        assert!(vault.available_shared_path(folder, file).is_err());
+    }
+    assert!(matches!(
+        open(&dir, true).available_shared_path("", "photo"),
+        Err(VaultError::ReadOnly)
+    ));
+    assert_eq!(fs::read_dir(dir.join("Inbox")).unwrap().count(), 1);
+    fs::remove_dir_all(dir).unwrap();
+}

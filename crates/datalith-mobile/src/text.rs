@@ -43,6 +43,7 @@ pub enum TextKey {
     FitGraph,
     GraphOpenFailed,
     SharedNote,
+    SharedFileTooLarge,
     CopyDatalithLink,
     UnknownVault,
     InvalidDatalithLink,
@@ -263,6 +264,9 @@ pub fn text(key: TextKey) -> String {
         TextKey::Legend => "Legend",
         TextKey::FitGraph => "Fit graph",
         TextKey::GraphOpenFailed => "Failed to open Graph View link",
+        TextKey::SharedFileTooLarge => {
+            "This file is too large to share. Choose a file of 20 MB or less."
+        }
         TextKey::SharedNote => "Shared note",
         TextKey::CopyDatalithLink => "Copy Datalith link",
         TextKey::UnknownVault => "Deep link failed: unknown vault",

@@ -276,14 +276,7 @@ impl MobileVault {
         self.create_available_bytes(path, data.as_bytes(), fallback)
     }
 
-    pub(crate) fn create_available_bytes(
-        &self,
-        path: &str,
-        data: &[u8],
-        fallback: bool,
-    ) -> Result<String, VaultError> {
-        validate(path)?;
-        let _guard = self.writable()?;
+    pub(crate) fn available_path(&self, path: &str, fallback: bool) -> Result<String, VaultError> {
         let (mut parent, name) = path.rsplit_once('/').unwrap_or(("", path));
         let entries = self.entries()?;
         while !parent.is_empty()
@@ -308,6 +301,18 @@ impl MobileVault {
         .to_string_lossy()
         .into_owned();
         crate::files::check_destination(&entries, &copy)?;
+        Ok(copy)
+    }
+
+    pub(crate) fn create_available_bytes(
+        &self,
+        path: &str,
+        data: &[u8],
+        fallback: bool,
+    ) -> Result<String, VaultError> {
+        validate(path)?;
+        let _guard = self.writable()?;
+        let copy = self.available_path(path, fallback)?;
         self.provider.create(copy.clone(), false, data.to_vec())?;
         if self.provider.read(copy.clone())? != data {
             return Err(VaultError::Unavailable);
