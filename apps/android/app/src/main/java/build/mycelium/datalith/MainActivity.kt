@@ -10,6 +10,18 @@ import androidx.activity.enableEdgeToEdge
 import build.mycelium.datalith.core.start
 
 class MainActivity : ComponentActivity() {
+    internal val shortcuts = Shortcuts()
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        shortcuts.dispatch(event) || super.dispatchKeyEvent(event)
+
+    override fun onProvideKeyboardShortcuts(
+        data: MutableList<android.view.KeyboardShortcutGroup>, menu: android.view.Menu?, deviceId: Int,
+    ) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        data.add(shortcuts.help())
+    }
+
     private val links = Channel<String>(Channel.CONFLATED)
 
     private fun receive(intent: Intent) {

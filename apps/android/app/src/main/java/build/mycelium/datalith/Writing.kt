@@ -1,6 +1,7 @@
 package build.mycelium.datalith
 
 import android.view.inputmethod.InputConnection
+import android.view.KeyEvent.*
 import android.view.inputmethod.InputConnectionWrapper
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.activity.compose.BackHandler
@@ -115,6 +116,16 @@ internal fun WritingBar(vault: Vault, editor: Editor, focus: FocusRequester) {
                 if (change != null && vault.editor === editor && !vault.busy && vault.canEdit &&
                     field.composition == null && field.selection == current.range && field.text.toString() == current.source) editor.apply(change)
             }
+        }
+    }
+    if (enabled && editor.markdown) Commands(vault) {
+        bind(KEYCODE_F, TextKey.FIND_IN_NOTE) { perform(TextKey.FIND_IN_NOTE) }
+        if (!finding) {
+            bind(KEYCODE_B, TextKey.BOLD) { perform(TextKey.BOLD) }
+            bind(KEYCODE_I, TextKey.ITALIC) { perform(TextKey.ITALIC) }
+            bind(KEYCODE_K, TextKey.LINK) { perform(TextKey.LINK) }
+            bind(KEYCODE_RIGHT_BRACKET, TextKey.INDENT) { perform(TextKey.INDENT) }
+            bind(KEYCODE_LEFT_BRACKET, TextKey.OUTDENT) { perform(TextKey.OUTDENT) }
         }
     }
     if (finding) {

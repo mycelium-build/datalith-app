@@ -157,7 +157,7 @@ fun Files(vault: Vault, open: () -> Unit, state: LazyListState, visible: Boolean
 }
 
 @Composable
-private fun fileActions(vault: Vault): (TextKey, Entry?) -> Unit {
+internal fun fileActions(vault: Vault): (TextKey, Entry?) -> Unit {
     var kind by remember { mutableStateOf<TextKey?>(null) }
     var target by remember { mutableStateOf<Entry?>(null) }
     val context = LocalContext.current
@@ -295,7 +295,7 @@ private fun MoveDialog(vault: Vault, item: Entry, close: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun VaultSwitcher(vault: Vault, open: () -> Unit, close: () -> Unit) {
+internal fun VaultSwitcher(vault: Vault, open: () -> Unit, close: () -> Unit) {
     val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     ModalBottomSheet(onDismissRequest = close, sheetState = sheet, containerColor = rgba(colors().surface)) {

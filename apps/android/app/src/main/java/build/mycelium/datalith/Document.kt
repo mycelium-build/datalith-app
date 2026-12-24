@@ -1,5 +1,6 @@
 package build.mycelium.datalith
 
+import android.view.KeyEvent.*
 import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -90,6 +91,19 @@ fun Document(vault: Vault, wide: Boolean = false, open: () -> Unit = {}) {
         val row = if (model == null || index < headers) index else model.readerIndex(index - headers) + headers
         state.scrollToItem(row)
         vault.shownId = vault.passageId
+    }
+    Commands(vault) {
+        if (vault.canEdit && file?.icon in listOf("note", "base")) {
+            bind(KEYCODE_E, if (editor == null) TextKey.EDIT else TextKey.DONE) {
+                vault.showFiles = false
+                if (editor != null) vault.finishEditing()
+                else vault.beginEditing(if (file?.icon == "base") 0 else position.enter(state, blocks, headers, blockPadding))
+            }
+        }
+        if (isList) bind(KEYCODE_F, TextKey.SEARCH_LIST) { vault.showFiles = false; options.search = true }
+        else if (file?.icon == "note" && editor == null) {
+            bind(KEYCODE_F, TextKey.FIND_IN_NOTE) { vault.showFiles = false; find.open = true }
+        }
     }
     val ready = if (isList) list != null else file?.icon != "note" || model != null || reading != null
     val readingPage = !isList && editor == null && vault.cell == null

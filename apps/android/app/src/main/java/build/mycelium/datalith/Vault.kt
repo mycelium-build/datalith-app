@@ -345,6 +345,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
 
     var deleted by mutableStateOf<Entry?>(null)
     var lastRevealed: String? = null
+    internal var themes by mutableStateOf(false)
     internal var settings by mutableStateOf(false)
     internal var copiedLink by mutableIntStateOf(0)
     var showFiles by mutableStateOf(false)
@@ -491,6 +492,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         folder = null
         name = ""
         settings = false
+        themes = false
         entries = emptyList()
         source = ""
         current = null

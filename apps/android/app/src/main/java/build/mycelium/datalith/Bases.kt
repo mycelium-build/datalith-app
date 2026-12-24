@@ -109,6 +109,15 @@ internal fun BasePage(vault: Vault, file: Entry, source: String = vault.source) 
         }
     }
     val selected = views.getOrNull(rows?.info?.selected?.toInt() ?: 0)?.name
+    if (!vault.editing && views.size > 1) Commands(vault) {
+        val index = views.indexOfFirst { it.name == (name ?: selected) }.coerceAtLeast(0)
+        bind(android.view.KeyEvent.KEYCODE_DPAD_RIGHT, TextKey.NEXT_VIEW, ALT) {
+            name = views[(index + 1) % views.size].name
+        }
+        bind(android.view.KeyEvent.KEYCODE_DPAD_LEFT, TextKey.PREVIOUS_VIEW, ALT) {
+            name = views[(index + views.lastIndex) % views.size].name
+        }
+    }
     val label = name?.takeIf { views.isNotEmpty() } ?: selected ?: text(TextKey.VIEWS)
     Column(Modifier.fillMaxSize()) {
         FlowRow(Modifier.fillMaxWidth().padding(start = Tokens.space4, top = Tokens.space4, end = Tokens.space2),

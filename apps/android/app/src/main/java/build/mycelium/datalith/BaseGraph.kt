@@ -159,6 +159,11 @@ internal fun BaseGraph(vault: Vault, page: BaseRows) {
         val file = vault.entries.firstOrNull { it.path == node.path && it.openable }
         if (file != null) vault.select(file) else vault.error = text(TextKey.GRAPH_OPEN_FAILED)
     }
+    if (!vault.editing) Commands(vault) {
+        bind(android.view.KeyEvent.KEYCODE_EQUALS, TextKey.ZOOM_IN) { scene.transform(Offset.Zero, Offset.Zero, 1.25f) }
+        bind(android.view.KeyEvent.KEYCODE_MINUS, TextKey.ZOOM_OUT) { scene.transform(Offset.Zero, Offset.Zero, .8f) }
+        bind(android.view.KeyEvent.KEYCODE_0, TextKey.FIT_GRAPH, ALT) { scene.fit() }
+    }
     val model = scene.model
     val fonts = LocalFonts.current
     val plex = fonts.families.getValue(Face.PLEX)

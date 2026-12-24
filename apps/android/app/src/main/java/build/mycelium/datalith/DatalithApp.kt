@@ -117,9 +117,13 @@ fun DatalithApp(lifecycle: Lifecycle, links: kotlinx.coroutines.flow.Flow<String
 internal fun Workspace(vault: Vault, open: () -> Unit) {
     val fileState = rememberLazyListState()
     if (vault.settings) {
-        Settings(vault.preferences) { vault.settings = false }
+        Settings(vault.preferences, if (vault.themes) TextKey.THEMES else TextKey.SETTINGS) {
+            vault.settings = false
+            vault.themes = false
+        }
         return
     }
+    WorkspaceCommands(vault, open)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth.value >= 840
         LaunchedEffect(wide) { if (wide) vault.showFiles = false }

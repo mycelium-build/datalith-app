@@ -28,11 +28,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun Settings(preferences: Preferences, close: () -> Unit) {
-    var page by rememberSaveable { mutableStateOf(TextKey.SETTINGS) }
+internal fun Settings(preferences: Preferences, initial: TextKey = TextKey.SETTINGS, close: () -> Unit) {
+    var page by rememberSaveable { mutableStateOf(initial) }
     var license by rememberSaveable { mutableStateOf<LicenseDocument?>(null) }
     val fonts = LocalFonts.current
     fun back() {
+        if (page == initial) return close()
         when (page) {
             TextKey.SETTINGS -> close()
             TextKey.FONTS, TextKey.THEMES, TextKey.ABOUT -> page = TextKey.SETTINGS
