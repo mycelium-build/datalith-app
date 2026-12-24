@@ -68,7 +68,7 @@ internal data class SharedContent(val preview: String, val suggestion: String, v
             }
             val name = safeSharedFilename(metadata?.first ?: (text(TextKey.SHARED_NOTE) +
                 (android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.let { ".$it" } ?: "")))
-            val plain = mime.startsWith("text/") || name.substringAfterLast('.').lowercase() in setOf("txt", "md", "todotxt")
+            val plain = mime.startsWith("text/") || name.substringAfterLast('.').lowercase() in setOf("txt", "md", "markdown", "todotxt")
             val title = sharedNoteTitle(suggested, name.substringBeforeLast('.'))
             val copy = receive(context, metadata?.second) { resolver.openInputStream(stream) ?: throw IOException() }
             return SharedContent(name, title, copy, plain)

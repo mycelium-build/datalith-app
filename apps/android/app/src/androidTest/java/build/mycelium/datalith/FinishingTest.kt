@@ -409,6 +409,36 @@ class FinishingTest(private val tree: Uri) {
         }
     }
 
+    @Test fun incomingDocumentsKeepTheirOwnPropertiesAndTaskSyntax() = run {
+        val link = "https://www.example.org/walk?a=1"
+        val body = SharedContent.read(context, Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, link))
+        assertEquals("example.org", body.suggestion)
+        val journal = ShareJournal(context)
+        val markdown = "---\r\ntitle: Unchanged\r\ntags: [walk, lake]\r\n---\r\nText  "
+        for ((file, destination, source) in listOf(
+            Triple("Trip.md", "Hike.md", markdown),
+            Triple("Trail.markdown", "Route.md", markdown),
+            Triple("List.todotxt", "Gear.todotxt", "(A) Map +walk\nx 2026-01-02 Shoes\n")
+        )) {
+            val bytes = source.toByteArray()
+            folder.create("$root/$file", false, bytes)
+            val send = Intent(Intent.ACTION_SEND).setType("application/octet-stream")
+                .putExtra(Intent.EXTRA_STREAM, folder.uri("$root/$file"))
+            val content = SharedContent.read(context, send)
+            try {
+                assertTrue(content.plain)
+                journal.save(Share(content, tree, root, destination.substringBeforeLast('.')))
+                folder.list()
+                assertArrayEquals(bytes, folder.read("$root/$destination"))
+                assertArrayEquals(bytes, folder.read("$root/$file"))
+            } finally {
+                content.release()
+                if (journal.pending && journal.read().folder == root) journal.clear()
+            }
+        }
+        assertEquals(6, folder.list().count { it.path.startsWith("$root/") })
+    }
+
     @Test fun shareReceivesTextFilesAndLostStreamsWithoutOverwriting() = run(mapOf("Morning.md" to "Preserve", "Pic.png" to "Original")) {
         val journal = ShareJournal(context)
         assertFalse(journal.pending)
