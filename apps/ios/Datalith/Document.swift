@@ -12,6 +12,7 @@ struct Document: View {
   @State private var viewport = CGRect.zero
   @State private var readingRoom: CGFloat = 0
   private var searchSheet: Bool { vault.search.presented && sizeClass == .compact }
+  @State private var refreshingBar = false
   @State private var finding = false
   @State private var confirming = false
   @State private var discardDraft = false
@@ -204,7 +205,7 @@ struct Document: View {
           Button(action: appendTask) { commandLabel(.add, "plus") }
             .buttonStyle(.glassProminent).tint(Color(rgba: colors.accent)).foregroundStyle(Color(rgba: colors.textOnAccent))
         }
-      } else if !finding {
+      } else if !finding && !refreshingBar {
         if vault.current != nil {
           ToolbarItemGroup(placement: vertical ? .topBarLeading : .bottomBar) {
             travel(back: true)
@@ -291,6 +292,12 @@ struct Document: View {
     .onChange(of: vault.editing) { if vault.editing { finding = false } }
     .onChange(of: sizeClass) {
       if vault.composing { focused = true }
+      // A split view can move the detail to another display without moving its toolbar.
+      // Republish only the reading actions, keeping the document and its focus intact.
+      if !vault.composing {
+        refreshingBar = true
+        DispatchQueue.main.async { refreshingBar = false }
+      }
     }
     .alert(
       text(key: vault.autosave?.failure == .Conflict ? .conflict : .saveFailed),
