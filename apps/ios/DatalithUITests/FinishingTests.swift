@@ -97,6 +97,33 @@ final class FinishingTests: XCTestCase {
     keep("editor-dark")
   }
 
+  @MainActor func testPanelAcrossAvailableDisplays() throws {
+    try launch()
+    let hinge = XCUIDevice.shared.hinge
+    let original = hinge?.angle
+    defer { if let original { hinge?.angle = original } }
+    let edit = app.buttons["Edit"].firstMatch
+    XCTAssertTrue(edit.waitForExistence(timeout: 15))
+    hinge?.angle = .pi
+    edit.tap()
+    let format = app.buttons["Format"].firstMatch
+    XCTAssertTrue(format.waitForExistence(timeout: 10))
+    keep("writing-wide")
+    format.tap()
+    let keyboard = app.buttons["Show keyboard"].firstMatch
+    XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+    keep("panel-wide")
+    hinge?.angle = 0
+    XCTAssertTrue(app.buttons["Heading 2"].firstMatch.waitForExistence(timeout: 10))
+    keep("panel-before-return")
+    let top = keyboard.frame.minY
+    keyboard.tap()
+    XCTAssertTrue(format.waitForExistence(timeout: 10))
+    keep("keyboard-after-return")
+    XCTAssertEqual(format.frame.minY, top, accuracy: 1)
+    XCTAssertEqual(app.textViews.firstMatch.value as? String, "A short walk")
+  }
+
   func testEmptyDocument() throws {
     try launch(file: "absent")
     try showEmptyDocument()
