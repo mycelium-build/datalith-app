@@ -514,9 +514,7 @@ private struct DefinitionStatus: View {
       guard let request = await index.readableBase(source: draft, selectedName: nil) else { return }
       defer { request.cancel() }
       let views = request.views()
-      if views.graphOnly {
-        message = text(key: .graphNotAvailable)
-      } else if let info = request.info(), views.indices.contains(Int(info.selected)) {
+      if let info = request.info(), views.indices.contains(Int(info.selected)) {
         let view = views[Int(info.selected)]
         message = view.name + " · " + showingText(shown: UInt64(info.count), total: info.total)
       } else {
