@@ -188,10 +188,26 @@ jobs:
   # can be re-run ("Re-run failed jobs") without compiling again.
   build:
     if: github.event_name == 'push' || inputs.mode == 'build'
-    name: Build ${{ matrix.name }}
+    name: Build
+    uses: ./.github/workflows/release-build.yml
+    with:
+      tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
+  # Packages, signs, notarizes and uploads the binary built by the build job. A target whose
+  # build failed fails here at the download step; the other targets carry on.
+  # In package mode it reuses the binaries of the run given in build_run instead.
+  package:
+    if: >-
+      !cancelled()
+      && (((github.event_name == 'push' || inputs.mode == 'build')
+          && needs.release.result == 'success'
+          && needs.compliance.result == 'success')
+        || (github.event_name == 'workflow_dispatch' && inputs.mode == 'package'))
+    needs: [release, compliance, build]
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      matrix: &release-targets
+      matrix:
         include:
           - name: macOS Apple Silicon DMG
             os: macos-15
@@ -242,88 +258,6 @@ jobs:
             artifact: |
               target/aarch64-pc-windows-msvc/release/*setup.exe
               target/aarch64-pc-windows-msvc/release/*.sig
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    env:
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
-      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: clang
-      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
-          persist-credentials: false
-
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        uses: awalsh128/cache-apt-pkgs-action@e2386ded6683564b40299d8b8e2ecd74275cd899 # v2.1.0
-        with:
-          packages: clang cmake libasound2-dev libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev libxcursor-dev libxi-dev libxrandr-dev lld pkg-config
-          # The action's cache key ignores the Ubuntu version: without it, this job restores the
-          # Ubuntu 26.04 packages that CI saved.
-          version: "1.0-${{ matrix.os }}"
-          execute_install_scripts: true
-
-      - name: Install Rust toolchain
-        shell: bash
-        run: |
-          rustup toolchain install
-          rustup target add ${{ matrix.target }}
-          active=$(rustup show active-toolchain | awk '{print $1}')
-          for tc in $(rustup toolchain list | awk '{print $1}'); do
-            if [ "$tc" != "$active" ]; then
-              rustup toolchain uninstall "$tc"
-            fi
-          done
-
-      # Release candidates build on main (see release-rc.yml) and save this cache there; stable
-      # tag runs restore it, since every run can read main's caches. Its key follows the
-      # toolchain, Cargo.toml and Cargo.lock, so the RCs of a version and its stable release
-      # share it; GitHub evicts entries unused for 7 days. Saved even when a later step fails.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          prefix-key: release
-          key: ${{ matrix.target }}
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Stamp release channel
-        shell: bash
-        run: python scripts/prepare-release.py --tag "$RELEASE_TAG"
-
-      # Every package ships the CLI next to the app,
-      # building both in one Cargo invocation lets them share a single dependency graph and compile in parallel.
-      - name: Build release binaries
-        env:
-          DATALITH_RELEASE_TAG: ${{ env.RELEASE_TAG }}
-        run: cargo build --release --locked --target ${{ matrix.target }} -p datalith-desktop -p datalith-cli
-
-      - name: Upload built binary
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: binary-${{ matrix.target }}
-          path: |
-            target/${{ matrix.target }}/release/${{ runner.os == 'Windows' && 'datalith-app.exe' || 'datalith-app' }}
-            target/${{ matrix.target }}/release/${{ runner.os == 'Windows' && 'datalith.exe' || 'datalith' }}
-          if-no-files-found: error
-          retention-days: 7
-
-  # Packages, signs, notarizes and uploads the binary built by the build job. A target whose
-  # build failed fails here at the download step; the other targets carry on.
-  # In package mode it reuses the binaries of the run given in build_run instead.
-  package:
-    if: >-
-      !cancelled()
-      && (((github.event_name == 'push' || inputs.mode == 'build')
-          && needs.release.result == 'success'
-          && needs.compliance.result == 'success')
-        || (github.event_name == 'workflow_dispatch' && inputs.mode == 'package'))
-    needs: [release, compliance, build]
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix: *release-targets
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
