@@ -37,7 +37,11 @@ fun Recovery(vault: Vault) {
                     vault.conflict -> TextKey.CONFLICT
                     else -> TextKey.UNAVAILABLE
                 }
-                val detail = if (cell) listOfNotNull(active.path, active.property, active.value).joinToString("\n\n") else active.path
+                val detail = when {
+                    cell -> listOfNotNull(active.path, active.property, active.value).joinToString("\n\n")
+                    active.queued.isNotEmpty() -> (listOf(active.path) + active.queued + active.value).joinToString("\n")
+                    else -> active.path
+                }
                 Text(text(reason) + "\n" + detail, Modifier.verticalScroll(rememberScrollState()))
             },
             confirmButton = {

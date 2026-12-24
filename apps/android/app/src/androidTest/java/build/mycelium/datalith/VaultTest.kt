@@ -36,6 +36,61 @@ class VaultTest(private val tree: Uri) {
         }
     }
 
+    @Test fun queuedTasksKeepTypingThroughSaveAndConflict() {
+        val context = instrumentation.targetContext
+        start(context.filesDir.path)
+        val scope = MainScope()
+        val folder = Folder(context, tree)
+        val path = "${UUID.randomUUID()}.todotxt"
+        val release = java.util.concurrent.CountDownLatch(1)
+        val started = java.util.concurrent.CountDownLatch(1)
+        val vault = onMain {
+            Vault(context, scope) { step ->
+                if (step == "prepared") {
+                    started.countDown()
+                    release.await()
+                }
+            }
+        }
+        folder.create(path, false, byteArrayOf())
+        try {
+            onMain { vault.open(tree) }
+            await("ready") { !vault.busy && vault.indexState == IndexState.READY }
+            onMain { vault.select(vault.entries.single { it.path == path }) }
+            await("selected") { !vault.busy && vault.current?.path == path }
+            onMain { vault.beginTask(); vault.changeInput("one"); vault.submitTask {} }
+            assertTrue(started.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            onMain {
+                assertEquals("", vault.draft?.value)
+                for (line in listOf("two", "three")) {
+                    vault.changeInput(line)
+                    vault.submitTask {}
+                    assertEquals("", vault.draft?.value)
+                }
+                vault.changeInput("four")
+            }
+            val journal = DraftFile(context, tree)
+            assertEquals("one\ntwo\nthree\nfour\n", journal.read()?.document())
+            release.countDown()
+            await("drained") { !vault.busy }
+            val saved = "one\ntwo\nthree\n"
+            folder.list()
+            assertEquals(saved, String(folder.read(path)))
+            assertEquals("four", journal.read()?.value)
+            folder.write(path, saved.toByteArray(), "outside".toByteArray())
+            onMain { vault.submitTask {}; vault.changeInput("five") }
+            await("conflict") { vault.conflict && !vault.busy }
+            assertEquals(saved + "four\nfive\n", journal.read()?.document())
+            assertEquals("outside", String(folder.read(path)))
+        } finally {
+            release.countDown()
+            await("finished") { !vault.busy }
+            onMain { if (vault.draft?.path == path) vault.endInput(); vault.close(); scope.cancel() }
+            folder.list()
+            folder.delete(path, folder.read(path))
+        }
+    }
+
     @Test fun changesReachTheSearchWithoutRereadingTheFolder() {
         val context = instrumentation.targetContext
         start(context.filesDir.path)

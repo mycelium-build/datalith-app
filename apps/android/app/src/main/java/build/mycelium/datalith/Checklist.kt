@@ -5,7 +5,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.input.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -192,20 +192,42 @@ internal fun TaskSheet(vault: Vault, draft: Draft, options: TaskOptions) {
 
 @Composable
 fun TaskInput(vault: Vault, modifier: Modifier, added: () -> Unit) {
-    val value = requireNotNull(vault.draft).value
-    val cancel = confirmDiscard({ value.isNotEmpty() }, vault::endInput)
+    val active = requireNotNull(vault.draft)
+    val field = remember { TextFieldState(active.value) }
+    val cancel = confirmDiscard({ field.text.isNotEmpty() || active.queued.isNotEmpty() }, vault::endInput)
     BackHandler(enabled = !vault.busy, onBack = cancel)
     val focus = remember { FocusRequester() }
+    val retry = !vault.busy && active.queued.isNotEmpty()
     fun add() {
-        if (value.isNotBlank()) vault.submitTask { added(); focus.requestFocus() }
+        if (field.text.isBlank() && !retry) return
+        vault.submitTask(added)
+        if (vault.draft?.value == "") field.clearText()
     }
     Row(modifier.fillMaxWidth().background(rgba(colors().surface)).padding(vertical = Tokens.space2),
         verticalAlignment = Alignment.CenterVertically) {
         Tool(TextKey.CLOSE, "close", !vault.busy, cancel)
-        OutlinedTextField(value, vault::changeInput, Modifier.weight(1f).focusRequester(focus), readOnly = vault.busy || !vault.canEdit, singleLine = true,
-            placeholder = { Text(text(TextKey.ADD_TASK)) }, shape = RectangleShape,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }))
-        Tool(TextKey.ADD, "plus", value.isNotBlank(), ::add)
+        OutlinedTextField(field, Modifier.weight(1f).focusRequester(focus), readOnly = !vault.canEdit,
+            inputTransformation = InputTransformation {
+                // Consume Return in the IME edit. A separate clear restarts the connection.
+                val value = asCharSequence().toString()
+                val newline = value.indexOf('\n')
+                when {
+                    '\r' in value || newline != value.lastIndexOf('\n') -> revertAllChanges()
+                    newline < 0 -> vault.changeInput(value)
+                    else -> {
+                        val line = value.removeRange(newline, newline + 1)
+                        if (line.isNotBlank()) {
+                            vault.changeInput(line)
+                            vault.submitTask(added)
+                        }
+                        if (vault.draft?.value == "") delete(0, length) else revertAllChanges()
+                    }
+                }
+            },
+            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 1),
+            supportingText = if (retry) ({ Text(active.queued.joinToString("\n")) }) else null,
+            placeholder = { Text(text(TextKey.ADD_TASK)) }, shape = RectangleShape)
+        Tool(TextKey.ADD, "plus", field.text.isNotBlank() || retry, ::add)
     }
     LaunchedEffect(Unit) { focus.requestFocus() }
 }

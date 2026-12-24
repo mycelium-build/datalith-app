@@ -562,6 +562,9 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         }
         // Old task journals contain just one raw line. Reconstruct only against their own snapshot.
         val restored = when {
+            saved.input == Input.ADD && saved.queued.isNotEmpty() && latest != null &&
+                latest == addTask(saved.expected, saved.queued.first()) ->
+                saved.copy(expected = latest, queued = saved.queued.drop(1))
             saved.input == Input.TASK && value != null && saved.line != null && taskDescription(value, saved.line) != null ->
                 saved.copy(input = Input.NOTE, value = value)
             saved.input == Input.NOTE && latest != null && latest == saved.saving ->
@@ -574,6 +577,7 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         restoredDraft = file?.restored == true
         if (restoredDraft || value == null || latest != restored.expected || readOnly ||
             restored.input == Input.TASK || restored.input == Input.CHANGE) conflict = true
+        else if (restored.queued.isNotEmpty()) drainTasks {}
         else if (editing) background()
     }
 
@@ -953,15 +957,43 @@ class Vault(private val context: Context, private val scope: CoroutineScope,
         if (invalid == null) relocate(item, name.trim()) else error = invalid
     }
 
-    fun submitTask(saved: () -> Unit) = perform(leave = false) {
-        val active = draft ?: return@perform
-        if (!canEdit || active.input !in listOf(Input.ADD, Input.SUBTASK)) return@perform
-        val value = withContext(Dispatchers.Default) { active.document() }
-        if (active.value.isBlank() || active.value.any { it == '\n' || it == '\r' }) {
+    fun submitTask(saved: () -> Unit) {
+        val active = draft ?: return
+        if (!canEdit || conflict || saveError || active.input !in listOf(Input.ADD, Input.SUBTASK)) return
+        if (active.value.any { it == '\n' || it == '\r' }) {
             error = text(TextKey.UNAVAILABLE)
-        } else if (value == active.expected || write(active, value)) {
-            endInput()
-            if (active.input == Input.ADD) draft = Draft(active.path, value, "", Input.ADD)
+            return
+        }
+        if (active.input == Input.SUBTASK) {
+            if (active.value.isBlank()) return
+            perform(leave = false) {
+                val value = withContext(Dispatchers.Default) { active.document() }
+                if (value == active.expected || write(active, value)) {
+                    endInput()
+                    saved()
+                }
+            }
+            return
+        }
+        if (active.value.isNotBlank()) {
+            val next = active.copy(value = "", queued = active.queued + active.value)
+            draft = next
+            checkpoint(next)
+        }
+        // A running drain picks up returns submitted while the provider was suspended.
+        perform(leave = false) { drainTasks(saved) }
+    }
+
+    private suspend fun drainTasks(saved: () -> Unit) {
+        while (true) {
+            val active = draft ?: return
+            val line = active.queued.firstOrNull() ?: return
+            val value = withContext(Dispatchers.Default) { addTask(active.expected, line) }
+            if (!write(active, value)) return
+            val latest = requireNotNull(draft)
+            val next = latest.copy(expected = value, queued = latest.queued.drop(1))
+            draft = next
+            if (next.queued.isEmpty() && next.value.isEmpty()) file?.clear() else checkpoint(next)
             saved()
         }
     }

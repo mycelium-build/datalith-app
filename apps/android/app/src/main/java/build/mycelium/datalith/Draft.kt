@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import build.mycelium.datalith.core.*
 import java.io.File
 import java.io.IOException
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal enum class Input { NOTE, NAME, TASK, ADD, SUBTASK, CELL, CHANGE }
@@ -15,13 +16,14 @@ internal enum class Input { NOTE, NAME, TASK, ADD, SUBTASK, CELL, CHANGE }
 internal data class Draft(
     val path: String, val expected: String, val value: String, val input: Input,
     val line: ULong? = null, val date: String? = null, val property: String? = null, val saving: String? = null,
+    val queued: List<String> = emptyList(),
 ) {
     // A task sheet uses the notes writer with a source line. TASK is the old raw-line journal.
     val taskSheet get() = input == Input.NOTE && line != null
 
     fun document() = when (input) {
         Input.CELL -> requireNotNull(property) + "\n\n" + value
-        Input.ADD -> addTask(expected, value)
+        Input.ADD -> addTask(queued.fold(expected, ::addTask), value)
         Input.SUBTASK -> requireNotNull(addSubtask(expected, requireNotNull(line), requireNotNull(date), value)) {
             text(TextKey.TASK_EDIT_FAILED)
         }
@@ -88,7 +90,8 @@ internal class DraftFile(context: Context, tree: Uri) {
         return Draft(data.getString("path"), data.getString("expected"), data.getString("value"),
             Input.valueOf(data.getString("input")), data.optString("line").toULongOrNull(),
             data.optString("date").ifEmpty { null }, data.optString("property").ifEmpty { null },
-            if (data.has("saving")) data.getString("saving") else null)
+            if (data.has("saving")) data.getString("saving") else null,
+            data.optJSONArray("queued")?.let { lines -> List(lines.length()) { lines.getString(it) } }.orEmpty())
     }
 
     fun write(draft: Draft) = synchronized(Companion) {
@@ -97,6 +100,7 @@ internal class DraftFile(context: Context, tree: Uri) {
         val bytes = JSONObject().put("path", draft.path).put("expected", draft.expected)
             .put("input", draft.input.name).put("line", draft.line?.toString()).put("date", draft.date)
             .put("property", draft.property).put("saving", draft.saving?.takeUnless { it == draft.value })
+            .put("queued", draft.queued.takeIf { it.isNotEmpty() }?.let { JSONArray(it) })
             .put("value", draft.value).toString().toByteArray()
         temp.outputStream().use {
             it.write(bytes)
