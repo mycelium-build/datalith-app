@@ -58,7 +58,7 @@ class HardwareTest(private val tree: Uri) {
     private fun press(code: Int, modifiers: Int = META_CTRL_ON) {
         compose.runOnIdle {
             for (action in listOf(ACTION_DOWN, ACTION_UP)) {
-                assertTrue(compose.activity.dispatchKeyEvent(KeyEvent(0, 0, action, code, 0, modifiers)))
+                assertTrue(compose.activity.window.callback.dispatchKeyEvent(KeyEvent(0, 0, action, code, 0, modifiers)))
             }
         }
         compose.waitForIdle()

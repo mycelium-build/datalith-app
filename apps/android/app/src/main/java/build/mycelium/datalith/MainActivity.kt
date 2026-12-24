@@ -12,9 +12,6 @@ import build.mycelium.datalith.core.start
 class MainActivity : ComponentActivity() {
     internal val shortcuts = Shortcuts()
 
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
-        shortcuts.dispatch(event) || super.dispatchKeyEvent(event)
-
     override fun onProvideKeyboardShortcuts(
         data: MutableList<android.view.KeyboardShortcutGroup>, menu: android.view.Menu?, deviceId: Int,
     ) {
@@ -39,6 +36,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         start(filesDir.path)
         enableEdgeToEdge()
+        val callback = window.callback
+        window.callback = object : android.view.Window.Callback by callback {
+            override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+                shortcuts.dispatch(event) || callback.dispatchKeyEvent(event)
+        }
         if (savedInstanceState == null) receive(intent)
         val requests = links.receiveAsFlow()
         setContent { DatalithApp(lifecycle, requests) }
